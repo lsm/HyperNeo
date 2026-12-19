@@ -13,6 +13,7 @@ import { publishGlobalSettings } from '../settings-handlers.ts';
 import type { FamilyOperationContext } from './context.ts';
 import { usableModels } from '../../usable-models.ts';
 import { createOxapSettingsOperations } from '../../oxap/oxap-settings.ts';
+import { UsageBalanceSchema } from '../../providers/usage-access.ts';
 
 export interface DefaultModelDeps {
   readonly read: () => Pick<GlobalSettings, 'model' | 'modelProvider'>;
@@ -45,6 +46,7 @@ const ProviderUsage = z.union([
         resetAt: z.string().nullable(),
       })
     ),
+    balances: z.array(UsageBalanceSchema).optional(),
   }),
   z.object({
     supported: z.literal(false),
@@ -102,7 +104,7 @@ export function createProviderUsageOperations(deps: ProviderUsageDeps): Operatio
     defineOperation({
       name: 'settings.provider.usage',
       description:
-        'Read the current plan usage windows for a provider. Returns not_supported when the provider is missing or has no usage adapter. Credentials and endpoint configuration are never included. Only Neo and the local app may call it.',
+        'Read the current plan usage windows and any account balances for a provider. Returns not_supported when the provider is missing or has no usage adapter. Credentials and endpoint configuration are never included. Only Neo and the local app may call it.',
       inputSchema: ProviderUsageInput,
       resultSchema: z.union([NeoOnly, ProviderUsage]),
       policy: { safetyClass: 'read', roles: ['neo'] },

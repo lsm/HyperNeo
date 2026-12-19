@@ -33,7 +33,7 @@ try {
   await page.getByRole('button', { name: 'Add Provider' }).click();
   await page.getByRole('button', { name: 'OpenAI Codex' }).click();
   await page.getByRole('button', { name: 'Sign in with ChatGPT' }).click();
-  const open = page.getByRole('button', { name: 'Open Auth URL' });
+  const open = page.getByRole('button', { name: 'Open sign-in page' });
   await open.waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   result.opensBeforeClick = result.opens.length;

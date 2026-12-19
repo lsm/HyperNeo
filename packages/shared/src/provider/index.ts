@@ -9,6 +9,7 @@ export type {
   ProviderSdkConfig,
   ProviderSessionConfig,
   ProviderUsageResult,
+  UsageBalance,
   UsageWindow,
   ModelTier,
   ProviderAuthStatusInfo,

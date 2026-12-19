@@ -1,449 +1,112 @@
-// @ts-nocheck
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { OAuthModal } from '../OAuthModal.tsx';
 
-import { render, cleanup } from '@testing-library/preact';
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+const device = { userCode: 'ABCD-1234', verificationUri: 'https://example.test/verify' };
+const authUrl = 'https://example.test/auth';
 
-vi.mock('../../ui/Button.tsx', () => ({
-  Button: ({ children, onClick, variant, size }) => (
-    <button data-testid="button" data-variant={variant} data-size={size} onClick={onClick}>
-      {children}
-    </button>
-  ),
-}));
+function show(props: Partial<Parameters<typeof OAuthModal>[0]>) {
+  const handlers = { onCancel: vi.fn(), onComplete: vi.fn() };
+  render(<OAuthModal providerName="Example" {...handlers} {...props} />);
+  return handlers;
+}
 
-import { OAuthModal } from '../OAuthModal';
+const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
 describe('OAuthModal', () => {
-  const mockOnCancel = vi.fn(() => {});
-  const mockOnComplete = vi.fn(() => {});
+  const openWindow = vi.fn(() => null);
+  const writeText = vi.fn();
 
   beforeEach(() => {
-    document.body.innerHTML = '';
-    mockOnCancel.mockClear();
-    mockOnComplete.mockClear();
+    openWindow.mockClear();
+    writeText.mockReset().mockResolvedValue(undefined);
+    vi.stubGlobal('open', openWindow);
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
   });
 
   afterEach(() => {
     cleanup();
-    document.body.style.overflow = '';
     vi.unstubAllGlobals();
-    vi.restoreAllMocks();
   });
 
-  describe('Rendering', () => {
-    it('should render title with provider name', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-      const title = document.body.querySelector('h2');
-      expect(title?.textContent).toBe('Authenticate with TestProvider');
-    });
+  it('copies the device code and opens the page in one click', async () => {
+    show(device);
+    expect(screen.getByRole('dialog', { name: 'Sign in to Example' })).toBeTruthy();
+    expect(screen.getByText('ABCD-1234')).toBeTruthy();
+    expect(screen.getByText(/Waiting for you/)).toBeTruthy();
+    expect(openWindow).not.toHaveBeenCalled();
 
-    it('should render loading indicator', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-      const spinner = document.body.querySelector('.animate-spin');
-      expect(spinner).toBeTruthy();
+    fireEvent.click(button('Copy code and open page'));
 
-      const waitingContainer = document.body.querySelector(
-        '.flex.items-center.justify-center.py-4'
-      );
-      expect(waitingContainer?.textContent).toContain('Waiting for authentication');
-    });
-
-    it('should render close button (X) in header', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-      const headerButton = document.body.querySelector('.flex.items-center.justify-between button');
-      expect(headerButton).toBeTruthy();
-      expect(headerButton?.querySelector('svg')).toBeTruthy();
-    });
-
-    it('should render Cancel button in footer', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const cancelButton = Array.from(buttons).find((btn) => btn.textContent === 'Cancel');
-      expect(cancelButton).toBeTruthy();
-    });
+    expect(writeText).toHaveBeenCalledWith('ABCD-1234');
+    expect(openWindow).toHaveBeenCalledWith(
+      device.verificationUri,
+      '_blank',
+      'noopener,noreferrer'
+    );
+    expect(await screen.findByText(/Code copied/)).toBeTruthy();
   });
 
-  describe('Device Flow', () => {
-    it('should show user code when userCode and verificationUri provided', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
+  it('still opens the page when the code cannot be copied', async () => {
+    writeText.mockRejectedValue(new Error('denied'));
+    show(device);
+    fireEvent.click(button('Copy code and open page'));
 
-      const codeElement = document.body.querySelector('code');
-      expect(codeElement?.textContent).toBe('ABCD-1234');
-    });
-
-    it('should show verification URL link when userCode and verificationUri provided', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const link = document.body.querySelector('a[href="https://example.com/verify"]');
-      expect(link).toBeTruthy();
-      expect(link?.textContent).toBe('https://example.com/verify');
-    });
-
-    it('should show Copy Code button in device flow', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const copyButton = Array.from(buttons).find((btn) => btn.textContent?.includes('Copy Code'));
-      expect(copyButton).toBeTruthy();
-    });
-
-    it('should show Open Verification URL button in device flow', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const openButton = Array.from(buttons).find((btn) =>
-        btn.textContent?.includes('Open Verification URL')
-      );
-      expect(openButton).toBeTruthy();
-    });
-
-    it('should call clipboard.writeText when Copy Code button is clicked', async () => {
-      const writeTextMock = vi.fn().mockResolvedValue(undefined);
-
-      vi.stubGlobal('navigator', {
-        clipboard: {
-          writeText: writeTextMock,
-        },
-      });
-
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const copyButton = Array.from(buttons).find((btn) => btn.textContent?.includes('Copy Code'));
-      copyButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(writeTextMock).toHaveBeenCalledWith('ABCD-1234');
-    });
-
-    it('should open verification URL in new window when Open Verification URL button is clicked', () => {
-      const openMock = vi.spyOn(window, 'open').mockImplementation(() => null);
-
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const openButton = Array.from(buttons).find((btn) =>
-        btn.textContent?.includes('Open Verification URL')
-      );
-      openButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(openMock).toHaveBeenCalledWith(
-        'https://example.com/verify',
-        '_blank',
-        'noopener,noreferrer'
-      );
-    });
+    await waitFor(() => expect(openWindow).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText(/Code copied/)).toBeNull();
   });
 
-  describe('Redirect Flow', () => {
-    it('should show Open Auth URL button when only authUrl provided', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
+  it('links to the page for use on another device', () => {
+    show({ ...device, authUrl });
 
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const openButton = Array.from(buttons).find((btn) =>
-        btn.textContent?.includes('Open Auth URL')
-      );
-      expect(openButton).toBeTruthy();
-    });
-
-    it('should not show device flow UI when only authUrl provided', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const codeElement = document.body.querySelector('code');
-      expect(codeElement).toBeNull();
-    });
-
-    it('asks the user to open the sign-in page instead of pointing at an opened tab', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      expect(document.body.textContent).toContain(
-        'Click Open Auth URL to authorize with TestProvider'
-      );
-      expect(document.body.textContent).not.toContain('tab that opened');
-    });
-
-    it('should open auth URL in new window when Open Auth URL button is clicked', () => {
-      const openMock = vi.spyOn(window, 'open').mockImplementation(() => null);
-
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const openButton = Array.from(buttons).find((btn) =>
-        btn.textContent?.includes('Open Auth URL')
-      );
-      openButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(openMock).toHaveBeenCalledWith(
-        'https://example.com/auth',
-        '_blank',
-        'noopener,noreferrer'
-      );
-    });
-
-    it('should prefer device flow when both authUrl and device flow params provided', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          userCode="ABCD-1234"
-          verificationUri="https://example.com/verify"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const codeElement = document.body.querySelector('code');
-      expect(codeElement?.textContent).toBe('ABCD-1234');
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const openButton = Array.from(buttons).find((btn) =>
-        btn.textContent?.includes('Open Verification URL')
-      );
-      expect(openButton).toBeTruthy();
-    });
-
-    it('should not show the callback paste section when onSubmitCallback is omitted', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const pasteInput = document.body.querySelector(
-        'input[placeholder*="code shown after authorizing"]'
-      );
-      expect(pasteInput).toBeNull();
-    });
-
-    it('should relay a pasted callback URL through onSubmitCallback', async () => {
-      const submitCallback = vi.fn(async () => ({ success: true }));
-
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-          onSubmitCallback={submitCallback}
-        />
-      );
-
-      const pasteInput = document.body.querySelector(
-        'input[placeholder*="code shown after authorizing"]'
-      ) as HTMLInputElement;
-      expect(pasteInput).toBeTruthy();
-
-      pasteInput.value = ' http://localhost:49279/callback?code=abc&state=def ';
-      pasteInput.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const submitButton = Array.from(buttons).find((btn) => btn.textContent?.includes('Submit'));
-      submitButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      expect(submitCallback).toHaveBeenCalledWith(
-        'http://localhost:49279/callback?code=abc&state=def'
-      );
-      expect(mockOnComplete).toHaveBeenCalledTimes(1);
-    });
-
-    it('should surface a relay error under the paste input', async () => {
-      const submitCallback = vi.fn(async () => ({
-        success: false,
-        error: 'The pasted code does not match the current login flow.',
-      }));
-
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          authUrl="https://example.com/auth"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-          onSubmitCallback={submitCallback}
-        />
-      );
-
-      const pasteInput = document.body.querySelector(
-        'input[placeholder*="code shown after authorizing"]'
-      ) as HTMLInputElement;
-      pasteInput.value = 'http://localhost:1/callback?code=a&state=b';
-      pasteInput.dispatchEvent(new Event('input', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const submitButton = Array.from(buttons).find((btn) => btn.textContent?.includes('Submit'));
-      submitButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
-      const errorText = document.body.querySelector('.text-danger-soft');
-      expect(errorText?.textContent).toContain('does not match');
-      expect(mockOnComplete).not.toHaveBeenCalled();
-    });
+    expect(screen.getByRole('link').getAttribute('href')).toBe(device.verificationUri);
+    expect(screen.queryByRole('button', { name: 'Open sign-in page' })).toBeNull();
   });
 
-  describe('Interactions', () => {
-    it('should call onCancel when Escape key is pressed', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
+  it('opens the sign-in page only on a click, and asks for no code it cannot use', () => {
+    show({ authUrl });
+    expect(openWindow).not.toHaveBeenCalled();
 
-      const escapeEvent = new KeyboardEvent('keydown', { key: 'Escape' });
-      window.dispatchEvent(escapeEvent);
+    fireEvent.click(button('Open sign-in page'));
 
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
+    expect(openWindow).toHaveBeenCalledWith(authUrl, '_blank', 'noopener,noreferrer');
+    expect(screen.queryByLabelText('Code from the page')).toBeNull();
+    expect(screen.getByText(/Waiting for you/)).toBeTruthy();
+  });
+
+  it('finishes with the pasted code', async () => {
+    const onSubmitCallback = vi.fn(async () => ({ success: true }));
+    const { onComplete } = show({ authUrl, onSubmitCallback });
+    expect(button('Finish').disabled).toBe(true);
+    expect(screen.queryByText(/Waiting for you/)).toBeNull();
+
+    fireEvent.input(screen.getByLabelText('Code from the page'), { target: { value: ' a#b ' } });
+    fireEvent.click(button('Finish'));
+
+    await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
+    expect(onSubmitCallback).toHaveBeenCalledWith('a#b');
+  });
+
+  it('says why a pasted code was refused', async () => {
+    const error = 'The pasted code does not match the current login flow.';
+    const { onComplete } = show({
+      authUrl,
+      onSubmitCallback: async () => ({ success: false, error }),
     });
+    fireEvent.input(screen.getByLabelText('Code from the page'), { target: { value: 'old' } });
+    fireEvent.click(button('Finish'));
 
-    it('should call onCancel when Cancel button is clicked', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
+    expect((await screen.findByRole('alert')).textContent).toBe(error);
+    expect(onComplete).not.toHaveBeenCalled();
+  });
 
-      const buttons = document.body.querySelectorAll('[data-testid="button"]');
-      const cancelButton = Array.from(buttons).find((btn) => btn.textContent === 'Cancel');
-      cancelButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onCancel when backdrop is clicked', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const backdrop = document.body.querySelector('.bg-scrim');
-      backdrop?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
-    });
-
-    it('should call onCancel when close button (X) in header is clicked', () => {
-      render(
-        <OAuthModal
-          providerName="TestProvider"
-          onCancel={mockOnCancel}
-          onComplete={mockOnComplete}
-        />
-      );
-
-      const headerButton = document.body.querySelector('.flex.items-center.justify-between button');
-      headerButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-
-      expect(mockOnCancel).toHaveBeenCalledTimes(1);
-    });
+  it.each([
+    ['Cancel', () => fireEvent.click(button('Cancel'))],
+    ['the close button', () => fireEvent.click(button('Close modal'))],
+    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
+  ])('cancels once with %s', (_name, leave) => {
+    const { onCancel } = show({ authUrl });
+    leave();
+    expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });
