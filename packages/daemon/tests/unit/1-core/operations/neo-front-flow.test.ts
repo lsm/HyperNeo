@@ -459,24 +459,15 @@ test('Front speech uses the canonical listener while Back speech stays disabled'
 
 test('Front keeps ordinary model settings and preserves a usable conversation', async () => {
   const ask = { conversationId, askOrigin: { sessionId: root, messageId: root } };
-  const first = await frontSession(service, ask, {
-    ...model,
-    thinkingLevel: 'high',
-    autoCompactPercent: 80,
-  });
+  const first = await frontSession(service, ask, { ...model, thinkingLevel: 'high' });
   const sdkSessionId = crypto.randomUUID();
   await db.updateSession(first.id, { sdkSessionId });
-  const next = await frontSession(service, ask, {
-    ...model,
-    thinkingLevel: 'high',
-    autoCompactPercent: 80,
-  });
+  const next = await frontSession(service, ask, { ...model, thinkingLevel: 'high' });
   expect(next.sdkSessionId).toBe(sdkSessionId);
   expect(next.config).toMatchObject({
     model: 'fixture',
     provider: 'glm',
     thinkingLevel: 'high',
-    autoCompactPercent: 80,
     queryMode: 'immediate',
   });
   expect(next.config.allowedTools).toContain('mcp__front__reply');

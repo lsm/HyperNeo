@@ -1,4 +1,4 @@
-import { resolveAutoCompactPercent, type NeoModelPreference } from '@hyperneo/shared';
+import type { NeoModelPreference } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
@@ -9,15 +9,9 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import { ModelPreference, requireNeoPreferenceModel } from './model-preference.ts';
 import type { NeoService } from './service.ts';
 
-const InputEntry = ModelPreference.extend({
-  autoCompactPercent: z.number().int().transform(resolveAutoCompactPercent).optional(),
-}).strict();
-const FallbackEntry = ModelPreference.strict();
-const Input = InputEntry.extend({ fallbacks: z.array(FallbackEntry).max(10).optional() }).strict();
-const SavedEntry = ModelPreference.extend({
-  autoCompactPercent: z.number().int().optional(),
-}).strict();
-const Saved = SavedEntry.extend({ fallbacks: z.array(FallbackEntry).optional() }).strict();
+const Entry = ModelPreference.strict();
+const Input = Entry.extend({ fallbacks: z.array(Entry).max(10).optional() }).strict();
+const Saved = Entry.extend({ fallbacks: z.array(Entry).optional() }).strict();
 const Result = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({ ok: z.literal(true), preferences: Saved }),

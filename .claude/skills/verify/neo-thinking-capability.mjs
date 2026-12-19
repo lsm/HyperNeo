@@ -109,18 +109,7 @@ try {
   assert.deepEqual(sent, [], 'opening Settings must not write');
   assert.deepEqual(saved(), before);
 
-  const compact = page.getByLabel('Neo model 1 auto-compact percentage', { exact: true });
-  await compact.fill('70');
-  await compact.blur();
-  for (let i = 0; i < 40 && (!sent.length || saved().autoCompactPercent !== 70); i++) {
-    await page.waitForTimeout(100);
-  }
-  assert.equal(sent.length, 1, 'one automatic save after changing compaction');
-  const after = saved();
-  assert.equal(after.autoCompactPercent, 70);
-  assert.equal(after.thinkingLevel, before.thinkingLevel, 'primary unsupported level is retained');
-  assert.deepEqual(after.fallbacks, before.fallbacks, 'fallback unsupported level is retained');
-  evidence.after = after;
+  evidence.after = saved();
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });

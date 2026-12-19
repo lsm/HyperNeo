@@ -1,13 +1,8 @@
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../../../src/storage/repositories/global-settings-writes.ts';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import {
-  neoCompactPercentFor,
-  type MessageHub,
-  type ModelInfo,
-  type Session,
-} from '@hyperneo/shared';
-import { getSessionContextModelInfo, setModelsCache } from '../../../../src/lib/model-service.ts';
+import type { MessageHub, ModelInfo, Session } from '@hyperneo/shared';
+import { setModelsCache } from '../../../../src/lib/model-service.ts';
 import {
   effectiveNeoPreference,
   planNeoAlignment,
@@ -27,9 +22,6 @@ import {
   InternalEventBus,
   type DaemonInternalEventMap,
 } from '../../../../src/lib/internal-event-bus.ts';
-import { contextBudgetThreshold } from '../../../../src/lib/agent/context-budget-decision.ts';
-import { buildProviderSettings } from '../../../../src/lib/agent/query-options-builder.ts';
-import { autoCompactReserveTokens } from '../../../../src/lib/agent/context-tracker.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 
 const user: OperationCaller = { source: 'rpc', principal: 'local' };
@@ -182,36 +174,6 @@ describe('planPreferredReturn', () => {
   });
 });
 
-describe('neoCompactPercentFor', () => {
-  const preferences = {
-    model: 'flash',
-    provider: 'deepseek',
-    thinkingLevel: 'off' as const,
-    fallbacks: [
-      {
-        model: 'opus',
-        provider: 'anthropic',
-        thinkingLevel: 'off' as const,
-        autoCompactPercent: 35,
-      },
-      { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' as const },
-    ],
-  };
-
-  test.each([
-    ['flash', 'deepseek', 70, 70],
-    ['opus', 'anthropic', 70, 35],
-    ['sonnet', 'anthropic', 70, 70],
-    ['opus', 'other-provider', 70, 70],
-    ['unlisted', 'glm', 70, 70],
-    ['sonnet', 'anthropic', undefined, undefined],
-  ])('resolves %s on %s with a Neo default of %s', (model, provider, fallback, expected) => {
-    expect(
-      neoCompactPercentFor({ ...preferences, autoCompactPercent: fallback }, { model, provider })
-    ).toBe(expected);
-  });
-});
-
 describe('neo.preferences.set', () => {
   let db: Awaited<ReturnType<typeof createTestDb>>;
   let service: ReturnType<typeof createNeoService>;
@@ -226,7 +188,6 @@ describe('neo.preferences.set', () => {
   let limits: Record<string, number>;
   let forgotten: unknown[];
   let beforeControl: (() => Promise<void>) | undefined;
-  let pendingFor: { sessionId: string; percent: number | null } | undefined;
 
   beforeEach(async () => {
     db = await createTestDb();
@@ -243,7 +204,6 @@ describe('neo.preferences.set', () => {
     recovering = false;
     busy = false;
     switchFailure = undefined;
-    pendingFor = undefined;
     limits = {};
     forgotten = [];
     beforeControl = undefined;
@@ -319,18 +279,6 @@ describe('neo.preferences.set', () => {
       },
       updateSession: async (sessionId: string, updates: Partial<Session>) => {
         updated.push([sessionId, updates]);
-        if (busy && updates.config && 'autoCompactPercent' in updates.config) {
-          const { autoCompactPercent, ...rest } = updates.config;
-          pendingFor = { sessionId, percent: autoCompactPercent ?? null };
-          await db.updateSession(sessionId, {
-            config: rest,
-            metadata: {
-              ...db.getSession(sessionId)!.metadata,
-              pendingAutoCompactPercent: autoCompactPercent ?? null,
-            },
-          });
-          return;
-        }
         await db.updateSession(sessionId, updates);
       },
       createSession: async (params: unknown) => {
@@ -345,21 +293,6 @@ describe('neo.preferences.set', () => {
       events
     );
     service.repo.reserveBinding({ sessionId: 'neo:root', kind: 'neo', projectId: null });
-    events.subscribe(
-      'session.updated',
-      ({ sessionId, processingState }) => {
-        if (processingState?.status !== 'idle' || pendingFor?.sessionId !== sessionId) return;
-        const session = db.getSession(sessionId);
-        if (!session) return;
-        const { sessionId: _id, percent } = pendingFor;
-        pendingFor = undefined;
-        db.updateSession(sessionId, {
-          config: { ...session.config, autoCompactPercent: percent ?? undefined },
-          metadata: { ...session.metadata, pendingAutoCompactPercent: undefined },
-        });
-      },
-      { subscriberName: 'test-idle-percent-flush' }
-    );
   });
   afterEach(() => {
     service.dispose();
@@ -454,7 +387,7 @@ describe('neo.preferences.set', () => {
     const fallback = { model: opus.id, provider: opus.provider, thinkingLevel: 'off' as const };
     const base = { model: flash.id, provider: flash.provider, thinkingLevel: 'off' as const };
     await invoke('neo.front.model.set', { ...base, fallbacks: [fallback] });
-    await invoke('neo.front.model.set', { ...base, autoCompactPercent: 70 });
+    await invoke('neo.front.model.set', base);
     expect(db.getGlobalSettings().neo?.front?.model?.fallbacks).toEqual([fallback]);
     await invoke('neo.front.model.set', { ...base, fallbacks: [] });
     expect(db.getGlobalSettings().neo?.front?.model?.fallbacks).toEqual([]);
@@ -478,6 +411,7 @@ describe('neo.preferences.set', () => {
       { enabled: true },
       { fallbacks: [{ ...input, enabled: true }] },
       { fallbacks: [{ ...input, autoCompactPercent: 60 }] },
+      { autoCompactPercent: 60 },
     ]) {
       expect(await invoke('neo.front.model.set', { ...input, ...extra })).toMatchObject({
         kind: 'failed',
@@ -486,113 +420,15 @@ describe('neo.preferences.set', () => {
     }
   });
 
-  test('front model keeps its own auto-compact percentage', async () => {
-    const input = { model: flash.id, provider: flash.provider, thinkingLevel: 'off' as const };
-    expect(await invoke('neo.front.model.set', { ...input, autoCompactPercent: 65 })).toMatchObject(
-      { value: { ok: true, preferences: { ...input, autoCompactPercent: 65 } } }
-    );
-    expect(db.getGlobalSettings().neo?.front?.model?.autoCompactPercent).toBe(65);
-    expect(db.getGlobalSettings().neo?.preferences).toBeUndefined();
-  });
-
-  test.each([
-    [1, 10],
-    [70, 70],
-    ['70', 70],
-    [101, 100],
-  ])('clamps percentage %j to %s and exposes it in settings/snapshot', async (input, expected) => {
-    const preference = {
+  test('a saved preference leaves the Neo session compaction setting alone', async () => {
+    await invoke('neo.preferences.set', {
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
       thinkingLevel: 'off',
-      autoCompactPercent: input,
-    };
-    expect(await invoke('neo.preferences.set', preference)).toMatchObject({
-      value: { ok: true, preferences: { autoCompactPercent: expected } },
-    });
-    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({ autoCompactPercent: expected });
-    expect(await invoke('neo.snapshot', {})).toMatchObject({
-      value: { preferences: { autoCompactPercent: expected, saved: true } },
-    });
-  });
-
-  test.each([70.5, 'seventy', null, true, Number.NaN, Number.POSITIVE_INFINITY])(
-    'rejects invalid percentage %s without saving',
-    async (autoCompactPercent) => {
-      const result = await invoke('neo.preferences.set', {
-        model: 'claude-opus',
-        provider: 'anthropic',
-        thinkingLevel: 'off',
-        autoCompactPercent,
-      });
-      expect(result).toMatchObject({ kind: 'failed', code: 'invalid_input' });
-      expect(db.getGlobalSettings().neo?.preferences).toBeUndefined();
-    }
-  );
-
-  test('writes the ordinary session setting only for Neo without a special restart', async () => {
-    const base = {
-      model: 'deepseek-v4-flash',
-      provider: 'deepseek' as const,
-      thinkingLevel: 'off' as const,
-    };
-    for (const id of ['neo:root', 'ordinary', 'worker']) {
-      if (id !== 'neo:root') await db.createSession(createTestSession(id));
-      await db.updateSession(id, { config: { ...(await db.getSession(id)!.config), ...base } });
-    }
-    service.repo.reserveBinding({ sessionId: 'worker', kind: 'worker', projectId: null });
-    const percentage = async (id: string) =>
-      (await getSessionContextModelInfo(db.getSession(id)!))?.autoCompactPercent;
-    busy = true;
-    await invoke('neo.preferences.set', { ...base, autoCompactPercent: 70 });
-    expect(updated).toContainEqual([
-      'neo:root',
-      expect.objectContaining({ config: expect.objectContaining({ autoCompactPercent: 70 }) }),
-    ]);
-    busy = false;
-    for (const id of ['neo:root', 'ordinary', 'worker']) {
-      const event = await events.publish('session.updated', {
-        sessionId: id,
-        processingState: { status: 'idle' },
-      });
-      expect(event.failures).toEqual([]);
-      expect(await percentage(id)).toBe(id === 'neo:root' ? 70 : 80);
-    }
-    const info = await getSessionContextModelInfo(db.getSession('neo:root')!);
-    expect(contextBudgetThreshold(info!.contextWindow!, info!.autoCompactPercent)).toBe(700_000);
-    expect(
-      buildProviderSettings('deepseek', info!.contextWindow, info!.id, info!.autoCompactPercent)
-        ?.autoCompactWindow
-    ).toBe(700_000 + autoCompactReserveTokens('deepseek'));
-    expect(buildProviderSettings('anthropic', 1_000_000, 'claude-opus', 70)).toBeUndefined();
-    expect(await getSessionContextModelInfo(db.getSession('ordinary')!)).toMatchObject({
-      autoCompactPercent: 80,
-    });
-    await invoke('neo.preferences.set', base);
-    expect(await percentage('neo:root')).toBe(80);
-    expect(db.getGlobalSettings().neo?.preferences).not.toHaveProperty('autoCompactPercent');
-  });
-
-  test('updates ordinary model configuration without a Neo percentage restart', async () => {
-    await db.updateSession('neo:root', {
-      config: {
-        ...db.getSession('neo:root')!.config,
-        model: 'deepseek-v4-flash',
-        provider: 'deepseek',
-        thinkingLevel: 'off',
-      },
-    });
-    await invoke('neo.preferences.set', {
-      model: 'claude-opus',
-      provider: 'anthropic',
-      thinkingLevel: 'low',
       autoCompactPercent: 70,
     });
-    expect(db.getSession('neo:root')?.config).toMatchObject({
-      model: 'claude-opus',
-      provider: 'anthropic',
-      thinkingLevel: 'low',
-    });
+    expect(db.getGlobalSettings().neo?.preferences).not.toHaveProperty('autoCompactPercent');
+    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBeUndefined();
   });
 
   test('saves one preference, shows it in the snapshot and switches idle Neo sessions', async () => {
@@ -642,12 +478,7 @@ describe('neo.preferences.set', () => {
       provider: 'anthropic',
       thinkingLevel: 'low',
       fallbacks: [
-        {
-          model: 'deepseek-v4-flash',
-          provider: 'deepseek',
-          thinkingLevel: 'off',
-          autoCompactPercent: 40,
-        },
+        { model: 'deepseek-v4-flash', provider: 'deepseek', thinkingLevel: 'off' },
         ...fallbacks,
       ],
     });
@@ -663,7 +494,6 @@ describe('neo.preferences.set', () => {
       model: 'deepseek-v4-flash',
       provider: 'deepseek',
       thinkingLevel: 'low',
-      autoCompactPercent: 40,
     });
 
     await service.adoptSessionPick('worker-session', {
@@ -835,160 +665,6 @@ describe('neo.preferences.set', () => {
       fallbacks: [],
     });
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({ fallbacks: [] });
-  });
-
-  test('stores a percentage per model and gives the Neo session the one for the model it runs', async () => {
-    const result = await invoke('neo.preferences.set', {
-      model: 'claude-opus',
-      provider: 'anthropic',
-      thinkingLevel: 'off',
-      autoCompactPercent: 70,
-      fallbacks: [
-        {
-          model: 'deepseek-v4-flash',
-          provider: 'deepseek',
-          thinkingLevel: 'off',
-          autoCompactPercent: 101,
-        },
-      ],
-    });
-    expect(result).toMatchObject({ value: { ok: true } });
-    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
-      autoCompactPercent: 70,
-      fallbacks: [{ model: 'deepseek-v4-flash', autoCompactPercent: 100 }],
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(70);
-    await db.updateSession('neo:root', {
-      config: {
-        ...db.getSession('neo:root')!.config,
-        model: 'deepseek-v4-flash',
-        provider: 'deepseek',
-      },
-    });
-    switchFailure = 'refused';
-    await service.saveModelPreference(db.getGlobalSettings().neo!.preferences!);
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(100);
-    switchFailure = 'pending';
-    await service.saveModelPreference(db.getGlobalSettings().neo!.preferences!);
-    expect(db.getSession('neo:root')?.config).toMatchObject({
-      model: 'deepseek-v4-flash',
-      autoCompactPercent: 100,
-    });
-  });
-
-  test('a mid-run switch to a model without an entry drops the old percent at once', async () => {
-    await invoke('neo.preferences.set', {
-      model: 'deepseek-v4-flash',
-      provider: 'deepseek',
-      thinkingLevel: 'off',
-      fallbacks: [
-        {
-          model: 'claude-opus',
-          provider: 'anthropic',
-          thinkingLevel: 'off',
-          autoCompactPercent: 35,
-        },
-      ],
-    });
-    await db.updateSession('neo:root', {
-      config: {
-        ...db.getSession('neo:root')!.config,
-        model: 'claude-opus',
-        provider: 'anthropic',
-        autoCompactPercent: 35,
-      },
-    });
-    busy = true;
-    const config = {
-      ...db.getSession('neo:root')!.config,
-      model: 'deepseek-v4-flash',
-      provider: 'deepseek' as const,
-    };
-    await db.updateSession('neo:root', { config });
-    await events.publish('session.updated', {
-      sessionId: 'neo:root',
-      source: 'model-switch',
-      session: { config },
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(undefined);
-    expect(db.getSession('neo:root')?.metadata.pendingAutoCompactPercent).toBe(undefined);
-    busy = false;
-  });
-
-  test('a busy percent edit stays deferred while a switch is merely pending', async () => {
-    await invoke('neo.preferences.set', {
-      model: 'claude-opus',
-      provider: 'anthropic',
-      thinkingLevel: 'off',
-      autoCompactPercent: 35,
-      fallbacks: [{ model: 'deepseek-v4-flash', provider: 'deepseek', thinkingLevel: 'off' }],
-    });
-    busy = true;
-    await invoke('neo.preferences.set', {
-      model: 'deepseek-v4-flash',
-      provider: 'deepseek',
-      thinkingLevel: 'off',
-      fallbacks: [
-        {
-          model: 'claude-opus',
-          provider: 'anthropic',
-          thinkingLevel: 'off',
-          autoCompactPercent: 50,
-        },
-      ],
-    });
-    expect(db.getSession('neo:root')?.config.model).toBe('claude-opus');
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(35);
-    busy = false;
-    await events.publish('session.updated', {
-      sessionId: 'neo:root',
-      processingState: { status: 'idle' },
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(50);
-  });
-
-  test('a mid-run switch to a fallback gives the Neo session that model percentage', async () => {
-    await invoke('neo.preferences.set', {
-      model: 'claude-opus',
-      provider: 'anthropic',
-      thinkingLevel: 'off',
-      autoCompactPercent: 70,
-      fallbacks: [
-        {
-          model: 'deepseek-v4-flash',
-          provider: 'deepseek',
-          thinkingLevel: 'off',
-          autoCompactPercent: 80,
-        },
-      ],
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(70);
-    const config = {
-      ...db.getSession('neo:root')!.config,
-      model: 'deepseek-v4-flash',
-      provider: 'deepseek' as const,
-    };
-    await db.updateSession('neo:root', { config });
-    await events.publish('session.updated', {
-      sessionId: 'neo:root',
-      source: 'status',
-      session: { config },
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(70);
-    await events.publish('session.updated', {
-      sessionId: 'neo:root',
-      source: 'model-switch',
-      session: { config },
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(80);
-    const back = { ...config, model: 'claude-opus', provider: 'anthropic' as const };
-    await db.updateSession('neo:root', { config: back });
-    await events.publish('session.updated', {
-      sessionId: 'neo:root',
-      source: 'model-refusal-fallback',
-      session: { config: back },
-    });
-    expect(db.getSession('neo:root')?.config.autoCompactPercent).toBe(70);
   });
 
   test('a new Neo session starts on the preference, thinking included', async () => {

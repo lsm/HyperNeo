@@ -113,7 +113,7 @@ For web conversation media tiles, check [media-list tiles](journeys/web-conversa
 
 For automatic worker starts, check [Codex catalog fallback](journeys/codex-catalog-fallback.md), [model limits](journeys/automatic-model-limits.md), [attached daemons](journeys/attached-todo-routing.md), [provider defaults](journeys/provider-routing-defaults.md) and [harder work](journeys/harder-todo-start.md).
 
-For Neo model picks, check [inherited compaction](journeys/neo-inherited-compaction.md) after switching back in the composer.
+For Neo model settings, check [no Neo percentage](journeys/neo-no-compact-percentage.md).
 
 For Neo's mid-turn compaction, check [the hard limit](journeys/neo-hard-limit.md).
 

@@ -3,12 +3,7 @@ import { neoToolDescription } from '@hyperneo/prompts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
 import type { ModelLimit } from '@hyperneo/shared';
-import {
-  findSameModel,
-  neoCompactPercentFor,
-  readThinkingLevel,
-  resolveAutoCompactPercent,
-} from '@hyperneo/shared';
+import { findSameModel, readThinkingLevel } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { getAvailableModels } from '../model-service.ts';
@@ -25,11 +20,8 @@ export const ModelPreference = z.object({
   provider: z.string().trim().min(1).max(80),
   thinkingLevel: z.string().trim().min(1).max(40),
 });
-const ModelEntry = ModelPreference.extend({
-  autoCompactPercent: z.number().int().transform(resolveAutoCompactPercent).optional(),
-});
-const PreferenceInput = ModelEntry.extend({
-  fallbacks: z.array(ModelEntry).max(10).optional(),
+const PreferenceInput = ModelPreference.extend({
+  fallbacks: z.array(ModelPreference).max(10).optional(),
 });
 const PreferenceResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -60,9 +52,6 @@ export function requireNeoPreferenceModel(
       model: model.alias === entry.model ? model.id : entry.model,
       provider: model.provider,
       thinkingLevel,
-      ...(entry.autoCompactPercent === undefined
-        ? {}
-        : { autoCompactPercent: entry.autoCompactPercent }),
     });
   }
   return {
@@ -89,11 +78,9 @@ export function preferenceFromSession(
   const target = pick ?? pending ?? (limited ? saved : session.config);
   if (!target.model || !target.provider) return null;
   const at = { model: target.model, provider: target.provider };
-  const percent = saved ? neoCompactPercentFor(saved, at) : undefined;
   return {
     ...at,
     thinkingLevel: parseThinking(pending?.thinkingLevel ?? session.config.thinkingLevel) ?? 'off',
-    ...(percent === undefined ? {} : { autoCompactPercent: percent }),
   };
 }
 

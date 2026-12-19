@@ -105,7 +105,6 @@ import { presentNeoPublications } from './publication-presentation.ts';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { fillPrompt, NEO_PREFERENCE_CHANGED, NEO_SESSION_TRACK } from '@hyperneo/prompts';
 import { listDeclaredPackPreferences, type PackPreferenceChange } from './preference-operations.ts';
-import { neoCompactPercentFor } from '@hyperneo/shared';
 import type {
   GlobalSettings,
   MessageHub,
@@ -220,13 +219,6 @@ import { neoTodoPlaceRefusal, planNeoTodoDraft } from './todo-operations.ts';
 import { neoWorkingKey } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
-
-const MODEL_CHANGE_SOURCES = new Set([
-  'model-switch',
-  'model-switch-rollback',
-  'model-refusal-fallback',
-  'runtime-settings',
-]);
 
 type RemainingFacts = {
   todo: Parameters<typeof planNeoRemainingRecord>[0];
@@ -755,23 +747,6 @@ export class NeoService {
       },
       { subscriberName: 'neo-work-return' }
     );
-    const offModelSwitch = events.subscribe(
-      'session.updated',
-      async ({ sessionId, source }) => {
-        if (!source || !MODEL_CHANGE_SOURCES.has(source)) return;
-        if (sessionId !== this.defaultSessionId()) return;
-        const preferences = this.db.getGlobalSettings().neo?.preferences;
-        if (!preferences) return;
-        const apply =
-          source === 'model-refusal-fallback'
-            ? this.applyCompactPercent(sessionId, preferences)
-            : this.applyCompactPercentNow(sessionId, preferences);
-        await apply.catch((error) =>
-          this.log.warn('Neo auto-compact percentage not applied', error)
-        );
-      },
-      { subscriberName: 'neo-model-compact' }
-    );
     const offStatus = events.subscribe(
       'messages.statusChanged',
       ({ sessionId }) => {
@@ -797,7 +772,6 @@ export class NeoService {
       offHumanReset();
       offQueryFailure();
       offUpdated();
-      offModelSwitch();
       offStatus();
       offDeleted();
     };
@@ -862,7 +836,6 @@ export class NeoService {
     await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
     });
-    await this.applyCompactPercent(root.sessionId, saved);
     return saved;
   }
 
@@ -896,46 +869,6 @@ export class NeoService {
     sessionId: string,
     pick?: { model: string; provider: string }
   ) => Promise<void>;
-
-  private async applyCompactPercent(
-    sessionId: string,
-    preferences: NeoModelPreference
-  ): Promise<void> {
-    const session = this.db.getSession(sessionId);
-    if (!session) return;
-    const percent = neoCompactPercentFor(preferences, session.config);
-    if (
-      session.config.autoCompactPercent !== percent ||
-      session.metadata.pendingAutoCompactPercent !== undefined
-    )
-      await this.sessions.updateSession(sessionId, {
-        config: { ...session.config, autoCompactPercent: percent },
-      });
-  }
-
-  private async applyCompactPercentNow(
-    sessionId: string,
-    preferences: NeoModelPreference
-  ): Promise<void> {
-    const session = this.db.getSession(sessionId);
-    if (!session) return;
-    const percent = neoCompactPercentFor(preferences, session.config);
-    if (
-      session.config.autoCompactPercent === percent &&
-      session.metadata.pendingAutoCompactPercent === undefined
-    )
-      return;
-    const config = { ...session.config, autoCompactPercent: percent };
-    const metadata = { ...session.metadata, pendingAutoCompactPercent: undefined };
-    const live = await this.sessions.getSessionForControl(sessionId);
-    if (live) await live.updateMetadata({ config, metadata });
-    else await this.db.updateSession(sessionId, { config, metadata });
-    await this.events.publish('session.updated', {
-      sessionId,
-      source: 'update',
-      session: { config },
-    });
-  }
 
   private async alignModelPreference(
     sessionId: string,
@@ -1793,7 +1726,6 @@ export class NeoService {
         detectGit: false,
         config: {
           ...neoPromptTools(this.packBriefs(), this.standingRules(), this.packPreferences()),
-          autoCompactPercent: preference?.autoCompactPercent,
           ...(preference
             ? {
                 model: preference.model,
@@ -1977,25 +1909,6 @@ export class NeoService {
     const id = this.defaultSessionId();
     if (id) await this.alignCoordinatorConfig(id);
     if (id && this.db.getSession(id)) await this.alignNeoSkills(id);
-    const preferences = this.db.getGlobalSettings().neo?.preferences;
-    const session = id ? this.db.getSession(id) : null;
-    const metadata = session?.metadata as
-      | (NonNullable<typeof session>['metadata'] & { neoAutoCompactPercent?: number })
-      | undefined;
-    if (session && metadata?.neoAutoCompactPercent !== undefined) {
-      const ordinaryMetadata = { ...metadata, neoAutoCompactPercent: undefined };
-      await this.sessions.updateSession(session.id, {
-        config: {
-          ...session.config,
-          autoCompactPercent: preferences
-            ? neoCompactPercentFor(preferences, session.config)
-            : metadata.neoAutoCompactPercent,
-        },
-        metadata: ordinaryMetadata,
-      });
-    } else if (id && preferences) {
-      await this.applyCompactPercent(id, preferences);
-    }
   }
 
   private turnRecording() {
