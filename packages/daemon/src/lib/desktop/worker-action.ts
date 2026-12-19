@@ -11,6 +11,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { readDesktopAppBuild } from './app-build.ts';
+import { type ApprovedAttempt, decideApprovedRetry } from './approved-retry.ts';
 import {
   actionPoint,
   approvalSnapshot,
@@ -305,11 +306,25 @@ export async function prepareWorkerAction(
   expiresAt: number,
   readScope: () => Promise<WorkerActionScope>
 ) {
-  const click = action.call.tool === 'click';
   const nextDeadline = () =>
     performance.now() + Math.min(APPROVAL_HOST_BUDGET_MS, expiresAt - Date.now());
   let deadline = nextDeadline();
   let workDir: string | undefined;
+  let staleRetried = false;
+  const retry = async (attempt: ApprovedAttempt) => {
+    const wait = decideApprovedRetry(
+      action.call.tool,
+      attempt,
+      staleRetried,
+      expiresAt,
+      Date.now()
+    );
+    if (typeof wait !== 'number') return false;
+    staleRetried ||= attempt.reason === 'stale_revision';
+    await delay(wait);
+    deadline = nextDeadline();
+    return true;
+  };
   const prepare = async () => {
     for (;;) {
       if (Date.now() >= expiresAt) return { refused: 'approval_expired' };
@@ -322,25 +337,18 @@ export async function prepareWorkerAction(
         workDir
       );
       workDir ??= attempt.workDir;
-      if (!click || attempt.refused !== 'desktop_queued') return attempt;
-      await delay(1000);
-      deadline = nextDeadline();
+      if (attempt.perform) return attempt;
+      const refusal = { decision: 'refused' as const, reason: attempt.refused, dispatched: false };
+      if (!(await retry(refusal))) return attempt;
     }
   };
   const prepared = await prepare();
-  if (!prepared.perform || !click) return prepared;
+  if (!prepared.perform) return prepared;
   const first = prepared.perform;
   return {
     perform: async () => {
       let reply = await first();
-      let retriedRevision = false;
-      while (reply.decision === 'refused' && !reply.dispatched) {
-        if (reply.reason === 'desktop_queued') {
-          await delay(1000);
-          deadline = nextDeadline();
-        } else if (reply.reason === 'stale_revision' && !retriedRevision) {
-          retriedRevision = true;
-        } else break;
+      while (await retry(reply)) {
         const fresh = await prepare();
         if (!fresh.perform) return { ...reply, reason: fresh.refused };
         reply = await fresh.perform();
