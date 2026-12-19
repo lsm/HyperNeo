@@ -35,6 +35,22 @@ const cases: Case[] = [
       ],
     },
   },
+  {
+    providerId: 'deepseek',
+    authorization: (key) => `Bearer ${key}`,
+    replies: {
+      'https://api.deepseek.com/user/balance': {
+        is_available: true,
+        balance_infos: [{ currency: 'CNY', total_balance: '110.50' }],
+      },
+    },
+    expected: {
+      supported: true,
+      provider: 'deepseek',
+      windows: [],
+      balances: [{ label: 'Balance', amount: 110.5, currency: 'CNY' }],
+    },
+  },
 ];
 
 const run = resolve(process.argv.at(-1)!);
