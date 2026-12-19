@@ -31,17 +31,22 @@ A starting card that lists apps gets one more choice:
 | --- | --- | --- |
 | Fill forms, move between pages | no card | no card |
 | Sign in or fill a card with 1Password | no card | no card |
-| Confirm an email address or phone number during an order | no card | a card |
-| A button whose effect is unclear, such as "Confirm" or "Book now" | a card | a card |
+| "Confirm", "Submit" or "Book now" before the site has a way to charge | the worker decides | a card |
+| The same buttons once the site has a way to charge | a card | a card |
+| Confirm an email address or phone number | the worker decides | a card |
 | Pay | one card | one card |
 | Delete, send a message to someone, change an account, accept terms on their own | a card | a card |
 | Use a site the starting card does not list | a card | today's rules |
 
+In Whole task the worker, not a word list, decides what an ordinary button does. It has read
+the pages and knows whether "Confirm" only opens the next one. The host steps in where a wrong
+guess could cost money.
+
 In Step by step, one card can cover up to five contact confirmations in a row, as a `step`
-card does today. Each unclear button gets its own card, which names the button, page and site
-and says that pressing it may place the order and charge a saved payment method. It also
-shows any total on the page, or says that the page could not be read in full. With
-`payment: self` or `fillStop` the human presses unclear buttons too.
+card does today. Each other button gets its own card. A card for an unclear button names the
+button, page and site and says that pressing it may place the order and charge a saved payment
+method. It also shows any total on the page, or says that the page could not be read in full.
+With `payment: self` or `fillStop` the human presses such a button.
 
 The card names the apps and the sites, and says in one line that payment will be
 asked for separately. CAPTCHAs stay with the human. The Mac's own app dialog does
@@ -58,47 +63,60 @@ The goal is two cards in Whole task, start and pay, and at most five in Step by 
 holds for an order where:
 
 - the preferences are `signIn: saved`, `formFill: fill` and `payment: confirmed`;
-- every site is listed, every button names what it does, and at most three contact
-  confirmations appear one at a time;
+- every site is listed, and Step by step meets at most three buttons that need a card before
+  payment;
 - the host supports the rules below, and each card is answered before it expires.
 
-Each unclear button and each unlisted site adds a card. The daemon does not enforce a
-count: when in doubt, the host asks.
+In Whole task, a "Confirm" between entering the card and paying adds one card, and so does an
+unlisted site. The daemon does not enforce a count.
 
 Payment always asks in this version. A later change may let the human set an amount
 limit on the starting card; it is not part of this design.
 
-## The commitment gate
+## Who decides what a button does
 
-One host rule decides whether an input may commit the human to something. It runs in both
-modes, before any grant, and also for an input a card approved. Today a `step` card with the
-label "Confirm" passes on a checkout page, because its stated purpose is text from the
-worker, and other approved inputs skip the guard.
+### The worker
 
-1. **Commits by name.** Labels that pay, buy, order, transfer, send, delete, remove, accept
-   terms, or save and change account settings, in both languages the guard knows. Each needs
-   its own card of the matching kind.
-2. **Payment evidence.** The window contains a card number, expiry or security code field,
-   or a total or amount due next to a money value. Then a button with a committing word
-   anywhere in its label needs a payment card: pay, buy, order, transfer, confirm, submit,
-   book, complete, reserve, checkout, subscribe and place. Send, delete and remove keep their
-   own kind from rule 1, so "Remove item" beside a total needs a delete card.
-3. **Contact confirmation.** "Confirm" or "Submit" followed only by email or phone number, in
-   both languages, on a page that shows an order total but no password field, card field or
-   saved payment method. This is the one exception to rule 2, because order summaries sit
-   beside these buttons. A postal address is not included: confirming one is often the last
-   step of an order with a saved card.
-   Without the total it counts as unclear: the same words on an account page can replace a
-   recovery address.
-4. **Unclear.** A bare Confirm, Submit, Book or Accept, a label that confirms a code, typing
-   into a one-time code field, or Return in a text field. Each needs its own card. A code can
-   release a bank payment as its last digit is typed, and Return can submit any form. The
-   worker clicks the labelled button instead of pressing Return where there is one.
-5. **Incomplete read.** If the window read is truncated or degraded, rule 3 does not apply.
+With each click, key press or code entry, the worker states the effect it expects:
+`continue`, `payment`, `send`, `delete`, `account` or `terms`. It judges from the pages it has
+seen: whether it is signed in, whether a payment method was given, what the page asks and what
+comes next. Anything but `continue` needs a card of that kind. If it cannot tell, it asks. The
+audit record keeps the stated effect and the label, so a wrong judgement can be found.
 
-Whole task lets rule 3 through without a card. A `step` card covers rule 3 and nothing else.
-The daemon sends the kind of the approved card with the input. If the gate asks for a payment
-card and the card is of another kind, the host sends nothing and returns `payment_card_required`.
+In Whole task the host accepts `continue` unless one of its own checks below says otherwise. In
+Step by step the statement does not save a card.
+
+### The host
+
+The host checks facts, in both modes, before any grant and also for an input a card approved.
+Today a `step` card with the label "Confirm" passes on a checkout page, and other approved
+inputs skip the guard.
+
+1. **Commits by name.** Labels that pay, buy, place an order, transfer, send, delete, remove,
+   accept terms, or save and change account settings, in both languages the guard knows. Each
+   needs its own card of the matching kind, whatever the worker stated.
+2. **The site can charge.** From the first moment the host sees a card field, a saved payment
+   method or a wallet button on an origin during this todo, or a 1Password card is filled there,
+   that origin can charge. From then on these inputs need a payment card: a button with
+   confirm, submit, book, complete, reserve, checkout, subscribe, place or order in its label,
+   Return in a text field, and typing a one-time code. The host remembers this per todo and
+   origin until the todo ends, so a last page that shows no price is still covered. After a host
+   restart the origin counts as able to charge until the todo ends.
+3. **Contact confirmation.** "Confirm" or "Submit" followed only by email or phone number is
+   left to the worker even after rule 2 applies.
+
+Before rule 2 applies, a bare "Confirm", "Submit" or "Book now", a total on the page, Return in
+a search or travel form and a sign-in code need no card in Whole task. The site has nothing to
+charge.
+
+If the window read is truncated or degraded, the host uses what it already knows about the
+origin. A `step` card covers contact confirmations and nothing else. The daemon sends the kind of
+the approved card with the input. If the gate asks for a payment card and the card is of another
+kind, the host sends nothing and returns `payment_card_required`.
+
+When rule 2 asks for a payment card on a button that turns out not to be the last one, the
+amount may be missing. The worker then uses a card for an unclear button, which carries the
+warning above, and the host accepts it for that one button.
 
 ## One button, one card
 
@@ -172,8 +190,8 @@ not affected.
   before a foreground retry.
 - Native browser controls, such as the address bar and tabs, stay usable.
 
-The gate, the site check and the evidence check are pure functions over the window read, in
-a new `desktop_commitment.rs`. Reading a frame's origin needs a new field from the driver.
+The gate and the site check are pure functions over the window read and the remembered origins,
+in a new `desktop_commitment.rs`. Reading a frame's origin needs a new field from the driver.
 Until it exists, a target inside a nested frame returns `site_not_approved`.
 
 The build reply gains a list of supported features. The daemon reads it when a card is shown,
@@ -203,8 +221,8 @@ window read:
 - **Choices.** The state of every radio button, checkbox and menu in the window. The card does
   not list them; they are kept to notice a change.
 
-If the amount is missing or ambiguous, the report returns `payment_not_verified` and the human
-makes the final press.
+If the amount is missing or ambiguous, the report returns `payment_not_verified`. The worker
+may then ask with a card for an unclear button, or the human makes the final press.
 
 The daemon sends the same facts with the approved input. The host checks them in its last read
 before the press, and again before a foreground retry. If the origin, path, button, amount,
@@ -226,8 +244,11 @@ expects up front, so this card stays rare.
 
 ## What this does not protect against
 
-- A label can lie. A site that calls its payment button "Next" and shows no total or
-  card field is not caught. The worker is still told to ask before paying.
+- The worker can be wrong. If the human is already signed in to a site that keeps a saved card,
+  and no page in this task has shown it, the host does not know the site can charge. A button
+  such as "Confirm" then rests on the worker's judgement. Buttons that say they pay or place an
+  order still ask. This is accepted: asking at every "Confirm" made the tool too tiring to use.
+- A label can lie. A site that calls its payment button "Next" is caught only by the worker.
 - A shop can show one payee or amount and charge another. The card shows what the page shows.
 - A payment method chosen inside a frame the read cannot see can change after approval without
   being noticed. The card says when the method was not shown.
@@ -244,12 +265,12 @@ expects up front, so this card stays rare.
 
 ## Alternatives considered
 
-- **Let unclear buttons through when the page shows no payment.** It saves a card, but a
-  page can charge a saved card without showing a price. One extra card is the better error.
+- **Ask at every unclear button.** An earlier version of this design did. It is safer in rare
+  cases, but many sites use "Confirm" for "next", and the human asked for convenience first.
 - **Longer `step` plans.** The worker cannot list every input before it has seen the
   pages, so a plan breaks at the first surprise and asks again.
-- **Let the worker decide what counts as payment.** The model would then authorize
-  itself. It still asks early, but the host is the check.
+- **Let the worker decide everything, payment included.** The human wants to approve each
+  payment, so the host keeps its own check once the site can charge.
 - **Authorize by time.** The risk depends on the task, not on how long it has run.
 
 ## Change plan
@@ -266,8 +287,8 @@ estimate by half.
    Estimate: 6 files, 270 lines, 340 test lines.
 3. **Feature list** in the build reply, read by the daemon.
    Estimate: 3 files, 40 lines, 60 test lines.
-4. **Build the commitment gate** as pure functions, not called.
-   Estimate: 2 files, 210 lines, 300 test lines.
+4. **Build the commitment gate** as pure functions, with the remembered origins, not called.
+   Estimate: 2 files, 230 lines, 320 test lines.
 5. **Payment card** with its facts, checked by the daemon and by the host's last read.
    Estimate: 8 files, 290 lines, 320 test lines.
 6. **Wire the gate** before every grant and approved input, and let a `step` plan name a
@@ -277,8 +298,9 @@ estimate by half.
    Estimate: 7 files, 160 lines, 200 test lines.
 8. **Frame origin** field in the driver, upstream first, then the pin.
    Estimate: 3 files, 60 lines, 60 test lines.
-9. **Host task grant**: the site check and the focus step.
-   Estimate: 4 files, 190 lines, 240 test lines.
+9. **Host task grant**: the site check, the focus step and the worker's stated effect with its
+   audit record.
+   Estimate: 6 files, 240 lines, 300 test lines.
 10. **Stop on close** for calls and approved inputs waiting in the host.
     Estimate: 4 files, 90 lines, 140 test lines.
 11. **Site card.**
@@ -292,23 +314,24 @@ mean step by step.
 
 ## Proof
 
-- Unit tests for each gate rule in both languages: a bare "Confirm" with and without a
-  total, "Confirm email" beside a total and on an account page, "Confirm code", typing a one-time
-  code, Return in a field, "Save changes"
-  on an account page, and a truncated read.
+- Unit tests for each gate rule in both languages: a bare "Confirm", Return in a field and a
+  one-time code, each before and after the site can charge; "Pay" stated as `continue`; a last
+  page without a price after a card was filled; "Save changes"; a truncated read; a host restart.
+- A search form with "Confirm" on a site the worker is not signed in to: expect no card.
+- A wizard whose first three pages end in "Confirm", then a card page, then "Pay": expect two
+  cards in Whole task.
 - A local shop page driven by a real worker and the desktop app, with preferences set:
   sign in, fill the form, confirm the email, choose a card, pay. Expect two cards in Whole
   task and at most five in Step by step, none repeated. A timer changes the page throughout
   and the 1Password suggestion starts out of view.
-- The same page with a bare "Book now" button: expect one more card.
+- The same page with "Book now" before the card is entered: expect no extra card in Whole task.
 - After the payment card opens, change in turn the amount due, the payee, a
   visible method and the selected saved card while its digits are hidden: expect
   no payment from the old card and a new one that names the change. Change an advertised
   price: expect no new card.
 - A page with two different totals and no amount due now, or with two invoices and two payment
   buttons: expect no payment card.
-- "Confirm address" beside a total and a saved card: expect a payment card. "Remove item" beside
-  a total: expect a delete card.
+- "Confirm address" beside a saved card: expect a card. "Remove item" there: expect a delete card.
 - An approved `step` or account card on a button that needs a payment card: expect no input.
 - A password field in an unlisted frame inside a listed page: expect no fill.
 - Unrelated text changing beside an open delete or account card: expect the same card.
