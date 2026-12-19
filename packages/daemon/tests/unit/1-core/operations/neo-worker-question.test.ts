@@ -140,6 +140,47 @@ test('a passed check completes human-blocked work while its unanswered card stay
   }
 });
 
+test('a passed check waits for an open desktop approval before completing the todo', async () => {
+  const { db, store } = setup();
+  const pass = () =>
+    store.recompute(
+      store.getTodo('todo')!,
+      {},
+      5,
+      { state: 'done', evidence: 'Observed outcome' },
+      async () => {}
+    );
+  try {
+    const card = store.askQuestion(
+      'approval',
+      'ask',
+      {
+        text: 'Pay now',
+        kind: 'choice',
+        options: ['Approve', "Don't approve"],
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todoId: 'todo',
+        action: {
+          kind: 'payment',
+          app: 'com.example.fixture',
+          summary: 'Pay now',
+          call: { tool: 'click', args: { element_token: 'fixture' } },
+        },
+      },
+      3
+    );
+    await pass();
+    expect(store.getTodo('todo')).toMatchObject({ state: 'blocked', blockedBy: 'waiting' });
+    store.retireActionCard(card, 6);
+    await pass();
+    expect(store.getTodo('todo')).toMatchObject({ state: 'done', evidence: 'Observed outcome' });
+  } finally {
+    db.close();
+  }
+});
+
 test.each([
   ['wrong worker', { adapter: 'hyperneo', id: 'stranger' }, report],
   ['wrong daemon', { adapter: 'hyperneo', id: 'worker', daemon: 'other' }, report],

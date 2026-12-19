@@ -331,6 +331,35 @@ test('a linked question defaults to its todo check and explicit retireWhen overr
   }
 });
 
+test('a desktop approval outlives its todo check and closes only on its own check', async () => {
+  const f = fixture();
+  try {
+    const approval = {
+      text: 'Pay now',
+      kind: 'choice' as const,
+      options: ['Approve', "Don't approve"],
+      multiple: false,
+      noLabel: null,
+      yesLabel: null,
+      todoId: f.todo.id,
+      action: {
+        kind: 'payment' as const,
+        app: 'com.example.fixture',
+        summary: 'Pay now',
+        call: { tool: 'click', args: { element_token: 'fixture' } },
+      },
+    };
+    const inherited = f.store.askQuestion('inherited', 'ask', approval, 2);
+    expect(await f.retire(inherited, f.todo, 3)).toBeNull();
+    expect(f.store.getQuestion(inherited.id)?.state).toBe('open');
+    expect(f.notes).toEqual([]);
+    const own = f.store.askQuestion('own', 'ask', { ...approval, retireWhen: f.check }, 4);
+    expect(await f.retire(own, f.todo, 5)).toMatchObject({ state: 'retired' });
+  } finally {
+    f.db.close();
+  }
+});
+
 test.each([
   null,
   { done: false, evidence: null },
