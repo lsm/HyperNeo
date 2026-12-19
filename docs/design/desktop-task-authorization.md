@@ -70,8 +70,11 @@ below, and each card is answered before it expires.
 The goal for an ordinary order is two cards in Whole task and at most five in Step by step. An
 unlisted site can add one. The daemon does not enforce a count.
 
-Payment always asks in this version. A later change may let the human set an amount
-limit on the starting card; it is not part of this design.
+Payment, sending, deleting, account changes and terms ask when the label names them or the worker
+states them. After a payment method has appeared, the buttons of rule 4 ask too. A generic label
+such as "Next" that the worker wrongly states as `continue` is not caught; see "What this does not
+protect against". A later change may let the human set an amount limit on the starting card; it is
+not part of this design.
 
 ## Who decides what a button does
 
@@ -367,7 +370,10 @@ and the pressing.
   and no page in this task has offered it, the host does not know the site can charge. A button
   such as "Confirm" then rests on the worker's judgement. Buttons that say they pay or place an
   order still ask. This is accepted: asking at every "Confirm" made the tool too tiring to use.
-- A label can lie. A site that calls its payment button "Next" is caught only by the worker.
+- A label can lie. A button labelled "Next" that pays, sends, deletes, changes an account or
+  accepts terms is caught only by the worker's stated effect. After a payment method has appeared,
+  a payment button named with one of rule 4's words still asks; a bare "Next" does not. The audit
+  record keeps the label and stated effect so such a miss can be found.
 - A shop can show one payee or amount and charge another. The card shows what the page shows.
 - A payment method chosen inside a frame the read cannot see can change after approval without
   being noticed. The card says when the method was not shown.
