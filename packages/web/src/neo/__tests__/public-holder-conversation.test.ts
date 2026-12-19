@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { NeoSnapshot } from '@hyperneo/shared/types/neo-snapshot';
 import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation-ask';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 import {
   admitNeoPublicHolderScope,
   projectNeoPublicHolderConversation,

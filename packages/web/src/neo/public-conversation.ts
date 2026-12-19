@@ -13,6 +13,7 @@ import type { SearchQuestion } from './standalone-search-question.ts';
 import { neoQuestionText } from './todo-status.ts';
 import {
   type NeoAskState,
+  type NeoTimelineRow,
   type NeoPublicationState,
   publicationConversationId,
 } from './useNeoTimeline.ts';
@@ -38,10 +39,10 @@ export type NeoPublicConversation = {
 type Sources = {
   asks: NeoAskState;
   publications: NeoPublicationState;
+  rows: readonly NeoTimelineRow[];
   noticeGroups?: readonly NeoSessionNoticeGroup[];
   wakes?: readonly NeoConversationWake[];
   cards?: readonly NeoAskEntry[];
-  answeredCards?: readonly NeoAnsweredCard[];
   standaloneQuestions?: readonly NeoQuestionEntry[];
 };
 type Gate = { value: Sources } | { reason: NeoPublicConversation };
@@ -59,10 +60,10 @@ export function admitNeoPublicSources(
   rootSessionId: string | null,
   asks: NeoAskState,
   publications: NeoPublicationState,
+  rows: readonly NeoTimelineRow[],
   noticeGroups?: readonly NeoSessionNoticeGroup[],
   wakes?: readonly NeoConversationWake[],
   cards?: readonly NeoAskEntry[],
-  answeredCards?: readonly NeoAnsweredCard[],
   standaloneQuestions?: readonly NeoQuestionEntry[]
 ): Gate {
   const id = publicationConversationId(rootSessionId);
@@ -71,10 +72,10 @@ export function admitNeoPublicSources(
         value: {
           asks,
           publications,
+          rows,
           noticeGroups,
           wakes,
           cards,
-          answeredCards,
           standaloneQuestions,
         },
       }
@@ -119,31 +120,26 @@ export function presentNeoPublicConversation({
   noticeGroups = [],
   wakes = [],
   cards = [],
-  answeredCards = [],
+  rows,
   standaloneQuestions = [],
 }: Sources): NeoPublicConversation {
   const originKey = (origin: NeoAskItem['askOrigin']) =>
     JSON.stringify([origin.sessionId, origin.messageId]);
   const origins = new Map(asks.items.map((ask) => [originKey(ask.askOrigin), ask]));
-  const entries: NeoPublicEntry[] = [
-    ...asks.items.map(
-      (ask): NeoPublicEntry => ({
-        kind: 'ask',
-        key: JSON.stringify([ask.conversationId, 'ask', ask.requestId]),
-        ask,
-      })
-    ),
-    ...publications.items.map(
-      (publication): NeoPublicEntry => ({
-        kind: 'publication',
-        key: JSON.stringify([publication.conversationId, 'publication', publication.publicationId]),
-        publication,
-        replyTo: publication.askOrigin
-          ? (origins.get(originKey(publication.askOrigin)) ?? null)
-          : null,
-      })
-    ),
-  ];
+  const history = rows.map((row): NeoPublicEntry => {
+    const { key } = row;
+    if (row.kind === 'human') return { kind: 'ask', key, ask: row.ask };
+    if (row.kind === 'answer') return { kind: 'answer', key, answer: row.answer };
+    const { publication } = row;
+    return {
+      kind: 'publication',
+      key,
+      publication,
+      replyTo: publication.askOrigin
+        ? (origins.get(originKey(publication.askOrigin)) ?? null)
+        : null,
+    };
+  });
   const at = (entry: NeoPublicEntry) => {
     switch (entry.kind) {
       case 'question':
@@ -160,17 +156,11 @@ export function presentNeoPublicConversation({
         return Date.parse(entry.publication.createdAt);
     }
   };
-  const sequence = (entry: NeoPublicEntry) =>
-    entry.kind === 'ask'
-      ? entry.ask.sequence
-      : entry.kind === 'publication'
-        ? entry.publication.sequence
-        : 0;
   const from =
-    asks.hasEarlier || publications.hasEarlier
-      ? Math.min(...entries.map(at), ...answeredCards.map((answer) => answer.answeredAt))
-      : -Infinity;
-  const answered = new Set(answeredCards.map((answer) => answer.questionId));
+    asks.hasEarlier || publications.hasEarlier ? (rows[0]?.timeMs ?? Infinity) : -Infinity;
+  const answered = new Set(
+    rows.flatMap((row) => (row.kind === 'answer' ? [row.answer.questionId] : []))
+  );
   const questionRows = (questions: readonly NeoQuestionEntry[], entry?: NeoAskEntry) =>
     questions
       .filter(
@@ -185,7 +175,7 @@ export function presentNeoPublicConversation({
           question,
         })
       );
-  entries.push(
+  const extras: NeoPublicEntry[] = [
     ...wakes
       .filter((wake) => wake.firedAt >= from)
       .map(
@@ -204,13 +194,6 @@ export function presentNeoPublicConversation({
           group,
         })
       ),
-    ...answeredCards.map(
-      (answer): NeoPublicEntry => ({
-        kind: 'answer',
-        key: JSON.stringify([asks.conversationId, 'answer', answer.questionId]),
-        answer,
-      })
-    ),
     ...cards
       .filter((entry) => entry.inConversation)
       .flatMap((entry) => questionRows(entry.questions, entry)),
@@ -219,19 +202,23 @@ export function presentNeoPublicConversation({
         ({ sessionId }) =>
           !sessionId?.startsWith('neo:') || sessionId === `neo:${asks.conversationId}`
       )
-    )
-  );
+    ),
+  ];
   const rank = { ask: 0, publication: 1, notices: 2, wake: 3, question: 4, answer: 5 };
-  const sortId = (entry: NeoPublicEntry) =>
-    entry.kind === 'answer' ? entry.answer.questionId : entry.key;
   const standalone = (entry: NeoPublicEntry) => entry.kind === 'question' && !entry.entry;
-  entries.sort(
-    (a, b) =>
-      Number(standalone(a)) - Number(standalone(b)) ||
-      at(a) - at(b) ||
-      (a.kind === b.kind ? sequence(a) - sequence(b) : rank[a.kind] - rank[b.kind]) ||
-      (sortId(a) < sortId(b) ? -1 : sortId(a) > sortId(b) ? 1 : 0)
-  );
+  const compare = (a: NeoPublicEntry, b: NeoPublicEntry) =>
+    Number(standalone(a)) - Number(standalone(b)) ||
+    at(a) - at(b) ||
+    rank[a.kind] - rank[b.kind] ||
+    (a.key < b.key ? -1 : a.key > b.key ? 1 : 0);
+  const entries: NeoPublicEntry[] = [];
+  let next = 0;
+  for (const extra of extras.sort(compare)) {
+    while (next < history.length && compare(history[next], extra) < 0)
+      entries.push(history[next++]);
+    entries.push(extra);
+  }
+  for (; next < history.length; next++) entries.push(history[next]);
   return {
     conversationId: asks.conversationId,
     status:
@@ -252,10 +239,10 @@ export const projectNeoPublicConversation = (
     'rootSessionId',
     'asks',
     'publications',
+    'rows',
     'noticeGroups',
     'wakes',
     'cards',
-    'answeredCards',
     'standaloneQuestions',
   ])
   .pipe(
@@ -264,10 +251,10 @@ export const projectNeoPublicConversation = (
       'rootSessionId',
       'asks',
       'publications',
+      'rows',
       'noticeGroups',
       'wakes',
       'cards',
-      'answeredCards',
       'standaloneQuestions',
     ],
     'result:conversation'
@@ -278,10 +265,10 @@ export const projectNeoPublicConversation = (
   rootSessionId: string | null,
   asks: NeoAskState,
   publications: NeoPublicationState,
+  rows: readonly NeoTimelineRow[],
   noticeGroups?: readonly NeoSessionNoticeGroup[],
   wakes?: readonly NeoConversationWake[],
   cards?: readonly NeoAskEntry[],
-  answeredCards?: readonly NeoAnsweredCard[],
   standaloneQuestions?: readonly NeoQuestionEntry[]
 ) => NeoPublicConversation;
 

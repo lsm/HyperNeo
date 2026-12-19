@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 import {
   admitNeoPublicSources,
   presentNeoPublicConversation,
-  projectNeoPublicConversation,
+  projectNeoPublicConversation as projectRows,
   requireNeoPublicIdentities,
 } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation, fixtureRows } from './timeline-fixture.ts';
 import type { NeoAskState } from '../useNeoTimeline.ts';
 import type { NeoPublicationState } from '../useNeoTimeline.ts';
 
@@ -91,7 +92,7 @@ describe('card questions in the conversation', () => {
         { ...standalone[0], id: 'other', sessionId: 'neo:other' },
       ],
     };
-    const result = presentNeoPublicConversation(sources);
+    const result = presentNeoPublicConversation({ ...sources, rows: [] });
     expect(keys(result)).toEqual(['q-0', 'worker']);
   });
 
@@ -101,6 +102,7 @@ describe('card questions in the conversation', () => {
       ({ askId: _askId, ...question }) => ({ ...question, sessionId: root, replyTo: ['ask-1'] })
     );
     const result = presentNeoPublicConversation({
+      rows: fixtureRows(asks([later]), publications([])),
       asks: { ...asks([later]), hasEarlier: true },
       publications: publications([]),
       standaloneQuestions: standalone.reverse(),
@@ -284,36 +286,15 @@ describe('durable public conversation projection', () => {
     });
   });
 
-  it('orders independent ledger timestamps deterministically with asks first on ties', () => {
-    const laterAsk = { ...ask(2), createdAt: '2026-09-30T20:00:01.000Z' };
-    const earlierReply = { ...publication(2), createdAt: '2026-09-30T19:59:59.000Z' };
-    const a = [laterAsk, ask()];
-    const p = [publication(), earlierReply];
-    const first = projectNeoPublicConversation(root, asks(a), publications(p));
-    const reordered = projectNeoPublicConversation(
-      root,
-      asks([...a].reverse()),
-      publications([...p].reverse())
-    );
-    expect(first.entries).toEqual(reordered.entries);
-    expect(
-      first.entries.map((entry) =>
-        entry.kind === 'ask'
-          ? entry.ask.requestId
-          : entry.kind === 'publication'
-            ? entry.publication.publicationId
-            : entry.kind === 'notices'
-              ? entry.group.id
-              : entry.kind === 'wake'
-                ? entry.wake.scheduleId
-                : entry.kind === 'question'
-                  ? entry.question.id
-                  : entry.answer.questionId
-      )
-    ).toEqual(['publication-2', 'ask-1', 'publication-1', 'ask-2']);
-    expect(a[0]).toBe(laterAsk);
-    expect(p[0].publicationId).toBe('publication-1');
-    expect(first.entries[2].key).toBe(reordered.entries[2].key);
+  it('keeps timeline keys and server order even when local sequence order differs', () => {
+    const a = asks([ask(), ask(2)]);
+    const p = publications();
+    const rows = fixtureRows(a, p)
+      .reverse()
+      .map((row, i) => ({ ...row, key: 'server-' + i }));
+    const result = projectRows(root, a, p, rows);
+    expect(result.entries.map((entry) => entry.key)).toEqual(['server-0', 'server-1', 'server-2']);
+    expect(result.entries[0]).toMatchObject({ kind: 'publication', replyTo: ask() });
   });
 
   it.each(['idle', 'loading', 'unavailable', 'ready'] as const)(
@@ -336,7 +317,7 @@ describe('durable public conversation projection', () => {
       const result = projectNeoPublicConversation(sessionId, asks(), publications());
       expect(result.status).toBe('unavailable');
       expect(result.entries).toEqual([]);
-      expect(admitNeoPublicSources(sessionId, asks(), publications())).toHaveProperty('reason');
+      expect(admitNeoPublicSources(sessionId, asks(), publications(), [])).toHaveProperty('reason');
     }
   );
 
@@ -360,12 +341,12 @@ describe('durable public conversation projection', () => {
       };
       const a = asks(variants(ask(), ask(2)));
       const p = publications(variants(publication(), publication(2)));
-      expect(requireNeoPublicIdentities({ asks: a, publications: publications() })).toHaveProperty(
-        'reason'
-      );
-      expect(requireNeoPublicIdentities({ asks: asks(), publications: p })).toHaveProperty(
-        'reason'
-      );
+      expect(
+        requireNeoPublicIdentities({ rows: [], asks: a, publications: publications() })
+      ).toHaveProperty('reason');
+      expect(
+        requireNeoPublicIdentities({ rows: [], asks: asks(), publications: p })
+      ).toHaveProperty('reason');
       expect(projectNeoPublicConversation(root, a, publications()).entries).toEqual([]);
       expect(projectNeoPublicConversation(root, asks(), p).entries).toEqual([]);
     }
@@ -379,7 +360,7 @@ describe('durable public conversation projection', () => {
       askOrigin: { ...ask().askOrigin, messageId: `ask-${i}` },
     }));
     expect(
-      requireNeoPublicIdentities({ asks: asks(many), publications: publications() })
+      requireNeoPublicIdentities({ rows: [], asks: asks(many), publications: publications() })
     ).toHaveProperty('value');
   });
 
@@ -392,9 +373,9 @@ describe('durable public conversation projection', () => {
 
   it('refuses an ask id that contradicts its immutable original message', () => {
     const a = asks([{ ...ask(), askOrigin: { ...ask().askOrigin, messageId: 'other' } }]);
-    expect(requireNeoPublicIdentities({ asks: a, publications: publications() })).toHaveProperty(
-      'reason'
-    );
+    expect(
+      requireNeoPublicIdentities({ rows: [], asks: a, publications: publications() })
+    ).toHaveProperty('reason');
     expect(projectNeoPublicConversation(root, a, publications()).entries).toEqual([]);
   });
 });

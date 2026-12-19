@@ -91,7 +91,7 @@ function Probe() {
   const { asks, publications, ...timelineState } = useNeoTimeline(root);
   return (
     <NeoPublicConversation
-      conversation={projectNeoPublicConversation(root, asks, publications)}
+      conversation={projectNeoPublicConversation(root, asks, publications, timelineState.rows)}
       onRetry={timelineState.retry}
       onLoadEarlier={timelineState.loadEarlier}
     />

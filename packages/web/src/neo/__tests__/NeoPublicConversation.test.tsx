@@ -16,7 +16,8 @@ import { connectionState } from '../../lib/state.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { NeoConversation } from '../NeoConversation.tsx';
 import { NeoPublicConversation, PendingAsk, publicAskText } from '../NeoPublicConversation.tsx';
-import { neoCardReplyLines, projectNeoPublicConversation } from '../public-conversation.ts';
+import { neoCardReplyLines } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 import type { NeoAskEntry } from '@hyperneo/shared/types/neo-ask';
 import { neoMessageAnchor } from '../reply-context.ts';
 

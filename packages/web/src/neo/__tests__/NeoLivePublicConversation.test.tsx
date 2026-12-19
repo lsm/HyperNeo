@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { SessionStore } from '../../lib/session-store.ts';
 import { connectionState } from '../../lib/state.ts';
 import { NeoLive } from '../NeoLive.tsx';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 import { projectNeoPublicHolderConversation } from '../public-holder-conversation.ts';
 import type { NeoAskState } from '../useNeoTimeline.ts';
 import type { NeoPublicationState } from '../useNeoTimeline.ts';

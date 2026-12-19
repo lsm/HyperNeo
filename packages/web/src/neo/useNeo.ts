@@ -289,10 +289,10 @@ export function useNeo() {
     snapshot?.sessionId ?? null,
     asks,
     publications,
+    timeline.rows,
     snapshot?.sessionNoticeGroups,
     snapshot?.wakes,
     snapshot?.todoAsks,
-    answeredCards,
     snapshot?.standaloneQuestions
   );
   return {

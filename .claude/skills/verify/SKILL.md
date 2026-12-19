@@ -132,6 +132,8 @@ For browser cleanup, follow [Verify the desktop sweep](journeys/desktop-sweep.md
 
 For timeline RPC registration, run the [Linux before-and-after gate](journeys/neo-timeline-rpc.md).
 
+For two Web builds already using the timeline RPC, compare [history placement](journeys/neo-timeline-placement.md).
+
 For the Web reader on the timeline RPC, run the [before-and-after browser journey](journeys/neo-timeline-web.md).
 
 For desktop capacity, follow [Fill the desktop slots](journeys/desktop-capacity.md).

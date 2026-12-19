@@ -3,7 +3,7 @@ import { cleanup, render, waitFor } from '@testing-library/preact';
 import { options } from 'preact';
 import { afterEach, describe, expect, it } from 'vitest';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = `neo:${conversationId}`;

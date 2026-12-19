@@ -8,7 +8,7 @@ import type { SessionStore } from '../../lib/session-store.ts';
 import { NeoComposer } from '../NeoComposer.tsx';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
 import type { NeoDraft, NeoQuote } from '../neo-intake.ts';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 
 vi.mock('../NeoPreferences.tsx', () => ({ NeoPreferences: () => null }));
 vi.mock('../NeoVoice.tsx', () => ({ NeoVoice: () => null }));

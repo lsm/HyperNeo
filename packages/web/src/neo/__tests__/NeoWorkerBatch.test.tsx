@@ -3,7 +3,7 @@ import { afterEach, expect, it } from 'vitest';
 import type { NeoSessionMessage } from '@hyperneo/shared/types/neo-session-message';
 import type { NeoAskItem } from '../conversation-ask-client.ts';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 
 const run = process.env.VERIFY_NEO_BATCH_RUN;
 const evidence = {

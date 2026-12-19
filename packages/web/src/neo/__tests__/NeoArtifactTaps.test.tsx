@@ -9,7 +9,7 @@ import { connectionState } from '../../lib/state.ts';
 import { artifactPreviewStack } from '../../lib/artifact-preview-store.ts';
 import { NeoAskTodos } from '../NeoAskTodos.tsx';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 import { testAskEntry, testTodo } from './neo-test-views.ts';
 
 type AttachedQuestionEntry = NeoQuestionEntry & { askId: string };
