@@ -123,14 +123,14 @@ test.each([
             ? native
               ? nativeCompactionUsage
               : kind === 'neo1m'
-                ? 310000
+                ? 260000
                 : oneM
                   ? 905000
                   : neo
                     ? 190000
                     : 125000
             : turn === 1 && kind === 'neo1m'
-              ? 290000
+              ? 240000
               : 1000;
         if (manual) usage = daemon && turn === 1 ? 125000 : 1000;
         content =
@@ -469,7 +469,7 @@ test.each([
         autoCompactThreshold: native
           ? expect.any(Number)
           : neo
-            ? Math.min(300000, capacity - 33000)
+            ? Math.min(250000, capacity - 33000)
             : (capacity * percent) / 100,
         isAutoCompactEnabled: true,
       });
@@ -531,7 +531,7 @@ test.each([
         const debug = await readFile(join(run, 'sdk-debug.log'), 'utf8');
         const windows = [...debug.matchAll(/effectiveWindow=(\d+)/g)].map((m) => Number(m[1]));
         expect(windows.length).toBeGreaterThan(0);
-        expect(new Set(windows)).toEqual(new Set([313000]));
+        expect(new Set(windows)).toEqual(new Set([263000]));
         expect(debug).toContain('thresholdSource=settings');
       }
       expect(summaryCalls).toBeGreaterThan(0);

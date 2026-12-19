@@ -22,7 +22,7 @@ export interface ModelInfo {
   effortLevels?: Array<'low' | 'medium' | 'high' | 'xhigh' | 'max'>;
 }
 
-export const NEO_COMPACTION_DEFAULTS = { turnEndTokens: 150_000, hardLimitTokens: 300_000 };
+export const NEO_COMPACTION_DEFAULTS = { turnEndTokens: 150_000, hardLimitTokens: 250_000 };
 export const NEO_COMPACTION_BOUNDS = {
   turnEndTokens: { min: 50_000, max: 2_000_000 },
   hardLimitTokens: { min: 100_000, max: 2_000_000 },

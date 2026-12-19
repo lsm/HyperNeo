@@ -452,7 +452,7 @@ describe('neo.preferences.set', () => {
     expect(neoSessionHardLimit(db, db.getSession('neo:root')!, 1_000_000)).toBe(500_000);
     await invoke('neo.preferences.set', { ...base, compaction: {} });
     expect(saved()?.compaction).toBeUndefined();
-    expect(neoSessionHardLimit(db, db.getSession('neo:root')!, 1_000_000)).toBe(300_000);
+    expect(neoSessionHardLimit(db, db.getSession('neo:root')!, 1_000_000)).toBe(250_000);
   });
 
   test('refuses a turn-end limit at or above the hard limit', async () => {

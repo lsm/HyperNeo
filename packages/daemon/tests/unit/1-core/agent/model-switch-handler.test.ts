@@ -591,7 +591,7 @@ describe('ModelSwitchHandler', () => {
           const queryObject = { setModel: setModelSpy } as unknown as Query;
           queryCompactionSettings.set(queryObject, {
             autoCompactPercent: undefined,
-            hardLimitTokens: 300_000,
+            hardLimitTokens: 250_000,
           });
           handler = createHandler({
             queryObject,

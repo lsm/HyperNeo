@@ -155,7 +155,7 @@ test('shows the limits a small window really gets', () => {
     return shown;
   };
   expect(fields(128_000)).toEqual(['off', '128']);
-  expect(fields(1_000_000)).toEqual(['150', '300']);
+  expect(fields(1_000_000)).toEqual(['150', '250']);
 });
 
 test('refuses a limit pair out of order without saving', async () => {
