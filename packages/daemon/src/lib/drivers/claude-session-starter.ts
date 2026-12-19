@@ -74,7 +74,7 @@ async function openStarter(
   const folder = join(dirname(deps.helperDir), 'claude-desktop-starter');
   const live = new Set(
     (await deps.liveSessions())
-      .filter((session) => !policy || session.owner === 'desktop')
+      .filter((session) => !policy || (session.owner === 'desktop' && !session.spare))
       .map((session) => session.sessionId)
   );
   const known = knownStarters(await loadClaudeDesktopRecords(deps, new Map()), folder);

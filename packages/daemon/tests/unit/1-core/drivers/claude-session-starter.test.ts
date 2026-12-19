@@ -114,6 +114,19 @@ describe('createClaudeSessionStarter', () => {
     expect(f.started).toEqual([]);
   });
 
+  test('a starter Desktop holds only as a spare is not running', async () => {
+    const f = fixture();
+    f.addDeadStarter('idle');
+    f.addSpare('idle');
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    expect(result).toMatchObject({ reason: { reason: 'not_delivered' } });
+    expect(
+      (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
+    ).toBe(true);
+    expect(f.opened).toEqual([]);
+    expect(f.started).toEqual([]);
+  });
+
   test('starts each session once through one reused starter and leaves its hook off', async () => {
     const f = fixture();
     const start = createClaudeSessionStarter(f.deps);
