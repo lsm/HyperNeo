@@ -83,6 +83,12 @@ const MORE_PROVIDERS: BuiltInProviderPreset[] = [
     description: 'Open coding models routed by OpenCode Go',
   },
   {
+    providerId: 'command-code',
+    displayName: 'Command Code',
+    authType: 'api_key',
+    description: 'Open and closed models. The Go plan has no API access',
+  },
+  {
     providerId: 'deepseek',
     displayName: 'DeepSeek',
     authType: 'api_key',

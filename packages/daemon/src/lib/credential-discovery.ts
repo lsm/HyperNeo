@@ -168,6 +168,12 @@ const BUILT_IN_PROVIDER_ENV_MAP: BuiltInProviderEnvMapping[] = [
     authType: 'api_key',
   },
   {
+    providerId: 'command-code',
+    displayName: 'Command Code',
+    envVar: 'COMMAND_CODE_API_KEY',
+    authType: 'api_key',
+  },
+  {
     providerId: 'deepseek',
     displayName: 'DeepSeek',
     envVar: 'DEEPSEEK_API_KEY',

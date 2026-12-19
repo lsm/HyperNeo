@@ -6,6 +6,7 @@ import { MinimaxProvider } from './minimax-provider.js';
 import { DeepSeekProvider } from './deepseek-provider.js';
 import { OpenRouterProvider } from './openrouter-provider.js';
 import { OpencodeProvider } from './opencode-provider.js';
+import { CommandCodeProvider } from './command-code-provider.ts';
 import { OllamaProvider } from './ollama-provider.js';
 import { AnthropicToCodexBridgeProvider } from './anthropic-to-codex-bridge-provider.js';
 import {
@@ -48,6 +49,7 @@ const BUILT_IN_PROVIDER_FACTORIES: Record<string, () => Provider> = {
   ollama: () => new OllamaProvider({ kind: 'local' }),
   'ollama-cloud': () => new OllamaProvider({ kind: 'cloud' }),
   'anthropic-codex': () => new AnthropicToCodexBridgeProvider(),
+  'command-code': () => new CommandCodeProvider(),
 };
 
 const BUILT_IN_PROVIDER_IDS = [...Object.keys(BUILT_IN_PROVIDER_FACTORIES), COPILOT_PROVIDER_ID];
