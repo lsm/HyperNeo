@@ -18,6 +18,7 @@ import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 
 test('card handoff reads require an exact stored reference and sanitize HTML', async () => {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'card-handoff-')));
+  process.env.HYPERNEO_WORKER_ROOT = root;
   const mailbox = createMailboxTestDb();
   try {
     createNeoTables(mailbox.db);
@@ -269,5 +270,6 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
   } finally {
     mailbox.close();
     rmSync(root, { recursive: true, force: true });
+    delete process.env.HYPERNEO_WORKER_ROOT;
   }
 });

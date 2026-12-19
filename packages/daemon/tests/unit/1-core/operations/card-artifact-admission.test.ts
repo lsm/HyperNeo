@@ -12,6 +12,7 @@ test('checks mixed saved and published handoffs against verified local bytes', a
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'card-admission-')));
   const prior = process.env.HYPERNEO_DATA_DIR;
   process.env.HYPERNEO_DATA_DIR = root;
+  process.env.HYPERNEO_WORKER_ROOT = root;
   try {
     const drafts = join(root, 'handoffs', 'worker', 'drafts');
     mkdirSync(drafts, { recursive: true });
@@ -48,6 +49,7 @@ test('checks mixed saved and published handoffs against verified local bytes', a
   } finally {
     if (prior === undefined) delete process.env.HYPERNEO_DATA_DIR;
     else process.env.HYPERNEO_DATA_DIR = prior;
+    delete process.env.HYPERNEO_WORKER_ROOT;
     rmSync(root, { recursive: true, force: true });
   }
 });

@@ -305,6 +305,7 @@ describe('publication speech follows the committed version', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'reply-handoff-')));
     const previous = process.env.HYPERNEO_DATA_DIR;
     process.env.HYPERNEO_DATA_DIR = dir;
+    process.env.HYPERNEO_WORKER_ROOT = dir;
     try {
       const drafts = join(dir, 'handoffs', 'worker', 'drafts');
       mkdirSync(drafts, { recursive: true });
@@ -351,6 +352,7 @@ describe('publication speech follows the committed version', () => {
     } finally {
       if (previous === undefined) delete process.env.HYPERNEO_DATA_DIR;
       else process.env.HYPERNEO_DATA_DIR = previous;
+      delete process.env.HYPERNEO_WORKER_ROOT;
       rmSync(dir, { recursive: true, force: true });
     }
   });

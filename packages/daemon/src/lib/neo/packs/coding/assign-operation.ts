@@ -12,7 +12,7 @@ import {
 import { workerSandboxOn } from '../../../drivers/worker-sandbox.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { homedir, hostname } from 'node:os';
-import { getNeoReadCheckoutPath } from './read-checkout-path.ts';
+import { isNeoReadCheckoutPath } from './read-checkout-path.ts';
 import { realpath } from 'node:fs/promises';
 import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import { z } from 'zod';
@@ -98,7 +98,6 @@ async function admit(input: Input, deps: Deps): Promise<Gate<Assignment>> {
 }
 
 async function repositoryProjectFolder(db: Database, name: string): Promise<string | null> {
-  const view = getNeoReadCheckoutPath(...(name.split('/') as [string, string]));
   const identity = `repository:github.com/${name.toLowerCase()}`;
   const folders = await gatewayFor(db).call(
     codingSessionAssignmentReads,
@@ -107,7 +106,7 @@ async function repositoryProjectFolder(db: Database, name: string): Promise<stri
     hostname()
   );
   for (const folder of folders) {
-    if (folder === view) continue;
+    if (isNeoReadCheckoutPath(folder)) continue;
     try {
       const resolved = await realpath(folder);
       const root = spawnProcess(['git', 'rev-parse', '--show-toplevel'], {

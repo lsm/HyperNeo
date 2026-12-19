@@ -29,6 +29,7 @@ beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'project-start-place-'));
   vi.stubEnv('HYPERNEO_DATA_DIR', join(root, 'data'));
   vi.stubEnv('HOME', join(root, 'home'));
+  vi.stubEnv('HYPERNEO_WORKER_ROOT', join(root, 'data'));
   mkdirSync(join(root, 'home'));
   mkdirSync(join(root, 'workspace'));
   db = new Database(':memory:');

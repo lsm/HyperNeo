@@ -19,13 +19,18 @@ import {
 } from '../../../../src/lib/drivers/worker-sandbox';
 
 let dataDir: string;
+let workers: string;
 beforeEach(() => {
   dataDir = mkdtempSync(join(tmpdir(), 'worker-data-'));
   process.env.HYPERNEO_DATA_DIR = dataDir;
+  workers = mkdtempSync(join(tmpdir(), 'worker-root-'));
+  process.env.HYPERNEO_WORKER_ROOT = workers;
 });
 afterEach(() => {
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(workers, { recursive: true, force: true });
   delete process.env.HYPERNEO_DATA_DIR;
+  delete process.env.HYPERNEO_WORKER_ROOT;
 });
 
 test('release removes an empty scratch root and keeps sibling and evidence locations', async () => {
@@ -44,7 +49,7 @@ test('release removes an empty scratch root and keeps sibling and evidence locat
     await releaseWorkerSandbox(first);
     expect(existsSync(a.TMPDIR)).toBe(false);
     expect(existsSync(join(b.TMPDIR, 'sibling'))).toBe(true);
-    expect(existsSync(join(dataDir, 'work', 'scratch'))).toBe(true);
+    expect(existsSync(join(workers, 'work', 'scratch'))).toBe(true);
     expect(a.HYPERNEO_EVIDENCE).toBeUndefined();
     expect(existsSync(legacy)).toBe(true);
     expect(existsSync(a.HYPERNEO_BUILDS)).toBe(true);

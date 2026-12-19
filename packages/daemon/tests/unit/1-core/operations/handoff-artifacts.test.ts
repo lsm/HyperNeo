@@ -54,6 +54,7 @@ describe('worker handoff artifact operation contract', () => {
     root = realpathSync(mkdtempSync(join(tmpdir(), 'handoff-contract-')));
     before = process.env.HYPERNEO_DATA_DIR;
     process.env.HYPERNEO_DATA_DIR = root;
+    process.env.HYPERNEO_WORKER_ROOT = root;
     mailbox = createMailboxTestDb();
     status = 'active';
     mkdirSync(drafts(), { recursive: true });
@@ -63,6 +64,7 @@ describe('worker handoff artifact operation contract', () => {
     mailbox.close();
     if (before === undefined) delete process.env.HYPERNEO_DATA_DIR;
     else process.env.HYPERNEO_DATA_DIR = before;
+    delete process.env.HYPERNEO_WORKER_ROOT;
     rmSync(root, { recursive: true, force: true });
   });
 
@@ -98,6 +100,17 @@ describe('worker handoff artifact operation contract', () => {
     rmSync(join(root, 'workspaces'), { recursive: true });
     expect((await invoke('handoff.read', { reference })).kind).toBe('read');
     expect(readdirSync(join(root, 'handoffs', sessionId, 'published'))).toHaveLength(1);
+  });
+
+  test('publishes a draft left under the legacy data-root drafts directory', async () => {
+    const workers = join(root, 'workers');
+    process.env.HYPERNEO_WORKER_ROOT = workers;
+    mkdirSync(workers, { recursive: true });
+    const published = await publish();
+    expect(published.kind).toBe('published');
+    expect(
+      readFileSync((published.reference as Record<string, unknown>).path as string, 'utf8')
+    ).toBe(text);
   });
 
   test('keeps both complete snapshots when the producer replaces a draft', async () => {

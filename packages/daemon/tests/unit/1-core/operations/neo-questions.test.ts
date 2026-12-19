@@ -270,6 +270,7 @@ describe('neo.question operations', () => {
     const dir = realpathSync(mkdtempSync(join(tmpdir(), 'question-handoff-')));
     const previous = process.env.HYPERNEO_DATA_DIR;
     process.env.HYPERNEO_DATA_DIR = dir;
+    process.env.HYPERNEO_WORKER_ROOT = dir;
     const h = setup();
     try {
       const drafts = join(dir, 'handoffs', 'worker', 'drafts');
@@ -308,6 +309,7 @@ describe('neo.question operations', () => {
       h.db.close();
       if (previous === undefined) delete process.env.HYPERNEO_DATA_DIR;
       else process.env.HYPERNEO_DATA_DIR = previous;
+      delete process.env.HYPERNEO_WORKER_ROOT;
       rmSync(dir, { recursive: true, force: true });
     }
   });

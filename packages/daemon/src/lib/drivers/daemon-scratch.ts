@@ -128,7 +128,7 @@ export async function collectDaemonScratch(
     throw error;
   });
   if (!registry?.isDirectory() || (process.getuid && registry.uid !== process.getuid())) return;
-  for (const name of await readdir(directory)) {
+  outer: for (const name of await readdir(directory)) {
     if (!/^hn-[a-f0-9]{12}\.json$/.test(name)) continue;
     const path = join(directory, name);
     try {
@@ -152,13 +152,23 @@ export async function collectDaemonScratch(
       )
         continue;
       const runtime = workerWorkLocations(lease.root).scratch;
-      const entry = await lstat(runtime).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      });
-      if (entry && (!entry.isDirectory() || entry.dev !== lease.dev || entry.ino !== lease.ino))
-        continue;
-      if (entry) await releaseWorkerSandbox(lease.root);
+      const legacy = join(
+        getDataDir(),
+        'work',
+        'scratch',
+        basename(workerWorkLocations(lease.root).scratch)
+      );
+      const stat = (folder: string) =>
+        lstat(folder).catch((error: NodeJS.ErrnoException) => {
+          if (error.code === 'ENOENT') return null;
+          throw error;
+        });
+      for (const folder of [runtime, legacy]) {
+        const entry = await stat(folder);
+        if (entry && (!entry.isDirectory() || entry.dev !== lease.dev || entry.ino !== lease.ino))
+          continue outer;
+        if (entry) await releaseWorkerSandbox(lease.root);
+      }
       await unlink(path);
     } catch (error) {
       onError(error);

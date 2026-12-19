@@ -71,7 +71,7 @@
   },
   "coreAppend": {
     "lines": 549,
-    "sha256": "ce951a5d4991de1699140a480919d63ff98943d962086152db783f55da2abc0e",
+    "sha256": "e316e5dd2862d2abbb85d1bc5d5a10f21a239d7bd1c8cedcb591a461088efdbb",
     "units": [
       {
         "file": "packages/daemon/src/storage/repositories/neo-publication-repository.ts",
@@ -252,24 +252,24 @@
       {
         "file": "packages/daemon/src/lib/handoffs/outbox.ts",
         "name": "HandoffName",
-        "start": 17,
-        "end": 22,
+        "start": 18,
+        "end": 23,
         "lines": 6,
         "sha256": "910d73050755b8c004affca007f32de992c0cd737642c78bcc9bcd62737b0af7"
       },
       {
         "file": "packages/daemon/src/lib/handoffs/outbox.ts",
         "name": "HandoffReference",
-        "start": 23,
-        "end": 31,
+        "start": 24,
+        "end": 32,
         "lines": 9,
         "sha256": "7b94affc1018b192224ed0b2d0202cbd3670a82d21bbcce9c96bd86cdb4c9814"
       },
       {
         "file": "packages/daemon/src/lib/handoffs/outbox.ts",
         "name": "PublicHandoffReference",
-        "start": 33,
-        "end": 35,
+        "start": 34,
+        "end": 36,
         "lines": 3,
         "sha256": "13cddbf4f7f09d1657e8deff70ed245237787c505b3682e627433c73c858cb1b"
       },

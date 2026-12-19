@@ -25,12 +25,13 @@ function git(cwd: string, ...args: string[]) {
   return result.stdout.trim();
 }
 const dataRoot = process.env.HYPERNEO_DATA_DIR ?? '';
+const workersRoot = join(process.env.HOME ?? '', 'HyperNeo', 'Workers');
 const workLocations: Record<string, Record<string, string>> = {};
 function assertWorkLocations(env: Record<string, string>, route: string) {
-  assert(env.HYPERNEO_WORKTREES === join(dataRoot, 'worktrees'), `${route} HYPERNEO_WORKTREES must be the data-root worktrees dir`);
+  assert(env.HYPERNEO_WORKTREES === join(workersRoot, 'worktrees'), `${route} HYPERNEO_WORKTREES must be the worker-root worktrees dir`);
   assert.equal(env.HYPERNEO_EVIDENCE, undefined, `${route} must not assign hidden evidence`);
-  assert(env.HYPERNEO_BUILDS?.startsWith(join(dataRoot, 'work', 'builds')), `${route} HYPERNEO_BUILDS must sit under the data root`);
-  assert(env.TMPDIR?.startsWith(join(dataRoot, 'work', 'scratch')), `${route} TMPDIR must be the per-session scratch dir`);
+  assert(env.HYPERNEO_BUILDS?.startsWith(join(workersRoot, 'work', 'builds')), `${route} HYPERNEO_BUILDS must sit under the worker root`);
+  assert(env.TMPDIR?.startsWith(join(workersRoot, 'work', 'scratch')), `${route} TMPDIR must be the per-session scratch dir`);
   for (const path of [env.HYPERNEO_WORKTREES, env.HYPERNEO_BUILDS, env.TMPDIR, env.XDG_CACHE_HOME])
     assert(existsSync(path), `${route} work location must be created on demand: ${path}`);
   workLocations[route] = {

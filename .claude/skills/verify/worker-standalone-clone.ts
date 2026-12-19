@@ -43,7 +43,7 @@ const latest = git(remote, 'rev-parse', 'HEAD');
 writeFileSync(join(source, 'code.txt'), 'human dirty bytes');
 const fixture = fileURLToPath(new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url));
 const resumeArgs = join(run, 'evidence/resume-args.json');
-writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume')) writeFileSync(${JSON.stringify(resumeArgs)}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) {\n  if (process.cwd().startsWith(${JSON.stringify(join(run, 'data/claude-worktrees') + '/')})) writeFileSync('failed-start.txt', 'synthetic uncommitted output');\n  process.exit(1);\n}\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
+writeFileSync(join(run, 'bin/claude'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nif (process.argv.includes('--session-id') && !process.argv[process.argv.indexOf('-n') + 1]?.startsWith('desktop-helper-')) { writeFileSync(${JSON.stringify(join(run, 'evidence/worker-cwd'))}, process.cwd()); writeFileSync(${JSON.stringify(join(run, 'evidence/worker-launch.json'))}, JSON.stringify({ settings: process.argv[process.argv.indexOf('--settings') + 1], brief: process.argv[process.argv.indexOf('--append-system-prompt') + 1] })); }\nif (process.argv.includes('--resume')) writeFileSync(${JSON.stringify(resumeArgs)}, JSON.stringify(process.argv.slice(2)));\nif (existsSync(${JSON.stringify(join(run, 'fail-cli'))})) {\n  if (process.cwd().startsWith(${JSON.stringify(join(run, 'home/HyperNeo/Workers/claude-worktrees') + '/')})) writeFileSync('failed-start.txt', 'synthetic uncommitted output');\n  process.exit(1);\n}\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 writeFileSync(join(run, 'bin/script'), `#!/usr/bin/env bun\nimport { existsSync, writeFileSync } from 'node:fs';\nimport { join } from 'node:path';\nif (existsSync(${JSON.stringify(join(run, 'fail-import'))})) { writeFileSync(join(process.cwd(), 'retained-human-note.txt'), 'Synthetic human bytes during handoff'); process.exit(1); }\nprocess.argv.push('--synthetic-desktop-import');\nawait import(${JSON.stringify(fixture)});\n`, { mode: 0o700 });
 for (const name of ['open', 'gh']) writeFileSync(join(run, 'bin', name), '#!/bin/sh\nexit 1\n', { mode: 0o700 });
 const evidence: unknown[] = [];
@@ -80,7 +80,7 @@ try {
   const worker = readFileSync(join(run, 'evidence/worker-cwd'), 'utf8');
   const launch = JSON.parse(readFileSync(join(run, 'evidence/worker-launch.json'), 'utf8'));
   const workerEnv = JSON.parse(launch.settings).env;
-  assert.equal(workerEnv.HYPERNEO_WORKTREES, join(run, 'data/worktrees'));
+  assert.equal(workerEnv.HYPERNEO_WORKTREES, join(run, 'home/HyperNeo/Workers/worktrees'));
   assert(launch.brief.includes(workerEnv.HYPERNEO_WORKTREES));
   assert(!existsSync(join(worker, '.git/hyperneo-worker-sandbox')));
   const legacy = join(run, 'home/focus/worktrees/legacy');

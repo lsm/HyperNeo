@@ -11,6 +11,7 @@ import {
 import fs, { link, unlink } from 'node:fs/promises';
 import { join, relative, resolve, sep } from 'node:path';
 import { z } from 'zod';
+import { workerRoot } from '../data-dir.ts';
 import { secretName } from '../secret-file-name.ts';
 
 export const HANDOFF_CHUNK_BYTES = 256 * 1024;
@@ -58,9 +59,9 @@ function directory(dataDir: string, parts: string[]): string {
   return path;
 }
 
-export function handoffDraftDirectory(dataDir: string, sessionId: string): string {
+export function handoffDraftDirectory(root: string, sessionId: string): string {
   if (!sessionId || sessionId.length > 200) throw new Error('invalid_session');
-  return directory(dataDir, ['handoffs', encodeURIComponent(sessionId), 'drafts']);
+  return directory(root, ['handoffs', encodeURIComponent(sessionId), 'drafts']);
 }
 
 async function daemonIdentity(dataDir: string, create = false): Promise<string> {
@@ -217,12 +218,23 @@ export async function readPublicHandoff(
 }
 
 export async function publishHandoff(dataDir: string, sessionId: string, name: string) {
-  const draft = join(handoffDraftDirectory(dataDir, sessionId), HandoffName.parse(name));
+  const parsed = HandoffName.parse(name);
+  const regular = async (path: string) =>
+    (await fs.stat(path, { throwIfNoEntry: false }))?.isFile() ?? false;
+  let drafts = workerRoot();
+  let draft = join(handoffDraftDirectory(drafts, sessionId), parsed);
+  if (!(await regular(draft))) {
+    const legacy = join(handoffDraftDirectory(dataDir, sessionId), parsed);
+    if (await regular(legacy)) {
+      drafts = dataDir;
+      draft = legacy;
+    }
+  }
   const staged = join(
     directory(dataDir, ['handoffs', encodeURIComponent(sessionId), '.staging']),
     randomUUID()
   );
-  const { file, initial } = await regularFile(dataDir, draft);
+  const { file, initial } = await regularFile(drafts, draft);
   let created = false;
   try {
     const snapshot = await fs.open(staged, 'wx', 0o600);

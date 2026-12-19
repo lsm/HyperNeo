@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join, normalize } from 'node:path';
-import { getDataDir } from './data-dir.ts';
+import { workerRoot } from './data-dir.ts';
 import { hashString32 } from './runtime-hash.ts';
 
 export function encodeRepoPath(repoPath: string): string {
@@ -21,10 +21,16 @@ export function getProjectShortKey(repoPath: string): string {
   return `${sanitized}-${hash8}`;
 }
 
-function resolveWorktreeProjectDir(gitRoot: string, onCollision?: (message: string) => void) {
+const defaultProjectsBase = () =>
+  process.env.TEST_WORKTREE_BASE_DIR || join(workerRoot(), 'projects');
+
+function resolveWorktreeProjectDir(
+  gitRoot: string,
+  onCollision?: (message: string) => void,
+  projects = defaultProjectsBase()
+) {
   const normalizedGitRoot = normalize(gitRoot).replace(/\\/g, '/');
   const shortKey = getProjectShortKey(normalizedGitRoot);
-  const projects = process.env.TEST_WORKTREE_BASE_DIR || join(getDataDir(), 'projects');
   const projectDir = join(projects, shortKey);
   const sentinelFile = join(projectDir, '.hyperneo-repo-root');
 
@@ -37,15 +43,16 @@ function resolveWorktreeProjectDir(gitRoot: string, onCollision?: (message: stri
   return join(projects, encodeRepoPath(normalizedGitRoot));
 }
 
-export function lookupWorktreeBaseDir(gitRoot: string): string {
-  return join(resolveWorktreeProjectDir(gitRoot), 'worktrees');
+export function lookupWorktreeBaseDir(gitRoot: string, projects = defaultProjectsBase()): string {
+  return join(resolveWorktreeProjectDir(gitRoot, undefined, projects), 'worktrees');
 }
 
 export function getWorktreeBaseDir(
   gitRoot: string,
-  onCollision?: (message: string) => void
+  onCollision?: (message: string) => void,
+  projects = defaultProjectsBase()
 ): string {
-  const projectDir = resolveWorktreeProjectDir(gitRoot, onCollision);
+  const projectDir = resolveWorktreeProjectDir(gitRoot, onCollision, projects);
   const sentinel = join(projectDir, '.hyperneo-repo-root');
   if (!existsSync(sentinel)) {
     mkdirSync(projectDir, { recursive: true });

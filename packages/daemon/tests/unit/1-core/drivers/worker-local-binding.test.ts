@@ -25,18 +25,23 @@ import {
 let fixture: string;
 let root: string;
 let dataDir: string;
+let workers: string;
 beforeEach(() => {
   fixture = mkdtempSync(join(tmpdir(), 'worker-loopback-'));
   root = join(fixture, 'worker');
   mkdirSync(join(root, '.git/info'), { recursive: true });
   dataDir = mkdtempSync(join(tmpdir(), 'worker-data-'));
   process.env.HYPERNEO_DATA_DIR = dataDir;
+  workers = mkdtempSync(join(tmpdir(), 'worker-root-'));
+  process.env.HYPERNEO_WORKER_ROOT = workers;
 });
 afterEach(() => {
   rmSync(workerSandboxPaths(root).TMPDIR, { recursive: true, force: true });
   rmSync(fixture, { recursive: true, force: true });
   rmSync(dataDir, { recursive: true, force: true });
+  rmSync(workers, { recursive: true, force: true });
   delete process.env.HYPERNEO_DATA_DIR;
+  delete process.env.HYPERNEO_WORKER_ROOT;
 });
 
 const settings = () => JSON.parse(readFileSync(join(root, '.claude/settings.local.json'), 'utf8'));
@@ -143,13 +148,13 @@ test('an unreadable Git index preserves settings and blocks policy installation'
   expect(readFileSync(path, 'utf8')).toBe(original);
 });
 
-test('installed Claude worker settings export the data-root work locations', async () => {
+test('installed Claude worker settings export the worker-root work locations', async () => {
   await installClaudeNativeWrites(root, [join(root, 'source')]);
   const env = settings().env as Record<string, string>;
-  expect(env.HYPERNEO_WORKTREES).toBe(join(dataDir, 'worktrees'));
+  expect(env.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
   expect(env.HYPERNEO_EVIDENCE).toBeUndefined();
-  expect(env.HYPERNEO_BUILDS.startsWith(join(dataDir, 'work', 'builds'))).toBe(true);
-  expect(env.TMPDIR.startsWith(join(dataDir, 'work', 'scratch'))).toBe(true);
+  expect(env.HYPERNEO_BUILDS.startsWith(join(workers, 'work', 'builds'))).toBe(true);
+  expect(env.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
 });
 
 test('the Codex worker sandbox keeps the shared worktrees root read-only', () => {
@@ -158,10 +163,10 @@ test('the Codex worker sandbox keeps the shared worktrees root read-only', () =>
   const profile = (
     policy.config.permissions as Record<string, { filesystem: Record<string, string> }>
   )['hyperneo-worker'].filesystem;
-  expect(set.HYPERNEO_WORKTREES).toBe(join(dataDir, 'worktrees'));
+  expect(set.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
   expect(set.HYPERNEO_EVIDENCE).toBeUndefined();
-  expect(set.HYPERNEO_BUILDS.startsWith(join(dataDir, 'work', 'builds'))).toBe(true);
-  expect(set.TMPDIR.startsWith(join(dataDir, 'work', 'scratch'))).toBe(true);
+  expect(set.HYPERNEO_BUILDS.startsWith(join(workers, 'work', 'builds'))).toBe(true);
+  expect(set.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
   for (const path of [set.HYPERNEO_BUILDS, set.TMPDIR, set.XDG_CACHE_HOME]) {
     expect(profile[path]).toBe('write');
   }
@@ -186,7 +191,7 @@ test('resuming recomputes filesystem roots from the current policy', async () =>
   expect(settings().sandbox.filesystem.allowWrite).toEqual(resumed?.sandbox.filesystem.allowWrite);
 });
 
-test('resuming a pre-upgrade worker adopts the data-root runtime env', async () => {
+test('resuming a pre-upgrade worker adopts the worker-root runtime env', async () => {
   await installClaudeNativeWrites(root, [join(root, 'source')]);
   const legacy = settings();
   legacy.env = {
@@ -197,9 +202,9 @@ test('resuming a pre-upgrade worker adopts the data-root runtime env', async () 
   writeFileSync(join(root, '.claude/settings.local.json'), JSON.stringify(legacy));
   const resumed = await readClaudeWorkerSandbox(root);
   expect(resumed?.env.SYNTHETIC_WORKER_HINT).toBe('keep');
-  expect(resumed?.env.TMPDIR.startsWith(join(dataDir, 'work', 'scratch'))).toBe(true);
+  expect(resumed?.env.TMPDIR.startsWith(join(workers, 'work', 'scratch'))).toBe(true);
   expect(resumed?.env.XDG_CACHE_HOME.startsWith(resumed!.env.TMPDIR)).toBe(true);
-  expect(resumed?.env.HYPERNEO_WORKTREES).toBe(join(dataDir, 'worktrees'));
+  expect(resumed?.env.HYPERNEO_WORKTREES).toBe(join(workers, 'worktrees'));
   expect(settings().env).toEqual(resumed?.env);
 });
 

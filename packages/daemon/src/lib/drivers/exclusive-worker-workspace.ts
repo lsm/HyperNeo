@@ -1,12 +1,16 @@
 import { realpathSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { getDataDir } from '../data-dir.ts';
+import { getDataDir, workerRoot } from '../data-dir.ts';
 
 export const EXCLUSIVE_WORKSPACE_REFUSAL = 'This folder is reserved for its owning worker.';
 export class ExclusiveWorkspaceError extends Error {}
 
-export function exclusiveWorkerRoot(data = getDataDir()): string {
-  return join(data, 'worktrees', 'exclusive');
+export function exclusiveWorkerRoot(workers = workerRoot()): string {
+  return join(workers, 'worktrees', 'exclusive');
+}
+
+export function exclusiveWorkerRoots(data = getDataDir()): string[] {
+  return [exclusiveWorkerRoot(), join(data, 'worktrees', 'exclusive')];
 }
 
 function canonicalPath(path: string): string {
@@ -19,11 +23,13 @@ function canonicalPath(path: string): string {
 }
 
 export function isExclusiveWorkerPath(path: string): boolean {
-  const root = resolve(exclusiveWorkerRoot());
   const inside = (root: string, candidate: string) => {
     const entry = relative(root, candidate);
     return entry !== '..' && !entry.startsWith(`..${sep}`) && !isAbsolute(entry);
   };
   const target = resolve(path);
-  return inside(root, target) || inside(canonicalPath(root), canonicalPath(target));
+  return exclusiveWorkerRoots().some((root) => {
+    const base = resolve(root);
+    return inside(base, target) || inside(canonicalPath(base), canonicalPath(target));
+  });
 }

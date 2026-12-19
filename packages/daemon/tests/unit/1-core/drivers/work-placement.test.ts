@@ -25,7 +25,10 @@ import {
   WORKTREE_UNSAVED,
   procFolderInUse,
 } from '../../../../src/lib/drivers/work-placement';
-import { exclusiveWorkerRoot } from '../../../../src/lib/drivers/exclusive-worker-workspace';
+import {
+  exclusiveWorkerRoot,
+  isExclusiveWorkerPath,
+} from '../../../../src/lib/drivers/exclusive-worker-workspace';
 import { workerWorkKey, workerWorkLocations } from '../../../../src/lib/work-locations';
 
 const runs: string[] = [];
@@ -157,8 +160,10 @@ describe('submodule archive retention', () => {
 
 describe('legacy worktree archive preserves worker files', () => {
   const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  const priorWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
   afterEach(() => {
     process.env.HYPERNEO_DATA_DIR = priorDataDir;
+    process.env.HYPERNEO_WORKER_ROOT = priorWorkerRoot;
   });
 
   const locationsWithLegacyEvidence = (root: string) => ({
@@ -170,6 +175,7 @@ describe('legacy worktree archive preserves worker files', () => {
     const run = realpathSync(mkdtempSync(join(tmpdir(), `worker-folders-${label}-`)));
     runs.push(run);
     process.env.HYPERNEO_DATA_DIR = join(run, 'data');
+    process.env.HYPERNEO_WORKER_ROOT = join(run, 'worker-root');
     const parent = createPushedWorkerRepo(run);
     const workers = join(run, 'workers');
     const folder = join(workers, 'worker');
@@ -280,19 +286,22 @@ describe('legacy worktree archive preserves worker files', () => {
 
 describe('cleanup of a worker folder HyperNeo made', () => {
   const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+  const priorWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
   const priorPath = process.env.PATH;
   afterEach(() => {
     process.env.HYPERNEO_DATA_DIR = priorDataDir;
+    process.env.HYPERNEO_WORKER_ROOT = priorWorkerRoot;
     process.env.PATH = priorPath;
   });
 
-  function setup(protection: () => string | undefined = () => undefined) {
+  function setup(protection: () => string | undefined = () => undefined, legacyRoot = false) {
     const run = realpathSync(mkdtempSync(join(tmpdir(), 'worker-exclusive-')));
     runs.push(run);
     process.env.HYPERNEO_DATA_DIR = join(run, 'data');
+    process.env.HYPERNEO_WORKER_ROOT = join(run, 'worker-root');
     const parent = createPushedWorkerRepo(run);
     writeFileSync(join(parent.git('rev-parse', '--absolute-git-dir'), 'info/exclude'), 'dist/\n');
-    const root = exclusiveWorkerRoot();
+    const root = legacyRoot ? join(run, 'data', 'worktrees', 'exclusive') : exclusiveWorkerRoot();
     mkdirSync(root, { recursive: true });
     const folder = join(root, 'worker');
     parent.git('worktree', 'add', '-b', 'session/worker', folder, 'HEAD');
@@ -402,6 +411,13 @@ esac`);
     mkdirSync(empty);
     expect(await clean()).toMatchObject({ removed: false, reason: WORKTREE_UNSAVED[0] });
     rmSync(empty, { recursive: true });
+    expect(await clean()).toEqual({ directory: folder, removed: true });
+    expect(existsSync(folder)).toBe(false);
+  });
+
+  test('a clean folder left under the legacy data-root exclusive is still removed', async () => {
+    const { folder, clean } = setup(undefined, true);
+    expect(isExclusiveWorkerPath(folder)).toBe(true);
     expect(await clean()).toEqual({ directory: folder, removed: true });
     expect(existsSync(folder)).toBe(false);
   });

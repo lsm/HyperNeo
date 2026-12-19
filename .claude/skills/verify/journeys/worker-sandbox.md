@@ -90,35 +90,36 @@ Linux worker OS enforcement are not verified on this macOS machine.
 
 Darwin deliberately kept the short `/tmp` base because the real CLI journey
 rejects Claude's shared-temp fallback when a long path exceeds its socket
-limit; since #8999 the runtime lives under the data root instead (see below),
-so that length budget still applies to the data-root path. The SDK adapter
+limit; since #8999 the runtime lives under the worker root instead (see below),
+so that length budget still applies to the worker-root path. The SDK adapter
 fixture owns a dedicated parent with its prepared clone below it. A synthetic
 unreadable directory alongside that parent reproduces the shared-temp
 sibling-scan EACCES before the fixture fix, and must not affect the corrected
 prepared start. All owned permissions are restored in finally. Regressions
 were committed first in `311804768a`.
 
-## Data-root work locations (#8999)
+## Worker-root work locations (#8999, moved in the worker-root change)
 
-The per-worker runtime now lives under the daemon data root instead of the
-system temp base: `work/scratch/<worker key>` is the removable runtime and is
+The per-worker runtime lives under `~/HyperNeo/Workers` (the worker root,
+`workerRoot()` in `lib/data-dir.ts`, overridable with `HYPERNEO_WORKER_ROOT`)
+instead of the daemon data root: `work/scratch/<worker key>` is the removable runtime and is
 exported as `TMPDIR` (with `TMP`, `TEMP`, `CLAUDE_CODE_TMPDIR` and
 `XDG_CACHE_HOME` inside it), while `HYPERNEO_WORKTREES` (the shared
-`worktrees/` root) and `HYPERNEO_BUILDS` (`work/builds/<key>`) name the fixed output locations. The
+`worktrees/` root) and `HYPERNEO_BUILDS` (`work/builds/<key>`) name the fixed output locations; `work/gh-config/<key>` stays under the data root. The
 key is derived from the worker clone root, so release and resume recompute the
 same paths, and every location is created on demand by runtime preparation.
 Keep the scratch key short: Claude's per-uid socket directory still must not
-exceed the Unix socket path limit, so an overly long data-root path can
+exceed the Unix socket path limit, so an overly long worker-root path can
 reintroduce the shared-temp fallback this journey rejects.
 
 `evidence/work-locations.json` records all three routes (Claude policy env,
 Codex `shell_environment_policy.set`, SDK settings env); each entry must sit
-under the run's `HYPERNEO_DATA_DIR` and exist on disk; none assigns hidden evidence. The shared `worktrees/`
+under the run's `$HOME/HyperNeo/Workers` and exist on disk; none assigns hidden evidence. The shared `worktrees/`
 root is also the Neo read-checkout tree, so it is exported as a location hint
 only: neither the Claude policy's `allowWrite` nor Codex `writable_roots` may
 include it, and resume replaces runtime-managed env keys (`TMPDIR`,
 `XDG_CACHE_HOME`, the `HYPERNEO_*` locations) so pre-upgrade workers adopt the
-data-root layout. Location guidance is independent of the sandbox marker. Unsandboxed workers
+worker-root layout. Location guidance is independent of the sandbox marker. Unsandboxed workers
 receive the two HYPERNEO location hints without replacing their TMPDIR/cache
 or enabling sandbox permissions. SDK, Claude Desktop/CLI, Codex and owned
 Copilot launch paths supply the hints and brief. SDK host-prompt coverage lives
