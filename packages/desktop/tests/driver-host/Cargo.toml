@@ -4,19 +4,19 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-url = "=2.5.8"
+url = "=2.5.9"
 cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
 platform-macos = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
 tokio = { version = "1", features = ["full", "test-util"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tempfile = "=3.27.0"
-libc = "=0.2.186"
+libc = "=0.2.191"
 core-foundation = "=0.10.1"
 core-graphics = "=0.25.0"
 security-framework = { version = "=3.7.0", features = ["OSX_10_15"] }
 dispatch2 = "=0.3.1"
-objc2 = { version = "=0.6.4", default-features = false, features = ["std"] }
+objc2 = { version = "=0.6.5", default-features = false, features = ["std"] }
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSAppleEventDescriptor", "NSData", "NSDate", "NSError", "libc", "objc2-core-services", "NSArray", "NSBundle", "NSGeometry", "NSString", "NSURL"] }
 objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAlert", "NSApplication", "NSButton", "NSControl", "NSImage", "NSImageView", "NSLayoutConstraint", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSStackView", "NSUserInterfaceLayout", "NSView", "NSWorkspace", "libc"] }
 log = "0.4"
