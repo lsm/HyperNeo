@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/preact';
+import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
+import { useState } from 'preact/hooks';
 import {
   EditorModal,
+  type EditorState,
   editorToConfig,
   existingToEditor,
+  makeModelDraft,
   testCustomEndpoint,
 } from '../CustomEndpointEditor.tsx';
 
@@ -67,12 +70,114 @@ describe('custom endpoint editor connection test', () => {
   });
 });
 
-describe('endpoint default mapping', () => {
+function Editor({
+  initial,
+  ...props
+}: { initial: EditorState } & Partial<Parameters<typeof EditorModal>[0]>) {
+  const [state, setState] = useState(initial);
+  return (
+    <EditorModal
+      state={state}
+      existingIds={[]}
+      onChange={setState}
+      onSave={vi.fn()}
+      onClose={vi.fn()}
+      saving={false}
+      onTest={vi.fn()}
+      testing={false}
+      onFetchModels={vi.fn()}
+      fetchingModels={false}
+      fetchedModels={null}
+      fetchModelsError={null}
+      {...props}
+    />
+  );
+}
+
+const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
+
+describe('EditorModal', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
   });
-  it('keeps the mapping in closed Advanced and links to the main default', () => {
+
+  const blank = (): EditorState => ({
+    ...existingToEditor({
+      id: 'lmstudio',
+      name: 'LM Studio',
+      baseUrl: 'http://localhost:1234/v1',
+      models: [],
+    }),
+    mode: 'create',
+  });
+
+  it('can test the connection before any model is chosen', () => {
+    const onTest = vi.fn();
+    render(<Editor initial={blank()} onTest={onTest} />);
+
+    expect(screen.getByText('Choose at least one model')).toBeTruthy();
+    expect(button('Add').disabled).toBe(true);
+    fireEvent.click(button('Test connection'));
+    expect(onTest).toHaveBeenCalled();
+
+    fireEvent.input(screen.getByLabelText('Server address'), { target: { value: 'localhost' } });
+    expect(button('Test connection').disabled).toBe(true);
+  });
+
+  it('adds and removes found models with one click each', () => {
+    const fetchedModels = [{ id: 'a', name: 'Model A' }, { id: 'b' }];
+    render(<Editor initial={blank()} fetchedModels={fetchedModels} />);
+
+    fireEvent.click(screen.getByRole('checkbox', { name: /Model A/ }));
+    expect(button('Remove Model A')).toBeTruthy();
+    expect(button('Add').disabled).toBe(false);
+
+    fireEvent.click(button('Select all'));
+    expect(button('Remove b')).toBeTruthy();
+    expect(screen.getAllByRole('button', { name: /^Remove/ })).toHaveLength(2);
+
+    fireEvent.click(button('Remove Model A'));
+    expect((screen.getByRole('checkbox', { name: /Model A/ }) as HTMLInputElement).checked).toBe(
+      false
+    );
+    fireEvent.click(screen.getByRole('checkbox', { name: 'b' }));
+    expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
+  });
+
+  it('says so when the server lists no models', () => {
+    render(<Editor initial={blank()} fetchedModels={[]} />);
+    expect(screen.getByText('This server listed no models. Add one by hand.')).toBeTruthy();
+  });
+
+  it('opens a model added by hand and keeps its options closed for found ones', () => {
+    render(
+      <Editor initial={{ ...blank(), models: [makeModelDraft('openai-chat', { id: 'a' })] }} />
+    );
+    expect(screen.queryByLabelText('Model id')).toBeNull();
+
+    fireEvent.click(button('Add by hand'));
+    fireEvent.input(screen.getByLabelText('Model id'), { target: { value: 'b' } });
+
+    expect(button('Remove b')).toBeTruthy();
+    expect(button('Add').disabled).toBe(false);
+    fireEvent.click(button('Remove a'));
+    expect((screen.getByLabelText('Model id') as HTMLInputElement).value).toBe('b');
+  });
+
+  it('opens Advanced when the internal id is taken', () => {
+    render(
+      <Editor
+        initial={{ ...blank(), models: [makeModelDraft('openai-chat', { id: 'a' })] }}
+        existingIds={['lmstudio']}
+      />
+    );
+    expect(screen.getByText('Another server already uses this internal id')).toBeTruthy();
+    expect(screen.getByText('Advanced').closest('details')?.open).toBe(true);
+    expect(button('Add').disabled).toBe(true);
+  });
+
+  it('keeps technical settings in closed Advanced and links to the main default', () => {
     const state = existingToEditor({
       id: 'fixture',
       name: 'Fixture',
@@ -80,34 +185,12 @@ describe('endpoint default mapping', () => {
       models: [{ id: 'model-a' }],
       defaultModelId: 'model-a',
     });
-    const onChange = vi.fn();
-    render(
-      <EditorModal
-        state={state}
-        existingIds={[]}
-        onChange={onChange}
-        onSave={vi.fn()}
-        onClose={vi.fn()}
-        saving={false}
-        onTest={vi.fn()}
-        testing={false}
-        onFetchModels={vi.fn()}
-        fetchingModels={false}
-        fetchedModels={null}
-        fetchModelsError={null}
-        fetchedAt={null}
-      />
-    );
-    const advanced = screen.getByText(/^Advanced/).closest('details');
-    expect(advanced?.open).toBe(false);
-    expect(advanced?.textContent).toContain('Endpoint adapter default model mapping');
-    expect(
-      (screen.getByLabelText('Endpoint adapter default model mapping') as HTMLSelectElement).value
-    ).toBe('model-a');
-    fireEvent.click(screen.getByText(/^Advanced/));
-    fireEvent.click(screen.getByRole('button', { name: /Default Model/ }));
+    render(<Editor initial={state} />);
+    expect(screen.getByText('Advanced').closest('details')?.open).toBe(false);
+    expect((screen.getByLabelText(/names none/) as HTMLSelectElement).value).toBe('model-a');
+
+    fireEvent.click(button('Sessions & Clients'));
     expect(navigateToSettings).toHaveBeenCalledWith('harness');
-    expect(onChange).not.toHaveBeenCalled();
   });
 });
 

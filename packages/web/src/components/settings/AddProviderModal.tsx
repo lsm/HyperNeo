@@ -87,7 +87,7 @@ export function AddProviderModal({
   const [customEditor, setCustomEditor] = useState<EditorState | null>(null);
   const [savingCustom, setSavingCustom] = useState(false);
   const [testingCustom, setTestingCustom] = useState(false);
-  const { fetchingModels, fetchedModels, fetchModelsError, fetchedAt, handleFetchModels } =
+  const { fetchingModels, fetchedModels, fetchModelsError, handleFetchModels } =
     useFetchModels(customEditor);
 
   const added = BUILT_IN_PROVIDERS.filter((p) => existingProviderIds.includes(p.providerId));
@@ -242,7 +242,6 @@ export function AddProviderModal({
         fetchingModels={fetchingModels}
         fetchedModels={fetchedModels}
         fetchModelsError={fetchModelsError}
-        fetchedAt={fetchedAt}
       />
     );
   }

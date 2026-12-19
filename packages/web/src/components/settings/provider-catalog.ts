@@ -61,6 +61,13 @@ export const BUILT_IN_PROVIDERS: BuiltInProviderPreset[] = [
     keyUrl: 'https://open.bigmodel.cn/usercenter/apikeys',
   },
   {
+    providerId: 'command-code',
+    displayName: 'Command Code',
+    authType: 'api_key',
+    description: 'Open and closed models. The Go plan has no API access',
+    keyUrl: 'https://commandcode.ai/settings/keys',
+  },
+  {
     providerId: 'deepseek',
     displayName: 'DeepSeek',
     authType: 'api_key',

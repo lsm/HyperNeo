@@ -20,6 +20,7 @@ const KEYED_PROVIDER_IDS = new Set([
   'deepseek',
   'openrouter',
   'opencode',
+  'command-code',
 ]);
 
 export const KEY_BRIDGE_SESSION_HEADER = 'x-hyperneo-session';
@@ -36,7 +37,7 @@ const startingBridges = new Map<string, Promise<KeyBridge>>();
 const scopeBridgeKeys = new Map<string, string>();
 
 function isDaemonToken(token: string): boolean {
-  if (token.startsWith('opencode:')) return true;
+  if (/^(opencode|command-code):/.test(token)) return true;
   for (const bridge of readyBridges.values()) if (bridge.accessToken === token) return true;
   return false;
 }

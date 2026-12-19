@@ -1,5 +1,4 @@
 import { navigateToSettings } from '../../lib/router.ts';
-import { CloseGlyph } from '../icons/common-glyphs.tsx';
 import type {
   CustomEndpointConfig,
   CustomEndpointModel,
@@ -12,18 +11,18 @@ import {
   CUSTOM_ENDPOINT_TYPE_CAPABILITY_DEFAULTS,
   DEFAULT_CUSTOM_ENDPOINT_CAPABILITIES,
 } from '@hyperneo/shared';
-import { useEffect } from 'preact/hooks';
 import { cn } from '../../lib/utils.ts';
 import { testCustomEndpointConnection } from '../../lib/api-helpers.ts';
 import { Button } from '../ui/Button.tsx';
 import {
   FORM_CHECKBOX_CLASS,
   FORM_CONTROL_CLASS,
-  FORM_LABEL_CLASS,
-  FormActions,
+  FormField,
   formControlClass,
 } from '../ui/FormField.tsx';
 import { Modal } from '../ui/Modal.tsx';
+import { CustomEndpointModelRow } from './CustomEndpointModelRow.tsx';
+import { ModelChecklist } from './ModelChecklist.tsx';
 import type { CustomEndpointPreset } from './customEndpointPresets.ts';
 
 const TYPE_OPTIONS: Array<{ value: CustomEndpointType; label: string }> = [
@@ -32,7 +31,10 @@ const TYPE_OPTIONS: Array<{ value: CustomEndpointType; label: string }> = [
   { value: 'ollama-native', label: 'Ollama Native' },
 ];
 
+let nextDraftKey = 0;
+
 export interface ModelDraft extends CustomEndpointModel {
+  key: number;
   resolved: CustomEndpointModelCapabilities;
 }
 
@@ -53,6 +55,7 @@ export function makeModelDraft(
   model?: Partial<CustomEndpointModel>
 ): ModelDraft {
   return {
+    key: nextDraftKey++,
     id: model?.id ?? '',
     name: model?.name,
     providerModelId: model?.providerModelId,
@@ -74,7 +77,6 @@ export interface EditorState {
   defaultModelId: string;
   models: ModelDraft[];
   presetCapabilities?: Partial<CustomEndpointModelCapabilities>;
-  selectedFetchedModelIds?: string[];
 }
 
 export function presetToEditor(preset: CustomEndpointPreset): EditorState {
@@ -191,7 +193,7 @@ export function editorToConfig(state: EditorState): CustomEndpointConfig {
 export async function testCustomEndpoint(
   state: EditorState
 ): Promise<{ success: boolean; message: string }> {
-  const err = validateEditor(state);
+  const err = validateConnection(state);
   if (err) return { success: false, message: err };
 
   return testCustomEndpointConnection({
@@ -202,20 +204,31 @@ export async function testCustomEndpoint(
   });
 }
 
-export function validateEditor(state: EditorState): string | null {
-  if (!state.id.trim()) return 'Endpoint id is required';
-  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(state.id.trim()))
-    return "Endpoint id must be a slug (letters, digits, '.', '_', '-')";
-  if (!state.name.trim()) return 'Endpoint name is required';
-  if (!state.baseUrl.trim()) return 'Base URL is required';
+function validateConnection(state: EditorState): string | null {
+  if (!state.baseUrl.trim()) return 'Enter the server address';
   try {
     const url = new URL(state.baseUrl.trim());
     if (url.protocol !== 'http:' && url.protocol !== 'https:')
-      return 'Base URL must use http:// or https://';
+      return 'The address must start with http:// or https://';
   } catch {
-    return 'Base URL is invalid';
+    return 'The address is not a valid URL';
   }
-  if (state.models.length === 0) return 'At least one model is required';
+  try {
+    parseHeaders(state.headersText);
+  } catch (err) {
+    return err instanceof Error ? err.message : 'Headers are invalid';
+  }
+  return null;
+}
+
+export function validateEditor(state: EditorState): string | null {
+  const connection = validateConnection(state);
+  if (connection) return connection;
+  if (!state.name.trim()) return 'Enter a name';
+  if (!state.id.trim()) return 'Enter an internal id';
+  if (!/^[a-z0-9][a-z0-9._-]*$/i.test(state.id.trim()))
+    return "The internal id can use letters, digits, '.', '_' and '-'";
+  if (state.models.length === 0) return 'Choose at least one model';
   const seen = new Set<string>();
   for (const m of state.models) {
     const id = m.id.trim();
@@ -235,131 +248,7 @@ export function validateEditor(state: EditorState): string | null {
   }
   if (state.defaultModelId.trim() && !seen.has(state.defaultModelId.trim()))
     return `Default model '${state.defaultModelId}' not in models list`;
-  try {
-    parseHeaders(state.headersText);
-  } catch (err) {
-    return err instanceof Error ? err.message : 'Headers are invalid';
-  }
   return null;
-}
-
-function ModelEditor({
-  model,
-  onChange,
-  onRemove,
-}: {
-  model: ModelDraft;
-  onChange: (next: ModelDraft) => void;
-  onRemove: () => void;
-}) {
-  const update = (patch: Partial<ModelDraft>) => onChange({ ...model, ...patch });
-  const updateCap = <K extends keyof CustomEndpointModelCapabilities>(
-    key: K,
-    value: CustomEndpointModelCapabilities[K]
-  ) => {
-    onChange({
-      ...model,
-      capabilities: { ...model.capabilities, [key]: value },
-      resolved: { ...model.resolved, [key]: value },
-    });
-  };
-
-  return (
-    <div class="rounded-lg border border-line bg-surface/60 px-3 py-2.5 space-y-2">
-      <div class="flex items-start gap-2">
-        <div class="flex-1 grid grid-cols-1 sm:grid-cols-3 gap-2">
-          <input
-            type="text"
-            placeholder="Model id (e.g. qwen2.5-coder:14b)"
-            aria-label="Model id"
-            value={model.id}
-            onInput={(e) => update({ id: e.currentTarget.value })}
-            class={cn(FORM_CONTROL_CLASS, 'font-mono')}
-          />
-          <input
-            type="text"
-            placeholder="Display name (optional)"
-            aria-label="Model display name"
-            value={model.name ?? ''}
-            onInput={(e) => update({ name: e.currentTarget.value || undefined })}
-            class={FORM_CONTROL_CLASS}
-          />
-          <input
-            type="text"
-            placeholder="Upstream model id (optional)"
-            aria-label="Upstream model id"
-            value={model.providerModelId ?? ''}
-            onInput={(e) => update({ providerModelId: e.currentTarget.value || undefined })}
-            class={cn(FORM_CONTROL_CLASS, 'font-mono')}
-          />
-        </div>
-        <button
-          type="button"
-          onClick={onRemove}
-          aria-label="Remove model"
-          class="p-1.5 rounded hover:bg-danger/30 text-danger"
-        >
-          <CloseGlyph class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" />
-        </button>
-      </div>
-
-      <div class="grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
-        {(
-          [
-            ['streaming', 'Streaming'],
-            ['toolUse', 'Tool use'],
-            ['vision', 'Vision'],
-            ['thinking', 'Thinking'],
-            ['caching', 'Caching'],
-            ['streamUsage', 'Stream usage'],
-          ] as const
-        ).map(([k, label]) => (
-          <label key={k} class="flex items-center gap-1.5 text-fg-soft cursor-pointer">
-            <input
-              type="checkbox"
-              checked={model.resolved[k]}
-              onChange={(e) => updateCap(k, e.currentTarget.checked)}
-              class={FORM_CHECKBOX_CLASS}
-            />
-            {label}
-          </label>
-        ))}
-        <label class="flex items-center gap-1.5 text-fg-soft col-span-2">
-          Context:
-          <input
-            type="number"
-            min={1024}
-            step={1024}
-            value={model.resolved.maxContextTokens}
-            aria-label="Max context tokens"
-            onInput={(e) => {
-              const v = Number(e.currentTarget.value);
-              if (Number.isFinite(v) && v > 0) updateCap('maxContextTokens', v);
-            }}
-            class={formControlClass().replace('w-full', 'w-24').replace('text-sm', 'text-xs')}
-          />
-          tokens
-        </label>
-        <label class="flex items-center gap-1.5 text-fg-soft col-span-2">
-          Auto-compact:
-          <input
-            type="number"
-            min={AUTO_COMPACT_PERCENT_MIN}
-            max={AUTO_COMPACT_PERCENT_MAX}
-            step={5}
-            value={model.resolved.autoCompactPercent}
-            aria-label="Auto-compact percent"
-            onInput={(e) => {
-              const v = Number(e.currentTarget.value);
-              if (Number.isFinite(v)) updateCap('autoCompactPercent', v);
-            }}
-            class={formControlClass().replace('w-full', 'w-14').replace('text-sm', 'text-xs')}
-          />
-          %
-        </label>
-      </div>
-    </div>
-  );
 }
 
 export interface EditorModalProps {
@@ -375,7 +264,6 @@ export interface EditorModalProps {
   fetchingModels: boolean;
   fetchedModels: Array<{ id: string; name?: string }> | null;
   fetchModelsError: string | null;
-  fetchedAt: number | null;
 }
 
 export function EditorModal({
@@ -391,163 +279,74 @@ export function EditorModal({
   fetchingModels,
   fetchedModels,
   fetchModelsError,
-  fetchedAt,
 }: EditorModalProps) {
   const update = (patch: Partial<EditorState>) => onChange({ ...state, ...patch });
-  const updateModel = (index: number, next: ModelDraft) => {
-    const models = [...state.models];
-    models[index] = next;
-    update({ models });
-  };
-  const addModel = () =>
+  const updateModel = (index: number, next: ModelDraft) =>
+    update({ models: state.models.map((model, i) => (i === index ? next : model)) });
+  const addModels = (models: Array<{ id?: string; name?: string }>) =>
     update({
       models: [
         ...state.models,
-        makeModelDraft(state.type, { capabilities: state.presetCapabilities }),
+        ...models.map((model) =>
+          makeModelDraft(state.type, { ...model, capabilities: state.presetCapabilities })
+        ),
       ],
     });
-  const removeModel = (index: number) =>
-    update({ models: state.models.filter((_, i) => i !== index) });
-
-  const idConflict =
-    state.mode === 'create' &&
-    state.id.trim() &&
-    existingIds.includes(state.id.trim().toLowerCase());
-  const validationError = validateEditor(state);
-
-  useEffect(() => {
-    if (fetchedModels !== null && state.selectedFetchedModelIds?.length) {
-      update({ selectedFetchedModelIds: [] });
+  const chooseModels = (ids: string[], chosen: boolean) => {
+    if (!chosen) {
+      update({ models: state.models.filter((model) => !ids.includes(model.id.trim())) });
+      return;
     }
-  }, [fetchedModels]);
-
-  const existingModelIds = new Set(state.models.map((m) => m.id.trim()));
-  const selectableFetched = fetchedModels?.filter((m) => !existingModelIds.has(m.id)) ?? [];
-
-  const toggleFetchedModel = (id: string) => {
-    const current = new Set(state.selectedFetchedModelIds ?? []);
-    if (current.has(id)) current.delete(id);
-    else current.add(id);
-    update({ selectedFetchedModelIds: [...current] });
+    addModels((fetchedModels ?? []).filter(({ id }) => ids.includes(id) && !chosenIds.has(id)));
   };
 
-  const addSelectedFetchedModels = () => {
-    const selected = new Set(state.selectedFetchedModelIds ?? []);
-    const toAdd =
-      fetchedModels?.filter((m) => selected.has(m.id) && !existingModelIds.has(m.id)) ?? [];
-    if (toAdd.length === 0) return;
-    const newDrafts = toAdd.map((m) =>
-      makeModelDraft(state.type, {
-        id: m.id,
-        name: m.name,
-        capabilities: state.presetCapabilities,
-      })
-    );
-    update({
-      models: [...state.models, ...newDrafts],
-      selectedFetchedModelIds: [],
-    });
-  };
+  const chosenIds = new Set(state.models.map((model) => model.id.trim()));
+  const idConflict =
+    state.mode === 'create' && existingIds.includes(state.id.trim().toLowerCase())
+      ? 'Another server already uses this internal id'
+      : null;
+  const problem = idConflict ?? validateEditor(state);
+  const title = `${state.mode === 'edit' ? 'Edit' : 'Add'} ${state.name.trim() || 'server'}`;
 
   return (
     <Modal
       isOpen
       onClose={onClose}
-      title={state.mode === 'edit' ? `Edit endpoint — ${state.id}` : 'Add custom endpoint'}
+      title={title}
       size="lg"
       footer={
-        <FormActions
-          error={validationError}
-          onCancel={onClose}
-          submitLabel={state.mode === 'edit' ? 'Save changes' : 'Add endpoint'}
-          submitting={saving}
-          submitDisabled={!!validationError || !!idConflict}
-          onSubmit={onSave}
-        >
+        <div class="flex flex-wrap items-center gap-2">
           <Button
             size="sm"
             variant="secondary"
             onClick={onTest}
             loading={testing}
-            disabled={!!validationError || saving || testing}
+            disabled={!!validateConnection(state) || saving || testing}
           >
             Test connection
           </Button>
-        </FormActions>
+          {problem && (
+            <span class="order-first basis-full text-xs text-fg-muted sm:order-none sm:ml-auto sm:basis-auto">
+              {problem}
+            </span>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onClose}
+            class={problem ? 'ml-auto sm:ml-0' : 'ml-auto'}
+          >
+            Cancel
+          </Button>
+          <Button size="sm" onClick={onSave} loading={saving} disabled={!!problem}>
+            {state.mode === 'edit' ? 'Save' : 'Add'}
+          </Button>
+        </div>
       }
     >
-      <div class="space-y-4">
-        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <label class="block">
-            <span class={FORM_LABEL_CLASS}>Endpoint id</span>
-            <input
-              type="text"
-              disabled={state.mode === 'edit'}
-              value={state.id}
-              placeholder="lmstudio"
-              onInput={(e) => update({ id: e.currentTarget.value })}
-              class={cn(formControlClass(Boolean(idConflict)), 'font-mono')}
-            />
-            {idConflict && (
-              <p class="text-xs text-danger mt-1">An endpoint with this id already exists</p>
-            )}
-          </label>
-          <label class="block">
-            <span class={FORM_LABEL_CLASS}>Display name</span>
-            <input
-              type="text"
-              value={state.name}
-              placeholder="LM Studio"
-              onInput={(e) => update({ name: e.currentTarget.value })}
-              class={FORM_CONTROL_CLASS}
-            />
-          </label>
-          <label class="block">
-            <span class={FORM_LABEL_CLASS}>Type</span>
-            <select
-              value={state.type}
-              onChange={(e) => {
-                const nextType = e.currentTarget.value as CustomEndpointType;
-                update({
-                  type: nextType,
-                  models: state.models.map((m) => ({
-                    ...m,
-                    resolved: resolveCapabilities(nextType, m.capabilities),
-                  })),
-                });
-              }}
-              class={FORM_CONTROL_CLASS}
-            >
-              {TYPE_OPTIONS.map((opt) => (
-                <option key={opt.value} value={opt.value}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label class="block">
-            <span class={FORM_LABEL_CLASS}>API key (optional)</span>
-            <input
-              type="password"
-              value={state.apiKey}
-              placeholder="sk-..."
-              onInput={(e) => update({ apiKey: e.currentTarget.value })}
-              class={cn(FORM_CONTROL_CLASS, 'font-mono')}
-            />
-          </label>
-          {state.type === 'anthropic-messages' && (
-            <label class="flex items-center gap-2 sm:col-span-2">
-              <input
-                type="checkbox"
-                checked={state.llamaCppThinkingOff ?? false}
-                onChange={(e) => update({ llamaCppThinkingOff: e.currentTarget.checked })}
-                class={FORM_CHECKBOX_CLASS}
-              />
-              <span>llama.cpp compatibility for Thinking Off</span>
-            </label>
-          )}
-          <label class="block sm:col-span-2">
-            <span class={FORM_LABEL_CLASS}>Base URL</span>
+      <div class="space-y-6">
+        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <FormField label="Server address" class="sm:col-span-2">
             <input
               type="url"
               value={state.baseUrl}
@@ -555,131 +354,162 @@ export function EditorModal({
               onInput={(e) => update({ baseUrl: e.currentTarget.value })}
               class={cn(FORM_CONTROL_CLASS, 'font-mono')}
             />
-          </label>
-          <label class="block sm:col-span-2">
-            <span class={FORM_LABEL_CLASS}>Extra headers (one per line, "Key: Value")</span>
-            <textarea
-              value={state.headersText}
-              placeholder={'HTTP-Referer: https://example.com\nX-Title: HyperNeo'}
-              onInput={(e) => update({ headersText: e.currentTarget.value })}
-              class={cn(formControlClass().replace('text-sm', 'text-xs'), 'h-20 font-mono')}
+          </FormField>
+          <FormField label="Name">
+            <input
+              type="text"
+              value={state.name}
+              placeholder="LM Studio"
+              onInput={(e) => update({ name: e.currentTarget.value })}
+              class={FORM_CONTROL_CLASS}
             />
-          </label>
-          <details class="sm:col-span-2 rounded-lg border border-line p-3">
-            <summary class="cursor-pointer text-sm font-medium text-fg">
-              Advanced{state.defaultModelId ? ` · ${state.defaultModelId}` : ''}
-            </summary>
-            <label class="block mt-3">
-              <span class={FORM_LABEL_CLASS}>Endpoint adapter default model mapping</span>
-              <select
-                aria-label="Endpoint adapter default model mapping"
-                value={state.defaultModelId}
-                onChange={(e) => update({ defaultModelId: e.currentTarget.value })}
-                class={FORM_CONTROL_CLASS}
-              >
-                <option value="">— none —</option>
-                {state.models
-                  .filter((m) => m.id.trim())
-                  .map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.id}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <p class="text-xs text-fg-faint mt-2">
-              Which model this endpoint uses when a request names none. It does not set the default
-              for new sessions.{' '}
-              <button
-                type="button"
-                class="text-accent hover:underline"
-                onClick={() => navigateToSettings('harness')}
-              >
-                Default Model →
-              </button>
-            </p>
-          </details>
+          </FormField>
+          <FormField label="API key (if it needs one)">
+            <input
+              type="password"
+              autocomplete="off"
+              value={state.apiKey}
+              onInput={(e) => update({ apiKey: e.currentTarget.value })}
+              class={cn(FORM_CONTROL_CLASS, 'font-mono')}
+            />
+          </FormField>
         </div>
 
-        <div class="space-y-2">
-          <div class="flex items-center justify-between">
-            <h4 class="text-xs font-semibold uppercase tracking-wider text-fg-muted">Models</h4>
+        <section class="space-y-3">
+          <div class="flex items-center justify-between gap-3">
+            <h3 class="text-sm font-medium text-fg">Models</h3>
             <div class="flex items-center gap-2">
+              <Button size="sm" variant="ghost" onClick={() => addModels([{}])}>
+                Add by hand
+              </Button>
               <Button
-                size="xs"
+                size="sm"
                 variant="secondary"
                 onClick={onFetchModels}
                 loading={fetchingModels}
                 disabled={!state.baseUrl.trim() || fetchingModels}
               >
-                Fetch models
-              </Button>
-              <Button size="xs" variant="secondary" onClick={addModel}>
-                Add model
+                {fetchedModels ? 'Refresh list' : 'Find models'}
               </Button>
             </div>
           </div>
-
-          {fetchModelsError && <p class="text-xs text-danger">{fetchModelsError}</p>}
-
-          {fetchedModels && (
-            <div class="rounded-lg border border-line bg-surface/60 px-3 py-2.5 space-y-2">
-              <div class="flex items-center justify-between">
-                <span class="text-xs text-fg-soft">
-                  {fetchedModels.length} model{fetchedModels.length === 1 ? '' : 's'} found
-                  {fetchedAt && (
-                    <span class="text-fg-faint ml-1">
-                      · fetched {new Date(fetchedAt).toLocaleTimeString()}
-                    </span>
-                  )}
-                </span>
-                {selectableFetched.length > 0 && (
-                  <Button size="xs" variant="primary" onClick={addSelectedFetchedModels}>
-                    Add selected
-                  </Button>
-                )}
-              </div>
-              {selectableFetched.length === 0 ? (
-                <p class="text-xs text-fg-faint italic">All fetched models are already added.</p>
-              ) : (
-                <div class="max-h-40 overflow-y-auto space-y-1">
-                  {selectableFetched.map((m) => (
-                    <label
-                      key={m.id}
-                      class="flex items-center gap-2 text-xs text-fg-soft cursor-pointer hover:bg-fill-soft rounded px-1 py-0.5"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={(state.selectedFetchedModelIds ?? []).includes(m.id)}
-                        onChange={() => toggleFetchedModel(m.id)}
-                        class={FORM_CHECKBOX_CLASS}
-                      />
-                      <span class="font-mono">{m.id}</span>
-                      {m.name && m.name !== m.id && <span class="text-fg-faint">{m.name}</span>}
-                    </label>
-                  ))}
-                </div>
-              )}
-            </div>
-          )}
-
-          {state.models.length === 0 ? (
-            <p class="text-xs text-fg-faint italic">
-              No models yet — add at least one to save the endpoint.
+          {fetchModelsError && (
+            <p role="alert" class="break-words text-sm text-danger-soft">
+              {fetchModelsError}
             </p>
-          ) : (
-            <div class="space-y-2">
-              {state.models.map((m, i) => (
-                <ModelEditor
-                  key={i}
-                  model={m}
-                  onChange={(next) => updateModel(i, next)}
-                  onRemove={() => removeModel(i)}
+          )}
+          {fetchedModels && fetchedModels.length > 0 && (
+            <ModelChecklist models={fetchedModels} checked={chosenIds} onChange={chooseModels} />
+          )}
+          {state.models.length > 0 ? (
+            <div class="divide-y divide-line rounded-lg border border-line">
+              {state.models.map((model, index) => (
+                <CustomEndpointModelRow
+                  key={model.key}
+                  model={model}
+                  onChange={(next) => updateModel(index, next)}
+                  onRemove={() => update({ models: state.models.filter((_, i) => i !== index) })}
                 />
               ))}
             </div>
+          ) : (
+            !fetchedModels?.length && (
+              <p class="rounded-lg border border-dashed border-line px-3 py-5 text-center text-sm text-fg-muted">
+                {fetchedModels
+                  ? 'This server listed no models. Add one by hand.'
+                  : 'Find the models this server offers, then choose the ones to use.'}
+              </p>
+            )
           )}
-        </div>
+        </section>
+
+        <details class="group" open={idConflict ? true : undefined}>
+          <summary class="cursor-pointer text-sm font-medium text-fg-muted hover:text-fg">
+            Advanced
+          </summary>
+          <div class="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
+            <FormField label="API format">
+              <select
+                value={state.type}
+                onChange={(e) => {
+                  const nextType = e.currentTarget.value as CustomEndpointType;
+                  update({
+                    type: nextType,
+                    models: state.models.map((m) => ({
+                      ...m,
+                      resolved: resolveCapabilities(nextType, m.capabilities),
+                    })),
+                  });
+                }}
+                class={FORM_CONTROL_CLASS}
+              >
+                {TYPE_OPTIONS.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField label="Internal id">
+              <input
+                type="text"
+                disabled={state.mode === 'edit'}
+                value={state.id}
+                placeholder="lmstudio"
+                onInput={(e) => update({ id: e.currentTarget.value })}
+                class={cn(formControlClass(Boolean(idConflict)), 'font-mono')}
+              />
+            </FormField>
+            <FormField label="Extra headers, one per line" class="sm:col-span-2">
+              <textarea
+                value={state.headersText}
+                placeholder={'HTTP-Referer: https://example.com\nX-Title: HyperNeo'}
+                onInput={(e) => update({ headersText: e.currentTarget.value })}
+                class={cn(FORM_CONTROL_CLASS, 'h-20 font-mono')}
+              />
+            </FormField>
+            <div class="sm:col-span-2">
+              <FormField label="Model to use when a request names none">
+                <select
+                  value={state.defaultModelId}
+                  onChange={(e) => update({ defaultModelId: e.currentTarget.value })}
+                  class={FORM_CONTROL_CLASS}
+                >
+                  <option value="">None</option>
+                  {state.models
+                    .filter((m) => m.id.trim())
+                    .map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {m.id}
+                      </option>
+                    ))}
+                </select>
+              </FormField>
+              <p class="mt-1.5 text-xs text-fg-faint">
+                New sessions use the model set in{' '}
+                <button
+                  type="button"
+                  class="text-accent hover:underline"
+                  onClick={() => navigateToSettings('harness')}
+                >
+                  Sessions &amp; Clients
+                </button>
+                .
+              </p>
+            </div>
+            {state.type === 'anthropic-messages' && (
+              <label class="flex items-center gap-2 text-sm text-fg-soft sm:col-span-2">
+                <input
+                  type="checkbox"
+                  checked={state.llamaCppThinkingOff ?? false}
+                  onChange={(e) => update({ llamaCppThinkingOff: e.currentTarget.checked })}
+                  class={FORM_CHECKBOX_CLASS}
+                />
+                Turn thinking off the llama.cpp way
+              </label>
+            )}
+          </div>
+        </details>
       </div>
     </Modal>
   );
