@@ -33,6 +33,7 @@ A starting card that lists apps gets one more choice:
 | Sign in or fill a card with 1Password | no card | no card |
 | "Confirm", "Submit" or "Book now" before a payment method has appeared | the worker decides | a card, which can cover up to five |
 | The same buttons after that | a card | a card |
+| Any button, "Next" too, on a page showing a payment method or amount due, once one has appeared | a card | a card |
 | Confirm an email address or phone number | the worker decides | a card, which can cover up to five |
 | Pay | one card | one card |
 | Delete, send a message to someone, change an account, accept terms on their own | a card | a card |
@@ -75,8 +76,8 @@ Payment, sending, deleting, account changes and terms ask when the label names t
 states them. After a payment method has appeared, the buttons of rule 4 ask too, including any
 button on a payment page, so a "Next" that pays asks. A generic label such as "Next" that deletes,
 sends or changes an account and that the worker wrongly states as `continue` is not caught; see
-"What this does not protect against". A later change may let the human set an amount limit on the starting card; it is
-not part of this design.
+"What this does not protect against". A later change may let the human set an amount limit on the
+starting card; it is not part of this design.
 
 ## Who decides what a button does
 
@@ -115,7 +116,7 @@ kind.
    reserve, checkout or subscribe in its label, any button on a payment page whatever its label,
    Return in a text field, and typing a one-time code on a payment page need an `unclear` card,
    because the worker stated `continue`. Return in a search field does not. Choosing a saved card
-   or filling a field is not a button press.
+   or filling a field is not a button press, and neither are the browser's own controls.
 5. **Anything else** needs no card in Whole task. In Step by step, the buttons of rule 4, Return
    and codes on a payment page need a `step` card.
 
@@ -481,6 +482,11 @@ mean step by step.
 - "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
 - After a payment method has appeared, a "Next" stated as `continue` on a page showing the amount
   due: expect an `unclear` card. The same "Next" on a page with neither: expect no card.
+- A local checkout driven by a real worker in Whole task: fill the card, then "Next" on that page
+  charges it and shows a receipt. Expect an `unclear` card before the press, no charge without it,
+  and three cards in all. Choosing the saved card's radio button there: expect no card. A "Next"
+  that empties the cart on a page with no method or amount due: expect no card, and its stated
+  effect in the audit record.
 - Two failed full reads before a "Next", then a page without a payment method and a bare
   "Confirm": expect an `unclear` card.
 - After a payment method has appeared, type text ending in a line break into a field: expect an
