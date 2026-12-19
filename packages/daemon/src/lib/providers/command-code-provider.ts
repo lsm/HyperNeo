@@ -182,6 +182,22 @@ export class CommandCodeProvider implements Provider {
     });
   }
 
+  private probeModel(): string {
+    const direct = this.entries().filter((entry) => entry.wire === 'anthropic-messages');
+    return (
+      direct.find((entry) => entry.id === CommandCodeProvider.DEFAULT_MODEL)?.id ??
+      direct[0]?.id ??
+      CommandCodeProvider.DEFAULT_MODEL
+    );
+  }
+
+  private async refreshCatalog(): Promise<void> {
+    if (Date.now() - this.listFailedAt < MODEL_LIST_RETRY_MS) return;
+    await this.loadCatalog().catch(() => {
+      this.listFailedAt = Date.now();
+    });
+  }
+
   private async verifyCredentials(apiKey: string): Promise<void> {
     const verified = this.verified;
     if (verified?.apiKey === apiKey && Date.now() - verified.at < PROVIDER_DISCOVERY_CACHE_TTL_MS) {
@@ -190,7 +206,8 @@ export class CommandCodeProvider implements Provider {
     await probeAnthropicCompatCredentials({
       baseUrl: CommandCodeProvider.BASE_URL,
       apiKey,
-      model: CommandCodeProvider.DEFAULT_MODEL,
+      model: this.probeModel(),
+      acceptUnknownModel: true,
       providerName: this.displayName,
       headers: CommandCodeProvider.sessionHeaders(),
       fetchImpl: this.fetchImpl,
@@ -201,18 +218,16 @@ export class CommandCodeProvider implements Provider {
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return [];
+    await this.refreshCatalog();
     await this.verifyCredentials(apiKey);
-    try {
-      return await this.loadCatalog();
-    } catch {
-      return this.entries().map(toModelInfo);
-    }
+    return this.entries().map(toModelInfo);
   }
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
+    const models = await this.loadCatalog(options.force);
     const apiKey = this.getApiKey();
     if (apiKey) await this.verifyCredentials(apiKey);
-    return this.loadCatalog(options.force);
+    return models;
   }
 
   private async loadCatalog(force = false): Promise<ModelInfo[]> {
@@ -235,13 +250,12 @@ export class CommandCodeProvider implements Provider {
   }
 
   private entryFor(modelId: string): CatalogEntry {
-    return (
-      this.entries().find((entry) => entry.id === modelId) ?? {
-        id: modelId,
-        name: modelId,
-        contextWindow: DEFAULT_CONTEXT_WINDOW,
-        wire: modelId.startsWith('claude-') ? 'anthropic-messages' : 'openai-chat',
-      }
+    const entry = this.entries().find(({ id }) => id === modelId);
+    if (entry) return entry;
+    throw new Error(
+      this.catalog
+        ? `Command Code does not offer the model '${modelId}'.`
+        : `Command Code's model list could not be read, so '${modelId}' cannot be started yet.`
     );
   }
 
@@ -266,11 +280,7 @@ export class CommandCodeProvider implements Provider {
   }
 
   async ensureBridgeStarted(modelId: string, sessionConfig?: ProviderSessionConfig): Promise<void> {
-    if (!this.catalog && Date.now() - this.listFailedAt >= MODEL_LIST_RETRY_MS) {
-      await this.loadCatalog().catch(() => {
-        this.listFailedAt = Date.now();
-      });
-    }
+    if (!this.catalog) await this.refreshCatalog();
     const model = this.entryFor(modelId);
     if (model.wire === 'anthropic-messages') return;
     const key = this.bridgeKey(modelId, sessionConfig);

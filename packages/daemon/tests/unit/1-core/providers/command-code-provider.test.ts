@@ -28,6 +28,7 @@ const catalog = {
 interface Call {
   url: string;
   headers: Headers;
+  body?: string;
 }
 
 function setup(routes: { probe?: number; models?: () => Response } = {}) {
@@ -36,7 +37,7 @@ function setup(routes: { probe?: number; models?: () => Response } = {}) {
   const stopped: number[] = [];
   const fetchImpl = (async (input: unknown, init?: RequestInit) => {
     const url = String(input);
-    calls.push({ url, headers: new Headers(init?.headers) });
+    calls.push({ url, headers: new Headers(init?.headers), body: init?.body as string });
     if (url.endsWith('/models')) return routes.models?.() ?? Response.json(catalog);
     return new Response('{}', { status: routes.probe ?? 200 });
   }) as unknown as typeof fetch;
@@ -62,13 +63,13 @@ describe('CommandCodeProvider', () => {
       [CHAT, 900_000],
     ]);
     expect(calls.map(({ url }) => url)).toEqual([
-      'https://api.commandcode.ai/provider/v1/messages',
       'https://api.commandcode.ai/provider/v1/models',
+      'https://api.commandcode.ai/provider/v1/messages',
     ]);
-    expect(calls[0].headers.get('authorization')).toBe(`Bearer ${KEY}`);
-    expect(calls[0].headers.get('CommandCode-Session-Id')).toBe('hyperneo-daemon');
-    expect(calls[1].headers.get('authorization')).toBeNull();
+    expect(calls[1].headers.get('authorization')).toBe(`Bearer ${KEY}`);
     expect(calls[1].headers.get('CommandCode-Session-Id')).toBe('hyperneo-daemon');
+    expect(calls[0].headers.get('authorization')).toBeNull();
+    expect(calls[0].headers.get('CommandCode-Session-Id')).toBe('hyperneo-daemon');
     await provider.getModels();
     expect(calls).toHaveLength(2);
   });
@@ -124,6 +125,23 @@ describe('CommandCodeProvider', () => {
       CLAUDE_CODE_AUTO_COMPACT_WINDOW: '900000',
     });
     expect(JSON.stringify(envVars)).not.toContain(KEY);
+  });
+
+  test('checks the key with a listed model, and accepts a key that lacks that model', async () => {
+    const { provider, calls } = setup({ probe: 404 });
+
+    expect(await provider.getModels()).toHaveLength(2);
+    expect(JSON.parse(calls[1].body!).model).toBe(MESSAGES);
+  });
+
+  test('refuses a model whose format it does not know', async () => {
+    const down = setup({ models: () => new Response('', { status: 500 }) }).provider;
+    await expect(down.ensureBridgeStarted('new/messages-model')).rejects.toThrow(
+      'model list could not be read'
+    );
+    await expect(setup().provider.ensureBridgeStarted('gone/model')).rejects.toThrow(
+      'does not offer'
+    );
   });
 
   test('does not wait for a failing model list on every start', async () => {
