@@ -73,7 +73,7 @@ static NSMutableArray<FixtureWindow *> *visibleWindows;
     if (!NSThread.isMainThread || visibleWindows.count != screens.count) exit(5);
     for (NSUInteger index = 0; index < screens.count; index++) {
         FixtureWindow *window = visibleWindows[index];
-        if (!window.opaque || window.backgroundColor.alphaComponent != 1 || window.alphaValue != 1
+        if (window.opaque || window.backgroundColor.alphaComponent < 0.99 || window.alphaValue != 1
             || !NSEqualRects(window.frame, screens[index].frame)) exit(5);
     }
     return screen.wallpaperURL;
@@ -149,7 +149,7 @@ static BOOL wallpaperFinished(void) {
 
 static BOOL bothBlue(void) {
     for (FixtureWindow *window in visibleWindows) {
-        if (((CoverView *)window.contentView).wallpaper || !window.opaque || window.alphaValue != 1) return NO;
+        if (((CoverView *)window.contentView).wallpaper || window.opaque || window.alphaValue != 1) return NO;
     }
     return YES;
 }

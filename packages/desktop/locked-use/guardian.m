@@ -199,8 +199,10 @@ static void clickPrompt(CGPoint point) {
                                                          backing:NSBackingStoreBuffered defer:NO screen:screen];
         if (!window) return [self end:@"cover_mismatch"];
         window.releasedWhenClosed = NO;
-        window.backgroundColor = coverBlue();
-        window.opaque = YES;
+        // macOS tells apps under an opaque window that they are hidden. Chrome then stops drawing and
+        // the worker reads a blank page. CoverView still paints every pixel solid.
+        window.backgroundColor = [coverBlue() colorWithAlphaComponent:0.995];
+        window.opaque = NO;
         window.level = CGShieldingWindowLevel() + 1;
         window.collectionBehavior = NSWindowCollectionBehaviorCanJoinAllSpaces | NSWindowCollectionBehaviorStationary
             | NSWindowCollectionBehaviorFullScreenAuxiliary;
