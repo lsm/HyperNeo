@@ -10,21 +10,22 @@ an id is not confirmed.
 RUN=$(mktemp -d /private/tmp/hn-codex-start-turn-XXXXXX)
 mkdir -p "$RUN/home" "$RUN/bin"
 env -i HOME="$RUN/home" PATH="$RUN/bin:$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" \
-  NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" \
+  DB_PATH="$RUN/data/daemon.db" NODE_ENV=test HYPERNEO_DATA_DIR="$RUN/data" \
   bun .claude/skills/verify/codex-start-turn-id.ts 9391 "$RUN"
 ```
 
 A real isolated daemon runs the MCP operation `neo.todo.add` with a
-`codex-desktop` start target three times, then prints three PASS lines:
+`codex-desktop` start target three times, then prints five PASS lines:
 
 - With the synthetic Desktop IPC peer listening, the start creates the thread on a
   fake bootstrap `codex app-server` (`$RUN/bin/codex`, set via `CODEX_CLI_PATH`)
   and Desktop answers the opening turn. The rollout has no path, so there is no
   receipt. The recorded `work_delivery_inputs` outcome still has
-  `delivery.startedTurnId`, and the coding pack's `own(todo)` returns that turn
-  and not a later one.
+  `delivery.startedTurnId`. Only the opening turn has a delivery key for the todo.
+  The coding pack's `own(todo)` returns both turns because the worker still
+  belongs to its starting todo.
 - With the IPC socket removed, the start runs on the synthetic shared app-server,
-  whose `turn/start` returns a turn id. The outcome keeps that id in the same way.
+  whose `turn/start` returns a turn id. The outcome passes the same key and ownership checks.
 - When that `turn/start` returns no id, the todo does not start, and the outcome
   records `turn/start returned no turn id`.
 
