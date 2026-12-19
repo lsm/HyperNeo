@@ -10,6 +10,7 @@ import type {
   ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
 import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
@@ -19,7 +20,9 @@ import {
   ProviderDiscoveryCache,
   providerDiscoveryFingerprint,
 } from './shared/discovery-cache.js';
+import { deepseekBalances } from './deepseek-balance.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { fetchUsageJson } from './shared/usage-request.ts';
 
 export class DeepSeekProvider implements Provider {
   readonly id = 'deepseek';
@@ -36,6 +39,7 @@ export class DeepSeekProvider implements Provider {
 
   static readonly BASE_URL = 'https://api.deepseek.com/anthropic';
   static readonly MODEL_LIST_URL = 'https://api.deepseek.com/models';
+  static readonly BALANCE_URL = 'https://api.deepseek.com/user/balance';
   static readonly DEFAULT_MODEL = 'deepseek-v4-pro';
 
   static readonly MODELS: ModelInfo[] = [
@@ -118,6 +122,26 @@ export class DeepSeekProvider implements Provider {
       method: 'api_key',
       error: apiKey ? undefined : 'Set DEEPSEEK_API_KEY to enable DeepSeek models.',
     });
+  }
+
+  async getUsage(): Promise<ProviderUsageResult> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) throw new Error('DeepSeek API key not configured');
+    const payload = await fetchUsageJson({
+      url: DeepSeekProvider.BALANCE_URL,
+      headers: { Authorization: `Bearer ${apiKey}` },
+      providerName: 'DeepSeek',
+      fetchImpl: this.fetchImpl,
+    });
+    if (payload === null) {
+      return { supported: false, provider: this.id, reason: 'not_supported' };
+    }
+    return {
+      supported: true,
+      provider: this.id,
+      windows: [],
+      balances: deepseekBalances(payload),
+    };
   }
 
   private async verifyCredentials(baseUrl: string, apiKey: string, model: string): Promise<void> {

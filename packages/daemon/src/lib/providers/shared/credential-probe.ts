@@ -13,6 +13,7 @@ export interface AnthropicCompatProbeOptions {
   timeoutMs?: number;
   thinking?: { type: 'enabled'; budget_tokens: number };
   headers?: Record<string, string>;
+  acceptUnknownModel?: boolean;
 }
 
 export async function probeAnthropicCompatCredentials(
@@ -27,6 +28,7 @@ export async function probeAnthropicCompatCredentials(
     timeoutMs = DEFAULT_PROBE_TIMEOUT_MS,
     thinking,
     headers,
+    acceptUnknownModel = false,
   } = options;
 
   const url = `${normalizeBaseUrlForProbe(baseUrl)}/v1/messages`;
@@ -65,6 +67,7 @@ export async function probeAnthropicCompatCredentials(
   if (response.status === 401 || response.status === 403) {
     throw new Error(`${providerName} API key rejected (HTTP ${response.status})`);
   }
+  if (response.status === 404 && acceptUnknownModel) return;
   if (!response.ok) {
     throw new Error(`${providerName} probe failed (HTTP ${response.status})`);
   }
