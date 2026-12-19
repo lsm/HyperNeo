@@ -80,10 +80,10 @@ describe('SetupPage', () => {
     const setup = openSetup();
     fireEvent.click(await setup.findByRole('button', { name: 'Skip' }));
     fireEvent.click(setup.getByRole('button', { name: 'Sign in to Claude' }));
-    fireEvent.input(await setup.findByLabelText('Authorization code'), {
+    fireEvent.input(await setup.findByLabelText('Code from the page'), {
       target: { value: 'synthetic-code' },
     });
-    fireEvent.click(setup.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(setup.getByRole('button', { name: 'Finish' }));
     await setup.findByRole('button', { name: 'Start pairing' });
     expect(submitProviderCallback).toHaveBeenCalledWith('anthropic', 'synthetic-code');
   });

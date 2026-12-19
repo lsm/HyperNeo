@@ -27,24 +27,24 @@ describe('NeoModelHoldLine', () => {
       <NeoModelHoldLine hold={{ provider: 'anthropic', reason: 'login', since: 1 }} />
     );
     fireEvent.click(app.getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(app.getByLabelText('Authorization code')).toBeTruthy());
+    await waitFor(() => expect(app.getByLabelText('Code from the page')).toBeTruthy());
     expect(loginProvider).toHaveBeenCalledWith('anthropic');
     expect(navigateToSettings).not.toHaveBeenCalled();
     expect(popup).not.toHaveBeenCalled();
-    fireEvent.click(app.getByRole('button', { name: 'Open Auth URL' }));
+    fireEvent.click(app.getByRole('button', { name: 'Open sign-in page' }));
     expect(popup).toHaveBeenCalledWith(
       'https://example.com/oauth',
       '_blank',
       'noopener,noreferrer'
     );
-    fireEvent.input(app.getByLabelText('Authorization code'), {
+    fireEvent.input(app.getByLabelText('Code from the page'), {
       target: { value: 'callback-code' },
     });
-    fireEvent.click(app.getByRole('button', { name: 'Submit' }));
+    fireEvent.click(app.getByRole('button', { name: 'Finish' }));
     await waitFor(() =>
       expect(submitProviderCallback).toHaveBeenCalledWith('anthropic', 'callback-code')
     );
-    await waitFor(() => expect(app.queryByLabelText('Authorization code')).toBeNull());
+    await waitFor(() => expect(app.queryByLabelText('Code from the page')).toBeNull());
   });
 
   it('starts the held provider login without the Claude callback relay', async () => {
@@ -56,9 +56,9 @@ describe('NeoModelHoldLine', () => {
       <NeoModelHoldLine hold={{ provider: 'anthropic-codex', reason: 'login', since: 1 }} />
     );
     fireEvent.click(app.getByRole('button', { name: 'Sign in' }));
-    await waitFor(() => expect(app.getByText('Authenticate with anthropic-codex')).toBeTruthy());
+    await waitFor(() => expect(app.getByText('Sign in to anthropic-codex')).toBeTruthy());
     expect(loginProvider).toHaveBeenCalledWith('anthropic-codex');
-    expect(app.queryByLabelText('Authorization code')).toBeNull();
+    expect(app.queryByLabelText('Code from the page')).toBeNull();
     expect(navigateToSettings).not.toHaveBeenCalled();
   });
 

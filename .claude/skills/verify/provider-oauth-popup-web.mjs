@@ -33,7 +33,7 @@ try {
   await page.getByRole('button', { name: 'Add Provider' }).click();
   const row = page.locator('div', { hasText: 'OpenAI Codex' }).filter({ has: page.getByRole('button', { name: 'Connect' }) }).last();
   await row.getByRole('button', { name: 'Connect' }).click();
-  const open = page.getByRole('button', { name: 'Open Auth URL' });
+  const open = page.getByRole('button', { name: 'Open sign-in page' });
   await open.waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   result.opensBeforeClick = result.opens.length;
