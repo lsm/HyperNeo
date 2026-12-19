@@ -154,6 +154,10 @@ try {
     id: `local_${headless}`,
   });
   assert(!refused.ok && refused.detail.includes('running a turn outside Claude Desktop'));
+  app.db.updateGlobalSettings({ language: 'zh-Hans' });
+  const outside = await rpc<Result<unknown>>('neo.session.follow', { ...ref, id: `local_${headless}` });
+  assert(!outside.ok && outside.detail.includes('本轮结束'), JSON.stringify(outside));
+  app.db.updateGlobalSettings({ language: 'en' });
   const helperRecord = JSON.parse(
     readFileSync(join(scope, `local_${refusing}.json`), 'utf8')
   );

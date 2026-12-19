@@ -638,16 +638,9 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       const base = deps();
       const shared = {
         ...base,
-        spawn: (
-          args: Parameters<typeof base.spawn>[0],
-          options?: Parameters<typeof base.spawn>[1]
-        ) => {
-          const child = base.spawn(args, options);
-          if (args.includes('--desktop') && args.includes('cli-cur'))
-            live = [
-              { sessionId: 'cli-cur', status: 'idle', name: title, pid: 1, owner: 'desktop' },
-            ];
-          return child;
+        sleep: async (ms: number) => {
+          await base.sleep(ms);
+          live = [{ sessionId: 'cli-cur', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
         },
       };
       for (let attempt = 0; attempt < 2; attempt++)

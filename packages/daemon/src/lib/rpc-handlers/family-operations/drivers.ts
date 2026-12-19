@@ -23,6 +23,7 @@ import {
   createWorkerInputDelivery,
   registerWorkerInputDelivery,
 } from '../../drivers/worker-input-delivery.ts';
+import { expectedReportLanguage } from '../../neo/question-operations.ts';
 import { neoUserFolder } from '../../neo/folder.ts';
 import { createWorkerNameSource } from '../../drivers/worker-names.ts';
 import { createCursorDiscovery } from '../../drivers/cursor-discovery.ts';
@@ -568,6 +569,7 @@ function claudeDesktopAdapters(
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     homeDir: homedir(),
+    language: () => expectedReportLanguage(context.deps.db.getGlobalSettings().language),
     helperDir: join(getDataDir(), 'claude-desktop-helper'),
     gitCheckout: readGitCheckout,
     newId: () => crypto.randomUUID(),

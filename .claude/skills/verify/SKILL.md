@@ -86,6 +86,8 @@ For assistant and Neo photos, check [both message galleries](journeys/web-assist
 For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
 
+For Open during a Claude CLI turn or a stopped helper, check [retry feedback](journeys/claude-open-feedback.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
