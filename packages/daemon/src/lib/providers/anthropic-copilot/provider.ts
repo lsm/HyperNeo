@@ -427,7 +427,11 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
             'Use a fine-grained PAT with Copilot access, or run the OAuth login flow.',
         };
       }
-      return { isAuthenticated: true, needsRefresh: false };
+      return {
+        isAuthenticated: true,
+        needsRefresh: false,
+        credentialVersion: this.credentialsVersion,
+      };
     } catch (error) {
       return {
         isAuthenticated: false,

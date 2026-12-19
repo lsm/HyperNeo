@@ -302,6 +302,7 @@ export class OpenRouterProvider implements Provider {
   async getUsage(): Promise<ProviderUsageResult> {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('OpenRouter API key not configured');
+    const credentialsVersion = this.credentialsVersion;
     const read = (url: string) =>
       fetchUsageJson({
         url,
@@ -313,6 +314,9 @@ export class OpenRouterProvider implements Provider {
       read(OpenRouterProvider.KEY_URL),
       read(OpenRouterProvider.CREDITS_URL),
     ]);
+    if (credentialsVersion !== this.credentialsVersion) {
+      throw new Error('OpenRouter API key changed while reading the usage.');
+    }
     if (key === null) return { supported: false, provider: this.id, reason: 'not_supported' };
     return {
       supported: true,
@@ -342,6 +346,7 @@ export class OpenRouterProvider implements Provider {
     return {
       isAuthenticated: this.lastAuthError === undefined,
       method: 'api_key',
+      credentialVersion: this.credentialsVersion,
       error: this.lastAuthError,
     };
   }
