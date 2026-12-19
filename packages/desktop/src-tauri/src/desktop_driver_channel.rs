@@ -24,7 +24,7 @@ pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const TRANSPORT_FD: i32 = 3;
-pub(super) const DRIVER_VERSION: &str = "0.73.3";
+pub(super) const DRIVER_VERSION: &str = "0.77.0";
 
 pub(super) struct Channel {
     child: Child,

@@ -1,6 +1,6 @@
 # Root Neo exposes every consumed human ID for the active turn (#13596)
 
-Follow `../SKILL.md` isolation with Bun 1.4.4 first on PATH. Run the resource
+Follow `../SKILL.md` isolation with Bun 1.5.0 first on PATH. Run the resource
 preflight and the helper through `proof-run.sh`, passing an absolute evidence
 directory outside the checkout:
 

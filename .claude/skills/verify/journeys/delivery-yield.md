@@ -1,6 +1,6 @@
 # Delivery order at SDK handoff
 
-Run from the repository root with Bun 1.4.4 and a fresh absolute evidence directory.
+Run from the repository root with Bun 1.5.0 and a fresh absolute evidence directory.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/delivery-yield.ts

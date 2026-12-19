@@ -1,6 +1,6 @@
 # Approve a form step
 
-Use Bun 1.4.4 and macOS with Finder running. Set EVIDENCE to a new absolute
+Use Bun 1.5.0 and macOS with Finder running. Set EVIDENCE to a new absolute
 directory and CARGO_TARGET_DIR to the build directory. The daemon uses a
 synthetic Desktop host. The native host uses a fixture document URL and a fake
 driver. Finder supplies window identity only. No real input is sent.

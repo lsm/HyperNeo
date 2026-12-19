@@ -43,7 +43,7 @@ the app retains its default data directory, port 9283, and workspace.
 
 - [Rust toolchain](https://rustup.rs/) — `rustc` 1.77+ on the host.
 - [Tauri CLI](https://v2.tauri.app/start/prerequisites/) — `cargo install tauri-cli` (or `cargo install tauri-cli --version "^2"` to pin to v2).
-- Bun 1.4.4 (the monorepo pin).
+- Bun 1.5.0 (the monorepo pin).
 - Platform-specific build tools (Xcode CLT on macOS, MSVC build tools on Windows, the standard `webkit2gtk` stack on Linux). See the Tauri prerequisites page above for the per-OS list.
 
 ## Layout
@@ -104,7 +104,7 @@ Cross-target builds use the `build:macos`, `build:macos-intel`, `build:macos-uni
 ### Signed macOS builds
 
 Set `HYPERNEO_SIGNED_DESKTOP=1` for the macOS release path. It downloads the
-pinned Cua driver v0.73.3 from GitHub, checks its SHA-256 and version, and bundles
+pinned Cua driver v0.77.0 from GitHub, checks its SHA-256 and version, and bundles
 the executable and its license notices. Configure Tauri with the Developer ID
 Application identity for team P5R65T296V and Apple notarization credentials.
 The build requires the app and nested driver signatures and a stapled ticket.

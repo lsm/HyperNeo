@@ -41,8 +41,8 @@ export async function createBunServer(options: ServerOptions): Promise<ServerHan
         close(ws: BunWebSocket, code: number, reason: string) {
           return websocket.close?.(ws as unknown as RuntimeSocket, code, reason);
         },
-        error(ws: BunWebSocket, error: unknown) {
-          return websocket.error?.(ws as unknown as RuntimeSocket, error);
+        error(error: unknown, ws: BunWebSocket) {
+          return websocket.error?.(error, ws as unknown as RuntimeSocket);
         },
         drain(ws: BunWebSocket) {
           websocket.drain?.(ws as unknown as RuntimeSocket);
