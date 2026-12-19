@@ -218,10 +218,20 @@ export async function readPublicHandoff(
 }
 
 export async function publishHandoff(dataDir: string, sessionId: string, name: string) {
-  const drafts = workerRoot();
-  const draft = join(handoffDraftDirectory(drafts, sessionId), HandoffName.parse(name));
+  const parsed = HandoffName.parse(name);
+  const regular = async (path: string) =>
+    (await fs.stat(path, { throwIfNoEntry: false }))?.isFile() ?? false;
+  let drafts = workerRoot();
+  let draft = join(handoffDraftDirectory(drafts, sessionId), parsed);
+  if (!(await regular(draft))) {
+    const legacy = join(handoffDraftDirectory(dataDir, sessionId), parsed);
+    if (await regular(legacy)) {
+      drafts = dataDir;
+      draft = legacy;
+    }
+  }
   const staged = join(
-    directory(drafts, ['handoffs', encodeURIComponent(sessionId), '.staging']),
+    directory(dataDir, ['handoffs', encodeURIComponent(sessionId), '.staging']),
     randomUUID()
   );
   const { file, initial } = await regularFile(drafts, draft);

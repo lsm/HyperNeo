@@ -102,6 +102,17 @@ describe('worker handoff artifact operation contract', () => {
     expect(readdirSync(join(root, 'handoffs', sessionId, 'published'))).toHaveLength(1);
   });
 
+  test('publishes a draft left under the legacy data-root drafts directory', async () => {
+    const workers = join(root, 'workers');
+    process.env.HYPERNEO_WORKER_ROOT = workers;
+    mkdirSync(workers, { recursive: true });
+    const published = await publish();
+    expect(published.kind).toBe('published');
+    expect(
+      readFileSync((published.reference as Record<string, unknown>).path as string, 'utf8')
+    ).toBe(text);
+  });
+
   test('keeps both complete snapshots when the producer replaces a draft', async () => {
     const first = (await publish()).reference as Record<string, unknown>;
     const replacement = '  Synthetic replacement 🦊\n\n';

@@ -55,6 +55,23 @@ describe('Neo read checkout paths', () => {
       expect(isNeoReadCheckoutPath(folder, data)).toBe(false);
   });
 
+  test('recognises a legacy data-root read checkout beside the worker-root mirror', () => {
+    expect(
+      isNeoReadCheckoutPath(
+        '/synthetic/legacy/worktrees/lsm/hyperneo/neo-read',
+        '/synthetic/workers',
+        '/synthetic/legacy'
+      )
+    ).toBe(true);
+    expect(
+      isNeoReadCheckoutPath(
+        '/synthetic/elsewhere/worktrees/lsm/hyperneo/neo-read',
+        '/synthetic/workers',
+        '/synthetic/legacy'
+      )
+    ).toBe(false);
+  });
+
   test('cannot turn a repository identifier into an ancestor or sibling grant', () => {
     for (const value of ['', '.', '..', '../worker', 'owner/repo', '/absolute', 'a\\b']) {
       expect(() => getNeoReadCheckoutPath(value, 'repo', '/synthetic/data')).toThrow();

@@ -1,5 +1,5 @@
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { workerRoot } from '../../../data-dir.ts';
+import { getDataDir, workerRoot } from '../../../data-dir.ts';
 
 export function getNeoReadCheckoutPath(
   owner: string,
@@ -11,7 +11,15 @@ export function getNeoReadCheckoutPath(
   return join(workers, 'worktrees', owner.toLowerCase(), repo.toLowerCase(), 'neo-read');
 }
 
-export function isNeoReadCheckoutPath(folder: string, workers = workerRoot()): boolean {
+function isReadCheckoutUnder(folder: string, workers: string): boolean {
   const [owner = '', repo = '', leaf] = relative(join(workers, 'worktrees'), folder).split(sep);
   return leaf === 'neo-read' && owner !== '..' && !isAbsolute(owner) && repo !== '';
+}
+
+export function isNeoReadCheckoutPath(
+  folder: string,
+  workers = workerRoot(),
+  data = getDataDir()
+): boolean {
+  return isReadCheckoutUnder(folder, workers) || isReadCheckoutUnder(folder, data);
 }
