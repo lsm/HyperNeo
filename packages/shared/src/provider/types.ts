@@ -57,6 +57,8 @@ export interface ProviderAuthStatusInfo {
   errorKind?: ProviderFailureErrorKind;
 }
 
+export type ProviderSignInState = 'waiting' | 'done' | 'failed';
+
 export interface ProviderOAuthFlowData {
   type: 'redirect' | 'device';
   authUrl?: string;
@@ -104,6 +106,8 @@ export interface Provider {
   getModels(): Promise<ModelInfo[]>;
 
   getUsage?(): Promise<ProviderUsageResult>;
+
+  getSignInState?(): ProviderSignInState | undefined;
 
   getCachedModels?(): ModelInfo[] | null;
 

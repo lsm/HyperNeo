@@ -426,11 +426,15 @@ export function ProvidersSettings() {
       try {
         const response = await listProviderAuthStatus();
         const provider = response.providers.find((p) => p.id === oauthFlow.providerId);
-        if (provider?.isAuthenticated) {
-          setOauthFlow(null);
-          toast.success(`${oauthFlow.providerName} authenticated successfully`);
-          await loadProviders();
+        const signIn = provider?.signIn ?? (provider?.isAuthenticated ? 'done' : 'waiting');
+        if (signIn === 'waiting') return;
+        setOauthFlow(null);
+        if (signIn === 'failed') {
+          toast.error(`${oauthFlow.providerName} sign-in did not finish. Try again.`);
+          return;
         }
+        toast.success(`${oauthFlow.providerName} authenticated successfully`);
+        await loadProviders();
       } catch {}
     }, 2000);
     return () => clearInterval(pollInterval);

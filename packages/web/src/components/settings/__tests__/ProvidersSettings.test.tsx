@@ -452,6 +452,32 @@ describe('ProvidersSettings', () => {
     await waitFor(() => expect(screen.queryByTestId('oauth-modal')).toBeNull(), { timeout: 4000 });
   });
 
+  it.each([
+    ['done', () => mockToastSuccess, 'Codex authenticated successfully'],
+    ['failed', () => mockToastError, 'Codex sign-in did not finish. Try again.'],
+  ])('waits for this sign-in although another credential works: %s', async (end, toast, text) => {
+    const status = (signIn: string) => ({
+      providers: [{ id: 'anthropic-codex', displayName: 'Codex', isAuthenticated: true, signIn }],
+    });
+    mockListProviders.mockResolvedValue({
+      providers: [createMockProvider('1', 'anthropic-codex', { authType: 'oauth' })],
+    });
+    mockListProviderAuthStatus.mockResolvedValue(status('waiting'));
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByRole('button', { name: /add provider/i }));
+    const before = mockListProviderAuthStatus.mock.calls.length;
+    fireEvent.click(screen.getByTestId('add-modal-sign-in'));
+    await waitFor(
+      () => expect(mockListProviderAuthStatus.mock.calls.length).toBeGreaterThan(before),
+      { timeout: 4000 }
+    );
+    expect(screen.getByTestId('oauth-modal')).toBeTruthy();
+
+    mockListProviderAuthStatus.mockResolvedValue(status(end));
+    await waitFor(() => expect(screen.queryByTestId('oauth-modal')).toBeNull(), { timeout: 4000 });
+    expect(toast()).toHaveBeenCalledWith(text);
+  });
+
   it('silently reconciles provider state after reconnecting', async () => {
     mockListProviders
       .mockResolvedValueOnce({

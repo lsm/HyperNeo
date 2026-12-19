@@ -13,6 +13,7 @@ export type {
   ModelTier,
   ProviderAuthStatusInfo,
   ProviderOAuthFlowData,
+  ProviderSignInState,
   TokenRefreshOutcome,
   TokenRefreshResult,
   CuratedModel,

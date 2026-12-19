@@ -5,6 +5,7 @@ import type {
   ProviderCapabilities,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderSignInState,
   ModelTier,
   ProviderAuthStatusInfo,
   ProviderCredentials,
@@ -415,6 +416,13 @@ export class AnthropicToCopilotBridgeProvider implements Provider {
         errorKind: 'transient',
       };
     }
+  }
+
+  getSignInState(): ProviderSignInState | undefined {
+    const flow = this.activeOAuthFlow;
+    if (!flow) return undefined;
+    if (!flow.completed) return 'waiting';
+    return flow.success ? 'done' : 'failed';
   }
 
   async startOAuthFlow(): Promise<ProviderOAuthFlowData> {

@@ -6,6 +6,7 @@ import type {
   ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderSignInState,
   ModelTier,
   ProviderAuthStatusInfo,
   ProviderOAuthFlowData,
@@ -1026,6 +1027,13 @@ export class AnthropicToCodexBridgeProvider implements Provider {
 
   stopBridgeServer(): void {
     this.stopAllBridgeServers();
+  }
+
+  getSignInState(): ProviderSignInState | undefined {
+    const flow = this.activeOAuthFlow;
+    if (!flow) return undefined;
+    if (!flow.completed) return 'waiting';
+    return flow.success ? 'done' : 'failed';
   }
 
   async startOAuthFlow(): Promise<ProviderOAuthFlowData> {
