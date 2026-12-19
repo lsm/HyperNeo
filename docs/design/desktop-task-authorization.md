@@ -118,8 +118,8 @@ the kind it needs. A payment card is also accepted where rule 4 asks for an `unc
 element, as today. Space, Enter and code entry get a `step` card for that one input. The first
 input is compared as described below. Later ones are matched by tool, label, page title and site,
 because their pages were not open when the human approved. That is enough: a `step` card never
-covers rules 1, 2 or 4. Return in a form that has a default button is judged by that button too, as
-the guard does today.
+covers rules 1, 2 or 4. If the window has a default button, Return may press it, so the gate judges
+that button as well as the field, as the guard does today, and the card is bound to both.
 
 **A button between the card and the payment.** Rule 4 can stop a "Confirm" that is not the last
 step. The `unclear` card names the button, page and site, shows any total, and says that pressing
@@ -149,7 +149,9 @@ browse without cards.
   entry with the same bundle ID, ignoring case.
 - **Which calls count.** All of them: worker calls, reads for a card, approved inputs and the second
   press of a delete. They already share one dispatch function, which is where the reply is
-  recorded and the field is added. If the reply to an input is lost, the daemon records it as seen.
+  recorded and the field is added. If a call reached the host but its reply is
+  lost, the daemon records a payment method as seen, for reads too, because the host may have seen one
+  and then restarted. A host that is not running received nothing, so that does not count.
 - **How long.** Until the matter closes. After one payment a "Confirm" on another order in the same
   matter asks again, which also covers one-click offers after a purchase.
 - **Incomplete read.** The host reads once more in full. If that fails too, it treats a payment
@@ -163,18 +165,24 @@ These rules apply to both choices. Each removes a cause of the repeated cards.
 - **Changed page.** Three places compare the page with the card today: the sweep over open
   cards, the approval, and the host just before the input. All three use one comparison per
   kind of card. For a `step` or unclear card it is the page's origin and path, its title, the
-  labels of its text fields, and the target's role and label. For Return and code entry the
-  target is the field. Field values, other text, positions and the revision number do not
+  labels of its text fields, and the target's role and label. For code entry the
+  target is the field; for Return it is the field and the window's default button, if there is one. Field values, other text, positions and the revision number do not
   count. An `unclear` card adds the facts listed above. The path and field labels tell one form
   from another with the same button. The daemon finds the target again by role and label; two matches return `target_unverified`.
 - **Nothing was sent.** An approval is used up only when an input may have happened. If the
   driver proves that it sent none, the same approval is tried again inside the card's
-  lifetime, for clicks and for keys. There are two proofs: the host refused before it called the
-  driver, or the driver answered `effect: refused`, which the host already trusts today when it
-  tries again in the foreground. `dispatched: true` alone does not mean an
-  input happened: it only says that the driver was called. An error, a timeout or any other effect is unknown and never
-  retried. The card is claimed once, before the first attempt, and stays claimed, so two approvals
+  lifetime, for clicks and for keys. The host reports this for the whole
+  dispatch, including a foreground retry, as `inputSent: false`. It does so only if every driver
+  call it made was refused with a code the driver gives before it sends anything, or if it made
+  none. `dispatched: true` or a bare `effect: refused` is not enough. Without that report the outcome
+  is unknown and never retried. Only passing causes are tried again: a busy desktop, a stale
+  revision, or a window that was not in front. Any other refusal ends the approval as not done.
+  The card is claimed once, before the first attempt, and stays claimed, so two approvals
   cannot both send and the sweep, which looks only at open cards, leaves it alone.
+- **Changed after the answer.** If the page no longer matches once the human has approved, nothing is
+  sent. `neo.question.applyWorkerAction` records the approval as not done, with what changed, and
+  tells the worker that nothing was sent and that it may ask again with a new card. An unknown outcome
+  keeps today's message: check the effect and do not repeat the input.
 - **One decision.** Today the host refuses an approved input when the window's revision changed,
   before any finer comparison, and the sweep reopens a card by copying its old text onto a new
   page. For approved inputs the comparison above replaces the revision check. The sweep no longer
@@ -229,7 +237,9 @@ step covers them all:
   retry. It also cancels a waiting call when the daemon's connection for it closes, which covers a
   daemon restart. A restarted host has no waiting calls.
 
-An input already handed to the driver cannot be taken back.
+An input already handed to the driver cannot be taken back. An input the human had approved can also
+still run in the moment between the commit and the host receiving the message. Closing a todo does
+not wait for the host, because it must work when HyperNeo Desktop is busy or not running.
 
 ## What Whole task adds in the host
 
@@ -295,8 +305,8 @@ before the press, and again before a foreground retry. If the full address, incl
 and fragment, the button, amount, currency, any invoice or order number shown, payee, a visible method or one of the choices differs, the host sends nothing. A
 switch to another saved card is therefore noticed even when its digits are hidden, as long as the
 page exposes which choice is selected, and so is
-an added option such as insurance. The old card closes and a
-new one says what changed. A timer, an advertisement or another price on the page does not
+an added option such as insurance. The old approval ends as
+not done, and the worker's new card says what changed. A timer, an advertisement or another price on the page does not
 matter. A new fee does, because it changes the amount due.
 
 A payment card without these facts is refused. An unknown outcome is still never retried.
@@ -319,7 +329,7 @@ superpipe pipelines that already own each path; no second path is added
 | --- | --- | --- |
 | Check a requested card and stage it | `neo.workerQuestionReport`, which reads through `desktop.readWorkerActionSnapshot` | payment facts from a window read; which card is allowed under the preferences |
 | Show the staged card | `neo.question.relayWorker`, then `neo.question.storeWorkerReport` | none new |
-| Send an approved input | `neo.question.applyWorkerAction` | card comparison |
+| Send an approved input, or end the approval because the page changed | `neo.question.applyWorkerAction` | card comparison; done, not done or unknown |
 | Try an unused approval again | new `desktop.decideApprovedRetry` | whether nothing was sent; whether time is left |
 | Check open cards, close them when expired or changed | new `neo.question.checkActionCard` | the same card comparison |
 | Worker input | `desktop.call` | build the grant |
@@ -359,6 +369,7 @@ and the pressing.
   a saved payment method; the card says so.
 - If the host and the daemon both stop before a first sighting of a payment method is recorded, the
   host must see it again.
+- An approved input can still run in the moment between a todo ending and the host learning of it.
 - The page can change in the moment between the host's last read and the press.
 - Non-browser apps have no site, so only the commitment gate applies there.
 
@@ -409,10 +420,13 @@ before its replacement is enforced.
 8. **Remember a payment method.** The host looks, remembers and reports; the daemon records it and
    sends it with each call. No input is stopped by it yet.
    Estimate: 6 files, 130 lines, 180 test lines.
-9. **Payment card facts** from the window read, checked by the daemon and shown on the card.
-   Estimate: 5 files, 180 lines, 200 test lines.
-10. **Check those facts in the host** just before the press.
-    Estimate: 4 files, 130 lines, 160 test lines.
+9. **Check payment facts in the host** just before the press and before a foreground retry, when a
+   request carries them. Nothing sends them yet.
+   Estimate: 4 files, 130 lines, 160 test lines.
+10. **Payment card facts** from the window read, checked by the daemon, shown on the card and sent
+    with the input. Only for a host that lists slice 9; with an older host the payment card stays as
+    it is today and shows no checked amount.
+    Estimate: 5 files, 180 lines, 200 test lines.
 11. **Wire the gate** before every grant and approved input, with the `unclear` card and the
     worker's stated effect with its audit record.
     Estimate: 7 files, 200 lines, 300 test lines.
@@ -467,18 +481,22 @@ mean step by step.
 - An approved `unclear` card, then the same page with another invoice in the query: expect no input.
 - Two todos of one matter: the second presses "Confirm" while the first one's reply, the first to
   show a card field, is still on its way: expect a card.
-- A driver answer of `effect: refused`: expect one more try and one input. A timeout: expect none. "Remove item" there: expect a delete card.
+- A dispatch that reports `inputSent: false` because the window was not in front: expect one more try
+  and one input. A refusal for another cause, a bare `effect: refused` or a timeout: expect no retry.
+- Return approved while one default button shows, then another default button: expect no input.
+- A page that changes after the approval: expect no input, and a worker that asks with a new card. "Remove item" there: expect a delete card.
 - An approved `step` or account card on a button that needs a payment card: expect no input.
 - A password field in an unlisted frame inside a listed page: expect no fill.
 - Unrelated text changing beside an open delete or account card: expect the same card.
-- Two pages with the same title and button on different paths: expect no input on the second.
+- A card for one button, then a page with the same title and button on another path: expect no input.
 - A page that redirects to, or embeds, an unlisted origin: expect no typing or button press
   there before its card.
 - Let one todo pass its check while its approved input waits in the host and its matter stays open:
-  expect no input. Repeat with the first end message lost, and with the daemon restarted.
+  expect no input. Repeat with the first end message lost, and expect none once a later one is
+  confirmed. Repeat with the daemon restarted.
 - An older daemon with a newer host, and the reverse, at slices 5, 10, 11 and 12: expect no input that
   today's check would stop.
 - Close the matter while a call or an approved input waits in the host, and once before the
-  approved input arrives there: expect no input.
+  approved input arrives there: expect no input after the host has confirmed the end.
 - An answer without `desktopInputs`: expect step by step. An older host: expect step by step and
   no approved input.
