@@ -11,6 +11,7 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const CARD: &str = "action_needs_card";
+const HIDDEN: &str = "target_not_visible";
 const VERBS: &str =
     "pay buy purchase transfer final order send book delete remove confirm submit accept";
 const CHINESE_VERBS: &str = "支付 付款 购买 購買 下单 下單 发送 發送 傳送 预订 預訂 删除 刪除 移除 确认 確認 提交 送出 同意 接受 取消订单 取消訂單";
@@ -510,6 +511,9 @@ pub(super) async fn preflight(
             .flatten()
             .find(|row| row["walk_order"].as_u64() == Some(order))
             .ok_or("target_unverified")?;
+        if !aim::visible(&body, element) {
+            return Err(HIDDEN);
+        }
         if let Some(grant) = grant {
             granted = grant.matches(tool, args, current, element, by).await;
         }
@@ -527,12 +531,15 @@ pub(super) async fn preflight(
         let body = read(channel, aim::read(args), by).await?;
         if let Some(aim) = aim::choose(&body, frame, (x, y)) {
             if let aim::Aim::Press(ref token) = aim {
-                if body["structuredContent"]["elements"]
+                let row = body["structuredContent"]["elements"]
                     .as_array()
                     .into_iter()
                     .flatten()
-                    .any(|row| row["element_token"] == token.as_str() && labelled(row))
-                {
+                    .find(|row| row["element_token"] == token.as_str());
+                if row.is_some_and(|row| !aim::visible(&body, row)) {
+                    return Err(HIDDEN);
+                }
+                if row.is_some_and(labelled) {
                     return Err(CARD);
                 }
             }

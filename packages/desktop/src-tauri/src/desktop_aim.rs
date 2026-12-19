@@ -202,6 +202,64 @@ pub(super) fn read(arguments: &Value) -> Value {
     })
 }
 
+/// Roles whose frame is the visible part of what they hold. A read collapses an unnamed
+/// scroll area, so a web area, list or table above the row stands in for it.
+const CLIPS: [&str; 5] = [
+    "AXWebArea",
+    "AXScrollArea",
+    "AXList",
+    "AXTable",
+    "AXOutline",
+];
+
+/// Whether the centre of a read row lies in the window and in every clipping row above it, so
+/// pressing it reaches what the person sees. A row or bound without a frame counts as visible.
+pub(super) fn visible(read: &Value, row: &Value) -> bool {
+    let rect = |frame: &Value, w: &str, h: &str| {
+        let size = |key| frame[key].as_f64().filter(|size| *size > 0.0);
+        Some([
+            frame["x"].as_f64()?,
+            frame["y"].as_f64()?,
+            size(w)?,
+            size(h)?,
+        ])
+    };
+    let Some([x, y, w, h]) = rect(&row["frame"], "w", "h") else {
+        return true;
+    };
+    let centre = (x + w / 2.0, y + h / 2.0);
+    let holds = |area: Option<[f64; 4]>| {
+        area.is_none_or(|[x, y, w, h]| {
+            centre.0 >= x && centre.0 < x + w && centre.1 >= y && centre.1 < y + h
+        })
+    };
+    let read = &read["structuredContent"];
+    if !holds(rect(&read["window_bounds"], "width", "height")) {
+        return false;
+    }
+    let rows = read["elements"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default();
+    let mut parent = row["parent_index"].as_u64();
+    for _ in 0..rows.len() {
+        let Some(above) = parent.and_then(|index| {
+            rows.iter()
+                .find(|row| row["element_index"].as_u64() == Some(index))
+        }) else {
+            break;
+        };
+        let clips = above["role"]
+            .as_str()
+            .is_some_and(|role| CLIPS.contains(&role));
+        if clips && !holds(rect(&above["frame"], "w", "h")) {
+            return false;
+        }
+        parent = above["parent_index"].as_u64();
+    }
+    true
+}
+
 fn distance(point: (f64, f64), frame: &Value) -> Option<f64> {
     let (x, y, w, h) = (
         frame["x"].as_f64()?,
@@ -619,6 +677,40 @@ mod tests {
         assert_eq!(choose(&read, SCREEN, (200.0, 115.0)), Some(Aim::Ambiguous));
         let same = read_with(json!([row("s1:1", "Visa 3229"), row("s1:2", "Visa 3229"),]));
         assert_eq!(choose(&same, SCREEN, (200.0, 115.0)), Some(press("s1:2")));
+    }
+
+    #[test]
+    fn a_row_clipped_by_its_popup_or_the_window_is_not_visible() {
+        let row = |index: u64, role: &str, parent: Option<u64>, y: f64, h: f64| {
+            let mut row = element(role, &format!("s1:{index}"), 100.0, y, 200.0, h);
+            row["element_index"] = json!(index);
+            if let Some(parent) = parent {
+                row["parent_index"] = json!(parent);
+            }
+            row
+        };
+        let read = read_with(json!([
+            row(0, "AXWebArea", None, 0.0, 1000.0),
+            row(1, "AXGroup", Some(0), 100.0, 60.0),
+            row(2, "AXWebArea", Some(1), 100.0, 60.0),
+            row(3, "AXButton", Some(2), 110.0, 30.0),
+            row(4, "AXButton", Some(2), 170.0, 30.0),
+            row(5, "AXButton", Some(1), 170.0, 30.0),
+            row(6, "AXButton", Some(0), 990.0, 30.0),
+            row(7, "AXButton", Some(9), 170.0, 30.0),
+        ]));
+        let rows = read["structuredContent"]["elements"].as_array().unwrap();
+        let seen: Vec<bool> = rows.iter().map(|row| visible(&read, row)).collect();
+        assert_eq!(seen, [true, true, true, true, false, true, false, true]);
+        let mut unframed = rows[4].clone();
+        unframed.as_object_mut().unwrap().remove("frame");
+        assert!(visible(&read, &unframed));
+        let mut open = read.clone();
+        open["structuredContent"]["elements"][2]["frame"] = json!({});
+        assert!(visible(&open, &rows[4]));
+        open["structuredContent"]["window_bounds"]["height"] = json!(1200);
+        open["structuredContent"]["elements"][0]["frame"]["h"] = json!(1200);
+        assert!(visible(&open, &rows[6]));
     }
 
     #[test]

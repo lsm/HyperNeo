@@ -2858,6 +2858,40 @@ if CommandLine.arguments.count == 2 {
         self.assertTrue(send('press_key', explicit_return, approvedCard='test-approval')['dispatched'])
         print('sensitive_inputs_refused=7 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
 
+    def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', {**target, 'fixture_frame': True}, workDir=str(self.work))
+
+        def suggestion(index, y):
+            return {'role': 'AXButton', 'label': f'Card {index}', 'walk_order': index,
+                    'element_index': index, 'parent_index': 1, 'element_token': f's00000009:{index}',
+                    'frame': {'x': 300, 'y': y, 'w': 200, 'h': 30}}
+
+        (self.work / 'approval.json').write_text(json.dumps({'located': 2, 'elements': [
+            {'role': 'AXWebArea', 'walk_order': 1, 'element_index': 1, 'element_token': 's00000009:1',
+             'frame': {'x': 300, 'y': 200, 'w': 200, 'h': 60}},
+            suggestion(2, 210), suggestion(3, 270)]}))
+
+        def click(args):
+            return self.dispatch('click', {**target, **args}, workDir=str(self.work))['result']
+
+        shown = click({'element_token': 's00000001:2'})
+        (self.work / 'approval.json').write_text(json.dumps({**json.loads(
+            (self.work / 'approval.json').read_text()), 'located': 3}))
+        hidden = click({'element_token': 's00000001:3'})
+        aimed = click({'x': 600, 'y': 470})
+        self.assertTrue(shown['dispatched'], shown)
+        for result in (hidden, aimed):
+            self.assertEqual((result['reason'], result['dispatched']), ('target_not_visible', False), result)
+        home = next(self.work.glob('d-*'))
+        clicks = [line for line in (home.parent / f'log-{home.name}').read_text().splitlines()
+                  if line.startswith('call click ') and ':3"' in line]
+        self.assertEqual(clicks, [])
+        print('visible_suggestion_dispatched=1 clipped_suggestion_refused=2 clipped_clicks_sent=0')
+
     def test_a_click_on_a_control_or_field_sends_no_pointer_events(self):
         pid = finder()
         window = owned_window(pid)
