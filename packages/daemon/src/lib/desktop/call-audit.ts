@@ -96,17 +96,17 @@ export async function dispatchAuditedDesktopCall(
   recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
-  const looks =
-    payment && (await readDesktopAppBuild(dataDir))?.features.includes('paymentSeen')
-      ? payment
-      : undefined;
+  const build = payment && (await readDesktopAppBuild(dataDir));
+  const looks = build?.features.includes('paymentSeen') ? payment : undefined;
+  const watched = looks ?? (build === null ? payment : undefined);
   const request = {
     ...input,
     callId: randomUUID(),
     ...(looks && { matter: looks.matter, paymentSeen: looks.seen }),
   };
-  const observe = async (reported: string[]) => {
-    if (looks && reported.length) await looks.record({ matter: looks.matter, bundles: reported });
+  const observe = async (reported: (string | null)[]) => {
+    const bundles = reported.filter((bundle) => bundle !== null);
+    if (watched && bundles.length) await watched.record({ matter: watched.matter, bundles });
   };
   const copyStep = CopyStep.safeParse(input.arguments.copy_step).data;
   const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>
@@ -129,7 +129,7 @@ export async function dispatchAuditedDesktopCall(
       await observe(fallback.bundle_id ? [fallback.bundle_id] : input.apps);
     throw error;
   });
-  await observe(reply.payment_seen && reply.bundle_id ? [reply.bundle_id] : []);
+  await observe(looks && !reply.payment_seen ? [] : [reply.bundle_id]);
   if (reply.reason === 'desktop_queued' && !reply.dispatched && reply.occupied)
     await onQueued?.(input.todo, reply.occupied);
   if (input.tool === 'bring_to_front' && reply.reason === 'tool_not_allowed') {

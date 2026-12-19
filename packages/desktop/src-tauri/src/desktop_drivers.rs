@@ -174,6 +174,8 @@ struct Drivers {
     sweep: Mutex<()>,
     /// Matters and lowercased bundle ids whose window reads showed a payment method.
     payments: StdMutex<std::collections::BTreeSet<(String, String)>>,
+    /// Workers whose driver showed a payment method and was retired before its dispatch ended.
+    sightings: StdMutex<std::collections::BTreeSet<String>>,
 }
 /// Settles a dispatch's leases and gives back its foreground lock when it ends, unless its
 /// worker is held.
@@ -420,6 +422,7 @@ impl Control {
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         });
         let state = drivers.clone();
         let task = tokio::spawn(async move {
@@ -1766,18 +1769,19 @@ impl Drivers {
         .await;
         let shown = worker
             .as_mut()
-            .is_some_and(|worker| std::mem::take(&mut worker.channel.payment_shown));
-        if let (Some(matter), Ok(Some(reply))) = (&request.matter, result.as_mut()) {
-            if let Some(bundle) = reply["bundle_id"].as_str().map(str::to_lowercase) {
-                let key = (matter.clone(), bundle);
-                let mut payments = self.payments.lock().unwrap();
-                if shown {
-                    payments.insert(key.clone());
-                }
-                let recorded = request.payment_seen.iter().flatten();
-                if payments.contains(&key) || recorded.into_iter().any(|app| app.eq_ignore_ascii_case(&key.1)) {
-                    reply["payment_seen"] = json!(true);
-                }
+            .is_some_and(|worker| std::mem::take(&mut worker.channel.payment_shown))
+            | self.sightings.lock().unwrap().remove(&worker_id);
+        let bundle = observed["bundle_id"].as_str().map(str::to_lowercase);
+        if let (Some(matter), Some(bundle)) = (&request.matter, bundle) {
+            let key = (matter.clone(), bundle);
+            let mut payments = self.payments.lock().unwrap();
+            if shown {
+                payments.insert(key.clone());
+            }
+            let mut recorded = request.payment_seen.iter().flatten();
+            let seen = payments.contains(&key) || recorded.any(|app| app.eq_ignore_ascii_case(&key.1));
+            if let (true, Ok(Some(reply))) = (seen, result.as_mut()) {
+                reply["payment_seen"] = json!(true);
             }
         }
         // A driver whose exit is unconfirmed stays in its slot so Stop can confirm it.
@@ -2016,6 +2020,12 @@ impl Drivers {
     }
 
     async fn retire(&self, worker_id: &str, worker: &mut Option<Worker>) -> Result<()> {
+        if worker
+            .as_mut()
+            .is_some_and(|active| std::mem::take(&mut active.channel.payment_shown))
+        {
+            self.sightings.lock().unwrap().insert(worker_id.to_owned());
+        }
         let confirmed: Result<()> = async {
             if let Some(active) = worker.as_mut() {
                 let pid = active.channel.pid;
@@ -2184,6 +2194,7 @@ mod peer_tests {
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         };
         assert_eq!(wait_unreaped(pid).unwrap(), (Some(0), None));
         assert!(drivers.authorized(pid));
@@ -2237,6 +2248,7 @@ mod peer_tests {
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         }
     }
 
@@ -2574,6 +2586,7 @@ mod peer_tests {
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
+            sightings: StdMutex::default(),
         });
         let request = |worker: &'static str| {
             let drivers = drivers.clone();

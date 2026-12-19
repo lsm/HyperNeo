@@ -50,7 +50,7 @@ let body: {
   bundle_id?: string;
   payment_seen?: true;
 };
-let features: string[];
+let features: string[] | null;
 const caller: OperationCaller = {
   source: 'mcp',
   sessionId: 'worker-a',
@@ -86,6 +86,7 @@ beforeEach(async () => {
       if (!line.includes('\n')) return;
       const request = JSON.parse(line);
       if (request.action === 'build') {
+        if (features === null) return;
         const result = { version: '1', commit: '0'.repeat(40), features };
         socket.end(JSON.stringify({ ok: true, result }) + '\n');
         return;
@@ -712,6 +713,13 @@ test('a host that does not look for payment methods gets no new fields and recor
   expect(requests[0]).not.toHaveProperty('matter');
   expect(requests[0]).not.toHaveProperty('paymentSeen');
   expect(matterApps()[0].paymentSeen).toBeUndefined();
+});
+
+test('a call that reached the host counts as a sighting when its features cannot be read', async () => {
+  features = null;
+  await call();
+  expect(requests[0]).not.toHaveProperty('matter');
+  expect(matterApps()[0].paymentSeen).toBe(true);
 });
 
 test('a lost reply after the call reached the host counts as a sighting', async () => {

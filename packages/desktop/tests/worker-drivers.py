@@ -175,6 +175,13 @@ with channel.makefile('rb') as stream:
                      'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
                     {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
                      'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
+        paid = os.path.join(os.path.dirname(home), 'payment-then-exit')
+        if name == 'get_window_state' and os.path.exists(paid):
+            result = {'structuredContent': {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'located': 1,
+                      'elements': [{'role': 'AXTextField', 'label': 'Card number', 'walk_order': 1,
+                                    'element_token': 's00000001:0'}]}}
+        if name == 'click' and os.path.exists(paid):
+            sys.exit(0)
         if name == 'get_window_state' and arguments.get('locate'):
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
@@ -1652,7 +1659,12 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertTrue(seen(plain, matter='m2', paymentSeen=['COM.APPLE.FINDER']))
         self.assertFalse(seen(card))
         self.assertFalse(seen(plain, matter='m3'))
-        print('payment_seen=by_matter_and_app')
+        (self.work / 'payment-then-exit').touch()
+        self.call('fixture-admit', tool='click', arguments={'pid': pid})
+        lost = self.dispatch('click', {'pid': pid, 'element_token': 's00000001:0'},
+                             workDir=str(self.work), matter='m4')['result']
+        self.assertTrue(lost.get('payment_seen'), lost)
+        print('payment_seen=by_matter_and_app retired_driver=reported')
 
     @single_slot
     def test_stop_keeps_the_window_until_the_running_input_ends(self):
