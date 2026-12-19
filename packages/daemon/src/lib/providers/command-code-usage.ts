@@ -1,21 +1,24 @@
 import type { UsageBalance, UsageWindow } from '@hyperneo/shared/provider';
 import { z } from 'zod';
 
+const CreditSchema = z.number().optional().catch(undefined);
 const WindowSchema = z
   .object({ used: z.number(), cap: z.number().positive(), resetAt: z.number().nullish() })
-  .nullish();
+  .optional()
+  .catch(undefined);
 const BillingSchema = z.object({
-  credits: z.object({
-    monthlyCredits: z.number().optional(),
-    purchasedCredits: z.number().optional(),
-    freeCredits: z.number().optional(),
-  }),
+  credits: z
+    .object({
+      monthlyCredits: CreditSchema,
+      purchasedCredits: CreditSchema,
+      freeCredits: CreditSchema,
+    })
+    .optional()
+    .catch(undefined),
   windowLimits: z
-    .discriminatedUnion('limited', [
-      z.object({ limited: z.literal(false) }),
-      z.object({ limited: z.literal(true), fiveHour: WindowSchema, weekly: WindowSchema }),
-    ])
-    .nullish(),
+    .object({ limited: z.literal(true), fiveHour: WindowSchema, weekly: WindowSchema })
+    .optional()
+    .catch(undefined),
 });
 
 const WINDOWS = [
@@ -42,19 +45,16 @@ export function commandCodeUsage(payload: unknown): {
   if (!parsed.success) throw new Error('Command Code usage response was malformed.');
   const { credits, windowLimits } = parsed.data;
   const windows = WINDOWS.flatMap(([key, label]) => {
-    const window = windowLimits?.limited ? windowLimits[key] : null;
+    const window = windowLimits?.[key];
     if (!window) return [];
     return [{ label, used: window.used, limit: window.cap, resetAt: resetTime(window.resetAt) }];
   });
   const balances = [
-    ...balance('Plan credits', [credits.monthlyCredits]),
-    ...balance('Extra credits', [credits.purchasedCredits, credits.freeCredits]),
+    ...balance('Plan credits', [credits?.monthlyCredits]),
+    ...balance('Extra credits', [credits?.purchasedCredits, credits?.freeCredits]),
   ];
-  if (windows.length === 0 && windowLimits?.limited) {
-    throw new Error('Command Code usage response was limited but named no window.');
-  }
-  if (windows.length === 0 && balances.length === 0) {
-    throw new Error('Command Code usage response had no known credits.');
+  if (balances.length === 0 && windows.length === 0) {
+    throw new Error('Command Code usage response had no usable balances or windows.');
   }
   return { windows, balances };
 }

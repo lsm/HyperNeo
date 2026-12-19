@@ -219,7 +219,10 @@ try {
     assert(requests.every(({ authorization }) => authorization === entry.authorization(key)));
     if (entry.providerId === 'command-code') {
       const [url] = Object.keys(entry.replies);
-      replies.set(url, { credits: { monthlyCredits: 3, freeCredits: 1 } });
+      replies.set(url, {
+        credits: { monthlyCredits: 3, freeCredits: 1 },
+        windowLimits: { limited: true },
+      });
       const partial = await usage(entry.providerId);
       assert.deepEqual(partial, {
         supported: true,
@@ -227,7 +230,21 @@ try {
         windows: [],
         balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
       });
-      evidence.push({ partial });
+      replies.set(url, {
+        windowLimits: {
+          limited: true,
+          fiveHour: { used: 0, cap: 0 },
+          weekly: { used: 10, cap: 50 },
+        },
+      });
+      const weekly = await usage(entry.providerId);
+      assert.deepEqual(weekly, {
+        supported: true,
+        provider: entry.providerId,
+        windows: [{ label: '7 days', used: 10, limit: 50, resetAt: null }],
+        balances: [],
+      });
+      evidence.push({ partial, weekly });
     }
     refusal = 403;
     const refused = await usage(entry.providerId);
