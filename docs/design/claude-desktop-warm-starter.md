@@ -60,6 +60,10 @@ and send it one word, then tap Open again." HyperNeo makes no new starter while 
 one exists, because Desktop would not start it either. If the starter was archived, HyperNeo
 makes one new starter, and Open gives the same instruction.
 
+This refusal does not start today's 10-minute wait after a failed open. That wait spares
+Desktop repeated slow opens, but the refusal only reads the running sessions (0.1 s in the
+probe), so the human can tap Open again as soon as the starter answers.
+
 The daemon being down for more than 30 minutes lets Desktop stop the starter. The same message
 covers that.
 
@@ -67,7 +71,8 @@ covers that.
 
 1. **Start the stopped helper through the starter.** In the helper open path, when the import
    leaves the saved helper not started, call the existing `startSession` with
-   `running-starter-only` before giving up. Estimate: 1 file, 15 lines, 40 test lines.
+   `running-starter-only` before giving up. Its "no starter running" refusal skips the
+   10-minute wait. Estimate: 1 file, 20 lines, 60 test lines.
 2. **Keep the starter warm.** One daemon check every minute: if a starter is running, idle,
    and its transcript was last written 25 or more minutes ago, send it "Reply only: ok" through
    the existing Claude send path. Desktop's idle clock starts when a turn ends, and the
