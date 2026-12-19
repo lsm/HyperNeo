@@ -210,7 +210,7 @@ export function MermaidViewerOverlay({ source, onClose }: { source: string; onCl
     return () => stage.removeEventListener('wheel', handleWheel);
   }, [zoomAt]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const handleKeydown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
       event.stopPropagation();
@@ -225,7 +225,7 @@ export function MermaidViewerOverlay({ source, onClose }: { source: string; onCl
     };
   }, [onClose]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     return () => {
       if (trigger && trigger.isConnected) trigger.focus();

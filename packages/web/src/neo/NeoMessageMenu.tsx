@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { t } from '../lib/i18n/index.ts';
 
@@ -99,7 +99,7 @@ export function NeoMessageMenu({
   const menu = useRef<HTMLDivElement>(null);
   const restore = useRef(returnFocus);
   restore.current = returnFocus;
-  useEffect(() => {
+  useLayoutEffect(() => {
     menu.current?.querySelector<HTMLButtonElement>('button')?.focus();
     return () => restore.current?.()?.focus({ preventScroll: true });
   }, []);

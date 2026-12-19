@@ -1,5 +1,5 @@
 import { render, fireEvent } from '@testing-library/preact';
-import type { JSX } from 'preact';
+import type { SVGAttributes } from 'preact';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CloseGlyph,
@@ -28,8 +28,8 @@ function attributes(element: Element | null) {
 
 const cases: {
   name: string;
-  original: JSX.SVGAttributes<SVGPathElement>;
-  pathProps?: JSX.SVGAttributes<SVGPathElement>;
+  original: SVGAttributes<SVGPathElement>;
+  pathProps?: SVGAttributes<SVGPathElement>;
 }[] = [
   {
     name: 'hyphenated defaults',

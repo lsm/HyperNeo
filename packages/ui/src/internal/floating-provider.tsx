@@ -247,8 +247,8 @@ export function FloatingProvider({ children, enabled = true }: FloatingProviderP
 
     return {
       position: 'absolute',
-      left: position.x,
-      top: position.y,
+      left: `${position.x}px`,
+      top: `${position.y}px`,
       willChange: 'transform',
     };
   }, [isEnabled, position.x, position.y]);

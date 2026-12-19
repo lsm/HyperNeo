@@ -81,7 +81,7 @@ export function NeoVoice({
     delivering: boolean;
     live?: VoiceLiveStream | null;
   };
-  const current = useRef<VoiceTask>();
+  const current = useRef<VoiceTask | undefined>(undefined);
   const [background, setBackground] = useState<VoiceTask>();
   const updateBackground = () => {
     const task = current.current;

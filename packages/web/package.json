@@ -24,7 +24,7 @@
     "highlight.js": "11.13.0",
     "katex": "0.16.47",
     "mermaid": "13.0.0",
-    "preact": "10.29.8",
+    "preact": "11.3.0",
     "qrcode-generator": "2.0.4",
     "rehype-highlight": "7.0.2",
     "rehype-katex": "7.0.1",

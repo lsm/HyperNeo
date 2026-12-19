@@ -405,7 +405,7 @@ export function VoiceSettings() {
         {(['endpoint', 'model', 'voice'] as const).map((field) => (
           <SettingsRow key={field} label={`Speech ${field}`} layout="stacked">
             <input
-              type={field === 'endpoint' ? 'url' : 'text'}
+              {...(field === 'endpoint' ? { type: 'url' as const } : { type: 'text' as const })}
               aria-label={`Speech ${field}`}
               value={speech[field] ?? ''}
               disabled={saving}

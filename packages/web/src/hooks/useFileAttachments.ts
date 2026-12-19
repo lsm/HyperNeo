@@ -18,7 +18,7 @@ export interface AttachmentWithMetadata extends MessageImage {
 
 export interface UseFileAttachmentsResult {
   attachments: AttachmentWithMetadata[];
-  fileInputRef: RefObject<HTMLInputElement>;
+  fileInputRef: RefObject<HTMLInputElement | null>;
   handleFileSelect: (e: Event) => Promise<void>;
   handleFileDrop: (files: FileList) => Promise<void>;
   handleRemove: (index: number) => void;

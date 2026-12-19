@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'preact/hooks';
-import type { ComponentChildren, JSX, RefObject } from 'preact';
+import type { ComponentChildren, JSX } from 'preact';
 
 import { VisualCanvas } from './VisualCanvas';
 import { WorkflowNode } from './WorkflowNode';
@@ -186,7 +186,7 @@ export function WorkflowCanvas({
 
   const { dragState, startDrag, setHoverTarget } = useConnectionDrag({
     viewportState,
-    containerRef: containerRef as RefObject<HTMLElement>,
+    containerRef,
     transitions,
     onCreateTransition: onCreateTransition ?? (() => {}),
   });

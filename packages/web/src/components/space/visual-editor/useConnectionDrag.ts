@@ -26,7 +26,7 @@ const IDLE: ConnectionDragState = {
 
 export interface UseConnectionDragOptions {
   viewportState: ViewportState;
-  containerRef: RefObject<HTMLElement>;
+  containerRef: RefObject<HTMLElement | null>;
   transitions: TransitionLike[];
   onCreateTransition: (fromStepId: string, toStepId: string) => void;
 }

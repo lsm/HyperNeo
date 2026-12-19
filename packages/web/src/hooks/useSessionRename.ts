@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'preact/hooks';
-import type { JSX } from 'preact';
+import type { TargetedEvent, TargetedKeyboardEvent } from 'preact';
 import { globalStore } from '../lib/global-store';
 import { shellExtensions } from '../lib/web-extensions';
 import { applyOptimisticSessionInfo } from '../lib/session-store';
@@ -9,10 +9,10 @@ import { toast } from '../lib/toast';
 export interface SessionRenameInputProps {
   ref: (el: HTMLInputElement | null) => void;
   value: string;
-  onInput: (e: JSX.TargetedEvent<HTMLInputElement>) => void;
-  onBlur: (e: JSX.TargetedEvent<HTMLInputElement>) => void;
-  onKeyDown: (e: JSX.TargetedKeyboardEvent<HTMLInputElement>) => void;
-  onFocus: (e: JSX.TargetedEvent<HTMLInputElement>) => void;
+  onInput: (e: TargetedEvent<HTMLInputElement>) => void;
+  onBlur: (e: TargetedEvent<HTMLInputElement>) => void;
+  onKeyDown: (e: TargetedKeyboardEvent<HTMLInputElement>) => void;
+  onFocus: (e: TargetedEvent<HTMLInputElement>) => void;
 }
 
 export interface UseSessionRenameResult {
@@ -82,9 +82,9 @@ export function useSessionRename(sessionId: string, currentTitle: string): UseSe
         inputElRef.current = el;
       },
       value: draft,
-      onInput: (e: JSX.TargetedEvent<HTMLInputElement>) => setDraft(e.currentTarget.value),
+      onInput: (e: TargetedEvent<HTMLInputElement>) => setDraft(e.currentTarget.value),
       onBlur: () => void commit(),
-      onKeyDown: (e: JSX.TargetedKeyboardEvent<HTMLInputElement>) => {
+      onKeyDown: (e: TargetedKeyboardEvent<HTMLInputElement>) => {
         if (e.key === 'Enter') {
           e.preventDefault();
           void commit();
@@ -94,7 +94,7 @@ export function useSessionRename(sessionId: string, currentTitle: string): UseSe
           cancel();
         }
       },
-      onFocus: (e: JSX.TargetedEvent<HTMLInputElement>) => e.currentTarget.select(),
+      onFocus: (e: TargetedEvent<HTMLInputElement>) => e.currentTarget.select(),
     },
   };
 }

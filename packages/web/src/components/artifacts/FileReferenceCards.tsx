@@ -66,7 +66,7 @@ function FileCard({
     [source.kind, source.id, source.revisionId, reference, media?.id]
   );
   const [entry, setEntry] = useState<ReturnType<typeof watchLiveFile>>();
-  const current = useRef<ReturnType<typeof watchLiveFile>>();
+  const current = useRef<ReturnType<typeof watchLiveFile> | undefined>(undefined);
   useEffect(() => {
     const watch =
       hub && media?.availability !== 'unavailable' ? watchLiveFile(hub, target) : undefined;

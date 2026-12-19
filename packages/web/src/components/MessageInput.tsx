@@ -239,7 +239,7 @@ export default function MessageInput({
   const submittingRef = useRef(false);
 
   const mountedRef = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;

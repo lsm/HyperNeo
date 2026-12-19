@@ -27,7 +27,7 @@ export interface InputActionsMenuProps {
   onSandboxModeChange?: (enabled: boolean) => void;
   features?: SessionFeatures;
   disabled?: boolean;
-  buttonRef?: RefObject<HTMLButtonElement>;
+  buttonRef?: RefObject<HTMLButtonElement | null>;
 }
 
 export function InputActionsMenu({

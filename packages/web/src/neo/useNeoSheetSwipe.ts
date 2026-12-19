@@ -80,8 +80,8 @@ export function useNeoSheetSwipe({
   enabled: boolean;
   open: boolean;
   setOpen: (open: boolean) => void;
-  surface: RefObject<HTMLElement>;
-  sheet: RefObject<HTMLElement>;
+  surface: RefObject<HTMLElement | null>;
+  sheet: RefObject<HTMLElement | null>;
 }) {
   useEffect(() => {
     const root = surface.current;

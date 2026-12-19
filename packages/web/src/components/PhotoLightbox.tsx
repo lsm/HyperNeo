@@ -1,6 +1,6 @@
 import { fileRow } from '../lib/file-row.ts';
 import { t } from '../lib/i18n/index.ts';
-import type { JSX } from 'preact';
+import type { CSSProperties } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { ArtifactVideo } from './artifacts/ArtifactVideo.tsx';
 import { CopyButton } from './ui/CopyButton.tsx';
@@ -73,7 +73,7 @@ export function PhotoLightbox({
   onClose: () => void;
 } & GalleryProps) {
   const dialog = useRef<HTMLDivElement>(null);
-  const touch = useRef<Touch>();
+  const touch = useRef<Touch | undefined>(undefined);
   const gallery = useRef(photos).current;
   const count = gallery?.length ?? 1;
   const [index, setIndex] = useState(galleryStep(startIndex, count, 0));
@@ -218,7 +218,7 @@ export function PhotoThumbnail({
   src: string;
   fullSrc?: string;
   label: string;
-  style?: JSX.CSSProperties;
+  style?: CSSProperties;
   initiallyOpen?: boolean;
 } & GalleryProps) {
   const [open, setOpen] = useState(initiallyOpen);

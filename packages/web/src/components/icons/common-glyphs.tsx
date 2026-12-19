@@ -1,10 +1,10 @@
-import type { JSX } from 'preact';
+import type { SVGAttributes } from 'preact';
 
-type GlyphProps = Omit<JSX.SVGAttributes<SVGSVGElement>, 'children' | 'ref'> & {
-  pathProps?: JSX.SVGAttributes<SVGPathElement>;
+type GlyphProps = Omit<SVGAttributes<SVGSVGElement>, 'children' | 'ref'> & {
+  pathProps?: SVGAttributes<SVGPathElement>;
 };
 
-const defaultPathProps: JSX.SVGAttributes<SVGPathElement> = {
+const defaultPathProps: SVGAttributes<SVGPathElement> = {
   'stroke-linecap': 'round',
   'stroke-linejoin': 'round',
   'stroke-width': 2,

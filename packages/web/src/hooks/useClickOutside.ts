@@ -2,10 +2,10 @@ import type { RefObject } from 'preact';
 import { useEffect } from 'preact/hooks';
 
 export function useClickOutside(
-  ref: RefObject<HTMLElement>,
+  ref: RefObject<HTMLElement | null>,
   handler: () => void,
   enabled = true,
-  excludeRefs: RefObject<HTMLElement>[] = []
+  excludeRefs: RefObject<HTMLElement | null>[] = []
 ): void {
   useEffect(() => {
     if (!enabled) return;

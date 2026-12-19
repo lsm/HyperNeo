@@ -15,7 +15,7 @@ export function useFileLinks(source?: ArtifactPreviewSource, references: readonl
       : null;
   const key = JSON.stringify(references);
   const [entries, setEntries] = useState(new Map<string, ReturnType<typeof watchLiveFile>>());
-  const pending = useRef<AbortController>();
+  const pending = useRef<AbortController | undefined>(undefined);
   useEffect(() => {
     if (!source || !hub) return;
     const watches = new Map<string, ReturnType<typeof watchLiveFile>>();

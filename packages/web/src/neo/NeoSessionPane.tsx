@@ -192,7 +192,7 @@ export function NeoSessionPane({
   onClose?: () => void;
 }) {
   const overlay = !!onClose;
-  const pane = useRef<HTMLElement>(null);
+  const pane = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const content = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -289,10 +289,10 @@ export function NeoSessionPane({
     return () => observer.disconnect();
   }, []);
   return (
-    <aside
+    <div
       ref={pane}
       tabIndex={-1}
-      role={overlay ? 'dialog' : undefined}
+      role={overlay ? 'dialog' : 'complementary'}
       aria-modal={overlay ? true : undefined}
       class="neo-session-pane flex flex-col outline-none"
       aria-label={t('session.chat', { title: label })}
@@ -413,6 +413,6 @@ export function NeoSessionPane({
           }
         />
       </footer>
-    </aside>
+    </div>
   );
 }

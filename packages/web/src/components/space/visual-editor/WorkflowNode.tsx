@@ -37,8 +37,8 @@ export interface WorkflowNodeProps {
 function renderDock(side: AnchorSide, visible: boolean, highlighted = false) {
   const commonStyle = {
     position: 'absolute' as const,
-    width: 14,
-    height: 14,
+    width: '14px',
+    height: '14px',
     borderRadius: '50%',
     border: `2px solid ${highlighted ? '#16a34a' : '#374151'}`,
     background: highlighted ? '#22c55e' : '#6b7280',
@@ -51,7 +51,7 @@ function renderDock(side: AnchorSide, visible: boolean, highlighted = false) {
         data-testid="dock-top"
         style={{
           ...commonStyle,
-          top: -7,
+          top: '-7px',
           left: '50%',
           transform: highlighted ? 'translateX(-50%) scale(1.4)' : 'translateX(-50%)',
           transition: 'transform 0.1s, background 0.1s, opacity 0.15s',
@@ -67,7 +67,7 @@ function renderDock(side: AnchorSide, visible: boolean, highlighted = false) {
         data-testid="dock-bottom"
         style={{
           ...commonStyle,
-          bottom: -7,
+          bottom: '-7px',
           left: '50%',
           transform: 'translateX(-50%)',
           transition: 'opacity 0.15s',
@@ -83,7 +83,7 @@ function renderDock(side: AnchorSide, visible: boolean, highlighted = false) {
         data-testid="dock-left"
         style={{
           ...commonStyle,
-          left: -7,
+          left: '-7px',
           top: '50%',
           transform: 'translateY(-50%)',
         }}
@@ -97,7 +97,7 @@ function renderDock(side: AnchorSide, visible: boolean, highlighted = false) {
       data-testid="dock-right"
       style={{
         ...commonStyle,
-        right: -7,
+        right: '-7px',
         top: '50%',
         transform: 'translateY(-50%)',
       }}
@@ -288,10 +288,10 @@ export function WorkflowNode({
       data-step-id={stepId}
       style={{
         position: 'absolute',
-        left: position.x,
-        top: position.y,
-        width: dimensions.width,
-        minHeight: dimensions.height,
+        left: `${position.x}px`,
+        top: `${position.y}px`,
+        width: `${dimensions.width}px`,
+        minHeight: `${dimensions.height}px`,
         cursor: draggable ? 'grab' : 'default',
         userSelect: 'none',
       }}
@@ -307,11 +307,11 @@ export function WorkflowNode({
           data-testid="port-input"
           style={{
             position: 'absolute',
-            top: -7,
+            top: '-7px',
             left: '50%',
             transform: `translateX(-50%) ${inputPortScale}`,
-            width: 14,
-            height: 14,
+            width: '14px',
+            height: '14px',
             borderRadius: '50%',
             background: inputPortBg,
             border: `2px solid ${inputPortBorder}`,
@@ -371,7 +371,7 @@ export function WorkflowNode({
         <p
           data-testid="step-name"
           class="text-sm font-medium text-fg truncate"
-          style={{ maxWidth: 180 }}
+          style={{ maxWidth: '180px' }}
         >
           {step.name || '(unnamed)'}
         </p>
@@ -414,11 +414,11 @@ export function WorkflowNode({
         data-testid="port-output"
         style={{
           position: 'absolute',
-          bottom: -7,
+          bottom: '-7px',
           left: '50%',
           transform: 'translateX(-50%)',
-          width: 14,
-          height: 14,
+          width: '14px',
+          height: '14px',
           borderRadius: '50%',
           background: '#6b7280',
           border: '2px solid #374151',
