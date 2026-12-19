@@ -1,6 +1,10 @@
 import type { ContextInfo, Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { type CompactionRole, resolveCompactionPolicy } from '../neo/session-policy.ts';
+import {
+  type CompactionLimits,
+  type CompactionRole,
+  resolveCompactionPolicy,
+} from '../neo/session-policy.ts';
 import type { Logger } from '../logger.ts';
 import type { SessionContextModelInfo } from '../model-service.ts';
 import {
@@ -36,6 +40,7 @@ export interface ContextBudgetEnforcementCtx {
   limitRecoveryPending: boolean;
   modelInputWaiting?: boolean;
   role?: CompactionRole;
+  compaction?: Partial<CompactionLimits>;
   naturalTurnId?: string;
   contextTracker: ContextTracker;
   messageQueue: MessageQueue;
@@ -57,7 +62,12 @@ export function resolveBudgetThresholds(
   const effectiveWindow =
     ctx.contextInfo.totalCapacity > 0 ? ctx.contextInfo.totalCapacity : ctx.fallbackContextWindow;
   if (ctx.role && !ctx.desktopContextBudget) {
-    const policy = resolveCompactionPolicy(ctx.role, effectiveWindow);
+    const policy = resolveCompactionPolicy(
+      ctx.role,
+      effectiveWindow,
+      ctx.compaction,
+      ctx.providerId
+    );
     return { ...ctx, budgetKey: policy.ok ? (policy.value.turnEndTokens ?? 0) : 0 };
   }
   return {

@@ -111,7 +111,7 @@ import { createNeoHelperReportOperation, helperSentences } from './helper-report
 import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
-import { createNeoPreferenceOperation } from './model-preference.ts';
+import { createNeoPreferenceOperation, NeoCompactionSchema } from './model-preference.ts';
 import { createNeoFrontModelOperation } from './front-model-preference.ts';
 
 import { createRestartReservationOperation } from '../system/restart-reservation.ts';
@@ -233,9 +233,11 @@ const SnapshotOk = z.object({
             model: z.string(),
             provider: z.string(),
             thinkingLevel: ThinkingLevelSchema,
+            compaction: NeoCompactionSchema.optional(),
           })
         )
         .optional(),
+      compaction: NeoCompactionSchema.optional(),
       saved: z.boolean(),
     })
     .nullable()

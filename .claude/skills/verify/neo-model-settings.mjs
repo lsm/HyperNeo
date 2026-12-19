@@ -55,7 +55,7 @@ try {
   await ready();
   assert.equal(rpc('neo.snapshot').preferences.model, first.id);
   assert.equal(await page.getByLabel(/auto-compact/i).count(), 0);
-  evidence.noCompactControls = true;
+  evidence.noPercentControls = true;
   const stripped = rpc('neo.preferences.set', { model: first.id, provider: first.provider, thinkingLevel: 'off', autoCompactPercent: 70 });
   assert.equal(stripped.ok, true);
   assert.equal('autoCompactPercent' in stripped.preferences, false);
@@ -93,7 +93,20 @@ try {
     { model: second.id, provider: second.provider, thinkingLevel: 'off' },
     { model: first.id, provider: first.provider, thinkingLevel: 'low' },
   ] };
+  const turnEnd = section.getByLabel('Neo model 1 compact after a turn above', { exact: true });
+  const always = section.getByLabel('Neo model 1 always compact at', { exact: true });
+  evidence.compactionDefaults = [await turnEnd.getAttribute('placeholder'), await always.getAttribute('placeholder')];
+  await always.fill('120');
+  await always.blur();
+  await section.getByRole('alert').filter({ hasText: 'must be below' }).waitFor();
+  await always.fill('400');
+  await always.blur();
+  await ready();
+  await turnEnd.fill('200');
+  await turnEnd.blur();
+  await ready();
   evidence.saved = rpc('neo.snapshot').preferences;
+  assert.deepEqual(evidence.saved.compaction, { turnEndTokens: 200_000, hardLimitTokens: 400_000 });
   for (const key of ['model', 'provider', 'thinkingLevel', 'fallbacks']) assert.deepEqual(evidence.saved[key], expected[key]);
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
@@ -102,14 +115,16 @@ try {
     assert.equal(await section.getByRole('button', { name: 'Save Neo models', exact: true }).count(), 0);
     await section.getByLabel('Neo model 1 thinking', { exact: true }).waitFor();
     assert.equal(await page.getByLabel(/auto-compact/i).count(), 0);
+    assert.equal(await turnEnd.inputValue(), '200');
+    assert.equal(await always.inputValue(), '400');
     assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
     assert.equal(await section.getByLabel('Neo model 2 thinking', { exact: true }).inputValue(), 'off');
     assert.equal(await section.getByLabel('Neo model 3 thinking', { exact: true }).inputValue(), 'low');
     await section.getByTitle('Remove', { exact: true }).first().locator('xpath=ancestor::div[contains(@class,"rounded-lg")][1]').filter({ hasText: second.display_name }).waitFor();
-    const overflow = await section.evaluate((element) => [...element.querySelectorAll('select,button')].filter((child) => { const box = child.getBoundingClientRect(); return box.x < 0 || box.right > innerWidth + 1; }).map((child) => child.outerHTML));
+    const overflow = await section.evaluate((element) => [...element.querySelectorAll('select,button,input')].filter((child) => { const box = child.getBoundingClientRect(); return box.x < 0 || box.right > innerWidth + 1; }).map((child) => child.outerHTML));
     assert.deepEqual(overflow, []);
     await page.screenshot({ path: `${run}/evidence/neo-model-settings-${width}.png`, fullPage: true, animations: 'disabled' });
-    evidence.observations.push({ width, noCompactControls: true, persistedAfterReload: true, controlsFit: true });
+    evidence.observations.push({ width, noPercentControls: true, persistedAfterReload: true, controlsFit: true });
   }
   await section.getByRole('button', { name: 'Clear saved fallbacks', exact: true }).click();
   await ready();
@@ -134,7 +149,7 @@ try {
   await page.getByRole('heading', { name: 'HyperNeo sessions', exact: true }).waitFor();
   assert.equal(await page.getByRole('region', { name: 'Neo models', exact: true }).count(), 0);
   evidence.ordinaryModelSettingsSeparate = true;
-  console.log('PASS: Settings model selection without compaction controls, percentage not saved, reload and ordinary controls.');
+  console.log('PASS: Settings model selection, compaction limits, percentage not saved, reload and ordinary controls.');
 } finally {
   writeFileSync(`${run}/evidence/neo-model-settings.json`, JSON.stringify(evidence, null, 2));
   await browser.close();

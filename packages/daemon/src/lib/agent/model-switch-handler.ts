@@ -33,7 +33,7 @@ import { queryCompactionSettings, type QueryLike } from './query-like.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { sessionSdkPath } from '../session/sdk-path.ts';
 import { decideSwitch, engineForProvider, oxapModelSwitchRefusal } from './session-engine.ts';
-import { neoSessionCompactPercent } from '../neo/session-policy.ts';
+import { neoSessionCompactPercent, neoSessionHardLimit } from '../neo/session-policy.ts';
 
 const ONE_M_SUFFIX = /\[1m\]$/i;
 type ModelPair = Pick<SessionConfig, 'model' | 'provider'>;
@@ -50,6 +50,7 @@ type LiveSwitchSide = {
   contextWindow?: number;
   effortLevels?: readonly string[];
   autoCompactPercent?: number;
+  hardLimitTokens?: number;
 };
 
 const LIVE_SWITCH_PROVIDERS = new Set(['anthropic', 'glm', 'deepseek', 'kimi']);
@@ -68,6 +69,7 @@ export function canSwitchModelLive(previous: LiveSwitchSide, next: LiveSwitchSid
     previous.provider === next.provider &&
     previous.contextWindow === next.contextWindow &&
     previous.autoCompactPercent === next.autoCompactPercent &&
+    previous.hardLimitTokens === next.hardLimitTokens &&
     (previous.effortLevels ?? []).join() === (next.effortLevels ?? []).join()
   );
 }
@@ -338,10 +340,15 @@ export class ModelSwitchHandler {
         return fallbackWindow;
       }
     };
+    const currentWindow = scopedWindow(session.config.model, current.modelInfo?.contextWindow);
+    const nextWindow = scopedWindow(newModel, next.modelInfo?.contextWindow);
     return canSwitchModelLive(
       {
         provider,
-        contextWindow: scopedWindow(session.config.model, current.modelInfo?.contextWindow),
+        contextWindow: currentWindow,
+        hardLimitTokens: activeCompaction
+          ? activeCompaction.hardLimitTokens
+          : neoSessionHardLimit(this.ctx.db, session, currentWindow),
         effortLevels: efforts?.getModelEffortLevels?.(session.config.model, scoped),
         autoCompactPercent: activeCompaction
           ? activeCompaction.autoCompactPercent
@@ -349,7 +356,19 @@ export class ModelSwitchHandler {
       },
       {
         provider: newProvider,
-        contextWindow: scopedWindow(newModel, next.modelInfo?.contextWindow),
+        contextWindow: nextWindow,
+        hardLimitTokens: neoSessionHardLimit(
+          this.ctx.db,
+          {
+            ...session,
+            config: {
+              ...session.config,
+              model: preserveK3OneMSuffix(newModel, next.modelInfo?.id ?? newModel),
+              provider: newProvider as Provider,
+            },
+          },
+          nextWindow
+        ),
         effortLevels: efforts?.getModelEffortLevels?.(newModel, scoped),
         autoCompactPercent: neoSessionCompactPercent(this.ctx.db, session),
       }

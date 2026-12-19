@@ -34,5 +34,5 @@ export type QueryLike = AsyncIterable<SDKMessage> & {
 
 export const queryCompactionSettings = new WeakMap<
   QueryLike,
-  { autoCompactPercent: number | undefined }
+  { autoCompactPercent: number | undefined; hardLimitTokens: number | undefined }
 >();

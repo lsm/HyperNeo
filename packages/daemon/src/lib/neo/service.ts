@@ -217,6 +217,7 @@ import { createNeoTodoRunner, type NeoTodoRunner } from './todo-runner.ts';
 import { breakdownPolicy, planBreakdownSteps } from './plan-breakdown.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import { neoTodoPlaceRefusal, planNeoTodoDraft } from './todo-operations.ts';
+import { neoModelCompaction } from './session-policy.ts';
 import { neoWorkingKey } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
@@ -815,7 +816,7 @@ export class NeoService {
   }
 
   async saveModelPreference(preferences: NeoModelPreference): Promise<NeoModelPreference> {
-    const previous = this.db.getGlobalSettings().neo?.preferences?.thinkingLevel;
+    const before = this.db.getGlobalSettings().neo?.preferences;
     const updated = await gatewayFor(this.db.getDatabase()).call(
       globalSettingsWrites,
       'neoPreferences',
@@ -828,7 +829,7 @@ export class NeoService {
     const session = this.db.getSession(root.sessionId);
     if (
       session &&
-      previous !== saved.thinkingLevel &&
+      before?.thinkingLevel !== saved.thinkingLevel &&
       isNeoPreferenceLimited(saved, session.metadata.modelLimits, Date.now())
     )
       await this.sessions.updateSession(root.sessionId, {
@@ -837,6 +838,18 @@ export class NeoService {
     await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
     });
+    const active = this.db.getSession(root.sessionId)?.config;
+    if (
+      session &&
+      active?.model === session.config.model &&
+      active.provider === session.config.provider &&
+      neoModelCompaction(before, active)?.hardLimitTokens !==
+        neoModelCompaction(saved, active)?.hardLimitTokens
+    )
+      await this.sessions
+        .getSessionForControl(root.sessionId)
+        .then((live) => live?.restartQuery())
+        .catch((error) => this.log.warn('Neo compaction limit not applied', error));
     return saved;
   }
 
