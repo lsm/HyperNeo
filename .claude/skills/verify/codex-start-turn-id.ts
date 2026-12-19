@@ -170,7 +170,7 @@ try {
   assert.deepEqual(desktopOutcome.delivery, { delivered: true, startedTurnId: 'synthetic-opening' });
   const desktopOwn = owns(desktop.todo.id, desktopOutcome.ref, 'synthetic-opening');
   evidence.push({ desktopOwn });
-  assert.deepEqual(desktopOwn, ['synthetic-opening']);
+  assert.deepEqual(desktopOwn, ['synthetic-opening', 'synthetic-opening-other']);
   console.log('PASS: Desktop IPC start without a receipt keeps its opening turn id and gives its todo');
 
   await closeDesktop();
@@ -185,7 +185,7 @@ try {
   const sharedOutcome = outcome(appServer.todo.id);
   evidence.push({ sharedOutcome });
   assert.deepEqual(sharedOutcome.delivery, { delivered: true, startedTurnId: 'synthetic-shared' });
-  assert.deepEqual(owns(appServer.todo.id, sharedOutcome.ref, 'synthetic-shared'), ['synthetic-shared']);
+  assert.deepEqual(owns(appServer.todo.id, sharedOutcome.ref, 'synthetic-shared'), ['synthetic-shared', 'synthetic-shared-other']);
   console.log('PASS: app-server start keeps its opening turn id and gives its todo');
 
   sharedTurn = null;

@@ -31,6 +31,8 @@ For a revision refusal after approving a desktop click, use the [approved
 click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 
+For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
+
 For concurrent Codex status reads, check [project roots per batch](journeys/codex-batch-roots.md).
 
 For multi-day block counts, check [the lag event archive](journeys/lag-event-archive.md).
