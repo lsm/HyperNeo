@@ -7,6 +7,7 @@ import type {
   ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
@@ -18,7 +19,9 @@ import {
   ProviderDiscoveryCache,
   providerDiscoveryFingerprint,
 } from './shared/discovery-cache.js';
+import { glmUsageWindows } from './glm-usage.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
+import { fetchUsageJson } from './shared/usage-request.ts';
 
 export class GlmProvider implements Provider {
   readonly id = 'glm';
@@ -36,6 +39,7 @@ export class GlmProvider implements Provider {
 
   static readonly BASE_URL = 'https://open.bigmodel.cn/api/anthropic';
   static readonly MODEL_LIST_URL = 'https://open.bigmodel.cn/api/paas/v4/models';
+  static readonly USAGE_URL = 'https://open.bigmodel.cn/api/monitor/usage/quota/limit';
 
   static readonly MODELS: ModelInfo[] = [
     {
@@ -210,6 +214,21 @@ export class GlmProvider implements Provider {
       method: 'api_key',
       error: apiKey ? undefined : 'Set GLM_API_KEY or ZHIPU_API_KEY to enable GLM models.',
     });
+  }
+
+  async getUsage(): Promise<ProviderUsageResult> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) throw new Error('Z.ai API key not configured');
+    const payload = await fetchUsageJson({
+      url: GlmProvider.USAGE_URL,
+      headers: { Authorization: apiKey },
+      providerName: 'Z.ai',
+      fetchImpl: this.fetchImpl,
+    });
+    if (payload === null) {
+      return { supported: false, provider: this.id, reason: 'not_supported' };
+    }
+    return { supported: true, provider: this.id, windows: glmUsageWindows(payload) };
   }
 
   private async verifyCredentials(baseUrl: string, apiKey: string): Promise<void> {
