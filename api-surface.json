@@ -76874,6 +76874,29 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "balances": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "amount": {
+                          "type": "number"
+                        },
+                        "currency": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "label",
+                        "amount",
+                        "currency"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "provider": {
                     "type": "string"
                   },
@@ -83488,6 +83511,29 @@
                               "availability unknown"
                             ],
                             "type": "string"
+                          },
+                          "balances": {
+                            "items": {
+                              "additionalProperties": false,
+                              "properties": {
+                                "amount": {
+                                  "type": "number"
+                                },
+                                "currency": {
+                                  "type": "string"
+                                },
+                                "label": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "label",
+                                "amount",
+                                "currency"
+                              ],
+                              "type": "object"
+                            },
+                            "type": "array"
                           },
                           "provider": {
                             "type": "string"

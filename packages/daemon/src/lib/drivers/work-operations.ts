@@ -1,5 +1,5 @@
 import type { Provider } from '@hyperneo/shared/provider';
-import { readAccess } from '../providers/usage-access.ts';
+import { readAccess, UsageBalanceSchema } from '../providers/usage-access.ts';
 import type { ModelInfo } from '@hyperneo/shared';
 import type { NeoPlanSubject } from '@hyperneo/shared/types/neo-ask';
 import { sameEffort } from '@hyperneo/shared/thinking';
@@ -450,6 +450,7 @@ export const WorkAdaptersResultSchema = workResultSchema(
                 })
               )
               .optional(),
+            balances: z.array(UsageBalanceSchema).optional(),
           })
         )
         .optional(),
@@ -2265,7 +2266,12 @@ async function listWorkAdapters(
         }));
         const usage =
           availability === 'ready' ? await owner?.getUsage?.().catch(() => undefined) : undefined;
-        return { provider, availability, ...(usage?.supported ? { windows: usage.windows } : {}) };
+        return {
+          provider,
+          availability,
+          ...(usage?.supported ? { windows: usage.windows } : {}),
+          ...(usage?.supported && usage.balances ? { balances: usage.balances } : {}),
+        };
       })
     );
   };
