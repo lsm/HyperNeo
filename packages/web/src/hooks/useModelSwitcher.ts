@@ -39,6 +39,7 @@ export const PROVIDER_ORDER: Record<string, number> = {
   minimax: 6,
   deepseek: 7,
   opencode: 8,
+  'command-code': 9,
 };
 
 export const FAMILY_ORDER: Record<string, number> = {
@@ -183,6 +184,7 @@ export const PROVIDER_LABELS: Record<string, string> = {
   kimi: 'Kimi',
   minimax: 'MiniMax',
   opencode: 'OpenCode Go',
+  'command-code': 'Command Code',
   deepseek: 'DeepSeek',
   openrouter: 'OpenRouter',
   'anthropic-copilot': 'Copilot',
