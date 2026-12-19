@@ -32,12 +32,12 @@ export function glmUsageWindows(payload: unknown): UsageWindow[] {
   }
   const parsed = QuotaSchema.safeParse(payload);
   if (!parsed.success) throw new Error('Z.ai usage response was malformed.');
-  return parsed.data.data.limits
-    .filter((limit) => limit.type === 'TOKENS_LIMIT')
-    .map((limit) => ({
-      label: LABELS[`${limit.unit}:${limit.number}`] ?? 'Token limit',
-      used: limit.percentage,
-      limit: 100,
-      resetAt: resetTime(limit.nextResetTime),
-    }));
+  const limits = parsed.data.data.limits.filter(({ type }) => type === 'TOKENS_LIMIT');
+  if (limits.length === 0) throw new Error('Z.ai usage response had no token limits.');
+  return limits.map((limit) => ({
+    label: LABELS[`${limit.unit}:${limit.number}`] ?? 'Token limit',
+    used: limit.percentage,
+    limit: 100,
+    resetAt: resetTime(limit.nextResetTime),
+  }));
 }

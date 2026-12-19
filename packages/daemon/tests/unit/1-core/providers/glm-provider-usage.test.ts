@@ -58,6 +58,15 @@ describe('GlmProvider.getUsage', () => {
     ).rejects.toThrow(/^Z\.ai usage request failed with code 1001\.$/);
   });
 
+  test.each([[], [{ type: 'TIME_LIMIT', unit: 5, number: 1, percentage: 99 }]])(
+    'throws when the reply has no token limit',
+    async (...limits) => {
+      await expect(reply({ success: true, data: { limits } }).provider.getUsage()).rejects.toThrow(
+        'had no token limits'
+      );
+    }
+  );
+
   test('throws on a malformed body and without a key', async () => {
     await expect(reply({ success: true }).provider.getUsage()).rejects.toThrow('malformed');
     await expect(new GlmProvider({}).getUsage()).rejects.toThrow('not configured');
