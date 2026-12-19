@@ -22,7 +22,7 @@ Worker and Neo paths, measured on `dev`:
 | Claude Desktop prepared worktrees | `claude-worktrees/<repo>/<id>/` | `lib/drivers/claude-desktop-adapter.ts` |
 | Copilot worktrees | `data/copilot-workers/worktrees/` | `lib/rpc-handlers/family-operations/drivers.ts`, `lib/drivers/copilot-adapter.ts` |
 | Neo's read-only repository mirror | `worktrees/<owner>/<repo>/neo-read/` | `lib/neo/packs/coding/read-checkout-path.ts` |
-| Neo's session folder (Neo home clone, nightly reviews) | `Neo/` | `lib/neo/folder.ts`, `lib/rpc-handlers/index.ts` |
+| Neo's session folder (Neo home clone, nightly reviews) | `Neo/` | `lib/neo/folder.ts`; read by `lib/neo/service.ts`, `lib/neo/front-session.ts`, `lib/neo/operations.ts`, `lib/operations/database-catalog.ts`, `lib/neo/packs/coding/project-mirror.ts`, `lib/neo/packs/coding/home/github.ts`, `lib/rpc-handlers/index.ts` and the find root in `lib/rpc-handlers/family-operations/drivers.ts` |
 | Legacy todo evidence | `work/evidence/<todo>/result.md` | `lib/work-locations.ts` |
 
 The worker brief prints the first three paths into every task under "Runtime Location" (`workerWorkLocationsBrief`), and `packages/prompts/src/neo/packs/coding/worker-rules.md` tells workers to use them. The prompts name no hidden path directly, so they need no change.
@@ -31,11 +31,11 @@ New todos no longer get a hidden evidence path (`docs/design/drop-hidden-evidenc
 
 ## The visible worker root
 
-One folder: `Workers/` inside the human's HyperNeo folder (`neoUserFolder` in `lib/neo/folder.ts`), `~/HyperNeo/Workers` by default. It follows the configured workspace path, so one setting moves both. Its layout keeps today's subfolder names, so each change is a base swap:
+One fixed folder: `~/HyperNeo/Workers`. It does not follow the configured workspace path, because that setting may name a hidden folder, which previews refuse. Its layout keeps today's subfolder names, so each change is a base swap:
 
 ```
 ~/HyperNeo/Workers/
-  Neo/                 Neo's session folder (new installs)
+  Neo/                 Neo's session folder
   worktrees/           HYPERNEO_WORKTREES, exclusive/, <owner>/<repo>/neo-read/
   projects/<key>/worktrees/
   claude-worktrees/<repo>/<id>/
@@ -44,9 +44,9 @@ One folder: `Workers/` inside the human's HyperNeo folder (`neoUserFolder` in `l
   work/scratch/<key>/  scratch, TMPDIR, cache
 ```
 
-`Workers` is HyperNeo's name in that folder; matters use other names. Reports for the human still go in `~/HyperNeo/<matter>/`, as today.
+`Workers` is HyperNeo's name in that folder; matters use other names. Reports for the human still go in the human's folder (`neoUserFolder` in `lib/neo/folder.ts`), as today.
 
-`workerRoot()` sits beside `getDataDir()` and reads the same resolved workspace setting `neoUserFolder` uses, including the `--workspace` flag.
+`workerRoot()` sits beside `getDataDir()` and returns `join(homedir(), 'HyperNeo', 'Workers')`. Test daemons already run with their own `HOME`, so they stay isolated.
 
 ## What stays hidden
 
@@ -72,16 +72,29 @@ A worker in those programs still gets the Runtime Location brief, so its builds 
 
 ## Existing files
 
-Nothing is moved or deleted. New work goes to the new root; old folders stay where they are.
+Worker files are not moved or deleted. New work goes to the new root; old folders stay until their work ends. Neo's folder is the one thing that moves, once.
 
 - Recorded worktrees keep their recorded paths. Cleanup (`lib/work-cleanup/runtime.ts` and `cleanupOwnedWorktree` in `lib/session/session-lifecycle.ts`) still lists the old roots, so those worktrees are removed when their work ends. A later removal-only PR drops the old roots once they are empty.
+- Builds and scratch are released by `removeWorkFolder` (`lib/drivers/worker-sandbox.ts`). It refuses any folder whose parent doesn't resolve to `getDataDir()/work/<category>`, so a plain base swap would make every release throw. Each category gets its own expected parent: `builds` and `scratch` under `workerRoot()/work`, `gh-config` under `getDataDir()/work`. Until step 4, release also removes the same key's old `builds` and `scratch` folders, checked against the data folder as today.
 - The old Neo read mirror is a cache. The new path is cloned on first use. The human may delete the old mirror by hand.
-- Neo's existing session keeps its recorded folder. Changing a live session's folder would lose its SDK transcript, which is keyed by folder. Readers take Neo's folder from Neo's session row (`workspace_path`), which already records it, instead of the `neoFolderPath()` constant. The constant only names the folder for a new Neo session.
 - Legacy evidence stays readable where it is.
+
+### Moving Neo's folder
+
+Leaving Neo in the hidden folder would keep everything Neo writes unpreviewable, so existing installs move too. The move is one rename at daemon start, inside the existing `fileNeoSessions` step (`lib/neo/folder.ts`, called from `lib/rpc-handlers/index.ts`):
+
+- It runs only when Neo's root session is recorded at the old `~/.hyperneo/Neo` and the new folder doesn't exist yet. So it goes before `ensureNeoProject`, which creates the folder.
+- It waits while a Neo home conflict card is open, because that card's id is derived from the home folder (`homeConflictBinding` in `lib/neo/home/conflict-binding.ts`, which `lib/neo/button-only-card.ts` treats as a button-only card). It runs on a later start.
+- It renames the old folder to `~/HyperNeo/Workers/Neo`, which keeps the Neo home clone and the nightly reviews intact. Then it sets the root session's `workspacePath` to the new folder. The front session's `executionProjectPath` follows from it, as `fileNeoSessions` already does.
+- If the rename fails (for example across disks), nothing is refiled and Neo keeps working where it is. The daemon logs a warning naming both folders, so the human can move it by hand.
+
+The SDK transcript is safe. On the next turn, `recoverSDKSessionFile` (`lib/sdk-session-file-manager.ts`) finds the transcript under the session's recorded `sdkOriginPath`, or by id, and copies it under the new folder. The original transcript stays where it was. Links to nightly reviews written before the move name the old path; those were already unpreviewable.
+
+Readers take Neo's folder from Neo's root session row (`workspace_path`) instead of the `neoFolderPath()` constant, so a refused move leaves every reader consistent. The constant only names the folder for a new Neo session.
 
 ## Change plan
 
-1. **Neo's folder from its record** (refactor, no behaviour change). `inNeoProject` (`lib/operations/database-catalog.ts`), the find root (`lib/drivers/hyperneo-adapter.ts` via `drivers.ts`), `lib/neo/operations.ts`, `lib/neo/packs/coding/project-mirror.ts`, the Neo home root and the nightly report folder (`lib/rpc-handlers/index.ts`, `lib/neo/packs/coding/home/github.ts`) read the Neo root session's folder. `lib/neo/front-session.ts` already does. Estimate: 8 files, 40 lines, 60 test lines.
-2. **Worker paths to the visible root.** Add `workerRoot()`. Swap the base in `work-locations.ts`, `exclusive-worker-workspace.ts`, `worktree-path-utils.ts`, `read-checkout-path.ts`, the Claude Desktop destination and the Copilot worktree folder. Add the new roots to cleanup next to the old ones. Update about 19 test files that assert these paths, the `worker-sandbox` verify proof, and add a verify journey showing a worker's screenshot in `Workers/` previews. Estimate: 12 files, 45 lines, 120 test lines.
-3. **New Neo folder.** `neoFolderPath()` returns `Workers/Neo`. Estimate: 1 file, 2 lines, 10 test lines.
-4. **Delete old cleanup roots**, after the human confirms they are empty. Removal only. Estimate: 2 files, 6 lines, 20 test lines.
+1. **Neo's folder from its record** (refactor, no behaviour change). `inNeoProject` (`lib/operations/database-catalog.ts`), the find root (`lib/drivers/hyperneo-adapter.ts` via `drivers.ts`), `lib/neo/operations.ts`, `lib/neo/packs/coding/project-mirror.ts`, the Neo home root and the nightly report folder (`lib/rpc-handlers/index.ts`, `lib/neo/packs/coding/home/github.ts`) read the Neo root session's folder. `lib/neo/front-session.ts` already does; `lib/neo/service.ts` keeps the constant only to create a new Neo session. Estimate: 8 files, 40 lines, 60 test lines.
+2. **Worker paths to the visible root.** Add `workerRoot()`. Swap the base in `work-locations.ts`, `exclusive-worker-workspace.ts`, `worktree-path-utils.ts`, `read-checkout-path.ts`, the Claude Desktop destination and the Copilot worktree folder. Give `removeWorkFolder` its expected parent per category and release the old builds and scratch. Add the new roots to cleanup next to the old ones. Update about 19 test files that assert these paths, the `worker-sandbox` verify proof, and add a verify journey showing a worker's screenshot in `Workers/` previews and a finished sandbox releasing its folders. Estimate: 13 files, 60 lines, 150 test lines.
+3. **Move Neo's folder.** `neoFolderPath()` returns `Workers/Neo`, and `fileNeoSessions` does the one-time rename and refile above. Add a verify journey: a daemon with Neo at the old folder starts, Neo's folder is renamed, and Neo's next turn resumes its conversation. Estimate: 3 files, 35 lines, 80 test lines.
+4. **Delete the old roots** from cleanup and release, after the human confirms they are empty. Removal only. Estimate: 3 files, 10 lines, 20 test lines.
