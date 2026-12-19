@@ -4,7 +4,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/pre
 import { afterEach, describe, expect, it } from 'vitest';
 import { NeoWakeRow } from '../NeoWakeRow.tsx';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 import { locale } from '../../lib/i18n/index.ts';
 
 const id = '10000000-0000-4000-8000-000000000001';

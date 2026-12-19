@@ -234,6 +234,7 @@ export function useNeoTimeline(rootSessionId: string | null) {
       hasEarlier: shown.hasEarlier,
     };
     return {
+      rows: shown.rows,
       asks: {
         ...rest,
         items: shown.rows.flatMap((row) => (row.kind === 'human' ? [row.ask] : [])),

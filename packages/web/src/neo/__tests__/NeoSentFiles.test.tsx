@@ -10,7 +10,7 @@ import {
   neoSplitSentMessage,
   type NeoAttachment,
 } from '../neo-attachments.ts';
-import { projectNeoPublicConversation } from '../public-conversation.ts';
+import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 
 const clipboard = vi.hoisted(() => vi.fn(async () => true));
 vi.mock('../../lib/utils.ts', async (original) => ({
