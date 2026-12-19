@@ -133,6 +133,14 @@ await session('desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFa
   check(held === (await step(page)), 'desktop: Pause holds the story');
   await page.click('.story-pause');
   await story(page, 'desktop');
+  await page.locator('.story-steps button').nth(2).click();
+  await page.waitForTimeout(2500);
+  await page.click('.story-pause');
+  await page.waitForTimeout(300);
+  const pausedA = await frameHash(page, 'story-canvas');
+  await page.waitForTimeout(1200);
+  check(pausedA === (await frameHash(page, 'story-canvas')), 'desktop: Pause on step 3 holds the drawing still');
+  await page.click('.story-pause');
   await page.locator('.story-steps button').nth(0).click();
   await page.waitForTimeout(10500);
   const resumed = await step(page);
