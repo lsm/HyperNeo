@@ -200,4 +200,20 @@ describe('neoFolderPath', () => {
   test('returns the Neo folder under the worker root', () => {
     expect(neoFolderPath().endsWith(join('HyperNeo', 'Workers', 'Neo'))).toBe(true);
   });
+
+  test('keeps a custom data directory off the default worker root', () => {
+    const previousDataDir = process.env.HYPERNEO_DATA_DIR;
+    const previousWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
+    const dataDir = mkdtempSync(join(tmpdir(), 'neo-folder-isolation-'));
+    try {
+      process.env.HYPERNEO_DATA_DIR = dataDir;
+      delete process.env.HYPERNEO_WORKER_ROOT;
+      expect(neoFolderPath()).toBe(join(dataDir, 'Workers', 'Neo'));
+    } finally {
+      if (previousDataDir === undefined) delete process.env.HYPERNEO_DATA_DIR;
+      else process.env.HYPERNEO_DATA_DIR = previousDataDir;
+      if (previousWorkerRoot === undefined) delete process.env.HYPERNEO_WORKER_ROOT;
+      else process.env.HYPERNEO_WORKER_ROOT = previousWorkerRoot;
+    }
+  });
 });
