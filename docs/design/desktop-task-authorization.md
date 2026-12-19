@@ -272,6 +272,28 @@ with its own cause, not an action card. The daemon adds that one origin to the b
 in the transaction that records the human's button answer. Neo should list the sites it
 expects up front, so this card stays rare.
 
+## Code structure
+
+Decisions are pure functions over recorded facts. Reads, writes and sends stay at the edges of the
+superpipe pipelines that already own each path; no second path is added
+([ADR 0004](../adr/0004-superpipe-pipelines.md)).
+
+| Change | Pipeline | Pure functions |
+| --- | --- | --- |
+| Open a payment, `unclear` or `site` card | `neo.workerQuestionReport` | payment facts from a window read; which card is allowed under the preferences |
+| Send an approved input | `neo.question.applyWorkerAction` | card comparison; whether an unused approval can be tried again |
+| Check open cards | new `neo.question.checkActionCard` | the same card comparison |
+| Worker input, `taskGrant` and `paymentSeen` | `desktop.call` | build the grant; merge `paymentSeen` |
+| Propose sites, answer with the choice | `neo.matter.propose`, `neo.question.answer` | same-scope check; scope to store |
+
+`neo.question.checkActionCard` replaces `checkClickCard`, a hand-written method in `service.ts`. The
+timer only starts it. `prepareWorkerAction` keeps its waiting loop, because it holds a queue place and
+a deadline, but asks a pure function whether to try again.
+
+The host is Rust, so superpipe does not apply there. Its gate and site check are pure functions that
+take a window read and return one answer. The dispatch loop in `desktop_drivers.rs` does the reading
+and the pressing.
+
 ## What this does not protect against
 
 - The worker can be wrong. If the human is already signed in to a site that keeps a saved card,
@@ -313,7 +335,8 @@ estimate by half.
 1. **Visible target** in the host's shared target step.
    Estimate: 3 files, 100 lines, 120 test lines.
 2. **One comparison** for `step`, delete and account cards, with the window's address from the
-   host. It replaces the revision check for approved inputs and the sweep's copied card.
+   host. It replaces the revision check for approved inputs, and turns the sweep into the
+   `neo.question.checkActionCard` pipeline without the copied card.
    Estimate: 6 files, 240 lines, 320 test lines.
 3. **Keep an unused approval** when the driver proves that nothing was sent, for clicks and keys.
    Estimate: 3 files, 80 lines, 140 test lines.
