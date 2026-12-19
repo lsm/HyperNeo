@@ -49,11 +49,15 @@ beside the judge.
    `rankedFirst.reason` (`packages/shared/src/usage-routing/record.ts:44-53`). That record, on the
    todo, is where the owner or Neo reads why a model was picked. The record also stores the
    judge call's tokens, `judgeTokens: { input, output }`, read from the usage on the SDK reply
-   (`runOneShotModel` returns it beside the text). That is the one new field. No UI change.
+   (`runOneShotModel` returns it beside the text). A harder restart replaces the routing record
+   (`packages/daemon/src/storage/repositories/neo-todo-runner-state.ts:240`), so its new record
+   adds the previous record's `judgeTokens` to its own call's. The field is the todo's running
+   total. That is the one new field. No UI change.
 
-Saved routes change meaning in one way: they no longer force the first line. Their order is
-shown to the judge in each line's `rankLines` reason ("leads by the saved route order"), and the
-prompt asks it to keep that order unless the work clearly needs a stronger or cheaper line. Rules
+Saved routes change meaning in one way: they no longer force the first line. Each pair's saved
+route position is given to the judge as a number, or "not in a route". The judge module computes
+it as `rankLines` does (`routeFor` and `names`, `rank.ts:266-269`), because `rankLines` writes
+it into a reason only for the first line (`rank.ts:257-262`). The prompt asks it to keep that order unless the work clearly needs a stronger or cheaper line. Rules
 and holds still remove lines, so a forbidden line is never offered.
 
 Explicit choices still win. When Neo or the human names a model or an effort, `rankStart` keeps
@@ -80,7 +84,7 @@ thinking off. No model name is hard-coded and no setting is added.
 - After a harder report, the line that was not enough and the worker's report. This replaces the
   "one size higher" rule (`size.ts:34-35`, `todo-runner.ts:1018-1019`).
 - Each eligible pair: harness, provider, model, its tier label when known (catalog `tier` or the
-  owner's `modelTiers` setting), effort, and the reason `rankLines` writes.
+  owner's `modelTiers` setting), effort, saved route position, and the reason `rankLines` writes.
 
 The prompt is one file in `packages/prompts`. It asks for the cheapest line and lowest effort that
 will finish the work well, and more when the work is ambiguous or high-stakes.
@@ -109,6 +113,9 @@ will finish the work well, and more when the work is ambiguous or high-stakes.
   harder refusal (`packages/daemon/src/storage/repositories/neo-worker-report-write.ts:69`,
   "automatically sized todo"). Sections 2 and 3 of [usage routing](usage-routing.md) get a pointer
   to this page.
+- The verify skill's size checks in `.claude/skills/verify/usage-routing-record.ts` (`size` and
+  `rule` at lines 108, 144, 148, 213, 260 and 261). The Wire PR rewrites them to check the judge's
+  pick and `judgeTokens`, with a stub judge.
 
 The estimate, plan and follow-up fields stay on todos, because other code reads them. The
 `modelTiers` setting stays as a label the judge reads, not a rule.
@@ -134,9 +141,9 @@ reported beside the result.
    `runOneShotModel` returning the reply's usage. It is tested and exported, but nothing calls it
    yet. Estimate: 4 files, 125 lines, 150 test lines.
 2. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
-   leads the ranking with its reason, the record gets `judgeTokens`, a failure refuses the start,
-   and the two daemon strings
-   change. From this PR the table no longer decides. Estimate: 5 files, 100 lines, 140 test lines.
+   leads the ranking with its reason, the record gets `judgeTokens`, and a failure refuses the
+   start. The two daemon strings and the verify skill's size checks change with it. From this PR
+   the table no longer decides. Estimate: 6 files, 100 lines, 180 test lines.
 3. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
    design text listed above. Estimate: 8 files, 15 added and about 200 removed, 120 test lines
    removed.
