@@ -9,6 +9,7 @@ import type {
   ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
 import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
@@ -33,8 +34,10 @@ import {
   MODEL_CATALOGUE,
   type OpencodeModelMetadata,
 } from './opencode-catalogue.js';
+import { opencodeUsageWindows } from './opencode-usage.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
+import { fetchUsageJson } from './shared/usage-request.ts';
 
 export interface OpencodeProviderOptions {
   bridgeFactory?: (
@@ -58,6 +61,7 @@ export class OpencodeProvider implements Provider {
   static readonly BASE_URL = 'https://opencode.ai/zen/go';
   static readonly CHAT_BASE_URL = 'https://opencode.ai/zen/go/v1';
   static readonly MODEL_LIST_URL = 'https://opencode.ai/zen/go/v1/models';
+  static readonly USAGE_URL = 'https://opencode.ai/inference/go/v1/usage';
   static readonly CATALOG_CACHE_TTL_MS = 60 * 60 * 1000;
   static readonly CATALOG_FETCH_TIMEOUT_MS = 5_000;
   static readonly CLIENT_USER_AGENT = 'hyperneo/1.0';
@@ -339,6 +343,21 @@ export class OpencodeProvider implements Provider {
     this.discoveredModelIds = new Set(discovered.map((model) => model.id));
     this.discoveryCache.set(fingerprint, discovered);
     return discovered;
+  }
+
+  async getUsage(): Promise<ProviderUsageResult> {
+    const apiKey = this.getApiKey();
+    if (!apiKey) throw new Error('OpenCode Go API key not configured');
+    const payload = await fetchUsageJson({
+      url: OpencodeProvider.USAGE_URL,
+      headers: { Authorization: `Bearer ${apiKey}`, ...OpencodeProvider.clientHeaders() },
+      providerName: 'OpenCode Go',
+      fetchImpl: this.fetchImpl,
+    });
+    if (payload === null) {
+      return { supported: false, provider: this.id, reason: 'not_supported' };
+    }
+    return { supported: true, provider: this.id, windows: opencodeUsageWindows(payload) };
   }
 
   private toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo {
