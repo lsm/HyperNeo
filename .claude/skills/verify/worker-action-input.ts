@@ -66,6 +66,7 @@ let hostDisconnect = false;
 let currentRecipient = recipient;
 let currentTarget = row.label;
 let currentDraft = draft;
+let currentPath = '/inbox';
 let currentBundle = chrome;
 let duplicateTarget = false;
 let truncated = false;
@@ -86,7 +87,7 @@ function snapshotReply(locate: boolean) {
     elements: [{ role: 'AXButton', label: 'SAVE', walk_order: 1, element_token: freshToken, frame: { x: 0, y: 0, w: 60, h: 20 } }],
   };
   const order = (index: number) => olderDriver ? {} : { walk_order: index };
-  const targetRow = { ...row, label: currentTarget, value: currentDraft, ...order(locate ? 2 : 3), element_token: currentToken, frame: { x: 100, y: 200, w: 60, h: 20 } };
+  const targetRow = { ...row, label: currentTarget, value: currentDraft, ...order(locate ? 2 : 3), element_token: currentToken, frame: { x: 100, y: 200, w: 60, h: 20 }, web_origin: 'https://mail.example', web_path: currentPath };
   return {
     ...windowIdentity,
     window_title: windowTitle,
@@ -657,7 +658,7 @@ try {
     assert.equal(store.getQuestion(question.id)?.state, 'open');
     console.log(`PASS unrelated text: card open after ${reads} sweep reads, two of them refused`);
     currentRecipient = recipient;
-    currentDraft = 'Updated message';
+    currentPath = '/archive';
     await sweeps(Number.POSITIVE_INFINITY, retired);
     beforeReadReply = undefined;
     hostRefusal = null;
@@ -671,7 +672,8 @@ try {
     assert.equal(notices(), initialNotices);
     await rpc('neo.question.answer', { questionId: question.id, answer: ['Approve'] }).catch(() => undefined);
     assert.equal(requests.slice(start).filter(read => read.approvedCard).length, 0);
-    console.log(`PASS changed page: retired=1 copies=0 open=0 inputs=0 reads=${reads}`);
+    currentPath = '/inbox';
+    console.log(`PASS changed page path: retired=1 copies=0 open=0 inputs=0 reads=${reads}`);
   }
   const deleteWeb = process.argv.includes('--delete-web');
   if (deleteWeb || process.argv.includes('--delete-dialog')) {

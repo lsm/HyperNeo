@@ -18,6 +18,7 @@ export const DesktopApprovalSnapshot = z.strictObject({
   view: z
     .strictObject({
       origin: z.string().nullable(),
+      path: z.string().nullable().optional(),
       fields: z.array(z.string()),
       values: z.array(z.string()),
       section: z.array(z.string()),
@@ -54,6 +55,7 @@ const Window = z.object({
     Row.extend({
       element_token: z.string().optional(),
       web_origin: z.string().optional(),
+      web_path: z.string().optional(),
       title: z.string().optional(),
       description: z.string().optional(),
       placeholder: z.string().optional(),
@@ -135,6 +137,7 @@ function cardView(window: Window, target: Element): NonNullable<Snapshot['view']
   const fields = window.elements.filter(({ role }) => FIELDS.has(role));
   return {
     origin: target.web_origin ?? null,
+    path: target.web_path ?? null,
     fields: fields.map(
       (row) => row.title ?? row.description ?? row.placeholder ?? row.automation_id ?? ''
     ),
@@ -154,6 +157,7 @@ export function sameActionCard(kind: NeoQuestionAction['kind'], stored: Snapshot
     stored.target.role === fresh.target.role &&
     stored.target.label === fresh.target.label &&
     view.origin === fresh.view.origin &&
+    (view.path ?? null) === (fresh.view.path ?? null) &&
     same(view.fields, fresh.view.fields) &&
     same(view.section, fresh.view.section) &&
     ((kind !== 'delete' && kind !== 'account') ||

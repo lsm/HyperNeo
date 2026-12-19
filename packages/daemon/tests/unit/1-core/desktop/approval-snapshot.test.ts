@@ -47,7 +47,7 @@ describe('approvalSnapshot', () => {
   test('keeps the dialog and its button when a long page was read completely', () => {
     expect(approvalSnapshot(dialogWindow, call).value?.snapshot).toEqual({
       window: 'Synthetic page',
-      view: { origin: null, fields: [], values: [], section: [] },
+      view: { origin: null, path: null, fields: [], values: [], section: [] },
       target: { role: 'AXButton', label: 'Confirm', at: [200, 200, 80, 20], scroll_path: [0] },
       rows: [{ role: 'AXStaticText', label: 'Dialog text' }],
     });
@@ -365,6 +365,7 @@ const booking = ({
   email = 'ada@example.com',
   reminder = '0',
   origin = site,
+  path = '/book',
   x = 300,
   twin = false,
 } = {}) => ({
@@ -400,6 +401,7 @@ const booking = ({
       walk_order: 5,
       element_token: 's00000006:5',
       web_origin: origin,
+      web_path: path,
       frame: { x, y: 400, w: 80, h: 20 },
     },
     ...(twin
@@ -431,6 +433,7 @@ describe('approvalSnapshot', () => {
   test('records the origin, field labels, choices and the text around the target', () => {
     expect(card()?.view).toEqual({
       origin: site,
+      path: '/book',
       fields: ['Email'],
       values: ['ada@example.com', '0'],
       section: ['Tue 3 Feb, 10:00', 'Example Clinic, Main Street'],
@@ -457,6 +460,7 @@ describe('sameActionCard', () => {
   test.each([
     ['the booking time', { when: 'Wed 4 Feb, 09:00' }],
     ['the site', { origin: 'https://other.example' }],
+    ['the page path', { path: '/reschedule' }],
   ])('closes a step card when %s changes', (_name, change) => {
     const stored = card()!;
     const fresh = read(booking(change), stored);
@@ -475,6 +479,13 @@ describe('sameActionCard', () => {
       expect(sameActionCard(kind, stored, timer.value!.snapshot)).toBe(true);
     }
   );
+
+  test('keeps a card recorded before the page path when the driver sends none', () => {
+    const { path: _path, ...view } = card(booking())!.view!;
+    const stored = { ...card()!, view };
+    const fresh = { ...card()!, view: { ...view, path: null } };
+    expect(sameActionCard('step', stored, fresh)).toBe(true);
+  });
 
   test('closes a card recorded before the view existed', () => {
     const { view: _view, ...stored } = card()!;

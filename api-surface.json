@@ -32798,6 +32798,12 @@
                                               "null"
                                             ]
                                           },
+                                          "path": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
                                           "section": {
                                             "items": {
                                               "type": "string"
@@ -37160,6 +37166,12 @@
                                           "type": "array"
                                         },
                                         "origin": {
+                                          "type": [
+                                            "string",
+                                            "null"
+                                          ]
+                                        },
+                                        "path": {
                                           "type": [
                                             "string",
                                             "null"
@@ -42866,6 +42878,12 @@
                                         "null"
                                       ]
                                     },
+                                    "path": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
                                     "section": {
                                       "items": {
                                         "type": "string"
@@ -44247,6 +44265,12 @@
                                             "type": "array"
                                           },
                                           "origin": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "path": {
                                             "type": [
                                               "string",
                                               "null"
@@ -49543,6 +49567,12 @@
                                           "null"
                                         ]
                                       },
+                                      "path": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
                                       "section": {
                                         "items": {
                                           "type": "string"
@@ -50639,6 +50669,12 @@
                                         "type": "array"
                                       },
                                       "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "path": {
                                         "type": [
                                           "string",
                                           "null"
@@ -52525,6 +52561,12 @@
                                     "type": "array"
                                   },
                                   "origin": {
+                                    "type": [
+                                      "string",
+                                      "null"
+                                    ]
+                                  },
+                                  "path": {
                                     "type": [
                                       "string",
                                       "null"
@@ -54433,6 +54475,12 @@
                                           "null"
                                         ]
                                       },
+                                      "path": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
                                       "section": {
                                         "items": {
                                           "type": "string"
@@ -55529,6 +55577,12 @@
                                         "type": "array"
                                       },
                                       "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "path": {
                                         "type": [
                                           "string",
                                           "null"
@@ -56845,6 +56899,12 @@
                                           "null"
                                         ]
                                       },
+                                      "path": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
                                       "section": {
                                         "items": {
                                           "type": "string"
@@ -57941,6 +58001,12 @@
                                         "type": "array"
                                       },
                                       "origin": {
+                                        "type": [
+                                          "string",
+                                          "null"
+                                        ]
+                                      },
+                                      "path": {
                                         "type": [
                                           "string",
                                           "null"
@@ -61186,6 +61252,12 @@
                                         "null"
                                       ]
                                     },
+                                    "path": {
+                                      "type": [
+                                        "string",
+                                        "null"
+                                      ]
+                                    },
                                     "section": {
                                       "items": {
                                         "type": "string"
@@ -62567,6 +62639,12 @@
                                             "type": "array"
                                           },
                                           "origin": {
+                                            "type": [
+                                              "string",
+                                              "null"
+                                            ]
+                                          },
+                                          "path": {
                                             "type": [
                                               "string",
                                               "null"
