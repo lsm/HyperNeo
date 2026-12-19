@@ -996,7 +996,13 @@ try{
      assert.deepEqual(card.todos, [build.id, verify.id]);
      console.log('Sign-off characters', card.text.length, 'attachments', card.artifacts?.length ?? 0);
      assert(card.text.length <= 400 && !card.text.includes('# Expiry design'));
-     assert.deepEqual(card.textCodes, [{ code: 'question.planSignoff', params: { steps: '' } }]);
+     assert.deepEqual(card.textCodes, [
+       { code: 'question.planSignoff', params: { steps: '' } },
+       { code: 'question.planSignoffBotApproved', params: { bot: 'fixture-bot', engine: '' } },
+       { code: 'question.planSignoffCrossNone', params: {} },
+       { code: 'question.planSignoffCiGreen', params: { checks: '1' } },
+     ]);
+     assert(card.text.endsWith(' Review bot fixture-bot approved this commit; no cross-model review on this commit; required checks pass (1).'));
      assert(!card.text.includes(build.title) && !card.text.includes(verify.title));
      assert.match(card.document ?? '', /Preserve cache keys/);
      assert(card.document?.includes(build.title) && card.document.includes(verify.title));
