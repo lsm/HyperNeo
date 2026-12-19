@@ -729,6 +729,7 @@ export class SessionLifecycle {
     const receipt = await cleanupOwnedWorktree(
       directory,
       [
+        lookupWorktreeBaseDir(project),
         lookupWorktreeBaseDir(project, join(workerRoot(), 'projects')),
         lookupWorktreeBaseDir(project, join(getDataDir(), 'projects')),
         join(workerRoot(), 'worktrees'),
