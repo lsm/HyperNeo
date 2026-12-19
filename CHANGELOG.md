@@ -29,10 +29,34 @@ All notable changes to HyperNeo will be documented in this file.
 - Long todo cards open 50 rows at a time. The Inbox, sidebar and chat skip updates to unchanged rows (#13377, #13380, #13382, #13384, #13392).
 - Work searches can run in parallel and stop once they have enough recent matches. Rewinding a chat and opening file previews leave the daemon free to answer other requests (#13432, #13479, #13493, #13511, #13513).
 - More database work runs in the background, including session lookups, worker status checks and proposal approvals (#13487, #13565, #13606).
+- Schedules, providers, pairing, MCP settings, Space pages, nightly review, pull request sweeps and merge checks read in the background too (#13657, #13659, #13677, #13683, #13715, #13749, #13765, #13771, #13783, #13787).
+- Read checkouts keep their disk use bounded, and the daemon writes a daily archive of event-loop blocks and slow queries (#13646, #13858).
+
+### Media in Neo
+
+- Photos and videos appear in the Neo timeline, Neo questions, matter summaries and todos. Neo shrinks oversized photos before sending, and Read tool images open in one row (#13693, #13701, #13804, #13820, #13821, #13824, #13847).
+- Web loads Neo's saved conversation from the timeline API, and the timeline history RPC is registered (#13811, #13917).
+
+### Desktop
+
+- Up to four Desktop workers run at once, admitted in arrival order (#13632).
+- Desktop refuses a click that would press one of two controls or one scrolled out of view, and retries an approved input in the foreground after a refusal (#13792, #13812, #13921).
+- Delete approvals name one exact confirmation dialog, and combined deletes are confirmed on web and Desktop (#13709, #13723).
+- Chrome workers reuse the account profile, send automation events from HyperNeo and recognise a Return in the address bar (#13717, #13731, #13736, #13743).
+- The Desktop window reopens from the Dock or menu bar, and a visible macOS dialog is flagged in window lists (#13728, #13760).
+- Desktop shows a banner when an approval card opens, and the build reply lists supported features (#13863, #13923).
+
+### Neo and paired workers
+
+- Paired workers queue follow-ups, reuse within the same matter, compact before a new todo and archive when finished. Neo guides you to paired daemons for named machines (#13628, #13629, #13634, #13640, #13642).
+- Idle Neo and Codex workers compact at a natural turn end, and at the hard limit mid-turn (#13861, #13866).
+- Neo batches progress wakes on a ten-minute deadline and reminds itself once about related open questions at turn end (#13593, #13816, #13856).
+- When a todo is added, Neo picks the worker model by usage (#13754).
 
 ### API compatibility
 
-- Compared with v0.69.0, the report lists 32 breaking, 0 risky and 22 safe changes. The pinned phone inventory (0.9.23) has 1 breaking operation and 2 safe ones.
+- Compared with v0.69.0, the report lists 52 breaking, 9 risky and 137 safe changes. The pinned phone inventory has 5 breaking operations and 7 safe ones.
+- Removed: `neo.front.model.set` no longer has the `autoCompactPercent` input or result field (#13889). This is breaking for clients that send or read it.
 - Pass both `args.pid` and `args.window_id` for `click`, `double_click`, `right_click`, `drag`, `press_key`, `scroll`, `set_value` and `type_text`. This applies to `desktop.call` and to `message.send` questions containing a desktop action. Older clients that omit either field will see their requests rejected (#13620).
 - `message.send` accepts another desktop action, and `neo.speech.ack` and `neo.speech.listen` accept the last applied publication sequence. Speech acknowledgments also accept `audio_end`.
 - `desktop.call` adds an action and reports queue occupancy. `neo.model.rank` accepts task details and returns sizing and routing information. Todos can reference a ranking, and `neo.open` and `neo.snapshot` include task owners and steps.
