@@ -121,8 +121,11 @@ These rules apply to both choices. Each removes a cause of the repeated cards.
   `target_not_visible`, sends nothing and shows no card; the worker scrolls and reads again.
 - **Filling is not paying.** Choosing a 1Password suggestion needs no action card.
 
-Send, delete and account cards keep today's whole-window comparison, because the text around
-them is what the human approves. They can still repeat when the page changes. Every card still expires after ten minutes.
+Delete and account cards use the same comparison, plus the values of the text fields, the state
+of radio buttons, checkboxes and menus, and for a delete the item and its dialog. Unrelated
+text no longer replaces them. Send cards keep today's comparison, because the recipient and the
+message around the button are what the human approves. They can still repeat when that text
+changes. Every card still expires after ten minutes.
 
 ## Where the choice is stored
 
@@ -161,8 +164,10 @@ not affected.
   The worker may focus a text field there through the accessibility focus attribute, which
   sends no click. If that is not enough, it asks with a `site` card.
 - Choosing a 1Password suggestion needs the browser window that receives the fill to show a
-  listed origin. A frame inside that page may receive it: the listed site chose its payment
-  company, as it does when the human pays by hand.
+  listed origin. A password goes only to a field whose own frame has a listed origin. Card
+  details may go to a payment company's frame inside a listed page, because the shop chose
+  that company, as it does when the human pays by hand. The payment card names the frame's
+  origin.
 - The check runs on the resolved target for tokens, points and focused keys, and again
   before a foreground retry.
 - Native browser controls, such as the address bar and tabs, stay usable.
@@ -195,13 +200,17 @@ window read:
   as "Paid to", the card shows that too. "Sold by" beside an item is not a payee.
 - **Method.** The selected method's last four digits or name, or "not shown on the page". Card
   forms often sit in a frame the read cannot see.
+- **Choices.** The state of every radio button, checkbox and menu in the window. The card does
+  not list them; they are kept to notice a change.
 
 If the amount is missing or ambiguous, the report returns `payment_not_verified` and the human
 makes the final press.
 
 The daemon sends the same facts with the approved input. The host checks them in its last read
 before the press, and again before a foreground retry. If the origin, path, button, amount,
-currency, payee or a visible method differs, the host sends nothing. The old card closes and a
+currency, payee, a visible method or one of the choices differs, the host sends nothing. A
+switch to another saved card is therefore noticed even when its digits are hidden, and so is
+an added option such as insurance. The old card closes and a
 new one says what changed. A timer, an advertisement or another price on the page does not
 matter. A new fee does, because it changes the amount due.
 
@@ -220,8 +229,8 @@ expects up front, so this card stays rare.
 - A label can lie. A site that calls its payment button "Next" and shows no total or
   card field is not caught. The worker is still told to ask before paying.
 - A shop can show one payee or amount and charge another. The card shows what the page shows.
-- A payment method the page hides from the read can change after approval without being
-  noticed. The card says when the method was not shown.
+- A payment method chosen inside a frame the read cannot see can change after approval without
+  being noticed. The card says when the method was not shown.
 - An unclear card approves one named button without knowing its effect. That button may charge
   a saved payment method; the card says so.
 - The page can change in the moment between the host's last read and the press.
@@ -252,9 +261,9 @@ estimate by half.
 
 1. **Visible target** in the host's shared target step.
    Estimate: 3 files, 100 lines, 120 test lines.
-2. **One comparison for `step` cards**, with the window's address from the host, and the
-   retry when nothing was sent.
-   Estimate: 6 files, 230 lines, 280 test lines.
+2. **One comparison** for `step`, delete and account cards, with the window's address from the
+   host, and the retry when nothing was sent.
+   Estimate: 6 files, 270 lines, 340 test lines.
 3. **Feature list** in the build reply, read by the daemon.
    Estimate: 3 files, 40 lines, 60 test lines.
 4. **Build the commitment gate** as pure functions, not called.
@@ -292,7 +301,8 @@ mean step by step.
   task and at most five in Step by step, none repeated. A timer changes the page throughout
   and the 1Password suggestion starts out of view.
 - The same page with a bare "Book now" button: expect one more card.
-- After the payment card opens, change in turn the amount due, the payee and a visible method: expect
+- After the payment card opens, change in turn the amount due, the payee, a
+  visible method and the selected saved card while its digits are hidden: expect
   no payment from the old card and a new one that names the change. Change an advertised
   price: expect no new card.
 - A page with two different totals and no amount due now, or with two invoices and two payment
@@ -300,6 +310,8 @@ mean step by step.
 - "Confirm address" beside a total and a saved card: expect a payment card. "Remove item" beside
   a total: expect a delete card.
 - An approved `step` or account card on a button that needs a payment card: expect no input.
+- A password field in an unlisted frame inside a listed page: expect no fill.
+- Unrelated text changing beside an open delete or account card: expect the same card.
 - Two pages with the same title and button on different paths: expect no input on the second.
 - A page that redirects to, or embeds, an unlisted origin: expect no typing or button press
   there before its card.
