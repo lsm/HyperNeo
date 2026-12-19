@@ -172,7 +172,9 @@ browse without cards.
   matter asks again, which also covers one-click offers after a purchase.
 - **Incomplete read.** The host reads once more in full. If that fails too, it treats a payment
   method as seen and remembers it like a sighting, so a later page that hides the method cannot
-  let a "Confirm" through.
+  let a "Confirm" through. It also treats the unread page as a payment page, so the input it was
+  checking needs an `unclear` card under rule 4 whatever its label. If the page still cannot be
+  read when that approved input is due, nothing is sent.
 
 ## One button, one card
 
@@ -182,8 +184,11 @@ These rules apply to both choices. Each removes a cause of the repeated cards.
 - **Changed page.** Three places compare the page with the card today: the sweep over open
   cards, the approval, and the host just before the input. All three use one comparison per
   kind of card. For a `step` or unclear card it is the page's origin and path, its title, the
-  labels of its text fields, and the target's role and label. For code entry the
-  target is the field; for Return it is the field and the window's default button, if there is one. Field values, other text, positions and the revision number do not
+  labels of its text fields, the target's role and label, and the text that says what the input
+  acts on: the static text of the target's form or dialog, or of the section around it when there
+  is none, such as a booking's date, time, place or price. For code entry the
+  target is the field; for Return it is the field and the window's default button, if there is one. Field values, timers and
+  live status regions, other text, positions and the revision number do not
   count. An `unclear` card adds the facts listed above. The path and field labels tell one form
   from another with the same button. The daemon finds the target again by role and label; two matches return `target_unverified`.
 - **Nothing was sent.** An approval is used up only when an input may have happened. If the
@@ -490,8 +495,11 @@ mean step by step.
   and three cards in all. Choosing the saved card's radio button there: expect no card. A "Next"
   that empties the cart on a page with no method or amount due: expect no card, and its stated
   effect in the audit record.
-- Two failed full reads before a "Next", then a page without a payment method and a bare
-  "Confirm": expect an `unclear` card.
+- Two failed full reads before a "Next" stated as `continue`: expect an `unclear` card for that
+  "Next" in both modes. Then a page without a payment method and a bare "Confirm": expect an
+  `unclear` card.
+- A `step` card for "Confirm" on an appointment page, then the date or place shown beside the button
+  changes: expect no input. A countdown timer on the same page: expect the input.
 - After a payment method has appeared, type text ending in a line break into a field: expect an
   `unclear` card.
 - A saved card offered below the part of the page the worker read, then "Next" to a page that no
