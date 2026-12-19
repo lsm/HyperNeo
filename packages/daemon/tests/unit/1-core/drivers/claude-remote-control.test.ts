@@ -768,12 +768,19 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       reason: { reason: 'not_delivered' },
     });
     expect(await openCurrentDesktopHelper(shared)).toMatchObject({
-      reason: { reason: 'not_delivered', detail: expect.stringContaining('after ten minutes') },
+      reason: { reason: 'not_delivered', detail: expect.stringContaining('in 10 minutes') },
     });
     expect(created()).toBe(1);
     failing = false;
     await shared.sleep(10 * 60_000);
+    const retryStarted = shared.now();
     const retried = await openCurrentDesktopHelper(shared);
+    if (registers) {
+      expect(shared.now() - retryStarted).toBeLessThan(5_000);
+      expect(retried).toMatchObject({
+        reason: { detail: expect.stringContaining('did not start') },
+      });
+    }
     expect(retried).toMatchObject(
       registers
         ? { reason: { reason: 'not_delivered' } }

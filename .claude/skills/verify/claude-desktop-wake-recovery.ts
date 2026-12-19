@@ -173,8 +173,16 @@ try {
   const archiveUnavailable = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
   assert(!archiveUnavailable.ok && archiveUnavailable.reason === 'not_delivered', JSON.stringify(archiveUnavailable));
   assert(!record(lifecycle).isArchived);
+  const started = Date.now();
   const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
-  assert(!stalled.ok && stalled.detail.includes('Open the existing helper'), JSON.stringify(stalled));
+  const elapsed = Date.now() - started;
+  console.log({ elapsed });
+  assert(elapsed < 10000);
+  assert(!stalled.ok && stalled.detail.includes('did not start'), JSON.stringify(stalled));
+  app.db.updateGlobalSettings({ language: 'zh-Hans' });
+  const cooling = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
+  assert(!cooling.ok && cooling.detail.includes('10 分钟'), JSON.stringify(cooling));
+  app.db.updateGlobalSettings({ language: 'en' });
   const attempts = readEvents().slice(start);
   assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId]);
   assert(!attempts.some(event => event.kind === 'prepare' || event.kind === 'relay'));
