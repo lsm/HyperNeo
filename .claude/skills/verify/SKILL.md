@@ -146,6 +146,8 @@ For desktop action serialization, follow [Check desktop input isolation](journey
 
 For clicks over overlapping controls, follow [Desktop click over overlapping controls](journeys/desktop-ambiguous-click.md).
 
+For a click on a control scrolled out of view, follow [Desktop click on a target out of view](journeys/desktop-target-visible.md).
+
 For Desktop reads under Locked Use, follow [Read a covered browser window](journeys/desktop-sibling-read.md).
 
 For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
