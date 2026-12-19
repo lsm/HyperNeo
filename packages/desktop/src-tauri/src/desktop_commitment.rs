@@ -194,9 +194,18 @@ fn helper(read: &Value, target: &Value) -> bool {
         || (one_of("+|-|−|–", &label) && near(read, target, QUANTITY, false))
 }
 
+/// The page's rows without a browser's own controls; a window without web rows is all content.
+fn content(read: &Value) -> Vec<&Value> {
+    let mut rows = rows(read);
+    if rows.iter().any(|row| row["in_web_content"] == true) {
+        rows.retain(|row| row["in_web_content"] == true);
+    }
+    rows
+}
+
 /// A card field, a saved card to choose or a wallet button, in any frame; a mention in text does not count.
 pub(super) fn payment_method_shown(read: &Value) -> bool {
-    rows(read).into_iter().any(|row| {
+    content(read).into_iter().any(|row| {
         let text = text(row);
         let digits = text.contains(|c: char| c.is_ascii_digit());
         let saved = any(BRANDS, &text) || (any(SAVED_MARKS, &text) && digits);
@@ -207,7 +216,7 @@ pub(super) fn payment_method_shown(read: &Value) -> bool {
 }
 
 fn amount_due(read: &Value) -> bool {
-    let rows = rows(read);
+    let rows = content(read);
     let money = |text: &str| text.contains(|c: char| c.is_ascii_digit()) && any(MONEY, text);
     rows.iter().enumerate().any(|(at, row)| {
         let text = text(row);
@@ -221,11 +230,6 @@ fn amount_due(read: &Value) -> bool {
 /// A page whose own read shows a payment method or an amount due.
 pub(super) fn payment_page(read: &Value) -> bool {
     payment_method_shown(read) || amount_due(read)
-}
-
-/// Page content rather than a browser's own control; a window without web rows is all content.
-fn content(read: &Value, row: &Value) -> bool {
-    row["in_web_content"] == true || !rows(read).iter().any(|row| row["in_web_content"] == true)
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -245,8 +249,12 @@ fn judge(row: &Value, act: Act, mode: Mode, seen: bool, read: Option<&Value>) ->
     if button && contact(&label) && !(seen && paying) {
         return (mode == Mode::Step).then_some(Card::Step);
     }
-    let any_button =
-        button && paying && read.is_none_or(|read| content(read, row) && !helper(read, row));
+    let any_button = button
+        && paying
+        && read.is_none_or(|read| {
+            let web = rows(read).iter().any(|row| row["in_web_content"] == true);
+            (!web || row["in_web_content"] == true) && !helper(read, row)
+        });
     if seen && ((button && stops(&label)) || any_button || entry || code) {
         return Some(Card::Unclear);
     }
@@ -272,7 +280,8 @@ pub(super) fn gate(
             .chain([(*field, Act::Return)])
             .collect(),
     };
-    if let Some(card) = targets.iter().find_map(|(row, _)| label_card(&label(row))) {
+    let mut pressed = targets.iter().filter(|(_, act)| *act == Act::Press);
+    if let Some(card) = pressed.find_map(|(row, _)| label_card(&label(row))) {
         return Some(card);
     }
     let stated = match effect {
@@ -604,6 +613,38 @@ mod tests {
         assert_eq!(enter(Mode::Task, false, &due()), None);
         assert_eq!(enter(Mode::Step, false, &due()), Some(Card::Step));
         assert_eq!(enter(Mode::Step, false, &plain()), None);
+    }
+
+    #[test]
+    fn a_field_label_does_not_commit() {
+        let search =
+            json!({"role":"AXTextField","subrole":"AXSearchField","label":"Search payments"});
+        let code = field("Payment verification code");
+        for mode in BOTH {
+            for input in [
+                Input::Return {
+                    field: &search,
+                    default: None,
+                },
+                Input::Code(&code),
+            ] {
+                let card = gate(&input, Some(Effect::Continue), mode, true, Some(&plain()));
+                assert_eq!(card, None);
+            }
+        }
+    }
+
+    #[test]
+    fn a_browser_tab_is_not_a_payment_sighting() {
+        let tabs = |web: bool| {
+            json!({"elements": [
+                {"role":"AXRadioButton","label":"Visa","walk_order":1},
+                {"role":"AXRadioButton","label":"Order total $12","walk_order":2},
+                {"role":"AXButton","label":"Next","in_web_content":web,"walk_order":3},
+            ]})
+        };
+        assert!(!payment_page(&tabs(true)));
+        assert!(payment_method_shown(&tabs(false)));
     }
 
     #[test]
