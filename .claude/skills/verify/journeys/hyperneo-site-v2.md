@@ -17,8 +17,8 @@ on any console error, failed request or request that leaves the page's own
 origin, and on a malformed path that does not get a 400. It checks:
 
 - desktop (1440 × 900): the story plays on its own, Pause holds it, each step
-  button shows its step with one caption at a time, and nothing overflows
-  sideways;
+  button shows its step with one caption at a time, the story resumes on its
+  own after a step click, and nothing overflows sideways;
 - phone (iPhone 13): the same steps and no sideways overflow;
 - every example chip becomes a todo; approving each card brings all five to
   done, and Not now on a desktop action leaves it undone and says so;

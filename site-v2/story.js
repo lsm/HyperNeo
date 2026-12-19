@@ -197,7 +197,7 @@
     }
     sync();
     draw(now);
-    if (visible && !reduce.matches && (playing || clock < until || stepOf().step >= 2))
+    if (visible && !reduce.matches && (playing || manual || clock < until || stepOf().step >= 2))
       raf = requestAnimationFrame(frame);
     else last = 0;
   }

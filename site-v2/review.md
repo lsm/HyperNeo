@@ -8,7 +8,7 @@ The new mark draws the same thing: a bar for the one place you speak, and three 
 
 ## What changed from the first version
 
-- **Mark:** new. A bar with three fanned strokes, white on a black rounded square (`mark.svg`).
+- **Mark:** new. A bar with three fanned strokes, white on a black rounded square (`mark.svg`). It is a proposal for the brand owner, who asked for a new mark for this version. The brand guide in `docs/branding/hyperneo-visual-identity/` still makes mark 06 the approved master and is not changed here. If the new mark is adopted, a follow-up records it in the guide and stores its variants beside the masters.
 - **Palette:** black, white and greys only. The one exception is the GitHub logo, which is itself black.
 - **Text:** the first screen has one sentence at a time, and the rest of the page has two headings, two commands, four facts and a footer. Captions are tied to the drawing's steps, so a line never stands without its motion.
 - **Harness logos:** only GitHub's is shown; see Licences.
