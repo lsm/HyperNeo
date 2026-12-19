@@ -827,7 +827,95 @@ describe('useInputDraft', () => {
   });
 
   describe('cleanup', () => {
-    it('should cleanup timeouts on unmount', async () => {
+    const mountReady = async (saved: string) => {
+      mockHub.request.mockImplementation(async (method: string) =>
+        method === 'session.get' ? { session: { metadata: { inputDraft: saved } } } : {}
+      );
+      vi.mocked(connectionManager.getHubIfConnected).mockReturnValue(mockHub as never);
+      const view = renderHook(() => useInputDraft('session-1'));
+      await act(async () => {
+        await vi.runAllTimersAsync();
+      });
+      mockHub.request.mockClear();
+      return view;
+    };
+
+    it('saves text typed just before the composer unmounts', async () => {
+      const { result, unmount } = await mountReady('Older draft');
+      act(() => result.current.setContent('Typed just before leaving'));
+      expect(mockHub.request).not.toHaveBeenCalled();
+
+      unmount();
+
+      expect(mockHub.request.mock.calls).toEqual([
+        [
+          'session.update',
+          { sessionId: 'session-1', metadata: { inputDraft: 'Typed just before leaving' } },
+        ],
+      ]);
+    });
+
+    it('saves nothing on unmount when the draft did not change', async () => {
+      const { unmount } = await mountReady('Older draft');
+
+      unmount();
+
+      expect(mockHub.request).not.toHaveBeenCalled();
+    });
+
+    it('does not save a sent message when the composer unmounts during the send', async () => {
+      const { result, unmount } = await mountReady('');
+      act(() => result.current.setContent('Sent message'));
+      let finishSend: () => void = () => {};
+      let held: Promise<void> = Promise.resolve();
+      act(() => {
+        held = result.current.holdDraftAdoption(async () => {
+          result.current.clear();
+          await new Promise<void>((resolve) => {
+            finishSend = resolve;
+          });
+        });
+      });
+
+      unmount();
+      await act(async () => {
+        finishSend();
+        await held;
+      });
+
+      expect(mockHub.request.mock.calls.filter(([, body]) => body?.metadata?.inputDraft)).toEqual(
+        []
+      );
+    });
+
+    it('saves the text again when a send fails after the composer unmounts', async () => {
+      const { result, unmount } = await mountReady('');
+      act(() => result.current.setContent('Unsent message'));
+      let failSend: () => void = () => {};
+      let held: Promise<void> = Promise.resolve();
+      act(() => {
+        held = result.current.holdDraftAdoption(async () => {
+          result.current.clear();
+          await new Promise<void>((resolve) => {
+            failSend = resolve;
+          });
+          result.current.setContent('Unsent message');
+        });
+      });
+
+      unmount();
+      await act(async () => {
+        failSend();
+        await held;
+      });
+
+      expect(mockHub.request).toHaveBeenLastCalledWith('session.update', {
+        sessionId: 'session-1',
+        metadata: { inputDraft: 'Unsent message' },
+      });
+    });
+
+    it('saves once on unmount and cancels the pending timer', async () => {
       mockHub.request.mockResolvedValue({});
       mockHub.request.mockResolvedValue({});
       vi.mocked(connectionManager.getHubIfConnected).mockReturnValue(mockHub as never);
@@ -844,10 +932,9 @@ describe('useInputDraft', () => {
         await vi.advanceTimersByTimeAsync(150);
       });
 
-      expect(mockHub.request).not.toHaveBeenCalledWith('session.update', {
-        sessionId: 'session-1',
-        metadata: { inputDraft: 'Content' },
-      });
+      expect(mockHub.request.mock.calls.filter(([method]) => method === 'session.update')).toEqual([
+        ['session.update', { sessionId: 'session-1', metadata: { inputDraft: 'Content' } }],
+      ]);
     });
   });
 

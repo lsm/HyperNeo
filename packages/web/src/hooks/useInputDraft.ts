@@ -17,7 +17,7 @@ export interface UseInputDraftResult {
 export function useInputDraft(
   sessionId: string,
   debounceMs = 250,
-  flushOnUnmount = false
+  keepNewerDrafts = false
 ): UseInputDraftResult {
   const contentSignal = useSignal('');
   const loaded = useSignal<{ scope: string; state: UseInputDraftResult['loadState'] }>({
@@ -141,7 +141,7 @@ export function useInputDraft(
             clearTimeout(draftSaveTimeoutRef.current);
             draftSaveTimeoutRef.current = null;
           }
-          if (flushOnUnmount) return;
+          if (keepNewerDrafts) return;
           const hubNow = connectionManager.getHubIfConnected();
           if (!hubNow) {
             deferredVoiceAdoptRef.current = targetSessionId;
@@ -159,7 +159,7 @@ export function useInputDraft(
         adoptable
       );
     },
-    [contentSignal, loadDraft, flushOnUnmount]
+    [contentSignal, loadDraft, keepNewerDrafts]
   );
 
   const holdDraftAdoption = useCallback(
@@ -277,7 +277,7 @@ export function useInputDraft(
       if (!flushContent && !wasCleared) return;
       const hub = connectionManager.getHubIfConnected();
       if (!hub) return;
-      if (flushOnUnmount && wasCleared) {
+      if (keepNewerDrafts && wasCleared) {
         const prior = lastNonEmptyContentRef.current;
         if (prior.sessionId === prevSessionId && prior.content.trim())
           void hub
@@ -289,7 +289,7 @@ export function useInputDraft(
         return;
       }
       if (
-        flushOnUnmount &&
+        keepNewerDrafts &&
         lastSavedDraftsRef.current.get(prevSessionId) === flushContent &&
         !pendingDraftSavesRef.current.has(prevSessionId)
       )
@@ -302,14 +302,14 @@ export function useInputDraft(
           },
         })
         .then(() => {
-          if (flushOnUnmount) lastSavedDraftsRef.current.set(prevSessionId, flushContent);
+          if (keepNewerDrafts) lastSavedDraftsRef.current.set(prevSessionId, flushContent);
         });
       const priorSave = pendingDraftSavesRef.current.get(prevSessionId);
       const pending =
-        flushOnUnmount && priorSave
+        keepNewerDrafts && priorSave
           ? Promise.all([priorSave.catch(() => {}), save.catch(() => {})]).then(() => {})
           : save;
-      if (flushOnUnmount) pendingDraftSavesRef.current.set(prevSessionId, pending);
+      if (keepNewerDrafts) pendingDraftSavesRef.current.set(prevSessionId, pending);
       void pending
         .catch(() => {})
         .finally(() => {
@@ -346,14 +346,14 @@ export function useInputDraft(
         const prior = lastNonEmptyContentRef.current;
         if (prior && prior.sessionId === sessionId && prior.content.trim() !== '') {
           const clearLatest = async () => {
-            if (flushOnUnmount) await pendingDraftSavesRef.current.get(sessionId)?.catch(() => {});
+            if (keepNewerDrafts) await pendingDraftSavesRef.current.get(sessionId)?.catch(() => {});
             const result = await hub.request<{ cleared?: boolean }>('session.clearInputDraftIf', {
               sessionId,
               expected: prior.content,
             });
             const saved = lastSavedDraftsRef.current.get(sessionId);
             if (
-              flushOnUnmount &&
+              keepNewerDrafts &&
               result?.cleared === false &&
               saved &&
               saved !== prior.content.trim()
@@ -370,10 +370,10 @@ export function useInputDraft(
                 settleCleared();
                 return;
               }
-              if (!flushOnUnmount) clearTyping();
+              if (!keepNewerDrafts) clearTyping();
             })
             .catch(() => {
-              if (!flushOnUnmount) clearTyping();
+              if (!keepNewerDrafts) clearTyping();
             });
         } else {
           clearTyping();
@@ -390,7 +390,7 @@ export function useInputDraft(
     lastSeenContentRef.current = { sessionId, content };
     lastNonEmptyContentRef.current = { sessionId, content };
     if (
-      flushOnUnmount &&
+      keepNewerDrafts &&
       lastSavedDraftsRef.current.get(sessionId) === trimmedContent &&
       !pendingDraftSavesRef.current.has(sessionId)
     )
@@ -430,11 +430,10 @@ export function useInputDraft(
         draftSaveTimeoutRef.current = null;
       }
     };
-  }, [sessionId, contentSignal.value, contentSignal, flushOnUnmount]);
+  }, [sessionId, contentSignal.value, contentSignal, keepNewerDrafts]);
 
   useLayoutEffect(() => {
     const flush = () => {
-      if (!flushOnUnmount) return;
       const last = lastSeenContentRef.current;
       const renderedSession = flushSessionIdRef.current;
       const content = renderedSession ? contentSignal.peek() : last.content;
@@ -474,7 +473,7 @@ export function useInputDraft(
       if (submissionHoldsRef.current > 0) pendingUnmountFlushRef.current = flush;
       else flush();
     };
-  }, [contentSignal, flushOnUnmount]);
+  }, [contentSignal]);
 
   const setContent = useCallback(
     (newContent: string) => {
