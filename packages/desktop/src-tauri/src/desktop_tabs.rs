@@ -299,7 +299,10 @@ mod tests {
             launch,
             json!({
                 "bundle_id": "com.google.Chrome",
-                "additional_arguments": [format!("--user-data-dir={}", data.display())]
+                "additional_arguments": [
+                    format!("--user-data-dir={}", data.display()),
+                    "--disable-backgrounding-occluded-windows"
+                ]
             })
         );
         assert!(!account
