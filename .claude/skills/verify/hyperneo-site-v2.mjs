@@ -133,6 +133,10 @@ await session('desktop', { viewport: { width: 1440, height: 900 }, deviceScaleFa
   check(held === (await step(page)), 'desktop: Pause holds the story');
   await page.click('.story-pause');
   await story(page, 'desktop');
+  await page.locator('.story-steps button').nth(0).click();
+  await page.waitForTimeout(10500);
+  const resumed = await step(page);
+  check(resumed !== '0', `desktop: the story resumes on its own after a step click (step ${resumed})`);
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'desktop: no horizontal overflow');
   await runAll(page, 'desktop');
   await page.fill('#ask', 'Cancel my unused photo app trial');
