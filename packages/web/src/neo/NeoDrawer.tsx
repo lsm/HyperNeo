@@ -29,7 +29,7 @@ export function NeoDrawer({
   onOpenSession,
 }: {
   open: boolean;
-  desktopDialog?: RefObject<HTMLDivElement>;
+  desktopDialog?: RefObject<HTMLDivElement | null>;
   onClose: () => void;
   connection: ConnectionState;
   onReconnect: () => void;
@@ -40,7 +40,7 @@ export function NeoDrawer({
   const [languageFailed, setLanguageFailed] = useState(false);
   const [phoneOpen, setPhoneOpen] = useState(false);
   const languageAttempt = useRef(0);
-  const panel = useRef<HTMLElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     languageAttempt.current += 1;
     setLanguageFailed(false);
@@ -73,10 +73,10 @@ export function NeoDrawer({
   return (
     <div class="neo-drawer-layer">
       <div class="neo-drawer-backdrop" data-testid="neo-drawer-backdrop" onClick={onClose} />
-      <aside
+      <div
         ref={panel}
         id={desktopDialog ? 'neo-settings-panel' : undefined}
-        role={desktopDialog ? undefined : 'dialog'}
+        role={desktopDialog ? 'complementary' : 'dialog'}
         aria-modal={desktopDialog ? undefined : 'true'}
         aria-label={desktopDialog ? undefined : t('drawer.title')}
         tabIndex={-1}
@@ -223,7 +223,7 @@ export function NeoDrawer({
           }
         />
         <PendingDevices connection={connection} />
-      </aside>
+      </div>
     </div>
   );
 }

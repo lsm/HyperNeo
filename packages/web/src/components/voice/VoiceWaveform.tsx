@@ -46,7 +46,7 @@ export function VoiceWaveform({ getLevel, onCancel, startedAt, appearance }: Voi
   }, [isNarrow, neo]);
   const barsRef = useRef<(HTMLDivElement | null)[]>([]);
   const histRef = useRef<number[]>([]);
-  const lastSample = useRef<number>();
+  const lastSample = useRef<number | undefined>(undefined);
   const valsRef = useRef<Float32Array>(new Float32Array(0));
   if (valsRef.current.length !== barCount) valsRef.current = new Float32Array(barCount);
   const [elapsed, setElapsed] = useState(0);

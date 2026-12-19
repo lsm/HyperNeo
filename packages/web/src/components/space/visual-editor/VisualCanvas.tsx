@@ -55,7 +55,7 @@ interface VisualCanvasProps {
   edgeLayer?: (viewport: ViewportState) => ComponentChildren;
   nodes?: NodePosition;
   showToolbar?: boolean;
-  containerRef?: RefObject<HTMLDivElement>;
+  containerRef?: RefObject<HTMLDivElement | null>;
 }
 
 export function VisualCanvas({

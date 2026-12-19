@@ -62,8 +62,8 @@ export default function CommandAutocomplete({
       )}
       style={{
         bottom: position ? undefined : '100%',
-        left: position?.left ?? 0,
-        top: position?.top,
+        left: `${position?.left ?? 0}px`,
+        top: position ? `${position.top}px` : undefined,
         marginBottom: position ? undefined : '8px',
         width: isMobile ? '100%' : undefined,
         minWidth: isMobile ? undefined : '250px',

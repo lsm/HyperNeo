@@ -1,11 +1,11 @@
-import type { JSX } from 'preact';
+import type { ButtonHTMLAttributes } from 'preact';
 import { t } from '../../lib/i18n/index.ts';
 
 type Props = {
   expanded: boolean;
   iconOnly?: boolean;
   onToggle: () => void;
-} & Omit<JSX.ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'onClick' | 'class' | 'style'>;
+} & Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'children' | 'onClick' | 'class' | 'style'>;
 
 export function ContentDisclosureControl({
   expanded,

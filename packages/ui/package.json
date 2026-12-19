@@ -35,7 +35,7 @@
   },
   "dependencies": {
     "@floating-ui/dom": "1.8.1",
-    "preact": "10.29.8"
+    "preact": "11.3.0"
   },
   "devDependencies": {
     "@preact/preset-vite": "2.10.6",

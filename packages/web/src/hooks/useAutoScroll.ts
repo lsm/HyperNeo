@@ -7,8 +7,8 @@ const SMOOTH_SCROLL_MS = 1000;
 const SCROLL_KEYS = new Set(['PageUp', 'PageDown', 'ArrowUp', 'ArrowDown', 'Home', 'End', ' ']);
 
 export interface UseAutoScrollOptions {
-  containerRef: RefObject<HTMLDivElement>;
-  endRef: RefObject<HTMLDivElement>;
+  containerRef: RefObject<HTMLDivElement | null>;
+  endRef: RefObject<HTMLDivElement | null>;
   enabled?: boolean;
   messageCount: number;
   isInitialLoad?: boolean;

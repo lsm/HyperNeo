@@ -1,4 +1,4 @@
-import { ComponentChildren, JSX } from 'preact';
+import type { ButtonHTMLAttributes, ComponentChildren } from 'preact';
 import { cn } from '../../lib/utils.ts';
 
 export type ButtonVariant =
@@ -12,7 +12,7 @@ export type ButtonVariant =
 export type ButtonSize = 'xs' | 'sm' | 'md' | 'lg';
 
 export interface ButtonProps
-  extends Omit<JSX.HTMLAttributes<HTMLButtonElement>, 'size' | 'loading' | 'icon'> {
+  extends Omit<ButtonHTMLAttributes<HTMLButtonElement>, 'size' | 'loading' | 'icon'> {
   children: ComponentChildren;
   variant?: ButtonVariant;
   size?: ButtonSize;

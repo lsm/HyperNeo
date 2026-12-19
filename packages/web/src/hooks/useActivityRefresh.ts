@@ -14,7 +14,7 @@ type ActivityRefresh<T> = {
 export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
   const { kind, fallbackMs, scope } = options;
   const latest = useRef(options);
-  const refreshRef = useRef<() => Promise<void>>();
+  const refreshRef = useRef<(() => Promise<void>) | undefined>(undefined);
   latest.current = options;
   const tick = useRef(() => {});
 

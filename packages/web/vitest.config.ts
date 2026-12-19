@@ -25,6 +25,10 @@ export default defineConfig({
   resolve: {
     alias: [
       {
+        find: /^@testing-library\/preact$/,
+        replacement: resolve(__dirname, '../ui/tests/testing-library.ts'),
+      },
+      {
         find: /^@hyperneo\/shared\/(.+)$/,
         replacement: resolve(__dirname, '../shared/src/$1'),
       },

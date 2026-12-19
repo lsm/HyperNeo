@@ -1439,10 +1439,10 @@ export function NodeConfigPanel({
       data-testid="node-config-panel"
       style={{
         position: 'absolute',
-        top: 12,
-        right: 12,
-        bottom: 12,
-        width: 340,
+        top: '12px',
+        right: '12px',
+        bottom: '12px',
+        width: '340px',
         display: 'flex',
         flexDirection: 'column',
         zIndex: 20,

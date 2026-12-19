@@ -1,4 +1,4 @@
-import { useEffect, useRef, useCallback, useMemo } from 'preact/hooks';
+import { useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'preact/hooks';
 import { useSignal } from '@preact/signals';
 import { connectionManager } from '../lib/connection-manager';
 import { connectionState } from '../lib/state';
@@ -432,7 +432,7 @@ export function useInputDraft(
     };
   }, [sessionId, contentSignal.value, contentSignal, flushOnUnmount]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const flush = () => {
       if (!flushOnUnmount) return;
       const last = lastSeenContentRef.current;

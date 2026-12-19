@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact';
+import type { ComponentChildren, ComponentType } from 'preact';
 import type { ElementType } from '../../internal/types.ts';
 
 interface TouchTargetProps {
@@ -8,12 +8,8 @@ interface TouchTargetProps {
   [key: string]: unknown;
 }
 
-function TouchTargetFn({
-  as: Tag = 'span',
-  children,
-  class: className,
-  ...rest
-}: TouchTargetProps) {
+function TouchTargetFn({ as = 'span', children, class: className, ...rest }: TouchTargetProps) {
+  const Tag = as as ComponentType<Record<string, unknown>>;
   const ourProps: Record<string, unknown> = {
     'aria-hidden': 'true',
     className,

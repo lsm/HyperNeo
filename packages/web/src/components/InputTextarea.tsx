@@ -1,5 +1,5 @@
 import type { ComponentChildren } from 'preact';
-import type { MutableRef } from 'preact/hooks';
+import type { RefObject } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { cn } from '../lib/utils.ts';
 import { isCoarsePointer } from '../neo/useCoarsePointer.ts';
@@ -46,7 +46,7 @@ export interface InputTextareaProps {
   recordingInterim?: string;
   leadingElement?: ComponentChildren;
   leadingPaddingClass?: string;
-  textareaRef?: MutableRef<HTMLTextAreaElement | null>;
+  textareaRef?: RefObject<HTMLTextAreaElement | null>;
   transparent?: boolean;
   onHeightChange?: (heightPx: number) => void;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { t } from '../../lib/i18n/index.ts';
 
 export function ArtifactVideo({ blob, title }: { blob: Blob; title: string }) {
@@ -6,7 +6,7 @@ export function ArtifactVideo({ blob, title }: { blob: Blob; title: string }) {
   const [source, setSource] = useState<{ blob: Blob; url: string }>();
   const [failed, setFailed] = useState<string>();
   const url = source?.blob === blob ? source.url : undefined;
-  useEffect(() => {
+  useLayoutEffect(() => {
     const next = URL.createObjectURL(blob);
     const element = video.current;
     setSource({ blob, url: next });
