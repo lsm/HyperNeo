@@ -6,11 +6,8 @@ import {
   deleteProvider,
   updateProvider,
   setDefaultProvider,
-  testProvider,
   listProviderAuthStatus,
   loginProvider,
-  logoutProvider,
-  refreshProvider,
   submitProviderCallback,
 } from '../../lib/api-helpers.ts';
 import { toast } from '../../lib/toast.ts';
@@ -30,28 +27,13 @@ import {
   testCustomEndpoint,
   type EditorState,
 } from './CustomEndpointEditor.tsx';
-import { saveProviderConfig } from './provider-config.ts';
 import { ProviderClient } from './ProviderClient.tsx';
+import { ProviderConnection } from './ProviderConnection.tsx';
 import { ProviderModels } from './ProviderModels.tsx';
 import { ProviderRow } from './ProviderRow.tsx';
 import { type EnrichedProvider, orderProviders } from './provider-status.ts';
 import { useFetchModels } from './useFetchModels.ts';
 import type { ModelsDraft } from './useVisibleModels.ts';
-
-function readKimiRegion(provider: EnrichedProvider): 'china' | 'global' {
-  if (!provider.configJson) return 'china';
-  try {
-    const parsed = JSON.parse(provider.configJson) as { region?: unknown };
-    return parsed.region === 'global' ? 'global' : 'china';
-  } catch {
-    return 'china';
-  }
-}
-
-const KIMI_REGION_LABELS: Record<'china' | 'global', string> = {
-  china: 'China (api.kimi.com)',
-  global: 'Global (api.moonshot.ai)',
-};
 
 const CONNECTION_GATE_TIMEOUT_MS = 10000;
 
@@ -73,9 +55,6 @@ export function ProvidersSettings() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [oauthFlow, setOauthFlow] = useState<OAuthFlowState | null>(null);
-  const [apiKeys, setApiKeys] = useState<Record<string, string>>({});
-  const [kimiRegions, setKimiRegions] = useState<Record<string, 'china' | 'global'>>({});
-  const lastSyncedKimiRegions = useRef<Record<string, 'china' | 'global'>>({});
   const [customEditor, setCustomEditor] = useState<EditorState | null>(null);
   const [editingCustomId, setEditingCustomId] = useState<string | null>(null);
   const [savingCustom, setSavingCustom] = useState(false);
@@ -126,23 +105,6 @@ export function ProvidersSettings() {
         authStatus: authResponse ? authById.get(r.providerId) : previousAuthById.get(r.providerId),
       }));
       setProviders(enriched);
-      const nextRegions: Record<string, 'china' | 'global'> = {};
-      for (const p of enriched) {
-        if (p.providerId === 'kimi') {
-          nextRegions[p.id] = readKimiRegion(p);
-        }
-      }
-      const syncedRegions = lastSyncedKimiRegions.current;
-      setKimiRegions((prev) => {
-        const merged: Record<string, 'china' | 'global'> = { ...nextRegions };
-        for (const [id, edited] of Object.entries(prev)) {
-          if (id in nextRegions && edited !== syncedRegions[id]) {
-            merged[id] = edited;
-          }
-        }
-        return merged;
-      });
-      lastSyncedKimiRegions.current = nextRegions;
       if (oauthFlow && !enriched.some((p) => p.providerId === oauthFlow.providerId)) {
         setOauthFlow(null);
       }
@@ -265,60 +227,6 @@ export function ProvidersSettings() {
     }
   };
 
-  const handleTest = async (provider: EnrichedProvider) => {
-    setPendingId(provider.id);
-    try {
-      const result = await testProvider(provider.id);
-      if (result.healthy) {
-        toast.success(`${provider.displayName} is healthy`);
-      } else {
-        toast.error(`${provider.displayName} unhealthy: ${result.error || 'unknown'}`);
-      }
-      await loadProviders();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Test failed');
-    } finally {
-      setPendingId(null);
-    }
-  };
-
-  const handleUpdateApiKey = async (provider: EnrichedProvider) => {
-    const key = apiKeys[provider.id]?.trim();
-    if (!key) {
-      toast.error('API key is required');
-      return;
-    }
-    setPendingId(provider.id);
-    try {
-      await updateProvider(provider.id, {}, { apiKey: key });
-      toast.success(`API key updated for ${provider.displayName}`);
-      setApiKeys((prev) => ({ ...prev, [provider.id]: '' }));
-      await loadProviders();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Update failed');
-    } finally {
-      setPendingId(null);
-    }
-  };
-
-  const handleUpdateKimiRegion = async (provider: EnrichedProvider) => {
-    const region = kimiRegions[provider.id] ?? 'china';
-    setPendingId(provider.id);
-    try {
-      await saveProviderConfig(provider.id, { region });
-      lastSyncedKimiRegions.current = {
-        ...lastSyncedKimiRegions.current,
-        [provider.id]: region,
-      };
-      toast.success(`${provider.displayName} region set to ${KIMI_REGION_LABELS[region]}`);
-      await loadProviders();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Update failed');
-    } finally {
-      setPendingId(null);
-    }
-  };
-
   const handleOAuthLogin = async (provider: EnrichedProvider) => {
     setPendingId(provider.id);
     try {
@@ -336,40 +244,6 @@ export function ProvidersSettings() {
       });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Login failed');
-    } finally {
-      setPendingId(null);
-    }
-  };
-
-  const handleOAuthLogout = async (provider: EnrichedProvider) => {
-    setPendingId(provider.id);
-    try {
-      const response = await logoutProvider(provider.providerId);
-      if (!response.success) {
-        toast.error(response.error || 'Logout failed');
-        return;
-      }
-      toast.success(`Logged out from ${provider.displayName}`);
-      await loadProviders();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Logout failed');
-    } finally {
-      setPendingId(null);
-    }
-  };
-
-  const handleOAuthRefresh = async (provider: EnrichedProvider) => {
-    setPendingId(provider.id);
-    try {
-      const response = await refreshProvider(provider.providerId);
-      if (response.success) {
-        toast.success(`Token refreshed for ${provider.displayName}`);
-        await loadProviders();
-      } else {
-        toast.error(response.error || 'Refresh failed');
-      }
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Refresh failed');
     } finally {
       setPendingId(null);
     }
@@ -433,22 +307,6 @@ export function ProvidersSettings() {
     } finally {
       setTestingCustom(false);
     }
-  };
-
-  const healthDotClass = (status: string) => {
-    switch (status) {
-      case 'healthy':
-        return 'bg-success';
-      case 'unhealthy':
-        return 'bg-danger';
-      default:
-        return 'bg-fg-faint';
-    }
-  };
-
-  const formatHealthTime = (ts?: number) => {
-    if (!ts) return 'Never';
-    return new Date(ts).toLocaleString();
   };
 
   if (loading && providers.length === 0) {
@@ -554,9 +412,6 @@ export function ProvidersSettings() {
                 const isExpanded = expandedId === provider.id;
                 const isPending = pendingId === provider.id;
                 const isCustom = provider.kind === 'custom_endpoint';
-                const auth = provider.authStatus;
-                const isAuthenticated = provider.available || auth?.isAuthenticated;
-                const needsRefresh = auth?.needsRefresh;
                 return (
                   <div key={provider.id} class="overflow-hidden">
                     <ProviderRow
@@ -568,134 +423,14 @@ export function ProvidersSettings() {
                     />
 
                     {isExpanded && (
-                      <div class="px-4 pb-4 border-t border-white/[0.06] space-y-4">
-                        <ProviderClient provider={provider} onSaved={() => loadProviders(false)} />
-                        <div class="pt-3 space-y-2">
-                          <h5 class="text-xs font-semibold uppercase tracking-wider text-fg-muted mb-2">
-                            Authentication
-                          </h5>
-                          {(provider.authType === 'api_key' ||
-                            provider.providerId === 'anthropic') && (
-                            <div class="flex gap-2">
-                              <input
-                                type="password"
-                                placeholder={isAuthenticated ? 'Update API key' : 'Enter API key'}
-                                value={apiKeys[provider.id] ?? ''}
-                                onInput={(e) =>
-                                  setApiKeys((prev) => ({
-                                    ...prev,
-                                    [provider.id]: e.currentTarget.value,
-                                  }))
-                                }
-                                class="flex-1 min-w-0 bg-bg border border-line rounded px-2 py-1.5 text-sm text-fg focus:outline-none focus:border-accent font-mono"
-                              />
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => handleUpdateApiKey(provider)}
-                                loading={isPending}
-                                disabled={isPending}
-                              >
-                                {isAuthenticated ? 'Update key' : 'Set key'}
-                              </Button>
-                            </div>
-                          )}
-                          {(provider.authType === 'oauth' ||
-                            provider.providerId === 'anthropic') && (
-                            <div class="flex gap-2">
-                              {needsRefresh && (
-                                <Button
-                                  size="sm"
-                                  variant="warning"
-                                  onClick={() => handleOAuthRefresh(provider)}
-                                  loading={isPending}
-                                  disabled={isPending}
-                                >
-                                  Refresh Login
-                                </Button>
-                              )}
-                              {(isAuthenticated || needsRefresh) &&
-                                auth?.credentialSource !== 'inherited' && (
-                                  <Button
-                                    size="sm"
-                                    variant="secondary"
-                                    onClick={() => handleOAuthLogout(provider)}
-                                    loading={isPending}
-                                    disabled={isPending}
-                                  >
-                                    Logout
-                                  </Button>
-                                )}
-                              {(!isAuthenticated || provider.providerId === 'anthropic') && (
-                                <Button
-                                  size="sm"
-                                  variant="primary"
-                                  onClick={() => handleOAuthLogin(provider)}
-                                  loading={isPending}
-                                  disabled={isPending}
-                                >
-                                  Login
-                                </Button>
-                              )}
-                            </div>
-                          )}
-                          {provider.authType === 'none' && provider.providerId !== 'anthropic' && (
-                            <p class="text-xs text-fg-faint">No authentication required.</p>
-                          )}
-                        </div>
-
-                        {isCustom && provider.baseUrl && (
-                          <div>
-                            <h5 class="text-xs font-semibold uppercase tracking-wider text-fg-muted mb-1">
-                              Configuration
-                            </h5>
-                            <div class="text-xs text-fg-faint font-mono">{provider.baseUrl}</div>
-                          </div>
-                        )}
-
-                        {provider.providerId === 'kimi' && !isCustom && (
-                          <div>
-                            <label
-                              for={`kimi-region-${provider.id}`}
-                              class="block text-xs font-semibold uppercase tracking-wider text-fg-muted mb-2"
-                            >
-                              Region
-                            </label>
-                            <div class="flex gap-2 items-center">
-                              <select
-                                id={`kimi-region-${provider.id}`}
-                                value={kimiRegions[provider.id] ?? 'china'}
-                                onChange={(e) =>
-                                  setKimiRegions((prev) => ({
-                                    ...prev,
-                                    [provider.id]: e.currentTarget.value as 'china' | 'global',
-                                  }))
-                                }
-                                class="flex-1 min-w-0 bg-bg border border-line rounded px-2 py-1.5 text-sm text-fg focus:outline-none focus:border-accent"
-                              >
-                                <option value="china">{KIMI_REGION_LABELS.china}</option>
-                                <option value="global">{KIMI_REGION_LABELS.global}</option>
-                              </select>
-                              <Button
-                                size="sm"
-                                variant="primary"
-                                onClick={() => handleUpdateKimiRegion(provider)}
-                                loading={isPending}
-                                disabled={
-                                  isPending ||
-                                  (kimiRegions[provider.id] ?? 'china') === readKimiRegion(provider)
-                                }
-                              >
-                                Save
-                              </Button>
-                            </div>
-                            <p class="text-[11px] text-fg-faint mt-1">
-                              Switching region changes the upstream base URL — use the endpoint that
-                              matches your Kimi account.
-                            </p>
-                          </div>
-                        )}
-
+                      <div class="px-4 py-4 border-t border-white/[0.06]">
+                        <ProviderConnection
+                          provider={provider}
+                          onChanged={() => loadProviders(false)}
+                          onSignIn={() => handleOAuthLogin(provider)}
+                          signingIn={isPending}
+                          onEditServer={() => handleEditCustom(provider)}
+                        />
                         {!isCustom && (
                           <ProviderModels
                             provider={provider}
@@ -707,34 +442,7 @@ export function ProvidersSettings() {
                           />
                         )}
 
-                        <div>
-                          <h5 class="text-xs font-semibold uppercase tracking-wider text-fg-muted mb-2">
-                            Health
-                          </h5>
-                          <div class="flex items-center gap-3">
-                            <div class="flex items-center gap-1.5">
-                              <div
-                                class={`w-2 h-2 rounded-full ${healthDotClass(provider.healthStatus)}`}
-                              />
-                              <span class="text-xs text-fg-soft capitalize">
-                                {provider.healthStatus}
-                              </span>
-                            </div>
-                            <span class="text-xs text-fg-faint">
-                              Last checked: {formatHealthTime(provider.lastHealthCheckAt)}
-                            </span>
-                            <Button
-                              size="xs"
-                              variant="secondary"
-                              onClick={() => handleTest(provider)}
-                              loading={isPending}
-                              disabled={isPending}
-                            >
-                              Test connection
-                            </Button>
-                          </div>
-                        </div>
-
+                        <ProviderClient provider={provider} onSaved={() => loadProviders(false)} />
                         <div class="flex gap-2 pt-1">
                           {!provider.isDefault && (
                             <Button
@@ -744,16 +452,6 @@ export function ProvidersSettings() {
                               disabled={isPending}
                             >
                               Make default
-                            </Button>
-                          )}
-                          {isCustom && (
-                            <Button
-                              size="sm"
-                              variant="secondary"
-                              onClick={() => handleEditCustom(provider)}
-                              disabled={isPending}
-                            >
-                              Edit
                             </Button>
                           )}
                           <Button
