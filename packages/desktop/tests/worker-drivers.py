@@ -125,6 +125,12 @@ with channel.makefile('rb') as stream:
                         {'role': 'AXStaticText', 'walk_order': 2, 'depth': 2,
                          'value': 'Wed 09:00' if change == 'section' else 'Tue 10:00'},
                         {'role': 'AXGroup', 'walk_order': 3, 'depth': 1}]}
+            if os.path.exists(os.path.join(os.path.dirname(home), 'payment-page')):
+                moved = os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved'))
+                tree['observations'] += [
+                    {'role': 'AXStaticText', 'walk_order': 5, 'depth': 1, 'value': 'Amount due'},
+                    {'role': 'AXStaticText', 'walk_order': 6, 'depth': 1,
+                     'value': '$45.00' if change == 'amount' or moved else '$42.00'}]
             if change == 'retry' and os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                 button['label'] = 'Remove'
             if arguments.get('locate') and change != 'replaced':
@@ -2335,6 +2341,44 @@ open(sys.argv[2], 'w').write(reply.decode())
                     self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
         log = next(self.work.glob('log-*')).read_text()
         self.assertEqual((log.count('call click '), sent), (7, 7))
+
+    def test_an_approved_payment_is_sent_only_while_the_page_shows_its_facts(self):
+        pid = finder()
+        window = dict(pid=pid, window_id=owned_window(pid))
+        self.call('fixture-admit', tool='click', arguments=window)
+        self.call('fixture-admit', tool='get_window_state', arguments=window)
+        self.start()
+        (self.work / 'payment-page').touch()
+        facts = {'address': 'https://example.org?form=1#details', 'button': ['AXButton', 'confirm'],
+                 'amount': ['42.00', '$'], 'numbers': [], 'payee': [], 'method': [], 'choices': []}
+
+        def press(change, shown=facts, **fixture):
+            (self.work / 'click-revision').write_text(change)
+            (self.work / 'ui-moved').unlink(missing_ok=True)
+            read = self.dispatch('get_window_state', dict(window, session='hyperneo-approval-fixture', max_elements=600,
+                                 tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+            args = dict(window, session='hyperneo-approval-fixture', ui_tree_revision=read['ui_tree_revision'],
+                        element_token=read['elements'][0]['element_token'], **fixture)
+            return self.dispatch('click', args, workDir=str(self.work), approvedCard='card', cardCompare='view',
+                                 paymentFacts=shown)['result']
+
+        def clicks():
+            log = next(self.work.glob('log-*')).read_text().splitlines()
+            return [json.loads(line[len('call click '):]) for line in log if line.startswith('call click ')]
+
+        for change in ('', 'context'):
+            self.assertTrue(press(change)['dispatched'], change)
+        for change, shown in (('amount', facts), ('', dict(facts, address='https://example.org')),
+                              ('', dict(facts, payee=['acme']))):
+            result = press(change, shown)
+            self.assertEqual((result['reason'], result['dispatched']), ('payment_changed', False), (change, shown))
+        self.assertEqual(len(clicks()), 2)
+        away = dict(fixture_effect='refused', fixture_away=True, fixture_ui_moves=True, repeatable=True)
+        press('', **away)
+        self.assertEqual([call['delivery_mode'] for call in clicks()[2:]], ['background'])
+        press('', None, **away)
+        self.assertEqual([call['delivery_mode'] for call in clicks()[3:]], ['background', 'foreground'])
+        print('approved_payment=checked_before_press_and_foreground_retry')
 
     def test_revision_refresh_is_bound_to_the_approved_click(self):
         pid = finder()

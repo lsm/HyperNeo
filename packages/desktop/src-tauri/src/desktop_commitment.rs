@@ -1,6 +1,6 @@
 #![cfg_attr(not(test), allow(dead_code))]
 
-use serde_json::Value;
+use serde_json::{json, Value};
 
 /// The effect a worker states for one input.
 #[derive(serde::Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -72,6 +72,9 @@ const DUE: &str =
     "amount due|due now|due today|balance due|to pay|应付|應付|实付|實付|合计|合計|总计|總計";
 const MONEY: &str = "$|€|£|¥|￥|₹|usd|eur|gbp|cny|jpy|元";
 const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
+const NUMBERS: &str = "invoice|order|receipt|reference|发票|發票|订单|訂單";
+const NUMBER_MARKS: &str = "number|no.|no|id|编号|編號|号|號";
+const PAYEES: &str = "paid to|pay to|payee|merchant|收款方|收款人|商户|商戶";
 
 fn label(row: &Value) -> String {
     ["label", "title", "description"]
@@ -235,6 +238,85 @@ fn amount_due(read: &Value) -> bool {
 /// A page whose own read shows a payment method or an amount due.
 pub(super) fn payment_page(read: &Value) -> bool {
     payment_method_shown(read) || amount_due(read)
+}
+
+fn number(text: &str) -> Option<&str> {
+    let start = text.find(|c: char| c.is_ascii_digit())?;
+    let len = text[start..].find(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','));
+    Some(text[start..start + len.unwrap_or(text.len() - start)].trim_end_matches(['.', ',']))
+}
+
+/// The amount beside a currency, after it or else before it, as `[amount, currency]`.
+fn money(text: &str) -> Option<Value> {
+    let (at, unit) = list(MONEY).find_map(|unit| Some((text.find(unit)?, unit)))?;
+    let rest = text[at + unit.len()..].trim_start();
+    let amount = number(rest).filter(|_| rest.starts_with(|c: char| c.is_ascii_digit()));
+    let before = text[..at].trim_end();
+    let tail = before.rfind(|c: char| !(c.is_ascii_digit() || c == '.' || c == ','));
+    let amount = amount.or_else(|| number(&before[tail.map_or(0, |at| at + 1)..]))?;
+    Some(json!([amount, unit]))
+}
+
+/// The one amount found after rows the predicate picks, or none when there are none or several.
+fn single(rows: &[&Value], pick: impl Fn(&str) -> bool) -> Option<Option<Value>> {
+    let mut found: Vec<Value> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, row)| pick(&text(row)))
+        .filter_map(|(at, _)| rows[at..rows.len().min(at + 3)].iter().find_map(|row| money(&text(row))))
+        .collect();
+    found.sort_by_key(Value::to_string);
+    found.dedup();
+    (!found.is_empty()).then(|| (found.len() == 1).then(|| found.remove(0)))
+}
+
+fn after(text: &str, labels: &'static str) -> Option<String> {
+    let at = list(labels).find_map(|label| text.find(label).map(|at| at + label.len()))?;
+    Some(text[at..].trim_start_matches([' ', ':', '：', '#', '.']).to_owned())
+}
+
+/// What a payment card approved, read again from the window just before the press. An amount
+/// due that is missing or ambiguous reads as `null`, so it never matches an approved one.
+pub(super) fn payment_facts(read: &Value, target: &Value, address: Option<&str>) -> Value {
+    let rows = content(read);
+    let amount = single(&rows, |text| any(DUE, text)).unwrap_or_else(|| {
+        money(&label(target))
+            .or_else(|| single(&rows, |text| words(text).contains(&"total")).flatten())
+    });
+    let numbers: Vec<String> = rows
+        .iter()
+        .filter_map(|row| after(&text(row), NUMBERS))
+        .filter_map(|rest| {
+            let rest = list(NUMBER_MARKS).find_map(|mark| rest.strip_prefix(mark)).unwrap_or(&rest);
+            let id = rest.trim_start_matches([' ', ':', '：', '#', '.']).split_whitespace().next()?;
+            id.contains(|c: char| c.is_ascii_digit()).then(|| id.to_owned())
+        })
+        .collect();
+    let payee: Vec<String> = rows
+        .iter()
+        .enumerate()
+        .filter_map(|(at, row)| {
+            let rest = after(&text(row), PAYEES)?;
+            Some(if rest.is_empty() { rows.get(at + 1).map(|row| text(row))? } else { rest })
+        })
+        .collect();
+    let method: Vec<String> = rows
+        .iter()
+        .map(|row| text(row))
+        .filter(|text| {
+            let digits = text.contains(|c: char| c.is_ascii_digit());
+            any(BRANDS, text) || (any(SAVED_MARKS, text) && digits) || any(WALLETS, text)
+        })
+        .collect();
+    let choices: Vec<Value> = rows
+        .iter()
+        .filter(|row| has(row, CHOICES))
+        .map(|row| json!([label(row), row["value"]]))
+        .collect();
+    json!({
+        "address": address, "button": [target["role"], label(target)], "amount": amount,
+        "numbers": numbers, "payee": payee, "method": method, "choices": choices,
+    })
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -754,5 +836,97 @@ mod tests {
         assert!(!covers(Card::Unclear, Card::Step));
         assert!(!covers(Card::Payment, Card::Unclear));
         assert!(!covers(Card::Delete, Card::Payment));
+    }
+
+    fn checkout(shown: &[(&str, &str)]) -> Value {
+        let rows: Vec<Value> = shown
+            .iter()
+            .enumerate()
+            .map(|(at, (role, text))| match *role {
+                "AXStaticText" => json!({"role":role,"value":text,"in_web_content":true,"walk_order":at}),
+                "AXButton" => json!({"role":role,"label":text,"in_web_content":true,"walk_order":at}),
+                _ => json!({"role":role,"label":text,"value":0,"in_web_content":true,"walk_order":at}),
+            })
+            .collect();
+        page(&rows)
+    }
+
+    fn facts_of(read: &Value) -> Value {
+        let target = rows(read).into_iter().find(|row| row["role"] == "AXButton").unwrap();
+        payment_facts(read, target, Some("https://shop.example/pay?invoice=7"))
+    }
+
+    fn facts(shown: &[(&str, &str)]) -> Value {
+        facts_of(&checkout(shown))
+    }
+
+    const SHOP: [(&str, &str); 10] = [
+        ("AXStaticText", "Invoice #INV-2026-7"),
+        ("AXStaticText", "Order expires in 09:59"),
+        ("AXStaticText", "Subtotal (2 items) $40.00"),
+        ("AXStaticText", "Amount due"),
+        ("AXStaticText", "$42.00"),
+        ("AXStaticText", "Paid to"),
+        ("AXStaticText", "Acme Store"),
+        ("AXRadioButton", "Visa ending in 4242"),
+        ("AXCheckBox", "Add insurance"),
+        ("AXButton", "Next"),
+    ];
+
+    #[test]
+    fn payment_facts_name_what_a_payment_card_approved() {
+        assert_eq!(
+            facts(&SHOP),
+            json!({
+                "address": "https://shop.example/pay?invoice=7", "button": ["AXButton", "next"],
+                "amount": ["42.00", "$"], "numbers": ["inv-2026-7"], "payee": ["acme store"],
+                "method": ["visa ending in 4242"],
+                "choices": [["visa ending in 4242", 0], ["add insurance", 0]],
+            })
+        );
+        let read = checkout(&SHOP);
+        assert_eq!(payment_facts(&read, rows(&read)[9], None)["address"], Value::Null);
+    }
+
+    #[test]
+    fn payment_facts_change_with_what_the_payment_depends_on() {
+        let before = facts(&SHOP);
+        let changed = |at: usize, row: (&'static str, &'static str)| {
+            let mut shown = SHOP;
+            shown[at] = row;
+            facts(&shown)
+        };
+        assert_eq!(changed(1, ("AXStaticText", "Order expires in 09:58")), before);
+        assert_eq!(changed(2, ("AXStaticText", "Subtotal (2 items) $41.00")), before);
+        for (at, row) in [
+            (0, ("AXStaticText", "Invoice #INV-2026-8")),
+            (4, ("AXStaticText", "$45.00")),
+            (4, ("AXStaticText", "€42.00")),
+            (6, ("AXStaticText", "Other Store")),
+            (7, ("AXRadioButton", "Mastercard ending in 1111")),
+            (9, ("AXButton", "Continue")),
+        ] {
+            assert_ne!(changed(at, row), before, "{row:?}");
+        }
+        let mut insured = checkout(&SHOP);
+        insured["elements"][8]["value"] = json!(1);
+        assert_ne!(facts_of(&insured), before);
+    }
+
+    #[test]
+    fn an_amount_due_must_be_the_only_one() {
+        let amount = |shown: &[(&str, &str)]| facts(shown)["amount"].clone();
+        let pay = ("AXButton", "Pay");
+        assert_eq!(amount(&[("AXStaticText", "Total: 42,00 €"), pay]), json!(["42,00", "€"]));
+        let in_button = [("AXStaticText", "Total"), ("AXStaticText", "$9"), ("AXButton", "Pay $42")];
+        assert_eq!(amount(&in_button), json!(["42", "$"]));
+        assert_eq!(amount(&[("AXStaticText", "应付 ¥88"), pay]), json!(["88", "¥"]));
+        let two_totals = [("AXStaticText", "Total $40"), ("AXStaticText", "Total $42"), pay];
+        assert_eq!(amount(&two_totals), Value::Null);
+        let two_due = [("AXStaticText", "Due now $40"), ("AXStaticText", "Due today $42"), pay];
+        assert_eq!(amount(&two_due), Value::Null);
+        let same_twice = [("AXStaticText", "Total $42"), ("AXStaticText", "Total $42"), pay];
+        assert_eq!(amount(&same_twice), json!(["42", "$"]));
+        assert_eq!(amount(&[("AXStaticText", "Item $42"), pay]), Value::Null);
     }
 }
