@@ -200,10 +200,13 @@ describe('WorktreeManager', () => {
     it('should create worktree directory if it does not exist', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, false);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, false);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, false);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`,
+        false
+      );
+      existsSyncResults.set(
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -221,14 +224,14 @@ describe('WorktreeManager', () => {
       const shortKey = shortKeyFor('/test/repo');
       const normalizedGitRoot = '/test/repo';
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         true
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -245,14 +248,14 @@ describe('WorktreeManager', () => {
     it('should succeed with auto-generated branch name when no stale branch exists', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -271,14 +274,14 @@ describe('WorktreeManager', () => {
     it('should delete stale custom branch and reuse original name', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -298,14 +301,14 @@ describe('WorktreeManager', () => {
     it('should delete stale auto-generated branch and reuse original name', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -324,14 +327,14 @@ describe('WorktreeManager', () => {
     it('should delete stale task branch and reuse task branch name', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -351,14 +354,14 @@ describe('WorktreeManager', () => {
     it('should fall back to UUID branch name when branch -D is rejected (branch checked out elsewhere)', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -380,14 +383,14 @@ describe('WorktreeManager', () => {
     it('should return WorktreeMetadata on success', async () => {
       const shortKey = shortKeyFor('/test/repo');
       existsSyncResults.set('/test/repo/.git', true);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         false
       );
       mockGitRevparse.mockResolvedValue('.git');
@@ -402,7 +405,7 @@ describe('WorktreeManager', () => {
 
       expect(result).toEqual({
         isWorktree: true,
-        worktreePath: `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`,
+        worktreePath: `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`,
         mainRepoPath: '/test/repo',
         branch: 'my-branch',
       });
@@ -410,7 +413,7 @@ describe('WorktreeManager', () => {
 
     it('should cleanup on failure', async () => {
       const shortKey = shortKeyFor('/test/repo');
-      const worktreesDir = `/home/testuser/.hyperneo/projects/${shortKey}/worktrees`;
+      const worktreesDir = `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`;
       const worktreePath = `${worktreesDir}/session-123`;
       existsSyncResults.set('/test/repo/.git', true);
       existsSyncResults.set(worktreesDir, true);
@@ -429,7 +432,7 @@ describe('WorktreeManager', () => {
 
     it('preserves an existing directory when creation is refused', async () => {
       const shortKey = shortKeyFor('/test/repo');
-      const worktreePath = `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/session-123`;
+      const worktreePath = `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/session-123`;
       existsSyncResults.set('/test/repo/.git', true);
       existsSyncResults.set(worktreePath, true);
       mockGitRevparse.mockResolvedValue('.git');
@@ -1079,7 +1082,7 @@ describe('WorktreeManager', () => {
       expect(result?.worktreePath).not.toContain('/home/testuser');
     });
 
-    it('falls back to ~/.hyperneo when TEST_WORKTREE_BASE_DIR is not set', async () => {
+    it('falls back to the worker root when TEST_WORKTREE_BASE_DIR is not set', async () => {
       delete process.env.TEST_WORKTREE_BASE_DIR;
 
       const repoPath = '/test/repo';
@@ -1087,10 +1090,13 @@ describe('WorktreeManager', () => {
 
       existsSyncResults.set('/test/repo/.git', true);
       mockGitRevparse.mockResolvedValue('.git');
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, false);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, false);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, false);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-home`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`,
+        false
+      );
+      existsSyncResults.set(
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-home`,
         false
       );
       mockGitRaw.mockResolvedValue('');
@@ -1101,7 +1107,7 @@ describe('WorktreeManager', () => {
       });
 
       expect(result?.worktreePath).toBe(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-home`
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-home`
       );
     });
   });
@@ -1109,7 +1115,7 @@ describe('WorktreeManager', () => {
   describe('verifyWorktree old-format path compatibility', () => {
     it('recognizes a worktree stored with the old encoded path format', async () => {
       const oldFormatPath =
-        '/home/testuser/.hyperneo/projects/-Users-alice-my-app/worktrees/session-abc';
+        '/home/testuser/HyperNeo/Workers/projects/-Users-alice-my-app/worktrees/session-abc';
       const mainRepoPath = '/Users/alice/my-app';
 
       existsSyncResults.set(oldFormatPath, true);
@@ -1131,7 +1137,7 @@ describe('WorktreeManager', () => {
 
     it('returns false for old-format path when directory no longer exists', async () => {
       const oldFormatPath =
-        '/home/testuser/.hyperneo/projects/-Users-alice-my-app/worktrees/session-abc';
+        '/home/testuser/HyperNeo/Workers/projects/-Users-alice-my-app/worktrees/session-abc';
       const mainRepoPath = '/Users/alice/my-app';
 
       existsSyncResults.set(oldFormatPath, false);
@@ -1165,10 +1171,13 @@ describe('WorktreeManager', () => {
       existsSyncResults.set(`${repoPath}/.git`, true);
       mockGitRevparse.mockResolvedValue('.git');
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, false);
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, false);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, false);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-1`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`,
+        false
+      );
+      existsSyncResults.set(
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-1`,
         false
       );
       mockGitRaw.mockResolvedValue('');
@@ -1179,10 +1188,10 @@ describe('WorktreeManager', () => {
       });
 
       expect(result?.worktreePath).toBe(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-1`
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-1`
       );
       expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         repoPath
       );
       expect(loggerWarnSpy).not.toHaveBeenCalledWith(expect.stringContaining('collision'));
@@ -1195,16 +1204,19 @@ describe('WorktreeManager', () => {
       existsSyncResults.set(`${repoPath}/.git`, true);
       mockGitRevparse.mockResolvedValue('.git');
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
       readFileSyncSpy.mockReturnValue(repoPath as any);
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, false);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-2`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`,
+        false
+      );
+      existsSyncResults.set(
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-2`,
         false
       );
       mockGitRaw.mockResolvedValue('');
@@ -1215,7 +1227,7 @@ describe('WorktreeManager', () => {
       });
 
       expect(result?.worktreePath).toBe(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-2`
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-2`
       );
       expect(loggerWarnSpy).not.toHaveBeenCalledWith(expect.stringContaining('collision'));
     });
@@ -1228,17 +1240,20 @@ describe('WorktreeManager', () => {
       existsSyncResults.set(`${repoPathB}/.git`, true);
       mockGitRevparse.mockResolvedValue('.git');
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
       readFileSyncSpy.mockReturnValue(repoPathA as any);
 
       const encodedB = '-Users-carol-projects-app';
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${encodedB}/worktrees`, false);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${encodedB}/worktrees/sess-collision`,
+        `/home/testuser/HyperNeo/Workers/projects/${encodedB}/worktrees`,
+        false
+      );
+      existsSyncResults.set(
+        `/home/testuser/HyperNeo/Workers/projects/${encodedB}/worktrees/sess-collision`,
         false
       );
       mockGitRaw.mockResolvedValue('');
@@ -1249,7 +1264,7 @@ describe('WorktreeManager', () => {
       });
 
       expect(result?.worktreePath).toBe(
-        `/home/testuser/.hyperneo/projects/${encodedB}/worktrees/sess-collision`
+        `/home/testuser/HyperNeo/Workers/projects/${encodedB}/worktrees/sess-collision`
       );
       expect(result?.worktreePath).not.toContain(shortKey);
 
@@ -1265,15 +1280,18 @@ describe('WorktreeManager', () => {
       existsSyncResults.set(`${repoPath}/.git`, true);
       mockGitRevparse.mockResolvedValue('.git');
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         false
       );
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`, false);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-legacy`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`,
+        false
+      );
+      existsSyncResults.set(
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-legacy`,
         false
       );
       mockGitRaw.mockResolvedValue('');
@@ -1284,10 +1302,10 @@ describe('WorktreeManager', () => {
       });
 
       expect(result?.worktreePath).toBe(
-        `/home/testuser/.hyperneo/projects/${shortKey}/worktrees/sess-legacy`
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees/sess-legacy`
       );
       expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         repoPath
       );
     });

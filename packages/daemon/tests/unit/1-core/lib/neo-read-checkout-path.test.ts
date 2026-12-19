@@ -6,11 +6,11 @@ import {
   isNeoReadCheckoutPath,
 } from '../../../../src/lib/neo/packs/coding/read-checkout-path.ts';
 
-const priorDataDir = process.env.HYPERNEO_DATA_DIR;
+const priorWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
 
 afterEach(() => {
-  if (priorDataDir === undefined) delete process.env.HYPERNEO_DATA_DIR;
-  else process.env.HYPERNEO_DATA_DIR = priorDataDir;
+  if (priorWorkerRoot === undefined) delete process.env.HYPERNEO_WORKER_ROOT;
+  else process.env.HYPERNEO_WORKER_ROOT = priorWorkerRoot;
 });
 
 describe('Neo read checkout paths', () => {
@@ -31,10 +31,10 @@ describe('Neo read checkout paths', () => {
     );
   });
 
-  test('uses the configured daemon data directory by default', () => {
-    process.env.HYPERNEO_DATA_DIR = '/synthetic/custom-data';
+  test('uses the configured worker root by default', () => {
+    process.env.HYPERNEO_WORKER_ROOT = '/synthetic/custom-workers';
     expect(getNeoReadCheckoutPath('lsm', 'research')).toBe(
-      join(process.env.HYPERNEO_DATA_DIR, 'worktrees', 'lsm', 'research', 'neo-read')
+      join(process.env.HYPERNEO_WORKER_ROOT, 'worktrees', 'lsm', 'research', 'neo-read')
     );
   });
 

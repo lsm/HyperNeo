@@ -111,16 +111,19 @@ describe('worktree-path-utils', () => {
       const repoPath = '/Users/alice/my-app';
       const shortKey = getProjectShortKey(repoPath);
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, false);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, false);
 
       const result = getWorktreeBaseDir(repoPath);
 
-      expect(result).toBe(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`);
-      expect(mkdirSyncSpy).toHaveBeenCalledWith(`/home/testuser/.hyperneo/projects/${shortKey}`, {
-        recursive: true,
-      });
+      expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`);
+      expect(mkdirSyncSpy).toHaveBeenCalledWith(
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}`,
+        {
+          recursive: true,
+        }
+      );
       expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         repoPath
       );
     });
@@ -129,16 +132,16 @@ describe('worktree-path-utils', () => {
       const repoPath = '/Users/bob/cool-lib';
       const shortKey = getProjectShortKey(repoPath);
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
       readFileSyncSpy.mockImplementation(() => repoPath);
 
       const result = getWorktreeBaseDir(repoPath);
 
-      expect(result).toBe(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`);
+      expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`);
     });
 
     test('falls back to encoded path on collision', () => {
@@ -146,9 +149,9 @@ describe('worktree-path-utils', () => {
       const shortKey = getProjectShortKey(repoPath);
       const otherPath = '/Users/dave/different-repo';
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         true
       );
       readFileSyncSpy.mockImplementation(() => otherPath);
@@ -157,14 +160,17 @@ describe('worktree-path-utils', () => {
       const result = getWorktreeBaseDir(repoPath, (msg) => collisions.push(msg));
 
       const encoded = encodeRepoPath(repoPath);
-      expect(result).toBe(`/home/testuser/.hyperneo/projects/${encoded}/worktrees`);
+      expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${encoded}/worktrees`);
       expect(collisions.length).toBe(1);
       expect(collisions[0]).toContain('collision');
-      expect(mkdirSyncSpy).toHaveBeenCalledWith(`/home/testuser/.hyperneo/projects/${encoded}`, {
-        recursive: true,
-      });
+      expect(mkdirSyncSpy).toHaveBeenCalledWith(
+        `/home/testuser/HyperNeo/Workers/projects/${encoded}`,
+        {
+          recursive: true,
+        }
+      );
       expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/.hyperneo/projects/${encoded}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${encoded}/.hyperneo-repo-root`,
         repoPath
       );
     });
@@ -173,17 +179,17 @@ describe('worktree-path-utils', () => {
       const repoPath = '/Users/legacy/app';
       const shortKey = getProjectShortKey(repoPath);
 
-      existsSyncResults.set(`/home/testuser/.hyperneo/projects/${shortKey}`, true);
+      existsSyncResults.set(`/home/testuser/HyperNeo/Workers/projects/${shortKey}`, true);
       existsSyncResults.set(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         false
       );
 
       const result = getWorktreeBaseDir(repoPath);
 
-      expect(result).toBe(`/home/testuser/.hyperneo/projects/${shortKey}/worktrees`);
+      expect(result).toBe(`/home/testuser/HyperNeo/Workers/projects/${shortKey}/worktrees`);
       expect(writeFileSyncSpy).toHaveBeenCalledWith(
-        `/home/testuser/.hyperneo/projects/${shortKey}/.hyperneo-repo-root`,
+        `/home/testuser/HyperNeo/Workers/projects/${shortKey}/.hyperneo-repo-root`,
         repoPath
       );
     });
