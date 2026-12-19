@@ -78,6 +78,6 @@ describe('OpencodeProvider.getUsage', () => {
   });
 
   test('throws when no key is configured', async () => {
-    expect(new OpencodeProvider({}).getUsage()).rejects.toThrow('not configured');
+    await expect(new OpencodeProvider({}).getUsage()).rejects.toThrow('not configured');
   });
 });
