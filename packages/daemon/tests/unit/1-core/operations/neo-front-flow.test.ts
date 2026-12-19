@@ -46,10 +46,15 @@ beforeEach(async () => {
   db = await createTestDb();
   await db.createSession(createTestSession(root));
   const sessions = {
-    createSession: async (input: { sessionId: string; config: Partial<Session['config']> }) => {
+    createSession: async (input: {
+      sessionId: string;
+      workspacePath?: string;
+      config: Partial<Session['config']>;
+    }) => {
       admitCreateSessionConfig(input.config);
       await db.createSession({
         ...createTestSession(input.sessionId),
+        ...(input.workspacePath ? { workspacePath: input.workspacePath } : {}),
         config: { ...createTestSession(input.sessionId).config, ...input.config },
       });
       return input.sessionId;

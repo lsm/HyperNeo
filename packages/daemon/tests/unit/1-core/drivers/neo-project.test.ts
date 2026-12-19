@@ -4,6 +4,32 @@ import {
   fileNeoSessions,
   planNeoSessionFiling,
 } from '../../../../src/lib/neo/folder';
+import { readNeoRootFolder } from '../../../../src/storage/repositories/neo-root-folder-worker';
+import { NeoRepository } from '../../../../src/storage/repositories/neo-repository';
+import { createTables } from '../../../../src/storage/schema/index.ts';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+describe('readNeoRootFolder', () => {
+  test('reads the root Neo session workspace_path, returning null until the row exists', () => {
+    const db = new Database(':memory:');
+    try {
+      createTables(db);
+      const repo = new NeoRepository(db);
+      expect(readNeoRootFolder(db)).toBeNull();
+      repo.reserveBinding({ sessionId: 'neo:root', kind: 'neo', projectId: null });
+      expect(readNeoRootFolder(db)).toBeNull();
+      db.prepare(
+        `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata)
+         VALUES ('neo:root', 'Neo', '/custom/neo', '2026-01-01', '2026-01-01', 'active', '{}', '{}')`
+      ).run();
+      expect(readNeoRootFolder(db)).toBe('/custom/neo');
+      db.prepare("UPDATE sessions SET workspace_path = NULL WHERE id = 'neo:root'").run();
+      expect(readNeoRootFolder(db)).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+});
 
 describe('ensureNeoProject', () => {
   test('registers the Neo folder once, without bumping it on later starts', () => {

@@ -148,6 +148,7 @@ import {
   neoWakeReads,
   neoWorkingReads,
 } from '../repositories/neo-refresh-reads.ts';
+import { neoRootFolderRead } from '../repositories/neo-root-folder-worker.ts';
 import {
   sdkPendingRemoval,
   sdkPromptEnsure,
@@ -576,6 +577,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     neoProjectBindingRead,
     neoProjectCleanupReads,
     neoProjectIdentityFolders,
+    neoRootFolderRead,
     neoWakeReads,
     neoWorkingReads,
     todoAccountReads,

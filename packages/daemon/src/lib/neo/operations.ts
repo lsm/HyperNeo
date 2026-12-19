@@ -34,6 +34,7 @@ import { NeoWorkingSessionSchema } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder } from './project-mirror.ts';
 import { neoFolderPath } from './folder.ts';
+import { neoRootFolderRead } from '../../storage/repositories/neo-root-folder-worker.ts';
 import { isTempCwd } from '../drivers/claude-feed.ts';
 import { createNeoProjectForgetOperation } from './project-forget-operation.ts';
 import type { NeoProjectIdentityPolicy } from './project-mirror.ts';
@@ -364,7 +365,7 @@ export function neoReorganizeRuntime(
       }
       const local = {
         machine: hostname(),
-        neoFolder: neoFolderPath(),
+        neoFolder: (await service.runDbOp(neoRootFolderRead, null)) ?? neoFolderPath(),
         isTemp: isTempCwd,
         exists: existsSync,
       };

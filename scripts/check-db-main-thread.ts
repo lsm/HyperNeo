@@ -53,6 +53,7 @@ const workers = new Set([
   'storage/repositories/session-native-ids-worker.ts',
   'storage/repositories/neo-human-input-worker.ts',
   'storage/repositories/neo-named-folder-worker.ts',
+  'storage/repositories/neo-root-folder-worker.ts',
   'storage/repositories/oxap-session-models-read.ts',
   'storage/repositories/work-activity-read.ts',
   'storage/repositories/hyperneo-work-detail-read.ts',

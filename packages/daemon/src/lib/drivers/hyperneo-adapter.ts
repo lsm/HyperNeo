@@ -167,7 +167,7 @@ export interface HyperneoAdapterDeps {
     once?: boolean
   ) => Promise<MailboxHandoffOutcome>;
   sessions: HyperneoSessionControl;
-  neoFolder: () => string;
+  neoFolder: () => string | Promise<string>;
   folderExists: (folder: string) => boolean;
   makeFolder: (folder: string) => void;
   homeDir: string;

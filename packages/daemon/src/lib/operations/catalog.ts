@@ -31,7 +31,7 @@ export interface MessagingOperationDependencies {
   resolveMessageAgent?: AgentTargetResolver;
   sessionSent?: SessionSentObserver;
   isNeo?: (sessionId: string) => boolean;
-  inNeoProject?: (sessionId: string) => boolean;
+  inNeoProject?: (sessionId: string) => boolean | Promise<boolean>;
   workerReport?: SessionReportHandler;
   clipboardEvidence?: ClipboardEvidenceRead;
 }

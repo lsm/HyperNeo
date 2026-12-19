@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { isLocalUser } from '../../../../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../../../../operations/registry.ts';
 import { neoFolderPath } from '../../../folder.ts';
+import { neoRootFolderRead } from '../../../../../storage/repositories/neo-root-folder-worker.ts';
 import type { NeoService } from '../../../service.ts';
 import { NeoHomeRepository } from './repository.ts';
 import { gatewayFor } from '../../../../../storage/db-gateway/db-gateway.ts';
@@ -30,9 +31,18 @@ const fail = (reason: string) => ({ reason: { ok: false as const, reason } });
 
 export function createNeoHomeGithubOperation(
   service: Pick<NeoService, 'db' | 'repo' | 'todos' | 'defaultSessionId'>,
-  home = new NeoHomeRepository(neoFolderPath(), service.repo, service.todos)
+  injectedHome?: NeoHomeRepository | (() => Promise<NeoHomeRepository>)
 ) {
   const db = service.db.getDatabase();
+  const resolveHome = async () =>
+    typeof injectedHome === 'function'
+      ? injectedHome()
+      : (injectedHome ??
+        new NeoHomeRepository(
+          (await gatewayFor(db).run(neoRootFolderRead, null)) ?? neoFolderPath(),
+          service.repo,
+          service.todos
+        ));
   const prior = () => gatewayFor(db).run(homeGithubProposalRead, null);
   const receipt = (row: NonNullable<ReturnType<typeof readHomeGithubProposal>>) =>
     row.state === 'creating'
@@ -110,6 +120,7 @@ export function createNeoHomeGithubOperation(
     )
     .pipe(
       async (input: z.infer<typeof Input>) => {
+        const home = await resolveHome();
         const row = await prior();
         if ('askId' in input) {
           if (row) {

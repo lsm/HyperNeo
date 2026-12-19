@@ -1,6 +1,7 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { createTables } from '../../../../src/storage/schema/index.ts';
 import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { createFindWorkOperation } from '../../../../src/lib/drivers/find-operation.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -59,6 +60,7 @@ describe('mirrorNeoWorkspaceProjects', () => {
   beforeEach(() => {
     db = new Database(':memory:');
     db.exec('PRAGMA foreign_keys = ON');
+    createTables(db);
     createNeoTables(db);
     runMigration313(db);
     runMigration361(db);
@@ -75,6 +77,7 @@ describe('mirrorNeoWorkspaceProjects', () => {
     try {
       mirror.exec('PRAGMA journal_mode = WAL');
       mirror.exec('PRAGMA busy_timeout = 0');
+      createTables(mirror);
       createNeoTables(mirror);
       runMigration313(mirror);
       runMigration361(mirror);
@@ -117,6 +120,18 @@ describe('mirrorNeoWorkspaceProjects', () => {
     ).toEqual([]);
     expect(repo.getProject('held')?.title).toBe('Synthetic');
     expect(db.prepare('SELECT alias FROM neo_project_workspaces').all()).toHaveLength(2);
+  });
+
+  test('treats the root Neo session folder as plumbing even when it differs from the default', () => {
+    db.prepare(
+      `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata)
+       VALUES ('neo:root', 'Neo', '/custom/neo', '2026-01-01', '2026-01-01', 'active', '{}', '{}')`
+    ).run();
+    repo.reserveBinding({ sessionId: 'neo:root', kind: 'neo', projectId: null });
+    const inside = workspace('/custom/neo/scratch', hostname(), 'root:neo', HYPERNEO);
+    expect(mirrorNeoWorkspaceProjects(db, [inside])).toBe(false);
+    expect(repo.listProjects()).toEqual([]);
+    expect(db.prepare('SELECT alias FROM neo_project_workspaces').all()).toEqual([]);
   });
 
   test('discovery persists an avatar through the real work.find operation', async () => {
