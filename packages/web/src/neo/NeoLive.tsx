@@ -101,6 +101,7 @@ import { previewFileKey, sessionTabKey } from '../lib/artifact-preview-workspace
 import { NeoPreviewResize } from './NeoPreviewResize.tsx';
 import { neoQuestionText } from './todo-status.ts';
 import { useNeoCardReplyLines } from './useNeoCardReplyLines.ts';
+import { useNeoApprovalBanner } from './useNeoApprovalBanner.ts';
 
 import { readSearchQuestion, type SearchQuestion } from './standalone-search-question.ts';
 const inboxLogger = new Logger('hyperneo:web:inbox');
@@ -973,6 +974,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       }
     );
   };
+  useNeoApprovalBanner(view?.todoAsks, view?.standaloneQuestions, ({ askId, questionId }) =>
+    askId ? openWork(`neo-ref-question-${questionId}`) : openStandaloneQuestion(questionId)
+  );
   return (
     <div
       ref={shell}
