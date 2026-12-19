@@ -440,7 +440,6 @@ export const zhHans: Record<keyof typeof en, string> = {
   'chat.retryLoad': '重新加载保存的对话',
   'chat.partial': '只显示了部分保存的对话。',
   'chat.loadEarlier': '加载更早的对话',
-  'chat.loadMore': '加载更多对话',
   'chat.showMore': '展开',
   'chat.showLess': '收起',
   'composer.quoteContext': '引用的回复',

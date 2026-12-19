@@ -95,7 +95,6 @@ const empty: Conversation = {
   conversationId,
   status: 'ready',
   entries: [],
-  hasMore: false,
   hasEarlier: false,
 };
 beforeEach(() => {
@@ -233,30 +232,5 @@ describe('NeoPublicConversation saved pagination', () => {
         }) as HTMLButtonElement
       ).disabled
     ).toBe(true);
-  });
-
-  it.each(['loading', 'unavailable'] as const)('does not permit load-more while %s', (status) => {
-    const retry = vi.fn();
-    render(
-      <NeoPublicConversation conversation={{ ...empty, status, hasMore: true }} onRetry={retry} />
-    );
-    const button = screen.getByRole('button', {
-      name: 'Load more saved conversation',
-    }) as HTMLButtonElement;
-    expect(button.disabled).toBe(true);
-    expect(retry).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    { hasMore: false, hasEarlier: false },
-    { hasMore: false, hasEarlier: true },
-  ])('does not offer a useless next page for %j', (flags) => {
-    render(<NeoPublicConversation conversation={{ ...empty, ...flags }} onRetry={vi.fn()} />);
-    expect(screen.queryByRole('button', { name: 'Load more saved conversation' })).toBeNull();
-  });
-
-  it('does not invent an inert control without the existing owner callback', () => {
-    render(<NeoPublicConversation conversation={{ ...empty, hasMore: true }} />);
-    expect(screen.queryByRole('button', { name: 'Load more saved conversation' })).toBeNull();
   });
 });

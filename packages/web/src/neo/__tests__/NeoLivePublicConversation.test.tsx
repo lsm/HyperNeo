@@ -155,9 +155,7 @@ beforeEach(async () => {
     conversationId,
     status: 'ready',
     items: [ask('root-ask'), ask('holder-ask', holder, 2), ask('other-ask', otherHolder, 3)],
-    nextAfter: 3,
     hasEarlier: false,
-    hasMore: false,
   });
   publications = signal<NeoPublicationState>({
     conversationId,
@@ -166,9 +164,7 @@ beforeEach(async () => {
       publication('a-reply'),
       publication('b-reply', otherHolder, { sessionId: otherHolder, messageId: 'other-ask' }, 2),
     ],
-    nextAfter: 2,
     hasEarlier: false,
-    hasMore: false,
   });
   sessionId = signal<string | null>(root);
   error = signal<string | null>(null);

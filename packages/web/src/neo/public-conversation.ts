@@ -34,7 +34,6 @@ export type NeoPublicConversation = {
   status: 'loading' | 'ready' | 'unavailable';
   entries: readonly NeoPublicEntry[];
   hasEarlier: boolean;
-  hasMore: boolean;
 };
 type Sources = {
   asks: NeoAskState;
@@ -53,7 +52,6 @@ function empty(conversationId: string | null): NeoPublicConversation {
     status: 'unavailable',
     entries: [],
     hasEarlier: false,
-    hasMore: false,
   };
 }
 
@@ -244,7 +242,6 @@ export function presentNeoPublicConversation({
           : 'loading',
     entries,
     hasEarlier: asks.hasEarlier || publications.hasEarlier,
-    hasMore: asks.hasMore || publications.hasMore,
   };
 }
 

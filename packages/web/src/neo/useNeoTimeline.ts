@@ -16,16 +16,12 @@ export type NeoTimelineState = {
 };
 export type NeoAskState = Pick<NeoTimelineState, 'conversationId' | 'status' | 'hasEarlier'> & {
   items: readonly NeoAskItem[];
-  nextAfter: number;
-  hasMore: boolean;
 };
 export type NeoPublicationState = Pick<
   NeoTimelineState,
   'conversationId' | 'status' | 'hasEarlier'
 > & {
   items: readonly NeoPublication[];
-  nextAfter: number;
-  hasMore: boolean;
 };
 
 const HEAD = 50;
@@ -221,16 +217,13 @@ export function useNeoTimeline(rootSessionId: string | null) {
       status: shown.status,
       hasEarlier: shown.hasEarlier,
     };
-    const lists = { nextAfter: 0, hasMore: false };
     return {
       asks: {
         ...rest,
-        ...lists,
         items: shown.rows.flatMap((row) => (row.kind === 'human' ? [row.ask] : [])),
       } satisfies NeoAskState,
       publications: {
         ...rest,
-        ...lists,
         items: shown.rows.flatMap((row) => (row.kind === 'publication' ? [row.publication] : [])),
       } satisfies NeoPublicationState,
       answeredCards: shown.rows.flatMap((row): NeoAnsweredCard[] =>

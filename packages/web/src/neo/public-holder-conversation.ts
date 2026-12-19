@@ -17,7 +17,6 @@ export function admitNeoPublicHolderScope(
         status: 'unavailable',
         entries: [],
         hasEarlier: false,
-        hasMore: false,
       },
     };
   return { value: conversation };

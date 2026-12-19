@@ -42,13 +42,11 @@ const conversation = (
 ) =>
   projectNeoPublicConversation(
     root,
-    { conversationId, status: 'ready', items: asks, nextAfter: 9, hasMore: false, hasEarlier },
+    { conversationId, status: 'ready', items: asks, hasEarlier },
     {
       conversationId,
       status: 'ready',
       items: publications,
-      nextAfter: 9,
-      hasMore: false,
       hasEarlier,
     }
   );
@@ -301,16 +299,12 @@ describe('reply quote block', () => {
             conversationId: other,
             status: 'ready',
             items: [{ ...ask('fresh', 1, 'Elsewhere'), conversationId: other }],
-            nextAfter: 1,
-            hasMore: false,
             hasEarlier: true,
           },
           {
             conversationId: other,
             status: 'ready',
             items: [],
-            nextAfter: 0,
-            hasMore: false,
             hasEarlier: true,
           }
         )}

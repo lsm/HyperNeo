@@ -38,16 +38,12 @@ const asks = (items: readonly NeoConversationAsk[] = [ask()]): NeoAskState => ({
   conversationId: id,
   status: 'ready',
   items,
-  nextAfter: items.at(-1)?.sequence ?? 0,
-  hasMore: false,
   hasEarlier: false,
 });
 const publications = (items: readonly NeoPublication[] = [publication()]): NeoPublicationState => ({
   conversationId: id,
   status: 'ready',
   items,
-  nextAfter: items.at(-1)?.sequence ?? 0,
-  hasMore: false,
   hasEarlier: false,
 });
 
@@ -284,16 +280,11 @@ describe('durable public conversation projection', () => {
   it.each(['idle', 'loading', 'unavailable', 'ready'] as const)(
     'preserves data while exposing %s client state instead of claiming readiness',
     (status) => {
-      const result = projectNeoPublicConversation(
-        root,
-        { ...asks(), status, hasMore: true },
-        publications()
-      );
+      const result = projectNeoPublicConversation(root, { ...asks(), status }, publications());
       expect(result.status).toBe(
         status === 'ready' ? 'ready' : status === 'unavailable' ? 'unavailable' : 'loading'
       );
       expect(result.entries).toHaveLength(2);
-      expect(result.hasMore).toBe(true);
       expect(projectNeoPublicConversation(root, asks(), { ...publications(), status }).status).toBe(
         result.status
       );
