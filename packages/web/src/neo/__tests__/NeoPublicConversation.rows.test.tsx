@@ -20,13 +20,11 @@ const publication = (i: number, fields: Partial<NeoPublication> = {}): NeoPublic
 const conversation = (publications: NeoPublication[]) =>
   projectNeoPublicConversation(
     root,
-    { conversationId, status: 'ready', items: [], nextAfter: 0, hasMore: false, hasEarlier: false },
+    { conversationId, status: 'ready', items: [], hasEarlier: false },
     {
       conversationId,
       status: 'ready',
       items: publications,
-      nextAfter: publications.length,
-      hasMore: false,
       hasEarlier: false,
     }
   );

@@ -439,8 +439,8 @@ function mount(publicMode = true, empty = false) {
     open: vi.fn(),
     send: vi.fn(),
     retry: vi.fn(),
-    asks: { retry: vi.fn() },
-    publications: { refresh: vi.fn() },
+    timeline: { retry: vi.fn(), loadEarlier: vi.fn() },
+    answeredCards: [],
   });
   useNeoMock.mockImplementation(() => model.value);
   const view = render(<NeoLive />);

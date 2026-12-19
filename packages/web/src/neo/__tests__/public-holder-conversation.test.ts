@@ -32,17 +32,13 @@ const project = (asks: NeoConversationAsk[] = []) =>
       conversationId: id,
       status: 'ready',
       items: asks,
-      nextAfter: asks.length,
       hasEarlier: false,
-      hasMore: false,
     },
     {
       conversationId: id,
       status: 'ready',
       items: [] as NeoPublication[],
-      nextAfter: 0,
       hasEarlier: false,
-      hasMore: false,
     }
   );
 
@@ -60,7 +56,6 @@ describe('public root conversation admission', () => {
       status: 'unavailable',
       entries: [],
       hasEarlier: false,
-      hasMore: false,
     });
   });
 

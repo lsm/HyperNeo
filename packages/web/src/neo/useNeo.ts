@@ -18,9 +18,8 @@ import { type NeoTodoControl, neoTodoControlCall } from './todo-controls.ts';
 import { SessionStore } from '../lib/session-store.ts';
 import { createNeoIntakeClient, type NeoPendingAsk } from './neo-intake.ts';
 import { readNeoConversationAsks } from './conversation-ask-client.ts';
-import { useNeoConversationAsks } from './useNeoConversationAsks.ts';
 import { readNeoPublications } from './publication-client.ts';
-import { useNeoPublications } from './useNeoPublications.ts';
+import { useNeoTimeline } from './useNeoTimeline.ts';
 import { projectNeoPublicConversation } from './public-conversation.ts';
 import { projectNeoPublicHolderConversation } from './public-holder-conversation.ts';
 
@@ -37,8 +36,8 @@ export function useNeo() {
     () => (received && working ? { ...received, working } : received),
     [received, working]
   );
-  const publications = useNeoPublications(snapshot?.sessionId ?? null);
-  const asks = useNeoConversationAsks(snapshot?.sessionId ?? null);
+  const timeline = useNeoTimeline(snapshot?.sessionId ?? null);
+  const { asks, publications, answeredCards } = timeline;
   useEffect(() => {
     intake.settle(new Set(asks.items.map((ask) => ask.requestId)));
   }, [asks.items, intake]);
@@ -55,7 +54,9 @@ export function useNeo() {
     const current = () => alive.current && ticket === refreshGeneration.current;
     try {
       const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<NeoSnapshot>>(hub, 'neo.snapshot', {});
+      const result = await invokeOperation<NeoResult<NeoSnapshot>>(hub, 'neo.snapshot', {
+        answers: false,
+      });
       if (!current()) return;
       if (!result.ok) throw new Error(result.reason);
       setSnapshot(result);
@@ -71,7 +72,9 @@ export function useNeo() {
     setError('');
     try {
       const hub = await connectionManager.getHub();
-      const result = await invokeOperation<NeoResult<NeoSnapshot>>(hub, 'neo.open', {});
+      const result = await invokeOperation<NeoResult<NeoSnapshot>>(hub, 'neo.open', {
+        answers: false,
+      });
       if (!result.ok) throw new Error(result.reason);
       if (!alive.current || ticket !== generation.current) return;
       if (opened === refreshGeneration.current) setSnapshot(result);
@@ -289,7 +292,7 @@ export function useNeo() {
     snapshot?.sessionNoticeGroups,
     snapshot?.wakes,
     snapshot?.todoAsks,
-    snapshot?.answeredCards,
+    answeredCards,
     snapshot?.standaloneQuestions
   );
   return {
@@ -299,6 +302,8 @@ export function useNeo() {
       snapshot,
       sessionId
     ),
+    timeline,
+    answeredCards,
     publications,
     asks,
     readPublications: readNeoPublications,

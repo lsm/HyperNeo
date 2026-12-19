@@ -12,7 +12,7 @@ index 486494d688..5110b7a3d1 100644
      q.answered_at AS answeredAt, q.answered_by AS answeredBy
    FROM neo_questions q
 diff --git a/packages/daemon/src/storage/repositories/neo-timeline-page.ts b/packages/daemon/src/storage/repositories/neo-timeline-page.ts
-index 2ae76800ce..7bdbb52d96 100644
+index 805b33e591..8a0b7f4f75 100644
 --- a/packages/daemon/src/storage/repositories/neo-timeline-page.ts
 +++ b/packages/daemon/src/storage/repositories/neo-timeline-page.ts
 @@ -1,7 +1,7 @@
@@ -22,9 +22,9 @@ index 2ae76800ce..7bdbb52d96 100644
 -import { NEO_ANSWERED_CARDS_LIMIT, previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 +import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
  import { snapshotNeoCardQuote } from '../../lib/neo/card-quote.ts';
- import { presentNeoAskImageRefs } from '../../lib/neo/conversation-page.ts';
- import { neoDerivedId } from '../../lib/neo/derived-id.ts';
-@@ -20,7 +20,7 @@ import {
+ import {
+   presentPublicationMedia,
+@@ -21,7 +21,7 @@ import {
  import { decodeNeoPublication } from './neo-publication-repository.ts';
  import { defineRepositoryOp } from '../db-gateway/db-op.ts';
  import type { Database } from '../sqlite-compat.ts';
@@ -33,7 +33,7 @@ index 2ae76800ce..7bdbb52d96 100644
  
  type TimelineRow = NeoConversationTimelinePage['rows'][number];
  type ProjectedFacts = {
-@@ -42,9 +42,6 @@ type ProjectedFacts = {
+@@ -43,9 +43,6 @@ type ProjectedFacts = {
  } & Pick<Fact, 'sendStatus' | 'messageDbId' | 'processing'>;
  
  const rank = { human: 0, publication: 1, answer: 5 } as const;
@@ -43,7 +43,7 @@ index 2ae76800ce..7bdbb52d96 100644
  const cursorSchema = z.tuple([
    z.uuid(),
    z
-@@ -115,12 +112,8 @@ class NeoTimelinePageReads {
+@@ -116,12 +113,8 @@ class NeoTimelinePageReads {
        .prepare(`WITH RECURSIVE current_conversation AS MATERIALIZED (
          SELECT id FROM neo_conversation WHERE singleton = 1 AND id = substr(?1, 5)
        ), recent_answers AS MATERIALIZED (
@@ -58,7 +58,7 @@ index 2ae76800ce..7bdbb52d96 100644
        ), page_keys AS MATERIALIZED (SELECT * FROM (
          ${messages('neo_conversation_asks', 'human')}
          UNION ALL
-@@ -161,6 +154,15 @@ class NeoTimelinePageReads {
+@@ -162,6 +155,15 @@ class NeoTimelinePageReads {
            ON f.context_kind = 'message' AND f.context_id = root.request_id
          WHERE root.retry_of IS NULL
          GROUP BY root.sequence
@@ -74,7 +74,7 @@ index 2ae76800ce..7bdbb52d96 100644
        ), deliveries AS MATERIALIZED (
          SELECT a.sequence,
            CASE WHEN m.seq IS NULL THEN (SELECT send_status FROM sdk_messages
-@@ -178,7 +180,7 @@ class NeoTimelinePageReads {
+@@ -179,7 +181,7 @@ class NeoTimelinePageReads {
        )
        SELECT k.kind, k.timeMs, k.stableId, COALESCE(a.payload_json, p.payload_json) AS payloadJson,
          COALESCE(a.created_at, p.created_at) AS createdAt, d.sendStatus, d.messageDbId, d.processing,
@@ -83,7 +83,7 @@ index 2ae76800ce..7bdbb52d96 100644
          videos.refs AS videosJson,
          CASE WHEN q.id IS NOT NULL THEN json_object(
            'id', q.id, 'askId', q.matter_id, 'todoId', q.todo_id, 'kind', q.kind, 'text', q.text,
-@@ -213,6 +215,7 @@ class NeoTimelinePageReads {
+@@ -214,6 +216,7 @@ class NeoTimelinePageReads {
        LEFT JOIN page_asks a ON k.kind = 'human' AND a.sequence = k.stableId
        LEFT JOIN videos ON videos.sequence = a.sequence
        LEFT JOIN deliveries d ON d.sequence = a.sequence

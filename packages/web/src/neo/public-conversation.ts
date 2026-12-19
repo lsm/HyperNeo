@@ -11,8 +11,11 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAskItem } from './conversation-ask-client.ts';
 import type { SearchQuestion } from './standalone-search-question.ts';
 import { neoQuestionText } from './todo-status.ts';
-import type { NeoAskState } from './useNeoConversationAsks.ts';
-import { type NeoPublicationState, publicationConversationId } from './useNeoPublications.ts';
+import {
+  type NeoAskState,
+  type NeoPublicationState,
+  publicationConversationId,
+} from './useNeoTimeline.ts';
 
 export type NeoPublicEntry =
   | { kind: 'ask'; key: string; ask: NeoAskItem }
@@ -31,7 +34,6 @@ export type NeoPublicConversation = {
   status: 'loading' | 'ready' | 'unavailable';
   entries: readonly NeoPublicEntry[];
   hasEarlier: boolean;
-  hasMore: boolean;
 };
 type Sources = {
   asks: NeoAskState;
@@ -50,7 +52,6 @@ function empty(conversationId: string | null): NeoPublicConversation {
     status: 'unavailable',
     entries: [],
     hasEarlier: false,
-    hasMore: false,
   };
 }
 
@@ -88,25 +89,22 @@ export function requireNeoPublicIdentities(sources: Sources): Gate {
   ) => {
     const ids = new Set<string>();
     const sequences = new Set<number>();
-    return (
-      items.length <= 500 &&
-      items.every((item) => {
-        const key = identity(item);
-        if (
-          !key ||
-          item.conversationId !== id ||
-          !Number.isSafeInteger(item.sequence) ||
-          item.sequence < 1 ||
-          !Number.isFinite(Date.parse(item.createdAt)) ||
-          ids.has(key) ||
-          sequences.has(item.sequence)
-        )
-          return false;
-        ids.add(key);
-        sequences.add(item.sequence);
-        return true;
-      })
-    );
+    return items.every((item) => {
+      const key = identity(item);
+      if (
+        !key ||
+        item.conversationId !== id ||
+        !Number.isSafeInteger(item.sequence) ||
+        item.sequence < 1 ||
+        !Number.isFinite(Date.parse(item.createdAt)) ||
+        ids.has(key) ||
+        sequences.has(item.sequence)
+      )
+        return false;
+      ids.add(key);
+      sequences.add(item.sequence);
+      return true;
+    });
   };
   return valid(sources.asks.items, (ask) =>
     ask.requestId === ask.askOrigin.messageId ? ask.requestId : ''
@@ -169,7 +167,9 @@ export function presentNeoPublicConversation({
         ? entry.publication.sequence
         : 0;
   const from =
-    asks.hasEarlier || publications.hasEarlier ? Math.min(...entries.map(at)) : -Infinity;
+    asks.hasEarlier || publications.hasEarlier
+      ? Math.min(...entries.map(at), ...answeredCards.map((answer) => answer.answeredAt))
+      : -Infinity;
   const answered = new Set(answeredCards.map((answer) => answer.questionId));
   const questionRows = (questions: readonly NeoQuestionEntry[], entry?: NeoAskEntry) =>
     questions
@@ -204,15 +204,13 @@ export function presentNeoPublicConversation({
           group,
         })
       ),
-    ...answeredCards
-      .filter((answer) => answer.answeredAt >= from)
-      .map(
-        (answer): NeoPublicEntry => ({
-          kind: 'answer',
-          key: JSON.stringify([asks.conversationId, 'answer', answer.questionId]),
-          answer,
-        })
-      ),
+    ...answeredCards.map(
+      (answer): NeoPublicEntry => ({
+        kind: 'answer',
+        key: JSON.stringify([asks.conversationId, 'answer', answer.questionId]),
+        answer,
+      })
+    ),
     ...cards
       .filter((entry) => entry.inConversation)
       .flatMap((entry) => questionRows(entry.questions, entry)),
@@ -244,7 +242,6 @@ export function presentNeoPublicConversation({
           : 'loading',
     entries,
     hasEarlier: asks.hasEarlier || publications.hasEarlier,
-    hasMore: asks.hasMore || publications.hasMore,
   };
 }
 

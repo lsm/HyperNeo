@@ -52,17 +52,13 @@ function Chat({
       conversationId,
       status: 'ready',
       items: asks,
-      hasMore: false,
       hasEarlier: false,
-      nextAfter: asks.length,
     },
     {
       conversationId,
       status: 'ready',
       items: [{ ...publication, shortText: summary }],
-      hasMore: false,
       hasEarlier: false,
-      nextAfter: 1,
     }
   );
   async function send(submission: NeoDraft) {

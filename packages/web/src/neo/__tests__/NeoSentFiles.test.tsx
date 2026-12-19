@@ -37,7 +37,6 @@ function publicView(text: string) {
     root,
     {
       ...page,
-      nextAfter: 1,
       items: [
         {
           conversationId,
@@ -49,7 +48,7 @@ function publicView(text: string) {
         },
       ],
     },
-    { ...page, nextAfter: 0, items: [] }
+    { ...page, items: [] }
   );
 }
 

@@ -259,6 +259,7 @@ const Scope = z
   .object({
     projectId: z.string().min(1).optional(),
     sinceRev: z.string().min(1).max(40).optional(),
+    answers: z.boolean().optional(),
   })
   .default({});
 const SnapshotInput = Scope.removeDefault()
@@ -407,7 +408,8 @@ type RetargetInput = { todoId: string; fromRef: z.infer<typeof WorkRefSchema> };
 type ReadSnapshot = (
   caller: OperationCaller,
   requested?: string,
-  cursor?: z.infer<typeof HistoryCursor>
+  cursor?: z.infer<typeof HistoryCursor>,
+  answers?: boolean
 ) => Promise<SnapshotResult>;
 
 type SessionSource = Awaited<ReturnType<NeoService['resolveSessionSource']>>['source'];
@@ -460,7 +462,7 @@ export const readNeoSnapshot = (superpipe({})('neo.snapshot') as PipelineAPI)
   .pipe(admit('neo.snapshot'), ['service', 'caller'], 'result:admission')
   .pipe(
     (snapshot: ReadSnapshot, caller: OperationCaller, input: SnapshotArgs) =>
-      snapshot(caller, input.projectId, input.cursor),
+      snapshot(caller, input.projectId, input.cursor, input.answers),
     ['snapshot', 'admission', 'input'],
     'view'
   )
@@ -490,8 +492,13 @@ export const openNeo = (superpipe({})('neo.open') as PipelineAPI)
   .pipe(admitNeoOpenProject, 'projectAvailable', 'result:admission')
   .pipe((service: NeoService) => service.open(), 'service', 'sessionId')
   .pipe(
-    async (snapshot: ReadSnapshot, service: NeoService, caller: OperationCaller) => {
-      const view = await snapshot(caller);
+    async (
+      snapshot: ReadSnapshot,
+      service: NeoService,
+      caller: OperationCaller,
+      { answers }: OpenInput
+    ) => {
+      const view = await snapshot(caller, undefined, undefined, answers);
       setTimeout(
         () =>
           void invokeOperation(
@@ -504,7 +511,7 @@ export const openNeo = (superpipe({})('neo.open') as PipelineAPI)
       );
       return view;
     },
-    ['snapshot', 'service', 'caller'],
+    ['snapshot', 'service', 'caller', 'input'],
     'view'
   )
   .pipe(
@@ -662,17 +669,18 @@ export function createNeoOperations(
   async function snapshot(
     caller: OperationCaller,
     requested?: string,
-    cursor?: z.infer<typeof HistoryCursor>
+    cursor?: z.infer<typeof HistoryCursor>,
+    answers?: boolean
   ) {
     if (caller.source !== 'rpc') {
       return buildSnapshot(caller, requested, cursor);
     }
-    const key = requested ?? '';
+    const key = `${answers === false ? 'bare' : 'full'}:${requested ?? ''}`;
     let pending = snapshots.get(key);
     if (!pending) {
       pending = new Promise<void>((done) => setTimeout(done, 0)).then(async () => {
         try {
-          return await buildSnapshot(caller, requested);
+          return await buildSnapshot(caller, requested, undefined, answers);
         } finally {
           snapshots.delete(key);
         }
@@ -692,7 +700,8 @@ export function createNeoOperations(
   async function buildSnapshot(
     caller: OperationCaller,
     requested: string | undefined,
-    cursor?: z.infer<typeof HistoryCursor>
+    cursor?: z.infer<typeof HistoryCursor>,
+    answers?: boolean
   ): Promise<z.infer<typeof SnapshotOk>> {
     const detailed = caller.source === 'rpc';
     const pageOnly = !detailed && !!cursor;
@@ -730,7 +739,7 @@ export function createNeoOperations(
       true,
       undefined,
       [...new Set(humanQueue?.items.flatMap(({ askId }) => (askId === undefined ? [] : [askId])))],
-      { id: membershipId, readAnswers: detailed }
+      { id: membershipId, readAnswers: detailed && answers !== false }
     );
     const packs = service.installedPacks();
     const statusLines = await readNeoTodoStatusLines(facts.todos, packs);

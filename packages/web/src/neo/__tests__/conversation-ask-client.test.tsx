@@ -453,25 +453,19 @@ function Probe() {
 describe('useNeo ask client build reachability', () => {
   it('exposes the callable ask reader while the consumer owns automatic ask reads', async () => {
     hookRequest.mockImplementation(async (_method: string, payload: { name?: string }) =>
-      payload?.name === 'neo.publication.read'
+      payload?.name === 'neo.conversation.timeline.read'
         ? response()
         : { ok: true, sessionId: `neo:${conversationId}`, projects: [], work: [] }
     );
     render(<Probe />);
     await waitFor(() =>
-      expect(hookRequest.mock.calls.some((call) => call[1]?.name === 'neo.publication.read')).toBe(
-        true
-      )
+      expect(
+        hookRequest.mock.calls.some((call) => call[1]?.name === 'neo.conversation.timeline.read')
+      ).toBe(true)
     );
     await act(async () => {
       fireEvent.click(screen.getByRole('button', { name: 'Read asks' }));
     });
     await waitFor(() => expect(hookRequest).toHaveBeenCalledWith('read-result', 'stale'));
-    await waitFor(() =>
-      expect(
-        hookRequest.mock.calls.filter((call) => call[1]?.name === 'neo.conversation.asks.read')
-          .length
-      ).toBeGreaterThan(0)
-    );
   });
 });

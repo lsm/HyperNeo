@@ -1,7 +1,7 @@
 import type { NeoSnapshot } from '@hyperneo/shared/types/neo-snapshot';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoPublicConversation } from './public-conversation.ts';
-import { publicationConversationId } from './useNeoPublications.ts';
+import { publicationConversationId } from './useNeoTimeline.ts';
 
 export function admitNeoPublicHolderScope(
   conversation: NeoPublicConversation,
@@ -17,7 +17,6 @@ export function admitNeoPublicHolderScope(
         status: 'unavailable',
         entries: [],
         hasEarlier: false,
-        hasMore: false,
       },
     };
   return { value: conversation };
