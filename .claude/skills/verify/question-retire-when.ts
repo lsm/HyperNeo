@@ -79,7 +79,37 @@ try {
     headers: { authorization: `Bearer ${await readLocalCredential()}` },
   } as unknown as string[]);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('WebSocket open failed')); });
-  if (process.argv.includes('--standalone-merge-card')) {
+  if (process.argv.includes('--pending-approval')) {
+    const todo = store.updateTodo(waiting, { state: 'doing', startedAt: at + 3 }, at + 3);
+    const card = store.askQuestion('approval', 'ask', {
+      text: 'Pay now', kind: 'choice', options: ['Approve', "Don't approve"],
+      multiple: false, noLabel: null, yesLabel: null, todoId: todo.id,
+      action: { kind: 'payment', app: 'com.example.fixture', summary: 'Pay now', call: { tool: 'click', args: { element_token: 'fixture' } } },
+    }, Date.now());
+    writeFileSync(join(run, 'later.txt'), 'Written before the last step.');
+    const observe = async () => {
+      await service!.todoRunner.checkNow([todo.id], (message, error) => { throw new Error(message, { cause: error }); });
+      await service!.sweepPacks();
+      const { entry } = await rpc('neo.matter.read', { matterId: 'ask' });
+      return {
+        card: entry?.questions.find(({ id }) => id === card.id)?.state,
+        todo: entry?.todos.find(({ id }) => id === todo.id)?.state,
+      };
+    };
+    const pending = await observe();
+    const again = await observe();
+    const declined = await rpc('neo.question.answer', { questionId: card.id, answer: ["Don't approve"] });
+    const closed = await observe();
+    const observed = { pending, again, declined: declined.ok, closed };
+    receipts.push(observed);
+    assert.deepEqual(observed, {
+      pending: { card: 'open', todo: 'blocked' },
+      again: { card: 'open', todo: 'blocked' },
+      declined: true,
+      closed: { card: 'answered', todo: 'done' },
+    });
+    console.log('PASS: a passed check leaves a pending desktop approval open and its todo unfinished until the human answers.');
+  } else if (process.argv.includes('--standalone-merge-card')) {
     const url = 'https://github.com/example/project/pull/88';
     const head = 'a'.repeat(40);
     const pr = join(run, 'pr.json');

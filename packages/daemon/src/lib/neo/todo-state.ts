@@ -19,6 +19,7 @@ export interface TodoStateFacts {
   order: readonly Pick<NeoTodo, 'id' | 'state' | 'startedAt'>[];
   matterOpen: boolean;
   cardOpen: boolean;
+  approvalOpen: boolean;
   dispatched: boolean;
   live: string | null;
   change: NeoTodoPatch;
@@ -102,7 +103,11 @@ function applyCardWait(
 }
 
 export function decideTodoState(facts: TodoStateFacts, now: number): TodoStateDecision {
-  const { todo, judgement, change } = facts;
+  const { todo, change } = facts;
+  const judgement: NeoTodoJudgement =
+    facts.judgement.state === 'done' && facts.approvalOpen
+      ? { state: 'no_opinion' }
+      : facts.judgement;
   if (todo.state === 'removed') return { patch: {}, startNext: null };
   let patch = { ...change };
   if (!facts.matterOpen && ['todo', 'doing', 'blocked'].includes(todo.state))
