@@ -156,6 +156,8 @@ with channel.makefile('rb') as stream:
             approval = os.path.join(os.path.dirname(home), 'approval.json')
             if os.path.exists(approval):
                 result['structuredContent'].update(json.load(open(approval)))
+                if os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
+                    result['structuredContent']['elements'][0]['label'] = 'Next'
             if os.path.exists(os.path.join(os.path.dirname(home), 'browser-aim')):
                 result['structuredContent']['elements'] += [
                     {'role': 'AXButton', 'element_token': 's00000009:7', 'actions': ['AXPress'],
@@ -168,7 +170,7 @@ with channel.makefile('rb') as stream:
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
                 structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
-        if arguments.get('fixture_nudge'):
+        if arguments.get('fixture_nudge') and not escalated:
             result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
                       'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
                                             'run_steps call with observe:{} (no separate read).',

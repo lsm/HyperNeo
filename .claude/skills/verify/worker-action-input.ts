@@ -470,6 +470,42 @@ try {
     await app.db.updateGlobalSettings({ language: 'en' });
     console.log(`PASS worker action card: 2 languages, 1 exact dispatch, ${refusals.length} spent refusals, 3 card mutations refused`);
   }
+  if (process.argv.includes('--steps')) {
+    const fixture = addFixtureTodo('navigation');
+    currentTarget = 'Book now';
+    const first = { tool: 'click', label: currentTarget, page: windowTitle, leadsTo: 'Available lots' };
+    const plan = { site: 'https://example.org', steps: [first, { tool: 'press_key', label: 'Name', page: 'Details', leadsTo: 'Autofill' }] };
+    const proposed = { kind: 'step', app: chrome, summary: 'Find parking', plan,
+      call: { tool: 'click', args: { ...tokenTarget, ui_tree_revision: 5 } } };
+    for (const label of ['Book and pay', 'PAY', 'Confirm order'])
+      assert.equal((await report({ ...proposed, plan: { ...plan, steps: [first, { ...first, label }] } }, 'en', fixture.id)).kind, 'failed');
+    assert.equal((await report({ ...proposed, plan: { ...plan, steps: [{ ...first, leadsTo: 'Place_order' }] } }, 'en', fixture.id)).kind, 'failed');
+    truncated = true;
+    assert.deepEqual(await report(proposed, 'en', fixture.id), { kind: 'rejected', reason: 'context_incomplete: node_budget' });
+    truncated = false;
+    for (const language of ['zh-Hans', 'en']) {
+      const zh = language === 'zh-Hans';
+      await app.db.updateGlobalSettings({ language });
+      const todo = zh ? addFixtureTodo('navigation-zh') : fixture;
+      const staged = await report(proposed, language, todo.id);
+      assert.equal(staged.kind, 'accepted', JSON.stringify(staged));
+      const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+        { kind: 'relay', todoId: todo.id, text: 'Review action', options: [] },
+        { source: 'mcp', sessionId: neo, role: 'neo' });
+      assert(relay.kind === 'completed');
+      const { question } = relay.value as { question: { id: string; text: string; options: string[] } };
+      const words = zh ? ['\u8868\u5355\u6b65\u9aa4', '10 \u5206\u949f', '\u70b9\u51fb', '\u6309\u56de\u8f66\u952e'] : ['Form steps', '10 min', 'Click', 'Return'];
+      assert.deepEqual(question.options, zh ? ['\u6279\u51c6', '\u4e0d\u6279\u51c6'] : ['Approve', "Don't approve"]);
+      for (const detail of [...words, plan.site, windowTitle, 'Book now', 'Available lots', 'Details', 'Name', 'Autofill'])
+        assert(question.text.includes(detail), question.text);
+      assert(!requests.some(r => r.approvedCard === question.id));
+      await rpc('neo.question.answer', { questionId: question.id, answer: [question.options[0]] });
+      const effects = requests.filter(r => r.approvedCard === question.id);
+      assert.equal(effects.length, 1);
+      assert.deepEqual((effects[0] as { stepPlan?: unknown }).stepPlan, plan);
+    }
+    console.log('PASS step cards=2 languages=2 dispatched=2 commitments refused=4 truncated=1');
+  }
   if (proveStaleClick) {
     await app.db.updateGlobalSettings({ language: 'en' });
     const click = {

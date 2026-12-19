@@ -11,7 +11,8 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const CARD: &str = "action_needs_card";
-const VERBS: &str = "pay buy order send book delete remove confirm submit accept";
+const VERBS: &str =
+    "pay buy purchase transfer final order send book delete remove confirm submit accept";
 const CHINESE_VERBS: &str = "支付 付款 购买 購買 下单 下單 发送 發送 傳送 预订 預訂 删除 刪除 移除 确认 確認 提交 送出 同意 接受 取消订单 取消訂單";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -37,6 +38,9 @@ fn activation_key(tool: &str, args: &Value) -> Option<Key> {
 
 fn sensitive_label(label: &str) -> bool {
     let label = label.trim();
+    if label.to_ascii_lowercase().starts_with("place order") {
+        return true;
+    }
     let first = label
         .split(|c: char| !c.is_alphabetic())
         .find(|word| !word.is_empty());
@@ -388,6 +392,81 @@ pub(super) async fn revision(
     Ok(())
 }
 
+pub(super) struct Grant {
+    pub scope: Value,
+    pub plan: Value,
+    pub until: Instant,
+}
+
+fn document(pid: i32, window: u32) -> Option<String> {
+    #[cfg(test)]
+    if !super::delivery::live_proof() {
+        return Some("https://example.org?form=1#details".into());
+    }
+    unsafe {
+        let app = ax::AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return None;
+        }
+        let _owned = take(app);
+        ax::AXUIElementSetMessagingTimeout(app, 0.25);
+        ax::copy_ax_windows(app)
+            .into_iter()
+            .map(|el| (el, take(el)))
+            .collect::<Vec<_>>()
+            .iter()
+            .find(|(el, _)| ax::ax_get_window_id(*el) == Some(window))
+            .and_then(|(el, _)| ax::copy_string_attr(*el, "AXDocument"))
+    }
+}
+
+impl Grant {
+    async fn matches(
+        &self,
+        tool: &str,
+        args: &Value,
+        tree: &Value,
+        row: &Value,
+        by: Instant,
+    ) -> bool {
+        let step = &self.plan["steps"][0];
+        if step["tool"] != tool
+            || step["page"] != tree["window_title"]
+            || tree["pid"] != args["pid"]
+            || tree["window_id"] != args["window_id"]
+            || row["label"] != step["label"]
+            || ["title", "description"]
+                .iter()
+                .any(|k| row[*k].is_string() && row[*k] != row["label"])
+            || !args["x"].is_null()
+            || !args["y"].is_null()
+            || !args["action"].is_null()
+            || !(args["button"].is_null() || args["button"] == "left")
+            || !(tool == "click"
+                || (tool == "press_key" && args["key"] == "Return" && args["modifiers"].is_null()))
+        {
+            return false;
+        }
+        let (Some(pid), Some(window), Some(site)) = (
+            args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()),
+            args["window_id"]
+                .as_u64()
+                .and_then(|w| u32::try_from(w).ok()),
+            self.plan["site"].as_str(),
+        ) else {
+            return false;
+        };
+        let read = tokio::task::spawn_blocking(move || document(pid, window));
+        let Ok(Ok(Some(document))) = timeout_at(by, read).await else {
+            return false;
+        };
+        url::Url::parse(&document)
+            .is_ok_and(|url| url.scheme() == "https" && url.origin().ascii_serialization() == site)
+            && Instant::now() < self.until
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn preflight(
     channel: &mut Channel,
     bundle: &Value,
@@ -396,7 +475,8 @@ pub(super) async fn preflight(
     frame: Option<Frame>,
     by: Instant,
     may_aim: bool,
-) -> Result<bool, &'static str> {
+    grant: Option<&Grant>,
+) -> Result<(bool, bool), &'static str> {
     let key = activation_key(tool, args);
     let pointer = matches!(tool, "click" | "double_click" | "right_click");
     if tool == "type_text"
@@ -412,6 +492,7 @@ pub(super) async fn preflight(
         .and_then(|id| u32::try_from(id).ok());
     let token = args["element_token"].is_string();
     let mut raises = false;
+    let mut granted = false;
     if token && (pointer || key.is_some()) {
         let mut lookup = aim::read(args);
         if args["session"] == aim::SESSION {
@@ -429,7 +510,10 @@ pub(super) async fn preflight(
             .flatten()
             .find(|row| row["walk_order"].as_u64() == Some(order))
             .ok_or("target_unverified")?;
-        if protected_element(element, key) {
+        if let Some(grant) = grant {
+            granted = grant.matches(tool, args, current, element, by).await;
+        }
+        if !granted && protected_element(element, key) {
             return Err(CARD);
         }
         window = window.or_else(|| {
@@ -458,7 +542,7 @@ pub(super) async fn preflight(
             raises = aim == aim::Aim::Raises;
             if !raises {
                 *args = aim::aimed(args, aim);
-                return Ok(false);
+                return Ok((false, false));
             }
         }
     }
@@ -480,7 +564,7 @@ pub(super) async fn preflight(
             return Err(CARD);
         }
     }
-    Ok(raises)
+    Ok((raises, granted))
 }
 
 #[cfg(test)]

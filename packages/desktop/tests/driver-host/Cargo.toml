@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+url = "=2.5.8"
 cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
 platform-macos = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
 tokio = { version = "1", features = ["full", "test-util"] }

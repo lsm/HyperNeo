@@ -132,6 +132,7 @@ struct Worker {
     frames: BTreeMap<(String, u64), aim::Frame>,
     views: BTreeMap<u64, (Value, Value)>,
     approval: Option<Value>,
+    grant: Option<action_guard::Grant>,
 }
 
 impl Worker {
@@ -206,6 +207,7 @@ struct Request {
     instance: Option<Value>,
     call_id: Option<String>,
     approved_card: Option<String>,
+    step_plan: Option<Value>,
     dispatch_by_ms: Option<u64>,
     /// What the approved clipboard card showed; sent by the daemon, never by the worker.
     expected_change_count: Option<isize>,
@@ -1405,12 +1407,26 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none()) {
+                    let mut pending = None;
+                    let mut used_step = false;
+                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none() || request.step_plan.is_some()) {
+                        let scope = json!([todo, bundle, args["pid"], args["window_id"]]);
+                        pending = request.step_plan.clone().filter(|_| request.approved_card.is_some()).map(|plan| action_guard::Grant {
+                            scope: scope.clone(), plan, until: Instant::now() + Duration::from_secs(600),
+                        });
                         let frame = active.frame(args);
+                        let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope);
                         match action_guard::preflight(
-                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true,
+                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true, grant,
                         ).await {
-                            Ok(bring_forward) => raises = bring_forward,
+                            Ok((bring_forward, granted)) => {
+                                raises = bring_forward;
+                                used_step = granted;
+                                if pending.is_some() && !used_step {
+                                    acting.settled = true;
+                                    return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
+                                }
+                            },
                             Err(reason) => {
                                 acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                     || self.retire(&worker_id, &mut worker).await.is_ok();
@@ -1548,15 +1564,24 @@ impl Drivers {
                         {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
-                            let guard = if request.approved_card.is_some() {
-                                if arguments["ui_tree_revision"].is_null() {
-                                    Ok(false)
-                                } else {
-                                    action_guard::revision(active, arguments, approval.as_ref(), by).await.map(|_| false)
+                            let guard = async {
+                                if request.approved_card.is_some() || used_step {
+                                    if !arguments["ui_tree_revision"].is_null() {
+                                        action_guard::revision(active, arguments, approval.as_ref(), by).await?;
+                                    }
+                                    if !used_step {
+                                        return Ok(());
+                                    }
                                 }
-                            } else {
-                                action_guard::preflight(&mut active.channel, &bundle, tool, arguments, frame, by, false).await
-                            };
+                                let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
+                                let (_, granted) = action_guard::preflight(
+                                    &mut active.channel, &bundle, tool, arguments, frame, by, false, grant,
+                                ).await?;
+                                if used_step && !granted {
+                                    return Err("action_needs_card");
+                                }
+                                Ok(())
+                            }.await;
                             match guard {
                                 Err(reason) if !sent || matches!(reason, "desktop_timeout" | "driver_error") => {
                                     acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
@@ -1654,6 +1679,20 @@ impl Drivers {
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
+                    }
+                    if used_step && sent {
+                        if let Some(active) = worker.as_mut() {
+                            let effect = &body["structuredContent"]["effect"];
+                            if reason.is_null() && effect == "confirmed" {
+                                active.grant = pending.or_else(|| active.grant.take()).and_then(|mut grant| {
+                                    let steps = grant.plan["steps"].as_array_mut()?;
+                                    steps.remove(0);
+                                    (!steps.is_empty()).then_some(grant)
+                                });
+                            } else if effect != "refused" {
+                                active.grant = None;
+                            }
+                        }
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
@@ -2043,6 +2082,7 @@ impl Drivers {
                 frames: BTreeMap::new(),
                 views: BTreeMap::new(),
                 approval: None,
+                grant: None,
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;
