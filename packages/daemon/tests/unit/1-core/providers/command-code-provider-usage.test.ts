@@ -61,13 +61,21 @@ describe('CommandCodeProvider.getUsage', () => {
     }
   );
 
-  test('leaves out a credit the reply does not name', async () => {
-    const { provider } = providerWith(() => Response.json({ credits: { monthlyCredits: 3 } }));
+  test.each([{}, { purchasedCredits: 5 }, { freeCredits: 1 }])(
+    'omits extra credits unless both amounts are known',
+    async (partial) => {
+      const { provider } = providerWith(() =>
+        Response.json({ credits: { monthlyCredits: 3, ...partial } })
+      );
 
-    expect(await provider.getUsage()).toMatchObject({
-      balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
-    });
-  });
+      expect(await provider.getUsage()).toEqual({
+        supported: true,
+        provider: 'command-code',
+        windows: [],
+        balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
+      });
+    }
+  );
 
   test.each([{ credits: {} }, { credits, windowLimits: { limited: true } }])(
     'throws when the reply names no known credit or limit',
