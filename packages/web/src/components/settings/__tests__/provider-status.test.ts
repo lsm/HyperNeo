@@ -102,15 +102,14 @@ describe('providerStatus', () => {
 });
 
 describe('orderProviders', () => {
-  it('puts the default first and switched-off providers last, keeping the rest in order', () => {
+  it('puts switched-off providers last, keeping the rest in order', () => {
     const list = [
       provider({ id: 'off', isEnabled: false }),
       provider({ id: 'b' }),
       provider({ id: 'a' }),
-      provider({ id: 'default', isDefault: true }),
     ];
 
-    expect(orderProviders(list).map(({ id }) => id)).toEqual(['default', 'b', 'a', 'off']);
+    expect(orderProviders(list).map(({ id }) => id)).toEqual(['b', 'a', 'off']);
     expect(list[0].id).toBe('off');
   });
 });

@@ -176,26 +176,28 @@ export function ProviderConnection({
                 onInput={(event) => setApiKey(event.currentTarget.value)}
                 class={cn(FORM_CONTROL_CLASS, 'min-w-48 flex-1 font-mono')}
               />
-              {hasKey && canSignOut && !apiKey && (
+              <div class="flex gap-2">
+                {hasKey && canSignOut && !apiKey && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={signOut}
+                    loading={busy === 'sign-out'}
+                    disabled={busy !== null}
+                  >
+                    Remove key
+                  </Button>
+                )}
                 <Button
+                  type="submit"
                   size="sm"
-                  variant="ghost"
-                  onClick={signOut}
-                  loading={busy === 'sign-out'}
-                  disabled={busy !== null}
+                  variant="secondary"
+                  loading={busy === 'key'}
+                  disabled={!apiKey.trim() || busy !== null}
                 >
-                  Remove key
+                  Save key
                 </Button>
-              )}
-              <Button
-                type="submit"
-                size="sm"
-                variant="secondary"
-                loading={busy === 'key'}
-                disabled={!apiKey.trim() || busy !== null}
-              >
-                Save key
-              </Button>
+              </div>
             </form>
           </SettingsRow>
         )}

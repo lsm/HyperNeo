@@ -14,13 +14,11 @@ const STATUS_TEXT = {
 
 export function ProviderRow({
   provider,
-  expanded,
   busy,
   onOpen,
   onToggleEnabled,
 }: {
   provider: EnrichedProvider;
-  expanded: boolean;
   busy: boolean;
   onOpen: () => void;
   onToggleEnabled: () => void;
@@ -42,7 +40,6 @@ export function ProviderRow({
         <div class="flex min-w-0 items-center gap-2">
           <button
             type="button"
-            aria-expanded={expanded}
             onClick={onOpen}
             title={status.text}
             class={cn(
@@ -52,7 +49,6 @@ export function ProviderRow({
           >
             {provider.displayName}
           </button>
-          {provider.isDefault && <span class="st-chip st-chip-accent">Default</span>}
         </div>
         <div class="mt-0.5 flex min-w-0 items-center gap-1.5">
           <StatusDot tone={status.tone} size="xs" />
@@ -70,10 +66,7 @@ export function ProviderRow({
         class={cn('st-switch z-10', provider.isEnabled && 'st-switch-on')}
       />
       <ChevronDownGlyph
-        class={cn(
-          'h-4 w-4 flex-shrink-0 text-fg-faint transition-transform',
-          expanded && 'rotate-180'
-        )}
+        class="h-4 w-4 flex-shrink-0 -rotate-90 text-fg-faint"
         fill="none"
         viewBox="0 0 24 24"
         stroke="currentColor"

@@ -3,6 +3,7 @@ import {
   currentSessionIdSignal,
   navSectionSignal,
   type SettingsSection,
+  settingsProviderSignal,
   settingsSectionSignal,
 } from './signals.ts';
 
@@ -170,6 +171,7 @@ export function navigateToSettings(
   if (getCurrentPathWithSearch() === targetPath) {
     setSessionRoute(null);
     settingsSectionSignal.value = section ?? 'preferences';
+    settingsProviderSignal.value = null;
     navSectionSignal.value = 'settings';
     return;
   }
@@ -179,10 +181,17 @@ export function navigateToSettings(
     pushPath(targetPath, { section: section ?? 'preferences' }, shouldReplace);
     setSessionRoute(null);
     settingsSectionSignal.value = section ?? 'preferences';
+    settingsProviderSignal.value = null;
     navSectionSignal.value = 'settings';
   } finally {
     finishNavigation();
   }
+}
+
+export function navigateToProviderSettings(providerId: string): void {
+  const path = `${createSettingsPath('providers')}&provider=${encodeURIComponent(providerId)}`;
+  pushPath(path, { section: 'providers' }, false);
+  settingsProviderSignal.value = providerId;
 }
 
 function applyPathToSignals(path: string, search = window.location.search): string | null {
@@ -196,6 +205,7 @@ function applyPathToSignals(path: string, search = window.location.search): stri
     } else if (SETTINGS_ROUTE_PATTERN.test(path)) {
       setSessionRoute(null);
       settingsSectionSignal.value = getSettingsSectionFromSearch(search);
+      settingsProviderSignal.value = new URLSearchParams(search).get('provider');
       navSectionSignal.value = 'settings';
     } else {
       setSessionRoute(sessionId);

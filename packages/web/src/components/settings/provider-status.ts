@@ -49,7 +49,5 @@ export function providerStatus(provider: EnrichedProvider): ProviderStatus {
 }
 
 export function orderProviders(providers: readonly EnrichedProvider[]): EnrichedProvider[] {
-  const rank = (provider: EnrichedProvider) =>
-    !provider.isEnabled ? 2 : provider.isDefault ? 0 : 1;
-  return [...providers].sort((a, b) => rank(a) - rank(b));
+  return [...providers].sort((a, b) => Number(b.isEnabled) - Number(a.isEnabled));
 }

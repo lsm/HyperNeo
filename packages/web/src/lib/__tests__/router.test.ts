@@ -5,6 +5,7 @@ import {
   getSessionIdFromPath,
   initializeRouter,
   navigateBack,
+  navigateToProviderSettings,
   navigateToSession,
   navigateToSessions,
   navigateToSettings,
@@ -37,7 +38,12 @@ import {
   navigateToSpaceTask,
   navigateToSpaceTasks,
 } from '../space-router';
-import { currentSessionIdSignal, navSectionSignal, settingsSectionSignal } from '../signals';
+import {
+  currentSessionIdSignal,
+  navSectionSignal,
+  settingsProviderSignal,
+  settingsSectionSignal,
+} from '../signals';
 import {
   currentSpaceAgentHandleSignal,
   currentSpaceCanonicalIdSignal,
@@ -265,6 +271,25 @@ describe('router', () => {
       { section: 'providers', path: '/settings?tab=providers', [IN_APP_HISTORY_DEPTH_KEY]: 2 },
       '',
       '/settings?tab=providers'
+    );
+  });
+
+  it('opens one provider by address and leaves it when the settings tab is chosen again', () => {
+    setPath('/settings?tab=providers&provider=kimi');
+    initializeRouter();
+    expect(settingsSectionSignal.value).toBe('providers');
+    expect(settingsProviderSignal.value).toBe('kimi');
+
+    navigateToSettings('providers');
+    expect(settingsProviderSignal.value).toBeNull();
+    finishNavigation();
+
+    navigateToProviderSettings('custom:lm studio');
+    expect(settingsProviderSignal.value).toBe('custom:lm studio');
+    expect(window.history.pushState).toHaveBeenLastCalledWith(
+      expect.objectContaining({ section: 'providers' }),
+      '',
+      '/settings?tab=providers&provider=custom%3Alm%20studio'
     );
   });
 
