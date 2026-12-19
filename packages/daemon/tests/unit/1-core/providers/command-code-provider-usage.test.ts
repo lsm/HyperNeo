@@ -52,7 +52,7 @@ describe('CommandCodeProvider.getUsage', () => {
     expect((await provider.getAuthStatus()).credentialVersion).not.toBe(before);
   });
 
-  test.each([null, { ...windowLimits, limited: false }])(
+  test.each([null, { limited: false, fiveHour: { used: 0, cap: 0, resetAt: 'none' } }])(
     'shows no windows on an account without them',
     async (limits) => {
       const { provider } = providerWith(() => Response.json({ credits, windowLimits: limits }));

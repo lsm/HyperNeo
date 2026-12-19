@@ -11,7 +11,10 @@ const BillingSchema = z.object({
     freeCredits: z.number().optional(),
   }),
   windowLimits: z
-    .object({ limited: z.boolean(), fiveHour: WindowSchema, weekly: WindowSchema })
+    .discriminatedUnion('limited', [
+      z.object({ limited: z.literal(false) }),
+      z.object({ limited: z.literal(true), fiveHour: WindowSchema, weekly: WindowSchema }),
+    ])
     .nullish(),
 });
 
