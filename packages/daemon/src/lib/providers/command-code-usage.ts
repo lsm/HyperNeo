@@ -6,9 +6,9 @@ const WindowSchema = z
   .nullish();
 const BillingSchema = z.object({
   credits: z.object({
-    monthlyCredits: z.number().default(0),
-    purchasedCredits: z.number().default(0),
-    freeCredits: z.number().default(0),
+    monthlyCredits: z.number().optional(),
+    purchasedCredits: z.number().optional(),
+    freeCredits: z.number().optional(),
   }),
   windowLimits: z
     .object({ limited: z.boolean(), fiveHour: WindowSchema, weekly: WindowSchema })
@@ -25,6 +25,12 @@ function resetTime(ms: number | null | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
+function balance(label: string, amounts: readonly (number | undefined)[]): UsageBalance[] {
+  const known = amounts.filter((amount) => amount !== undefined);
+  if (known.length === 0) return [];
+  return [{ label, amount: known.reduce((sum, amount) => sum + amount, 0), currency: 'USD' }];
+}
+
 export function commandCodeUsage(payload: unknown): {
   windows: UsageWindow[];
   balances: UsageBalance[];
@@ -32,19 +38,17 @@ export function commandCodeUsage(payload: unknown): {
   const parsed = BillingSchema.safeParse(payload);
   if (!parsed.success) throw new Error('Command Code usage response was malformed.');
   const { credits, windowLimits } = parsed.data;
-  return {
-    windows: WINDOWS.flatMap(([key, label]) => {
-      const window = windowLimits?.limited ? windowLimits[key] : null;
-      if (!window) return [];
-      return [{ label, used: window.used, limit: window.cap, resetAt: resetTime(window.resetAt) }];
-    }),
-    balances: [
-      { label: 'Plan credits', amount: credits.monthlyCredits, currency: 'USD' },
-      {
-        label: 'Extra credits',
-        amount: credits.purchasedCredits + credits.freeCredits,
-        currency: 'USD',
-      },
-    ],
-  };
+  const windows = WINDOWS.flatMap(([key, label]) => {
+    const window = windowLimits?.limited ? windowLimits[key] : null;
+    if (!window) return [];
+    return [{ label, used: window.used, limit: window.cap, resetAt: resetTime(window.resetAt) }];
+  });
+  const balances = [
+    ...balance('Plan credits', [credits.monthlyCredits]),
+    ...balance('Extra credits', [credits.purchasedCredits, credits.freeCredits]),
+  ];
+  if (balances.length === 0 || (windowLimits?.limited && windows.length === 0)) {
+    throw new Error('Command Code usage response had no known credits or limits.');
+  }
+  return { windows, balances };
 }

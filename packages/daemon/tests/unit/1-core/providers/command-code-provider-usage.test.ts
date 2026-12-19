@@ -61,6 +61,23 @@ describe('CommandCodeProvider.getUsage', () => {
     }
   );
 
+  test('leaves out a credit the reply does not name', async () => {
+    const { provider } = providerWith(() => Response.json({ credits: { monthlyCredits: 3 } }));
+
+    expect(await provider.getUsage()).toMatchObject({
+      balances: [{ label: 'Plan credits', amount: 3, currency: 'USD' }],
+    });
+  });
+
+  test.each([{ credits: {} }, { credits, windowLimits: { limited: true } }])(
+    'throws when the reply names no known credit or limit',
+    async (body) => {
+      const { provider } = providerWith(() => Response.json(body));
+
+      await expect(provider.getUsage()).rejects.toThrow('no known credits or limits');
+    }
+  );
+
   test('throws on a malformed body and without a key', async () => {
     await expect(providerWith(() => Response.json({})).provider.getUsage()).rejects.toThrow(
       'malformed'
