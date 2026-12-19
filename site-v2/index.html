@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>HyperNeo — say it once</title>
+<meta name="description" content="HyperNeo is an open-source agent harness that runs on your machine. Say it once; Neo hands it to your agents and brings back only the decisions that are yours.">
+<meta name="theme-color" content="#ffffff">
+<link rel="icon" href="mark.svg" type="image/svg+xml">
+<link rel="preload" href="fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<a class="skip" href="#try">Skip to the demo</a>
+
+<header class="top">
+  <a class="brand" href="#story" aria-label="HyperNeo, back to top">
+    <img src="mark.svg" alt="" width="28" height="28">
+    <span>HyperNeo</span>
+  </a>
+  <nav aria-label="Sections">
+    <a href="#try">Try it</a>
+    <a href="#install">Install</a>
+    <a class="gh" href="https://github.com/lsm/HyperNeo">GitHub</a>
+  </nav>
+</header>
+
+<main>
+  <section class="story" id="story" aria-labelledby="story-title">
+    <div class="story-copy">
+      <h1 class="kicker" id="story-title">HyperNeo, an open-source agent harness</h1>
+      <ol class="story-lines">
+        <li class="on">Say it once.</li>
+        <li>Neo turns it into todos.</li>
+        <li>Your agents do the work.</li>
+        <li>Decisions come back to you.</li>
+        <li>For code, done means merged.</li>
+      </ol>
+      <div class="story-ctrl">
+        <div class="story-steps" role="group" aria-label="Steps">
+          <button type="button" aria-label="Step 1: Say it once" aria-current="step"></button>
+          <button type="button" aria-label="Step 2: Neo turns it into todos" aria-current="false"></button>
+          <button type="button" aria-label="Step 3: Your agents do the work" aria-current="false"></button>
+          <button type="button" aria-label="Step 4: Decisions come back to you" aria-current="false"></button>
+          <button type="button" aria-label="Step 5: For code, done means merged" aria-current="false"></button>
+        </div>
+        <button type="button" class="story-pause" aria-pressed="false"><span>Pause</span></button>
+      </div>
+    </div>
+    <canvas id="story-canvas" aria-hidden="true"></canvas>
+  </section>
+
+  <section class="try" id="try" aria-labelledby="try-title">
+    <h2 id="try-title">Try it.</h2>
+    <div class="play">
+      <canvas id="play-canvas" aria-hidden="true"></canvas>
+      <div class="desk">
+        <form class="composer" id="composer" autocomplete="off">
+          <label class="sr" for="ask">Ask Neo</label>
+          <input id="ask" type="text" maxlength="90" placeholder="Ask Neo for anything…" enterkeyhint="send">
+          <button class="send" type="submit" aria-label="Send to Neo"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 10h11M10.5 5.5 15 10l-4.5 4.5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+        </form>
+        <fieldset class="chips">
+          <legend class="sr">Examples</legend>
+          <button type="button" class="chip" data-ask="Fix the flaky login test">Fix the flaky login test</button>
+          <button type="button" class="chip" data-ask="Cancel my unused trial">Cancel my unused trial</button>
+          <button type="button" class="chip" data-ask="Write the design for offline sync">Write the offline sync design</button>
+          <button type="button" class="chip" data-ask="Compare three trains to the coast">Compare trains to the coast</button>
+          <button type="button" class="chip" data-ask="Hi Neo">Hi Neo</button>
+        </fieldset>
+        <ol class="todos" id="todos" aria-label="Neo's todos"></ol>
+        <p class="sr" id="live" aria-live="polite"></p>
+      </div>
+    </div>
+    <p class="fine">Runs only in this page. No model is called and nothing you type leaves your browser.</p>
+  </section>
+
+  <section class="install" id="install" aria-labelledby="install-title">
+    <h2 id="install-title">Two commands.</h2>
+    <div class="term">
+<pre><code>npm install -g hyperneo
+hyperneo</code></pre>
+      <button class="copy" id="copy" type="button">Copy</button>
+    </div>
+    <ul class="facts">
+      <li>Runs on your machine</li>
+      <li>Your models: Claude, OpenRouter, Ollama</li>
+      <li>Phone and desktop browsers</li>
+      <li><a href="https://github.com/lsm/HyperNeo/releases/latest">Desktop apps</a> for macOS, Windows, Linux</li>
+    </ul>
+  </section>
+</main>
+
+<footer class="foot">
+  <p>Open source under the <a href="https://github.com/lsm/HyperNeo/blob/dev/LICENSE">Apache License 2.0</a> · <a href="https://github.com/lsm/HyperNeo">GitHub</a></p>
+  <p class="small">The HyperNeo name and mark are not covered by that license. Other product names and logos belong to their owners and only name the tools HyperNeo works with. Set in <a href="fonts/Inter-OFL.txt">Inter</a> (SIL Open Font License 1.1). No cookies, trackers or outside requests.</p>
+</footer>
+
+<script src="flow.js" defer></script>
+<script src="story.js" defer></script>
+<script src="play.js" defer></script>
+<script src="page.js" defer></script>
+</body>
+</html>

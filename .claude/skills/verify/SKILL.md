@@ -731,6 +731,8 @@ For the Neo memory review schedule session lookup, check [Neo memory review sess
 
 For the paired device list, check [device history](journeys/paired-device-list.md).
 
+For the second public site in `site-v2/`, check [the second hyperneo.ai site](journeys/hyperneo-site-v2.md).
+
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 
 For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).
