@@ -30,9 +30,13 @@ beside the judge.
 
 1. Eligible lines. `rankStart` (`packages/daemon/src/lib/neo/packs/model-routing/pack.ts:559`)
    builds the candidates as today, one per catalog model of the target's harness, at every
-   effort that model publishes and the saved rules allow (`boundedEffort`). `rankLines` filters and
-   orders them as today: holds, line rules, sign-in, driver health and usage room. Only `ranked`
-   lines are eligible; `skipped` lines never reach the judge.
+   effort that model publishes and the saved rules allow (`boundedEffort`). A saved route line
+   that names an effort is offered at that effort only, so the owner's saved pair still wins, as
+   today (`pack.ts:632-648`). For a local `codex-desktop` target, `modelTiers` entries outside the
+   catalog stay candidates once the adapter check accepts them, as today (`size.ts:79-88`,
+   `pack.ts:394-404`). `rankLines` filters and orders them as today: holds, line rules, sign-in,
+   driver health and usage room. Only `ranked` lines are eligible; `skipped` lines never reach the
+   judge.
 2. Judge. One call to a cheap model with the task and the eligible lines as a numbered list. It
    returns `{ "line": <number>, "effort": "<level>", "reason": "<one sentence>" }`.
 3. Check. The pick must be one of the numbered lines, and the effort one that line allows. Any
@@ -74,8 +78,11 @@ effort that will finish the work well, more when the work is ambiguous or high-s
 
 - Failure. No cheap provider, an error, a 10-second timeout, or an invalid pick: the start uses the
   first eligible line at medium effort, fitted to the efforts it allows. This is what an
-  untiered provider gets today. The record says `by: "fallback"` and why. A start is never refused
-  because the judge failed.
+  untiered provider gets today. After a harder report, the fallback instead keeps the previous
+  line one effort level higher, fitted up to its allowed efforts, or the first eligible stronger
+  tier when that line is already at its highest (the same line when no tier is known). So a failed judge never restarts harder work
+  lower. The record says `by: "fallback"` and why. A start is never refused because the judge
+  failed.
 - Cost. About 2,000 input and 150 output tokens on the cheap model per automatic start. It is
   billed to that provider's account like the limit-error classifier's calls.
 - Latency. One one-shot call per automatic start, capped at 10 seconds. Named targets and
@@ -97,7 +104,13 @@ effort that will finish the work well, more when the work is ambiguous or high-s
 - `sizeRanking`'s sizing branch in `pack.ts` and `harderFrom` sizing in `rankStart`.
 - The `estimate`, `plan` and `producesFollowUp` inputs of `neo.model.rank`. It keeps ranking
   lines, and the result loses `size` and `rule`.
-- The prompt sentences that say the daemon sizes work (`neo.todo.add.md:10`, `neo.model.rank.md:4`).
+- The text that says the daemon sizes work: `neo.todo.add.md:10-11`, `neo.model.rank.md:4`, the
+  harder note added to automatic starts (`todo-runner.ts:757`, "moves up one size") and the
+  harder refusal (`packages/daemon/src/storage/repositories/neo-worker-report-write.ts:69`,
+  "automatically sized todo"). The Wire PR rewords the two daemon strings, since harder reports
+  keep working; the Delete PR rewords the prompts.
+- Sections 2 and 3 of [usage routing](usage-routing.md) that describe sizing get a pointer to
+  this page.
 
 The estimate, plan and follow-up fields stay on todos; other code reads them. The `modelTiers`
 setting stays as a label the judge reads, not a rule.
@@ -119,7 +132,8 @@ These are read from `named.routing` and the todo states.
    limit-error classifier. It is tested and exported, but nothing calls it yet.
    Estimate: 4 files, 140 lines, 160 test lines.
 2. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`, the record
-   gets `pick`, and the todo row shows the reason. From this PR the table no longer decides.
-   Estimate: 5 files, 120 lines, 140 test lines.
-3. Delete. Remove the size code, the `neo.model.rank` inputs and the prompt sentences listed above.
-   Estimate: 6 files, 0 added and about 190 removed, 120 test lines removed.
+   gets `pick`, the harder fallback and the two daemon strings change, and the todo row shows the
+   reason. From this PR the table no longer decides.
+   Estimate: 7 files, 140 lines, 160 test lines.
+3. Delete. Remove the size code, the `neo.model.rank` inputs and the prompt and design text listed
+   above. Estimate: 8 files, 15 added and about 190 removed, 120 test lines removed.
