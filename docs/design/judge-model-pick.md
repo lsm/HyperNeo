@@ -68,14 +68,22 @@ routing ([desktop worker model choice](desktop-worker-model-choice.md)).
 
 ### Which model judges
 
-The judge runs on Neo's own provider, the one saved in Neo's model settings
-(`settings.neo.preferences`, read by `NeoService.modelPreference`,
-`packages/daemon/src/lib/neo/service.ts:808`). Every working setup has it, because Neo itself runs
-on it, including setups whose workers are all desktop apps. On that provider the judge uses its
-cheap model when it has one (`getCheapTierModel`,
-`packages/daemon/src/lib/provider-service.ts:286`), else Neo's own model. It runs through
+The judge runs on the provider Neo's root session is running on now: that session's
+`config.provider` and `config.model`, which follow a fallback switch. The saved preference
+(`NeoService.modelPreference`, `packages/daemon/src/lib/neo/service.ts:808`) would not follow it,
+because `effectiveNeoPreference` returns the saved entry first
+(`packages/daemon/src/lib/neo/model-preference.ts:110-111`). Every working setup has a running Neo,
+including setups whose workers are all desktop apps. On that provider the judge uses its cheap
+model when it has one (`getCheapTierModel`, `packages/daemon/src/lib/provider-service.ts:286`),
+else Neo's current model. It runs through
 `runOneShotModel` (`packages/daemon/src/lib/agent/one-shot-model.ts:134`) with no tools and
 thinking off. No model name is hard-coded and no setting is added.
+
+The trade-off: today routing needs no model call, and after this change it does. When Neo's
+current provider cannot answer, automatic starts and harder restarts are refused with
+`model_judge_failed` until it can, even if worker providers have room. Neo cannot plan new work
+then either, and a todo that names its model still starts. The design accepts this rather than
+add a second judge provider.
 
 ### What the judge sees
 
@@ -83,7 +91,7 @@ thinking off. No model name is hard-coded and no setting is added.
   and the `plan` and `producesFollowUp` flags as plain facts, and the repository.
 - After a harder report, the line that was not enough and the worker's report. This replaces the
   "one size higher" rule (`size.ts:34-35`, `todo-runner.ts:1018-1019`).
-- Each eligible pair: harness, provider, model, its tier label when known (catalog `tier` or the
+- Each eligible pair: harness, machine (`daemon`, or this machine), provider, model, its tier label when known (catalog `tier` or the
   owner's `modelTiers` setting), effort, saved route position, and the reason `rankLines` writes.
 
 The prompt is one file in `packages/prompts`. It asks for the cheapest line and lowest effort that
@@ -107,14 +115,20 @@ will finish the work well, and more when the work is ambiguous or high-stakes.
 - `sizeRanking`'s sizing branch in `pack.ts` and `harderFrom` sizing in `rankStart`.
 - `size`, `rule` and `table` in the routing record.
 - The `estimate`, `plan` and `producesFollowUp` inputs of `neo.model.rank`. It keeps ranking
-  lines, and the result loses `size` and `rule`.
+  lines, and the result loses `size` and `rule`. The Wire PR already stops its `execute`
+  (`pack.ts:731-739`) from passing `task` to `rank`, and drops the `neo.model.rank.md:4` sentence
+  that tells Neo to pass the flags and use the returned model, so the table decides nowhere after
+  Wire. The Delete PR removes the unused schema fields.
 - The text that says the daemon sizes work: `neo.todo.add.md:10-11`, `neo.model.rank.md:4`, the
   harder note added to automatic starts (`todo-runner.ts:757`, "moves up one size") and the
   harder refusal (`packages/daemon/src/storage/repositories/neo-worker-report-write.ts:69`,
-  "automatically sized todo"). Sections 2 and 3 of [usage routing](usage-routing.md) get a pointer
-  to this page.
+  "automatically sized todo"). In [usage routing](usage-routing.md), the title, the result
+  (line 8), sections 2 and 3, and section 4's `size`, `rule` and `table` record and per-size
+  measuring get a pointer to this page.
 - The verify skill's size checks in `.claude/skills/verify/usage-routing-record.ts` (`size` and
-  `rule` at lines 108, 144, 148, 213, 260 and 261). The Wire PR rewrites them to check the judge's
+  `rule` at lines 108, 144, 148, 213, 260 and 261), and `.claude/skills/verify/model-routing-pack.ts`
+  (`unsized`, `routedAs`, `size` and the table's pick through `neo.model.rank`, lines 100-120). The
+  Wire PR rewrites them to check the judge's
   pick and `judgeTokens`, with a stub judge.
 
 The estimate, plan and follow-up fields stay on todos, because other code reads them. The
@@ -142,8 +156,9 @@ reported beside the result.
    yet. Estimate: 4 files, 125 lines, 150 test lines.
 2. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
    leads the ranking with its reason, the record gets `judgeTokens`, and a failure refuses the
-   start. The two daemon strings and the verify skill's size checks change with it. From this PR
-   the table no longer decides. Estimate: 6 files, 100 lines, 180 test lines.
+   start. `neo.model.rank` stops sizing and its prompt sentence goes. The two daemon strings and
+   both verify scripts' size checks change with it. From this PR the table no longer decides.
+   Estimate: 9 files, 110 lines, 220 test lines.
 3. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
    design text listed above. Estimate: 8 files, 15 added and about 200 removed, 120 test lines
    removed.
