@@ -41,7 +41,7 @@ the app retains its default data directory, port 9283, and workspace.
 
 ## Prerequisites
 
-- [Rust toolchain](https://rustup.rs/) — `rustc` 1.77+ on the host.
+- [Rust toolchain](https://rustup.rs/) — `rustc` 1.92+ on the host.
 - [Tauri CLI](https://v2.tauri.app/start/prerequisites/) — `cargo install tauri-cli` (or `cargo install tauri-cli --version "^2"` to pin to v2).
 - Bun 1.5.0 (the monorepo pin).
 - Platform-specific build tools (Xcode CLT on macOS, MSVC build tools on Windows, the standard `webkit2gtk` stack on Linux). See the Tauri prerequisites page above for the per-OS list.

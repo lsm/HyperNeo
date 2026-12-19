@@ -6,7 +6,7 @@ authors = ["HyperNeo contributors"]
 license = "Apache-2.0"
 repository = "https://github.com/lsm/HyperNeo"
 edition = "2021"
-rust-version = "1.77.2"
+rust-version = "1.92"
 
 [lib]
 name = "hyperneo_lib"
