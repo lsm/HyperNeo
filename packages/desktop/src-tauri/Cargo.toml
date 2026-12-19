@@ -31,7 +31,7 @@ tokio = { version = "1", features = ["full"] }
 dirs = "6"
 reqwest = { version = "=0.13.5", default-features = false, features = ["charset", "json", "native-tls-no-alpn", "system-proxy"] }
 ring = "=0.17.14"
-base64 = "=0.22.1"
+base64 = "=0.23.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
