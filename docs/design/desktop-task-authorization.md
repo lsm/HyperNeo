@@ -111,7 +111,8 @@ kind.
 2. **The worker says it commits.** An effect other than `continue` needs a card of that kind.
 3. **Contact confirmation.** A label that says "Confirm" or "Submit" followed only by email or
    phone number needs no card in Whole task and a `step` card in Step by step. A bare "Confirm" is
-   not one of these, even if email is the only field.
+   not one of these, even if email is the only field. On a payment page after a payment method has
+   appeared, this rule does not apply and rule 4 decides.
 4. **A payment method has appeared.** Then a button with confirm, submit, book, complete, final,
    reserve, checkout or subscribe in its label, any button on a payment page whatever its label,
    Return in a text field, and typing a one-time code on a payment page need an `unclear` card,
@@ -480,6 +481,8 @@ mean step by step.
   and with a second todo of the same matter.
 - Space on a focused "Pay" button: expect a payment card.
 - "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
+- After a saved card has appeared, "Confirm email" on a page showing it, stated as `continue`:
+  expect an `unclear` card in both modes.
 - After a payment method has appeared, a "Next" stated as `continue` on a page showing the amount
   due: expect an `unclear` card. The same "Next" on a page with neither: expect no card.
 - A local checkout driven by a real worker in Whole task: fill the card, then "Next" on that page
