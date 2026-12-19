@@ -176,6 +176,7 @@ export function setupAuthHandlers(
               isAuthenticated: status.isAuthenticated,
               method: status.method,
               credentialSource: status.credentialSource,
+              credentialVersion: status.credentialVersion,
               expiresAt: status.expiresAt,
               needsRefresh: status.needsRefresh,
               user: status.user,

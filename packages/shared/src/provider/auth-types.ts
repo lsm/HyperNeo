@@ -11,6 +11,7 @@ export interface ProviderAuthStatus {
   signIn?: ProviderSignInState;
   method?: 'api_key' | 'oauth';
   credentialSource?: ProviderAuthStatusInfo['credentialSource'];
+  credentialVersion?: ProviderAuthStatusInfo['credentialVersion'];
   expiresAt?: number;
   needsRefresh?: boolean;
   user?: {
