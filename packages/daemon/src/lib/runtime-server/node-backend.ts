@@ -152,7 +152,7 @@ export async function createNodeServer(options: ServerOptions): Promise<ServerHa
               send(message: string) {
                 if (ws.readyState !== 1) return 0;
                 ws.send(message, (error) => {
-                  if (error) void websocket?.error?.(runtimeSocket, error);
+                  if (error) void websocket?.error?.(error, runtimeSocket);
                   else
                     queueMicrotask(() => {
                       if (ws.bufferedAmount === 0 && ws.readyState === 1)
@@ -179,7 +179,7 @@ export async function createNodeServer(options: ServerOptions): Promise<ServerHa
               void websocket?.close?.(runtimeSocket, code, reason.toString());
             });
             ws.on('error', (error: unknown) => {
-              void websocket?.error?.(runtimeSocket, error);
+              void websocket?.error?.(error, runtimeSocket);
             });
             void websocket?.open?.(runtimeSocket);
           });

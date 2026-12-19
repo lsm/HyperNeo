@@ -1,4 +1,4 @@
-import { neoCompactPercentFor, type Session } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 import type { NeoBinding } from '@hyperneo/shared/types/neo-context';
 import type { Database } from '../../storage/database.ts';
 import type { OperationCaller } from '../operations/registry.ts';
@@ -55,16 +55,28 @@ export function neoCoordinatorBinding(
 
 export function neoSessionCompactPercent(
   db: Database | undefined,
-  session: Session,
-  active: { model?: string; provider?: string } = session.config
+  session: Session
 ): number | undefined {
-  const preferences =
-    db && neoCoordinatorBinding(db, session.id)
-      ? db.getGlobalSettings().neo?.preferences
-      : undefined;
-  return preferences
-    ? neoCompactPercentFor(preferences, active)
-    : session.config.autoCompactPercent;
+  return neoCoordinatorBinding(db, session.id) ? undefined : session.config.autoCompactPercent;
+}
+
+export function neoCompactionView<T extends Pick<Session, 'id' | 'config'>>(
+  db: Database | undefined,
+  session: T
+): T {
+  return neoCoordinatorBinding(db, session.id)
+    ? { ...session, config: { ...session.config, autoCompactPercent: undefined } }
+    : session;
+}
+
+export function neoSessionHardLimit(
+  db: Database | undefined,
+  sessionId: string,
+  contextWindow: number | undefined
+): number | undefined {
+  if (!neoCoordinatorBinding(db, sessionId)) return undefined;
+  const policy = resolveCompactionPolicy('neo', contextWindow);
+  return policy.ok ? policy.value.hardLimitTokens : undefined;
 }
 
 export type CompactionRole = 'neo' | 'todoWorker';

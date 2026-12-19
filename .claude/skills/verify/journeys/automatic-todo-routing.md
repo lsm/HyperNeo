@@ -1,6 +1,6 @@
 # Choose a worker on todo creation
 
-With Bun 1.4.4 and a fresh absolute evidence directory, run the isolated MCP proof.
+With Bun 1.5.0 and a fresh absolute evidence directory, run the isolated MCP proof.
 
 ```sh
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/usage-routing-record.ts

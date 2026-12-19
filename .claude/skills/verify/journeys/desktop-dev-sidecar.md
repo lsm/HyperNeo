@@ -1,6 +1,6 @@
 # Desktop dev starts its own daemon
 
-Run the proof from the repo root on a macOS build host with Bun 1.4.4,
+Run the proof from the repo root on a macOS build host with Bun 1.5.0,
 Cargo, the Tauri CLI and a GUI session. Install frozen dependencies first.
 
 ```bash

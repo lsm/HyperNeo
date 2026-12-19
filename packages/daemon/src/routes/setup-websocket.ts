@@ -188,7 +188,7 @@ export function createWebSocketHandlers(
       }
     },
 
-    error(ws: RuntimeSocket<WebSocketData>, _error: Error) {
+    error(_error: unknown, ws: RuntimeSocket<WebSocketData>) {
       const clientId = ws.data.clientId;
       if (clientId) {
         transport.unregisterClient(clientId);

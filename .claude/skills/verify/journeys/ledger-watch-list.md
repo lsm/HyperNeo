@@ -1,6 +1,6 @@
 # Watch list filtering
 
-Use Bun 1.4.4 from the repository root. Set RUN to a fresh absolute scratch directory.
+Use Bun 1.5.0 from the repository root. Set RUN to a fresh absolute scratch directory.
 
 ```sh
 mkdir -p "$RUN/tmp"

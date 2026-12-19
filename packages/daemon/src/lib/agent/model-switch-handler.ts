@@ -351,10 +351,7 @@ export class ModelSwitchHandler {
         provider: newProvider,
         contextWindow: scopedWindow(newModel, next.modelInfo?.contextWindow),
         effortLevels: efforts?.getModelEffortLevels?.(newModel, scoped),
-        autoCompactPercent: neoSessionCompactPercent(this.ctx.db, session, {
-          model: preserveK3OneMSuffix(newModel, next.modelInfo?.id ?? newModel),
-          provider: newProvider,
-        }),
+        autoCompactPercent: neoSessionCompactPercent(this.ctx.db, session),
       }
     );
   }

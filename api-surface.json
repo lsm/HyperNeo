@@ -46889,6 +46889,13 @@
           {
             "additionalProperties": false,
             "properties": {
+              "accepted": {
+                "const": true,
+                "type": "boolean"
+              },
+              "jobId": {
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"

@@ -4,8 +4,8 @@ version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "4f8eb543d46969c4b9f04bb5e4d161b926cb6685" }
-platform-macos = { git = "https://github.com/lsm/cua.git", rev = "4f8eb543d46969c4b9f04bb5e4d161b926cb6685" }
+cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
+platform-macos = { git = "https://github.com/lsm/cua.git", rev = "53d6fb3a129bbb62b1924042784e628a1b255e20" }
 tokio = { version = "1", features = ["full", "test-util"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

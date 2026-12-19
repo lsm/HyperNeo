@@ -1214,9 +1214,11 @@ export class QueryRunner {
           provider = liveProvider;
           providerEnvVars = await providerService.resolveSessionProviderEnvVars(providerSession);
         }
-        const defaultWindow = hasExplicitAutoCompactChoice(providerSession.config)
-          ? undefined
-          : Number(providerEnvVars.CLAUDE_CODE_AUTO_COMPACT_WINDOW);
+        const hardLimited = !!neoCoordinatorBinding(this.ctx.db, session.id);
+        const defaultWindow =
+          hasExplicitAutoCompactChoice(providerSession.config) || hardLimited
+            ? undefined
+            : Number(providerEnvVars.CLAUDE_CODE_AUTO_COMPACT_WINDOW);
         const windowIsSetting =
           defaultWindow === undefined || defaultWindow >= AUTO_COMPACT_WINDOW_MIN;
         if (windowIsSetting) {
@@ -1241,6 +1243,7 @@ export class QueryRunner {
         applyProviderEnvToFlagSettings(queryOptions, providerEnvVars);
         const childEnv = providerService.providerProcessEnv(providerSession, providerEnvVars);
         if (windowIsSetting) delete childEnv.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+        if (hardLimited) delete childEnv.CLAUDE_AUTOCOMPACT_PCT_OVERRIDE;
         queryOptions.env = refreshQueryEnvFromProcess(queryOptions.env, childEnv, {
           refreshAutoCompactWindow: true,
           clearProviderManaged: true,

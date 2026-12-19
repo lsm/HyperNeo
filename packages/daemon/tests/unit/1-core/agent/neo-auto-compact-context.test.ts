@@ -7,6 +7,10 @@ import {
   getModelInfo,
   setModelsCache,
 } from '../../../../src/lib/model-service';
+import { neoCompactionView } from '../../../../src/lib/neo/session-policy';
+import type { Database } from '../../../../src/storage/database';
+import { createNeoTables } from '../../../../src/storage/schema/neo';
+import { Database as SQLite } from '../../../../src/storage/sqlite-compat';
 
 const model = {
   id: 'fixture-selected',
@@ -78,3 +82,45 @@ test.each([
     expect(info?.autoCompactPercentOverride).toBeUndefined();
   }
 );
+
+test('a saved Neo percentage leaves the turn-end threshold to the hard limit', async () => {
+  const native = { ...model, provider: 'anthropic' } as ModelInfo;
+  setModelsCache(new Map([['global', [native]]]));
+  const sqlite = new SQLite(':memory:');
+  try {
+    createNeoTables(sqlite);
+    sqlite
+      .prepare('INSERT INTO neo_session_bindings (session_id,concern_id,kind) VALUES (?,NULL,?)')
+      .run('neo:fixture', 'neo');
+    const db = { getDatabase: () => sqlite } as unknown as Database;
+    const response = {
+      model: native.id,
+      totalTokens: 290_000,
+      maxTokens: 1_000_000,
+      rawMaxTokens: 1_000_000,
+      percentage: 29,
+      categories: [],
+      memoryFiles: [],
+      mcpTools: [],
+      agents: [],
+      gridRows: [],
+      apiUsage: null,
+      isAutoCompactEnabled: true,
+      autoCompactThreshold: 300_000,
+    } as SDKControlGetContextUsageResponse;
+    const query = { getContextUsage: async () => response } as unknown as Query;
+    const threshold = async (id: string) => {
+      const session = {
+        id,
+        config: { model: native.id, provider: 'anthropic', autoCompactPercent: 10 },
+        metadata: {},
+      } as Session;
+      const info = await getSessionContextModelInfo(neoCompactionView(db, session));
+      return (await new ContextFetcher(id).fetch(query, info))?.autoCompactThreshold;
+    };
+    expect(await threshold('neo:fixture')).toBe(300_000);
+    expect(await threshold('ordinary')).toBe(100_000);
+  } finally {
+    sqlite.close();
+  }
+});

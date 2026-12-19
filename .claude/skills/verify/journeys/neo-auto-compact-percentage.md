@@ -6,7 +6,9 @@ primary model. If neither is set, the provider keeps its native threshold. Busy
 sessions apply the pending value at idle. A model switch that changes the
 percentage starts a fresh SDK query so it receives the new threshold.
 
-For live SDK readback, set `VERIFY_CLAUDE` to the pinned native executable and run:
+Neo's own SDK query no longer takes this percentage: its mid-turn compaction
+follows the hard limit ([Neo hard limit journey](neo-hard-limit.md)). For live
+SDK readback, set `VERIFY_CLAUDE` to the pinned native executable and run:
 
 ```bash
 bash .claude/skills/verify/proof-run.sh /tmp/neo-active-model-compact-fresh \
@@ -14,17 +16,13 @@ bash .claude/skills/verify/proof-run.sh /tmp/neo-active-model-compact-fresh \
 ```
 
 The isolated daemon saves Neo's 35% default through authenticated RPC. The
-1M Opus 5.5 query reports 350,000 tokens. Finish a synthetic Opus turn at
-349,000 input tokens and require the turn-end decision log to report both
-the effective and SDK thresholds at 350,000 with reason `below_threshold`.
-A 1M Sonnet fallback without a percentage also reports 350,000 tokens. Switch
-from the running primary to the same fallback using its `sonnet` alias after
-giving its canonical model entry an explicit 42%. Require a fresh SDK query at
-420,000 tokens. Both values must appear in
-the startup log. Save 55% during a restart while the ordinary session config
-still says 42%. Once the SDK is running at 550,000 tokens, switch to the model
-configured for 42% before applying the pending session setting. The new SDK
-must report 420,000. Read `neo-active-model-compact.json` and `run-status.json`.
+1M Opus 5.5 query reports 300,000 tokens, the hard limit. Finish a synthetic Opus
+turn at 190,000 input tokens. Require one turn-end compaction at the 150,000 soft
+threshold, an SDK threshold of 300,000 and a subsequent compact boundary. A 1M
+Sonnet fallback without a percentage also reports 300,000 tokens. Give its
+canonical model entry an explicit 42% and switch back to it through its `sonnet`
+alias: the SDK still reports 300,000, and no startup log names 350,000 or
+420,000. Read `neo-active-model-compact.json` and `run-status.json`.
 
 Run the repeatable RPC proof and focused contracts from the worktree root:
 
@@ -38,9 +36,10 @@ loopback daemon, uses synthetic model metadata and makes no provider requests.
 Its resources close in finally. No live daemon, credentials or real DB are used.
 
 The RPC proof checks that Neo's preference and an ordinary session's setting
-both defer a busy-session change until idle. With a 1M model and 70%, each has a
-700K context budget and the same SDK window adjustment; no compaction is forced
-at 699,999 tokens, and the threshold triggers at 700K. An ordinary session with
+both defer a busy-session change until idle. With a 1M model and 70%, the stored
+setting resolves to a 700K budget; no compaction is forced at 699,999 tokens, and
+the threshold triggers at 700K. The ordinary session builds that SDK window; Neo's
+live query and turn-end check ignore the stored percentage. An ordinary session with
 no override retains its default. Neo preferences still clamp 1 to 10 and 101 to
 100, reject non-integers, preserve the setting across reopening, and expose the
 same preference/snapshot API used by the Settings page in #8121.

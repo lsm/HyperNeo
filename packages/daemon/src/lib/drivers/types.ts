@@ -520,7 +520,8 @@ export interface WorkAdapter {
   ) => Promise<Result<RemoteControlWorkValue>>;
   readonly compact?: (
     ref: WorkRef,
-    context: WorkCallContext
+    context: WorkCallContext,
+    expectedTurnId?: string
   ) => Promise<Result<{ compacted: boolean; turnId?: string }>>;
   readonly cacheUntil?: (ref: WorkRef) => Promise<number | null>;
   readonly archive?: (
