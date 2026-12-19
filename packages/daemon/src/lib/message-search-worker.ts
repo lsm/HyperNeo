@@ -9,8 +9,7 @@ type SearchWorkerRequest = {
 };
 
 type SearchWorkerResponse =
-  | { id: string; result: MessageSearchResponse }
-  | { id: string; error: string };
+  { id: string; result: MessageSearchResponse } | { id: string; error: string };
 
 type WorkerGlobal = {
   onmessage: ((event: { data: SearchWorkerRequest }) => void | Promise<void>) | null;

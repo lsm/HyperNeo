@@ -58,10 +58,7 @@ export function emitMessageDeliveryLifecycleEvent(
 }
 
 export type ReclaimSkipOutcome =
-  | 'alreadyConsumed'
-  | 'alreadySubmitted'
-  | 'noContent'
-  | 'turn_terminated';
+  'alreadyConsumed' | 'alreadySubmitted' | 'noContent' | 'turn_terminated';
 
 export interface DeliveryMetricsSnapshot {
   feedsObserved: number;

@@ -25,9 +25,7 @@ export interface RateLimitManualRetryCtx {
 }
 
 export type RateLimitPersistedCooldownRead =
-  | { state: 'cooldown'; messageId?: string }
-  | { state: 'inactive' }
-  | { state: 'unreadable' };
+  { state: 'cooldown'; messageId?: string } | { state: 'inactive' } | { state: 'unreadable' };
 
 export function readRateLimitPersistedCooldown(
   db: RateLimitManualRetryDb,

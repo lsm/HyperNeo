@@ -26,10 +26,7 @@ export function admittedWatchedRepos(
 }
 
 export type PrResolutionOutcome =
-  | 'publish'
-  | 'ignore-no-pull-request'
-  | 'fail-rate-limited'
-  | 'fail-resolution';
+  'publish' | 'ignore-no-pull-request' | 'fail-rate-limited' | 'fail-resolution';
 
 export function classifyPrResolutionOutcome(args: {
   prNumbers: number[];

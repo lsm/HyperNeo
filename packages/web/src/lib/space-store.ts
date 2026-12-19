@@ -258,8 +258,7 @@ function toPaneAgentTemplate(template: SpaceAgentTemplate): SpaceLongHorizonAgen
 }
 
 export type DirectTaskStartResult =
-  | { accepted: true; jobId: string | null }
-  | { accepted: false; reason: string };
+  { accepted: true; jobId: string | null } | { accepted: false; reason: string };
 
 function requireSynchronousTransition(result: TaskTransitionResult): SpaceTask {
   if ('accepted' in result) throw new Error('Expected a synchronous task transition');
@@ -267,8 +266,7 @@ function requireSynchronousTransition(result: TaskTransitionResult): SpaceTask {
 }
 
 export type ReviewSubmissionResult =
-  | { accepted: true; jobId: string | null }
-  | { accepted: false; reason: string };
+  { accepted: true; jobId: string | null } | { accepted: false; reason: string };
 
 export function formatReviewSubmissionRejection(reason: string): string {
   if (reason === 'review_submission_invalid_transition') {
@@ -287,8 +285,7 @@ export function formatReviewSubmissionRejection(reason: string): string {
 }
 
 export type CancelTaskResult =
-  | { accepted: true; jobId: string | null }
-  | { accepted: false; reason: string };
+  { accepted: true; jobId: string | null } | { accepted: false; reason: string };
 
 function formatCancellationRejection(reason: string): string {
   if (reason === 'cancellation_invalid_transition') {
@@ -308,12 +305,9 @@ function isFinishedTaskStatus(status: SpaceTaskStatus | undefined): boolean {
 }
 
 export type CancelRejectionDecision =
-  | { kind: 'silent' }
-  | { kind: 'finished' }
-  | { kind: 'rejected'; message: string };
+  { kind: 'silent' } | { kind: 'finished' } | { kind: 'rejected'; message: string };
 type CancelRejectionGate =
-  | { value: SpaceTaskStatus | undefined }
-  | { reason: CancelRejectionDecision };
+  { value: SpaceTaskStatus | undefined } | { reason: CancelRejectionDecision };
 
 export function gateNotAlreadyCancelled(status: SpaceTaskStatus | undefined): CancelRejectionGate {
   return status === 'cancelled' ? { reason: { kind: 'silent' } } : { value: status };

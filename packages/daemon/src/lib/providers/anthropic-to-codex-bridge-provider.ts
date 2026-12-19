@@ -127,8 +127,7 @@ export interface OpenAIOAuthToken {
 }
 
 export type CodexRefreshResult =
-  | { ok: true; token: OpenAIOAuthToken }
-  | { ok: false; definitive: boolean };
+  { ok: true; token: OpenAIOAuthToken } | { ok: false; definitive: boolean };
 
 export async function refreshCodexToken(
   refreshToken: string,

@@ -13,9 +13,7 @@ import {
 const logger = new Logger('anthropic-messages-bridge-server');
 
 type SessionThinkingConfig =
-  | { type: 'enabled'; budget_tokens: number }
-  | { type: 'disabled' }
-  | undefined;
+  { type: 'enabled'; budget_tokens: number } | { type: 'disabled' } | undefined;
 
 export type AnthropicMessagesBridgeServer = {
   port: number;

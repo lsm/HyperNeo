@@ -6,14 +6,9 @@ type Compact = NonNullable<WorkAdapter['compact']>;
 export const WORKER_COMPACTION_TIMEOUT_MS = 180_000;
 
 export type WorkerReuseReason =
-  | 'other_ask'
-  | 'released'
-  | 'other_todo'
-  | 'cannot_compact'
-  | 'not_confirmed';
+  'other_ask' | 'released' | 'other_todo' | 'cannot_compact' | 'not_confirmed';
 export type WorkerReuseDecision =
-  | { action: 'send' | 'compact' }
-  | { action: 'fresh'; reason: WorkerReuseReason };
+  { action: 'send' | 'compact' } | { action: 'fresh'; reason: WorkerReuseReason };
 
 export function planCleanWorker(facts: {
   sameTodo: boolean;

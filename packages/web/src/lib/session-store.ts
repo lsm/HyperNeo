@@ -162,9 +162,7 @@ function slidOutOfWindow(
 }
 
 type MessageQuery =
-  | 'messages.bySession'
-  | 'messages.bySession.compact'
-  | 'messages.bySession.logical';
+  'messages.bySession' | 'messages.bySession.compact' | 'messages.bySession.logical';
 
 function messageQueryFor(mode: ChatDisplayMode): MessageQuery {
   return mode === 'full' ? 'messages.bySession' : 'messages.bySession.compact';

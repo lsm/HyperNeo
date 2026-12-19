@@ -9,8 +9,7 @@ import { getProviderRegistry, providerMayOfferModel } from '../providers/registr
 import { isValidThinkingLevel } from './field-validation.ts';
 
 export type SpaceAgentResult<T> =
-  | { ok: true; value: T }
-  | { ok: false; error: string; details?: string[] };
+  { ok: true; value: T } | { ok: false; error: string; details?: string[] };
 
 export function validateSpaceAgentTools(tools: string[]): string | null {
   const invalid = tools.filter((t) => !isKnownToolEntry(t));

@@ -17,10 +17,7 @@ import type { ExternalEvent, ExternalEventRecord } from './types.ts';
 export const SESSION_EVENT_ORIGIN = 'external_event';
 
 export type SessionEventSkip =
-  | 'not_session_scope'
-  | 'event_missing'
-  | 'not_feedback'
-  | 'no_subscribers';
+  'not_session_scope' | 'event_missing' | 'not_feedback' | 'no_subscribers';
 
 export interface SessionEventDelivery {
   sessionId: string;

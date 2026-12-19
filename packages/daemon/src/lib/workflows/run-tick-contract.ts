@@ -35,11 +35,7 @@ export interface SpawnPendingExecutionsOutcome {
 }
 
 export type TickSkipReason =
-  | 'missing_run'
-  | 'no_run_context'
-  | 'rate_or_usage_limited'
-  | 'task_stopped'
-  | 'no_executions';
+  'missing_run' | 'no_run_context' | 'rate_or_usage_limited' | 'task_stopped' | 'no_executions';
 
 export type SpaceWorkflowRunTickOutcome =
   | { action: 'skip'; reason: TickSkipReason }

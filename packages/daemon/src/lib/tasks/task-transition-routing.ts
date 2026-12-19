@@ -56,8 +56,7 @@ export interface TaskTargetGateInput {
 }
 
 export type TaskTargetGate =
-  | { action: 'reject'; reason: TaskTargetRejectReason; message: string }
-  | { action: 'proceed' };
+  { action: 'reject'; reason: TaskTargetRejectReason; message: string } | { action: 'proceed' };
 
 export function routeTaskTarget(input: TaskTargetGateInput): TaskTargetGate {
   if (!input.taskExists) {

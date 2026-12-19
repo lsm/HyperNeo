@@ -1,13 +1,7 @@
 import type { SendStatus } from './sdk-message-admission.ts';
 
 export type DeliveryTransitionAction =
-  | 'fail'
-  | 'fail_inclusive'
-  | 'consume'
-  | 'submit'
-  | 'reopen'
-  | 'retry'
-  | 'defer';
+  'fail' | 'fail_inclusive' | 'consume' | 'submit' | 'reopen' | 'retry' | 'defer';
 
 interface DeliveryTransitionRule {
   acceptedFrom: readonly SendStatus[];

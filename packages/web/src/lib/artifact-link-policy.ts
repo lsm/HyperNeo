@@ -1,9 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 
 export type ArtifactLinkDecision =
-  | { kind: 'anchor'; href: string }
-  | { kind: 'external'; url: string }
-  | { kind: 'refused' };
+  { kind: 'anchor'; href: string } | { kind: 'external'; url: string } | { kind: 'refused' };
 
 export type ArtifactImageDecision = { kind: 'admit'; src: string } | { kind: 'refused' };
 

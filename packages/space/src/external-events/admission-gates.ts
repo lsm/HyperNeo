@@ -10,9 +10,7 @@ export interface WorkflowTargetKey {
 }
 
 export type ExternalEventTaskDecision =
-  | { action: 'deliver' }
-  | { action: 'hold' }
-  | { action: 'fail'; reason: string };
+  { action: 'deliver' } | { action: 'hold' } | { action: 'fail'; reason: string };
 
 function isExecutionForTarget(
   execution: NodeExecution,

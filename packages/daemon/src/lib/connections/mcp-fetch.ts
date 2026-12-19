@@ -12,10 +12,7 @@ export type McpOAuthPreset = {
 };
 
 export type McpRefreshFailure =
-  | 'reconnect_needed'
-  | 'rate_limited'
-  | 'response_too_large'
-  | 'request_failed';
+  'reconnect_needed' | 'rate_limited' | 'response_too_large' | 'request_failed';
 
 const grantParams = ['code', 'code_verifier', 'refresh_token', 'client_secret'];
 const slackErrors: Record<string, [number, string]> = {

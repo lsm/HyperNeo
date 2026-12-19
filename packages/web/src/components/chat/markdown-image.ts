@@ -7,8 +7,7 @@ export type MarkdownImageCandidate = {
 };
 
 export type MarkdownImageAdmission =
-  | { kind: 'admit'; src: string; alt: string; title: string }
-  | { kind: 'downgrade'; text: string };
+  { kind: 'admit'; src: string; alt: string; title: string } | { kind: 'downgrade'; text: string };
 
 type AdmissionGate = { value: MarkdownImageCandidate } | { reason: MarkdownImageAdmission };
 

@@ -1,7 +1,5 @@
 export type SessionOpenDecision =
-  | { mode: 'new' }
-  | { mode: 'reopen'; nativeSessionId: string }
-  | { mode: 'unavailable' };
+  { mode: 'new' } | { mode: 'reopen'; nativeSessionId: string } | { mode: 'unavailable' };
 
 export function decideSessionOpen(input: {
   nativeSessionId: string | undefined;

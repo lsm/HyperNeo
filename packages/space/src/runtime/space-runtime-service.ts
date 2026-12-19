@@ -132,13 +132,10 @@ function applyBuiltAgentSessionConfig(
 }
 
 type LongTermAgentAdmission =
-  | { state: 'accepted'; mailboxEntryId: string }
-  | { state: 'rejected'; reason: string };
+  { state: 'accepted'; mailboxEntryId: string } | { state: 'rejected'; reason: string };
 
 type LongTermAgentDirectDelivery =
-  | { state: 'delivered'; sessionId: string }
-  | { state: 'recipient_stale' }
-  | { state: 'failed' };
+  { state: 'delivered'; sessionId: string } | { state: 'recipient_stale' } | { state: 'failed' };
 
 type LongTermAgentQueueing =
   | { state: 'delivered'; sessionId: string }

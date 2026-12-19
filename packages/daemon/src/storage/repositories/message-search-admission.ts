@@ -74,15 +74,10 @@ export function isMessageSearchIndexEligible(
 }
 
 export type MessageSearchSkipReason =
-  | 'superseded'
-  | 'non_searchable_type'
-  | 'ineligible'
-  | 'empty_body'
-  | 'user_status_not_searchable';
+  'superseded' | 'non_searchable_type' | 'ineligible' | 'empty_body' | 'user_status_not_searchable';
 
 export type MessageSearchAdmissionDecision =
-  | { action: 'skip'; reason: MessageSearchSkipReason }
-  | { action: 'index' };
+  { action: 'skip'; reason: MessageSearchSkipReason } | { action: 'index' };
 
 export type MessageSearchAdmissionFact = boolean | (() => boolean);
 

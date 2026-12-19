@@ -31,8 +31,7 @@ const turn = (_messageId: string, _human = true): OperationCaller => ({
 type Receipt = { ok: true; matter: NeoAsk; todos: NeoTodo[] } | { ok: false; reason: string };
 
 type ProposalReceipt =
-  | { ok: true; proposal: { questionId: string } }
-  | { ok: false; reason: string };
+  { ok: true; proposal: { questionId: string } } | { ok: false; reason: string };
 
 function setup(language?: 'en' | 'zh-Hans') {
   const db = new Database(':memory:');

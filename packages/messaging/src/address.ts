@@ -26,11 +26,7 @@ export type ChannelAddress = {
 };
 
 export type ParsedAddress =
-  | HandleAddress
-  | RoleAddress
-  | SessionAddress
-  | WorkerAddress
-  | ChannelAddress;
+  HandleAddress | RoleAddress | SessionAddress | WorkerAddress | ChannelAddress;
 
 const WORKER_PREFIX = '@worker:';
 const ROLE_PREFIX = '@role:';

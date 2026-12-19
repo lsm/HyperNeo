@@ -108,14 +108,7 @@ export type NeoTodoState = 'todo' | 'doing' | 'blocked' | 'done' | 'removed';
 export type NeoTodoPriority = 'low' | 'normal' | 'high' | 'urgent';
 
 export type NeoTodoBlocker =
-  | 'check'
-  | 'worker'
-  | 'failure'
-  | 'environment'
-  | 'stalled'
-  | 'worktree'
-  | 'held'
-  | 'waiting';
+  'check' | 'worker' | 'failure' | 'environment' | 'stalled' | 'worktree' | 'held' | 'waiting';
 
 export type NeoPlanSubject = {
   revision: string;

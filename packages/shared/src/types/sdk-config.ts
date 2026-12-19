@@ -1,9 +1,7 @@
 import type { SettingSource, PermissionMode } from './settings.ts';
 
 export type ThinkingConfig =
-  | { type: 'adaptive' }
-  | { type: 'enabled'; budgetTokens: number }
-  | { type: 'disabled' };
+  { type: 'adaptive' } | { type: 'enabled'; budgetTokens: number } | { type: 'disabled' };
 
 export interface ModelSettings {
   model?: string;

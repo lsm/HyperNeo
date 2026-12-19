@@ -172,12 +172,7 @@ interface GitHubHookResponse {
 }
 
 export type GitHubHealthEventTypeKey =
-  | 'status'
-  | 'review_thread'
-  | 'deployment'
-  | 'check_suite'
-  | 'merge_group'
-  | 'branch_protection';
+  'status' | 'review_thread' | 'deployment' | 'check_suite' | 'merge_group' | 'branch_protection';
 
 const GITHUB_HEALTH_EVENT_TYPES: ReadonlyArray<{ key: GitHubHealthEventTypeKey; label: string }> = [
   { key: 'status', label: 'Commit status' },

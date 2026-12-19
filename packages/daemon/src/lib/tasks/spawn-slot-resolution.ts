@@ -224,9 +224,7 @@ export function resolveSpawnWorkspace(input: {
 }
 
 export type WorktreeFailureDecision =
-  | { kind: 'own_folder'; path: string }
-  | { kind: 'permanent' }
-  | { kind: 'retryable' };
+  { kind: 'own_folder'; path: string } | { kind: 'permanent' } | { kind: 'retryable' };
 
 export function decideWorktreeFailure(input: {
   notGitRepository: boolean;

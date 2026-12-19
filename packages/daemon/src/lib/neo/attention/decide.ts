@@ -33,8 +33,7 @@ export interface NeoAttentionKind {
 }
 
 export type NeoAttentionDecision =
-  | { value: { level: NeoAttentionLevel; step: number } }
-  | { reason: string };
+  { value: { level: NeoAttentionLevel; step: number } } | { reason: string };
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

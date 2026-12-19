@@ -6,13 +6,7 @@ export const currentSpaceSessionIdSignal = signal<string | null>(null);
 export const currentSpaceTaskIdSignal = signal<string | null>(null);
 export const currentSpaceAgentHandleSignal = signal<string | null>(null);
 export type SpaceViewMode =
-  | 'overview'
-  | 'goals'
-  | 'tasks'
-  | 'forge'
-  | 'configure'
-  | 'agents'
-  | 'memories';
+  'overview' | 'goals' | 'tasks' | 'forge' | 'configure' | 'agents' | 'memories';
 export const currentSpaceViewModeSignal = signal<SpaceViewMode>('overview');
 
 export type SpaceSettingsTab =

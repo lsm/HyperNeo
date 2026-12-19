@@ -11,8 +11,7 @@ interface JsonRpcResponseBase {
 }
 
 export type JsonRpcResponse<T = unknown> =
-  | ({ result: T } & JsonRpcResponseBase)
-  | ({ error: JsonRpcError } & JsonRpcResponseBase);
+  ({ result: T } & JsonRpcResponseBase) | ({ error: JsonRpcError } & JsonRpcResponseBase);
 
 export interface JsonRpcNotification<T = unknown> {
   jsonrpc: '2.0';

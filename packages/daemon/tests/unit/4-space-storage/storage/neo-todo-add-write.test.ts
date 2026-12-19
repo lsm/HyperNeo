@@ -10,8 +10,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 type Receipt =
-  | { ok: false; reason: string }
-  | { ok: true; todo?: NeoTodo; start?: string; records?: string[] };
+  { ok: false; reason: string } | { ok: true; todo?: NeoTodo; start?: string; records?: string[] };
 describe('Whole todo-add writer', () => {
   let db: Database;
   let gateway: DbGateway;

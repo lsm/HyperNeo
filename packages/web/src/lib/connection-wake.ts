@@ -1,10 +1,5 @@
 export type ConnectionWakeEvent =
-  | 'hidden'
-  | 'hidden_settled'
-  | 'visible'
-  | 'pageshow'
-  | 'network'
-  | 'online_settled';
+  'hidden' | 'hidden_settled' | 'visible' | 'pageshow' | 'network' | 'online_settled';
 
 export interface ConnectionWakeState {
   hidden: boolean;

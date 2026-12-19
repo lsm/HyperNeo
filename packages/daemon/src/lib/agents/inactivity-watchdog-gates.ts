@@ -211,10 +211,7 @@ export function decideInactivityNag(input: InactivityWatchdogInput): InactivityN
   return inactivityWatchdogOutcome(runInactivityWatchdog(input));
 }
 export type InactivityNagDeliveryStage =
-  | 'pre_admission_failure'
-  | 'accepted'
-  | 'consumed'
-  | 'terminal_failure';
+  'pre_admission_failure' | 'accepted' | 'consumed' | 'terminal_failure';
 
 export interface InactivityNagWindowReset {
   resetWindow: boolean;

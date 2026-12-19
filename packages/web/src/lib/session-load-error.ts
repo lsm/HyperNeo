@@ -1,11 +1,7 @@
 import type { ConnectionState } from './state';
 
 export type SessionLoadErrorKind =
-  | 'disconnected'
-  | 'timeout'
-  | 'not-found'
-  | 'unauthorized'
-  | 'unknown';
+  'disconnected' | 'timeout' | 'not-found' | 'unauthorized' | 'unknown';
 
 export type SessionUnavailableKind = SessionLoadErrorKind | 'archived' | 'terminated';
 

@@ -12,13 +12,7 @@ export const ticketHash = hash;
 export const proofMessage = (requestId: string, bindNonce: string) => `${requestId}:${bindNonce}`;
 
 export type PairingRequestState =
-  | 'pending'
-  | 'bound'
-  | 'approved'
-  | 'granted'
-  | 'denied'
-  | 'cancelled'
-  | 'expired';
+  'pending' | 'bound' | 'approved' | 'granted' | 'denied' | 'cancelled' | 'expired';
 
 export interface PairingRequestRow {
   id: string;

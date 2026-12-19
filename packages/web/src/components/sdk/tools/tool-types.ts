@@ -6,15 +6,7 @@ export type ToolCardVariant = 'compact' | 'default' | 'detailed' | 'inline';
 export type ToolIconSize = 'xs' | 'sm' | 'md' | 'lg' | 'xl';
 
 export type ToolCategory =
-  | 'file'
-  | 'search'
-  | 'terminal'
-  | 'agent'
-  | 'web'
-  | 'todo'
-  | 'mcp'
-  | 'system'
-  | 'unknown';
+  'file' | 'search' | 'terminal' | 'agent' | 'web' | 'todo' | 'mcp' | 'system' | 'unknown';
 
 export interface ToolConfig {
   displayName?: string;

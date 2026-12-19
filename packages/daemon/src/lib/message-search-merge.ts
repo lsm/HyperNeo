@@ -17,11 +17,7 @@ type MergeWorkerResponse = {
 };
 
 export type MessageSearchMergeStatus =
-  | 'merged'
-  | 'failed'
-  | 'worker-unavailable'
-  | 'timeout'
-  | 'cancelled';
+  'merged' | 'failed' | 'worker-unavailable' | 'timeout' | 'cancelled';
 
 export interface MessageSearchMergeHandle {
   promise: Promise<MessageSearchMergeStatus>;

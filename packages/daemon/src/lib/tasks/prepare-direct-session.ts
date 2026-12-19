@@ -32,9 +32,7 @@ export interface DirectPreparation {
 }
 export type PreparedDirectSession = { attempt: DirectTaskAttempt; session: AgentSession };
 type PreparationFailure =
-  | 'direct_attempt_unavailable'
-  | 'direct_session_conflict'
-  | 'direct_session_unavailable';
+  'direct_attempt_unavailable' | 'direct_session_conflict' | 'direct_session_unavailable';
 
 export function requireReservedDirectTask(
   attempt: DirectTaskAttempt | null,

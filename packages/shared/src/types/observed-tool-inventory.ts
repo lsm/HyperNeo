@@ -1,10 +1,5 @@
 export type ObservedMcpStatus =
-  | 'connected'
-  | 'failed'
-  | 'needs-auth'
-  | 'pending'
-  | 'disabled'
-  | 'unverified';
+  'connected' | 'failed' | 'needs-auth' | 'pending' | 'disabled' | 'unverified';
 
 export interface ObservedMcpServer {
   name: string;

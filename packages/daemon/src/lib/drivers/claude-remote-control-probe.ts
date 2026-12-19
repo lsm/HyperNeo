@@ -37,10 +37,7 @@ const NativeSwitch = z.object({
 
 export type ClaudeRemoteControlRead = 'on' | 'off' | 'unavailable';
 export type ClaudeRemoteControlSwitch =
-  | 'accepted'
-  | 'refused'
-  | 'permission_denied'
-  | 'unavailable';
+  'accepted' | 'refused' | 'permission_denied' | 'unavailable';
 type Receipt = WorkDelivery['receipt'];
 const HELPER_QUESTION: WorkCallContext = {
   from: 'system',

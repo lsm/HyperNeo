@@ -6,12 +6,7 @@ import { generateUUID } from '@hyperneo/shared';
 import { runMigration422 } from '../schema/m422-tool-continuation-expiry-indexes.ts';
 
 export type ToolContinuationStatus =
-  | 'active'
-  | 'waiting_rebind'
-  | 'rebound'
-  | 'failed'
-  | 'expired'
-  | 'consumed';
+  'active' | 'waiting_rebind' | 'rebound' | 'failed' | 'expired' | 'consumed';
 
 export type ContinuationInboxStatus = 'pending' | 'rebound' | 'failed' | 'expired';
 

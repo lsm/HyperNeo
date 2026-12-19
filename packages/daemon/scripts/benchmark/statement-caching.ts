@@ -25,12 +25,7 @@ const GET_SQL = `SELECT id, sdk_message, timestamp FROM sdk_messages
   LIMIT 1`;
 
 type Variant =
-  | 'fresh-insert'
-  | 'cached-insert'
-  | 'fresh-select'
-  | 'cached-select'
-  | 'fresh-get'
-  | 'cached-get';
+  'fresh-insert' | 'cached-insert' | 'fresh-select' | 'cached-select' | 'fresh-get' | 'cached-get';
 
 type Measurement = {
   nsPerOp: number;

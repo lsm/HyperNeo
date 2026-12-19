@@ -2,11 +2,7 @@ import { sdkMessageBodyAt } from '../../storage/repositories/sdk-message-body-re
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 
 export type SpaceSessionStatusFilter =
-  | 'active'
-  | 'idle'
-  | 'waiting_for_input'
-  | 'error'
-  | 'archived';
+  'active' | 'idle' | 'waiting_for_input' | 'error' | 'archived';
 
 export type SpaceSessionTypeFilter = 'worker' | 'agent';
 

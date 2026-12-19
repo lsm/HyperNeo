@@ -18,8 +18,7 @@ export type NeoInputReads = {
 export const noNeoInputReads: NeoInputReads = { input: () => null, publication: () => null };
 
 export type NeoInputBinding<T = never> =
-  | { value: { matterId: string } | T }
-  | { reason: { ok: false; reason: string } };
+  { value: { matterId: string } | T } | { reason: { ok: false; reason: string } };
 
 export const neoInputWords = (content: NeoConversationAsk['content']) =>
   typeof content === 'string'
@@ -52,11 +51,7 @@ type Request = {
   standaloneQuestion?: boolean;
 };
 type Plan =
-  | { use: string }
-  | { bind: string }
-  | { open: true }
-  | { standalone: true }
-  | { refuse: string };
+  { use: string } | { bind: string } | { open: true } | { standalone: true } | { refuse: string };
 const mismatch = (input: string | undefined, owner: string, target: string) =>
   `ask_mismatch: input ${input} belongs to ask ${owner}, not ${target}. Use the owning ask.`;
 const settled = 'ask_settled: this ask is no longer open. Omit askId to open a new card.';

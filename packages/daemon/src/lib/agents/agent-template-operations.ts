@@ -456,8 +456,7 @@ type CreateFromTemplateInput = z.infer<typeof createFromTemplateInputSchema>;
 type TemplateMutationResult = { template: SpaceAgentTemplate } | AgentRejection;
 type DeleteTemplateResult = { deleted: string } | AgentRejection;
 type ListTemplatesResult =
-  | { templates: z.infer<typeof AgentTemplateListEntrySchema>[] }
-  | AgentRejection;
+  { templates: z.infer<typeof AgentTemplateListEntrySchema>[] } | AgentRejection;
 type SeededSubscription = { source: string; topic: string };
 type SkippedSubscription = { source: string; topic: string; reason: string };
 type SeededReminder = { title: string };

@@ -3,13 +3,10 @@ import type { Rejected, Result, WorkDetail, WorkStatus } from './types.ts';
 import { reject } from './work-operations.ts';
 
 export type CodexRolloutTurn =
-  | { state: 'open'; turnId: string }
-  | { state: 'closed' }
-  | { state: 'unknown' };
+  { state: 'open'; turnId: string } | { state: 'closed' } | { state: 'unknown' };
 
 export type CodexStatusDecision =
-  | { outcome: Result<WorkDetail> }
-  | { busy: { rolloutTurn?: string } };
+  { outcome: Result<WorkDetail> } | { busy: { rolloutTurn?: string } };
 
 function liveCodexStatus(
   rollout: CodexRolloutTurn,

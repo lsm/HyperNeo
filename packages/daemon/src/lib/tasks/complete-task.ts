@@ -14,8 +14,7 @@ const warnEmit = (error: unknown) => log.warn('Failed to emit space.task.updated
 type Input = { taskId: string; result?: string };
 
 export type CompletionResult =
-  | { accepted: true; task: SpaceTask }
-  | { accepted: false; reason: string; detail?: string };
+  { accepted: true; task: SpaceTask } | { accepted: false; reason: string; detail?: string };
 export type TaskCompletion = (input: Input, caller: OperationCaller) => Promise<CompletionResult>;
 
 const reject = (reason: string, detail?: string) => ({

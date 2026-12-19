@@ -9,8 +9,7 @@ import { ArtifactLimitsSchema } from './file-contracts.ts';
 import type { StorageAdmission } from './capture-admission.ts';
 
 type CaptureSource =
-  | Uint8Array
-  | { size: number; write: (file: FileHandle) => Promise<string | null> };
+  Uint8Array | { size: number; write: (file: FileHandle) => Promise<string | null> };
 export type ArtifactCapture = (
   source: CaptureSource,
   admit: StorageAdmission,

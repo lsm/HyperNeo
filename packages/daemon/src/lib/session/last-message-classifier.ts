@@ -2,8 +2,7 @@ import { isRecord } from '../record.ts';
 import { getSdkResultOriginKind, type SDKMessage } from '@hyperneo/shared/sdk';
 
 export type LastMessageClassification =
-  | { terminal: true; reason: string }
-  | { terminal: false; reason: string };
+  { terminal: true; reason: string } | { terminal: false; reason: string };
 
 export function classifyLastMessageForIdleAgent(
   message: SDKMessage | null | undefined

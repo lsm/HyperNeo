@@ -28,10 +28,7 @@ export type TransitionTaskRejection =
   | 'completion_requires_review';
 
 export type TransitionTaskOutput =
-  | TransitionResult
-  | TransitionTaskRejection
-  | TaskMutationDenial
-  | DirectOutcomeAcknowledgement;
+  TransitionResult | TransitionTaskRejection | TaskMutationDenial | DirectOutcomeAcknowledgement;
 
 export const StandaloneTransitionTaskInputSchema = z
   .object({

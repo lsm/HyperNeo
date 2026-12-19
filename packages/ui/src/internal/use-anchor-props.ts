@@ -7,8 +7,7 @@ export type Placement = 'top' | 'right' | 'bottom' | 'left';
 export type AnchorTo = `${Placement}` | `${Placement} ${Align}`;
 
 export type AnchorToWithSelection =
-  | `${Placement | 'selection'}`
-  | `${Placement | 'selection'} ${Align}`;
+  `${Placement | 'selection'}` | `${Placement | 'selection'} ${Align}`;
 
 type BaseAnchorProps = {
   gap: number | string;

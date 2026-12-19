@@ -1,13 +1,7 @@
 import type { AgentProcessingState } from '@hyperneo/shared';
 
 export type SessionProcessingTone =
-  | 'neutral'
-  | 'info'
-  | 'progress'
-  | 'success'
-  | 'warning'
-  | 'danger'
-  | 'special';
+  'neutral' | 'info' | 'progress' | 'success' | 'warning' | 'danger' | 'special';
 
 export interface SessionProcessingClasses {
   bg: string;

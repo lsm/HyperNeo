@@ -13,8 +13,7 @@ export interface PostApprovalRoutesValidationInput {
 }
 
 export type PostApprovalValidationResult =
-  | { ok: true }
-  | { ok: false; error: string; eligibleTargets: string[] };
+  { ok: true } | { ok: false; error: string; eligibleTargets: string[] };
 
 export function collectEligiblePostApprovalTargets(
   nodes: Array<WorkflowNode | WorkflowNodeInput>

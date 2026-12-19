@@ -19,8 +19,7 @@ type Failure = {
   reason: 'missing-definition' | 'ambiguous-alias' | 'selection_version_unsupported';
 };
 export type LegacyToolPreferenceResult =
-  | Failure
-  | { ok: true; changes: Array<{ key: SessionToolChoiceKey; selected: boolean }> };
+  Failure | { ok: true; changes: Array<{ key: SessionToolChoiceKey; selected: boolean }> };
 type DefaultEdits = Extract<LegacyToolPreferenceResult, { ok: true }>['changes'];
 type DefaultUpdate = { ok: true; selection: SessionToolSelection } | Failure;
 function gateDefaults(

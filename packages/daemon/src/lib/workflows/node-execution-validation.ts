@@ -11,8 +11,7 @@ import { migratedAgentTemplateKey } from '../agents/template-synthesis.ts';
 import { TransientSpawnError } from '../session/transient-spawn-error.ts';
 
 export type ExecutionWorkflowValidationResult =
-  | { valid: true }
-  | { valid: false; reason: string; permanent: true };
+  { valid: true } | { valid: false; reason: string; permanent: true };
 
 export const SPAWN_BINDABLE_EXECUTION_STATUSES: readonly NodeExecutionStatus[] = [
   'pending',

@@ -7,12 +7,7 @@ import { Button } from '../ui/Button.tsx';
 import { Spinner } from '../ui/Spinner.tsx';
 
 export type GitHubHealthEventTypeKey =
-  | 'status'
-  | 'review_thread'
-  | 'deployment'
-  | 'check_suite'
-  | 'merge_group'
-  | 'branch_protection';
+  'status' | 'review_thread' | 'deployment' | 'check_suite' | 'merge_group' | 'branch_protection';
 
 export interface GitHubHealthSnapshot {
   source: 'github';

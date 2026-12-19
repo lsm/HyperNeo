@@ -11,9 +11,7 @@ import { reject } from './work-operations.ts';
 
 type Runtime = NonNullable<Awaited<ReturnType<typeof createClaudeDesktopModsRuntime>>>;
 type Action =
-  | { kind: 'submit'; text: string }
-  | { kind: 'stop' }
-  | { kind: 'withdraw'; id: string };
+  { kind: 'submit'; text: string } | { kind: 'stop' } | { kind: 'withdraw'; id: string };
 type Outcome = Result<WorkDelivery | WorkWithdrawal | { stopped: boolean }>;
 interface Deps {
   runtime: Runtime;

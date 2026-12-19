@@ -1,8 +1,7 @@
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
 
 export type AgentRecordResolution =
-  | { kind: 'long_horizon'; agent: SpaceLongHorizonAgent }
-  | { kind: 'missing' };
+  { kind: 'long_horizon'; agent: SpaceLongHorizonAgent } | { kind: 'missing' };
 
 export interface ResolveAgentRecordDeps {
   getLongHorizonAgent(agentId: string): SpaceLongHorizonAgent | null;

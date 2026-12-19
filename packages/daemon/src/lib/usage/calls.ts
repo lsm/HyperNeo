@@ -19,8 +19,7 @@ export interface UsageCompaction {
 }
 
 export type UsageEvent =
-  | { kind: 'call'; call: UsageCall }
-  | { kind: 'compaction'; compaction: UsageCompaction };
+  { kind: 'call'; call: UsageCall } | { kind: 'compaction'; compaction: UsageCompaction };
 
 export type UsageSourceId = 'claude' | 'codex';
 

@@ -6,10 +6,7 @@ const PRIVATE_MODE = 0o700;
 type RootFacts = { symlink: boolean; uid: number; mode: number } | undefined;
 
 export type DataRootStep =
-  | { refuse: string }
-  | { create: true }
-  | { tighten: number }
-  | { keep: true };
+  { refuse: string } | { create: true } | { tighten: number } | { keep: true };
 
 const octal = (mode: number) => mode.toString(8).padStart(4, '0');
 

@@ -1,9 +1,5 @@
 export type LiveQueryLifecycleStatus =
-  | 'subscribing'
-  | 'awaiting-snapshot'
-  | 'live'
-  | 'error-retry'
-  | 'disposed';
+  'subscribing' | 'awaiting-snapshot' | 'live' | 'error-retry' | 'disposed';
 
 export interface LiveQueryLifecycleConfig {
   snapshotRetryDelayMs: number;

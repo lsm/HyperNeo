@@ -25,8 +25,7 @@ const inputSchema = z
 
 type Input = z.infer<typeof inputSchema>;
 type TriggerResult =
-  | { accepted: true; goal: SpaceGoal; task: SpaceTask | null; queued: boolean }
-  | GoalRejection;
+  { accepted: true; goal: SpaceGoal; task: SpaceTask | null; queued: boolean } | GoalRejection;
 
 export interface GoalStateDependencies extends GoalCallerContext {
   readonly goalService: Pick<SpaceGoalService, 'getGoal' | 'createImmediateTask'>;
