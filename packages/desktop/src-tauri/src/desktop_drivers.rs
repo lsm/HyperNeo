@@ -4,6 +4,8 @@ mod action_guard;
 mod aim;
 #[path = "desktop_clipboard.rs"]
 mod clipboard;
+#[path = "desktop_commitment.rs"]
+mod commitment;
 #[path = "desktop_daemon_peer.rs"]
 mod peer;
 pub(crate) use peer::wait_unreaped;
