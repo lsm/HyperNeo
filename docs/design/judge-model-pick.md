@@ -31,7 +31,9 @@ beside the judge.
 1. Eligible lines. `rankStart` (`packages/daemon/src/lib/neo/packs/model-routing/pack.ts:559`)
    walks the same catalog models of the target's harness as today. Today it makes one candidate
    per model at a single fitted effort (`pack.ts:567`, `pack.ts:641-648`). Instead it makes one
-   candidate per (model, effort) pair, for every effort the model publishes. A saved route line
+   candidate per (model, effort) pair, for every effort the model publishes. A model that
+   publishes no effort levels gives one pair at medium, the default it gets today
+   (`pack.ts:641-648`). A saved route line
    that names an effort gives only that pair (`pack.ts:632-648`). For a local `codex-desktop`
    target, `modelTiers` entries outside the catalog stay candidates once the adapter check accepts
    them, as today (`size.ts:79-88`, `pack.ts:394-404`). `rankLines` then filters and orders the
@@ -45,7 +47,9 @@ beside the judge.
 4. Start. The picked pair becomes the start target. It is put first in the ranking with the
    judge's sentence as its reason, so the existing routing record stores it as
    `rankedFirst.reason` (`packages/shared/src/usage-routing/record.ts:44-53`). That record, on the
-   todo, is where the owner or Neo reads why a model was picked. No new field and no UI change.
+   todo, is where the owner or Neo reads why a model was picked. The record also stores the
+   judge call's tokens, `judgeTokens: { input, output }`, read from the usage on the SDK reply
+   (`runOneShotModel` returns it beside the text). That is the one new field. No UI change.
 
 Saved routes change meaning in one way: they no longer force the first line. Their order is
 shown to the judge in each line's `rankLines` reason ("leads by the saved route order"), and the
@@ -113,18 +117,25 @@ The estimate, plan and follow-up fields stay on todos, because other code reads 
 
 Tokens per finished todo fall. Before is every todo first started automatically (routing
 record `automatic: true`) and created in the 14 days before the Wire PR merges. After is the same
-for the 14 days after it merges. For each group, seven days after its window closes, divide the
-group's tokens (`usage.query` with `groupBy: "attribution"`, summing its `todo:<id>` groups) by the
-number of its todos in state `done`. The change meets the standard when after is lower than before.
-Failed todos and harder restarts add tokens without adding a finished todo, so a judge that picks
-too weak a line fails the standard as surely as one that picks too strong a line.
+for the 14 days after it merges. Both groups leave out any todo with a worker on an adapter that
+`usage.query` lists as `unavailable` (`packages/daemon/src/lib/usage/query.ts:104`), since its
+usage is unknown, not zero. For each group, seven days after its window closes, add the workers'
+tokens (`usage.query` with `groupBy: "attribution"`, its `todo:<id>` groups) and, for after, each
+todo's `judgeTokens`. Divide by the number of its todos in state `done`. The change meets the
+standard when after is lower than before. Failed todos and harder restarts add tokens without
+adding a finished todo, so a judge that picks too weak a line fails the standard as surely as one
+that picks too strong a line. A judge call that fails refuses the start before any record exists,
+so its tokens are left out; the count of `model_judge_failed` refusals in the after window is
+reported beside the result.
 
 ## Delivery
 
-1. Build. The judge module: model lookup, prompt, numbered list and reply check. It is tested and
-   exported, but nothing calls it yet. Estimate: 3 files, 110 lines, 140 test lines.
+1. Build. The judge module: model lookup, prompt, numbered list and reply check, and
+   `runOneShotModel` returning the reply's usage. It is tested and exported, but nothing calls it
+   yet. Estimate: 4 files, 125 lines, 150 test lines.
 2. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
-   leads the ranking with its reason, a failure refuses the start, and the two daemon strings
+   leads the ranking with its reason, the record gets `judgeTokens`, a failure refuses the start,
+   and the two daemon strings
    change. From this PR the table no longer decides. Estimate: 5 files, 100 lines, 140 test lines.
 3. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
    design text listed above. Estimate: 8 files, 15 added and about 200 removed, 120 test lines
