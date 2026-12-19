@@ -121,7 +121,7 @@ export function AddProviderModal({
   const [savingCustom, setSavingCustom] = useState(false);
   const [testingCustom, setTestingCustom] = useState(false);
   const [kimiRegion, setKimiRegion] = useState<'china' | 'global'>('china');
-  const { fetchingModels, fetchedModels, fetchModelsError, fetchedAt, handleFetchModels } =
+  const { fetchingModels, fetchedModels, fetchModelsError, handleFetchModels } =
     useFetchModels(customEditor);
 
   const isAdded = (providerId: string) => existingProviderIds.includes(providerId);
@@ -452,7 +452,6 @@ export function AddProviderModal({
           fetchingModels={fetchingModels}
           fetchedModels={fetchedModels}
           fetchModelsError={fetchModelsError}
-          fetchedAt={fetchedAt}
         />
       )}
 

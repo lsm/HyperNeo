@@ -260,7 +260,7 @@ export function ProvidersSettings() {
   useSignalEffect(() => {
     setCredentialStore(credentialStoreStatus.value);
   });
-  const { fetchingModels, fetchedModels, fetchModelsError, fetchedAt, handleFetchModels } =
+  const { fetchingModels, fetchedModels, fetchModelsError, handleFetchModels } =
     useFetchModels(customEditor);
 
   const loadProviders = async (showLoading = true) => {
@@ -1565,7 +1565,6 @@ export function ProvidersSettings() {
           fetchingModels={fetchingModels}
           fetchedModels={fetchedModels}
           fetchModelsError={fetchModelsError}
-          fetchedAt={fetchedAt}
         />
       )}
     </>
