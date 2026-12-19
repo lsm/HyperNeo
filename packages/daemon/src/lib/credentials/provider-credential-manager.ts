@@ -21,6 +21,7 @@ const PROVIDER_ENV_KEYS: Record<string, string[]> = {
   minimax: ['MINIMAX_API_KEY'],
   deepseek: ['DEEPSEEK_API_KEY'],
   openrouter: ['OPENROUTER_API_KEY'],
+  'command-code': ['COMMAND_CODE_API_KEY'],
   ollama: ['OLLAMA_API_KEY'],
   'ollama-cloud': ['OLLAMA_CLOUD_API_KEY'],
   'anthropic-codex': ['OPENAI_API_KEY'],

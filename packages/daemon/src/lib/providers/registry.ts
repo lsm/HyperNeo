@@ -5,6 +5,8 @@ import { isAnthropicSdkModelId } from './anthropic-sdk-models.js';
 
 const log = createLogger('hyperneo:providers:registry', { consoleDeltas: true });
 
+const CLAUDE_RESELLERS: ReadonlySet<string> = new Set(['anthropic-copilot', 'command-code']);
+
 function orderedOwnerCandidates(
   registry: Pick<ProviderRegistry, 'get' | 'getAll'>,
   modelId: string
@@ -22,7 +24,7 @@ function orderedOwnerCandidates(
     if (provider.id === 'anthropic') continue;
     if (
       anthropicFamily &&
-      (provider.id === 'anthropic-copilot' || provider.id.startsWith('custom:'))
+      (CLAUDE_RESELLERS.has(provider.id) || provider.id.startsWith('custom:'))
     ) {
       continue;
     }
