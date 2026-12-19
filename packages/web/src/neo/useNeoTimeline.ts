@@ -105,6 +105,7 @@ export function useNeoTimeline(rootSessionId: string | null) {
     let disposed = false;
     let inFlight = false;
     let pending = false;
+    let pendingReset = false;
     const carried = held.current;
     let value = carried?.conversationId === conversationId ? carried : empty(conversationId);
     let unsubscribe = () => {};
@@ -125,10 +126,15 @@ export function useNeoTimeline(rootSessionId: string | null) {
       .getHub()
       .then((hub) => {
         if (!current()) return;
-        const run = async (read: () => Promise<TimelineRead>, place: typeof placeTimelineHead) => {
+        const run = async (
+          read: () => Promise<TimelineRead>,
+          place: typeof placeTimelineHead,
+          reset = false
+        ) => {
           if (!current()) return;
           if (inFlight) {
             pending = true;
+            pendingReset ||= reset;
             return;
           }
           inFlight = true;
@@ -143,7 +149,12 @@ export function useNeoTimeline(rootSessionId: string | null) {
               ? place(start, result.page)
               : { ...start, status: 'unavailable' }
           );
-          if (pending && value.status === 'ready') void refresh();
+          if (pending) {
+            const again = pendingReset;
+            pending = false;
+            pendingReset = false;
+            void refresh(again);
+          }
         };
         const request = (limit: number, cursor?: string) =>
           readNeoTimeline(
@@ -181,7 +192,8 @@ export function useNeoTimeline(rootSessionId: string | null) {
         const refresh = (reset = false) =>
           run(
             reset ? () => request(HEAD) : readWindow,
-            reset ? placeTimelineReset : placeTimelineHead
+            reset ? placeTimelineReset : placeTimelineHead,
+            reset
           );
         earlier.current = () => {
           if (!value.hasEarlier || !value.firstCursor || value.status !== 'ready') return;

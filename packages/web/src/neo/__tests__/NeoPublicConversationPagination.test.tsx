@@ -11,6 +11,7 @@ const io = vi.hoisted(() => ({
   request: vi.fn(),
   listeners: new Set<() => void>(),
   names: [] as string[],
+  connection: null as null | ((state: string) => void),
 }));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
@@ -21,7 +22,12 @@ vi.mock('../../lib/connection-manager.ts', () => ({
         io.listeners.add(callback);
         return () => io.listeners.delete(callback);
       },
-      onConnection: () => () => {},
+      onConnection: (callback: (state: string) => void) => {
+        io.connection = callback;
+        return () => {
+          io.connection = null;
+        };
+      },
     }),
   },
 }));
@@ -218,6 +224,23 @@ describe('NeoPublicConversation saved pagination', () => {
     await waitFor(() => expect(io.request).toHaveBeenCalledTimes(3));
     await screen.findByRole('button', { name: 'Retry saved conversation' });
     expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(70);
+  });
+
+  it('runs a reconnect that arrived while a read was failing', async () => {
+    let fail: (error: Error) => void = () => {};
+    io.request.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          fail = reject;
+        })
+    );
+    render(<Probe />);
+    await waitFor(() => expect(io.request).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(io.connection).not.toBeNull());
+    io.connection?.('connected');
+    fail(new Error('Fictional dropped read'));
+    await screen.findByText('Fictional reply 51');
+    expect(io.request).toHaveBeenCalledTimes(2);
   });
 
   it('shows earlier history only when the owner can load it', () => {
