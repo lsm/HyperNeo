@@ -325,8 +325,17 @@ export function EditorModal({
           >
             Test connection
           </Button>
-          <span class="ml-auto min-w-0 truncate text-xs text-fg-muted">{problem}</span>
-          <Button size="sm" variant="ghost" onClick={onClose}>
+          {problem && (
+            <span class="order-first basis-full text-xs text-fg-muted sm:order-none sm:ml-auto sm:basis-auto">
+              {problem}
+            </span>
+          )}
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={onClose}
+            class={problem ? 'ml-auto sm:ml-0' : 'ml-auto'}
+          >
             Cancel
           </Button>
           <Button size="sm" onClick={onSave} loading={saving} disabled={!!problem}>

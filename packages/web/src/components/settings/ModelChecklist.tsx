@@ -25,7 +25,7 @@ export function ModelChecklist({
   const allShown = shown.length > 0 && shown.every((model) => checked.has(model.id));
 
   return (
-    <div class="overflow-hidden rounded-lg border border-line">
+    <div class="overflow-hidden rounded-xl border border-line bg-surface">
       <div class="flex items-center gap-3 border-b border-line px-3 py-2">
         {models.length >= SEARCH_FROM && (
           <input
