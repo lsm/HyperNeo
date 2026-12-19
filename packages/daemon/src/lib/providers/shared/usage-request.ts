@@ -17,9 +17,7 @@ export async function fetchUsageJson(options: {
   if (!response.ok) {
     throw new Error(`${providerName} usage request failed with status ${response.status}.`);
   }
-  try {
-    return await response.json();
-  } catch {
-    throw new Error(`${providerName} usage response was malformed.`);
-  }
+  const payload: unknown = await response.json().catch(() => null);
+  if (payload === null) throw new Error(`${providerName} usage response was malformed.`);
+  return payload;
 }

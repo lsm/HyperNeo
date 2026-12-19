@@ -212,6 +212,7 @@ export class GlmProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
+      credentialVersion: this.credentialsVersion,
       error: apiKey ? undefined : 'Set GLM_API_KEY or ZHIPU_API_KEY to enable GLM models.',
     });
   }
@@ -219,12 +220,16 @@ export class GlmProvider implements Provider {
   async getUsage(): Promise<ProviderUsageResult> {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('Z.ai API key not configured');
+    const credentialsVersion = this.credentialsVersion;
     const payload = await fetchUsageJson({
       url: GlmProvider.USAGE_URL,
       headers: { Authorization: apiKey },
       providerName: 'Z.ai',
       fetchImpl: this.fetchImpl,
     });
+    if (credentialsVersion !== this.credentialsVersion) {
+      throw new Error('Z.ai API key changed while reading the usage.');
+    }
     if (payload === null) {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }

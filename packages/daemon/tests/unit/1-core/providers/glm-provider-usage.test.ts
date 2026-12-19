@@ -67,6 +67,32 @@ describe('GlmProvider.getUsage', () => {
     }
   );
 
+  test('refuses usage read with a key that has been replaced since', async () => {
+    const { provider } = providerWith({
+      [URL]: () => {
+        provider.setCredentials({ type: 'api_key', apiKey: 'synthetic-next-key' });
+        return Response.json({
+          success: true,
+          data: { limits: [{ type: 'TOKENS_LIMIT', unit: 3, number: 5, percentage: 12 }] },
+        });
+      },
+    });
+    const before = (await provider.getAuthStatus()).credentialVersion;
+
+    await expect(provider.getUsage()).rejects.toThrow('key changed');
+    expect((await provider.getAuthStatus()).credentialVersion).not.toBe(before);
+  });
+
+  test('tells a refused request from an empty reply', async () => {
+    const refused = providerWith({ [URL]: () => new Response('', { status: 403 }) });
+    expect(await refused.provider.getUsage()).toEqual({
+      supported: false,
+      provider: 'glm',
+      reason: 'not_supported',
+    });
+    await expect(reply(null).provider.getUsage()).rejects.toThrow('malformed');
+  });
+
   test('throws on a malformed body and without a key', async () => {
     await expect(reply({ success: true }).provider.getUsage()).rejects.toThrow('malformed');
     await expect(new GlmProvider({}).getUsage()).rejects.toThrow('not configured');
