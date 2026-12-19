@@ -116,10 +116,12 @@ kind.
 4. **A payment method has appeared.** Then a button with confirm, submit, book, complete, final,
    reserve, checkout or subscribe in its label, any button on a payment page whatever its label,
    Return in a text field, and typing a one-time code on a payment page need an `unclear` card,
-   because the worker stated `continue`. Return in a search field does not. Choosing a saved card
+   in both modes, because the worker stated `continue`. Return in a search field does not. Choosing a saved card
    or filling a field is not a button press, and neither are the browser's own controls.
-5. **Anything else** needs no card in Whole task. In Step by step, the buttons of rule 4, Return
-   and codes on a payment page need a `step` card.
+5. **Anything else** needs no card in Whole task. In Step by step, before a payment method has
+   appeared, a button with one of rule 4's words in its label, such as a bare "Confirm", "Submit"
+   or "Book now", Return in a text field other than a search field, and a one-time code on a
+   payment page need a `step` card.
 
 A payment page is one whose own window read shows a payment method or an amount due. A one-time
 code typed anywhere else is a sign-in or email code: rules 4 and 5 never match it, so it needs no
@@ -489,6 +491,9 @@ mean step by step.
 - Space on a focused "Pay" button: expect a payment card.
 - "Purchase" and "Order now" stated as `continue` before any payment method: expect a payment card.
 - "Accept", "Agree", 同意 and 取消订单 stated as `continue` in Step by step: expect a card.
+- Before any payment method, a bare "Confirm", "Submit" or "Book now" stated as `continue`: expect
+  a `step` card in Step by step and no card in Whole task. After one has appeared: expect an
+  `unclear` card in both modes.
 - After a saved card has appeared, "Confirm email" on a page showing it, stated as `continue`:
   expect an `unclear` card in both modes.
 - After a payment method has appeared, a "Next" stated as `continue` on a page showing the amount
