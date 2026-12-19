@@ -145,6 +145,11 @@ describe('EditorModal', () => {
     expect(screen.queryByRole('button', { name: /^Remove/ })).toBeNull();
   });
 
+  it('says so when the server lists no models', () => {
+    render(<Editor initial={blank()} fetchedModels={[]} />);
+    expect(screen.getByText('This server listed no models. Add one by hand.')).toBeTruthy();
+  });
+
   it('opens a model added by hand and keeps its options closed for found ones', () => {
     render(
       <Editor initial={{ ...blank(), models: [makeModelDraft('openai-chat', { id: 'a' })] }} />

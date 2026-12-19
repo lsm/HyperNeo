@@ -413,9 +413,11 @@ export function EditorModal({
               ))}
             </div>
           ) : (
-            !fetchedModels && (
+            !fetchedModels?.length && (
               <p class="rounded-lg border border-dashed border-line px-3 py-5 text-center text-sm text-fg-muted">
-                Find the models this server offers, then choose the ones to use.
+                {fetchedModels
+                  ? 'This server listed no models. Add one by hand.'
+                  : 'Find the models this server offers, then choose the ones to use.'}
               </p>
             )
           )}
