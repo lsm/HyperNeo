@@ -50,8 +50,11 @@ export function commandCodeUsage(payload: unknown): {
     ...balance('Plan credits', [credits.monthlyCredits]),
     ...balance('Extra credits', [credits.purchasedCredits, credits.freeCredits]),
   ];
-  if (balances.length === 0 || (windowLimits?.limited && windows.length === 0)) {
-    throw new Error('Command Code usage response had no known credits or limits.');
+  if (windows.length === 0 && windowLimits?.limited) {
+    throw new Error('Command Code usage response was limited but named no window.');
+  }
+  if (windows.length === 0 && balances.length === 0) {
+    throw new Error('Command Code usage response had no known credits.');
   }
   return { windows, balances };
 }
