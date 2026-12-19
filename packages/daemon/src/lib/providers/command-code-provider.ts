@@ -203,18 +203,25 @@ export class CommandCodeProvider implements Provider {
     if (!apiKey) return [];
     await this.verifyCredentials(apiKey);
     try {
-      return await this.listRemoteModels();
+      return await this.loadCatalog();
     } catch {
       return this.entries().map(toModelInfo);
     }
   }
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
+    const apiKey = this.getApiKey();
+    if (apiKey) await this.verifyCredentials(apiKey);
+    return this.loadCatalog(options.force);
+  }
+
+  private async loadCatalog(force = false): Promise<ModelInfo[]> {
     const cached = this.catalog;
-    if (!options.force && cached && Date.now() - cached.at < PROVIDER_DISCOVERY_CACHE_TTL_MS) {
+    if (!force && cached && Date.now() - cached.at < PROVIDER_DISCOVERY_CACHE_TTL_MS) {
       return cached.entries.map(toModelInfo);
     }
     const response = await this.fetchImpl(CommandCodeProvider.MODEL_LIST_URL, {
+      headers: CommandCodeProvider.sessionHeaders(),
       signal: AbortSignal.timeout(MODEL_LIST_TIMEOUT_MS),
     });
     if (!response.ok) throw new Error(`Command Code model list failed (HTTP ${response.status})`);
@@ -260,7 +267,7 @@ export class CommandCodeProvider implements Provider {
 
   async ensureBridgeStarted(modelId: string, sessionConfig?: ProviderSessionConfig): Promise<void> {
     if (!this.catalog && Date.now() - this.listFailedAt >= MODEL_LIST_RETRY_MS) {
-      await this.listRemoteModels().catch(() => {
+      await this.loadCatalog().catch(() => {
         this.listFailedAt = Date.now();
       });
     }

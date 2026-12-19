@@ -68,12 +68,15 @@ describe('CommandCodeProvider', () => {
     expect(calls[0].headers.get('authorization')).toBe(`Bearer ${KEY}`);
     expect(calls[0].headers.get('CommandCode-Session-Id')).toBe('hyperneo-daemon');
     expect(calls[1].headers.get('authorization')).toBeNull();
+    expect(calls[1].headers.get('CommandCode-Session-Id')).toBe('hyperneo-daemon');
     await provider.getModels();
     expect(calls).toHaveLength(2);
   });
 
-  test('refuses a key without API access', async () => {
-    await expect(setup({ probe: 403 }).provider.getModels()).rejects.toThrow('HTTP 403');
+  test('refuses a key without API access, also on a forced refresh', async () => {
+    const { provider } = setup({ probe: 403 });
+    await expect(provider.getModels()).rejects.toThrow('HTTP 403');
+    await expect(provider.listRemoteModels({ force: true })).rejects.toThrow('HTTP 403');
   });
 
   test('offers the built-in list when the model list cannot be read', async () => {
