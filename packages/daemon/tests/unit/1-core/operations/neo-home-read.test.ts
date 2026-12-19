@@ -229,4 +229,38 @@ describe('Neo home read', () => {
     expect(await saved).toMatchObject({ ok: true });
     expect(await observed).toMatchObject({ ok: true, content });
   });
+  test('resolves the current home root on each operation call', async () => {
+    await writeFile(join(root, 'direction.md'), 'First home.\n');
+    const relocatedHome = new NeoHomeRepository(
+      join(fixture, 'RelocatedNeo'),
+      repo,
+      new NeoAskTodoRepository(db.getDatabase())
+    );
+    await relocatedHome.init();
+    await writeFile(join(relocatedHome.root, 'direction.md'), 'Relocated home.\n');
+    let current = home;
+    const registry = createOperationRegistry(
+      createNeoHomeOperations(
+        {
+          repo,
+          todos: new NeoAskTodoRepository(db.getDatabase()),
+          defaultSessionId: () => 'neo:root',
+        },
+        async () => current
+      )
+    );
+    const readDirection = async () => {
+      const outcome = await invokeOperation(
+        registry,
+        'neo.home.read',
+        { path: 'direction.md' },
+        { source: 'rpc', principal: 'local' }
+      );
+      if (outcome.kind !== 'completed') throw new Error(outcome.message);
+      return outcome.value as { ok: boolean; content?: string };
+    };
+    expect(await readDirection()).toMatchObject({ ok: true, content: 'First home.\n' });
+    current = relocatedHome;
+    expect(await readDirection()).toMatchObject({ ok: true, content: 'Relocated home.\n' });
+  });
 });

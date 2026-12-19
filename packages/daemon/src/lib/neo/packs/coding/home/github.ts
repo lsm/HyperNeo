@@ -31,16 +31,18 @@ const fail = (reason: string) => ({ reason: { ok: false as const, reason } });
 
 export function createNeoHomeGithubOperation(
   service: Pick<NeoService, 'db' | 'repo' | 'todos' | 'defaultSessionId'>,
-  injectedHome?: NeoHomeRepository
+  injectedHome?: NeoHomeRepository | (() => Promise<NeoHomeRepository>)
 ) {
   const db = service.db.getDatabase();
   const resolveHome = async () =>
-    injectedHome ??
-    new NeoHomeRepository(
-      (await gatewayFor(db).run(neoRootFolderRead, null)) ?? neoFolderPath(),
-      service.repo,
-      service.todos
-    );
+    typeof injectedHome === 'function'
+      ? injectedHome()
+      : (injectedHome ??
+        new NeoHomeRepository(
+          (await gatewayFor(db).run(neoRootFolderRead, null)) ?? neoFolderPath(),
+          service.repo,
+          service.todos
+        ));
   const prior = () => gatewayFor(db).run(homeGithubProposalRead, null);
   const receipt = (row: NonNullable<ReturnType<typeof readHomeGithubProposal>>) =>
     row.state === 'creating'

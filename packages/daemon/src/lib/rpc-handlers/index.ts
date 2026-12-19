@@ -528,11 +528,16 @@ export async function setupRPCHandlers<SpaceServices = never>(
     })
   );
   const storedRootFolder = await deps.db.gateway.run(neoRootFolderRead, null);
-  const neoHome = new NeoHomeRepository(
-    storedRootFolder ?? neoFolderPath(),
-    neoService.repo,
-    neoService.todos
-  );
+  const resolveNeoRootFolder = () =>
+    deps.db.gateway.run(neoRootFolderRead, null).then((folder) => folder ?? neoFolderPath());
+  let cachedHome: { root: string; home: NeoHomeRepository } | undefined;
+  const neoHome = async () => {
+    const root = await resolveNeoRootFolder();
+    if (cachedHome?.root !== root) {
+      cachedHome = { root, home: new NeoHomeRepository(root, neoService.repo, neoService.todos) };
+    }
+    return cachedHome.home;
+  };
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
@@ -581,7 +586,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     createDaemonExtensionsOperation(deps.extensions),
     createMemoryReviewDoneOperation({
       ...memoryReview,
-      reportFolder: join(storedRootFolder ?? neoFolderPath(), 'morning-reviews'),
+      reportFolder: () => resolveNeoRootFolder().then((folder) => join(folder, 'morning-reviews')),
     }),
     ...createNeoOperations(
       neoService,
