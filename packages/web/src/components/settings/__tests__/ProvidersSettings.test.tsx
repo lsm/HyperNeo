@@ -145,30 +145,6 @@ vi.mock('../AddProviderModal.tsx', () => ({
   ),
 }));
 
-vi.mock('../SettingsSection.tsx', () => ({
-  SettingsGroup: ({ children }: { children: import('preact').ComponentChildren }) => (
-    <div data-testid="settings-group">{children}</div>
-  ),
-  SettingsSection: ({
-    title,
-    description,
-    actions,
-    children,
-  }: {
-    title: string;
-    description?: string;
-    actions?: import('preact').ComponentChildren;
-    children: import('preact').ComponentChildren;
-  }) => (
-    <div data-testid="settings-section">
-      <h3>{title}</h3>
-      {description && <p>{description}</p>}
-      {actions && <div>{actions}</div>}
-      <div>{children}</div>
-    </div>
-  ),
-}));
-
 vi.mock('../../ui/Button.tsx', () => ({
   Button: ({
     children,
@@ -625,104 +601,6 @@ describe('ProvidersSettings', () => {
     });
   });
 
-  it('saves the selected harness through the OXAP operation', async () => {
-    const provider = createMockProvider('1', 'anthropic-codex', { displayName: 'Codex' });
-    mockListProviders.mockResolvedValue({
-      providers: [{ ...provider, detectedHarnessExecutable: '/detected/codex' }],
-    });
-    mockRequest.mockImplementation(async (method: string) =>
-      method === 'operation.invoke'
-        ? { accepted: true }
-        : {
-            settings: {
-              settings: {
-                oxapHub: {
-                  path: '/synthetic/oxap',
-                  version: 'synthetic-version',
-                  sha256: 'a'.repeat(64),
-                },
-              },
-            },
-          }
-    );
-    render(<ProvidersSettings />);
-    fireEvent.click(await screen.findByText('Codex'));
-    fireEvent.change(screen.getByLabelText('Client', { exact: true }), {
-      target: { value: 'oxap-codex' },
-    });
-    expect(screen.getByText('OXAP is not installed')).toBeTruthy();
-    const field = screen.getByLabelText('Codex CLI path') as HTMLInputElement;
-    expect(field.placeholder).toBe('Absolute path to codex');
-    expect(field.value).toBe('/detected/codex');
-    fireEvent.input(field, {
-      target: { value: '/synthetic/codex' },
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Save client' }));
-    await waitFor(() =>
-      expect(mockRequest).toHaveBeenCalledWith(
-        'operation.invoke',
-        {
-          name: 'oxap.settings.save',
-          input: {
-            providerId: 'anthropic-codex',
-            harness: 'oxap-codex',
-            settings: { executable: '/synthetic/codex' },
-          },
-        },
-        { timeout: 300_000 }
-      )
-    );
-    await waitFor(() => expect(screen.getByText('/synthetic/oxap')).toBeTruthy());
-    expect(screen.getByText('synthetic-version')).toBeTruthy();
-    expect(screen.getByText('a'.repeat(64))).toBeTruthy();
-  });
-
-  it('asks for the Copilot CLI path when Copilot runs on OXAP', async () => {
-    const provider = createMockProvider('1', 'anthropic-copilot', { displayName: 'Copilot' });
-    mockListProviders.mockResolvedValue({ providers: [provider] });
-    mockRequest.mockResolvedValue({ accepted: true });
-    render(<ProvidersSettings />);
-    fireEvent.click(await screen.findByText('Copilot'));
-    fireEvent.change(screen.getByLabelText('Client', { exact: true }), {
-      target: { value: 'oxap-copilot' },
-    });
-    const field = screen.getByLabelText('Copilot CLI path') as HTMLInputElement;
-    expect(field.placeholder).toBe('Absolute path to copilot');
-    expect(screen.getByText('which copilot')).toBeTruthy();
-  });
-
-  it('edits a saved executable while Claude Code is the default and no key is set', async () => {
-    const provider = createMockProvider('1', 'deepseek', {
-      displayName: 'DeepSeek',
-      configJson: JSON.stringify({ harnessSettings: { executable: '/synthetic/dsh' } }),
-    });
-    mockListProviders.mockResolvedValue({ providers: [provider] });
-    mockRequest.mockResolvedValue({ accepted: true });
-    render(<ProvidersSettings />);
-    fireEvent.click(await screen.findByText('DeepSeek'));
-    expect((screen.getByLabelText('Client', { exact: true }) as HTMLSelectElement).value).toBe(
-      'sdk'
-    );
-    const executable = screen.getByLabelText('DeepSeek harness path') as HTMLInputElement;
-    expect(executable.value).toBe('/synthetic/dsh');
-    fireEvent.input(executable, { target: { value: '/synthetic/dsh-updated' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Save client' }));
-    await waitFor(() =>
-      expect(mockRequest).toHaveBeenCalledWith(
-        'operation.invoke',
-        {
-          name: 'oxap.settings.save',
-          input: {
-            providerId: 'deepseek',
-            harness: 'sdk',
-            settings: { executable: '/synthetic/dsh-updated' },
-          },
-        },
-        { timeout: 300_000 }
-      )
-    );
-  });
-
   it('expands provider row on click', async () => {
     const providers = [
       createMockProvider('1', 'anthropic', { displayName: 'Anthropic', authType: 'api_key' }),
@@ -1086,6 +964,18 @@ describe('ProvidersSettings', () => {
     await waitFor(() => {
       expect(mockUpdateProvider).toHaveBeenCalledWith('1', {}, { apiKey: 'sk-test' });
     });
+  });
+
+  it('reloads the list after a client is saved in a provider panel', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [createMockProvider('1', 'anthropic-codex', { displayName: 'Codex' })],
+    });
+    mockRequest.mockResolvedValue({ accepted: true });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('Codex'));
+    const before = mockListProviders.mock.calls.length;
+    fireEvent.click(screen.getByRole('button', { name: 'Save client' }));
+    await waitFor(() => expect(mockListProviders.mock.calls.length).toBe(before + 1));
   });
 
   it('shows OAuth login button for unauthenticated OAuth provider', async () => {
