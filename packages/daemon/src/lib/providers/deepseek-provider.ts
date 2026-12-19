@@ -120,6 +120,7 @@ export class DeepSeekProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
+      credentialVersion: this.credentialsVersion,
       error: apiKey ? undefined : 'Set DEEPSEEK_API_KEY to enable DeepSeek models.',
     });
   }
@@ -127,12 +128,16 @@ export class DeepSeekProvider implements Provider {
   async getUsage(): Promise<ProviderUsageResult> {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('DeepSeek API key not configured');
+    const credentialsVersion = this.credentialsVersion;
     const payload = await fetchUsageJson({
       url: DeepSeekProvider.BALANCE_URL,
       headers: { Authorization: `Bearer ${apiKey}` },
       providerName: 'DeepSeek',
       fetchImpl: this.fetchImpl,
     });
+    if (credentialsVersion !== this.credentialsVersion) {
+      throw new Error('DeepSeek API key changed while reading the usage.');
+    }
     if (payload === null) {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }
