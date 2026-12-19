@@ -64,7 +64,8 @@ const DESKTOP_HELPER_VERSION_V0_68 = '4393dd346a63';
 const CURRENT_HELPER = `${DESKTOP_HELPER_PREFIX}${DESKTOP_HELPER_VERSION_V0_68}-`;
 const log = new Logger('claude-remote-control');
 const HELPER_TAIL_BYTES = 256 * 1024;
-const HELPER_OPEN_RETRY_MS = 10 * 60_000;
+const HELPER_OPEN_RETRY_MINUTES = 10;
+const HELPER_OPEN_RETRY_MS = HELPER_OPEN_RETRY_MINUTES * 60_000;
 const SLOT_RECENT_MS = 10 * 60_000;
 const SLOT_POLLS = 15;
 const RC_ON_ATTEMPTS = 2;
@@ -107,6 +108,7 @@ function recordFollowed(deps: ClaudeDesktopAdapterDeps, id: string) {
 export interface RemoteControlTarget {
   sessionId: string;
   title: string;
+  language?: 'en' | 'zh-Hans';
 }
 
 type RemoteControlOutcome = Result<{ delivered: boolean }>;
@@ -348,9 +350,11 @@ async function recordsForDesktopSlot(
   return helper && !usable.includes(helper) ? [...usable, helper] : usable;
 }
 
-function helperOpenCoolingDown(deps: ClaudeDesktopAdapterDeps): boolean {
+function helperRetryMinutes(deps: ClaudeDesktopAdapterDeps): number {
   const failedAt = failedOpens.get(deps);
-  return failedAt !== undefined && deps.now() - failedAt < HELPER_OPEN_RETRY_MS;
+  return failedAt === undefined
+    ? 0
+    : Math.ceil((failedAt + HELPER_OPEN_RETRY_MS - deps.now()) / 60_000);
 }
 
 const rebriefingHelpers = new WeakMap<ClaudeDesktopAdapterDeps, Promise<OpenHelper>>();
@@ -411,11 +415,14 @@ async function openUsableHelper(
   if (found?.live) return readyHelper(found.record, liveSessions, deps);
   const pending = openingHelpers.get(deps);
   if (pending) return pending;
-  if (helperOpenCoolingDown(deps))
+  const minutes = helperRetryMinutes(deps);
+  if (minutes > 0)
     return {
       reason: reject(
         'not_delivered',
-        'Claude Code Desktop could not open its helper recently; HyperNeo tries again after ten minutes.'
+        deps.language?.() === 'zh-Hans'
+          ? `Claude Desktop 未能启动助手。请在 ${minutes} 分钟后重试。`
+          : `Claude Desktop could not start its helper. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
       ),
     };
   const preparing = (async (): Promise<OpenHelper> => {
@@ -552,12 +559,14 @@ async function openHelper(
       reason: reject('not_delivered', error instanceof Error ? error.message : String(error)),
     };
   }
-  const live = await waitUntilLive(record.cliSessionId, deps);
+  const live = await waitUntilLive(record.cliSessionId, deps, kept ? 2_000 : undefined);
   if (!live) {
     return {
       reason: reject(
         'not_delivered',
-        `Claude Code Desktop did not open ${record.title}. Desktop may be at its process cap. Open the existing helper in Claude Desktop and try again.`
+        deps.language?.() === 'zh-Hans'
+          ? `Claude Desktop 打开了助手，但助手没有启动。请在 ${HELPER_OPEN_RETRY_MINUTES} 分钟后重试。`
+          : `Claude Desktop opened the helper but did not start it. Try again in ${HELPER_OPEN_RETRY_MINUTES} minutes.`
       ),
     };
   }
@@ -624,7 +633,9 @@ export function requireNoOutsideTurn(
     ? {
         reason: reject(
           'not_delivered',
-          `${target.title} is running a turn outside Claude Desktop, and Desktop turns Remote Control on only for sessions it runs. Ask again once this turn ends.`
+          target.language === 'zh-Hans'
+            ? 'Claude 正在桌面应用之外处理任务。请等本轮结束后再点“打开”。'
+            : 'Claude is running a turn outside Claude Desktop. Tap Open again when this turn ends.'
         ),
       }
     : { value: liveSessions };
@@ -1039,9 +1050,12 @@ export function runClaudeRemoteControlEnsure(
   const pending = pendingEnsures.get(deps) ?? new Map<string, Promise<EnsuredRemoteControl>>();
   const existing = pending.get(target.sessionId);
   if (existing) return existing;
-  const outcome = ensureRemoteControl(target, deps, cache, context).finally(() =>
-    pending.delete(target.sessionId)
-  );
+  const outcome = ensureRemoteControl(
+    { ...target, language: deps.language?.() },
+    deps,
+    cache,
+    context
+  ).finally(() => pending.delete(target.sessionId));
   pendingEnsures.set(deps, pending.set(target.sessionId, outcome));
   return outcome;
 }

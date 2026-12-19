@@ -154,6 +154,7 @@ export interface ClaudeLiveSession {
 }
 
 export interface ClaudeDesktopAdapterDeps {
+  language?: () => 'en' | 'zh-Hans';
   readInput?: WorkAdapter['readInput'];
   mods?: NonNullable<ReturnType<typeof createClaudeDesktopModsDriver>>['ready'];
   admitInbox?: (context: WorkCallContext) => Gate<string>;
@@ -1924,10 +1925,11 @@ function settingsPolicyRefusal(error: unknown): { reason: Rejected } {
 
 export async function waitUntilLive(
   cliSessionId: string,
-  deps: ClaudeDesktopAdapterDeps
+  deps: ClaudeDesktopAdapterDeps,
+  waitMs = OPEN_WAIT_MS
 ): Promise<readonly ClaudeLiveSession[] | null> {
-  const until = deps.now() + OPEN_WAIT_MS;
-  while (deps.now() < until) {
+  const until = deps.now() + waitMs;
+  for (;;) {
     const live = await deps.liveSessions().catch((): readonly ClaudeLiveSession[] => []);
     if (
       live.some(
@@ -1936,9 +1938,9 @@ export async function waitUntilLive(
     ) {
       return live;
     }
+    if (deps.now() >= until) return null;
     await deps.sleep(OPEN_POLL_MS);
   }
-  return null;
 }
 
 async function runClaudeTurn(

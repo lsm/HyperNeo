@@ -638,16 +638,9 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       const base = deps();
       const shared = {
         ...base,
-        spawn: (
-          args: Parameters<typeof base.spawn>[0],
-          options?: Parameters<typeof base.spawn>[1]
-        ) => {
-          const child = base.spawn(args, options);
-          if (args.includes('--desktop') && args.includes('cli-cur'))
-            live = [
-              { sessionId: 'cli-cur', status: 'idle', name: title, pid: 1, owner: 'desktop' },
-            ];
-          return child;
+        sleep: async (ms: number) => {
+          await base.sleep(ms);
+          live = [{ sessionId: 'cli-cur', status: 'idle', name: title, pid: 1, owner: 'desktop' }];
         },
       };
       for (let attempt = 0; attempt < 2; attempt++)
@@ -768,12 +761,19 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       reason: { reason: 'not_delivered' },
     });
     expect(await openCurrentDesktopHelper(shared)).toMatchObject({
-      reason: { reason: 'not_delivered', detail: expect.stringContaining('after ten minutes') },
+      reason: { reason: 'not_delivered', detail: expect.stringContaining('in 10 minutes') },
     });
     expect(created()).toBe(1);
     failing = false;
     await shared.sleep(10 * 60_000);
+    const retryStarted = shared.now();
     const retried = await openCurrentDesktopHelper(shared);
+    if (registers) {
+      expect(shared.now() - retryStarted).toBeLessThan(5_000);
+      expect(retried).toMatchObject({
+        reason: { detail: expect.stringContaining('did not start') },
+      });
+    }
     expect(retried).toMatchObject(
       registers
         ? { reason: { reason: 'not_delivered' } }
