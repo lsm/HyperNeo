@@ -21,3 +21,8 @@ take the comparison screenshots; it asserts the line is absent.
 The real pipeline from GitHub facts to the card runs in the
 [plan sign-off journey](one-card-plan-signoff.md); its card must still fit in
 400 characters.
+
+When the review or checks change on the same head, the open card retires. A
+fresh card with the new line and its preview opens once the head is ready. The
+journey requests changes, checks that no card is open, approves again with a
+named engine, and signs the new card. Unchanged facts keep the same card.

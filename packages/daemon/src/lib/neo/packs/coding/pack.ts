@@ -222,7 +222,7 @@ export function createCodingPack(deps: {
       !row ||
       !['approved_green', 'approved_pending', 'waiting_ci', 'waiting_human'].includes(row.state)
     )
-      return { reason: row?.state ?? 'design_pr_unobserved' };
+      return row ? { reason: row.state, review: null } : { reason: 'design_pr_unobserved' };
     if (health && health.reason !== 'complete') return { reason: health.reason };
     const key = JSON.stringify([row.head, row.state, row.updatedAt, row.stateSince, policy]);
     const now = Date.now();
@@ -247,7 +247,13 @@ export function createCodingPack(deps: {
       },
       true
     );
-    if (!result.value || !facts.ok) return { reason: result.reason ?? 'design_pr_unobserved' };
+    if (!result.value || !facts.ok)
+      return {
+        reason: result.reason ?? 'design_pr_unobserved',
+        ...(facts.ok && facts.head === row.head
+          ? { review: codingSignoffReview(facts, policy) }
+          : {}),
+      };
     const manual =
       policy.mergeBy !== 'daemon' ||
       policy.mergePolicy === 'human' ||

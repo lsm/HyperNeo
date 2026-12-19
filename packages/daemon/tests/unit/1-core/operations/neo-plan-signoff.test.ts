@@ -7,6 +7,7 @@ import {
   neoPlanSigned,
   neoPlanSubject,
   planNeoSignoffCard,
+  signoffReviewOutdated,
 } from '../../../../src/lib/neo/todo-follow-up.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import { previewNeoAnsweredCard } from '../../../../src/lib/neo/answered-cards.ts';
@@ -366,6 +367,42 @@ describe('codingSignoffReview', () => {
       { code: 'question.planSignoff', params: { steps: '' } },
       ...line.statusCodes,
     ]);
+  });
+
+  test('replaces an open card only when its displayed review facts changed', () => {
+    const line = codingSignoffReview(merge, { reviewBot: 'review-bot' });
+    const changed = codingSignoffReview(
+      { ...merge, requiredCi: { head, green: false, count: 12 } },
+      { reviewBot: 'review-bot' }
+    );
+    const policy = {
+      kind: 'planSignoff' as const,
+      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
+      design: 'design',
+    };
+    const open = {
+      ...card,
+      state: 'open' as const,
+      answer: null,
+      answeredBy: null,
+      subject: { ...card.subject, review: line.statusCodes },
+    } as NeoQuestion;
+    const current = { ...facts, subject, cards: [open] };
+    expect(planNeoSignoffCard(current, policy, false, line)).toBeNull();
+    expect(planNeoSignoffCard(current, policy, false, changed)?.text).toContain(
+      'required checks are not green (12).'
+    );
+    expect(signoffReviewOutdated(open, null)).toBe(true);
+    expect(signoffReviewOutdated(open, undefined)).toBe(false);
+    expect(signoffReviewOutdated({ ...open, state: 'answered' }, changed)).toBe(false);
+  });
+
+  test('reports a recorded review without claiming independence when the author is unknown', () => {
+    const line = codingSignoffReview(
+      { ...merge, body: 'Design.', stageFacts: [review('fail', 'gpt-6.3-terra')] },
+      { reviewBot: 'review-bot' }
+    );
+    expect(line.status).toContain('; review by gpt-6.3-terra failed, cross-model unknown; ');
   });
 
   test('names a cross-model review on this head and never claims what was not read', () => {

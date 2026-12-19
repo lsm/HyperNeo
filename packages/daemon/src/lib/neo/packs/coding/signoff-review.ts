@@ -12,6 +12,9 @@ const SIGNOFF_REVIEW_EN = {
   'question.planSignoffCrossPass': 'cross-model review by {by} passed',
   'question.planSignoffCrossFail': 'cross-model review by {by} failed',
   'question.planSignoffCrossInconclusive': 'cross-model review by {by} was inconclusive',
+  'question.planSignoffUnknownPass': 'review by {by} passed, cross-model unknown',
+  'question.planSignoffUnknownFail': 'review by {by} failed, cross-model unknown',
+  'question.planSignoffUnknownInconclusive': 'review by {by} was inconclusive, cross-model unknown',
   'question.planSignoffCrossNone': 'no cross-model review on this commit',
   'question.planSignoffCiGreen': 'required checks pass ({checks}).',
   'question.planSignoffCiNotGreen': 'required checks are not green ({checks}).',
@@ -37,16 +40,15 @@ export function codingSignoffReview(
         !['COMMENTED', 'PENDING'].includes(review.state)
     )
     .at(-1);
-  const cross = (facts.stageFacts ?? [])
-    .flatMap((fact) =>
-      fact.stage === 'review' &&
-      fact.head === facts.head &&
-      fact.actor.kind === 'agent' &&
-      codingReviewerPolicy(true, facts.body ?? '', fact.actor).qualifies
-        ? [{ verdict: fact.verdict, by: fact.actor.model }]
-        : []
-    )
-    .at(-1);
+  const recorded = (facts.stageFacts ?? []).flatMap((fact) => {
+    if (fact.stage !== 'review' || fact.head !== facts.head || fact.actor.kind !== 'agent')
+      return [];
+    const { qualifies, reason } = codingReviewerPolicy(true, facts.body ?? '', fact.actor);
+    return reason === 'same_model'
+      ? []
+      : [{ kind: qualifies ? 'Cross' : 'Unknown', verdict: fact.verdict, by: fact.actor.model }];
+  });
+  const cross = recorded.findLast(({ kind }) => kind === 'Cross') ?? recorded.at(-1);
   const { requiredCi } = facts;
   const codes: NeoStatusCode[] = [
     bot && ['APPROVED', 'CHANGES_REQUESTED'].includes(bot.state)
@@ -56,7 +58,10 @@ export function codingSignoffReview(
         }
       : { code: 'question.planSignoffBotNone', params: {} },
     cross
-      ? { code: `question.planSignoffCross${CROSS[cross.verdict]}`, params: { by: cross.by } }
+      ? {
+          code: `question.planSignoff${cross.kind}${CROSS[cross.verdict]}`,
+          params: { by: cross.by },
+        }
       : { code: 'question.planSignoffCrossNone', params: {} },
     requiredCi.head !== facts.head || !requiredCi.green
       ? { code: 'question.planSignoffCiNotGreen', params: { checks: String(requiredCi.count) } }

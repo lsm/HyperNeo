@@ -313,7 +313,15 @@ export function neoPlanConsent(facts: PlanFacts, revision: string): boolean {
   );
 }
 
-export function signoffSubject(facts: PlanFacts) {
+export const signoffReviewOutdated = (card: NeoQuestion, review?: NeoStatusLine | null) =>
+  card.cause === NEO_PLAN_SIGNOFF &&
+  card.state === 'open' &&
+  review !== undefined &&
+  (review === null ||
+    JSON.stringify(card.subject && 'revision' in card.subject ? card.subject.review : undefined) !==
+      JSON.stringify(review.statusCodes));
+
+export function signoffSubject(facts: PlanFacts, review?: NeoStatusLine) {
   const { steps, cards, subject } = facts;
   if (!facts.plan || !subject) return null;
   if (subject.scope === 'design' ? steps.length > 0 : !steps.length || !currentPlanCheck(facts))
@@ -323,6 +331,7 @@ export function signoffSubject(facts: PlanFacts) {
       (card) =>
         card.cause === NEO_PLAN_SIGNOFF &&
         card.subject != null &&
+        !signoffReviewOutdated(card, review) &&
         (card.state !== 'retired' || card.retiredReason?.startsWith(HUMAN_QUESTION_DECLINE)) &&
         currentPlanCard(card, facts)
     )
@@ -339,7 +348,7 @@ export function planNeoSignoffCard(
   manual: boolean,
   review?: NeoStatusLine
 ): NeoQuestionDraft | null {
-  const subject = signoffSubject(facts);
+  const subject = signoffSubject(facts, review);
   if (!subject) return null;
   const { todo, steps } = facts;
   const attempt = currentPlanAttempt(facts);

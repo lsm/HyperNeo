@@ -2,7 +2,12 @@ import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
 import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy.ts';
 import { openDaemonCard } from '../../lib/neo/daemon-card-write.ts';
-import { hasPlanSubject, neoPlanConsent, neoPlanFrozen } from '../../lib/neo/todo-follow-up.ts';
+import {
+  hasPlanSubject,
+  neoPlanConsent,
+  neoPlanFrozen,
+  signoffReviewOutdated,
+} from '../../lib/neo/todo-follow-up.ts';
 import { previewNeoAnsweredCard } from '../../lib/neo/answered-cards.ts';
 import {
   decodeRecentAnswerRow,
@@ -1656,15 +1661,29 @@ export class NeoMatterRepository {
       if (policy?.kind !== 'planSignoff') return pruned;
       const draft = planNeoSignoffCard(facts, { ...policy, ...preview }, manual, review);
       if (!draft) return pruned;
+      this.retireOutdatedSignoff(todoId, review, now);
       openDaemonCard(this, crypto.randomUUID(), todo.askId, draft, now);
       return true;
     });
   }
 
-  planSignoffPreview(todoId: string) {
+  retireOutdatedSignoff(
+    todoId: string,
+    review: NeoStatusLine | null | undefined,
+    now: number
+  ): boolean {
+    const todo = this.getCheckable(todoId);
+    if (!todo) return false;
+    return this.listQuestions(todo.askId)
+      .filter((card) => card.todoId === todoId && signoffReviewOutdated(card, review))
+      .map((card) => this.retireQuestion(card, 'The review or checks changed', null, now))
+      .some(Boolean);
+  }
+
+  planSignoffPreview(todoId: string, review?: NeoStatusLine) {
     const plan = this.getCheckable(todoId);
     if (!plan || plan.approvedAt === null || plan.blockedBy === 'failure') return null;
-    const subject = signoffSubject(this.planFacts(plan, this.listQuestions(plan.askId)));
+    const subject = signoffSubject(this.planFacts(plan, this.listQuestions(plan.askId)), review);
     return { revision: subject?.revision ?? null };
   }
 
@@ -2459,5 +2478,6 @@ export const neoTodoWrites = defineRepositoryOp(
     'restartBreakdown',
     'recordBreakdown',
     'postPlanSignoff',
+    'retireOutdatedSignoff',
   ]
 );
