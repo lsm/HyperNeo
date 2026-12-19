@@ -5,10 +5,12 @@ import {
   projectNeoPublicConversation,
   type NeoPublicConversation as Conversation,
 } from '../public-conversation.ts';
-import { useNeoPublications } from '../useNeoPublications.ts';
-import { useNeoConversationAsks } from '../useNeoConversationAsks.ts';
+import { useNeoTimeline } from '../useNeoTimeline.ts';
 
-const io = vi.hoisted(() => ({ request: vi.fn(), listeners: new Set<() => void>() }));
+const io = vi.hoisted(() => ({
+  request: vi.fn(),
+  listeners: new Set<() => void>(),
+}));
 vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: {
     getHub: async () => ({
@@ -24,56 +26,66 @@ vi.mock('../../lib/connection-manager.ts', () => ({
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = `neo:${conversationId}`;
 const id = (number: number) => `20000000-0000-4000-8000-${String(number).padStart(12, '0')}`;
-function page(name: string, after: number, count = after === 0 ? 50 : 1) {
-  const items = Array.from({ length: count }, (_, index) => {
-    const sequence = after + index + 1;
-    const common = {
-      conversationId,
-      sequence,
-      createdAt: '2026-10-02T00:00:00Z',
-      askOrigin: { sessionId: root, messageId: id(sequence) },
-    };
-    return name === 'neo.conversation.asks.read'
-      ? {
-          ...common,
-          requestId: id(sequence),
-          content: [{ type: 'text', text: `Fictional request ${sequence}` }],
-        }
-      : {
-          ...common,
-          publicationId: id(sequence),
-          producerInput: common.askOrigin,
-          shortText: `Fictional reply ${sequence}`,
-          fullText: `Fictional reply ${sequence}\n\n## Full reply ${sequence}\n\nRetained Markdown.`,
-          links: [],
-        };
-  });
-  return { ok: true, conversationId, items, nextAfter: after + items.length };
-}
-function saved(name: string, input: { after: number; before?: number; limit: number }) {
-  const total = 51;
-  const last =
-    input.before === undefined
-      ? Math.min(total, input.after + input.limit)
-      : Math.min(total, input.before - 1);
-  const first = input.before === undefined ? input.after + 1 : Math.max(1, last - input.limit + 1);
-  const full = page(name, first - 1, Math.max(0, last - first + 1));
-  return { ...full, nextAfter: full.items.at(-1)?.sequence ?? input.after };
+const encode = (index: number) => Buffer.from(String(index)).toString('base64url');
+const rows = Array.from({ length: 51 }, (_, index) => {
+  const sequence = index + 1;
+  const askOrigin = { sessionId: root, messageId: id(sequence) };
+  const common = {
+    conversationId,
+    sequence,
+    createdAt: '2026-10-02T00:00:00Z',
+    askOrigin,
+  };
+  return [
+    {
+      kind: 'human',
+      timeMs: sequence * 2,
+      stableId: sequence,
+      key: JSON.stringify([conversationId, 'ask', id(sequence)]),
+      ask: {
+        ...common,
+        requestId: id(sequence),
+        content: [{ type: 'text', text: `Fictional request ${sequence}` }],
+      },
+    },
+    {
+      kind: 'publication',
+      timeMs: sequence * 2 + 1,
+      stableId: sequence,
+      key: JSON.stringify([conversationId, 'publication', id(sequence)]),
+      publication: {
+        ...common,
+        publicationId: id(sequence),
+        producerInput: askOrigin,
+        shortText: `Fictional reply ${sequence}`,
+        fullText: `Fictional reply ${sequence}\n\n## Full reply ${sequence}\n\nRetained Markdown.`,
+        links: [],
+      },
+      replyPreview: null,
+      sourceKey: null,
+    },
+  ];
+}).flat();
+function timeline(input: { cursor?: string; limit: number }) {
+  const end = input.cursor
+    ? Number(Buffer.from(input.cursor, 'base64url').toString())
+    : rows.length;
+  const start = Math.max(0, end - input.limit);
+  return {
+    conversationId,
+    rows: rows.slice(start, end),
+    firstCursor: encode(start),
+    lastCursor: encode(end),
+    hasMore: start > 0,
+  };
 }
 function Probe() {
-  const asks = useNeoConversationAsks(root);
-  const publications = useNeoPublications(root);
+  const { asks, publications, ...timelineState } = useNeoTimeline(root);
   return (
     <NeoPublicConversation
       conversation={projectNeoPublicConversation(root, asks, publications)}
-      onRetry={() => {
-        asks.retry();
-        publications.refresh();
-      }}
-      onLoadEarlier={() => {
-        asks.loadEarlier();
-        publications.loadEarlier();
-      }}
+      onRetry={timelineState.retry}
+      onLoadEarlier={timelineState.loadEarlier}
     />
   );
 }
@@ -85,7 +97,7 @@ const empty: Conversation = {
   hasEarlier: false,
 };
 beforeEach(() => {
-  io.request.mockImplementation(async (_method, args) => page(args.name, args.input.after));
+  io.request.mockImplementation(async (_method, args) => timeline(args.input));
 });
 afterEach(() => {
   cleanup();
@@ -94,72 +106,76 @@ afterEach(() => {
 });
 
 describe('NeoPublicConversation saved pagination', () => {
-  it('opens on the newest page and loads the first ask and reply on request', async () => {
-    io.request.mockImplementation(async (_method, args) => saved(args.name, args.input));
+  it('opens on the newest page and loads earlier pages on request', async () => {
     const { container } = render(<Probe />);
     await screen.findByText('Fictional reply 51');
-    expect(screen.queryByText('Fictional reply 1')).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Load more saved conversation' })).toBeNull();
-    const control = await screen.findByRole('button', { name: 'Load earlier saved conversation' });
-    const second = () =>
-      container.querySelector(
-        `[data-public-entry='${JSON.stringify([conversationId, 'publication', id(2)])}']`
+    expect(screen.queryByText('Fictional request 1')).toBeNull();
+    expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(50);
+    const entry = container.querySelector(
+      `[data-public-entry='${JSON.stringify([conversationId, 'publication', id(51)])}']`
+    );
+    for (const count of [70, 90, 102]) {
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: 'Load earlier saved conversation',
+        })
       );
-    await screen.findByText('Fictional reply 2');
-    const entry = second();
-    fireEvent.click(control);
-    await screen.findByText('Fictional reply 1');
-    expect(await screen.findByText('Fictional request 1')).toBeTruthy();
+      await waitFor(() =>
+        expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(count)
+      );
+    }
+    await screen.findByText('Fictional request 1');
     const keys = [...container.querySelectorAll('[data-public-entry]')].map((item) =>
       item.getAttribute('data-public-entry')
     );
-    expect(keys).toHaveLength(102);
     expect(new Set(keys).size).toBe(102);
-    expect(second()).toBe(entry);
+    expect(
+      container.querySelector(
+        `[data-public-entry='${JSON.stringify([conversationId, 'publication', id(51)])}']`
+      )
+    ).toBe(entry);
     expect(screen.queryByRole('button', { name: 'Load earlier saved conversation' })).toBeNull();
-    expect(screen.queryByText('Showing part of your saved conversation.')).toBeNull();
     expect(
       io.request.mock.calls.map((call) => [
         call[1].name,
-        call[1].input.after,
-        call[1].input.before,
+        call[1].input.direction,
         call[1].input.limit,
+        call[1].input.cursor === undefined,
       ])
     ).toEqual([
-      ['neo.conversation.asks.read', 0, Number.MAX_SAFE_INTEGER, 50],
-      ['neo.publication.read', 0, Number.MAX_SAFE_INTEGER, 50],
-      ['neo.conversation.asks.read', 0, 2, 50],
-      ['neo.publication.read', 0, 2, 50],
+      ['neo.conversation.timeline.read', 'older', 50, true],
+      ['neo.conversation.timeline.read', 'older', 20, false],
+      ['neo.conversation.timeline.read', 'older', 20, false],
+      ['neo.conversation.timeline.read', 'older', 20, false],
     ]);
   });
 
   it('retains entries after a failed earlier page and loads it once ready again', async () => {
-    io.request.mockImplementation(async (_method, args) => saved(args.name, args.input));
     const { container } = render(<Probe />);
     await screen.findByText('Fictional reply 51');
     io.request.mockImplementation(async (_method, args) => {
-      if (args.input.before === 2) throw new Error('Fictional unavailable page');
-      return saved(args.name, args.input);
+      if (args.input.limit === 20) throw new Error('Fictional unavailable page');
+      return timeline(args.input);
     });
-    fireEvent.click(await screen.findByRole('button', { name: 'Load earlier saved conversation' }));
-    await screen.findByRole('button', { name: 'Retry saved conversation' });
-    expect(screen.getByText('Fictional request 51')).toBeTruthy();
-    expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(100);
-    io.request.mockImplementation(async (_method, args) => saved(args.name, args.input));
-    fireEvent.click(screen.getByRole('button', { name: 'Retry saved conversation' }));
-    await waitFor(() =>
-      expect(
-        (
-          screen.getByRole('button', {
-            name: 'Load earlier saved conversation',
-          }) as HTMLButtonElement
-        ).disabled
-      ).toBe(false)
+    fireEvent.click(
+      await screen.findByRole('button', {
+        name: 'Load earlier saved conversation',
+      })
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Load earlier saved conversation' }));
-    await screen.findByText('Fictional reply 1');
-    await screen.findByText('Fictional request 1');
-    expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(102);
+    await screen.findByRole('button', { name: 'Retry saved conversation' });
+    expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(50);
+    io.request.mockImplementation(async (_method, args) => timeline(args.input));
+    fireEvent.click(screen.getByRole('button', { name: 'Retry saved conversation' }));
+    for (const count of [70, 90, 102]) {
+      fireEvent.click(
+        await screen.findByRole('button', {
+          name: 'Load earlier saved conversation',
+        })
+      );
+      await waitFor(() =>
+        expect(container.querySelectorAll('[data-public-entry]')).toHaveLength(count)
+      );
+    }
   });
 
   it('shows earlier history only when the owner can load it', () => {
@@ -183,8 +199,11 @@ describe('NeoPublicConversation saved pagination', () => {
       />
     );
     expect(
-      (screen.getByRole('button', { name: 'Load earlier saved conversation' }) as HTMLButtonElement)
-        .disabled
+      (
+        screen.getByRole('button', {
+          name: 'Load earlier saved conversation',
+        }) as HTMLButtonElement
+      ).disabled
     ).toBe(true);
   });
 

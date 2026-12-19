@@ -11,8 +11,11 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAskItem } from './conversation-ask-client.ts';
 import type { SearchQuestion } from './standalone-search-question.ts';
 import { neoQuestionText } from './todo-status.ts';
-import type { NeoAskState } from './useNeoConversationAsks.ts';
-import { type NeoPublicationState, publicationConversationId } from './useNeoPublications.ts';
+import {
+  type NeoAskState,
+  type NeoPublicationState,
+  publicationConversationId,
+} from './useNeoTimeline.ts';
 
 export type NeoPublicEntry =
   | { kind: 'ask'; key: string; ask: NeoAskItem }

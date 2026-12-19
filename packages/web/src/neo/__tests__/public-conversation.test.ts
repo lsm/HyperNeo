@@ -9,8 +9,8 @@ import {
   projectNeoPublicConversation,
   requireNeoPublicIdentities,
 } from '../public-conversation.ts';
-import type { NeoAskState } from '../useNeoConversationAsks.ts';
-import type { NeoPublicationState } from '../useNeoPublications.ts';
+import type { NeoAskState } from '../useNeoTimeline.ts';
+import type { NeoPublicationState } from '../useNeoTimeline.ts';
 
 const id = '10000000-0000-4000-8000-000000000001';
 const root = `neo:${id}`;

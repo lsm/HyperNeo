@@ -543,3 +543,14 @@ test('a card written during the snapshot does not leave its todo owned by the hu
     expect.objectContaining({ todoId: 'todo-0', owner: 'neo', step: 'working' }),
   ]);
 });
+test('an RPC snapshot leaves out the answered cards when the caller opts out', async () => {
+  const full = await snapshot(rpc);
+  const bare = await snapshot(rpc, { answers: false });
+  expect(full.answeredCards).toBeDefined();
+  expect(bare.answeredCards).toBeUndefined();
+  expect(Object.keys(bare).sort()).toEqual(
+    Object.keys(full)
+      .filter((key) => key !== 'answeredCards')
+      .sort()
+  );
+});

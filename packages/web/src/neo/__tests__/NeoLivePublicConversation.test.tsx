@@ -11,8 +11,8 @@ import { connectionState } from '../../lib/state.ts';
 import { NeoLive } from '../NeoLive.tsx';
 import { projectNeoPublicConversation } from '../public-conversation.ts';
 import { projectNeoPublicHolderConversation } from '../public-holder-conversation.ts';
-import type { NeoAskState } from '../useNeoConversationAsks.ts';
-import type { NeoPublicationState } from '../useNeoPublications.ts';
+import type { NeoAskState } from '../useNeoTimeline.ts';
+import type { NeoPublicationState } from '../useNeoTimeline.ts';
 
 const useNeoMock = vi.hoisted(() => vi.fn());
 let sendMock: ReturnType<typeof vi.fn>;
@@ -111,8 +111,7 @@ let events: Map<string, Set<Handler>>;
 let connections: Set<(state: string) => void>;
 let request: ReturnType<typeof vi.fn>;
 let open: ReturnType<typeof vi.fn>;
-let retryAsks: ReturnType<typeof vi.fn>;
-let refreshPublications: ReturnType<typeof vi.fn>;
+let retryTimeline: ReturnType<typeof vi.fn>;
 
 beforeEach(async () => {
   connectionState.value = 'connected';
@@ -173,8 +172,7 @@ beforeEach(async () => {
   });
   sessionId = signal<string | null>(root);
   error = signal<string | null>(null);
-  retryAsks = vi.fn();
-  refreshPublications = vi.fn();
+  retryTimeline = vi.fn();
   open = vi.fn(async () => {
     await store.select(root);
     store.messagesLoaded.value = true;
@@ -199,8 +197,10 @@ beforeEach(async () => {
         rootSnapshot,
         sessionId.value
       ),
-      asks: { ...asks.value, retry: retryAsks, loadEarlier: vi.fn() },
-      publications: { ...publications.value, refresh: refreshPublications, loadEarlier: vi.fn() },
+      timeline: { retry: retryTimeline, loadEarlier: vi.fn() },
+      answeredCards: [],
+      asks: asks.value,
+      publications: publications.value,
       error: error.value,
       setError: (value: string) => (error.value = value),
       open,
@@ -556,8 +556,7 @@ describe('NeoLive durable conversation activation', () => {
     ).toBeTruthy();
     expect(screen.getByText('Showing part of your saved conversation.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Retry saved conversation' }));
-    expect(retryAsks).toHaveBeenCalledTimes(1);
-    expect(refreshPublications).toHaveBeenCalledTimes(1);
+    expect(retryTimeline).toHaveBeenCalledTimes(1);
     await act(async () => {
       asks.value = { ...asks.value, status: 'ready', hasEarlier: false };
     });

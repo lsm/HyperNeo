@@ -79,7 +79,7 @@ import { neoFileQuestionText } from './neo-file-question.ts';
 import { useNeo } from './useNeo.ts';
 import type { WorkerActivity } from './worker-activity.ts';
 import { useNeoDraftReloadRecovery } from './useNeoDraftReloadRecovery.ts';
-import { publicationConversationId } from './useNeoPublications.ts';
+import { publicationConversationId } from './useNeoTimeline.ts';
 import { useNeoSheetSwipe } from './useNeoSheetSwipe.ts';
 import { useNeoVoiceRecovery } from './useNeoVoiceRecovery.ts';
 import '../../../../docs/branding/hyperneo-visual-identity/brand-tokens.css';
@@ -911,8 +911,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   }
 
   function retryPublicConversation() {
-    neo.asks.retry();
-    neo.publications.refresh();
+    neo.timeline.retry();
   }
 
   const openWork = (anchor: string) => {
@@ -935,7 +934,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setCardOpening(true);
     setChat(null);
     setScenesOpen(true);
-    const standalone = view?.answeredCards?.find(
+    const standalone = neo.answeredCards.find(
       ({ askId, questionId }) => askId === undefined && anchor === `neo-ref-question-${questionId}`
     );
     const reference = standalone
@@ -1239,8 +1238,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                   };
                   element.style.overflowAnchor = 'none';
                 }
-                neo.asks.loadEarlier();
-                neo.publications.loadEarlier();
+                neo.timeline.loadEarlier();
               }}
             />
           ) : (

@@ -47,6 +47,8 @@ has one faint answer line. Click the second answer to open its question in Work,
 then reload to see the same timeline. Review `timeline-*.png`, `work-*.png`,
 and `reloaded-*.png` against the signed design.
 
+Web paging now reads the timeline RPC; use the [timeline browser journey](neo-timeline-web.md) for paged history. The `recent` stage below describes the retired snapshot window.
+
 In the 31-answer fixture, the first page hides previews before its oldest loaded
 message. Load earlier reveals the full set of 30 in order and the original
 card-reply line for the answer that aged out. A reload restores the first page,
