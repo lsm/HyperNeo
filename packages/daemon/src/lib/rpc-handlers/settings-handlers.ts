@@ -45,6 +45,7 @@ function admitThinkingLevels(data: GlobalSettingsUpdateInput): GlobalSettingsUpd
 
   try {
     const updates = { ...canonicalThinkingLevel(data.updates) };
+    if (updates.judgeModel === null) updates.judgeModel = undefined;
     for (const field of ['fallbackModels', 'desktopControlModels'] as const) {
       const entries = updates[field];
       if (Array.isArray(entries)) updates[field] = rows(entries, field);

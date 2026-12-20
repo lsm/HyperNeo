@@ -1088,6 +1088,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [showDefaultModal, setShowDefaultModal] = useState(false);
+  const [showJudgeModal, setShowJudgeModal] = useState(false);
 
   const [overrideModal, setOverrideModal] = useState<{
     open: boolean;
@@ -1252,6 +1253,20 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     }
   };
 
+  const saveJudgeModel = async (model: ModelInfo | null) => {
+    setIsUpdating(true);
+    try {
+      await updateGlobalSettings({
+        judgeModel: model ? { model: model.id, provider: model.provider } : (null as never),
+      });
+      setShowJudgeModal(false);
+    } catch {
+      toast.error('Failed to update the judge model');
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
   const handleAdd = async (model: ModelInfo) => {
     if (fallbackModels.some((m) => m.model === model.id && m.provider === model.provider)) {
       toast.error('Model is already in the fallback chain');
@@ -1309,6 +1324,8 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
   const groupedModels = groupModelsByProvider(filteredModels);
   const overrideEntries = Object.entries(modelFallbackMap);
   const defaultModel = findDefaultModel(availableModels, settings?.model, settings?.modelProvider);
+  const judgeModel = settings?.judgeModel;
+  const judgeInfo = judgeModel && findSameModel(availableModels, judgeModel);
 
   if (neoOnly)
     return (
@@ -1409,6 +1426,38 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
             </Button>
           </div>
           <DefaultThinkingSelect model={defaultModel} />
+        </div>
+
+        <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
+          <div>
+            <h4 class="text-[13px] font-semibold text-fg">Judge model</h4>
+            <p class="text-xs text-fg-faint mt-0.5">Model used to judge worker model choices.</p>
+          </div>
+          <div class="flex items-center gap-2">
+            <span class="flex-1 truncate text-sm text-fg-soft">
+              {judgeModel
+                ? `${judgeInfo?.name ?? judgeModel.model} · ${getProviderLabel(judgeModel.provider)}`
+                : 'Default'}
+            </span>
+            {judgeModel && (
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={isUpdating}
+                onClick={() => void saveJudgeModel(null)}
+              >
+                Clear
+              </Button>
+            )}
+            <Button
+              variant="secondary"
+              size="xs"
+              disabled={loading || isUpdating}
+              onClick={() => setShowJudgeModal(true)}
+            >
+              Change
+            </Button>
+          </div>
         </div>
 
         <details class="space-y-3">
@@ -1622,6 +1671,17 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
           }
           onSelect={handleDefaultModel}
           onClose={() => setShowDefaultModal(false)}
+        />
+      )}
+
+      {showJudgeModal && (
+        <ModelPickerModal
+          title="Judge model"
+          groupedModels={groupedModels}
+          providerAuthStatuses={providerAuthStatuses}
+          excludeModels={judgeModel ? [judgeModel] : []}
+          onSelect={(model) => void saveJudgeModel(model)}
+          onClose={() => setShowJudgeModal(false)}
         />
       )}
 

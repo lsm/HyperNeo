@@ -239,6 +239,8 @@ export interface GlobalSettings extends SDKSupportedSettings, FileOnlySettings {
 
   modelProvider?: string;
 
+  judgeModel?: { provider: string; model: string };
+
   fallbackModels?: FallbackModelEntry[];
 
   desktopControlModels?: FallbackModelEntry[];
