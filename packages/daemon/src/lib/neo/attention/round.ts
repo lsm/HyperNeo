@@ -1,3 +1,4 @@
+import { neoImplementationKinds } from '../todo-work.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
 import { getDataDir } from '../../data-dir.ts';
@@ -208,9 +209,9 @@ export function createNeoAttentionRound(deps: {
           ...stalls.map(({ condition }) => condition),
         ].map(({ kind, subject }) => [kind, subject.type, subject.id] as const);
         return {
-          entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)).filter(
-            ({ id }) => !stalledIds.has(id)
-          ),
+          entries: neoTurnWakeEntries(
+            neoTurnListOf(steps, facts, now, messages, neoImplementationKinds(deps.packs()))
+          ).filter(({ id }) => !stalledIds.has(id)),
           stalls,
           steps,
           history,

@@ -1,3 +1,4 @@
+import { neoImplementationKinds } from '../../lib/neo/todo-work.ts';
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
 import { HUMAN_QUESTION_DECLINE, neoCardPolicy } from '../../lib/neo/card-policy.ts';
@@ -1622,6 +1623,10 @@ export class NeoMatterRepository {
     return this.listCheckable(undefined, undefined, true);
   }
 
+  implementationKinds() {
+    return neoImplementationKinds(neoTodoPolicies(this.db));
+  }
+
   planFreeze(
     family: readonly NeoTodo[],
     after: Parameters<typeof neoPlanFrozen>[1]
@@ -1631,7 +1636,8 @@ export class NeoMatterRepository {
       after,
       this.listQuestionsForMatters([...new Set(family.map(({ askId }) => askId))]).filter(
         (card) => card.retireWhen != null
-      )
+      ),
+      this.implementationKinds()
     );
   }
 
@@ -2357,7 +2363,8 @@ export class NeoMatterRepository {
         return planNeoQuestionPrune(
           question,
           family,
-          todo ? store.planFacts(todo, [], family).subject : null
+          todo ? store.planFacts(todo, [], family).subject : null,
+          store.implementationKinds()
         );
       },
       ['store', 'question', 'family'],

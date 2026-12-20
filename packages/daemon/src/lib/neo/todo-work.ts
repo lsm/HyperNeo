@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { NeoPack, NeoWorkKind } from './pack-contract.ts';
-import { neoPackWorkKinds } from '../neo-work-kind-catalog.ts';
 
 const count = z.number().int().nonnegative();
 const by = z.enum(['design', 'neo']);
@@ -21,21 +20,23 @@ const neoCoreWorkKinds: readonly NeoWorkKind[] = [
   { id: 'design', label: { en: 'Design', 'zh-Hans': '设计' }, estimate: 'files' },
 ];
 
-const implementationKinds = new Set(
-  [neoCoreWorkKinds, ...neoPackWorkKinds.values()]
-    .flat()
-    .filter(({ implementsChange }) => implementsChange)
-    .map(({ id }) => id)
-);
+const workKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[]) => [
+  ...neoCoreWorkKinds,
+  ...packs.flatMap((pack) => pack.workKinds ?? []),
+];
 
-export const neoWorkKindImplementsChange = (kind: unknown) =>
-  typeof kind === 'string' && implementationKinds.has(kind);
+export const neoImplementationKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[] = []) =>
+  new Set(
+    workKinds(packs)
+      .filter(({ implementsChange }) => implementsChange)
+      .map(({ id }) => id)
+  );
 
 export function neoTodoWorkRefusal(
   draft: { named: Record<string, unknown> | null; estimate?: z.infer<typeof TodoEstimate> },
   packs: readonly NeoPack[]
 ): string | null {
-  const kinds = [...neoCoreWorkKinds, ...packs.flatMap(({ id }) => neoPackWorkKinds.get(id) ?? [])];
+  const kinds = workKinds(packs);
   const kind = kinds.find(({ id }) => id === draft.named?.workKind);
   if (!kind)
     return `work_kind_required: set named.workKind to one of ${kinds.map(({ id }) => id).join(', ')}.`;

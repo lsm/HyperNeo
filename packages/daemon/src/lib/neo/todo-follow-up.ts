@@ -17,7 +17,7 @@ import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
 import { breakdownStepId, MAX_BREAKDOWN_STEPS } from './derived-id.ts';
-import { neoWorkKindImplementsChange } from './todo-work.ts';
+import { neoImplementationKinds } from './todo-work.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
 import { neoJoinStatus, type NeoStatusLine } from './status-codes.ts';
@@ -96,8 +96,10 @@ export function neoFinishedFollowUpRemovalRefusal(todo: NeoTodo): string | null 
   }
 }
 
-const implementsChange = (todo: WorkKindFacts) =>
-  !neoTodoIsDesign(todo) && neoWorkKindImplementsChange(todo.named?.workKind);
+const implementsChange = (todo: WorkKindFacts, kinds: ReadonlySet<string>) =>
+  !neoTodoIsDesign(todo) &&
+  typeof todo.named?.workKind === 'string' &&
+  kinds.has(todo.named.workKind);
 
 function hasBreakdownImplementation(plan: NeoTodo, family: readonly NeoTodo[], steps: NeoTodo[]) {
   if (!plan.plan || !steps.length) return false;
@@ -115,7 +117,15 @@ function hasBreakdownImplementation(plan: NeoTodo, family: readonly NeoTodo[], s
 export function neoAskPlanGap(
   askId: string,
   family: readonly NeoTodo[],
-  { todoId, noChangeNeeded = [] }: { todoId?: string; noChangeNeeded?: readonly string[] } = {}
+  {
+    todoId,
+    noChangeNeeded = [],
+    implementationKinds = neoImplementationKinds(),
+  }: {
+    todoId?: string;
+    noChangeNeeded?: readonly string[];
+    implementationKinds?: ReadonlySet<string>;
+  } = {}
 ): { todo: NeoTodo; reason: string; action?: string } | null {
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
@@ -126,7 +136,11 @@ export function neoAskPlanGap(
       const steps = family.filter(
         (step) => step.state !== 'removed' && step.dependsOn?.includes(todo.id)
       );
-      if (steps.some(implementsChange) || hasBreakdownImplementation(todo, family, steps)) continue;
+      if (
+        steps.some((step) => implementsChange(step, implementationKinds)) ||
+        hasBreakdownImplementation(todo, family, steps)
+      )
+        continue;
       const next =
         kind === 'design'
           ? 'If the human decides to stop, settle the matter as dropped.'
@@ -451,7 +465,8 @@ export function planNeoSignoffCard(
 export function neoPlanFrozen(
   before: readonly NeoTodo[],
   after: readonly (PlanStep & WorkKindFacts & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
-  cards: readonly NeoQuestion[]
+  cards: readonly NeoQuestion[],
+  implementationKinds: ReadonlySet<string> = neoImplementationKinds()
 ): string | null {
   const signed = Map.groupBy(
     cards.filter(
@@ -471,9 +486,10 @@ export function neoPlanFrozen(
       continue;
     const next = updated.get(plan.id);
     const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
-    const canAddImplementation = !before.some(
-      (step) => step.state !== 'removed' && signedIds.has(step.id) && implementsChange(step)
-    );
+    const signedSteps = before.filter((step) => step.state !== 'removed' && signedIds.has(step.id));
+    const canAddImplementation =
+      !signedSteps.some((step) => implementsChange(step, implementationKinds)) &&
+      !hasBreakdownImplementation(plan, before, signedSteps);
     const frozenSteps = <T extends StepLink & WorkKindFacts>(todos: readonly T[]) =>
       plan.state === 'done'
         ? todos.filter(
@@ -482,7 +498,7 @@ export function neoPlanFrozen(
               (signedIds.has(step.id) ||
                 (plan.deliveryScope !== 'design' &&
                   step.dependsOn?.includes(plan.id) &&
-                  !(canAddImplementation && implementsChange(step))))
+                  !(canAddImplementation && implementsChange(step, implementationKinds))))
           )
         : livePlanSteps(plan.id, todos);
     const steps = frozenSteps(before);

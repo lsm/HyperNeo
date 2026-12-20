@@ -252,9 +252,9 @@ try {
   const accepted = (await settle.execute(
     settle.inputSchema.parse({ matterId: 'plan-ask', status: 'done', outcome: 'Planned and built' }),
     caller
-  )) as { ok: boolean };
+  )) as { ok: boolean; reason?: string };
   (evidence.checks as unknown[]).push({ name: 'settle done after a follow-up', ok: accepted.ok });
-  assert.equal(accepted.ok, true);
+  assert.equal(accepted.ok, true, accepted.reason);
   if (typed) {
     finished('no-change-ask', 'no-change-step', true);
     if (investigation) {
@@ -327,7 +327,7 @@ try {
     const managed = service.todos.addTodo(planId, askId, {
       title: 'Design', instruction: 'Design the change.', doneWhen: 'Merged',
       check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/${repo}/pull/1`] } },
-      named: null, plan: true, approvedAt: clock,
+      named: null, plan: true, deliveryScope: 'implementation', approvedAt: clock,
     }, clock);
     assert.equal(await service.todos.write('queueBreakdown', planId, revision, managed.updatedAt,
       'Draft implementation steps.', line, clock), true);
@@ -343,7 +343,7 @@ try {
     const step = service.todos.getTodo(draft.value[0]!.id)!;
     assert.equal(step.named, null);
     service.todos.updateTodo(step, { state: 'done' }, clock);
-    service.todos.updateTodo(managed, { state: 'done' }, clock);
+    service.todos.updateTodo(managed, { state: 'done', finishedAt: clock }, clock);
     const signedBreakdown = service.todos.askQuestion('managed-signoff', askId, {
       kind: 'choice', text: 'Sign the plan', options: ['Sign'], cause: 'plan-signoff',
       todoId: planId, todos: [step.id],

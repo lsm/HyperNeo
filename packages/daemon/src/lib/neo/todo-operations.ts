@@ -196,7 +196,7 @@ const Add = TodoDraft.extend({
     ),
 });
 
-export type NeoTodoPolicy = Pick<NeoPack, 'matterKey'> & {
+export type NeoTodoPolicy = Pick<NeoPack, 'matterKey' | 'workKinds'> & {
   id: string;
   todos?: Pick<
     NonNullable<NeoPack['todos']>,

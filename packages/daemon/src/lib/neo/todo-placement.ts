@@ -18,6 +18,7 @@ export type NeoTodoPlacementFacts = {
   todos: readonly NeoTodo[];
   targetedTodos: ReadonlySet<string>;
   matterKeyMatchId?: string;
+  implementationKinds?: ReadonlySet<string>;
 };
 
 export type NeoTodoPlacementRequest = {
@@ -79,7 +80,8 @@ function isLive(
   ask: NeoAsk,
   ownTodos: readonly NeoTodo[],
   allTodos: readonly NeoTodo[],
-  now: number
+  now: number,
+  implementationKinds: ReadonlySet<string> | undefined
 ): boolean {
   if (ask.status !== 'open') return false;
   if (
@@ -88,7 +90,7 @@ function isLive(
   )
     return true;
   return (
-    !!neoAskPlanGap(ask.id, allTodos, { todoId: todo.id }) ||
+    !!neoAskPlanGap(ask.id, allTodos, { todoId: todo.id, implementationKinds }) ||
     (!!ask.sourcePlan && neoSourcePlanAfter(ownTodos).includes(todo.id))
   );
 }
@@ -133,7 +135,7 @@ export function planNeoTodoPlacement(
     prerequisites
       .filter((todo) => {
         const { ask } = matters.get(todo.askId)!;
-        return isLive(todo, ask, matterTodos(ask.id), facts.todos, now);
+        return isLive(todo, ask, matterTodos(ask.id), facts.todos, now, facts.implementationKinds);
       })
       .map((todo) => todo.askId)
   );

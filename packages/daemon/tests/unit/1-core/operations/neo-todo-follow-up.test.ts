@@ -146,7 +146,11 @@ describe('delivery scope of a merged plan with no steps', () => {
         },
         4
       );
-      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+      expect(
+        neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), {
+          implementationKinds: h.store.implementationKinds(),
+        })
+      ).toBeNull();
     });
   }
 

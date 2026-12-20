@@ -27,10 +27,11 @@ open. Once the aged design has a direct coding build, that new todo opens a
 separate matter.
 
 The plan run also records an untyped implementation step through the breakdown
-writer and settles the completed managed plan through Neo’s operation.
+writer. After sign-off, adding an extra implementation todo to the managed
+plan is refused. The completed steps still let Neo settle the matter.
 It then adds a replacement for a removed signed implementation todo and
 settles that matter when the replacement finishes.
 
 Check the wrapper exit code and result.json (six checks for investigation,
-six for design, and eight for plan).
+six for design, and nine for plan).
 Run without a mode for the existing producesFollowUp behavior.

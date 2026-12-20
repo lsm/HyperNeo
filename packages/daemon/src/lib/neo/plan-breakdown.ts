@@ -15,7 +15,7 @@ export const PlanBreakdownSteps = z
       instruction: text,
       doneWhen: text,
       check: z.object({ pack: text, kind: text, params: z.record(z.string(), z.unknown()) }),
-      after: z.array(z.number().int().nonnegative()).max(20),
+      after: z.array(z.number().int().nonnegative()).max(MAX_BREAKDOWN_STEPS),
     })
   )
   .min(1)
