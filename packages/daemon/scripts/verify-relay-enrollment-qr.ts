@@ -36,10 +36,20 @@ const relay = spawn('node', [resolve(entry), join(run, 'relay.db'), accounts], {
 const relayExit = once(relay, 'close');
 const lines = createInterface({ input: relay.stdout });
 const signal = AbortSignal.timeout(30_000);
+const originalFetch = globalThis.fetch;
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 try {
   const [origin] = await Promise.race([once(lines, 'line', { signal }), relayExit.then(() => [])]);
   assert.match(String(origin), /^http:\/\/127\.0\.0\.1:\d+$/);
+  let registrations = 0;
+  globalThis.fetch = new Proxy(originalFetch, {
+    apply(target, receiver, args) {
+      const [url] = args;
+      if (url instanceof URL && url.origin === origin && url.pathname === '/v1/endpoints')
+        registrations++;
+      return Reflect.apply(target, receiver, args);
+    },
+  });
   process.env.HYPERNEO_PAIRING_V2 = 'on';
   process.env.HYPERNEO_RELAY_ORIGIN = origin;
   const tokenFile = join(run, 'relay-account-token');
@@ -90,22 +100,34 @@ try {
   const insecure = await (await request('http://lan.example', { host: 'lan.example' })).json();
   assert(insecure.ticket);
   assert.equal(insecure.relay, undefined);
-  const door = await fetch('http://localhost', {
-    unix: join(data, 'session-door.sock'),
-    method: 'POST',
-    headers: { authorization: `Bearer ${credential}` },
-    body: JSON.stringify({
-      sender: 'cli',
-      name: 'device.pair.create',
-      input: { kind: 'human', confirm: 'two-way', qr: 'relay-only' },
-    }),
-    signal,
-  });
-  const terminal = await door.json();
+  const door = async (name: string, input: object) =>
+    (
+      await fetch('http://localhost', {
+        unix: join(data, 'session-door.sock'),
+        method: 'POST',
+        headers: { authorization: `Bearer ${credential}` },
+        body: JSON.stringify({ sender: 'cli', name, input }),
+        signal,
+      })
+    ).json();
+  const relayOnly = { kind: 'human', confirm: 'two-way', qr: 'relay-only' };
+  const terminal = await door('device.pair.create', relayOnly);
   assert.equal(terminal.kind, 'completed');
   assert(terminal.value.ok);
   assert.equal(terminal.value.relay.e_id, first.relay.e_id);
   assert.match(terminal.value.code, /^[A-Z2-9]+$/);
+  assert.equal(registrations, 1, 'Settings and the local terminal share relay registration');
+  const beforeOutage = await door('device.pair.pending', {});
+  assert.equal(beforeOutage.kind, 'completed');
+  assert(beforeOutage.value.ok);
+  await writeFile(tokenFile, 'invalid-proof-token');
+  const unavailable = await door('device.pair.create', relayOnly);
+  assert.equal(unavailable.kind, 'completed');
+  assert.equal(unavailable.value.ok, false);
+  assert.match(unavailable.value.reason, /relay invitation is available/);
+  const afterOutage = await door('device.pair.pending', {});
+  assert.deepEqual(afterOutage, beforeOutage, 'Relay failure leaves no live terminal pairing code');
+  await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
   if (process.env.VERIFY_BROWSER) {
     await app.cleanup();
@@ -116,9 +138,10 @@ try {
     await verifyRelayEnrollmentPage(run, credential, first.relay.e_id);
   }
   process.stdout.write(
-    'Verified relay QR fields on loopback, trusted HTTPS and the local terminal, plus plain HTTP fallback\n'
+    `Verified relay QR fields on loopback, trusted HTTPS and the local terminal, plus plain HTTP fallback. Registrations: ${registrations}. Pending codes after unavailable relay: ${afterOutage.value.pending.length}.\n`
   );
 } finally {
+  globalThis.fetch = originalFetch;
   try {
     await app?.cleanup();
   } finally {
