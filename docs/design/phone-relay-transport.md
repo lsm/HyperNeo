@@ -37,7 +37,10 @@ is stuck. Each step says what the user sees when it fails and what they can do.
    closes the browser or the sign-in fails, the page shows "Not signed in" with
    the reason and a Retry button; pairing still works over an address. If the
    relay is unreachable after sign-in, the page shows "Relay: offline, retrying"
-   and the last error. Users without an account skip this step.
+   and the last error. The Sign in button appears only on a page opened on the
+   daemon's own computer, because the OAuth redirect returns to loopback; a page
+   opened from elsewhere shows `hyperneo remote login` (device authorization)
+   instead. Users without an account skip this step.
 2. **One QR.** Settings → Pair a phone shows one QR that carries every path the
    daemon has: the address when the page is served over HTTPS (as today), and
    the relay fields while it is signed in. Under the QR the page lists both
@@ -55,7 +58,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
    the address. The device it grants works over both paths (see Pairing), and
    the app saves the QR's address with it, so Automatic can use the address
    right away.
-   - QR expired, used or cancelled: "This code expired. Show a new one on the
+   - QR expired, used or cancelled: the phone first resumes any attempt it
+     saved for this QR (a granted device stays recoverable for 24 hours, see
+     Lost replies). Otherwise: "This code expired. Show a new one on the
      desktop." The scanner stays open.
    - No path connects within 10 s: one screen lists each path and why it failed
      (for example "Address: can't reach this host. Is the phone on the same
@@ -91,8 +96,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
 
 **Adding the other path later.** A phone paired by address before the daemon
 signed in needs no new scan: on its next connection the daemon issues it a relay
-join credential over the authenticated hub (see Pairing), and the app adds the
-relay path. The daemon issues hub joins only over HTTPS connections. On a plain
+join credential over the authenticated hub (see Pairing), and in Automatic the
+app adds the relay path; in Address only, Enable relay first asks to switch to
+Automatic. The daemon issues hub joins only over HTTPS connections. On a plain
 HTTP LAN address the settings offer Switch to HTTPS: the user types or picks
 the HTTPS origin and confirms it matches the one shown by Remote access on
 the daemon's own computer (a loopback page) or by `hyperneo remote status`; the phone checks its certificate, authenticates there with its
@@ -305,7 +311,9 @@ granted shows Cancel. After Remove, the
 page says a new pairing can start and shows a new QR, approved the usual way, or
 today's typed address and code when no QR can be shown.
 Only when the new pairing would need approval and no approver remains does it
-name `hyperneo devices reset-human`.
+name `hyperneo devices reset-human`. Without a browser, `hyperneo devices`
+lists the same pending and unconfirmed entries and runs the same cancel or
+remove writes, then `hyperneo pair` issues the next code.
 
 **Enrollment failure.** If the daemon refuses the request or its retry (denied,
 cancelled, or expired with no grant), the phone discards its pin and asks for a
@@ -341,9 +349,11 @@ device is revoked through the normal revoke write, which also removes its pin.
 Confirmation, credential replacement and expiry each check the unconfirmed state
 in their own transaction, so only one of them wins. If it was the first device,
 `hyperneo devices reset-human` reopens first-device pairing, as it does for a
-lost phone today. Tests, for both versions and both paths: drop the bind or
-grant reply, then retry at once, and once after both a phone restart and the
-code or ticket expiry; and an unconfirmed grant revoked at 24 hours.
+lost phone today. Tests, for both versions and both paths: drop the bind
+reply and retry before the ticket expires; let an ungranted attempt expire and
+get Scan again; drop the grant reply, then retry at once, and once after both a
+phone restart and the code or ticket expiry; and an unconfirmed grant revoked
+at 24 hours.
 
 **Approval from a relay-only phone.** An authenticated phone calls
 `/pair2/pending`, `/pair2/approve` and `/pair2/deny` over `http`. The existing
