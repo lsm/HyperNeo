@@ -507,6 +507,9 @@ export const en = {
   'question.planSignoffCiGreen': 'required checks pass ({checks}).',
   'question.planSignoffCiNotGreen': 'required checks are not green ({checks}).',
   'question.planSignoffCiNone': 'no required checks.',
+  'question.desktopTask':
+    'Whole task: the worker takes ordinary steps without asking. Paying, sending, deleting and account changes still ask.',
+  'question.desktopStep': 'Step by step: the worker asks before each confirming step.',
   'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
   'question.proposalSourcePlanApps':

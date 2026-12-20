@@ -29,7 +29,13 @@ import {
 } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
-import { desktopApps, desktopConsent, desktopPayment, type DesktopTodoRow } from './opt-in.ts';
+import {
+  desktopApps,
+  desktopConsent,
+  desktopPayment,
+  desktopRowTaskGrant,
+  type DesktopTodoRow,
+} from './opt-in.ts';
 
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
@@ -264,6 +270,7 @@ function planActionRead(
     todo: todo.id,
     todos: liveTodos,
     payment: desktopPayment(todo, recordPaymentSeen),
+    taskGrant: desktopRowTaskGrant(todo),
   };
   if (action.kind === 'clipboard')
     return typeof pid === 'number'

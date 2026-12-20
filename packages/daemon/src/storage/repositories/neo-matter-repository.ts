@@ -119,7 +119,13 @@ import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { SessionGoalRepository } from './session-goal-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
-import { NEO_DESKTOP_SITE, SITE_LISTED, withAddedSite } from '../../lib/desktop/app-scope.ts';
+import {
+  type DesktopInputs,
+  NEO_DESKTOP_SITE,
+  SITE_LISTED,
+  withAddedSite,
+  withDesktopInputs,
+} from '../../lib/desktop/app-scope.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
@@ -2029,7 +2035,8 @@ export class NeoMatterRepository {
     now: number,
     provenance?: NeoAnswerProvenance,
     requireUnheld = false,
-    matterKey?: NeoMatterKey
+    matterKey?: NeoMatterKey,
+    desktopInputs?: DesktopInputs
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
@@ -2044,7 +2051,8 @@ export class NeoMatterRepository {
         provenance,
         [],
         requireUnheld,
-        matterKey
+        matterKey,
+        desktopInputs
       );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
@@ -2090,7 +2098,8 @@ export class NeoMatterRepository {
     provenance?: NeoAnswerProvenance,
     effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = [],
     requireUnheld = false,
-    matterKey: NeoMatterKey = () => null
+    matterKey: NeoMatterKey = () => null,
+    desktopInputs?: DesktopInputs
   ): NeoQuestion | null | string {
     if (question.action && now >= question.createdAt + ACTION_CARD_LIFETIME_MS) {
       this.retireActionCard(question, now);
@@ -2130,8 +2139,15 @@ export class NeoMatterRepository {
       );
       if (proposal) {
         if (answered && toOpen) {
+          const { desktopApps } = toOpen.value;
           const matter = this.openMatter({
             ...toOpen.value,
+            ...(desktopApps && {
+              desktopApps: withDesktopInputs(
+                desktopApps,
+                by === 'button' ? desktopInputs : undefined
+              ),
+            }),
             id: crypto.randomUUID(),
             createdAt: now,
           });

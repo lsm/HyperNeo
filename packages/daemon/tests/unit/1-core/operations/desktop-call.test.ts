@@ -835,6 +835,28 @@ test('a host with the commitment gate gets the stated effect and the audit keeps
   expect(requests[1]).not.toHaveProperty('effect');
 });
 
+test('a whole-task matter sends its browser sites as the task grant only to a host that lists it', async () => {
+  const chrome = { bundleId: 'com.google.Chrome', name: 'Chrome', seen: 'all' };
+  const app = { bundleId: 'org.example.app', name: 'app', seen: 'all' };
+  const setApps = (apps: object[]) =>
+    db.prepare("UPDATE neo_matters SET desktop_apps = ? WHERE id='ask'").run(JSON.stringify(apps));
+  features = ['taskGrant'];
+  await call();
+  expect(requests[0]).not.toHaveProperty('taskGrant');
+  setApps([
+    { ...app, inputs: 'task' },
+    { ...chrome, inputs: 'task', sites: ['https://shop.example'] },
+  ]);
+  await call();
+  expect(requests[1].taskGrant).toEqual({ 'com.google.Chrome': ['https://shop.example'] });
+  setApps([{ ...app, inputs: 'task' }]);
+  await call();
+  expect(requests[2].taskGrant).toEqual({});
+  features = [];
+  await call();
+  expect(requests[3]).not.toHaveProperty('taskGrant');
+});
+
 test('a host that does not know card kinds is told nothing was sent', async () => {
   hostError = 'unknown field `cardKind`, expected one of `action`, `worker`';
   expect(await call()).toMatchObject({

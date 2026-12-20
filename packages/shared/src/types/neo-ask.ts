@@ -51,6 +51,7 @@ export interface NeoDesktopApp {
   seen?: 'all';
   paymentSeen?: true;
   sites?: string[];
+  inputs?: 'task';
   bundleId: string;
   name: string;
 }

@@ -327,6 +327,7 @@ export const NeoMatterEntrySchema = z.object({
           bundleId: z.string(),
           name: z.string(),
           sites: z.array(z.string()).optional(),
+          inputs: z.literal('task').optional(),
         })
       )
       .optional(),

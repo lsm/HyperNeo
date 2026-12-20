@@ -10,6 +10,7 @@ import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
 import {
+  DesktopInputsSchema,
   DesktopSiteRequest,
   NEO_DESKTOP_SITE,
   SITE_WITH_ACTION,
@@ -638,9 +639,10 @@ const Answer = z.object({
   confirmedCombined: z.boolean().optional(),
   questionId: Text,
   answer: z.union([z.string(), z.array(z.string())]),
+  desktopInputs: DesktopInputsSchema.optional(),
 });
 
-const RecordReply = Answer.omit({ confirmedCombined: true })
+const RecordReply = Answer.omit({ confirmedCombined: true, desktopInputs: true })
   .extend({
     answer: Answer.shape.answer.optional(),
     messageId: z.uuid(),
@@ -1799,7 +1801,10 @@ export function createNeoQuestionOperations(
       'result:outcome'
     )
     .pipe(
-      async ({ question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer }) => {
+      async (
+        { question, answer }: { question: NeoQuestion; answer: NeoQuestionAnswer },
+        input: z.infer<typeof Answer>
+      ) => {
         const read = question.sessionId
           ? neoCardPolicy(policies(), { kind: 'answer', question })
           : null;
@@ -1827,7 +1832,8 @@ export function createNeoQuestionOperations(
             now,
             undefined,
             false,
-            neoMatterKey(policies())
+            neoMatterKey(policies()),
+            input.desktopInputs
           );
           return typeof written === 'string'
             ? fail(written)
@@ -1837,7 +1843,7 @@ export function createNeoQuestionOperations(
               });
         });
       },
-      'outcome',
+      ['outcome', 'input'],
       'result:outcome'
     )
     .pipe(

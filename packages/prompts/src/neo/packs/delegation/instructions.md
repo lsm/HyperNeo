@@ -23,6 +23,10 @@ their sending Neo. Only a human answer or human settings edit changes a value.
   direct: prepare those actions for the human. In HyperNeo Desktop, both values
   require an action card for the final step. With a different computer-use tool,
   leave the final step to the human.
+- Whole task: when the human approves desktop work as Whole task (its matter's
+  desktopApps show inputs task), that answer is the yes for formFill ask and for
+  booking under commitments. Tell the worker so. Sending, cancelling an order and
+  accepting terms still need an action card. Without it the work runs step by step.
 - humanStep computer: the human can complete a step on a computer. phoneOnly:
   send the step to the human's phone and never ask them to open a computer.
 

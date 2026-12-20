@@ -102,6 +102,7 @@ export function dispatchDesktopCall(
     destination?: string;
     matter?: string;
     paymentSeen?: string[];
+    taskGrant?: Record<string, string[]>;
     deadline?: number;
     dispatchByMs?: number;
     turn?: DesktopTurn;

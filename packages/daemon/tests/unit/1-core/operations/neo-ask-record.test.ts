@@ -13,6 +13,7 @@ import {
   requireNeoMatterSession,
 } from '../../../../src/lib/neo/matter-record-operations.ts';
 import { NeoMatterEntrySchema } from '../../../../src/lib/neo/matter-entries.ts';
+import { createNeoQuestionOperations } from '../../../../src/lib/neo/question-operations.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -473,6 +474,38 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     expect(NeoMatterEntrySchema.shape.ask.parse(reused.matter)).toMatchObject({
       desktopApps: [{ sites: ['https://shop.example', 'https://pay.example'] }, { name: 'Mail' }],
     });
+  });
+
+  test('neo.question.answer stores Whole task on every app of the matter it opens', async () => {
+    const { call, store } = setup();
+    const op = createNeoQuestionOperations(store, async () => {}).find(
+      ({ name }) => name === 'neo.question.answer'
+    )!;
+    const answer = (input: object) =>
+      op.execute(op.inputSchema.parse(input), { source: 'rpc', principal: 'local' });
+    const open = async (title: string, desktopInputs?: 'task' | 'step') => {
+      const proposal = await call<ProposalReceipt>(
+        'neo.matter.propose',
+        {
+          sourcePlan: null,
+          title,
+          request: title,
+          desktopApps: ['com.google.Chrome', 'com.apple.mail'],
+          desktopSites: ['https://shop.example'],
+        },
+        turn(title)
+      );
+      if (!proposal.ok) throw new Error(proposal.reason);
+      const { questionId } = proposal.proposal;
+      expect(await answer({ questionId, answer: 'yes', desktopInputs })).toMatchObject({
+        ok: true,
+      });
+      const matterId = store.matterProposals.getMatterProposal(questionId)!.matterId!;
+      return store.getMatter(matterId)!.desktopApps!.map((app) => app.inputs);
+    };
+    expect(await open('Order paper', 'task')).toEqual(['task', 'task']);
+    expect(await open('Order ink', 'step')).toEqual([undefined, undefined]);
+    expect(await open('Order pens')).toEqual([undefined, undefined]);
   });
 
   test('a proposal refuses sites without a browser or that are not HTTPS origins', async () => {

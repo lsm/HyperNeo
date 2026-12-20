@@ -24,6 +24,7 @@ For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.
 
 For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
 For a site added during the work, check [the site card](journeys/desktop-site-card.md).
+For the Whole task choice on a desktop proposal card, check [whole task](journeys/desktop-whole-task.md).
 
 For a turn stuck on a confirmation, check [stop then archive](journeys/stale-waiting-turn.md).
 

@@ -59,6 +59,28 @@ export function withDesktopSites(
   };
 }
 
+export const DesktopInputsSchema = z.enum(['task', 'step']);
+
+export type DesktopInputs = z.infer<typeof DesktopInputsSchema>;
+
+export const withDesktopInputs = (
+  apps: readonly NeoDesktopApp[],
+  inputs: DesktopInputs | undefined
+): NeoDesktopApp[] =>
+  inputs === 'task' ? apps.map((app) => ({ ...app, inputs: 'task' })) : [...apps];
+
+export function desktopTaskGrant(
+  apps: readonly NeoDesktopApp[]
+): Record<string, string[]> | undefined {
+  const task = apps.filter((app) => app.inputs === 'task');
+  if (!task.length) return undefined;
+  return Object.fromEntries(
+    task
+      .filter((app) => isBrowserBundle(app.bundleId))
+      .map((app) => [app.bundleId, app.sites ?? []])
+  );
+}
+
 export const NEO_DESKTOP_SITE = 'desktop-site';
 export const SITE_LISTED = 'site_listed: the matter already lists this site.';
 export const SITE_WITH_ACTION =
