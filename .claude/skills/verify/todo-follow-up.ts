@@ -74,7 +74,10 @@ try {
   const investigation = mode === 'investigation';
   const plan = mode === 'plan';
   const typed = investigation || mode === 'design' || plan;
-  const finished = (askId: string, todoId: string, producesFollowUp: boolean) => {
+  const finished = (
+    askId: string, todoId: string, producesFollowUp: boolean,
+    deliveryScope: 'design' | 'implementation' = 'design'
+  ) => {
     service!.todos.openMatter({
       id: askId,
       sessionId: root,
@@ -94,7 +97,7 @@ try {
         instruction: null,
         named: typed && !plan && producesFollowUp
           ? { workKind: investigation ? 'investigate' : 'design' } : null,
-        ...(plan && producesFollowUp ? { plan: true, deliveryScope: 'design' } : {}),
+        ...(plan && producesFollowUp ? { plan: true, deliveryScope } : {}),
         ...(!typed && producesFollowUp ? { producesFollowUp: true } : {}),
       },
       at
@@ -336,6 +339,34 @@ try {
     )) as { ok: boolean; reason?: string };
     (evidence.checks as unknown[]).push({ name: 'settle after a recorded breakdown', result });
     assert.equal(result.ok, true, result.reason);
+
+    finished('replacement-ask', 'signed-plan', true, 'implementation');
+    const original = service.todos.addTodo('signed-build', 'replacement-ask', {
+      title: 'Original build', instruction: 'Build the change.', doneWhen: 'Merged',
+      named: { workKind: 'coding.write' }, check: null, dependsOn: ['signed-plan'],
+    }, clock);
+    const card = service.todos.askQuestion('signed-card', 'replacement-ask', {
+      kind: 'choice', text: 'Sign the plan', options: ['Sign'], cause: 'plan-signoff',
+      todoId: 'signed-plan', todos: [original.id],
+      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
+    }, clock);
+    assert.equal(service.todos.answerQuestion(card, 'Sign', 'button', clock)?.state, 'answered');
+    service.todos.updateTodo(service.todos.getTodo(original.id)!, {
+      state: 'removed', startedAt: clock - 1000, reason: 'Superseded',
+    }, clock);
+    const replacement = (await add.execute(add.inputSchema.parse({
+      title: 'Replace the build', instruction: 'Build the change and record evidence.',
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'replacement.md') } },
+      named: { workKind: 'coding.write' }, after: ['signed-plan'], plan: false,
+    }), caller)) as typeof build;
+    assert.equal(replacement.ok, true, replacement.reason);
+    assert.equal(replacement.todo?.askId, 'replacement-ask');
+    service.todos.updateTodo(service.todos.getTodo(replacement.todo!.id)!, { state: 'done' }, clock);
+    const replaced = (await settle.execute(settle.inputSchema.parse({
+      matterId: 'replacement-ask', status: 'done', outcome: 'Replacement completed',
+    }), caller)) as { ok: boolean; reason?: string };
+    assert.equal(replaced.ok, true, replaced.reason);
+    (evidence.checks as unknown[]).push({ name: 'replace a removed signed implementation' });
   }
   evidence.passed = true;
 } catch (error) {
