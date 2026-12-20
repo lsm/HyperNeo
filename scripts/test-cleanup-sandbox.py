@@ -52,9 +52,6 @@ exec "$@"''',
   grep -q '^https://mirrors.mit.edu/ubuntu/' "$CI_TEST_MIRRORS" || exit 100
   grep -q 'mirror+file:/etc/apt/apt-mirrors.txt' "$CI_TEST_SOURCES" || exit 100
   grep -q 'signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg' "$CI_TEST_SOURCES" || exit 100
-else
-  [[ "$*" == *"Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources"* ]] || exit 100
-  [[ "$*" == *"Dir::Etc::sourceparts=-"* ]] || exit 100
 fi
 printf 'apt-get %s\\n' "$*" >> "$CI_TEST_LOG"''',
                 'bwrap': '''printf 'bwrap %s\\n' "$*" >> "$CI_TEST_LOG"''',
@@ -73,7 +70,7 @@ printf 'apt-get %s\\n' "$*" >> "$CI_TEST_LOG"''',
             }
             script = source.replace('/usr/bin/bwrap', str(binaries / 'bwrap'))
             result = subprocess.run(
-                ['bash', '-eo', 'pipefail', '-c', script],
+                ['bash', '-euo', 'pipefail', '-c', script],
                 env=environment, capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -102,7 +99,7 @@ printf 'apt-get %s\\n' "$*" >> "$CI_TEST_LOG"''',
                 mirrors, sources, commands = self.run_setup(step, dns_up=True)
                 self.assertEqual(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\n')
                 self.assertIn('http://azure.archive.ubuntu.com/ubuntu', sources)
-                self.assertIn('Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources', commands)
+                self.assertNotIn('Dir::Etc::sourcelist', commands)
 
 
 if __name__ == '__main__':

@@ -44,7 +44,7 @@ import {
   sameDesktopScope,
   withDesktopSites,
 } from '../desktop/app-scope.ts';
-import type { NeoPack, NeoTodoPolicyScope, NeoWorkKind } from './pack-contract.ts';
+import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
 import { neoTodoRepository } from './pack-contract.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
@@ -707,9 +707,8 @@ export function createNeoMatterRecordOperations(
   type MatterSettlementInput = Omit<z.infer<typeof Settle>, 'askId'> & { matterId: string };
   const doneMatterGap = (
     { status, matterId, noChangeNeeded }: MatterSettlementInput,
-    family: readonly NeoTodo[],
-    workKinds: readonly NeoWorkKind[]
-  ) => (status === 'done' ? neoAskPlanGap(matterId, family, workKinds, { noChangeNeeded }) : null);
+    family: readonly NeoTodo[]
+  ) => (status === 'done' ? neoAskPlanGap(matterId, family, { noChangeNeeded }) : null);
   const settle = (superpipe({})('neo.matter.settle') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -728,11 +727,7 @@ export function createNeoMatterRecordOperations(
       async (current: { matter: NeoAsk; todos: NeoTodo[] }, input: MatterSettlementInput) => {
         const family =
           input.status === 'done' ? await store.read('listFamilyTodos', input.matterId) : [];
-        const gap = doneMatterGap(
-          input,
-          family,
-          packs().flatMap((pack) => pack.workKinds ?? [])
-        );
+        const gap = doneMatterGap(input, family);
         return gap ? { reason: { ok: false as const, reason: gap.reason } } : { value: current };
       },
       ['outcome', 'input'],
@@ -774,11 +769,7 @@ export function createNeoMatterRecordOperations(
         );
         if ('ok' in fresh) return fresh;
         const family = await store.read('listFamilyTodos', input.matterId);
-        const late = doneMatterGap(
-          input,
-          family,
-          packs().flatMap((pack) => pack.workKinds ?? [])
-        );
+        const late = doneMatterGap(input, family);
         if (late) return { ok: false, reason: late.reason };
         const committed = await settlement.gateway.call(
           neoMatterSettlementWrites,

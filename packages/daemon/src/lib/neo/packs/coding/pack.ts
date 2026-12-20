@@ -70,7 +70,6 @@ import { deliverCodingHealth } from './health-delivery.ts';
 import { CODING_WAIT_PREFERENCES } from './wait-limits.ts';
 import { CODING_REVIEW_AFTER_PREFERENCE, CODING_STAGE_PREFERENCES } from './stage-preferences.ts';
 import { decideCodingSessionTarget } from './session-target.ts';
-import { CODING_WORK_KINDS } from './implementation-work.ts';
 import type { CodingLines } from './stage-lines.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import { createCodingQuotaReader, runCodingGh } from './ledger-quota.ts';
@@ -335,7 +334,6 @@ export function createCodingPack(deps: {
         return owner?.createdAt ?? null;
       },
     }),
-    workKinds: CODING_WORK_KINDS,
     preferences: {
       mirror_issues: {
         label: { en: 'Mirror plans to GitHub Issues', 'zh-Hans': '把计划同步到 GitHub Issues' },

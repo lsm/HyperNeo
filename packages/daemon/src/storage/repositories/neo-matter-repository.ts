@@ -54,7 +54,6 @@ import {
   neoRecordedPlanFacts,
   signoffSubject,
 } from '../../lib/neo/todo-follow-up.ts';
-import { neoStoredWorkKinds } from '../../lib/neo/packs/implementation-work.ts';
 import { neoSystemCardPacks } from '../../lib/neo/packs/system-cards.ts';
 import { neoTodoStorage } from '../../lib/neo/packs/todo-storage.ts';
 import {
@@ -1632,8 +1631,7 @@ export class NeoMatterRepository {
       after,
       this.listQuestionsForMatters([...new Set(family.map(({ askId }) => askId))]).filter(
         (card) => card.retireWhen != null
-      ),
-      neoStoredWorkKinds
+      )
     );
   }
 
@@ -2355,8 +2353,7 @@ export class NeoMatterRepository {
         return planNeoQuestionPrune(
           question,
           family,
-          todo ? store.planFacts(todo, [], family).subject : null,
-          neoStoredWorkKinds
+          todo ? store.planFacts(todo, [], family).subject : null
         );
       },
       ['store', 'question', 'family'],

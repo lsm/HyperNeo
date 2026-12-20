@@ -2233,10 +2233,9 @@ export class NeoService {
         return null;
       });
       const versions: Record<string, string> = {};
-      const workKinds = this.installedPacks().flatMap((pack) => pack.workKinds ?? []);
       for (const id of settleReady ?? []) {
         const family = await this.todos.read('listFamilyTodos', id);
-        if (!neoAskPlanGap(id, family, workKinds)) versions[id] = neoMatterTodosVersion(family);
+        if (!neoAskPlanGap(id, family)) versions[id] = neoMatterTodosVersion(family);
       }
       const settleIds = Object.keys(versions);
       if (settleIds.length)

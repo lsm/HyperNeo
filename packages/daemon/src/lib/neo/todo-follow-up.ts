@@ -13,16 +13,11 @@ import type {
   NeoQuestion,
   NeoTodo,
 } from '@hyperneo/shared/types/neo-ask';
-import type {
-  NeoPlanSignoffPolicy,
-  NeoTodoJudgement,
-  NeoTodoPack,
-  NeoWorkKind,
-} from './pack-contract.ts';
+import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
 import { breakdownStepId, MAX_BREAKDOWN_STEPS } from './derived-id.ts';
-import { neoCoreWorkKinds } from './todo-work.ts';
+import { neoWorkKindImplementsChange } from './todo-work.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
 import { neoJoinStatus, type NeoStatusLine } from './status-codes.ts';
@@ -80,14 +75,8 @@ type WorkKindFacts = { plan?: boolean; named?: NeoTodo['named'] };
 export const neoTodoIsDesign = (todo: WorkKindFacts) =>
   todo.plan === true || todo.named?.workKind === 'design';
 
-function implementsChange(todo: WorkKindFacts, workKinds: readonly NeoWorkKind[]) {
-  return (
-    !neoTodoIsDesign(todo) &&
-    [...neoCoreWorkKinds, ...workKinds].some(
-      (kind) => kind.implementsChange && kind.id === todo.named?.workKind
-    )
-  );
-}
+const implementsChange = (todo: WorkKindFacts) =>
+  !neoTodoIsDesign(todo) && neoWorkKindImplementsChange(todo.named?.workKind);
 
 function hasBreakdownImplementation(plan: NeoTodo, family: readonly NeoTodo[], steps: NeoTodo[]) {
   if (!plan.plan || !steps.length) return false;
@@ -105,7 +94,6 @@ function hasBreakdownImplementation(plan: NeoTodo, family: readonly NeoTodo[], s
 export function neoAskPlanGap(
   askId: string,
   family: readonly NeoTodo[],
-  workKinds: readonly NeoWorkKind[] = [],
   { todoId, noChangeNeeded = [] }: { todoId?: string; noChangeNeeded?: readonly string[] } = {}
 ): { todo: NeoTodo; reason: string; action?: string } | null {
   const todos = family.filter((todo) => todo.askId === askId);
@@ -118,11 +106,7 @@ export function neoAskPlanGap(
       const steps = family.filter(
         (step) => step.state !== 'removed' && step.dependsOn?.includes(todo.id)
       );
-      if (
-        steps.some((step) => implementsChange(step, workKinds)) ||
-        hasBreakdownImplementation(todo, family, steps)
-      )
-        continue;
+      if (steps.some(implementsChange) || hasBreakdownImplementation(todo, family, steps)) continue;
       const next = design
         ? 'If the human decides to stop, settle the matter as dropped.'
         : 'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and record the conclusion and why in outcome.';
@@ -446,8 +430,7 @@ export function planNeoSignoffCard(
 export function neoPlanFrozen(
   before: readonly NeoTodo[],
   after: readonly (PlanStep & WorkKindFacts & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
-  cards: readonly NeoQuestion[],
-  workKinds: readonly NeoWorkKind[] = []
+  cards: readonly NeoQuestion[]
 ): string | null {
   const signed = Map.groupBy(
     cards.filter(
@@ -468,8 +451,7 @@ export function neoPlanFrozen(
     const next = updated.get(plan.id);
     const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
     const canAddImplementation = !before.some(
-      (step) =>
-        step.state !== 'removed' && signedIds.has(step.id) && implementsChange(step, workKinds)
+      (step) => step.state !== 'removed' && signedIds.has(step.id) && implementsChange(step)
     );
     const frozenSteps = <T extends StepLink & WorkKindFacts>(todos: readonly T[]) =>
       plan.state === 'done'
@@ -479,7 +461,7 @@ export function neoPlanFrozen(
               (signedIds.has(step.id) ||
                 (plan.deliveryScope !== 'design' &&
                   step.dependsOn?.includes(plan.id) &&
-                  !(canAddImplementation && implementsChange(step, workKinds))))
+                  !(canAddImplementation && implementsChange(step))))
           )
         : livePlanSteps(plan.id, todos);
     const steps = frozenSteps(before);

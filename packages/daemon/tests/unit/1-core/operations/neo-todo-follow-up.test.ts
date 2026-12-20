@@ -1,4 +1,3 @@
-import { CODING_WORK_KINDS } from '../../../../src/lib/neo/packs/coding/implementation-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { withPlanCheckSender } from '../../../../src/lib/messaging/session-reply.ts';
 import {
@@ -147,7 +146,7 @@ describe('delivery scope of a merged plan with no steps', () => {
         },
         4
       );
-      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), CODING_WORK_KINDS)).toBeNull();
+      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
     });
   }
 

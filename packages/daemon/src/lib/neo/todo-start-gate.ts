@@ -1,4 +1,3 @@
-import type { NeoWorkKind } from './pack-contract.ts';
 import type { NeoAsk, NeoPlanSubject, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { NEO_ASK_TURN_OVERDUE, NEO_TURN_OVERDUE, neoOverdueId } from './daemon-cards.ts';
 import {
@@ -68,8 +67,7 @@ export type NeoQuestionPrune = { retire: string };
 export function planNeoQuestionPrune(
   question: NeoQuestion,
   family: readonly NeoTodo[],
-  subject?: NeoPlanSubject | null,
-  workKinds: readonly NeoWorkKind[] = []
+  subject?: NeoPlanSubject | null
 ): { value: NeoQuestionPrune } | { reason: 'unchanged' } {
   const active = family.some(
     (todo) =>
@@ -104,7 +102,7 @@ export function planNeoQuestionPrune(
     family.some(
       (todo) => todo.askId === question.askId && ['todo', 'doing', 'blocked'].includes(todo.state)
     ) &&
-    !neoAskPlanGap(question.askId, family, workKinds)
+    !neoAskPlanGap(question.askId, family)
   )
     return { value: { retire: 'the ask has a next todo' } };
   return { reason: 'unchanged' };
