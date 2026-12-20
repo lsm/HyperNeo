@@ -143,6 +143,7 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     ((args, options) => {
       started.push(args);
       if (args[1] === 'agents') return ran(0, JSON.stringify(jobs));
+      if (args[1] === 'rm') return ran(0);
       expect(options?.cwd).toBe(dir);
       register({ entrypoint: 'cli' });
       live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'cli', status: 'idle' }];
@@ -170,17 +171,47 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     ]);
   });
 
-  test('continues a stopped background session with its saved options instead of a copy', async () => {
+  test('removes a stopped background job first so Remote Control and the mode apply', async () => {
     live = [];
-    record({ cwd: dir, permissionMode: 'acceptEdits' });
+    record({ cwd: dir, permissionMode: 'bypassPermissions' });
     const started: string[][] = [];
-    const jobs = [{ id: 'cli-t1', sessionId: session.sessionId, kind: 'background' }];
+    const jobs = [
+      { id: 'cli-t1', sessionId: session.sessionId, kind: 'background', state: 'stopped' },
+    ];
     expect(await follow(backgroundStart(jobs, started))).toEqual({
       state: 'on',
       url: link,
       delivered: false,
     });
+    expect(started.slice(1)).toEqual([
+      ['claude', 'rm', 'cli-t1'],
+      [
+        'claude',
+        '--bg',
+        '--resume',
+        session.sessionId,
+        '--remote-control',
+        target.title,
+        '--permission-mode',
+        'bypassPermissions',
+      ],
+    ]);
+  });
+
+  test('continues a listed running background job without flags instead of a copy', async () => {
+    live = [];
+    record({ cwd: dir });
+    const started: string[][] = [];
+    const jobs = [{ id: 'cli-t1', sessionId: session.sessionId, kind: 'background' }];
+    await follow(backgroundStart(jobs, started));
     expect(started.at(-1)).toEqual(['claude', '--bg', '--resume', session.sessionId]);
+  });
+
+  test('starts in the worktree, not the repository it came from', async () => {
+    live = [];
+    record({ cwd: dir, originCwd: join(dir, 'missing-origin') });
+    const started: string[][] = [];
+    expect(await follow(backgroundStart([], started))).toMatchObject({ state: 'on' });
   });
 
   test('answers the link of a session already running in the background', async () => {
