@@ -7,6 +7,7 @@ const USAGE_TIMEOUT_MS = 60_000;
 
 export interface UsageView {
   supported: boolean;
+  detail?: string;
   limits: { label: string; percent: number; reset?: string }[];
   balances: { label: string; text: string }[];
 }
@@ -46,7 +47,8 @@ async function askForUsage(providerId: string): Promise<ProviderUsageResult> {
 }
 
 function presentUsage(result: ProviderUsageResult): UsageView {
-  if (!result.supported) return { supported: false, limits: [], balances: [] };
+  if (!result.supported)
+    return { supported: false, detail: result.detail, limits: [], balances: [] };
   return {
     supported: true,
     limits: result.windows.map((window) => ({

@@ -79678,6 +79678,9 @@
               {
                 "additionalProperties": false,
                 "properties": {
+                  "detail": {
+                    "type": "string"
+                  },
                   "provider": {
                     "type": "string"
                   },

@@ -336,7 +336,13 @@ export class AnthropicToCodexBridgeProvider implements Provider {
       await server?.close();
     }
     if (typeof response.accountId === 'string' && response.accountId !== accountId) {
-      return { supported: false, provider: this.id, reason: 'not_supported' };
+      return {
+        supported: false,
+        provider: this.id,
+        reason: 'not_supported',
+        detail:
+          'The Codex CLI is signed in to a different account than HyperNeo. Sign out here to use the Codex CLI account, or sign in to the same one.',
+      };
     }
     const defaultLimitId =
       typeof response.rateLimits?.limitId === 'string' ? response.rateLimits.limitId : null;

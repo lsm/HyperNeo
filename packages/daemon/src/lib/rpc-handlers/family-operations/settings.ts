@@ -52,6 +52,7 @@ const ProviderUsage = z.union([
     supported: z.literal(false),
     provider: z.string(),
     reason: z.literal('not_supported'),
+    detail: z.string().optional(),
   }),
 ]);
 const SetInput = z.object({
