@@ -32,6 +32,10 @@ describe('claudeRunningLink', () => {
     expect(claudeRunningLink(session, registration, `${START}\n`)).toBe(link);
   });
 
+  test('answers with the link a Claude Code process in the background recorded', () => {
+    expect(claudeRunningLink(session, { ...registration, entrypoint: 'cli' }, START)).toBe(link);
+  });
+
   test.each([
     ['the process is gone', registration, ''],
     ['the process id was reused', registration, 'Thu Dec  3 15:18:32 2026'],
@@ -39,7 +43,7 @@ describe('claudeRunningLink', () => {
     ['the link id is malformed', { ...registration, bridgeSessionId: 'cse_1/../x' }, START],
     ['the record is missing', null, START],
     ['the record names another session', { ...registration, sessionId: 'cli-other' }, START],
-    ['a terminal owns the process', { ...registration, entrypoint: 'cli' }, START],
+    ['an unknown program owns the process', { ...registration, entrypoint: 'other' }, START],
   ])('has no link when %s', (_, record, startedAt) => {
     expect(claudeRunningLink(session, record, startedAt)).toBeUndefined();
   });
@@ -75,7 +79,7 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
         ...fields,
       })
     );
-  const follow = () => {
+  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn']) => {
     const deps = {
       sessionsDir: join(dir, 'desktop'),
       projectsDir: join(dir, 'projects'),
@@ -88,10 +92,13 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
       newId: () => 'new-helper',
       now: () => 0,
       sleep: async () => {},
-      spawn: () => {
-        helperAsked = true;
-        throw new Error('The full check needs a helper');
-      },
+      folderExists: () => true,
+      spawn:
+        spawn ??
+        (() => {
+          helperAsked = true;
+          throw new Error('The full check needs a helper');
+        }),
     } as Partial<ClaudeDesktopAdapterDeps> as ClaudeDesktopAdapterDeps;
     return runClaudeRemoteControlEnsure(target, deps, new Map());
   };
@@ -123,6 +130,70 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     register();
     expect(await follow()).toEqual({ state: 'on', url: link, delivered: false });
     expect(helperAsked).toBe(false);
+  });
+
+  const backgroundStart = (jobs: unknown[], started: string[][]) =>
+    ((args, options) => {
+      started.push(args);
+      expect(options?.cwd).toBe(dir);
+      if (args[1] === 'agents')
+        return {
+          stdout: new Response(JSON.stringify(jobs)).body,
+          exited: Promise.resolve(0),
+        } as ReturnType<ClaudeDesktopAdapterDeps['spawn']>;
+      register({ entrypoint: 'cli' });
+      live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'cli', status: 'idle' }];
+      return { exited: Promise.resolve(0) } as ReturnType<ClaudeDesktopAdapterDeps['spawn']>;
+    }) as ClaudeDesktopAdapterDeps['spawn'];
+
+  test('starts a session Desktop stopped in the background and answers its link', async () => {
+    live = [];
+    record({ cwd: dir, permissionMode: 'acceptEdits' });
+    const started: string[][] = [];
+    const outcome = await follow(backgroundStart([], started));
+    expect(outcome).toEqual({ state: 'on', url: link, delivered: false });
+    expect(started).toEqual([
+      ['claude', 'agents', '--json', '--all'],
+      [
+        'claude',
+        '--bg',
+        '--resume',
+        session.sessionId,
+        '--remote-control',
+        target.title,
+        '--permission-mode',
+        'acceptEdits',
+      ],
+    ]);
+  });
+
+  test('continues a stopped background session with its saved options instead of a copy', async () => {
+    live = [];
+    record({ cwd: dir, permissionMode: 'acceptEdits' });
+    const started: string[][] = [];
+    const jobs = [{ sessionId: session.sessionId, kind: 'background' }];
+    expect(await follow(backgroundStart(jobs, started))).toEqual({
+      state: 'on',
+      url: link,
+      delivered: false,
+    });
+    expect(started.at(-1)).toEqual(['claude', '--bg', '--resume', session.sessionId]);
+  });
+
+  test('answers the link of a session already running in the background', async () => {
+    live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'cli', status: 'idle' }];
+    register({ entrypoint: 'cli' });
+    expect(await follow()).toEqual({ state: 'on', url: link, delivered: false });
+    expect(helperAsked).toBe(false);
+  });
+
+  test('reports a background start that gives no link', async () => {
+    live = [];
+    record({ cwd: dir });
+    const outcome = await follow(
+      () => ({ exited: Promise.resolve(1) }) as ReturnType<ClaudeDesktopAdapterDeps['spawn']>
+    );
+    expect(outcome).toMatchObject({ ok: false, detail: expect.stringContaining('exit 1') });
   });
 
   test('runs the full check once the process has exited, even if it is still listed', async () => {
