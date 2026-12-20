@@ -13,7 +13,8 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 The matter lists Chrome with `https://shop.example`. A worker question whose
 `site` names a browser the matter does not list gets `site_needs_browser`, a
 listed origin gets `site_listed`, and a path instead of an origin is invalid
-input; no card opens. A valid request becomes a card that reads "Add a site ·
+input; no card opens. For a valid request Neo is told to relay it, because only
+the human's button adds a site. It becomes a card that reads "Add a site ·
 Google Chrome", the origin and the worker's reason, whatever text Neo relays. A
 chat reply gets `button_required` and leaves the sites alone. After the human
 presses Approve in the web card, Chrome lists both origins.

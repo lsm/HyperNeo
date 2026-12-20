@@ -99,6 +99,10 @@ try {
   const reported = await report('todo', before ? {} : { site: { app: chrome, site } });
   results.reported = reported;
   assert.equal(reported.kind, 'accepted', JSON.stringify(reported));
+  const held = db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox' AND payload LIKE ?").all('%on todo todo%') as { payload: string }[];
+  const note = held.map(({ payload }) => payload).join('\n');
+  results.neoNote = before ? note.includes('Worker question on todo') : note.includes(`Desktop site request on todo todo: add ${site} to ${chrome}.`) && note.includes("Only the human's button on the card adds the site");
+  assert.equal(results.neoNote, true, note);
   const relay = await neoCall('neo.question.ask', { kind: 'relay', todoId: 'todo', text: 'May the worker use pay.example?', options: ['Approve', "Don't approve"] });
   assert(relay.kind === 'completed' && (relay.value as { ok?: boolean }).ok, JSON.stringify(relay));
   const card = (relay.value as { question: { id: string; text: string; cause?: string; subject?: unknown } }).question;
