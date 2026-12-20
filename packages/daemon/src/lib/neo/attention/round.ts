@@ -208,9 +208,15 @@ export function createNeoAttentionRound(deps: {
           ...stalls.map(({ condition }) => condition),
         ].map(({ kind, subject }) => [kind, subject.type, subject.id] as const);
         return {
-          entries: neoTurnWakeEntries(neoTurnListOf(steps, facts, now, messages)).filter(
-            ({ id }) => !stalledIds.has(id)
-          ),
+          entries: neoTurnWakeEntries(
+            neoTurnListOf(
+              steps,
+              facts,
+              now,
+              messages,
+              deps.packs().flatMap((pack) => pack.workKinds ?? [])
+            )
+          ).filter(({ id }) => !stalledIds.has(id)),
           stalls,
           steps,
           history,

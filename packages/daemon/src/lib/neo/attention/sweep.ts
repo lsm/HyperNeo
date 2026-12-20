@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
 import { planWorkQueue } from '../../work-queue/capacity.ts';
 import { neoStepParked, neoStepPlace } from '../human-queue.ts';
-import type { NeoPack, NeoPackStuck } from '../pack-contract.ts';
+import type { NeoPack, NeoPackStuck, NeoWorkKind } from '../pack-contract.ts';
 import { neoAskPlanGap } from '../todo-follow-up.ts';
 import { isNeoTodoWorkerWait } from '../todo-worker-wait.ts';
 import type { NeoAttentionEvent } from './decide.ts';
@@ -116,7 +116,8 @@ export function neoTurnListOf(
   steps: readonly NeoStepRow[],
   { cards, followUpAsks, finishedAsks }: Pick<Facts, 'cards' | 'followUpAsks' | 'finishedAsks'>,
   now: number,
-  messages: readonly NeoTurnEntry[] = []
+  messages: readonly NeoTurnEntry[] = [],
+  workKinds: readonly NeoWorkKind[] = []
 ): NeoTurnEntry[] {
   const eligible = steps.filter(
     ({ todo }) =>
@@ -140,7 +141,7 @@ export function neoTurnListOf(
     )
   );
   const gaps = followUpAsks.flatMap(({ ask, family }) => {
-    const gap = neoAskPlanGap(ask.id, family);
+    const gap = neoAskPlanGap(ask.id, family, workKinds);
     if (!gap) return [];
     const { todo } = gap;
     return [
@@ -150,6 +151,7 @@ export function neoTurnListOf(
         askId: ask.id,
         since: todo.finishedAt ?? todo.updatedAt,
         reason: 'follow_up_missing' as const,
+        ...(gap.action ? { detail: gap.action } : {}),
       },
     ];
   });

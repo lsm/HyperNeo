@@ -39663,6 +39663,14 @@
             "minLength": 1,
             "type": "string"
           },
+          "noChangeNeeded": {
+            "items": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
           "outcome": {
             "maxLength": 500,
             "minLength": 1,

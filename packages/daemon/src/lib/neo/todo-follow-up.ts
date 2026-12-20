@@ -13,7 +13,12 @@ import type {
   NeoQuestion,
   NeoTodo,
 } from '@hyperneo/shared/types/neo-ask';
-import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
+import type {
+  NeoPlanSignoffPolicy,
+  NeoTodoJudgement,
+  NeoTodoPack,
+  NeoWorkKind,
+} from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
 import { choiceCard } from './human-card.ts';
@@ -70,12 +75,36 @@ export function neoRecordedPlanFacts(
 
 export function neoAskPlanGap(
   askId: string,
-  family: readonly NeoTodo[]
-): { todo: NeoTodo; reason: string } | null {
+  family: readonly NeoTodo[],
+  workKinds: readonly NeoWorkKind[] = [],
+  noChangeNeeded: readonly string[] = []
+): { todo: NeoTodo; reason: string; action?: string } | null {
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
     if (todo.state !== 'done') continue;
     const facts = neoRecordedPlanFacts(todo, family, []);
+    const kind = todo.named?.workKind;
+    if (kind === 'investigate' || kind === 'design') {
+      if (facts.plan && todo.deliveryScope === 'design') continue;
+      if (!facts.plan && noChangeNeeded.includes(todo.id)) continue;
+      if (
+        facts.steps.some(
+          (step) =>
+            !step.plan &&
+            workKinds.some((kind) => kind.implementsChange && kind.id === step.named?.workKind)
+        )
+      )
+        continue;
+      const next = facts.plan
+        ? 'For a design-only outcome, use the plan designScope card.'
+        : 'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and explain why in outcome.';
+      const action = `add an implementation todo with neo.todo.add after:[${JSON.stringify(todo.id)}]. ${next}`;
+      return {
+        todo,
+        action,
+        reason: `follow_up_missing: Todo "${todo.title}" (${todo.id}): ${action}`,
+      };
+    }
     const reason = neoPlanRefusal(facts.plan ? facts : neoRecordedPlanFacts(todo, todos, []));
     if (reason) return { todo, reason };
   }

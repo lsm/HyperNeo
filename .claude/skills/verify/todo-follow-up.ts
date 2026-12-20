@@ -66,7 +66,7 @@ try {
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
-  const investigation = mode === 'investigation';
+  const investigation = mode === 'investigation' || mode === 'design';
   const finished = (askId: string, todoId: string, producesFollowUp: boolean) => {
     service!.todos.openMatter({
       id: askId,
@@ -85,7 +85,7 @@ try {
         doneWhen: 'Written',
         check: null,
         instruction: null,
-        named: investigation && producesFollowUp ? { workKind: 'investigate' } : null,
+        named: investigation && producesFollowUp ? { workKind: mode === 'design' ? 'design' : 'investigate' } : null,
         ...(!investigation && producesFollowUp ? { producesFollowUp: true } : {}),
       },
       at
@@ -182,6 +182,7 @@ try {
   (evidence.checks as unknown[]).push({ name: 'auto-settle after one refresh', rows: settled });
   assert.equal(settled['plain-ask'], 'done', 'an ordinary finished ask still settles itself');
   assert.equal(settled['plan-ask'], 'open', 'a finished plan with no follow-up stays open');
+  clock += 10 * 60_000;
   await service.sweepPacks();
   await service.sweepPacks();
   const delivered = mailbox();
@@ -190,7 +191,9 @@ try {
   assert(delivered[0]!.text.startsWith('# Neo attention round'));
   assert.match(
     delivered[0]!.text,
-    /Todo "plan-ask step" \(plan-step\): it has no follow-up todo.*neo.todo.add/
+    investigation
+      ? /Todo "plan-ask step" \(plan-step\): .*add an implementation todo.*neo.todo.add/
+      : /Todo "plan-ask step" \(plan-step\): it has no follow-up todo.*neo.todo.add/
   );
   const ops = Object.fromEntries(createNeoOperations(service).map((op) => [op.name, op]));
   const settle = ops['neo.matter.settle']!;
@@ -219,6 +222,24 @@ try {
   )) as { ok: boolean };
   (evidence.checks as unknown[]).push({ name: 'settle done after a follow-up', ok: accepted.ok });
   assert.equal(accepted.ok, true);
+  if (investigation) {
+    finished('no-change-ask', 'no-change-step', true);
+    const outcome = 'The investigation found the requested behavior already works.';
+    const noChange = (await settle.execute(
+      settle.inputSchema.parse({
+        matterId: 'no-change-ask',
+        status: 'done',
+        noChangeNeeded: ['no-change-step'],
+        outcome,
+      }),
+      caller
+    )) as { ok: boolean };
+    const matter = service.todos.getMatter('no-change-ask');
+    assert.equal(noChange.ok, true);
+    assert.equal(matter?.status, 'done');
+    assert.equal(matter?.outcome, outcome);
+    (evidence.checks as unknown[]).push({ name: 'settle with recorded no-change finding', outcome });
+  }
   evidence.passed = true;
 } catch (error) {
   evidence.error = String(error);

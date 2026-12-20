@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { chooseLine } from '../../../../src/lib/neo/pack-selection.ts';
+import { CODING_WORK_KINDS } from '../../../../src/lib/neo/packs/coding/implementation-work.ts';
 import {
-  CODING_WORK_KINDS,
   codingCandidateLine,
   codingStartAlternatives,
   rankCodingTargets,

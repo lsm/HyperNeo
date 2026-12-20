@@ -103,6 +103,7 @@ const Settle = z.object({
   askId: Text,
   status: z.enum(['done', 'dropped']),
   outcome: Text.max(500),
+  noChangeNeeded: z.array(Text).min(1).optional(),
 });
 
 const LegacyMatterResult = z.union([
@@ -722,7 +723,12 @@ export function createNeoMatterRecordOperations(
       async (current: { matter: NeoAsk; todos: NeoTodo[] }, input: MatterSettlementInput) => {
         const gap =
           input.status === 'done'
-            ? neoAskPlanGap(input.matterId, await store.read('listFamilyTodos', input.matterId))
+            ? neoAskPlanGap(
+                input.matterId,
+                await store.read('listFamilyTodos', input.matterId),
+                packs().flatMap((pack) => pack.workKinds ?? []),
+                input.noChangeNeeded
+              )
             : null;
         return gap ? { reason: { ok: false as const, reason: gap.reason } } : { value: current };
       },
@@ -765,7 +771,15 @@ export function createNeoMatterRecordOperations(
         );
         if ('ok' in fresh) return fresh;
         const family = await store.read('listFamilyTodos', input.matterId);
-        const late = input.status === 'done' ? neoAskPlanGap(input.matterId, family) : null;
+        const late =
+          input.status === 'done'
+            ? neoAskPlanGap(
+                input.matterId,
+                family,
+                packs().flatMap((pack) => pack.workKinds ?? []),
+                input.noChangeNeeded
+              )
+            : null;
         if (late) return { ok: false, reason: late.reason };
         const committed = await settlement.gateway.call(
           neoMatterSettlementWrites,
