@@ -59,8 +59,8 @@ is stuck. Each step says what the user sees when it fails and what they can do.
      desktop." The scanner stays open.
    - No path connects within 10 s: one screen lists each path and why it failed
      (for example "Address: can't reach this host. Is the phone on the same
-     Wi-Fi or Tailscale?" and "Relay: the daemon is offline"), with Retry and
-     Scan again. Retry reuses the same QR until it expires.
+     Wi-Fi or Tailscale?" and "Relay: the daemon is offline"), with Retry, Scan
+     again and Pair by address. Retry reuses the same QR until it expires.
    - The path drops during enrollment, or a reply is lost: the phone shows
      Retry. Its claimant (v2 phone key, v1 request ID) is saved before the first
      request, so Retry resumes the same attempt on a path that can still carry
@@ -94,8 +94,8 @@ signed in needs no new scan: on its next connection the daemon issues it a relay
 join credential over the authenticated hub (see Pairing), and the app adds the
 relay path. The daemon issues hub joins only over HTTPS connections. On a plain
 HTTP LAN address the settings offer Switch to HTTPS: the user types or picks
-the HTTPS origin and confirms it matches the one the desktop's Remote access
-page shows; the phone checks its certificate, authenticates there with its
+the HTTPS origin and confirms it matches the one shown by Remote access on
+the daemon's own computer (a loopback page) or by `hyperneo remote status`; the phone checks its certificate, authenticates there with its
 existing credential, and then gets the join. With no HTTPS origin, the screen says how to set one up (Tailscale
 Serve); the plain address keeps working meanwhile. The daemon's settings show the relay state ("Relay: added", "Relay:
 setting up" or the last error) and an Enable relay button that asks for a fresh
@@ -302,7 +302,8 @@ on to step 2 (or `auth` for a hub-issued join).
 reach the path that recovers it, the desktop's device list shows the grant as
 "Not confirmed yet" with Remove, for grants from either path; a request not yet
 granted shows Cancel. After Remove, the
-page says a new pairing can start and shows a new QR, approved the usual way.
+page says a new pairing can start and shows a new QR, approved the usual way, or
+today's typed address and code when no QR can be shown.
 Only when the new pairing would need approval and no approver remains does it
 name `hyperneo devices reset-human`.
 
@@ -332,7 +333,8 @@ device's currently bound peer), while the device is still active, replaces
 the device's credential hash and returns the new credential. Each retry carries
 an attempt number the phone increments and saves before sending; the daemon
 accepts only a number above the last one it accepted, so a delayed older retry
-on another path cannot replace a newer credential. The phone keeps Retry and
+on another path cannot replace a newer credential, and the phone discards any
+reply for an attempt older than the newest it sent. The phone keeps Retry and
 its claimant until authentication confirms the device. The device and its
 owner flag stay as granted. After 24 hours an unconfirmed
 device is revoked through the normal revoke write, which also removes its pin.
@@ -444,7 +446,8 @@ refused `auth` are terminal for the relay path: no automatic retry. In
 Automatic the app uses the address and, once authenticated there, restores the
 relay through a hub-issued join. In Relay only it shows the error with the
 shortcut back to Automatic. When every saved path refuses the device (or the
-relay is its only path), the app asks to pair again.
+relay is its only path), the app asks to pair again. When the relay refuses and
+the saved address is unreachable, it shows Retry and Pair again.
 
 ## Push
 
@@ -471,16 +474,16 @@ FCM.
 
 Each slice is about 100–200 production lines and builds on its own.
 
-| #   | Slice                                                                                                                          | Proof                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| --- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | iOS and Android: Opus for live calls over Tailscale; `relay-voice-latency.ts` with the Tailscale route                         | Script on Tailscale, both codecs                                                                                                                                                                                                                                                                                                                                                                                                      |
-| 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired                                             | Unit tests; an integration test wires the link to a test hub, and a TS SDK phone endpoint reaches `system.health` through a local relay node                                                                                                                                                                                                                                                                                          |
-| 3   | Wire: remote-access sign-in, combined QR page, `relay.pair.redeem`, join targets, peer binding, grant claimant records, revoke | verify skill: sign-in and QR page states; a TS SDK phone pairs over the relay and over the address, approves, sends a photo; revoke, also during redeem, closes the session                                                                                                                                                                                                                                                           |
-| 4   | Hub-issued join, repeatable v2 `bind`, grant recovery and confirmation                                                         | Integration: an address-paired phone gains the relay; lost bind reply recovered while the ticket is valid, a new QR after an ungranted ticket expires, grant recovery after ticket expiry, lost activation reply before and after a grant, a stale hub join refused, lost address grant reply, rebinding a device to a new pin closes the old one and refuses the old peer's retry, overlapping retries on both paths, 24-hour expiry |
-| 5   | iOS: relay transport, Automatic and forced paths, the journey's failure screens                                                | Simulator: journey steps 3–5 and each failure screen, both path orders, drop after redeem, relay added later, Relay only and its repair                                                                                                                                                                                                                                                                                               |
-| 6   | Android: the same over the Rust Noise core the Swift SDK builds                                                                | Emulator does the same                                                                                                                                                                                                                                                                                                                                                                                                                |
-| 7   | Relay route in `relay-voice-latency.ts` and its verify journey                                                                 | Both routes measured on real phones, budget met                                                                                                                                                                                                                                                                                                                                                                                       |
-| 8   | iOS push through relay notifications                                                                                           | Locked iPhone, socket offline: delivered, opened, resynced                                                                                                                                                                                                                                                                                                                                                                            |
+| #   | Slice                                                                                                                          | Proof                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | iOS and Android: Opus for live calls over Tailscale; `relay-voice-latency.ts` with the Tailscale route                         | Script on Tailscale, both codecs                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired                                             | Unit tests; an integration test wires the link to a test hub, and a TS SDK phone endpoint reaches `system.health` through a local relay node                                                                                                                                                                                                                                                                                                                      |
+| 3   | Wire: remote-access sign-in, combined QR page, `relay.pair.redeem`, join targets, peer binding, grant claimant records, revoke | verify skill: sign-in and QR page states; a TS SDK phone pairs over the relay and over the address, approves, sends a photo; revoke, also during redeem, closes the session                                                                                                                                                                                                                                                                                       |
+| 4   | Hub-issued join, repeatable v2 `bind`, grant recovery and confirmation                                                         | Integration: an address-paired phone gains the relay; out-of-order grant replies, lost bind reply recovered while the ticket is valid, a new QR after an ungranted ticket expires, grant recovery after ticket expiry, lost activation reply before and after a grant, a stale hub join refused, lost address grant reply, rebinding a device to a new pin closes the old one and refuses the old peer's retry, overlapping retries on both paths, 24-hour expiry |
+| 5   | iOS: relay transport, Automatic and forced paths, the journey's failure screens                                                | Simulator: journey steps 3–5 and each failure screen, both path orders, drop after redeem, relay added later, Relay only and its repair                                                                                                                                                                                                                                                                                                                           |
+| 6   | Android: the same over the Rust Noise core the Swift SDK builds                                                                | Emulator does the same                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 7   | Relay route in `relay-voice-latency.ts` and its verify journey                                                                 | Both routes measured on real phones, budget met                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| 8   | iOS push through relay notifications                                                                                           | Locked iPhone, socket offline: delivered, opened, resynced                                                                                                                                                                                                                                                                                                                                                                                                        |
 
 Not in scope: removing the address option, cloud-hosted daemons, the web app
 over the relay, peer-to-peer, metadata padding, multi-region, Android relay push
