@@ -40,7 +40,7 @@ const stop = startRelayLink({
   },
 });
 
-async function echo(text: string) {
+async function echo(text: string, congest?: WebSocket) {
   const opening = await beginSession({ pair: tuple, staticSeed: p.seed, peer: e.peer });
   try {
     phone.send(relayEnvelope(p.id, e.id, 1, opening.message1));
@@ -49,6 +49,11 @@ async function echo(text: string) {
       for (const frame of session.seal(Buffer.from(text)))
         phone.send(relayEnvelope(p.id, e.id, 2, frame));
       assert.equal(session.open(await receive(2)).toString(), text);
+      if (congest) {
+        Object.defineProperty(congest, 'bufferedAmount', { value: 4 * 1024 * 1024 + 1 });
+        for (const frame of session.seal(Buffer.from('while the relay is congested')))
+          phone.send(relayEnvelope(p.id, e.id, 2, frame));
+      }
     } finally {
       session.close();
     }
@@ -62,12 +67,13 @@ const timedOut = once(signal, 'abort').then(() => {
 });
 try {
   const socket = await Promise.race([connected.promise, timedOut]);
-  await echo('first connection');
-  socket.close();
+  await echo('first connection', socket);
   await Promise.race([reconnected.promise, timedOut]);
   assert.equal(closed, 1);
   await echo('after daemon reconnect');
-  process.stdout.write('Echoed two messages through the relay before and after daemon reconnect\n');
+  process.stdout.write(
+    'Echoed two messages through the relay before and after backpressure closed the daemon link\n'
+  );
 } finally {
   stop();
   await fixture.stop();
