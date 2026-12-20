@@ -2408,7 +2408,7 @@ mod peer_tests {
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.77.0");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
