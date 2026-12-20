@@ -1,3 +1,4 @@
+import { CODING_WORK_KINDS } from '../../../../src/lib/neo/packs/coding/implementation-work.ts';
 import { describe, expect, test } from 'bun:test';
 import { withPlanCheckSender } from '../../../../src/lib/messaging/session-reply.ts';
 import {
@@ -138,14 +139,19 @@ describe('delivery scope of a merged plan with no steps', () => {
       h.store.addTodo(
         'todo-slice',
         h.ask.id,
-        { ...draft, title: 'Build slice 2', dependsOn: [plan.id] },
+        {
+          ...draft,
+          title: 'Build slice 2',
+          dependsOn: [plan.id],
+          named: { workKind: 'coding.write' },
+        },
         4
       );
-      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+      expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), CODING_WORK_KINDS)).toBeNull();
     });
   }
 
-  test('settles an explicit design-only plan without steps', () => {
+  test('finishes an explicit design-only plan but keeps its matter open', () => {
     const h = setup();
     const plan = h.store.addTodo(
       'todo-design',
@@ -157,7 +163,9 @@ describe('delivery scope of a merged plan with no steps', () => {
     const facts = neoRecordedPlanFacts(plan, h.store.listTodos(h.ask.id), []);
     expect(neoPlanCompletion(facts, merged)).toEqual({});
     h.store.updateTodo(plan, { state: 'done' }, 3);
-    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
+    expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))?.reason).toContain(
+      'successor_missing'
+    );
   });
 });
 
@@ -208,7 +216,7 @@ describe('plans recorded before delivery scope existed', () => {
     return { ...h, other, card, gap, edit };
   }
 
-  test('only a human button press on the daemon-worded card stops a plan at its design', () => {
+  test('a human button press limits sign-off to the design and keeps the follow-up gap', () => {
     const h = upgraded();
     expect(h.gap(h.ask.id)).toContain('successor_missing');
     expect(h.gap(h.other.id)).toContain('successor_missing');
@@ -222,7 +230,7 @@ describe('plans recorded before delivery scope existed', () => {
 
     h.store.answerQuestionWithPlanGuard(h.card('scope-button'), STOP, 'button', 5);
     expect(h.store.getTodo('todo-design')?.deliveryScope).toBe('design');
-    expect(h.gap(h.ask.id)).toBeNull();
+    expect(h.gap(h.ask.id)).toContain('successor_missing');
     expect(h.gap(h.other.id)).toContain('successor_missing');
     expect(h.store.getTodo('todo-build-plan')?.deliveryScope).toBe('implementation');
   });
@@ -262,7 +270,7 @@ describe('plans recorded before delivery scope existed', () => {
     );
     if ('reason' in planned) throw new Error(planned.reason.reason);
     expect(planned.value.draft.text).toContain('"Design"');
-    expect(planned.value.draft.text).toContain('implementation will no longer be required');
+    expect(planned.value.draft.text).toContain('matter still requires a build');
     expect(planned.value.draft.options).toEqual([STOP]);
     expect(planned.value.draft.cause).toBe(NEO_PLAN_DESIGN_SCOPE);
 

@@ -21,6 +21,7 @@ import type {
 } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
+import { neoCoreWorkKinds } from './todo-work.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
 import { neoJoinStatus, type NeoStatusLine } from './status-codes.ts';
@@ -73,6 +74,36 @@ export function neoRecordedPlanFacts(
   };
 }
 
+type WorkKindFacts = { plan?: boolean; named?: NeoTodo['named'] };
+
+export const neoTodoIsDesign = (todo: WorkKindFacts) =>
+  todo.plan === true || todo.named?.workKind === 'design';
+
+function implementsChange(todo: WorkKindFacts, workKinds: readonly NeoWorkKind[]) {
+  return (
+    !neoTodoIsDesign(todo) &&
+    [...neoCoreWorkKinds, ...workKinds].some(
+      (kind) => kind.implementsChange && kind.id === todo.named?.workKind
+    )
+  );
+}
+
+export function neoTodoNeedsImplementation(
+  todo: NeoTodo,
+  family: readonly NeoTodo[],
+  workKinds: readonly NeoWorkKind[]
+) {
+  return (
+    (neoTodoIsDesign(todo) || todo.named?.workKind === 'investigate') &&
+    !family.some(
+      (step) =>
+        step.state !== 'removed' &&
+        step.dependsOn?.includes(todo.id) &&
+        implementsChange(step, workKinds)
+    )
+  );
+}
+
 export function neoAskPlanGap(
   askId: string,
   family: readonly NeoTodo[],
@@ -82,30 +113,23 @@ export function neoAskPlanGap(
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
     if (todo.state !== 'done') continue;
-    const facts = neoRecordedPlanFacts(todo, family, []);
-    const kind = todo.named?.workKind;
-    if (kind === 'investigate' || kind === 'design') {
-      if (facts.plan && todo.deliveryScope === 'design') continue;
-      if (!facts.plan && noChangeNeeded.includes(todo.id)) continue;
-      if (
-        facts.steps.some(
-          (step) =>
-            !step.plan &&
-            workKinds.some((kind) => kind.implementsChange && kind.id === step.named?.workKind)
-        )
-      )
-        continue;
-      const next = facts.plan
-        ? 'For a design-only outcome, use the plan designScope card.'
-        : 'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and explain why in outcome.';
+    const design = neoTodoIsDesign(todo);
+    const investigation = todo.named?.workKind === 'investigate' && !design;
+    if (design || investigation) {
+      if (investigation && noChangeNeeded.includes(todo.id)) continue;
+      if (!neoTodoNeedsImplementation(todo, family, workKinds)) continue;
+      const next = design
+        ? 'If the human decides to stop, settle the matter as dropped.'
+        : 'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and record the conclusion and why in outcome.';
       const action = `add an implementation todo with neo.todo.add after:[${JSON.stringify(todo.id)}]. ${next}`;
+      const code = todo.plan ? 'successor_missing' : 'follow_up_missing';
       return {
         todo,
         action,
-        reason: `follow_up_missing: Todo "${todo.title}" (${todo.id}): ${action}`,
+        reason: `${code}: Todo "${todo.title}" (${todo.id}): ${action}`,
       };
     }
-    const reason = neoPlanRefusal(facts.plan ? facts : neoRecordedPlanFacts(todo, todos, []));
+    const reason = neoPlanRefusal(neoRecordedPlanFacts(todo, todos, []));
     if (reason) return { todo, reason };
   }
   return null;
@@ -416,8 +440,9 @@ export function planNeoSignoffCard(
 /** @public */
 export function neoPlanFrozen(
   before: readonly NeoTodo[],
-  after: readonly (PlanStep & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
-  cards: readonly NeoQuestion[]
+  after: readonly (PlanStep & WorkKindFacts & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
+  cards: readonly NeoQuestion[],
+  workKinds: readonly NeoWorkKind[] = []
 ): string | null {
   const signed = Map.groupBy(
     cards.filter(
@@ -437,12 +462,18 @@ export function neoPlanFrozen(
       continue;
     const next = updated.get(plan.id);
     const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
-    const frozenSteps = <T extends StepLink>(todos: readonly T[]) =>
+    const canAddImplementation = !before.some(
+      (step) => signedIds.has(step.id) && implementsChange(step, workKinds)
+    );
+    const frozenSteps = <T extends StepLink & WorkKindFacts>(todos: readonly T[]) =>
       plan.state === 'done'
         ? todos.filter(
             (step) =>
               step.state !== 'removed' &&
-              (signedIds.has(step.id) || step.dependsOn?.includes(plan.id))
+              (signedIds.has(step.id) ||
+                (plan.deliveryScope !== 'design' &&
+                  step.dependsOn?.includes(plan.id) &&
+                  !(canAddImplementation && implementsChange(step, workKinds))))
           )
         : livePlanSteps(plan.id, todos);
     const steps = frozenSteps(before);
@@ -478,7 +509,7 @@ export function neoPlanRefusal(
   }
   if (todo.state === 'done') {
     if (steps.length || todo.deliveryScope === 'design') return null;
-    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. For a tracked design PR, check the breakdown todo. For another plan, add the next step with neo.todo.add after:["${todo.id}"] before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
+    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. For a tracked design PR, check the breakdown todo. For another plan, add the next step with neo.todo.add after:["${todo.id}"] before settling done. Settle dropped if the human decides to stop.`;
   }
   if (
     facts.managed &&

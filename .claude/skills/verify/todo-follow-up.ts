@@ -74,7 +74,7 @@ try {
       id: askId,
       sessionId: root,
       projectId: null,
-      originMessageId: null,
+      originMessageId: `todo:fixture-${askId}`,
       title: askId,
       request: 'Synthetic work',
       createdAt: at,
@@ -94,7 +94,7 @@ try {
       },
       at
     );
-    service!.todos.updateTodo(step, { state: 'done', evidence: 'Written' }, at);
+    service!.todos.updateTodo(step, { state: 'done', evidence: 'Written', finishedAt: at - 48 * 60 * 60_000 }, at);
   };
   finished('plan-ask', 'plan-step', true);
   finished('plain-ask', 'plain-step', false);
@@ -113,13 +113,13 @@ try {
     'plan-ask',
     {
       title: 'Later work', doneWhen: 'Done', check: null, instruction: null,
-      named: typed && !plan ? { workKind: 'investigate' } : null,
-      dependsOn: typed && !plan ? ['plan-step'] : [],
+      named: typed ? { workKind: 'investigate' } : null,
+      dependsOn: typed ? ['plan-step'] : [],
     },
     at
   );
   service.todos.updateTodo(unrelated, { state: 'done' }, at);
-  if (typed && !plan) {
+  if (typed) {
     const laterBuild = service.todos.addTodo(
       'later-build',
       'plan-ask',
@@ -209,17 +209,22 @@ try {
   (evidence.checks as unknown[]).push({ name: 'settle done without follow-up', refused });
   assert.equal(refused.ok, false);
   assert(refused.reason?.startsWith(plan ? 'successor_missing' : 'follow_up_missing'));
-  service.todos.addTodo(
-    'build-step',
-    'plan-ask',
-    {
-      title: 'Build it', doneWhen: 'Merged', check: null, instruction: null,
-      named: typed ? { workKind: 'coding.write' } : null,
-      dependsOn: ['plan-step'],
-    },
-    at
-  );
-  service.todos.updateTodo(service.todos.getTodo('build-step')!, { state: 'done' }, at);
+  const add = ops['neo.todo.add']!;
+  const build = (await add.execute(
+    add.inputSchema.parse({
+      title: 'Implement the change',
+      instruction: 'Apply the change and record the result.',
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'implementation.md') } },
+      named: { workKind: investigation ? 'operate' : typed ? 'coding.write' : 'general' },
+      after: ['plan-step'],
+      plan: false,
+    }),
+    caller
+  )) as { ok: boolean; reason?: string; todo?: { id: string; askId: string; dependsOn: string[] } };
+  assert.equal(build.ok, true, build.reason);
+  assert.equal(build.todo?.askId, 'plan-ask', 'an older gap keeps the build in the original matter');
+  assert.deepEqual(build.todo?.dependsOn, ['plan-step']);
+  service.todos.updateTodo(service.todos.getTodo(build.todo!.id)!, { state: 'done' }, clock);
   const accepted = (await settle.execute(
     settle.inputSchema.parse({ matterId: 'plan-ask', status: 'done', outcome: 'Planned and built' }),
     caller
@@ -244,6 +249,13 @@ try {
     if (investigation) {
       assert.equal(matter?.outcome, outcome);
     } else {
+      const remove = ops['neo.todo.remove']!;
+      const removed = (await remove.execute(
+        remove.inputSchema.parse({ todoId: 'no-change-step', reason: 'Skip implementation' }),
+        caller
+      )) as { ok: boolean; reason?: string };
+      assert.equal(removed.ok, false);
+      assert(removed.reason?.startsWith('design_finished'));
       const dropped = (await settle.execute(
         settle.inputSchema.parse({
           matterId: 'no-change-ask',

@@ -485,7 +485,7 @@ export const en = {
   'composer.stopDraftTitle': 'Stop and add it to your draft, to send with {context}',
   'composer.stopSendTitle': 'Stop recording and send it now',
   'question.designScope':
-    'Stop plan "{plan}" at its design? Its implementation will no longer be required, and no build step has to follow.',
+    'Limit sign-off for plan "{plan}" to its design? The matter still requires a build before it can be marked done.',
   'question.designScopeStop': 'Stop at the design',
   'question.planSignoff': 'Sign to merge the design. The steps start after it merges.{steps}',
   'question.planSignoffDesign': 'Sign to merge the design. No implementation follows.{steps}',

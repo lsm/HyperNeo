@@ -475,7 +475,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'composer.send': '发送消息',
   'composer.stopDraftTitle': '停止并加入草稿，和{context}一起发送',
   'composer.stopSendTitle': '停止录音并立即发送',
-  'question.designScope': '计划“{plan}”到设计为止？之后不再要求实现，也不必再有构建步骤。',
+  'question.designScope': '只签核计划“{plan}”的设计？此事项仍需完成实现工作，才能标记为完成。',
   'question.designScopeStop': '到设计为止',
   'question.planSignoff': '签字后合并设计。合并后各步骤开始。{steps}',
   'question.planSignoffDesign': '签字后合并设计。之后没有实现步骤。{steps}',

@@ -1632,7 +1632,8 @@ export class NeoMatterRepository {
       after,
       this.listQuestionsForMatters([...new Set(family.map(({ askId }) => askId))]).filter(
         (card) => card.retireWhen != null
-      )
+      ),
+      neoStoredWorkKinds
     );
   }
 

@@ -13,7 +13,7 @@ const TEXT_CODE = 'question.designScope';
 const OPTION_CODE = 'question.designScopeStop';
 const DESIGN_SCOPE_EN = {
   [TEXT_CODE]:
-    'Stop plan "{plan}" at its design? Its implementation will no longer be required, and no build step has to follow.',
+    'Limit sign-off for plan "{plan}" to its design? The matter still requires a build before it can be marked done.',
 } as const;
 
 const line = (plan: Pick<NeoTodo, 'title'>) =>

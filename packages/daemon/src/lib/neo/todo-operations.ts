@@ -1,3 +1,4 @@
+import { neoTodoIsDesign } from './todo-follow-up.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
@@ -419,7 +420,7 @@ const Edit = z.object({
     .enum(['design', 'implementation'])
     .optional()
     .describe(
-      'implementation makes a plan require a step after it before its ask settles. design is refused: only the human’s press on a neo.question.ask designScope:true card stops a plan at its design.'
+      'implementation includes the build steps in plan sign-off. The design scope can only be selected by the human on a designScope card. Both scopes require a build before the matter settles done.'
     ),
   target: NeoTodoTargetSchema.optional(),
   rankingId: Text.optional().describe(
@@ -702,7 +703,7 @@ export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()
     return fail('not_a_plan: only a plan todo has a delivery scope.');
   if (input.deliveryScope === 'design' && todo.deliveryScope !== 'design')
     return fail(
-      'design_scope_human: only the human can stop a plan at its design; ask with neo.question.ask designScope:true and the plan todoId.'
+      'design_scope_human: only the human can limit sign-off to the design. The matter still needs a build.'
     );
   if (input.target && !input.instruction)
     return fail('work_incomplete: a target needs an instruction in the same edit.');
@@ -839,6 +840,10 @@ export function planNeoTodoRemove(
   input: z.infer<typeof Remove>
 ): Gate<TodoPlan> {
   if (todo.state === 'removed') return fail('todo_removed: this todo was already removed.');
+  if (todo.state === 'done' && neoTodoIsDesign(todo))
+    return fail(
+      'design_finished: add its implementation todo, or settle dropped if the human decides to stop.'
+    );
   const invalid =
     input.replacedBy &&
     (!todos.some(

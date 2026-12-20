@@ -21,12 +21,13 @@ export type NeoTodoPlacementWrite = {
   planned: Exclude<NeoTodoPlacement, { kind: 'refuse' }>;
 };
 
-type Packs = readonly Pick<NeoPack, 'matterKey'>[];
+type Packs = readonly Pick<NeoPack, 'matterKey' | 'workKinds'>[];
 
 function placementFacts(
   db: Database,
   store: NeoMatterRepository,
-  matterIds: readonly string[]
+  matterIds: readonly string[],
+  packs: Packs
 ): NeoTodoPlacementFacts {
   const asks = store.getMatters([...new Set(matterIds)]);
   const todos = [
@@ -36,6 +37,7 @@ function placementFacts(
   ];
   const inputs = new NeoHumanInputRepository(db);
   return {
+    workKinds: packs.flatMap((pack) => pack.workKinds ?? []),
     matters: asks.map((ask) => ({
       ask,
       questions: store.gateQuestions(ask),
@@ -67,7 +69,7 @@ export function decideNeoTodoPlacement(
     ...store.getTodos(after).map((todo) => todo.askId),
     ...(origin ? [origin.id] : []),
   ];
-  const facts = placementFacts(db, store, ids);
+  const facts = placementFacts(db, store, ids, packs);
   const unkeyed = planNeoTodoPlacement({ ...rest, askId, sessionId, after }, facts, now);
   if (unkeyed.kind !== 'open') return unkeyed;
   const own = store.listOpenMatters().filter((ask) => ask.sessionId === sessionId);
@@ -77,7 +79,7 @@ export function decideNeoTodoPlacement(
     request,
     match === undefined
       ? facts
-      : { ...placementFacts(db, store, [...ids, match]), matterKeyMatchId: match },
+      : { ...placementFacts(db, store, [...ids, match], packs), matterKeyMatchId: match },
     now
   );
 }

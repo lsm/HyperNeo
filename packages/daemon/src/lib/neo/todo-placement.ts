@@ -2,7 +2,12 @@ import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-as
 import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import { neoSourcePlanAfter } from './source-plan.ts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
-import { neoPlanRefusal, neoRecordedPlanFacts } from './todo-follow-up.ts';
+import type { NeoWorkKind } from './pack-contract.ts';
+import {
+  neoPlanRefusal,
+  neoRecordedPlanFacts,
+  neoTodoNeedsImplementation,
+} from './todo-follow-up.ts';
 
 const LIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -18,6 +23,7 @@ export type NeoTodoPlacementFacts = {
   todos: readonly NeoTodo[];
   targetedTodos: ReadonlySet<string>;
   matterKeyMatchId?: string;
+  workKinds?: readonly NeoWorkKind[];
 };
 
 export type NeoTodoPlacementRequest = {
@@ -79,7 +85,8 @@ function isLive(
   ask: NeoAsk,
   ownTodos: readonly NeoTodo[],
   allTodos: readonly NeoTodo[],
-  now: number
+  now: number,
+  workKinds: readonly NeoWorkKind[]
 ): boolean {
   if (ask.status !== 'open') return false;
   if (
@@ -89,6 +96,7 @@ function isLive(
     return true;
   const plan = neoRecordedPlanFacts(todo, allTodos, []);
   return (
+    neoTodoNeedsImplementation(todo, allTodos, workKinds) ||
     (todo.producesFollowUp === true && !plan.steps.length) ||
     (plan.plan && neoPlanRefusal(plan, 'steps') !== null) ||
     (!!ask.sourcePlan && neoSourcePlanAfter(ownTodos).includes(todo.id))
@@ -135,7 +143,7 @@ export function planNeoTodoPlacement(
     prerequisites
       .filter((todo) => {
         const { ask } = matters.get(todo.askId)!;
-        return isLive(todo, ask, matterTodos(ask.id), facts.todos, now);
+        return isLive(todo, ask, matterTodos(ask.id), facts.todos, now, facts.workKinds ?? []);
       })
       .map((todo) => todo.askId)
   );
