@@ -806,6 +806,9 @@
     "voice.stream.text": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
       "properties": {
+        "finalText": {
+          "type": "string"
+        },
         "isFinal": {
           "type": "boolean"
         },

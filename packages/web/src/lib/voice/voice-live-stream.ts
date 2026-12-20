@@ -4,7 +4,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { connectionManager } from '../connection-manager.ts';
 import { bytesToBase64 } from '../wav.ts';
 
-type StreamText = { streamId?: string; text?: string };
+type StreamText = { streamId?: string; text?: string; finalText?: string; isFinal?: boolean };
 type Started = { streamId: string; via?: string };
 
 const VOICE_LIVE_STOP_TIMEOUT_MS = 125_000;
@@ -85,6 +85,7 @@ const cancelVoiceLiveStream = (superpipe({})('voice.live-stream.cancel') as Pipe
 
 export class VoiceLiveStream {
   readonly text = signal('');
+  readonly finalText = signal('');
   private readonly blocks: { offset: number; pcm: Uint8Array; capturedAt: number }[] = [];
   private total = 0;
   private sent = 0;
@@ -150,8 +151,10 @@ export class VoiceLiveStream {
       }
       this.unsubscribes.push(
         hub.onEvent<StreamText>('voice.stream.text', (event) => {
-          if (event?.streamId === streamId && typeof event.text === 'string')
+          if (event?.streamId === streamId && typeof event.text === 'string') {
+            this.finalText.value = event.finalText ?? (event.isFinal ? event.text : '');
             this.text.value = event.text;
+          }
         }),
         hub.onConnection((state) => {
           if (state !== 'connected') this.paused = true;

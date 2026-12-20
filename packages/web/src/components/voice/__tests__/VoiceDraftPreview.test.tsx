@@ -51,7 +51,9 @@ describe('VoiceDraftPreview', () => {
     const interim = screen.getByTestId('voice-interim-text');
     expect(shown()).toBe('hello ne');
     expect(pending()).toBe('');
-    expect(interim.className).toContain('text-fg-muted');
+    expect(interim.querySelector('[data-testid=voice-draft-text]')?.className).toContain(
+      'text-fg-muted'
+    );
     expect(screen.getByTestId('voice-recording-draft').textContent).toBe('typed\nhello ne');
   });
 

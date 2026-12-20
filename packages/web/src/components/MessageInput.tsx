@@ -1446,6 +1446,9 @@ export default function MessageInput({
                     })
                   : undefined
               }
+              recordingFinalText={
+                voiceRecorder.isRecording ? live.current?.finalText?.value : undefined
+              }
               recordingInterim={
                 voiceRecorder.isRecording ? (live.current?.text.value ?? '') : undefined
               }

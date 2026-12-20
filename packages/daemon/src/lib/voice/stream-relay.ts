@@ -312,7 +312,12 @@ export class VoiceStream {
   private handleRelayEvent(event: AsrRelayEvent): void {
     if (event.type === 'diag') voiceDiagnostic(event.name, event.metadata);
     else if (event.type === 'text')
-      this.deps.push({ streamId: this.id, text: event.text, isFinal: false });
+      this.deps.push({
+        streamId: this.id,
+        text: event.text,
+        finalText: event.finalText,
+        isFinal: false,
+      });
     else if (event.type === 'finished') {
       const waiter = this.finishedWaiter;
       this.finishedWaiter = null;
