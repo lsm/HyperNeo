@@ -39,13 +39,18 @@ import { claudeInboxText } from '../../../../src/lib/drivers/claude-inbox';
 import type { SpawnFn } from '../../../../src/lib/runtime-spawn';
 
 let workerDataDir: string;
+let previousWorkerRoot: string | undefined;
 beforeEach(() => {
   workerDataDir = mkdtempSync(join(tmpdir(), 'worker-data-'));
   process.env.HYPERNEO_DATA_DIR = workerDataDir;
+  previousWorkerRoot = process.env.HYPERNEO_WORKER_ROOT;
+  process.env.HYPERNEO_WORKER_ROOT = workerDataDir;
 });
 afterEach(() => {
   rmSync(workerDataDir, { recursive: true, force: true });
   delete process.env.HYPERNEO_DATA_DIR;
+  if (previousWorkerRoot === undefined) delete process.env.HYPERNEO_WORKER_ROOT;
+  else process.env.HYPERNEO_WORKER_ROOT = previousWorkerRoot;
 });
 
 describe('claudeDirectInput', () => {

@@ -73,10 +73,13 @@ test.each(
     const previous = process.env.HYPERNEO_DATA_DIR;
     const previousCodex = process.env.CODEX_HOME;
     const previousHome = process.env.HOME;
+    const previousWorkers = process.env.HYPERNEO_WORKER_ROOT;
     process.env.HOME = join(root, 'home');
     const config = getConfig({ dbPath: join(root, 'database', 'daemon.db') });
     process.env.CODEX_HOME = join(root, 'wrong-codex');
     process.env.HYPERNEO_DATA_DIR = root;
+    const workers = join(root, 'workers');
+    process.env.HYPERNEO_WORKER_ROOT = workers;
     const db = new Database(':memory:');
     runMigrations(db, () => {});
     const repo = join(root, 'source');
@@ -85,17 +88,17 @@ test.each(
     expect(copilotDirectory).toBe(join(root, 'database', 'copilot-workers'));
     expect(codexHome).toBe(join(root, 'home', '.codex'));
     const folders = [
-      join(root, 'worktrees', 'worker'),
-      join(root, 'projects', 'project', 'worktrees', 'worker'),
-      join(root, 'claude-worktrees', 'repo', 'worker'),
+      join(workers, 'worktrees', 'worker'),
+      join(workers, 'projects', 'project', 'worktrees', 'worker'),
+      join(workers, 'claude-worktrees', 'repo', 'worker'),
       join(copilotDirectory, 'worktrees', 'id8', 'repo'),
       join(codexHome, 'worktrees', 'id', 'repo'),
       join(repo, '.claude', 'worktrees', 'neo-worker'),
     ];
     for (const folder of [
       ...folders,
-      join(root, 'worktrees', 'worker-6'),
-      join(root, 'worktrees', 'worker-7'),
+      join(workers, 'worktrees', 'worker-6'),
+      join(workers, 'worktrees', 'worker-7'),
     ]) {
       mkdirSync(folder, { recursive: true });
       execFileSync('git', ['init', '-q', '-b', 'dev'], { cwd: folder, stdio: 'ignore' });
@@ -133,7 +136,7 @@ test.each(
       recordWorkerStarted(db, { adapter: index < 8 ? 'hyperneo' : 'codex-desktop', id });
       const path =
         folders[index] ??
-        (index < 8 ? join(root, 'worktrees', id) : join(root, `missing-${index}`));
+        (index < 8 ? join(workers, 'worktrees', id) : join(root, `missing-${index}`));
       paths.set(id, path);
       if (index < 8) {
         db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata,worktree_path,main_repo_path)
@@ -176,9 +179,9 @@ test.each(
     }
     db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata)
       VALUES ('sibling','sibling',?,'now','now','active','{}','{}')`).run(`${folders[0]}-2`);
-    const broken = join(root, 'projects', 'broken', 'worktrees');
+    const broken = join(workers, 'projects', 'broken', 'worktrees');
     if (listingFailure) {
-      mkdirSync(join(root, 'projects', 'broken'), { recursive: true });
+      mkdirSync(join(workers, 'projects', 'broken'), { recursive: true });
       writeFileSync(broken, 'not a directory');
     }
     let active = 0;
@@ -348,6 +351,8 @@ test.each(
       else process.env.HOME = previousHome;
       if (previousCodex === undefined) delete process.env.CODEX_HOME;
       else process.env.CODEX_HOME = previousCodex;
+      if (previousWorkers === undefined) delete process.env.HYPERNEO_WORKER_ROOT;
+      else process.env.HYPERNEO_WORKER_ROOT = previousWorkers;
       rmSync(root, { recursive: true, force: true });
     }
   }

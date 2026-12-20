@@ -6,7 +6,7 @@ import {
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { createHash } from 'node:crypto';
-import { getDataDir, workerRoot } from '../data-dir.ts';
+import { workerRoot } from '../data-dir.ts';
 import {
   ClaudeSettingsPolicyError,
   installClaudeNativeWrites,
@@ -2315,7 +2315,7 @@ async function archiveClaudeSession(
           cwd,
           basename(dirname(cwd)) === 'worktrees' && basename(dirname(dirname(cwd))) === '.claude'
             ? [dirname(cwd)]
-            : [join(workerRoot(), 'claude-worktrees'), join(getDataDir(), 'claude-worktrees')],
+            : [join(workerRoot(), 'claude-worktrees')],
           { protection }
         )
       : Promise.resolve(undefined);
