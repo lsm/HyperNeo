@@ -19,6 +19,7 @@ import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { judgeMedium } from '../../helpers/model-judge.ts';
 
 const MINUTE = 60_000;
 const NOW = Date.parse('2026-11-16T12:00:00Z');
@@ -230,6 +231,7 @@ describe('the attention sweep with model-routing on', () => {
     })
   ) => {
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: (id) =>
         ({

@@ -1,4 +1,5 @@
 import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
+import { mock } from 'bun:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -37,6 +38,26 @@ globalThis.fetch = (() => {
   throw new Error('External HTTP is disabled');
 }) as typeof fetch;
 
+type Candidate = { number: number; model: string; effort: string; reason?: string };
+let stubEffort = 'medium';
+const judged: { model: string; task: Record<string, unknown>; candidates: Candidate[] }[] = [];
+const sdk = await import('../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs');
+mock.module('@anthropic-ai/claude-agent-sdk', () => ({
+  ...sdk,
+  query: (request: { prompt: string; options: { model: string; systemPrompt?: { append?: string } } }) => {
+    if (!request.options.systemPrompt?.append?.includes('cheapest eligible line')) return sdk.query(request);
+    const { task, candidates } = JSON.parse(request.prompt) as { task: Record<string, unknown>; candidates: Candidate[] };
+    judged.push({ model: request.options.model, task, candidates });
+    evidence.push({ judge: { model: request.options.model, task, candidates } });
+    const weak = (task.harder as { line?: { model: string } } | undefined)?.line?.model;
+    const pick = candidates.find((entry) => entry.effort === stubEffort && entry.model !== weak) ?? candidates[0];
+    const text = JSON.stringify({ line: pick.number, reason: `Stub judge kept ${pick.reason ?? 'the line'}` });
+    return (async function* () {
+      yield { type: 'assistant', message: { content: [{ type: 'text', text }], usage: { input_tokens: 100, output_tokens: 10 } } };
+    })();
+  },
+}));
+
 const app = await createDaemonApp({
   config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }),
   verbose: false,
@@ -46,7 +67,10 @@ try {
   assert.notEqual(app.server.port, 8399);
   const db = app.db.getDatabase();
   const store = new NeoAskTodoRepository(db);
-  await app.settingsManager.updateGlobalSettings({ neo: { packs: ['coding', 'model-routing'] } });
+  await app.settingsManager.updateGlobalSettings({
+    neo: { packs: ['coding', 'model-routing'] },
+    judgeModel: { provider: 'anthropic', model: 'claude-sonnet-5-5' },
+  });
   db.prepare(
     "INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', '/tmp', '2026-12-13T00:00:00Z', '2026-12-13T00:00:00Z', 'active', '{\"queryMode\":\"manual\"}', '{}')"
   ).run(sender);
@@ -62,7 +86,7 @@ try {
     return result;
   };
 
-  getProviderRegistry().register({ id: 'anthropic', isAvailable: async () => true } as Provider);
+  getProviderRegistry().register({ id: 'anthropic', isAvailable: async () => true, getModels: async () => [], buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: true }) } as unknown as Provider);
   const catalog = new AnthropicProvider({});
   setModelsCache(
     new Map([
@@ -105,7 +129,7 @@ try {
     lines: [line],
     estimate: { steps: 2, by: 'neo' },
   });
-  assert.equal(ranking.size, 'small');
+  assert.equal(ranking.size, undefined);
   assert.ok(ranking.rankingId);
   const sized = ranking.ranked[0].line;
   const add = (title: string, rankingId?: string, automatic = false) =>
@@ -140,12 +164,10 @@ try {
   };
   evidence.push({ observed });
   console.log(JSON.stringify(observed, null, 2));
-  assert.deepEqual({ model: sized.model, effort: sized.effort }, { model: 'claude-sonnet-5-5', effort: 'low' });
-  assert.equal(observed.routed?.size, 'small');
+  assert.deepEqual({ model: sized.model, effort: sized.effort }, { model: 'opus', effort: 'medium' });
   assert.equal(observed.routed?.login, 'anthropic');
   assert.equal((observed.routed?.rankedFirst as { login: string }).login, 'anthropic');
   assert.equal(observed.routed?.admitted, true);
-  assert.equal(observed.unranked?.size, 'small');
   assert.equal(observed.unranked?.rankedFirst, null);
   assert.equal(observed.unranked?.admitted, null);
   assert.equal(observed.gate, null);
@@ -169,6 +191,7 @@ try {
   assert.match(question.question.text, /minimum effort medium/);
   assert.match(question.question.text, /maximum effort medium/);
   assert.match(question.question.text, /exclude/);
+  stubEffort = 'low';
   const before = await add('Release before approval', undefined, true);
   assert.equal(before.todo.named.routing.line.model, haiku.id);
   assert.equal(before.todo.named.routing.line.effort, 'low');
@@ -178,6 +201,8 @@ try {
   const approved = await call('pack.preferences.get', { pack: 'model-routing', scope, key: 'rules' });
   assert.deepEqual(approved.preference.value, policy);
   const release = await add('Release after approval', undefined, true);
+  stubEffort = 'medium';
+  assert.deepEqual(judged.at(-1)!.candidates.map((entry) => entry.effort), ['medium']);
   const config = (await call('neo.todo.read', {todoId: release.todo.id})).startConfiguration;
   assert.equal(config.requestedModel, haiku.id);
   assert.equal(config.requestedEffort, 'medium');
@@ -185,12 +210,12 @@ try {
     { kind: 'operate', lines: [{ ...policy[0].line, effort: 'high' }] }
   ], Date.now());
   const capped = await add('Saved high effort', undefined, true);
-  assert.equal(capped.todo.named.routing.line.effort, 'medium');
+  assert.match(capped.reason, /excluded by a rule/);
   saveNeoPackPreference(db, 'model-routing', scope, 'routes', [], Date.now());
   setModelsCache(new Map([['global', initial]]));
   const unavailable = await add('No allowed model', undefined, true);
   assert.match(unavailable.reason, /identity_required/);
-  console.log(JSON.stringify({ release: config.requestedModel, before: before.todo.named.routing.line.effort, after: config.requestedEffort, capped: capped.todo.named.routing.line.effort, unavailable: unavailable.reason }));
+  console.log(JSON.stringify({ release: config.requestedModel, before: before.todo.named.routing.line.effort, after: config.requestedEffort, capped: capped.reason, unavailable: unavailable.reason }));
   const rules = (lines: unknown[]) => saveNeoPackPreference(db, 'model-routing', scope, 'rules', lines.map(line => ({ line, never: { kinds: ['operate'] } })), Date.now());
   rules([{ provider: 'anthropic', model: 'sonnet' }]);
   const alternate = await add('Excluded cheap tier', undefined, true);
@@ -198,11 +223,16 @@ try {
   const automatic = await add('Synthetic automatic', undefined, true);
   assert.equal(automatic.ok, true, JSON.stringify(automatic));
   const saved = stored(automatic.todo.id);
-  assert.deepEqual(saved, { ...observed.routed, automatic: true });
-  assert.match((saved?.rankedFirst as { reason: string }).reason, /usage unknown/);
+  assert.equal(saved?.automatic, true);
+  assert.deepEqual(saved?.judgeTokens, { input: 100, output: 10 });
+  assert.equal((saved?.rankedFirst as { reason: string }).reason, 'Stub judge kept usage unknown');
+  assert.deepEqual(saved?.line, { harness: 'hyperneo', provider: 'anthropic', model: 'claude-sonnet-5-5', effort: 'medium', daemon: null });
+  assert.equal(judged.at(-1)!.model, 'claude-sonnet-5-5');
+  assert.equal(judged.at(-1)!.task.title, 'Synthetic automatic');
+  assert.deepEqual(judged.at(-1)!.candidates.map((entry) => `${entry.model}:${entry.effort}`), ['claude-sonnet-5-5:low', 'claude-sonnet-5-5:medium', 'claude-sonnet-5-5:high', 'claude-opus-5-5:low', 'claude-opus-5-5:medium', 'claude-opus-5-5:high']);
   const read = await call('neo.todo.read', { todoId: automatic.todo.id });
-  assert.equal(read.startConfiguration.requestedModel, sized.model);
-  assert.equal(read.startConfiguration.requestedEffort, sized.effort);
+  assert.equal(read.startConfiguration.requestedModel, 'claude-sonnet-5-5');
+  assert.equal(read.startConfiguration.requestedEffort, 'medium');
   const medium = await call('neo.todo.add', {
     askId: matter.id, title: 'Unestimated investigation', instruction: 'Check the cause.',
     named: { workKind: 'investigate' }, plan: false, after: [gate],
@@ -241,7 +271,7 @@ try {
   const duplicate = await workerReport({ kind: 'done', text: 'Another dependency found', harder: true });
   evidence.push({ duplicate });
   assert.equal(duplicate.content[0].text, 'Report received.');
-  assert.deepEqual(stored(todoId), { ...saved, harder: true });
+  assert.deepEqual(stored(todoId), { ...saved, harder: { report: 'Needs a stronger line. The next automatic start asks the model judge again.\nAnother dependency found' } });
   assert.deepEqual(sessions.readRef(todoId), fromRef);
   const starts: unknown[] = [];
   const registry = createOperationRegistry(app.sessionManager.getOperationRegistry().entries.map((op) =>
@@ -257,8 +287,8 @@ try {
   assert.equal(next.todo.state, 'doing', JSON.stringify(next));
   assert.equal((starts[0] as { effort: string }).effort, 'medium');
   assert.equal((starts[0] as { model: string }).model, 'claude-opus-5-5');
-  assert.equal(stored(todoId)?.size, 'medium');
-  assert.equal(stored(todoId)?.rule, 'harder');
+  assert.deepEqual(stored(todoId)?.judgeTokens, { input: 200, output: 20 });
+  assert.match(String((judged.at(-1)!.task.harder as { report: string }).report), /Another dependency found/);
   assert.equal(stored(todoId)?.harder, undefined);
   const reread = await call('neo.todo.read', { todoId });
   assert.equal(reread.startConfiguration.requestedModel, 'claude-opus-5-5');
@@ -478,7 +508,8 @@ try {
   const never = { repos: ['sample/project'] };
   saveNeoPackPreference(db, 'model-routing', scope, 'rules', [
     { line, never },
-    { line: { ...line, model: 'claude-sonnet-5-5', effort: 'low' }, never },
+    { line: { harness: 'hyperneo', provider: 'anthropic', model: 'claude-sonnet-5-5' }, never },
+    { line: { harness: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5' }, never },
     ...['other', 'k2'].map(model => ({ line: { harness: 'hyperneo', provider: 'kimi', model }, never })),
   ], Date.now());
   const excluded = await add('Inherited repository', undefined, true);

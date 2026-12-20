@@ -9,6 +9,7 @@ import {
 import { neoEnabledPacks } from '../../../../src/lib/neo/packs/index.ts';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { catalogModel, driverCodingLines } from '../../helpers/coding-lines.ts';
+import { judgeMedium } from '../../helpers/model-judge.ts';
 
 test('model routing is on by default and an explicit pack list still wins', () => {
   expect(neoEnabledPacks()).toContain('model-routing');
@@ -39,6 +40,7 @@ describe('a coding start with no routes or rules saved', () => {
     let reads = 0;
     const providers: Record<string, object> = { anthropic, kimi };
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: (id) => {
         reads += 1;

@@ -15,6 +15,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import type { CodingLines } from '../../../../src/lib/neo/packs/coding/stage-lines.ts';
 import { catalogModel, driverCodingLines } from '../../helpers/coding-lines.ts';
+import { judgeMedium } from '../../helpers/model-judge.ts';
 
 const repo = 'synthetic/repo';
 const ref = (id: string) => ({ adapter: 'claude-desktop', id });
@@ -285,7 +286,11 @@ describe('coding session target decision', () => {
       isAvailable: async () => true,
       getAuthStatus: async () => ({ isAuthenticated: true }),
     } as unknown as Provider;
-    const pack = createModelRoutingPack({ database: () => db, provider: () => signedIn });
+    const pack = createModelRoutingPack({
+      judge: judgeMedium,
+      database: () => db,
+      provider: () => signedIn,
+    });
     const lines: CodingLines = {
       ...driverCodingLines(catalog),
       rank: (kind, candidates, scope) => chooseLine([pack], kind, candidates, scope),

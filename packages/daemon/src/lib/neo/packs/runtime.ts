@@ -40,6 +40,7 @@ import { createDelegationPack } from './delegation/pack.ts';
 import { createVoicePack } from './voice/pack.ts';
 import { createComputerUsePack } from './computer-use/pack.ts';
 import { createModelRoutingPack } from './model-routing/pack.ts';
+import { judgeStart } from './model-routing/judge.ts';
 import type { OperationCaller } from '../../operations/registry.ts';
 import { getProviderRegistry } from '../../providers/registry.ts';
 import { createCoreTodoPack, neoLinkExists } from '../core-todo-checks.ts';
@@ -200,6 +201,13 @@ export function createNeoService(...args: NeoServiceArgs) {
             (await lines.resolve({ adapter: harness ?? 'hyperneo', model, effort }))?.ok === true,
           database: () => db.getDatabase(),
           provider: (id) => getProviderRegistry().get(id),
+          judge: async (input) => {
+            const neo = db.getSession((await configured.defaultSessionIdAsync()) ?? '')?.config;
+            return judgeStart(input, db.getGlobalSettings(), {
+              provider: neo?.provider ?? '',
+              model: neo?.model ?? '',
+            });
+          },
           workAdapters: async (daemon, startFor) => {
             const outcome = await invoke(
               'work.adapters',

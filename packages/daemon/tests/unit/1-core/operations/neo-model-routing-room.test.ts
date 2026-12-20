@@ -3,6 +3,7 @@ import type { Provider } from '@hyperneo/shared/provider';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
+import { judgeMedium } from '../../helpers/model-judge.ts';
 
 const NOW = Date.parse('2026-11-16T12:00:00Z');
 const at = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
@@ -74,6 +75,7 @@ describe('neo.model.rank', () => {
   });
   const pack = (machines: Record<string, unknown>) =>
     createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () =>
         ({
