@@ -40,27 +40,34 @@ unsafe fn take(element: ax::AXUIElementRef) -> CFType {
     CFType::wrap_under_create_rule(element.cast())
 }
 
-unsafe fn named(element: ax::AXUIElementRef) -> Value {
-    let text = |key| ax::copy_string_attr(element, key);
-    json!({"role": text("AXRole"), "title": text("AXTitle"), "description": text("AXDescription")})
-}
-
-unsafe fn default_button(app: ax::AXUIElementRef, window: Option<u32>) -> Option<Value> {
-    let windows = match window {
-        Some(_) => ax::copy_ax_windows(app),
-        None => ax::copy_element_attr(app, "AXFocusedWindow")
-            .into_iter()
-            .collect(),
-    };
-    let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
-    owned.iter().find_map(|&(el, _)| {
-        if !window.is_none_or(|id| ax::ax_get_window_id(el) == Some(id)) {
+/// The element's role and names, or `None` when a read failed; a name it does not have is no failure.
+unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
+    let mut row = json!({"role": ax::copy_string_attr(element, "AXRole")});
+    for (key, attr) in [("title", "AXTitle"), ("description", "AXDescription")] {
+        let text = ax::copy_string_attr(element, attr);
+        if text.is_none() && !ax::attr_is_absent(element, attr) {
             return None;
         }
-        let button = ax::copy_element_attr(el, "AXDefaultButton")?;
-        let _owned = take(button);
-        Some(named(button))
-    })
+        row[key] = json!(text);
+    }
+    Some(row)
+}
+
+/// The window's default button, `null` when it has none, or `None` when that could not be read.
+unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
+    let windows = match window {
+        Some(id) => ax::copy_ax_windows_including_or_error(app, pid, id).0,
+        None => ax::copy_element_attr(app, "AXFocusedWindow").into_iter().collect(),
+    };
+    let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
+    let (el, _) = owned
+        .iter()
+        .find(|(el, _)| window.is_none_or(|id| ax::ax_get_window_id(*el) == Some(id)))?;
+    let Some(button) = ax::copy_element_attr(*el, "AXDefaultButton") else {
+        return ax::attr_is_absent(*el, "AXDefaultButton").then_some(Value::Null);
+    };
+    let _owned = take(button);
+    named(button)
 }
 
 fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
@@ -112,18 +119,19 @@ unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
 }
 
 /// What macOS itself reports for an input: the default button Return may press, the element under
-/// a point, and whether Chrome's address field has focus.
-fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Value {
+/// a point, and whether Chrome's address field has focus. `None` when the app or the default
+/// button could not be read.
+fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Option<Value> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
         let default = &args["fixture_key"]["default"];
-        assert!(*default != "unreadable");
-        return json!({"default": default, "hit": args["fixture_point"], "address": false});
+        return (*default != "unreadable")
+            .then(|| json!({"default": default, "hit": args["fixture_point"], "address": false}));
     }
     unsafe {
         let app = ax::AXUIElementCreateApplication(pid);
         if app.is_null() {
-            return json!({});
+            return None;
         }
         let _owned = take(app);
         ax::AXUIElementSetMessagingTimeout(app, 0.25);
@@ -132,7 +140,7 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
                 exact_target::element_window_id(element).is_some_and(|owner| owner.is(id))
             })
         };
-        let default = returns.then(|| default_button(app, window)).flatten();
+        let default = if returns { default_button(app, pid, window)? } else { Value::Null };
         let focus = navigation.then(|| ax::copy_element_attr(app, "AXFocusedUIElement")).flatten();
         let address = focus.is_some_and(|focus| {
             let _owned = take(focus);
@@ -145,9 +153,9 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
             .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y))
             .and_then(|hit| {
                 let _owned = take(hit);
-                ours(hit).then(|| named(hit))
+                ours(hit).then(|| named(hit)).flatten()
             });
-        json!({"default": default, "hit": hit, "address": address})
+        Some(json!({"default": default, "hit": hit, "address": address}))
     }
 }
 
@@ -556,7 +564,7 @@ pub(super) async fn commitment(
         let args = args.clone();
         let navigation = chrome_return(bundle, &args, key);
         let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns, navigation));
-        system = timeout_at(by, asked).await.ok().and_then(Result::ok).ok_or("target_unverified")?;
+        system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().ok_or("target_unverified")?;
     }
     let mut target = found.cloned().unwrap_or(json!({}));
     if system["address"] == true {
