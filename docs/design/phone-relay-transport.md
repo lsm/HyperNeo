@@ -74,7 +74,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
      relay-only QR with the relay offline), the screen also offers Pair by
      address and says to clear this attempt first: Pair a phone on the
      desktop, or `hyperneo devices` on the daemon, shows Cancel for a pending
-     request or Remove for an unconfirmed device (see Unconfirmed devices).
+     request or Remove for an unconfirmed device (see Unconfirmed devices). If
+     the phone already holds a credential, it offers Add address instead, which
+     finishes the same pairing over a verified HTTPS address.
    - Unknown QR version: "Update the app to pair with this daemon."
 4. **Approval.** Unchanged rules ([v2 approval](pairing-v2-approval.md),
    [code flow](device-pairing-flow.md)); this design only says where to look.
@@ -167,8 +169,10 @@ boundaries to the caller. Each application message is:
 type (1 byte) | length (4 bytes, big-endian) = body bytes | body (UTF-8 JSON)
 type 1 http        body = {id, method, path, contentType?, body?}
                    reply type 1 = {id, status, contentType?, body?}
-type 2 auth        body = device credential; reply type 2 = {ok} or {refused},
-                   then close
+type 2 auth        body = device credential; reply type 2 = {ok}, or {refused}
+                   then close when the daemon conclusively rejects the
+                   credential or binding; a transient failure closes with no
+                   reply
 type 3 hub         body = one MessageHub text message
 type 4 http-media  same envelope as type 1, for photo bytes only
 ```
@@ -350,7 +354,8 @@ on another path cannot replace a newer credential, and the phone discards any
 reply for an attempt older than the newest it sent. The phone keeps Retry and
 its claimant until authentication confirms the device, and Retry first tries
 `auth` with the credential it holds, so a lost reply to that first `auth` does
-not strand it. The device and its
+not strand it. While the attempt is unconfirmed, a refused `auth` leads to
+grant recovery with the saved claimant, not to pairing again. The device and its
 owner flag stay as granted. After 24 hours an unconfirmed
 device is revoked through the normal revoke write, which also removes its pin.
 Confirmation, credential replacement and expiry each check the unconfirmed state
@@ -461,7 +466,8 @@ passed in. It returns 0 on foreground or network change, then 0.5, 1, 2, 4 … u
 to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and an
 explicit `{refused}` `auth` reply are terminal for the relay path: no
 automatic retry. A close or timeout before any `auth` reply is retryable on a
-fresh session. In
+fresh session. Pair again applies only after enrollment recovery has ended
+(the device is confirmed or the 24-hour window closed). In
 Automatic the app uses the address and, once authenticated there, restores the
 relay through a hub-issued join. In Relay only it shows the error with the
 shortcut back to Automatic. When every saved path refuses the device (or the
