@@ -130,6 +130,7 @@ describe('claude-desktop adapter against the app session records', () => {
   let liveReads = 0;
   let clock = 0;
   let appUnarchives: string[] = [];
+  let appArchives: string[] = [];
   async function unarchiveLikeTheApp(target: { sessionId: string }) {
     appUnarchives.push(target.sessionId);
     const cache: ClaudeRecordCache = new Map();
@@ -159,13 +160,16 @@ describe('claude-desktop adapter against the app session records', () => {
     output: { stdout?: string; stderr?: string } = { stderr: exitCode ? 'relay failed' : '' },
     sendInbox?: ClaudeDesktopAdapterDeps['sendInbox'],
     readInput?: ClaudeDesktopAdapterDeps['readInput'],
-    startedIdentity?: ClaudeDesktopAdapterDeps['startedIdentity']
+    startedIdentity?: ClaudeDesktopAdapterDeps['startedIdentity'],
+    overrides: Partial<ClaudeDesktopAdapterDeps> = {}
   ) {
     spawned = [];
     clock = 0;
     appUnarchives = [];
+    appArchives = [];
     return createClaudeDesktopAdapter({
       archiveInApp: async (target) => {
+        appArchives.push(target.sessionId);
         const path = join(dir, 'acct-a/scope-1', target.sessionId + '.json');
         writeFileSync(
           path,
@@ -209,6 +213,7 @@ describe('claude-desktop adapter against the app session records', () => {
           kill: () => {},
         };
       },
+      ...overrides,
     });
   }
 
@@ -664,6 +669,28 @@ describe('claude-desktop adapter against the app session records', () => {
       given.reason ? { ok: false, reason: given.reason } : { ok: true, value: { archived: true } }
     );
     expect(!!JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(!given.reason);
+  });
+
+  test.each([
+    { name: 'the signed-in login', id: 'local_a1', asked: ['local_a1'], archived: true },
+    { name: 'another login', id: 'local_b2', asked: [], archived: false },
+  ])('asks Desktop to archive only a session of $name', async (given) => {
+    const home = mkdtempSync(join(tmpdir(), 'claude-home-'));
+    writeFileSync(
+      join(home, '.claude.json'),
+      JSON.stringify({ oauthAccount: { accountUuid: 'acct-a', organizationUuid: 'scope-1' } })
+    );
+    const driver = adapter([], 0, () => {}, undefined, undefined, undefined, undefined, {
+      homeDir: home,
+    });
+    const result = await driver.archive!({ adapter: driver.id, id: given.id }, () => null);
+    rmSync(home, { recursive: true, force: true });
+    expect(result).toMatchObject(
+      given.archived
+        ? { ok: true, value: { archived: true } }
+        : { ok: false, reason: 'unsupported', detail: expect.stringContaining('another') }
+    );
+    expect(appArchives).toEqual(given.asked);
   });
 
   test('restores a worker resumed while Desktop was processing automatic archive', async () => {
