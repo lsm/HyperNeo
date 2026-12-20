@@ -42,7 +42,9 @@ Pairing.
    Users without an account skip this step.
 2. **One QR.** Settings → Pair a phone shows one QR with every path the daemon
    has: its HTTPS address (as today) and, while signed in, the relay fields. The
-   page lists both under it ("Address: https://… · Relay: on"). Relay fields
+   page lists both under it ("Address: https://… · Relay: on"). A QR never
+   carries a plain HTTP address, so an address pairing from it can always get
+   the relay later through a hub-issued join. Relay fields
    are only put in a QR on a loopback page, an HTTPS page or the local CLI, so
    they never cross a LAN in cleartext. A signed-in daemon on `localhost` now
    gets a QR too; today's typed address and code stay below it as "Or pair by
