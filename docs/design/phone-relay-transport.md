@@ -282,8 +282,8 @@ saves its claimant before the first request (v2: the signed `complete` body;
 v1: the code and request ID) and keeps it, with any pin, until its first
 successful `auth` on either path confirms the device. Until then, and for up to
 24 hours after the grant, a repeated v2 `complete` with a valid proof or v1
-`/pair` with the same code and request ID, over either path (over the relay only
-from the device's bound peer), replaces the credential hash and returns a new
+`/pair` with the same code and request ID, over the path the grant used (over
+the relay only from the device's bound peer), replaces the credential hash and returns a new
 credential. After 24 hours an unconfirmed device is revoked through the normal
 revoke write. These rules apply only to tickets and codes issued for a
 relay-capable QR; other pairings keep today's behavior. Tests, both versions
