@@ -75,8 +75,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
      address and says to clear this attempt first: Pair a phone on the
      desktop, or `hyperneo devices` on the daemon, shows Cancel for a pending
      request or Remove for an unconfirmed device (see Unconfirmed devices). If
-     the phone already holds a credential, it offers Add address instead, which
-     finishes the same pairing over a verified HTTPS address.
+     the phone already holds a credential, it also offers Add address, which
+     finishes the same pairing over a verified HTTPS address; Start over then
+     points to the issuer's normal Remove for that device.
    - Unknown QR version: "Update the app to pair with this daemon."
 4. **Approval.** Unchanged rules ([v2 approval](pairing-v2-approval.md),
    [code flow](device-pairing-flow.md)); this design only says where to look.
@@ -339,8 +340,8 @@ the device is confirmed, so a restart can retry on either usable path. For
 v2 that is the signed `complete` body (request ID, phone key, and the signature
 over request ID and bind nonce), saved before it is first sent; the nonce comes
 only from the bind reply. For v1 it is the code and request ID. These recovery and
-expiry rules apply only to codes the daemon issued for a relay-capable QR;
-other v1 pairings keep today's behavior. A device is
+expiry rules apply only to tickets and codes the daemon issued for a
+relay-capable QR, in both versions; other pairings keep today's behavior. A device is
 confirmed by its first successful authentication on either path, checked
 against its current credential hash (and, on the relay, its bound peer). Until then,
 and for up to 24 hours after the grant whatever the code or ticket expiry, a
@@ -467,7 +468,8 @@ to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and an
 explicit `{refused}` `auth` reply are terminal for the relay path: no
 automatic retry. A close or timeout before any `auth` reply is retryable on a
 fresh session. Pair again applies only after enrollment recovery has ended
-(the device is confirmed or the 24-hour window closed). In
+(the device is confirmed, the 24-hour window closed, or the daemon answers that
+the device was removed or revoked). In
 Automatic the app uses the address and, once authenticated there, restores the
 relay through a hub-issued join. In Relay only it shows the error with the
 shortcut back to Automatic. When every saved path refuses the device (or the
