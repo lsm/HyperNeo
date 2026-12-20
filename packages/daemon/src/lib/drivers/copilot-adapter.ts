@@ -614,10 +614,7 @@ export function createCopilotAdapter(
     live.delete(record.work.ref.id);
     const worktree = await cleanupOwnedWorktree(
       record.directory,
-      [
-        deps.worktreesDir ?? join(workerRoot(), 'copilot-worktrees'),
-        join(deps.directory, 'worktrees'),
-      ],
+      [deps.worktreesDir ?? join(workerRoot(), 'copilot-worktrees')],
       { protection }
     );
     return { ok: true, value: { archived, ...(worktree ? { worktree } : {}) } };

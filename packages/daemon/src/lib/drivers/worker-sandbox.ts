@@ -17,7 +17,7 @@ import type { WorkerSandboxMode } from '@hyperneo/shared';
 import { parse, stringify } from 'smol-toml';
 import { getDataDir, workerRoot } from '../data-dir.ts';
 import { secretHomePaths, secretNamePatterns } from '../neo/secret-read-rules.ts';
-import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
+import { workerWorkLocations } from '../work-locations.ts';
 import type { CodexAppServer } from './codex-app-server.ts';
 
 let readWorkerSandbox = (): WorkerSandboxMode => 'off';
@@ -52,23 +52,17 @@ export function workerSandboxPaths(root: string) {
 
 export async function releaseWorkerSandbox(root: string | null | undefined) {
   if (!root) return;
-  const key = workerWorkKey(root);
   await removeWorkFolder(workerWorkLocations(root).scratch);
-  await removeWorkFolder(join(getDataDir(), 'work', 'scratch', key));
 }
 
 export async function releaseWorkerWorkFolders(root: string) {
   if (!isAbsolute(root) || existsSync(root)) return;
   const { builds, scratch, ghConfig } = workerWorkLocations(root);
-  const key = workerWorkKey(root);
-  const dataDir = getDataDir();
   const failed = (
     await Promise.allSettled([
       removeWorkFolder(builds),
       removeWorkFolder(scratch),
       removeWorkFolder(ghConfig),
-      removeWorkFolder(join(dataDir, 'work', 'builds', key)),
-      removeWorkFolder(join(dataDir, 'work', 'scratch', key)),
     ])
   )
     .filter((result) => result.status === 'rejected')
@@ -102,7 +96,7 @@ async function removeWorkFolder(folder: string) {
 
 function workFolderRoots(category: string): string[] {
   if (category === 'gh-config') return [getDataDir()];
-  if (category === 'builds' || category === 'scratch') return [workerRoot(), getDataDir()];
+  if (category === 'builds' || category === 'scratch') return [workerRoot()];
   return [];
 }
 

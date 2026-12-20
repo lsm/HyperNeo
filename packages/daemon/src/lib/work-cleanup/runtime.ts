@@ -255,22 +255,15 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
           ...repos.map((repo) => join(repo, '.claude', 'worktrees')),
         ];
         const workers = workerRoot();
-        const projects = [
-          ...(await list(join(data, 'projects'))),
-          ...(await list(join(workers, 'projects'))),
-        ];
-        const claude = [
-          ...(await list(join(data, 'claude-worktrees'))),
-          ...(await list(join(workers, 'claude-worktrees'))),
-        ];
+        const projects = await list(join(workers, 'projects'));
+        const claude = await list(join(workers, 'claude-worktrees'));
         const codex = await list(shared[0]);
         const copilot = [
           ...(await list(join(copilotWorkerDirectory(config.dbPath), 'worktrees'))),
           ...(await list(join(workers, 'copilot-worktrees'))),
         ];
-        const exclusive = [exclusiveWorkerRoot(), join(data, 'worktrees', 'exclusive')];
+        const exclusive = [exclusiveWorkerRoot()];
         const roots = [
-          join(data, 'worktrees'),
           join(workers, 'worktrees'),
           ...exclusive,
           ...projects.map((project) => join(project, 'worktrees')),
