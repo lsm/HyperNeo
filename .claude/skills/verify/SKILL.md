@@ -777,3 +777,5 @@ For the forced-check hook regression, see [driver health operation hook](journey
 For the model judge on automatic starts, see [judged worker start](journeys/judged-worker-start.md).
 
 For sends to idle Claude Desktop workers, see [standby delivery](journeys/claude-standby-delivery.md).
+
+For removal of obsolete routing size fields, check [routing record fields](journeys/routing-record-fields.md).
