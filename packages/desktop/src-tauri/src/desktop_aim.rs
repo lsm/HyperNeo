@@ -279,6 +279,7 @@ pub(super) enum Aim {
     Focus,
     Raises,
     Ambiguous,
+    MenuOpen,
 }
 
 /// A click on or just beside a control presses it by token, and a click inside a text field
@@ -381,7 +382,7 @@ pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
             {
                 fields.insert("action".into(), json!("focus"));
             }
-            Aim::Focus | Aim::Raises | Aim::Ambiguous => {}
+            Aim::Focus | Aim::Raises | Aim::Ambiguous | Aim::MenuOpen => {}
         }
     }
     aimed
@@ -473,6 +474,24 @@ mod tests {
             aimed(&click, press("s1:4")),
             json!({"pid": 42, "window_id": 7, "element_token": "s1:4", "session": SESSION})
         );
+    }
+
+    #[test]
+    fn a_click_while_a_menu_is_open_never_reaches_the_page_behind_it() {
+        let mut logo = element("AXLink", "s1:2", 150.0, 100.0, 80.0, 60.0);
+        logo["in_web_content"] = json!(true);
+        logo["element_index"] = json!(2);
+        let mut menu = element("AXMenu", "s1:3", 300.0, 200.0, 100.0, 80.0);
+        menu["element_index"] = json!(3);
+        let mut item = element("AXMenuItem", "s1:4", 300.0, 200.0, 100.0, 20.0);
+        item["element_index"] = json!(4);
+        item["parent_index"] = json!(3);
+        let read = read_with(json!([logo, menu, item]));
+        assert_eq!(choose(&read, SCREEN, (184.0, 135.0)), Some(Aim::MenuOpen));
+        assert_eq!(choose(&read, SCREEN, (350.0, 250.0)), Some(Aim::MenuOpen));
+        assert_eq!(choose(&read, SCREEN, (350.0, 210.0)), Some(press("s1:4")));
+        let closed = read_with(json!([read["structuredContent"]["elements"][0].clone()]));
+        assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(press("s1:2")));
     }
 
     #[test]
