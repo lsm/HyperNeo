@@ -9,7 +9,7 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import type { PairWaits } from './pair-waits.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import { createDeviceRevoker } from './revoke-device.ts';
-import { RelayQrFieldsSchema, type RelayQrFields } from '../relay/relay-enrollment.ts';
+import { RelayQrFieldsSchema, type RelayInvitationIssuer } from '../relay/relay-enrollment.ts';
 
 export const SESSION_DOOR_PRINCIPAL = 'session-door';
 
@@ -23,7 +23,7 @@ export interface PairingOperationDeps {
   readonly now: () => number;
   readonly revoked: (deviceId: string) => void;
   readonly waits: PairWaits;
-  readonly relayInvitation?: () => Promise<RelayQrFields>;
+  readonly relayInvitation?: RelayInvitationIssuer;
 }
 
 export const ALLOW_NEEDS_PAIRED_HUMAN =
@@ -121,20 +121,13 @@ export function createDevicePairingOperations({
       return reason ? { ok: false, reason } : { ok: true };
     };
 
-  type PreparedCode = { input: CreateCodeInput; relay: RelayQrFields | undefined };
-  const prepareQr = async (input: CreateCodeInput): Promise<Gate<PreparedCode>> => {
-    const relay = input.qr ? await relayInvitation?.().catch(() => undefined) : undefined;
-    return !relay && input.qr === 'relay-only'
-      ? {
-          reason: {
-            ok: false,
-            reason: 'No HTTPS Tailscale address or relay invitation is available.',
-          },
-        }
-      : { value: { input, relay } };
+  const relayUnavailable = {
+    ok: false as const,
+    reason: 'No HTTPS Tailscale address or relay invitation is available.',
   };
-  const createCode = async ({ input, relay }: PreparedCode, caller: OperationCaller) => {
-    const created = await pairing().createCodeAsync({
+  const createCode = async (input: CreateCodeInput, caller: OperationCaller) => {
+    const repo = pairing();
+    const created = await repo.createCodeAsync({
       kind: input.kind,
       name: input.name ?? null,
       caller: {
@@ -147,13 +140,25 @@ export function createDevicePairingOperations({
       now: now(),
       twoWay: input.confirm === 'two-way',
     });
-    return created.ok && relay ? { ...created, relay } : created;
+    if (!created.ok || !input.qr) return created;
+    const relay = await relayInvitation?.().catch(() => undefined);
+    if (relay) return { ...created, relay };
+    if (input.qr !== 'relay-only') return created;
+    await repo.discardUndeliveredCodeAsync(created.codeId, now());
+    return relayUnavailable;
   };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitCodeQr, ['input', 'caller'], 'result:admitted')
-    .pipe(prepareQr, 'admitted', 'result:prepared')
-    .pipe(createCode, ['prepared', 'caller'], 'created')
+    .pipe(
+      (input: CreateCodeInput): Gate<CreateCodeInput> =>
+        input.qr === 'relay-only' && !relayInvitation
+          ? { reason: relayUnavailable }
+          : { value: input },
+      'admitted',
+      'result:admitted'
+    )
+    .pipe(createCode, ['admitted', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
   const listPending = async () => ({

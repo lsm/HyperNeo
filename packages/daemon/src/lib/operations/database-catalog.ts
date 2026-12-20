@@ -9,8 +9,7 @@ import { createArtifactReadOperations } from '../artifacts/read-operations.ts';
 import { createCardHandoffRead } from '../handoffs/card-read.ts';
 import { createArtifactReferenceResolve } from '../artifacts/resolve-operation.ts';
 import { createBuildOperation } from '../system/build-operation.ts';
-import { getDataDir } from '../data-dir.ts';
-import { createRelayEnrollment } from '../relay/relay-enrollment.ts';
+import { relayEnrollmentFor } from '../relay/relay-enrollment.ts';
 import { daemonPairingLimiter } from '../pairing/pairing-limiter.ts';
 import { daemonPairWaits } from '../pairing/pair-waits.ts';
 import { createBrowserJoinOperations } from '../pairing/browser-join-operations.ts';
@@ -116,7 +115,7 @@ export function createDatabaseOperationCatalog(
         now: Date.now,
         revoked: announceDeviceRevoked,
         waits: daemonPairWaits,
-        relayInvitation: createRelayEnrollment(getDataDir()),
+        relayInvitation: relayEnrollmentFor(db),
       }),
       createDeviceRenameOperation(pairingDb),
       createHumanDeviceResetOperation(() => db.getDatabase()),

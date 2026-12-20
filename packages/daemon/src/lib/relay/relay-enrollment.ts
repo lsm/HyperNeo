@@ -12,6 +12,8 @@ import { link, readFile, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
+import type { Database } from '../../storage/database.ts';
+import { getDataDir } from '../data-dir.ts';
 
 const keyBytes = (privateKey: KeyObject) =>
   createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).subarray(-32);
@@ -87,6 +89,7 @@ export const RelayQrFieldsSchema = z.object({
 });
 
 export type RelayQrFields = z.infer<typeof RelayQrFieldsSchema>;
+export type RelayInvitationIssuer = () => Promise<RelayQrFields>;
 
 async function issueInvitation(
   endpoint: Endpoint,
@@ -110,7 +113,7 @@ async function issueInvitation(
   };
 }
 
-export function createRelayEnrollment(directory: string) {
+function createRelayEnrollment(directory: string): RelayInvitationIssuer | undefined {
   const origin = relayOrigin(process.env.HYPERNEO_RELAY_ORIGIN);
   const tokenFile = process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE;
   if (!origin || !tokenFile) return;
@@ -144,4 +147,14 @@ export function createRelayEnrollment(directory: string) {
     )
     .endAsync('invitation') as (host: string) => Promise<RelayQrFields>;
   return () => issue(origin.host);
+}
+
+const enrollments = new WeakMap<Database, RelayInvitationIssuer>();
+
+export function relayEnrollmentFor(db: Database): RelayInvitationIssuer | undefined {
+  const existing = enrollments.get(db);
+  if (existing) return existing;
+  const enrollment = createRelayEnrollment(getDataDir());
+  if (enrollment) enrollments.set(db, enrollment);
+  return enrollment;
 }

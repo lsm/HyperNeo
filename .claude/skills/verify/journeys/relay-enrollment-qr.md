@@ -23,8 +23,9 @@ opens Settings, decodes the on-screen QR and uses Pair by address to return to
 the typed code.
 
 The run should exit zero. The loopback page, the trusted HTTPS route and the
-local terminal get invitations for the same registered endpoint. Each
-invitation has a distinct join credential. Plain LAN HTTP receives the
-address pairing data alone. The browser prints its decoded-QR result without
-the payload, and the log confirms both processes stopped. Phone redemption,
-relay approval and media have later journeys.
+local terminal get invitations for the same endpoint with one registration.
+Each invitation has a distinct join credential. When relay-only terminal
+pairing fails, the pending code list stays the same. Plain LAN HTTP receives
+the address pairing data alone. The browser prints its decoded-QR result
+without the payload, and the log confirms both processes stopped. Phone
+redemption, relay approval and media have later journeys.

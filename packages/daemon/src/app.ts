@@ -46,7 +46,7 @@ import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts'
 import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
 import { createJoinRoute, judgeJoinTransport } from './lib/pairing/join-route.ts';
-import { createRelayEnrollment } from './lib/relay/relay-enrollment.ts';
+import { relayEnrollmentFor } from './lib/relay/relay-enrollment.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
@@ -1430,26 +1430,23 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       db: () => db.gateway,
       now: Date.now,
     });
-    const issueRelayInvitation = createRelayEnrollment(getDataDir());
+    const issueRelayInvitation = relayEnrollmentFor(db);
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
           limiter: daemonPairingLimiter,
           now: Date.now,
           authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
-          relayInvitation: async (req, peer) => {
-            if (
-              !issueRelayInvitation ||
-              !judgeJoinTransport(
-                req,
-                peer,
-                server?.port ?? config.port,
-                settingsManager.getGlobalSettings().allowedHosts ?? []
-              )
+          relayInvitation: (req, peer) =>
+            issueRelayInvitation &&
+            judgeJoinTransport(
+              req,
+              peer,
+              server?.port ?? config.port,
+              settingsManager.getGlobalSettings().allowedHosts ?? []
             )
-              return;
-            return issueRelayInvitation().catch(() => undefined);
-          },
+              ? issueRelayInvitation
+              : undefined,
         })
       : null;
     const handleJoin = createJoinRoute({

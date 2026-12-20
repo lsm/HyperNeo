@@ -310,6 +310,10 @@ export class DevicePairingRepository {
     return gatewayFor(this.db).call(pairingCodeCreateWrites, 'create', draft);
   }
 
+  discardUndeliveredCodeAsync(codeId: string, now: number) {
+    return gatewayFor(this.db).call(pairingCodeCreateWrites, 'discardUndelivered', codeId, now);
+  }
+
   createCode(
     kind: DeviceKind,
     name: string | null,

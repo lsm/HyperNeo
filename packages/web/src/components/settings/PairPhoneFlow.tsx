@@ -85,7 +85,6 @@ function Countdown({ until }: { until: number }) {
   );
 }
 
-const ON_LOOPBACK = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const UNREACHABLE =
   'Could not reach the daemon. Check that it is running and that this page can connect, then try again.';
 const EXPIRED = 'That code expired before the phone paired. Start pairing again for a new code.';
@@ -111,6 +110,7 @@ export function PairPhoneFlow({
   const [flow, setFlow] = useState<Flow>({ kind: 'idle' });
   const [copied, setCopied] = useState(false);
   const current = useRef<AbortController | null>(null);
+  const onLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   useEffect(() => () => current.current?.abort(), []);
 
   const settle = (requestId: string, status: Seen | null, firstDevice: boolean): boolean => {
@@ -180,7 +180,7 @@ export function PairPhoneFlow({
     setFlow({ kind: 'starting' });
     const address = location.protocol === 'https:' ? location.origin : null;
     const made =
-      !addressOnly && (address || ON_LOOPBACK)
+      !addressOnly && (address || onLoopback)
         ? await pair2<Made>(address ? '/pair2/request' : '/pair2/request?relayOnly=1', {})
         : null;
     if (controller.signal.aborted) return;
@@ -262,7 +262,7 @@ export function PairPhoneFlow({
                   The phone must be on a network that can reach this daemon, such as the same Wi-Fi
                   or Tailscale.
                 </p>
-                {ON_LOOPBACK && (
+                {onLoopback && (
                   <p class="mt-1 text-xs text-fg-faint">
                     This address only works on this Mac. On the phone, use this Mac's LAN address
                     (System Settings › Wi-Fi) or Tailscale name with the same port.
