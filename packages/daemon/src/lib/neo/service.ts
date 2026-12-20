@@ -89,6 +89,7 @@ import {
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs, type DesktopSweepReply } from '../desktop/close-ended.ts';
+import { desktopTodoEnds, endDesktopTodos, noteDesktopTodoSent } from '../desktop/end-todos.ts';
 import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
 import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
@@ -279,6 +280,8 @@ export class NeoService {
   readonly sessionWatcher: NeoSessionWatcher;
   private watching: Promise<unknown> | null = null;
   private closingTabs: Promise<DesktopSweepReply> | null = null;
+  private endingTodos: Promise<unknown> | null = null;
+  private endTodosAgain = false;
   private disposed = false;
   private diskHold: string | null = null;
   private catchingUpTurns = false;
@@ -334,6 +337,7 @@ export class NeoService {
     this.notifyChanged = () => {
       hub.event('neo.changed', {});
       void events.publish('neo.changed', {});
+      this.endDesktopTodos();
     };
     this.notifyPublicationsChanged = (conversationId) => {
       hub.event('neo.publications.changed', { conversationId });
@@ -2107,6 +2111,7 @@ export class NeoService {
     todoId: string | null | undefined,
     workerId: string | undefined
   ): Promise<WorkerActionScope> {
+    if (todoId) noteDesktopTodoSent(todoId);
     const rows = await this.runDbOp(desktopTodosRead, {});
     const worker = workerId ? this.db.getSession(workerId) : null;
     return {
@@ -2185,6 +2190,26 @@ export class NeoService {
         this.closingTabs = null;
       }));
 
+  endDesktopTodos(): void {
+    if (this.endingTodos) {
+      this.endTodosAgain = true;
+      return;
+    }
+    this.endingTodos = endDesktopTodos(
+      desktopTodoEnds,
+      () => this.runDbOp(desktopTodosRead, {}),
+      (id) => this.db.getSession(id),
+      getDataDir()
+    )
+      .catch((error) => this.log.warn('Desktop todo end pending', error))
+      .finally(() => {
+        this.endingTodos = null;
+        if (!this.endTodosAgain) return;
+        this.endTodosAgain = false;
+        this.endDesktopTodos();
+      });
+  }
+
   async refreshDriverWork(): Promise<void> {
     await this.renewAttachedClaudeLinkHolds().catch((error) =>
       this.log.warn('Could not read attached Desktop links', error)
@@ -2194,6 +2219,7 @@ export class NeoService {
       this.todoRunner.refresh((message, error) => this.log.warn(message, error))
     );
     void this.sweepDesktopTabs();
+    this.endDesktopTodos();
     if (this.watching || this.disposed) return;
     this.watching = runLagPhase('neo:driver:session_watch', async () => {
       const settleReady = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {

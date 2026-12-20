@@ -10,6 +10,7 @@ import {
 } from '../../../../src/lib/desktop/call-operation.ts';
 import { dispatchAuditedDesktopCall } from '../../../../src/lib/desktop/call-audit.ts';
 import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.ts';
+import { desktopTodoEnds } from '../../../../src/lib/desktop/end-todos.ts';
 import { desktopTodosRead } from '../../../../src/lib/desktop/opt-in.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
@@ -555,6 +556,24 @@ test('the tab sweep sends closeEnded with the live list desktop.call sends', asy
   server = createServer();
   server.listen(join(root, 'desktop/control.sock'));
   await once(server, 'listening');
+});
+
+test('desktop.call records its todo before reading the live list it sends', async () => {
+  desktopTodoEnds.sent.clear();
+  const operations = createOperationRegistry([
+    createDesktopCallOperation(db, {
+      dataDir: root,
+      getSession: (id) => {
+        if (id === 'worker-a') db.exec("UPDATE neo_todos SET state = 'done' WHERE id = 'todo'");
+        return { workspacePath: root, status: 'active' };
+      },
+    }),
+  ]);
+  await invokeOperation(operations, 'desktop.call', input, caller);
+  expect(requests.map(({ todo, todos }) => ({ todo, todos }))).toEqual([
+    { todo: 'todo', todos: [] },
+  ]);
+  expect([...desktopTodoEnds.sent.keys()]).toEqual(['todo']);
 });
 
 test('dispatches only the apps approved for the todo', async () => {
