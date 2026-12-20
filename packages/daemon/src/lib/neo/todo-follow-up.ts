@@ -468,7 +468,8 @@ export function neoPlanFrozen(
     const next = updated.get(plan.id);
     const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
     const canAddImplementation = !before.some(
-      (step) => signedIds.has(step.id) && implementsChange(step, workKinds)
+      (step) =>
+        step.state !== 'removed' && signedIds.has(step.id) && implementsChange(step, workKinds)
     );
     const frozenSteps = <T extends StepLink & WorkKindFacts>(todos: readonly T[]) =>
       plan.state === 'done'

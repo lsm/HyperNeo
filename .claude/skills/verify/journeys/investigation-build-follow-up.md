@@ -26,7 +26,9 @@ separate matter.
 
 The plan run also records an untyped implementation step through the breakdown
 writer and settles the completed managed plan through Neo’s operation.
+It then adds a replacement for a removed signed implementation todo and
+settles that matter when the replacement finishes.
 
 Check the wrapper exit code and result.json (five checks for investigation,
-six for design, and seven for plan).
+six for design, and eight for plan).
 Run without a mode for the existing producesFollowUp behavior.
