@@ -2611,6 +2611,21 @@ test('the daily dropped-work publication finds its conversation without the main
   expect(lookup).not.toHaveBeenCalled();
 });
 
+test('the daily dropped-work publication counts cards held for more than a day', async () => {
+  const day = 24 * 60 * 60 * 1000;
+  const now = 10 * day;
+  const append = vi.fn(() => ({ accepted: true }));
+  const insert = db
+    .getDatabase()
+    .prepare(
+      "INSERT INTO neo_questions (id, session_id, text, kind, no_label, yes_label, created_at, held_at) VALUES (?, ?, 'Held?', 'yesno', 'No', 'Yes', 1, ?)"
+    );
+  insert.run('held-old', root, now - day - 1);
+  insert.run('held-new', root, now - 1000);
+  await publishDroppedWork(service, now, append as never);
+  expect(JSON.stringify(append.mock.calls[0])).toContain('cards held >1d: 1');
+});
+
 test('two settled inputs are each handed to Neo once and nothing is published', async () => {
   const first = await deliveredConvoInput();
   const second = await deliveredConvoInput();
