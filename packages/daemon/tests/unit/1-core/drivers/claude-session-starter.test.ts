@@ -49,7 +49,7 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
       name: id,
       spare: true,
     });
-  const register = (id: string, lastActivityAt = now) =>
+  const register = (id: string, lastActivityAt = now, isArchived = false) =>
     writeFileSync(
       join(scope, `local_${id}.json`),
       JSON.stringify({
@@ -58,6 +58,7 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
         title: `desktop-starter-${id}`,
         cwd: folder,
         lastActivityAt,
+        isArchived,
       })
     );
   const addDeadStarter = (id: string, lastActivityAt?: number) => {
@@ -97,7 +98,7 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
       };
     },
   };
-  return { deps, addSpare, addDeadStarter, dead, live, opened, made, started, hook };
+  return { deps, addSpare, addDeadStarter, register, dead, live, opened, made, started, hook };
 }
 
 describe('createClaudeSessionStarter', () => {
@@ -142,64 +143,62 @@ describe('createClaudeSessionStarter', () => {
     expect(f.hook().type).toBe('command');
   });
 
-  test('replaces a starter Desktop no longer opens and keeps the new one', async () => {
-    const f = fixture();
-    f.addDeadStarter('dead');
-    f.addSpare('first');
-    f.addSpare('second');
-    const start = createClaudeSessionStarter(f.deps);
-    expect(await start('first')).toHaveProperty('value');
-    expect(await start('second')).toHaveProperty('value');
-    expect(f.started).toHaveLength(2);
-    expect(f.made).toHaveLength(1);
-    expect(f.opened).toEqual(['dead', f.made[0]!]);
-  });
+  const stopped = {
+    reason: {
+      ok: false,
+      reason: 'not_delivered',
+      detail:
+        'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.',
+    },
+  };
 
-  test('reopens the newest starter after a restart', async () => {
-    const f = fixture();
-    f.addDeadStarter('dead', 1);
-    f.addSpare('first');
-    f.addSpare('second');
-    expect(await createClaudeSessionStarter(f.deps)('first')).toHaveProperty('value');
-    f.live.delete(f.made[0]!);
-    expect(await createClaudeSessionStarter({ ...f.deps })('second')).toHaveProperty('value');
-    expect(f.made).toHaveLength(1);
-    expect(f.opened).toEqual(['dead', f.made[0]!, f.made[0]!]);
-  });
-
-  test('replaces a later dead starter again once the last one worked', async () => {
-    const f = fixture();
-    f.addDeadStarter('dead');
-    f.addSpare('first');
-    f.addSpare('second');
-    const start = createClaudeSessionStarter(f.deps);
-    expect(await start('first')).toHaveProperty('value');
-    f.live.delete(f.made[0]!);
-    f.dead.add(f.made[0]!);
-    expect(await start('second')).toHaveProperty('value');
-    expect(f.made).toHaveLength(2);
-  });
-
-  test.each([['a starter Desktop knows'], ['no starter yet']])(
-    'stops at one replacement while Desktop opens none, with %s',
-    async (label) => {
-      const f = fixture({ desktopOpens: false });
-      const known = label === 'a starter Desktop knows';
-      if (known) f.addDeadStarter('dead');
+  test.each([['running-starter-only' as const], [undefined]])(
+    'makes no new starter while an unarchived one is stopped, with policy %s',
+    async (policy) => {
+      const f = fixture();
+      f.addDeadStarter('dead');
       f.addSpare('first');
       const start = createClaudeSessionStarter(f.deps);
-      for (let attempt = 0; attempt < 4; attempt++) {
-        expect(await start('first')).toMatchObject({
-          reason: {
-            ok: false,
-            reason: 'not_delivered',
-            detail: 'Claude Desktop did not open the HyperNeo starter.',
-          },
-        });
-      }
-      expect(f.made).toHaveLength(known ? 1 : 2);
+      for (let attempt = 0; attempt < 3; attempt++)
+        expect(await start('first', policy)).toMatchObject(stopped);
+      expect(f.made).toEqual([]);
       expect(f.started).toEqual([]);
-      expect(f.hook().type).toBe('command');
+    }
+  );
+
+  test.each([['running-starter-only' as const], [undefined]])(
+    'makes exactly one new starter after the starter is archived, with policy %s',
+    async (policy) => {
+      const f = fixture({ desktopOpens: false });
+      f.register('archived', 0, true);
+      f.addSpare('first');
+      const start = createClaudeSessionStarter(f.deps);
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const result = await start('first', policy);
+        expect(result).toMatchObject(stopped);
+        expect(
+          (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[
+            starterNotRunning
+          ]
+        ).toBe(true);
+      }
+      expect(f.made).toHaveLength(1);
+      expect(f.opened[0]).toBe(f.made[0]);
+      expect(f.started).toEqual([]);
+    }
+  );
+
+  test.each([['running-starter-only' as const], [undefined]])(
+    'replaces a starter archived right after it was made, with policy %s',
+    async (policy) => {
+      const f = fixture({ desktopOpens: false });
+      f.addSpare('first');
+      const start = createClaudeSessionStarter(f.deps);
+      expect(await start('first', policy)).toMatchObject(stopped);
+      f.register(f.made[0]!, 0, true);
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await start('first', policy)).toMatchObject(stopped);
+      expect(f.made).toHaveLength(2);
     }
   );
 
