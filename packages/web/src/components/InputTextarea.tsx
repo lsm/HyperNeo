@@ -44,6 +44,7 @@ export interface InputTextareaProps {
   recordingBody?: ComponentChildren;
   recordingCursor?: { start: number; end: number };
   recordingInterim?: string;
+  recordingFinalText?: string;
   leadingElement?: ComponentChildren;
   leadingPaddingClass?: string;
   textareaRef?: RefObject<HTMLTextAreaElement | null>;
@@ -84,6 +85,7 @@ export function InputTextarea({
   recordingBody,
   recordingCursor,
   recordingInterim,
+  recordingFinalText,
   leadingElement,
   leadingPaddingClass,
   textareaRef: externalTextareaRef,
@@ -245,6 +247,7 @@ export function InputTextarea({
                 end={recordingCursor?.end ?? recordingCursor?.start ?? content.length}
                 transcribing={false}
                 interim={recordingInterim}
+                finalText={recordingFinalText}
                 heightPx={idleHeight.current}
                 class={`${textareaLeftPadding} ${textareaRightPadding} py-2.5 text-base leading-normal text-fg-muted`}
               />

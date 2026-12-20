@@ -785,3 +785,6 @@ For the model judge on automatic starts, see [judged worker start](journeys/judg
 For sends to idle Claude Desktop workers, see [standby delivery](journeys/claude-standby-delivery.md).
 
 For removal of obsolete routing size fields, check [routing record fields](journeys/routing-record-fields.md).
+
+For stable finalized speech, draft styling and corrections without replay, follow
+[voice final prefix](journeys/voice-final-prefix.md).

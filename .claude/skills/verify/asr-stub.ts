@@ -6,6 +6,8 @@ const transcript = process.argv[3];
 const finalizeDelayMs = Number(process.argv[4] ?? 0);
 const numbered = process.argv[5] === '--numbered';
 const bursts = process.argv[5] === '--bursts';
+const fadeCorrection = process.argv[5] === '--fade-correction';
+const segments = process.argv[5] === '--segments' || fadeCorrection;
 const burstWords = [3, 1, 4, 2];
 const burstGapsMs = [900, 300, 1200, 600];
 const burstCount = (elapsedMs: number) => {
@@ -67,6 +69,9 @@ server.on('connection', (socket, request) => {
           .join(' ')
       : words(id, bytes);
   let bytes = 0;
+  let segmentStarted = false;
+  const segmentTimers: ReturnType<typeof setTimeout>[] = [];
+  socket.on('close', () => segmentTimers.forEach(clearTimeout));
   let finalTimer: ReturnType<typeof setTimeout> | undefined;
   socket.on('close', () => clearTimeout(finalTimer));
   socket.on('message', (data: Buffer, isBinary: boolean) => {
@@ -80,7 +85,18 @@ server.on('connection', (socket, request) => {
       return;
     }
     bytes += data.length;
-    socket.send(result(heard(bytes), false));
+    if (segments) {
+      if (!segmentStarted) {
+        segmentStarted = true;
+        const frames = fadeCorrection ? [[0, 'abc', false], [420, 'abX', false]] as const : [
+          [0, 'hello strange', false],
+          [2500, 'heLlo strange', false],
+          [3500, 'heLlo', true],
+          [4000, 'strange', false],
+        ] as const;
+        for (const [delay, text, final] of frames) segmentTimers.push(setTimeout(() => socket.send(result(text, final)), delay));
+      }
+    } else socket.send(result(heard(bytes), false));
     if (disconnect) socket.close(1011, 'synthetic streaming fallback');
   });
 });

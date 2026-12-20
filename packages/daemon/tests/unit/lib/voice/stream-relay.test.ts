@@ -338,7 +338,11 @@ describe('VoiceStream against a stub Deepgram server', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     stream.write(new Uint8Array(2));
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(pushed.at(-1)?.text).toBe('First. second');
+    expect(pushed.at(-1)).toMatchObject({
+      text: 'First. second',
+      finalText: 'First.',
+      isFinal: false,
+    });
     stream.close();
   });
 

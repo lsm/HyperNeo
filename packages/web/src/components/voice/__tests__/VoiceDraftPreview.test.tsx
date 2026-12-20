@@ -51,7 +51,9 @@ describe('VoiceDraftPreview', () => {
     const interim = screen.getByTestId('voice-interim-text');
     expect(shown()).toBe('hello ne');
     expect(pending()).toBe('');
-    expect(interim.className).toContain('text-fg-muted');
+    expect(interim.querySelector('[data-testid=voice-draft-text]')?.className).toContain(
+      'text-fg-muted'
+    );
     expect(screen.getByTestId('voice-recording-draft').textContent).toBe('typed\nhello ne');
   });
 
@@ -112,10 +114,43 @@ describe('VoiceDraftPreview', () => {
     const view = render(live('I scream'));
     frames(120);
     view.rerender(live('Ice cream'));
-    expect(shown()).toBe('I');
+    expect(shown()).toBe('Ice crea');
     expect(laidOut()).toBe('Ice cream');
     frames(120);
     expect(shown()).toBe('Ice cream');
+  });
+
+  it('updates the third of thirteen shown characters without replaying the tail', () => {
+    const view = render(live('hello strange'));
+    frames(120);
+    view.rerender(live('heLlo strange'));
+    expect(shown()).toBe('heLlo strange');
+    expect(fresh()).toHaveLength(0);
+  });
+
+  it('finishes earlier fades after correcting the last character', () => {
+    const view = render(live('abc'));
+    frames(25);
+    expect(fresh().length).toBeGreaterThan(0);
+    view.rerender(live('abX'));
+    frames(2);
+    expect(fresh().some((char) => char.textContent === 'b')).toBe(true);
+    frames(90);
+    expect(shown()).toBe('abX');
+    expect(fresh()).toHaveLength(0);
+  });
+
+  it('finalizes only the stable prefix while recording continues', () => {
+    const props = { text: '', start: 0, end: 0, transcribing: false, interim: 'hello strange' };
+    const view = render(<VoiceDraftPreview {...props} />);
+    frames(120);
+    view.rerender(<VoiceDraftPreview {...{ ...props, finalText: 'hello' }} />);
+    expect(screen.getByTestId('voice-final-text').textContent).toBe('hello');
+    expect(screen.getByTestId('voice-final-text').className).toContain('not-italic');
+    expect(screen.getByTestId('voice-draft-text').textContent).toBe(' strange');
+    expect(screen.getByTestId('voice-draft-text').className).toContain('italic');
+    expect(shown()).toBe('hello strange');
+    expect(fresh()).toHaveLength(0);
   });
 
   it('shows the whole utterance at once when it ends', () => {

@@ -126,6 +126,11 @@ export function NeoComposer({
   const coarsePointer = useCoarsePointer();
   const [voicePhase, setVoicePhase] = useState<VoicePhase>('idle');
   const [liveText, setLiveText] = useState('');
+  const [finalText, setFinalText] = useState('');
+  const onLiveText = useCallback((text: string, final: string) => {
+    setLiveText(text);
+    setFinalText(final);
+  }, []);
   const voiceBusy = voicePhase !== 'idle';
   const showVoiceRecording = voicePhase === 'recording' || voicePhase === 'working';
   const transcribingVoice = voicePhase === 'drafting' || voicePhase === 'sending';
@@ -484,6 +489,7 @@ export function NeoComposer({
           end={draft.length}
           transcribing={false}
           interim={liveText}
+          finalText={finalText}
           newLine
           hint={listening ? t('composer.listening') : undefined}
           minHeightPx={idleHeight.current || undefined}
@@ -601,7 +607,7 @@ export function NeoComposer({
               onSendHandle={registerFinishVoice}
               onError={onError}
               onPhase={setVoicePhase}
-              onLiveText={setLiveText}
+              onLiveText={onLiveText}
             />
           </div>
           {showStop && (

@@ -67,7 +67,7 @@ export function NeoVoice({
   onSendHandle: (finish: ((intent: 'draft' | 'send') => boolean) | null) => void;
   onError: (message: string) => void;
   onPhase: (phase: VoicePhase) => void;
-  onLiveText?: (text: string) => void;
+  onLiveText?: (text: string, finalText: string) => void;
 }) {
   const enabled = useNeoVoiceSettings();
   const delivery = useRef({ onSendVoice, onPrepareSend, onTranscript });
@@ -131,9 +131,10 @@ export function NeoVoice({
     onPhase(phase);
   }, [phase, onPhase]);
   const liveText = recorder.isRecording ? (live.current?.text.value ?? '') : '';
+  const finalText = recorder.isRecording ? (live.current?.finalText.value ?? '') : '';
   useEffect(() => {
-    onLiveText?.(liveText);
-  }, [liveText, onLiveText]);
+    onLiveText?.(liveText, finalText);
+  }, [liveText, finalText, onLiveText]);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {

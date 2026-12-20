@@ -7,6 +7,7 @@ export interface VoiceDraftPreviewProps {
   end: number;
   transcribing: boolean;
   interim?: string;
+  finalText?: string;
   newLine?: boolean;
   hint?: string;
   heightPx?: number;
@@ -45,10 +46,9 @@ function advance(pace: Pace, time: number) {
 }
 
 function settled(pace: Pace) {
-  const last = pace.revealedAt.at(-1);
   return (
     pace.revealedAt.length === pace.chars.length &&
-    (last === undefined || pace.now === undefined || pace.now - last >= FADE_S)
+    pace.revealedAt.every((at) => pace.now === undefined || pace.now - at >= FADE_S)
   );
 }
 
@@ -59,17 +59,25 @@ function opacity(pace: Pace, index: number) {
   return Math.min(1, Math.max(0, (pace.now - at) / FADE_S));
 }
 
-function useTypingReveal(target: string, flush: boolean) {
+function useTypingReveal(target: string, flush: boolean, finalCount: number) {
   const pace = useRef<Pace>({ chars: [], position: 0, speed: 0, revealedAt: [] }).current;
   const [, setFrame] = useState(0);
   const chars = [...graphemes.segment(target)].map((part) => part.segment);
   if (chars.join('') !== pace.chars.join('')) {
-    let same = 0;
-    while (same < chars.length && chars[same] === pace.chars[same]) same++;
+    const previous = pace.chars;
+    pace.revealedAt.length = Math.min(pace.revealedAt.length, chars.length);
+    for (let i = 0; i < Math.min(previous.length, chars.length); i++) {
+      if (chars[i] !== previous[i]) {
+        while (pace.revealedAt.length <= i) pace.revealedAt.push(Number.NEGATIVE_INFINITY);
+        pace.revealedAt[i] = Number.NEGATIVE_INFINITY;
+      }
+    }
     pace.chars = chars;
-    pace.revealedAt.length = Math.min(pace.revealedAt.length, same);
-    pace.position = Math.min(pace.position, same);
+    pace.position = Math.min(Math.max(pace.position, pace.revealedAt.length), chars.length);
   }
+  while (pace.revealedAt.length < finalCount) pace.revealedAt.push(Number.NEGATIVE_INFINITY);
+  for (let i = 0; i < finalCount; i++) pace.revealedAt[i] = Number.NEGATIVE_INFINITY;
+  pace.position = Math.max(pace.position, finalCount);
   const still =
     flush ||
     (typeof window.matchMedia === 'function' &&
@@ -91,18 +99,18 @@ function useTypingReveal(target: string, flush: boolean) {
       else id = requestAnimationFrame(tick);
     });
     return () => cancelAnimationFrame(id);
-  }, [target, still]);
+  }, [target, still, finalCount]);
   return pace;
 }
 
-function TypingText({ pace }: { pace: Pace }) {
-  let solid = 0;
-  while (solid < pace.chars.length && opacity(pace, solid) >= 1) solid++;
+function TypingText({ pace, from, to }: { pace: Pace; from: number; to: number }) {
+  let solid = from;
+  while (solid < to && opacity(pace, solid) >= 1) solid++;
   let fading = solid;
-  while (fading < pace.chars.length && opacity(pace, fading) > 0) fading++;
+  while (fading < to && opacity(pace, fading) > 0) fading++;
   return (
     <>
-      {pace.chars.slice(0, solid).join('')}
+      {pace.chars.slice(from, solid).join('')}
       {pace.chars.slice(solid, fading).map((char, offset) => (
         <span
           key={solid + offset}
@@ -112,9 +120,9 @@ function TypingText({ pace }: { pace: Pace }) {
           {char}
         </span>
       ))}
-      {fading < pace.chars.length && (
+      {fading < to && (
         <span aria-hidden="true" data-testid="voice-interim-pending" style={{ opacity: 0 }}>
-          {pace.chars.slice(fading).join('')}
+          {pace.chars.slice(fading, to).join('')}
         </span>
       )}
     </>
@@ -127,13 +135,15 @@ export function VoiceDraftPreview({
   end,
   transcribing,
   interim = '',
+  finalText = '',
   newLine = false,
   hint,
   heightPx,
   minHeightPx,
   class: className,
 }: VoiceDraftPreviewProps) {
-  const pace = useTypingReveal(interim, transcribing);
+  const finalCount = interim.startsWith(finalText) ? [...graphemes.segment(finalText)].length : 0;
+  const pace = useTypingReveal(interim, transcribing, finalCount);
   const boxRef = useRef<HTMLDivElement>(null);
   const markerRef = useRef<HTMLSpanElement>(null);
   const from = Math.min(Math.max(start, 0), text.length);
@@ -173,11 +183,15 @@ export function VoiceDraftPreview({
       )}
       {newLine && (transcribing || interim) && from > 0 ? '\n' : null}
       {interim && (
-        <span
-          data-testid="voice-interim-text"
-          class={newLine ? 'italic text-fg-muted' : 'text-fg-faint'}
-        >
-          <TypingText pace={pace} />
+        <span data-testid="voice-interim-text">
+          {finalCount > 0 && (
+            <span data-testid="voice-final-text" class="not-italic text-fg">
+              <TypingText pace={pace} from={0} to={finalCount} />
+            </span>
+          )}
+          <span data-testid="voice-draft-text" class="italic text-fg-muted">
+            <TypingText pace={pace} from={finalCount} to={pace.chars.length} />
+          </span>
         </span>
       )}
       {!text && !interim && hint && !transcribing && <span class="text-fg-faint">{hint}</span>}

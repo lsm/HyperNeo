@@ -44,7 +44,12 @@ export const CLIENT_EVENT_SCHEMAS = {
   'neo.working': z.object({ working: z.array(NeoWorkingSessionSchema) }),
   'state.session': SessionEventSchema,
   'state.settings': SettingsEventSchema,
-  'voice.stream.text': z.object({ streamId: z.string(), text: z.string(), isFinal: z.boolean() }),
+  'voice.stream.text': z.object({
+    streamId: z.string(),
+    text: z.string(),
+    isFinal: z.boolean(),
+    finalText: z.string().optional(),
+  }),
   'work.activity': WorkActivityEventSchema,
 } as const;
 export type ClientEventData<Method extends keyof typeof CLIENT_EVENT_SCHEMAS> = z.infer<

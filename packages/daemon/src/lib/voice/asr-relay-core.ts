@@ -17,7 +17,7 @@ export interface AsrRelayOpen {
 export type AsrRelayEvent =
   | { type: 'opened' }
   | { type: 'open_failed'; reason: string }
-  | { type: 'text'; text: string }
+  | { type: 'text'; text: string; finalText: string }
   | { type: 'finished'; ok: boolean; text: string }
   | { type: 'dead' }
   | {
@@ -154,7 +154,7 @@ export function startAsrCore(open: AsrRelayOpen, emit: (event: AsrRelayEvent) =>
         if (parsed.text) finals.push(parsed.text);
         partial = '';
       } else partial = parsed.text;
-      emit({ type: 'text', text: text() });
+      emit({ type: 'text', text: text(), finalText: joinFinals(finals) });
       if (parsed.end === undefined || !finishWaiter) return;
       finishWaiter(parsed.end);
       if (!closeInitiator) closeInitiator = 'relay';
