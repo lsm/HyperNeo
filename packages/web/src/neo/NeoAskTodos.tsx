@@ -740,7 +740,16 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
-export type CardAnswer = NeoQuestionAnswer | { answer: [string]; confirmedCombined: true };
+export type CardAnswer =
+  | NeoQuestionAnswer
+  | { answer: [string]; confirmedCombined: true }
+  | { answer: 'yes'; desktopInputs: DesktopInputs };
+
+type DesktopInputs = 'task' | 'step';
+
+const desktopProposal = (question: NeoQuestionEntry) =>
+  question.kind === 'yesno' &&
+  !!question.textCodes?.some(({ code }) => /^question\.proposal\w*Apps$/.test(code));
 
 export function QuestionBox({
   question: stored,
@@ -782,6 +791,8 @@ export function QuestionBox({
     }
   };
   const [picked, setPicked] = useState<string[]>([]);
+  const [inputs, setInputs] = useState<DesktopInputs>('task');
+  const desktop = desktopProposal(stored);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
   return (
@@ -880,6 +891,27 @@ export function QuestionBox({
           ))}
         </div>
       )}
+      {desktop && (
+        <fieldset class="mt-2 space-y-1" data-desktop-inputs>
+          {(['task', 'step'] as const).map((value) => (
+            <label
+              key={value}
+              class="flex min-w-0 max-w-full items-start gap-2 text-sm [overflow-wrap:anywhere]"
+            >
+              <input
+                type="radio"
+                name={`desktop-inputs-${question.id}`}
+                class="mt-1 shrink-0"
+                value={value}
+                checked={inputs === value}
+                disabled={disabled}
+                onChange={() => setInputs(value)}
+              />
+              <span>{t(value === 'task' ? 'question.desktopTask' : 'question.desktopStep')}</span>
+            </label>
+          ))}
+        </fieldset>
+      )}
       <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
         {hold && (
           <button
@@ -938,7 +970,7 @@ export function QuestionBox({
               type="button"
               class={neoPrimaryClass}
               disabled={disabled}
-              onClick={() => onAnswer('yes')}
+              onClick={() => onAnswer(desktop ? { answer: 'yes', desktopInputs: inputs } : 'yes')}
             >
               {question.yesLabel ?? t('question.confirm')}
             </button>

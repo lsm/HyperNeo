@@ -2,6 +2,7 @@ import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
 import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import type { DesktopPayment } from './call-audit.ts';
+import { desktopTaskGrant } from './app-scope.ts';
 
 export type DesktopTodoRow = {
   worker: string;
@@ -58,6 +59,9 @@ export const desktopPayment = (
         record,
       }
     : undefined;
+
+export const desktopRowTaskGrant = (row: DesktopTodoRow | undefined) =>
+  row && desktopTaskGrant(JSON.parse(row.askApps ?? '[]') as NeoDesktopApp[]);
 
 export function desktopConsent(row: DesktopTodoRow) {
   const requested = desktopApps(row);

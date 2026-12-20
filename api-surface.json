@@ -32746,6 +32746,10 @@
                               "bundleId": {
                                 "type": "string"
                               },
+                              "inputs": {
+                                "const": "task",
+                                "type": "string"
+                              },
                               "name": {
                                 "type": "string"
                               },
@@ -35005,6 +35009,10 @@
                         "bundleId": {
                           "type": "string"
                         },
+                        "inputs": {
+                          "const": "task",
+                          "type": "string"
+                        },
                         "name": {
                           "type": "string"
                         },
@@ -36365,6 +36373,10 @@
                         "bundleId": {
                           "type": "string"
                         },
+                        "inputs": {
+                          "const": "task",
+                          "type": "string"
+                        },
                         "name": {
                           "type": "string"
                         },
@@ -37270,6 +37282,10 @@
                           "additionalProperties": false,
                           "properties": {
                             "bundleId": {
+                              "type": "string"
+                            },
+                            "inputs": {
+                              "const": "task",
                               "type": "string"
                             },
                             "name": {
@@ -39701,6 +39717,10 @@
                         "bundleId": {
                           "type": "string"
                         },
+                        "inputs": {
+                          "const": "task",
+                          "type": "string"
+                        },
                         "name": {
                           "type": "string"
                         },
@@ -40566,6 +40586,10 @@
                       "additionalProperties": false,
                       "properties": {
                         "bundleId": {
+                          "type": "string"
+                        },
+                        "inputs": {
+                          "const": "task",
                           "type": "string"
                         },
                         "name": {
@@ -44554,6 +44578,10 @@
                             "additionalProperties": false,
                             "properties": {
                               "bundleId": {
+                                "type": "string"
+                              },
+                              "inputs": {
+                                "const": "task",
                                 "type": "string"
                               },
                               "name": {
@@ -50107,6 +50135,13 @@
           },
           "confirmedCombined": {
             "type": "boolean"
+          },
+          "desktopInputs": {
+            "enum": [
+              "task",
+              "step"
+            ],
+            "type": "string"
           },
           "questionId": {
             "minLength": 1,
@@ -64059,6 +64094,10 @@
                             "additionalProperties": false,
                             "properties": {
                               "bundleId": {
+                                "type": "string"
+                              },
+                              "inputs": {
+                                "const": "task",
                                 "type": "string"
                               },
                               "name": {

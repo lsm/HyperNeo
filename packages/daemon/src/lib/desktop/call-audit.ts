@@ -98,12 +98,13 @@ export async function dispatchAuditedDesktopCall(
     onQueued,
     payment,
     effect,
+    taskGrant,
     ...input
   }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued; payment?: DesktopPayment },
   recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
-  const build = (payment || effect) && (await readDesktopAppBuild(dataDir));
+  const build = (payment || effect || taskGrant) && (await readDesktopAppBuild(dataDir));
   const looks = build?.features.includes('paymentSeen') ? payment : undefined;
   const gated = build?.features.includes('commitmentGate');
   const watched = looks ?? (build === null ? payment : undefined);
@@ -112,6 +113,7 @@ export async function dispatchAuditedDesktopCall(
     callId: randomUUID(),
     ...(looks && { matter: looks.matter, paymentSeen: looks.seen }),
     ...(gated && { effect }),
+    ...(taskGrant && build?.features.includes('taskGrant') && { taskGrant }),
   };
   const observe = async (reported: (string | null)[]) => {
     const bundles = reported.filter((bundle) => bundle !== null);

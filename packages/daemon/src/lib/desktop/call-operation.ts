@@ -20,6 +20,7 @@ import {
   desktopApps,
   desktopConsent,
   desktopPayment,
+  desktopRowTaskGrant,
   desktopTodosRead,
   liveDesktopTodos,
   type DesktopTodoRow,
@@ -151,6 +152,7 @@ export function createDesktopCallOperation(
             ...binding,
             onQueued: options.onQueued,
             todos: liveDesktopTodos(liveRows, options.getSession),
+            taskGrant: desktopRowTaskGrant(rows.find((row) => row.id === binding.todo)),
             payment: desktopPayment(
               rows.find((row) => row.id === binding.todo),
               ({ matter, bundles }) =>
