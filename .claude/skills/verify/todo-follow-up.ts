@@ -225,6 +225,22 @@ try {
   assert.equal(build.todo?.askId, 'plan-ask', 'an older gap keeps the build in the original matter');
   assert.deepEqual(build.todo?.dependsOn, ['plan-step']);
   service.todos.updateTodo(service.todos.getTodo(build.todo!.id)!, { state: 'done' }, clock);
+  if (typed && !investigation) {
+    const next = (await add.execute(
+      add.inputSchema.parse({
+        title: 'Write release notes',
+        instruction: 'Document the shipped change.',
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'release-notes.md') } },
+        named: { workKind: 'coding.write' },
+        after: ['plan-step'],
+        plan: false,
+      }),
+      caller
+    )) as typeof build;
+    assert.equal(next.ok, true, next.reason);
+    assert.notEqual(next.todo?.askId, 'plan-ask', 'a fulfilled design no longer keeps placement live');
+    (evidence.checks as unknown[]).push({ name: 'follow-up placement after a coding build' });
+  }
   const accepted = (await settle.execute(
     settle.inputSchema.parse({ matterId: 'plan-ask', status: 'done', outcome: 'Planned and built' }),
     caller
