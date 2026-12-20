@@ -91,7 +91,7 @@ test.each(
       join(workers, 'worktrees', 'worker'),
       join(workers, 'projects', 'project', 'worktrees', 'worker'),
       join(workers, 'claude-worktrees', 'repo', 'worker'),
-      join(copilotDirectory, 'worktrees', 'id8', 'repo'),
+      join(workers, 'copilot-worktrees', 'id8', 'repo'),
       join(codexHome, 'worktrees', 'id', 'repo'),
       join(repo, '.claude', 'worktrees', 'neo-worker'),
     ];
