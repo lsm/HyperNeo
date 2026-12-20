@@ -4,7 +4,11 @@ import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { NeoSessionOpen } from './NeoCardParts.tsx';
-import { openCheckedClaudeSession } from './open-claude-session.ts';
+import {
+  openCheckedClaudeSession,
+  openInClaudeDesktop,
+  opensInClaudeDesktop,
+} from './open-claude-session.ts';
 import { neoSessionKind } from './work-driver.ts';
 
 const FOLLOW_TIMEOUT_MS = 300_000;
@@ -122,6 +126,13 @@ export function NeoPublicationSession({
           return;
         }
         if (!canOpen || following) return;
+        if (desktop && source && !source.daemon && opensInClaudeDesktop()) {
+          setRefusal(null);
+          void Promise.resolve(openInClaudeDesktop(source.id)).catch(() =>
+            setRefusal(t('session.loadFailed'))
+          );
+          return;
+        }
         setFollowing(true);
         setRefusal(null);
         if (desktop) {

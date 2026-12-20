@@ -4,7 +4,7 @@ import type { NeoConversationAsk } from '@hyperneo/shared/types/neo-conversation
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { signal } from '@preact/signals';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   artifactPreviewStack,
   artifactPreviewWorkspace,
@@ -172,6 +172,52 @@ describe('message preview references', () => {
 });
 
 describe('publication session Open', () => {
+  beforeEach(() => {
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone)' });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('opens a Claude Desktop session in the Claude app from a computer browser', async () => {
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Macintosh)' });
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    const request = vi.fn(async () => ({
+      id: 'local_abc',
+      adapter: 'claude-desktop',
+      name: 'Named worker',
+      label: 'Named worker',
+      provider: 'claude-desktop',
+      link: null,
+    }));
+    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+      request,
+      onEvent: () => () => {},
+      onConnection: () => () => {},
+    } as never);
+    const openTab = vi.spyOn(window, 'open');
+    try {
+      render(
+        <NeoPublicConversation
+          conversation={conversation(
+            [],
+            [publication({ session: 'claude-desktop:local_abc', links: [] })]
+          )}
+          onOpenSession={vi.fn()}
+        />
+      );
+      fireEvent.click(await screen.findByRole('button', { name: 'Open session: Named worker' }));
+      expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
+      expect(openTab).not.toHaveBeenCalled();
+      expect(request).not.toHaveBeenCalledWith(
+        'operation.invoke',
+        expect.objectContaining({ name: 'neo.session.follow' })
+      );
+    } finally {
+      read.mockRestore();
+      openTab.mockRestore();
+    }
+  });
+
   it.each([
     ['worker', 'hyperneo', '/session/worker'],
     ['codex-desktop:thread', 'codex-desktop', 'codex://threads/thread'],

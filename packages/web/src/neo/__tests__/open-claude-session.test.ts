@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { openCheckedClaudeSession } from '../open-claude-session.ts';
+import {
+  openCheckedClaudeSession,
+  openInClaudeDesktop,
+  opensInClaudeDesktop,
+} from '../open-claude-session.ts';
 
 const bridge = 'https://claude.ai/code/session_FreshBridge';
 const source = { adapter: 'claude-desktop', link: bridge, remoteControl: 'on' } as const;
@@ -92,5 +96,40 @@ describe('openCheckedClaudeSession', () => {
     ).toEqual({ state: 'on', opened: true });
     expect(open).not.toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', { url: bridge });
+  });
+});
+
+describe('openInClaudeDesktop', () => {
+  test('hands the session to the desktop app opener when there is one', async () => {
+    const invoke = vi.fn(async () => undefined);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    await openInClaudeDesktop('local_abc');
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', {
+      url: 'claude://claude.ai/epitaxy/local_abc',
+    });
+  });
+
+  test('opens the Claude app link from the browser', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    expect(openInClaudeDesktop('local_abc')).toBeUndefined();
+    expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
+  });
+});
+
+describe('opensInClaudeDesktop', () => {
+  test.each([
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', true],
+    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', false],
+    ['Mozilla/5.0 (Linux; Android 15)', false],
+  ])('%s → %s', (userAgent, expected) => {
+    vi.stubGlobal('navigator', { ...navigator, userAgent });
+    expect(opensInClaudeDesktop()).toBe(expected);
+  });
+
+  test('is true inside the desktop app', () => {
+    vi.stubGlobal('navigator', { ...navigator, userAgent: 'iPhone' });
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() });
+    expect(opensInClaudeDesktop()).toBe(true);
   });
 });

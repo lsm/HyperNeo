@@ -5,6 +5,17 @@ import {
 } from '@hyperneo/shared/types/remote-control';
 import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 
+export function opensInClaudeDesktop(): boolean {
+  return hasNativeSessionLinkOpener() || !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+}
+
+export function openInClaudeDesktop(sessionId: string): Promise<unknown> | undefined {
+  const link = `claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`;
+  if (hasNativeSessionLinkOpener()) return openNativeSessionLink(link);
+  window.location.assign(link);
+  return undefined;
+}
+
 type FollowedSession =
   | { adapter: string; link: string | null; remoteControl?: RemoteControlState | boolean }
   | { ok: false; detail?: string };
