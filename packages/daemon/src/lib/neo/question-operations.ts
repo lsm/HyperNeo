@@ -584,7 +584,7 @@ const AskKinds = z.discriminatedUnion('kind', [
       .literal(true)
       .optional()
       .describe(
-        'Ask the human whether the plan todoId stops at its design. The daemon writes the card text and its one option; your text and options are replaced. Their button press makes the plan design-only.'
+        'Ask the human whether sign-off for the plan todoId covers only its design. The daemon supplies the card text and option. The matter still requires implementation.'
       ),
     todos: z.array(Text).min(1).optional().describe('Exact live step IDs for a plan sign-off.'),
     details: z

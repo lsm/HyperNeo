@@ -85,10 +85,12 @@ export function renderNeoTurnEntry(item: NeoTurnEntry): string {
   const action =
     item.reason === 'ask_finished'
       ? ', write the outcome with neo.matter.settle or add the next todo'
-      : item.reason === 'follow_up_missing'
+      : item.reason === 'follow_up_missing' && !item.detail
         ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
         : '';
-  return `${label} "${item.title}" (${item.id}): ${neoTurnReason(item)}${action}`;
+  const reason =
+    item.reason === 'follow_up_missing' && item.detail ? item.detail : neoTurnReason(item);
+  return `${label} "${item.title}" (${item.id}): ${reason}${action}`;
 }
 
 export function planNeoTurnEscalation(

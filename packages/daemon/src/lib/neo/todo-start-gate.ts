@@ -67,7 +67,8 @@ export type NeoQuestionPrune = { retire: string };
 export function planNeoQuestionPrune(
   question: NeoQuestion,
   family: readonly NeoTodo[],
-  subject?: NeoPlanSubject | null
+  subject?: NeoPlanSubject | null,
+  implementationKinds?: ReadonlySet<string>
 ): { value: NeoQuestionPrune } | { reason: 'unchanged' } {
   const active = family.some(
     (todo) =>
@@ -102,7 +103,7 @@ export function planNeoQuestionPrune(
     family.some(
       (todo) => todo.askId === question.askId && ['todo', 'doing', 'blocked'].includes(todo.state)
     ) &&
-    !neoAskPlanGap(question.askId, family)
+    !neoAskPlanGap(question.askId, family, { implementationKinds })
   )
     return { value: { retire: 'the ask has a next todo' } };
   return { reason: 'unchanged' };

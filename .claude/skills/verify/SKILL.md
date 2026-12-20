@@ -795,3 +795,5 @@ For stable finalized speech, draft styling and corrections without replay, follo
 
 For rendered Chinese and mixed-language voice drafts in Chromium and WebKit,
 follow the [voice draft slant journey](journeys/voice-draft-slant.md).
+
+For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).

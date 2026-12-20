@@ -1,3 +1,4 @@
+import { neoImplementationKinds } from '../../lib/neo/todo-work.ts';
 import { isDeepStrictEqual } from 'node:util';
 import type { NeoAsk } from '@hyperneo/shared/types/neo-ask';
 import type { NeoPack } from '../../lib/neo/pack-contract.ts';
@@ -21,12 +22,13 @@ export type NeoTodoPlacementWrite = {
   planned: Exclude<NeoTodoPlacement, { kind: 'refuse' }>;
 };
 
-type Packs = readonly Pick<NeoPack, 'matterKey'>[];
+type Packs = readonly Pick<NeoPack, 'matterKey' | 'workKinds'>[];
 
 function placementFacts(
   db: Database,
   store: NeoMatterRepository,
-  matterIds: readonly string[]
+  matterIds: readonly string[],
+  implementationKinds: ReadonlySet<string>
 ): NeoTodoPlacementFacts {
   const asks = store.getMatters([...new Set(matterIds)]);
   const todos = [
@@ -45,6 +47,7 @@ function placementFacts(
       standaloneProposal: store.matterProposals.proposalAnswer(ask.id) ?? undefined,
     })),
     todos,
+    implementationKinds,
     targetedTodos: new Set(
       new NeoTodoSessionRepository(db).readMany(todos.map(({ id }) => id)).keys()
     ),
@@ -67,7 +70,8 @@ export function decideNeoTodoPlacement(
     ...store.getTodos(after).map((todo) => todo.askId),
     ...(origin ? [origin.id] : []),
   ];
-  const facts = placementFacts(db, store, ids);
+  const implementationKinds = neoImplementationKinds(packs);
+  const facts = placementFacts(db, store, ids, implementationKinds);
   const unkeyed = planNeoTodoPlacement({ ...rest, askId, sessionId, after }, facts, now);
   if (unkeyed.kind !== 'open') return unkeyed;
   const own = store.listOpenMatters().filter((ask) => ask.sessionId === sessionId);
@@ -77,7 +81,10 @@ export function decideNeoTodoPlacement(
     request,
     match === undefined
       ? facts
-      : { ...placementFacts(db, store, [...ids, match]), matterKeyMatchId: match },
+      : {
+          ...placementFacts(db, store, [...ids, match], implementationKinds),
+          matterKeyMatchId: match,
+        },
     now
   );
 }

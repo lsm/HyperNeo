@@ -171,6 +171,14 @@ describe('neoPlanFrozen', () => {
     expect(neoPlanFrozen([done, remove, verify], [done, remove, changed], [signed])).toContain(ref);
   });
 
+  test('allows adding implementation after a finished plan signed for design only', () => {
+    const design = { ...done, deliveryScope: 'design' as const };
+    expect(neoPlanFrozen([design], [design, step], [{ ...card, todos: [] }])).toBeNull();
+    const implementation = { ...attached, named: { workKind: 'operate' } };
+    expect(neoPlanFrozen([done, step], [done, step, implementation], [card])).toBeNull();
+    expect(neoPlanFrozen([done, step], [done, edit, implementation], [card])).toContain(ref);
+  });
+
   test('allows removing or restoring unchanged steps after completion and releases the freeze when the plan fails', () => {
     expect(neoPlanFrozen([done, step], [done, remove], [card])).toBeNull();
     expect(neoPlanFrozen([done, step], [done, edit], [card])).toContain(ref);
@@ -290,7 +298,7 @@ describe('planNeoSignoffCard', () => {
     const todo = { ...plan, deliveryScope: 'design' as const };
     const design = { ...unsigned, todo, steps: [], subject: neoPlanSubject(todo, [], revision) };
     expect(planNeoSignoffCard(design, policy, true)).toMatchObject({
-      text: 'Sign, then merge the design pull request. No implementation follows.',
+      text: 'Sign, then merge the design pull request. The matter still needs an implementation todo.',
       options: ['Sign'],
       todos: [],
       document: policy.design,

@@ -16,6 +16,7 @@ import type {
 import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
+import { neoImplementationKinds } from './todo-work.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
 import { neoJoinStatus, type NeoStatusLine } from './status-codes.ts';
@@ -68,15 +69,77 @@ export function neoRecordedPlanFacts(
   };
 }
 
+type WorkKindFacts = { plan?: boolean; named?: NeoTodo['named'] };
+
+const neoTodoIsDesign = (todo: WorkKindFacts) =>
+  todo.plan === true || todo.named?.workKind === 'design';
+
+function requiredImplementationKind(todo: WorkKindFacts) {
+  if (neoTodoIsDesign(todo)) return 'design';
+  if (todo.named?.workKind === 'investigate') return 'investigate';
+  return null;
+}
+
+const RECORD_NO_CHANGE =
+  'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and record the conclusion and why in outcome.';
+
+export function neoFinishedFollowUpRemovalRefusal(todo: NeoTodo): string | null {
+  if (todo.state !== 'done') return null;
+  switch (requiredImplementationKind(todo)) {
+    case 'design':
+      return 'design_finished: add its implementation todo, or settle dropped if the human decides to stop.';
+    case 'investigate':
+      return `investigation_finished: add its implementation todo. ${RECORD_NO_CHANGE}`;
+    default:
+      return null;
+  }
+}
+
+const implementsChange = (todo: WorkKindFacts, kinds: ReadonlySet<string>) =>
+  !neoTodoIsDesign(todo) &&
+  typeof todo.named?.workKind === 'string' &&
+  kinds.has(todo.named.workKind);
+
 export function neoAskPlanGap(
   askId: string,
-  family: readonly NeoTodo[]
-): { todo: NeoTodo; reason: string } | null {
+  family: readonly NeoTodo[],
+  {
+    todoId,
+    noChangeNeeded = [],
+    implementationKinds = neoImplementationKinds(),
+  }: {
+    todoId?: string;
+    noChangeNeeded?: readonly string[];
+    implementationKinds?: ReadonlySet<string>;
+  } = {}
+): { todo: NeoTodo; reason: string; action?: string } | null {
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
-    if (todo.state !== 'done') continue;
-    const facts = neoRecordedPlanFacts(todo, family, []);
-    const reason = neoPlanRefusal(facts.plan ? facts : neoRecordedPlanFacts(todo, todos, []));
+    if (todo.state !== 'done' || (todoId && todo.id !== todoId)) continue;
+    const kind = requiredImplementationKind(todo);
+    if (kind) {
+      if (kind === 'investigate' && noChangeNeeded.includes(todo.id)) continue;
+      const hasImplementation = family.some(
+        (step) =>
+          step.state !== 'removed' &&
+          (step.askId === askId || step.state === 'done') &&
+          step.dependsOn?.includes(todo.id) &&
+          implementsChange(step, implementationKinds)
+      );
+      if (hasImplementation) continue;
+      const next =
+        kind === 'design'
+          ? 'If the human decides to stop, settle the matter as dropped.'
+          : RECORD_NO_CHANGE;
+      const action = `add an implementation todo with neo.todo.add after:[${JSON.stringify(todo.id)}]. ${next}`;
+      const code = todo.plan ? 'successor_missing' : 'follow_up_missing';
+      return {
+        todo,
+        action,
+        reason: `${code}: Todo "${todo.title}" (${todo.id}): ${action}`,
+      };
+    }
+    const reason = neoPlanRefusal(neoRecordedPlanFacts(todo, todos, []));
     if (reason) return { todo, reason };
   }
   return null;
@@ -387,8 +450,9 @@ export function planNeoSignoffCard(
 /** @public */
 export function neoPlanFrozen(
   before: readonly NeoTodo[],
-  after: readonly (PlanStep & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
-  cards: readonly NeoQuestion[]
+  after: readonly (PlanStep & WorkKindFacts & Partial<Pick<NeoTodo, 'deliveryScope'>>)[],
+  cards: readonly NeoQuestion[],
+  implementationKinds: ReadonlySet<string> = neoImplementationKinds()
 ): string | null {
   const signed = Map.groupBy(
     cards.filter(
@@ -408,12 +472,21 @@ export function neoPlanFrozen(
       continue;
     const next = updated.get(plan.id);
     const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
-    const frozenSteps = <T extends StepLink>(todos: readonly T[]) =>
+    const canAddImplementation = !before.some(
+      (step) =>
+        step.state !== 'removed' &&
+        signedIds.has(step.id) &&
+        implementsChange(step, implementationKinds)
+    );
+    const frozenSteps = <T extends StepLink & WorkKindFacts>(todos: readonly T[]) =>
       plan.state === 'done'
         ? todos.filter(
             (step) =>
               step.state !== 'removed' &&
-              (signedIds.has(step.id) || step.dependsOn?.includes(plan.id))
+              (signedIds.has(step.id) ||
+                (plan.deliveryScope !== 'design' &&
+                  step.dependsOn?.includes(plan.id) &&
+                  !(canAddImplementation && implementsChange(step, implementationKinds))))
           )
         : livePlanSteps(plan.id, todos);
     const steps = frozenSteps(before);
@@ -449,7 +522,7 @@ export function neoPlanRefusal(
   }
   if (todo.state === 'done') {
     if (steps.length || todo.deliveryScope === 'design') return null;
-    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. For a tracked design PR, check the breakdown todo. For another plan, add the next step with neo.todo.add after:["${todo.id}"] before settling done. If the design may be the whole outcome, ask the human with neo.question.ask designScope:true todoId:"${todo.id}"; their press makes it design-only. Otherwise settle dropped.`;
+    return `successor_missing: plan "${todo.title}" (${todo.id}) is implementation-scoped and no step follows it. For a tracked design PR, check the breakdown todo. For another plan, add the next step with neo.todo.add after:["${todo.id}"] before settling done. Settle dropped if the human decides to stop.`;
   }
   if (
     facts.managed &&

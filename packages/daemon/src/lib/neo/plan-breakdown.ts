@@ -1,7 +1,7 @@
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { z } from 'zod';
 import { hasDependencyCycle } from '../work-queue/dependency-graph.ts';
-import { neoDerivedId } from './derived-id.ts';
+import { breakdownStepId, MAX_BREAKDOWN_STEPS, neoDerivedId } from './derived-id.ts';
 import type { NeoPack, NeoPlanReadiness } from './pack-contract.ts';
 import { livePlanSteps } from './todo-follow-up.ts';
 import { NEO_AUTOMATIC_RETRIES } from './daemon-cards.ts';
@@ -14,12 +14,13 @@ export const PlanBreakdownSteps = z
       title: text,
       instruction: text,
       doneWhen: text,
+      workKind: text,
       check: z.object({ pack: text, kind: text, params: z.record(z.string(), z.unknown()) }),
-      after: z.array(z.number().int().nonnegative()).max(20),
+      after: z.array(z.number().int().nonnegative()).max(MAX_BREAKDOWN_STEPS),
     })
   )
   .min(1)
-  .max(20);
+  .max(MAX_BREAKDOWN_STEPS);
 export type PlanBreakdownSteps = z.infer<typeof PlanBreakdownSteps>;
 
 export const breakdownId = (planId: string, revision: string) =>
@@ -88,12 +89,12 @@ export function planBreakdownSteps(jobId: string, planId: string, steps: PlanBre
   if (steps.some(outside)) return { reason: 'invalid_plan_step_dependencies' };
   const nodes = new Map(steps.map(({ after }, index) => [String(index), after.map(String)]));
   if (hasDependencyCycle(nodes)) return { reason: 'dependency_cycle' };
-  const ids = [...nodes.keys()].map((index) => neoDerivedId(JSON.stringify([jobId, index])));
+  const ids = steps.map((_, index) => breakdownStepId(jobId, index));
   return {
-    value: steps.map(({ after, ...step }, index) => ({
+    value: steps.map(({ after, workKind, ...step }, index) => ({
       ...step,
       id: ids[index],
-      named: null,
+      named: { workKind },
       dependsOn: [planId, ...after.map((dependency) => ids[dependency])],
     })),
   };

@@ -116,7 +116,8 @@ export function neoTurnListOf(
   steps: readonly NeoStepRow[],
   { cards, followUpAsks, finishedAsks }: Pick<Facts, 'cards' | 'followUpAsks' | 'finishedAsks'>,
   now: number,
-  messages: readonly NeoTurnEntry[] = []
+  messages: readonly NeoTurnEntry[] = [],
+  implementationKinds?: ReadonlySet<string>
 ): NeoTurnEntry[] {
   const eligible = steps.filter(
     ({ todo }) =>
@@ -140,7 +141,7 @@ export function neoTurnListOf(
     )
   );
   const gaps = followUpAsks.flatMap(({ ask, family }) => {
-    const gap = neoAskPlanGap(ask.id, family);
+    const gap = neoAskPlanGap(ask.id, family, { implementationKinds });
     if (!gap) return [];
     const { todo } = gap;
     return [
@@ -150,6 +151,7 @@ export function neoTurnListOf(
         askId: ask.id,
         since: todo.finishedAt ?? todo.updatedAt,
         reason: 'follow_up_missing' as const,
+        ...(gap.action ? { detail: gap.action } : {}),
       },
     ];
   });
