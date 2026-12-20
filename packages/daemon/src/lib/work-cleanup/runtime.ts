@@ -21,7 +21,7 @@ import {
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
 import { workerWorkKey } from '../work-locations.ts';
-import { codexWorkerHome, copilotWorkerDirectory } from '../drivers/worker-directories.ts';
+import { codexWorkerHome } from '../drivers/worker-directories.ts';
 import { WorkSummarySchema, type WorkRef } from '../drivers/types.ts';
 import { NEO_TODO_RELEASE_PRINCIPAL } from '../neo/session-archive-operation.ts';
 import { isNeoConversationSession } from '../neo/publication-read-operation.ts';
@@ -65,7 +65,7 @@ async function children(root: string, errors: Set<string>): Promise<string[]> {
 }
 
 export function createWorkCleanupRuntime(context: FamilyOperationContext) {
-  const { db, jobProcessor, sessionManager, config } = context.deps;
+  const { db, jobProcessor, sessionManager } = context.deps;
   const invoke = (name: string, input: Record<string, unknown>) =>
     invokeOperation(sessionManager.getOperationRegistry(), name, input, caller);
   const readOwners = (refs?: WorkRef[], folder?: string, finished?: readonly WorkRef[]) =>
@@ -258,10 +258,7 @@ export function createWorkCleanupRuntime(context: FamilyOperationContext) {
         const projects = await list(join(workers, 'projects'));
         const claude = await list(join(workers, 'claude-worktrees'));
         const codex = await list(shared[0]);
-        const copilot = [
-          ...(await list(join(copilotWorkerDirectory(config.dbPath), 'worktrees'))),
-          ...(await list(join(workers, 'copilot-worktrees'))),
-        ];
+        const copilot = await list(join(workers, 'copilot-worktrees'));
         const exclusive = [exclusiveWorkerRoot()];
         const roots = [
           join(workers, 'worktrees'),
