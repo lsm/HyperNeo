@@ -2,7 +2,11 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { readDesktopAppBuild } from '../../../packages/daemon/src/lib/desktop/app-build.ts';
-import { desktopTodoEnds, endDesktopTodos } from '../../../packages/daemon/src/lib/desktop/end-todos.ts';
+import {
+  desktopTodoEnds,
+  endDesktopTodos,
+  noteDesktopTodoSent,
+} from '../../../packages/daemon/src/lib/desktop/end-todos.ts';
 import { dispatchDesktopCall } from '../../../packages/daemon/src/lib/desktop/host-dispatch.ts';
 
 const [dataDir, pid, windowId] = process.argv.slice(2);
@@ -17,8 +21,9 @@ const build = await readDesktopAppBuild(dataDir);
 assert(build?.features.includes('endTodos'), JSON.stringify(build));
 console.log(`host features: ${build.features.join(',')}`);
 
-const dispatch = (worker: string, callId: string, tool: string, args: object, extra: object = {}) =>
-  dispatchDesktopCall(dataDir, {
+const dispatch = (worker: string, callId: string, tool: string, args: object, extra: object = {}) => {
+  noteDesktopTodoSent(`todo-${worker}`);
+  return dispatchDesktopCall(dataDir, {
     worker,
     workDir: worker === 'worker-a' ? work : join(work, worker),
     apps: ['com.apple.finder', 'com.apple.dock'],
@@ -29,6 +34,7 @@ const dispatch = (worker: string, callId: string, tool: string, args: object, ex
     callId,
     ...extra,
   });
+};
 const press = (callId: string, extra: object = {}) =>
   dispatch('worker-b', callId, 'click', { pid: Number(pid), window_id: Number(windowId), x: 10, y: 10 }, extra);
 const row = (id: string) => ({
@@ -71,4 +77,6 @@ const next = await dispatch('worker-c', 'next', 'list_windows', {}, { todos: tod
 assert.equal(next.dispatched, true, JSON.stringify(next));
 console.log('a press whose daemon connection closed left the queue: worker-c took the slot');
 stopped++;
+assert.deepEqual(await end(['todo-worker-a', 'todo-worker-c']), ['todo-worker-b']);
+console.log('todo-worker-b ended again before the host restarts');
 console.log(`stopped=${stopped}`);

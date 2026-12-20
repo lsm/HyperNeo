@@ -2014,6 +2014,15 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(turn('worker-b', todos, callId='again')['reason'], 'desktop_queued')
         print('ended_todo=waiting_and_late_calls_stopped live_again=queued')
 
+    def test_a_restarted_host_still_refuses_an_ended_todo(self):
+        ended = self.call('endTodos', None, ended=['todo-worker-a'], todos=['todo-worker-b'])
+        self.assertTrue(ended['ok'], ended)
+        self.crash_and_restart()
+        self.assert_turn_stopped(self.dispatch_call('after-restart'))
+        self.assertTrue(self.call('endTodos', None, ended=[], todos=['todo-worker-a'])['ok'])
+        self.assertTrue(self.dispatch_call('live-again')['dispatched'])
+        print('restarted_host=ended_todo_refused live_again=dispatched')
+
     @single_slot
     def test_a_closed_daemon_connection_stops_its_waiting_call(self):
         todos, places, turn = self.queued_behind_worker_a()

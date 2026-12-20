@@ -11,6 +11,7 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
+import { noteDesktopTodoSent } from './end-todos.ts';
 import { observesClipboard } from './clipboard-evidence.ts';
 import { DesktopDispatchReply } from './host-dispatch.ts';
 import {
@@ -129,18 +130,27 @@ export function createDesktopCallOperation(
       'result:outcome'
     )
     .pipe(
+      (binding: Binding) => {
+        noteDesktopTodoSent(binding.todo);
+        return gateway.run(desktopTodosRead, { worker: binding.worker, includeActive: true });
+      },
+      'outcome',
+      'liveRows'
+    )
+    .pipe(
       (
         input: z.infer<typeof Input>,
         binding: Binding,
         caller: OperationCaller,
-        rows: DesktopTodoRow[]
+        rows: DesktopTodoRow[],
+        liveRows: DesktopTodoRow[]
       ) =>
         dispatchAuditedDesktopCall(
           options.dataDir ?? getDataDir(),
           {
             ...binding,
             onQueued: options.onQueued,
-            todos: liveDesktopTodos(rows, options.getSession),
+            todos: liveDesktopTodos(liveRows, options.getSession),
             payment: desktopPayment(
               rows.find((row) => row.id === binding.todo),
               ({ matter, bundles }) =>
@@ -157,7 +167,7 @@ export function createDesktopCallOperation(
             audit.createEntry(row);
           }
         ),
-      ['input', 'outcome', 'caller', 'rows'],
+      ['input', 'outcome', 'caller', 'rows', 'liveRows'],
       'reply'
     )
     .pipe(

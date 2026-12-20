@@ -89,7 +89,7 @@ import {
 import { statfs } from 'node:fs/promises';
 import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs, type DesktopSweepReply } from '../desktop/close-ended.ts';
-import { desktopTodoEnds, endDesktopTodos } from '../desktop/end-todos.ts';
+import { desktopTodoEnds, endDesktopTodos, noteDesktopTodoSent } from '../desktop/end-todos.ts';
 import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
 import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
@@ -2111,6 +2111,7 @@ export class NeoService {
     todoId: string | null | undefined,
     workerId: string | undefined
   ): Promise<WorkerActionScope> {
+    if (todoId) noteDesktopTodoSent(todoId);
     const rows = await this.runDbOp(desktopTodosRead, {});
     const worker = workerId ? this.db.getSession(workerId) : null;
     return {

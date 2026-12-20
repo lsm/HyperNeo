@@ -79,6 +79,8 @@ pub(crate) fn inject_accept_failure() {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
 const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"];
+/// Where the host keeps the todos the daemon ended, so a restarted host still refuses their calls.
+const ENDED_TODOS: &str = "ended-todos.json";
 /// Each call's stop signal, kept until its expiry, and the todo it works for.
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>, String)>;
 
@@ -421,6 +423,11 @@ impl Control {
             previous_unclean,
         );
         tokio::spawn(gatekeeper);
+        let ended = match std::fs::read(directory.join(ENDED_TODOS)) {
+            Ok(bytes) => serde_json::from_slice(&bytes)?,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Default::default(),
+            Err(error) => return Err(error.into()),
+        };
         let drivers = Arc::new(Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
@@ -444,7 +451,7 @@ impl Control {
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
             sightings: StdMutex::default(),
-            ended: StdMutex::default(),
+            ended: StdMutex::new(ended),
         });
         let state = drivers.clone();
         let task = tokio::spawn(async move {
@@ -680,7 +687,7 @@ impl Drivers {
         if request.action == "endTodos" {
             let ended = request.ended.as_deref().ok_or("Missing ended desktop todos")?;
             let live = request.todos.as_deref().ok_or("Missing live desktop todos")?;
-            return Ok(self.end_todos(ended, live));
+            return self.end_todos(ended, live);
         }
         if request.action == "closeEnded" {
             let live = request.todos.as_deref().ok_or("Missing live desktop todos")?;
@@ -1947,11 +1954,16 @@ impl Drivers {
     }
 
     /// Records the todos the daemon ended and stops their calls; a todo listed live is no longer ended.
-    fn end_todos(&self, ended: &[String], live: &[String]) -> Value {
+    fn end_todos(&self, ended: &[String], live: &[String]) -> Result<Value> {
+        use std::io::Write;
         let ended = {
             let mut known = self.ended.lock().unwrap();
             known.retain(|todo| !live.contains(todo));
             known.extend(ended.iter().filter(|todo| !live.contains(todo)).cloned());
+            let mut file = tempfile::NamedTempFile::new_in(&self.records)?;
+            file.write_all(&serde_json::to_vec(&*known)?)?;
+            file.as_file().sync_all()?;
+            file.persist(self.records.join(ENDED_TODOS))?;
             known.clone()
         };
         let mut stopped = 0;
@@ -1960,7 +1972,7 @@ impl Drivers {
                 stopped += 1;
             }
         }
-        json!({"ended": ended.len(), "stopped": stopped})
+        Ok(json!({"ended": ended.len(), "stopped": stopped}))
     }
 
     /// Closes the recorded tabs of todos that are no longer live, one sweep at a time.
@@ -2316,6 +2328,7 @@ mod peer_tests {
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
             sightings: StdMutex::default(),
+            ended: StdMutex::default(),
         };
         assert_eq!(wait_unreaped(pid).unwrap(), (Some(0), None));
         assert!(drivers.authorized(pid));

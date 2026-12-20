@@ -19,6 +19,13 @@ try:
                            env={'HOME': str(host.root), 'PATH': os.environ['PATH'], 'NODE_ENV': 'test'})
     print(proof.stdout, end='')
     proof.check_returncode()
+    host.daemon()
+    host.crash_and_restart()
+    stale = host.dispatch('click', dict(pid=pid, window_id=window, x=10, y=10), worker='worker-b',
+                          workDir=str(host.work / 'worker-b'), todo='todo-worker-b',
+                          todos=['todo-worker-a', 'todo-worker-b', 'todo-worker-c'], callId='after-restart')
+    assert stale['result']['reason'] == 'turn_stopped', stale
+    print('restarted host: a press for todo-worker-b with the old live list: not sent (turn_stopped)')
     clicks = sum(log.read_text().count('call click ') for log in host.root.rglob('log-*'))
     assert clicks == 0, clicks
     print(f'driver_clicks={clicks}')

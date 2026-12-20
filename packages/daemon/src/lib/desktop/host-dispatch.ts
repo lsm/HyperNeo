@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { z } from 'zod';
 import type { DesktopEffect } from './call-input.ts';
 import { ClipboardChange } from './clipboard-evidence.ts';
-import { noteDesktopTodoSent } from './end-todos.ts';
 
 export class DesktopTurn {
   readonly calls = new Set<string>();
@@ -146,7 +145,6 @@ export function dispatchDesktopCall(
       if (deadline !== undefined && performance.now() >= deadline) return fail(timeoutError);
       if (turn?.stopped) return refuse('turn_stopped');
       turn?.calls.add(request.callId);
-      noteDesktopTodoSent(request.todo);
       client.write(JSON.stringify({ action: 'dispatch', ...request }) + '\n');
       reachedHost = true;
       if (onSent) {

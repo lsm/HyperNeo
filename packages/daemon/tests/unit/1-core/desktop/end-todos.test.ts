@@ -5,13 +5,11 @@ import { createServer, type Server } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  desktopTodoEnds,
   endDesktopTodos,
   endedDesktopTodos,
   noteDesktopTodoSent,
   type DesktopTodoEnds,
 } from '../../../../src/lib/desktop/end-todos.ts';
-import { dispatchDesktopCall } from '../../../../src/lib/desktop/host-dispatch.ts';
 import type { DesktopTodoRow } from '../../../../src/lib/desktop/opt-in.ts';
 
 let root: string;
@@ -132,19 +130,4 @@ test('a call sent while its end is on the way is ended again later', async () =>
   onEnd = () => {};
   expect(await end([])).toEqual(['b']);
   expect([...ends.sent.keys()]).toEqual([]);
-});
-
-test('the shared dispatch function records the todo of each call it sends', async () => {
-  desktopTodoEnds.sent.clear();
-  await dispatchDesktopCall(root, {
-    worker: 'worker-a',
-    workDir: root,
-    apps: ['org.example.app'],
-    todo: 'todo-a',
-    todos: ['todo-a'],
-    tool: 'click',
-    arguments: {},
-    callId: 'call',
-  });
-  expect([...desktopTodoEnds.sent.keys()]).toEqual(['todo-a']);
 });
