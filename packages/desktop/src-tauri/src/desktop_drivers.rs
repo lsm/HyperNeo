@@ -78,8 +78,18 @@ pub(crate) fn inject_accept_failure() {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant"];
-type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"];
+/// Each call's stop signal, kept until its expiry, and the todo it works for.
+type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>, String)>;
+
+/// Stops a call, also one whose connection has not registered yet.
+fn revoke(calls: &mut CallSignals, key: (String, String), now: Instant) {
+    let (until, signal, _) = calls
+        .entry(key)
+        .or_insert_with(|| (now, watch::Sender::default(), String::new()));
+    *until = now + CONTROL_READ;
+    signal.send_replace(true);
+}
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
 fn scoped_windows(mut body: Value, apps: &[String], system_dialog: bool) -> Value {
@@ -176,6 +186,8 @@ struct Drivers {
     payments: StdMutex<std::collections::BTreeSet<(String, String)>>,
     /// Workers whose driver showed a payment method and was retired before its dispatch ended.
     sightings: StdMutex<std::collections::BTreeSet<String>>,
+    /// Todos the daemon ended; their calls stop, until the daemon lists them live again.
+    ended: StdMutex<std::collections::BTreeSet<String>>,
 }
 /// Settles a dispatch's leases and gives back its foreground lock when it ends, unless its
 /// worker is held.
@@ -225,6 +237,8 @@ struct Request {
     /// The todo this call works for, and every todo that may still use the desktop.
     todo: Option<String>,
     todos: Option<Vec<String>>,
+    /// Todos the daemon ended since it last confirmed them.
+    ended: Option<Vec<String>>,
     /// The call's matter, and the apps the daemon recorded a payment method for in it.
     matter: Option<String>,
     payment_seen: Option<Vec<String>>,
@@ -430,6 +444,7 @@ impl Control {
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
             sightings: StdMutex::default(),
+            ended: StdMutex::default(),
         });
         let state = drivers.clone();
         let task = tokio::spawn(async move {
@@ -477,11 +492,8 @@ impl Control {
                         return;
                     }
                     let mut line = String::new();
-                    let read = timeout_at(
-                        read_by,
-                        BufReader::new(input.take(1 << 20)).read_line(&mut line),
-                    )
-                    .await;
+                    let mut reader = BufReader::new(input.take(1 << 20));
+                    let read = timeout_at(read_by, reader.read_line(&mut line)).await;
                     if !matches!(read, Ok(Ok(_))) {
                         return;
                     }
@@ -491,11 +503,24 @@ impl Control {
                         return;
                     } else {
                         match serde_json::from_str::<Request>(&line) {
-                            Ok(request) if request.action == "cancelTurn" => {
+                            Ok(request) if matches!(request.action.as_str(), "cancelTurn" | "endTodos") => {
                                 state.request(request, read_by).await
                             }
                             Ok(request) => match work.try_acquire() {
-                                Ok(_permit) => state.request(request, read_by).await,
+                                Ok(_permit) => {
+                                    // A daemon that closed the connection, or restarted, no longer waits for this call.
+                                    let key = request.call_id.clone().filter(|_| request.action == "dispatch").map(|id| (request.worker.clone(), id));
+                                    let run = state.request(request, read_by);
+                                    tokio::pin!(run);
+                                    let mut rest = [0u8; 1];
+                                    tokio::select! {
+                                        result = &mut run => result,
+                                        _ = reader.read(&mut rest), if key.is_some() => {
+                                            revoke(&mut state.calls.lock().unwrap(), key.unwrap(), Instant::now());
+                                            run.await
+                                        }
+                                    }
+                                }
                                 Err(_) => Err("desktop_busy".into()),
                             },
                             Err(error) => Err(error.into()),
@@ -652,6 +677,11 @@ impl Drivers {
                 "features": HOST_FEATURES,
             }));
         }
+        if request.action == "endTodos" {
+            let ended = request.ended.as_deref().ok_or("Missing ended desktop todos")?;
+            let live = request.todos.as_deref().ok_or("Missing live desktop todos")?;
+            return Ok(self.end_todos(ended, live));
+        }
         if request.action == "closeEnded" {
             let live = request.todos.as_deref().ok_or("Missing live desktop todos")?;
             return self.close_ended(live).await;
@@ -678,7 +708,7 @@ impl Drivers {
             if now >= read_by {
                 return Err("Desktop request expired before admission".into());
             }
-            calls.retain(|_, (until, signal)| *until > now || signal.receiver_count() != 0);
+            calls.retain(|_, (until, signal, _)| *until > now || signal.receiver_count() != 0);
             if let Some(ids) = &request.call_ids {
                 if request.action != "cancelTurn" {
                     return Err("callIds are only valid for cancelTurn".into());
@@ -686,11 +716,7 @@ impl Drivers {
                 // Dispatch connections were opened before the stop. Keep early revocations
                 // until those connections either register their call or expire at admission.
                 for id in ids {
-                    let (until, signal) = calls
-                        .entry((request.worker.clone(), id.clone()))
-                        .or_insert_with(|| (now, watch::Sender::default()));
-                    *until = now + CONTROL_READ;
-                    signal.send_replace(true);
+                    revoke(&mut calls, (request.worker.clone(), id.clone()), now);
                 }
             }
             request
@@ -698,9 +724,13 @@ impl Drivers {
                 .as_ref()
                 .filter(|_| request.action == "dispatch")
                 .map(|id| {
-                    let (_, signal) = calls
+                    let (_, signal, todo) = calls
                         .entry((request.worker.clone(), id.clone()))
-                        .or_insert_with(|| (now, watch::Sender::default()));
+                        .or_insert_with(|| (now, watch::Sender::default(), String::new()));
+                    *todo = request.todo.clone().unwrap_or_default();
+                    if self.ended.lock().unwrap().contains(todo.as_str()) {
+                        signal.send_replace(true);
+                    }
                     Call(signal.subscribe())
                 })
         };
@@ -883,7 +913,7 @@ impl Drivers {
         if request.action == "dispatch" {
             let todo = request.todo.as_deref().unwrap_or_default();
             let todos = request.todos.as_deref().unwrap_or_default();
-            if todo.is_empty() || !todos.iter().any(|live| live == todo) {
+            if todo.is_empty() || !todos.iter().any(|live| live == todo) || Call::stopped(&call) {
                 return Ok(stopped());
             }
             if screen_locked() {
@@ -1916,6 +1946,23 @@ impl Drivers {
                 "Opened a Chrome window named {token}: pid {pid}, window_id {window}. Read it with get_window_state, then type the address.")}]})
     }
 
+    /// Records the todos the daemon ended and stops their calls; a todo listed live is no longer ended.
+    fn end_todos(&self, ended: &[String], live: &[String]) -> Value {
+        let ended = {
+            let mut known = self.ended.lock().unwrap();
+            known.retain(|todo| !live.contains(todo));
+            known.extend(ended.iter().filter(|todo| !live.contains(todo)).cloned());
+            known.clone()
+        };
+        let mut stopped = 0;
+        for (_, signal, todo) in self.calls.lock().unwrap().values() {
+            if ended.contains(todo) && !signal.send_replace(true) {
+                stopped += 1;
+            }
+        }
+        json!({"ended": ended.len(), "stopped": stopped})
+    }
+
     /// Closes the recorded tabs of todos that are no longer live, one sweep at a time.
     async fn close_ended(&self, live: &[String]) -> Result<Value> {
         let Ok(_one) = self.sweep.try_lock() else {
@@ -2323,6 +2370,7 @@ mod peer_tests {
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
             sightings: StdMutex::default(),
+            ended: StdMutex::default(),
         }
     }
 
@@ -2661,6 +2709,7 @@ mod peer_tests {
             sweep: Mutex::new(()),
             payments: StdMutex::default(),
             sightings: StdMutex::default(),
+            ended: StdMutex::default(),
         });
         let request = |worker: &'static str| {
             let drivers = drivers.clone();

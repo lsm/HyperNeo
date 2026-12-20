@@ -1985,6 +1985,51 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
         print('queue=fifo holder_todo_done=next_worker')
 
+    def queued_behind_worker_a(self):
+        dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
+        self.call('fixture-admit', tool='click', arguments={'pid': dock})
+        todos = ['todo-worker-a', 'todo-worker-b', 'todo-worker-c']
+        places = {'worker-a': self.work}
+        for worker in ('worker-b', 'worker-c'):
+            places[worker] = self.work / worker
+            places[worker].mkdir()
+        turn = lambda worker, live, **params: self.dispatch(
+            'list_windows', {}, worker=worker, workDir=str(places[worker]), todos=live, **params)['result']
+        self.assertTrue(turn('worker-a', todos)['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(turn('worker-b', todos)['reason'], 'desktop_queued')
+        return todos, places, turn
+
+    @single_slot
+    def test_an_ended_todo_stops_its_waiting_call_until_listed_live(self):
+        todos, _, turn = self.queued_behind_worker_a()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            waiting = pool.submit(turn, 'worker-b', todos, callId='waiting')
+            time.sleep(0.5)
+            ended = self.call('endTodos', None, ended=['todo-worker-b'], todos=['todo-worker-a'])
+            self.assertEqual(ended['result']['ended'], 1, ended)
+            self.assertEqual(waiting.result(timeout=5)['reason'], 'turn_stopped')
+        self.assertEqual(turn('worker-b', todos, callId='late')['reason'], 'turn_stopped')
+        self.assertEqual(self.call('endTodos', None, ended=[], todos=todos)['result']['ended'], 0)
+        self.assertEqual(turn('worker-b', todos, callId='again')['reason'], 'desktop_queued')
+        print('ended_todo=waiting_and_late_calls_stopped live_again=queued')
+
+    @single_slot
+    def test_a_closed_daemon_connection_stops_its_waiting_call(self):
+        todos, places, turn = self.queued_behind_worker_a()
+        request = dict(action='dispatch', worker='worker-b', tool='list_windows', arguments={},
+                       apps=['com.apple.finder', 'com.apple.dock'], todo='todo-worker-b', todos=todos,
+                       callId='closed', workDir=str(places['worker-b']))
+        with socket.socket(socket.AF_UNIX) as client:
+            client.connect(str(self.root / 'desktop/control.sock'))
+            client.sendall((json.dumps(request) + '\n').encode())
+            time.sleep(0.5)
+        time.sleep(0.5)
+        reply = turn('worker-c', todos[1:])
+        self.assertTrue(reply['dispatched'], reply)
+        self.pids.append(json.loads((self.lifecycle('worker-c') / 'driver.json').read_text())['pid'])
+        print('closed_connection=waiting_call_left_the_queue')
+
     @single_slot
     def test_cancellation_leaves_but_unconfirmed_stop_keeps_the_slot(self):
         dock = int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Dock']).split()[0])
