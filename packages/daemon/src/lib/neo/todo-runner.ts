@@ -116,6 +116,7 @@ import {
   decidePlanBreakdown,
   type PlanBreakdownDecision,
 } from './plan-breakdown.ts';
+import { neoImplementationKinds } from './todo-work.ts';
 import { prepareWorkerSend } from './todo-prepare-send.ts';
 import { releaseNeoTodoWorkers, type WorkerCompact } from './todo-release.ts';
 import { neoTurnOrigin } from './turn-origin.ts';
@@ -2562,8 +2563,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           if (await store.write('restartBreakdown', job.id, job.updatedAt, line, Date.now()))
             deps.changed();
         if (!add || !plan) return;
-        const context = await breakdownPolicy(plan, enabledPacks())?.breakdownBrief?.(plan, add);
-        const instruction = `${context ?? plan.evidence ?? ''}\nDraft the implementation steps. Use report (or message.send to the assigning Neo) with kind done and steps: [{title, instruction, doneWhen, check, after}]. From Bash use hyperneo send <neo> --breakdown '<steps JSON>' "Drafted implementation steps". Use at most 20 steps. Use check: {pack, kind, params} and up to 20 zero-based indexes in after. The daemon attaches each step to the plan. Stop after drafting.`;
+        const packs = enabledPacks();
+        const context = await breakdownPolicy(plan, packs)?.breakdownBrief?.(plan, add);
+        const implementationKinds = [...neoImplementationKinds(packs)].join(', ');
+        const instruction = `${context ?? plan.evidence ?? ''}\nDraft the implementation steps. Use report (or message.send to the assigning Neo) with kind done and steps: [{title, instruction, doneWhen, workKind, check, after}]. Use a workKind matching each step, such as investigate for research. Include a step that applies the change using one of: ${implementationKinds}. From Bash use hyperneo send <neo> --breakdown '<steps JSON>' "Drafted implementation steps". Use at most 20 steps. Use check: {pack, kind, params} and up to 20 zero-based indexes in after. The daemon attaches each step to the plan. Stop after drafting.`;
         if (
           await store.write(
             'queueBreakdown',

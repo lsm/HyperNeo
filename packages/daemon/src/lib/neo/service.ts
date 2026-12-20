@@ -1,3 +1,4 @@
+import { neoImplementationKinds, neoTodoWorkRefusal } from './todo-work.ts';
 import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
@@ -1429,6 +1430,7 @@ export class NeoService {
         const drafts = [];
         for (const step of steps.value) {
           const refused =
+            neoTodoWorkRefusal(step, packs) ??
             neoTodoPlaceRefusal(step, packs, { ask }) ??
             neoEvidencePathRefusal(step.check, null, getDataDir());
           if (refused) return reject(refused);
@@ -2233,9 +2235,11 @@ export class NeoService {
         return null;
       });
       const versions: Record<string, string> = {};
+      const implementationKinds = neoImplementationKinds(this.installedPacks());
       for (const id of settleReady ?? []) {
         const family = await this.todos.read('listFamilyTodos', id);
-        if (!neoAskPlanGap(id, family)) versions[id] = neoMatterTodosVersion(family);
+        if (!neoAskPlanGap(id, family, { implementationKinds }))
+          versions[id] = neoMatterTodosVersion(family);
       }
       const settleIds = Object.keys(versions);
       if (settleIds.length)

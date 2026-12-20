@@ -89,11 +89,11 @@ describe('neoQuestionText', () => {
       ],
     };
     expect(neoQuestionText(card)).toBe(
-      'Sign to merge the design. No implementation follows. Review bot review-bot approved this commit (claude-code); no cross-model review on this commit; required checks pass (12).'
+      'Sign to merge the design. The matter still needs an implementation todo. Review bot review-bot approved this commit (claude-code); no cross-model review on this commit; required checks pass (12).'
     );
     locale.value = 'zh-Hans';
     expect(neoQuestionText(card)).toBe(
-      '签字后合并设计。之后没有实现步骤。 评审机器人 review-bot 批准了这个提交 (claude-code)；这个提交没有跨模型评审；必需检查已通过（12 项）。'
+      '签字后合并设计。事项仍需添加实现待办。 评审机器人 review-bot 批准了这个提交 (claude-code)；这个提交没有跨模型评审；必需检查已通过（12 项）。'
     );
   });
 

@@ -38,7 +38,7 @@ type BackgroundSession = z.infer<typeof BackgroundSessionSchema>;
 const NOT_BACKGROUND =
   'Only sessions started with claude --bg can be stopped or archived from outside; this one runs in its own terminal or is gone.';
 
-const run = (deps: ClaudeBackgroundDeps, args: string[], cwd = homedir()) =>
+const run = (deps: Pick<ClaudeBackgroundDeps, 'spawn'>, args: string[], cwd = homedir()) =>
   runToExit(deps, ['claude', ...args], cwd).catch(
     (error: unknown): Ran => ({ code: -1, stdout: '', stderr: String(error) })
   );
@@ -46,7 +46,7 @@ const run = (deps: ClaudeBackgroundDeps, args: string[], cwd = homedir()) =>
 const said = (ran: Ran) => ran.stderr || ran.stdout || `claude exited with ${ran.code}.`;
 
 export async function readBackgroundSessions(
-  deps: ClaudeBackgroundDeps
+  deps: Pick<ClaudeBackgroundDeps, 'spawn'>
 ): Promise<Gate<BackgroundSession[]>> {
   const ran = await run(deps, ['agents', '--json', '--all']);
   let output: unknown;

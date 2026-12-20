@@ -566,6 +566,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
             undefined
           )
         : undefined;
+      const unread = !!lookup && !native;
       const selectedModel =
         native && model ? workStartConfiguration.select({ model }, native) : { model };
       if ('ok' in selectedModel) return { reason: selectedModel.detail };
@@ -646,7 +647,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         if (at < 0) candidates.push(...pairs);
         else candidates.splice(at, 0, ...pairs);
       }
-      if (automatic && harness === 'codex-desktop' && native)
+      if (automatic && harness === 'codex-desktop' && (native || unread))
         for (const entry of readPreference(deps.database(), 'modelTiers') as ModelTier[]) {
           const line = { harness, provider: entry.provider, model: entry.model, effort };
           if (
@@ -734,7 +735,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       const first = ranking.ranked[0]?.line;
       if (!first?.effort)
         return {
-          reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? 'no matching models'}).`,
+          reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? (unread ? 'the model list could not be read, so no model was offered; retry once the app server answers or save a route or tier' : 'no matching models')}).`,
         };
       return {
         ...(first.daemon && !place

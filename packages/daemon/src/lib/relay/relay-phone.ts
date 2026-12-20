@@ -1,0 +1,200 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
+import type { RuntimeSocket, RuntimeWebSocketHandler } from '../runtime-server/types.ts';
+import { startRelayLink } from './relay-link.ts';
+import { decideTunnelHeader, encodeTunnelMessage, TunnelReader } from './tunnel-frames.ts';
+
+type Link = Parameters<typeof startRelayLink>[0];
+type Auth<T> = { value: T } | { reason: 'refused' | 'retry' };
+type Type = 1 | 2 | 3 | 4;
+type Check<T> = (token: unknown) => Promise<Auth<T>>;
+type Options<T> = Omit<Link, 'attach'> & {
+  authenticate(peer: string, credential: string): Promise<Auth<T>>;
+  handlers: Pick<RuntimeWebSocketHandler<T>, 'open' | 'close'> & {
+    message(socket: RuntimeSocket<T>, body: string): void | Promise<void>;
+  };
+  http(
+    peer: string,
+    authenticated: boolean,
+    type: 1 | 4,
+    body: string
+  ): Promise<{ type: 1 | 4; body: string } | undefined>;
+};
+const openSession = (superpipe({})('relay.session.open') as PipelineAPI)
+  .input(['body', 'check', 'register'])
+  .pipe(JSON.parse, 'body', 'token')
+  .pipe((token: unknown, check: Check<unknown>) => check(token), ['token', 'check'], 'result:auth')
+  .pipe(
+    (data: unknown, register: (data: unknown) => Promise<void>) => register(data),
+    ['auth', 'register'],
+    'opened'
+  )
+  .endAsync('opened') as <T>(
+  body: string,
+  authorize: Check<T>,
+  register: (data: T) => Promise<void>
+) => Promise<unknown>;
+const budget = 92 * 1024 * 1024 - 65_535 - 72;
+type Peer = { bytes: number; canWrite(): boolean; flush(): boolean; close(): void };
+export function startRelayTunnel<T>(options: Options<T>) {
+  const peers = new Set<Peer>();
+  const waiting = new Set<Peer>();
+  let retained = 0;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  function drain() {
+    timer = undefined;
+    for (const peer of waiting) {
+      if (!peer.canWrite()) {
+        timer = setTimeout(drain, 10);
+        return;
+      }
+      waiting.delete(peer);
+      if (peer.flush()) {
+        waiting.add(peer);
+        timer = setTimeout(drain, 0);
+        return;
+      }
+    }
+  }
+  return startRelayLink({
+    ...options,
+    attach(id, session, flow) {
+      const output: Buffer[] = [];
+      const input: Buffer[] = [];
+      let offset = 0;
+      let refused = false;
+      let socket: RuntimeSocket<T> | undefined;
+      let partial: ReturnType<typeof setTimeout> | undefined;
+      let stalled: ReturnType<typeof setTimeout> | undefined;
+      const peer: Peer = {
+        bytes: 0,
+        canWrite: flow.canWrite,
+        close: flow.close,
+        flush() {
+          const frame = output[0];
+          if (!frame) return false;
+          try {
+            const chunk = frame.subarray(offset, offset + 65_519);
+            flow.send(session.seal(chunk)[0]);
+            offset += chunk.length;
+            if (offset === frame.length) {
+              output.shift();
+              offset = 0;
+              account(-frame.length);
+            }
+            clearTimeout(stalled);
+            stalled = output.length ? setTimeout(flow.close, 30_000) : undefined;
+            if (refused && !output.length) flow.close();
+            return output.length > 0;
+          } catch {
+            flow.close();
+            return false;
+          }
+        },
+      };
+      peers.add(peer);
+      function account(bytes: number) {
+        if (!peers.has(peer)) return false;
+        while (retained + bytes > budget) {
+          let largest = peer;
+          for (const candidate of peers) if (candidate.bytes > largest.bytes) largest = candidate;
+          largest.close();
+          if (largest === peer) return false;
+        }
+        retained += bytes;
+        peer.bytes += bytes;
+        return true;
+      }
+      const phase = () => (socket ? 'authenticated' : 'unauthenticated');
+      function queue(type: Type, body: string) {
+        if (!peers.has(peer)) return 0;
+        const bytes = Buffer.byteLength(body);
+        if ('reason' in decideTunnelHeader(phase(), 'toPhone', type, bytes)) {
+          flow.close();
+          return 0;
+        }
+        if (!account(bytes + 5)) return 0;
+        output.push(encodeTunnelMessage(type, body));
+        stalled ??= setTimeout(flow.close, 30_000);
+        waiting.add(peer);
+        timer ??= setTimeout(drain, 0);
+        return bytes;
+      }
+      async function dispatch(type: Type, body: string) {
+        if (!peers.has(peer) || !flow.current()) throw new Error('session closed');
+        if (type === 3 && socket) return options.handlers.message(socket, body);
+        if (type === 1 || type === 4) {
+          const reply = await options.http(id, !!socket, type, body);
+          return reply ? void queue(reply.type, reply.body) : flow.close();
+        }
+        await openSession(
+          body,
+          async (credential) => {
+            if (typeof credential !== 'string') throw new Error('Invalid relay credential');
+            const auth = await options.authenticate(id, credential);
+            if ('reason' in auth) {
+              if (auth.reason === 'refused') {
+                queue(2, '{"refused":true}');
+                refused = true;
+              } else flow.close();
+            }
+            return auth;
+          },
+          async (data) => {
+            if (!peers.has(peer) || !flow.current()) return flow.close();
+            queue(2, '{"ok":true}');
+            if (!peers.has(peer)) return;
+            socket = {
+              data,
+              get readyState() {
+                return peers.has(peer) ? 1 : 3;
+              },
+              send: (message) => queue(3, message),
+              close: flow.close,
+            };
+            await options.handlers.open?.(socket);
+          }
+        );
+        if (refused) throw new Error('credential refused');
+      }
+      const reader = new TunnelReader(
+        (type, bytes) => decideTunnelHeader(phase(), 'toDaemon', type, bytes),
+        account,
+        async (type, body, bytes) => {
+          clearTimeout(partial);
+          partial = undefined;
+          await dispatch(type, body);
+          account(-bytes);
+        }
+      );
+      async function consume() {
+        try {
+          while (peers.has(peer) && !refused && input.length) {
+            const frame = input[0];
+            await reader.read(session.open(frame));
+            input.shift();
+            account(-frame.length);
+            if (reader.partial) partial ??= setTimeout(flow.close, 60_000);
+          }
+        } catch {
+          if (!refused) flow.close();
+        }
+      }
+      return {
+        receive(frame) {
+          if (refused || !account(frame.length)) return;
+          input.push(frame);
+          if (input.length === 1) void consume();
+        },
+        close() {
+          peers.delete(peer);
+          waiting.delete(peer);
+          retained -= peer.bytes;
+          input.length = output.length = 0;
+          clearTimeout(partial);
+          clearTimeout(stalled);
+          if (socket) void options.handlers.close?.(socket);
+        },
+      };
+    },
+  });
+}

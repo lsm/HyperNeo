@@ -186,6 +186,7 @@ export type NeoWorkKind = {
   id: string;
   label: NeoPackPreferenceLabel;
   estimate: 'files' | 'steps' | 'none';
+  implementsChange?: true;
 };
 
 export type NeoTrackerOwner = { kind: 'ask' | 'todo'; ask: NeoAsk; todo?: NeoTodo };

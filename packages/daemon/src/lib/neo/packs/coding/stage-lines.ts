@@ -27,6 +27,7 @@ export type CodingLines = {
 export const CODING_WORK_KINDS: readonly NeoWorkKind[] = [
   {
     id: 'coding.write',
+    implementsChange: true,
     label: { en: 'Coding: write', 'zh-Hans': '编码：编写' },
     estimate: 'files',
   },

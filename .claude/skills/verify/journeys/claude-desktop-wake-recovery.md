@@ -1,4 +1,4 @@
-# Remote Control recovers from a wake helper that does not forward
+# Open starts stopped workers in the background and switches running ones through the helper
 
 Run from the worktree root using the pinned Bun and the isolated setup in
 `SKILL.md`. This journey starts a daemon on an ephemeral port and uses a
@@ -11,12 +11,15 @@ TMPDIR=/private/tmp VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.
 
 The daemon starts with the two legacy helpers, an outdated version of the
 combined helper, and a current helper that accepts requests without forwarding.
-Invoke `neo.session.follow` on a stopped worker. The first attempt sends one
-wake and reports that Claude Desktop did not start the worker. Follow
-again and expect the same helper, one confirmed forward and an `on` result
+Invoke `neo.session.follow` on a stopped worker. Expect one `claude --bg
+--resume` start with Remote Control, the background process's link and no
+helper request. Then make the worker a Desktop process with Remote Control off
+and follow again: expect the same helper, one switch request and an `on` result
 with the bridge link. `work.status` reports `on` without a bridge URL. A
-second worker that starts a headless turn during wake returns the ownership reason and
-the healthy helper remains available.
+second worker that runs a turn outside Desktop returns the ownership reason and
+the healthy helper remains available. With the helper stopped and no starter,
+archive refuses with the starter instruction while Open still starts the
+worker in the background.
 
 Disconnect the original worker's Remote Control while retaining its Desktop
 process and old bridge ID. Expect `work.status` to report the last `on` state

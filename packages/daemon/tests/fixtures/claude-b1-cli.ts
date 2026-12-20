@@ -7,6 +7,7 @@ import {
   renameSync,
   writeFileSync,
 } from 'node:fs';
+import { execFileSync, spawn } from 'node:child_process';
 import { join } from 'node:path';
 
 const home = process.env.HOME!;
@@ -97,7 +98,11 @@ function nativeToolResult(
     message: { content: [{ type: 'text', text: 'Complete' }], stop_reason: 'end_turn' },
   });
 }
-const registerNativeSession = (s: Session, entrypoint = 'claude-desktop') => {
+const registerNativeSession = (
+  s: Session,
+  entrypoint = 'claude-desktop',
+  extra: Record<string, unknown> = {}
+) => {
   const registrations = join(home, '.claude/sessions');
   mkdirSync(registrations, { recursive: true });
   writeFileSync(
@@ -111,11 +116,32 @@ const registerNativeSession = (s: Session, entrypoint = 'claude-desktop') => {
       peerProtocol: 1,
       peerFeatures: ['notify_idle'],
       messagingSocketPath: join(run, `${s.pid}.sock`),
+      ...extra,
     })
   );
 };
 
-if (process.argv.includes('--bg')) {
+const resumed = process.argv.includes('--resume')
+  ? sessions.find((s) => s.id === flag('--resume'))
+  : undefined;
+if (process.argv.includes('--bg') && resumed && !resumed.pid) {
+  const keeper = spawn('sleep', ['600'], { detached: true, stdio: 'ignore' });
+  keeper.unref();
+  resumed.pid = keeper.pid!;
+  resumed.status = 'idle';
+  resumed.background = true;
+  resumed.remoteActive = true;
+  registerNativeSession(resumed, 'cli', {
+    procStart: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(keeper.pid)], {
+      encoding: 'utf8',
+      env: { LC_ALL: 'C', TZ: 'UTC' },
+    }).trim(),
+    bridgeSessionId: 'session_SyntheticBackground',
+  });
+  save();
+  log({ kind: 'background', id: resumed.id, args: process.argv.slice(2) });
+  process.stdout.write(`backgrounded · ${resumed.id.slice(0, 8)} (idle)\n`);
+} else if (process.argv.includes('--bg')) {
   const id = crypto.randomUUID();
   sessions.push({
     id,

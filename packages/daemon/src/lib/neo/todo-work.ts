@@ -8,18 +8,35 @@ export const TodoEstimate = z.union([
   z.strictObject({ steps: count, by }),
 ]);
 
-const coreKinds: readonly NeoWorkKind[] = [
+const neoCoreWorkKinds: readonly NeoWorkKind[] = [
   { id: 'general', label: { en: 'General', 'zh-Hans': '一般' }, estimate: 'steps' },
   { id: 'investigate', label: { en: 'Investigate', 'zh-Hans': '调查' }, estimate: 'steps' },
-  { id: 'operate', label: { en: 'Operate', 'zh-Hans': '操作' }, estimate: 'steps' },
+  {
+    id: 'operate',
+    label: { en: 'Operate', 'zh-Hans': '操作' },
+    estimate: 'steps',
+    implementsChange: true,
+  },
   { id: 'design', label: { en: 'Design', 'zh-Hans': '设计' }, estimate: 'files' },
 ];
+
+const workKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[]) => [
+  ...neoCoreWorkKinds,
+  ...packs.flatMap((pack) => pack.workKinds ?? []),
+];
+
+export const neoImplementationKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[] = []) =>
+  new Set(
+    workKinds(packs)
+      .filter(({ implementsChange }) => implementsChange)
+      .map(({ id }) => id)
+  );
 
 export function neoTodoWorkRefusal(
   draft: { named: Record<string, unknown> | null; estimate?: z.infer<typeof TodoEstimate> },
   packs: readonly NeoPack[]
 ): string | null {
-  const kinds = [...coreKinds, ...packs.flatMap((pack) => pack.workKinds ?? [])];
+  const kinds = workKinds(packs);
   const kind = kinds.find(({ id }) => id === draft.named?.workKind);
   if (!kind)
     return `work_kind_required: set named.workKind to one of ${kinds.map(({ id }) => id).join(', ')}.`;

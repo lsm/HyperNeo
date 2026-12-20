@@ -52,6 +52,7 @@ import {
   type ClaudeRemoteControlRead,
   type ClaudeRemoteControlSwitch,
 } from './claude-remote-control-probe.ts';
+import { startInBackground } from './claude-background-start.ts';
 import { retireOtherLogins } from './claude-helper-login.ts';
 import { claudePendingTool, ensureClaudeHelperRules } from './claude-helper-permissions.ts';
 import { requireClaudePeerOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
@@ -909,16 +910,21 @@ export function planClaudeRemoteControl(
   followed: ReadonlyMap<string, number>,
   now: number,
   cap?: number
-): { state: 'off' } | { reason: Rejected } | { freeSlots: RemoteControlTarget[]; wake: boolean } {
+):
+  | { state: 'off' }
+  | { reason: Rejected }
+  | { background: RcToggle['record'] }
+  | { freeSlots: RemoteControlTarget[] } {
   const found = remoteControlRecord(target, records);
   if (!('value' in found)) return found;
   const record = found.value;
   target = { ...target, title: record.title };
   const owner = requireNoOutsideTurn(target, records, liveSessions);
   if ('reason' in owner) return { reason: reject('busy', owner.reason.detail) };
+  if (!isDesktopLive(record.cliSessionId, liveSessions)) return { background: record };
   const slots = planDesktopSlot(target, records, liveSessions, workers, followed, now, cap);
   if ('reason' in slots) return { reason: reject('busy', slots.reason.detail) };
-  return { freeSlots: slots.value, wake: !isDesktopLive(record.cliSessionId, liveSessions) };
+  return { freeSlots: slots.value };
 }
 
 const NATIVE_READ_DELAYS_MS = [5_000, 20_000];
@@ -963,9 +969,8 @@ async function ensureNativeRemoteControl(
 ): Promise<EnsuredRemoteControl> {
   if ('state' in plan) return { state: plan.state, delivered: false };
   if ('reason' in plan) return plan.reason;
-  const ready = plan.wake
-    ? await runInDesktop(target, deps, context, 1)
-    : await openCurrentDesktopHelper(deps, context, 'wake', target);
+  if ('background' in plan) return startInBackground(plan.background, deps);
+  const ready = await openCurrentDesktopHelper(deps, context, 'wake', target);
   if ('reason' in ready) return ready.reason;
 
   const { record, liveSessions } = ready.value;
@@ -1033,7 +1038,7 @@ async function probeRunningSessions(deps: ClaudeDesktopAdapterDeps) {
   return { live, current: current ?? [] };
 }
 
-function runningDesktopSession(
+function runningSession(
   target: RemoteControlTarget,
   records: readonly ClaudeDesktopRecord[],
   current: readonly ClaudeLiveSession[]
@@ -1041,7 +1046,7 @@ function runningDesktopSession(
   const found = remoteControlRecord(target, records);
   if (!('value' in found)) return undefined;
   const running = requireClaudePeerOwner(found.value.cliSessionId, current);
-  return 'value' in running && running.value.owner === 'desktop' ? running.value : undefined;
+  return 'value' in running ? running.value : undefined;
 }
 
 async function answerRunningLink(
@@ -1056,7 +1061,7 @@ export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure'
   .input(['target', 'deps', 'cache', 'context'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
   .pipe(probeRunningSessions, 'deps', ['live', 'current'])
-  .pipe(runningDesktopSession, ['target', 'records', 'current'], 'running')
+  .pipe(runningSession, ['target', 'records', 'current'], 'running')
   .pipe(answerRunningLink, ['running', 'deps'], 'result:outcome')
   .pipe(
     async (
@@ -1077,7 +1082,7 @@ export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure'
         deps.now(),
         deps.processCap
       );
-      return 'reason' in live && 'freeSlots' in plan
+      return 'reason' in live && ('freeSlots' in plan || 'background' in plan)
         ? live.reason
         : ensureNativeRemoteControl(plan, target, deps, context);
     },
