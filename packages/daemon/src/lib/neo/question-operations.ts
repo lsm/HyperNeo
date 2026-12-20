@@ -9,7 +9,12 @@ import { NeoStatusCodesSchema } from './status-codes.ts';
 import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
-import { DesktopSiteRequest, NEO_DESKTOP_SITE, withAddedSite } from '../desktop/app-scope.ts';
+import {
+  DesktopSiteRequest,
+  NEO_DESKTOP_SITE,
+  SITE_WITH_ACTION,
+  withAddedSite,
+} from '../desktop/app-scope.ts';
 import {
   ClipboardActionSnapshot,
   DeleteDialog,
@@ -253,7 +258,8 @@ export async function stageNeoWorkerQuestion(
   } as const;
   if (question.site) {
     const todo = assignedTodo();
-    if (!todo || question.action) return unassigned;
+    if (!todo) return unassigned;
+    if (question.action) return { ok: false, reason: SITE_WITH_ACTION };
     const added = withAddedSite(store.getMatter(todo.askId)?.desktopApps ?? [], question.site);
     if ('reason' in added) return { ok: false, reason: added.reason };
   }

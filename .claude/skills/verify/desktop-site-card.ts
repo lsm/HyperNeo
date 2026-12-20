@@ -88,13 +88,26 @@ try {
       notBrowser: await report('todo', { site: { app: 'com.apple.Notes', site } }),
       listed: await report('todo', { site: { app: chrome, site: 'https://shop.example' } }),
       notOrigin: await report('todo', { site: { app: chrome, site: 'https://pay.example/cart' } }),
+      withAction: await report('todo', {
+        site: { app: chrome, site },
+        action: {
+          kind: 'account',
+          app: chrome,
+          summary: 'Save the change',
+          call: {
+            tool: 'click',
+            args: { pid: 42, window_id: 7, element_token: 's00000005:9', ui_tree_revision: 5 },
+          },
+        },
+      }),
     };
     results.refusals = refusals;
     assert.match(refusals.notBrowser.reason ?? '', /site_needs_browser/, JSON.stringify(refusals.notBrowser));
     assert.match(refusals.listed.reason ?? '', /site_listed/, JSON.stringify(refusals.listed));
     assert.notEqual(refusals.notOrigin.kind, 'accepted', JSON.stringify(refusals.notOrigin));
+    assert.match(refusals.withAction.reason ?? '', /^site_with_action:/, JSON.stringify(refusals.withAction));
     assert.equal(store.listQuestions(askId).length, 0);
-    console.log('refusals: browser not listed, site already listed, path instead of origin; cards=0');
+    console.log('refusals: browser not listed, site already listed, path instead of origin, action plus site; cards=0');
   }
   const reported = await report('todo', before ? {} : { site: { app: chrome, site } });
   results.reported = reported;

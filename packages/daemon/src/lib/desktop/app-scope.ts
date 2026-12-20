@@ -61,6 +61,8 @@ export function withDesktopSites(
 
 export const NEO_DESKTOP_SITE = 'desktop-site';
 export const SITE_LISTED = 'site_listed: the matter already lists this site.';
+export const SITE_WITH_ACTION =
+  'site_with_action: send the action and the site as separate reports.';
 
 export const DesktopSiteRequest = z.strictObject({
   app: z.string().regex(BUNDLE_ID),

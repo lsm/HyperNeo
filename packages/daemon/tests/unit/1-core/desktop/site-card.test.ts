@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import {
   NEO_DESKTOP_SITE,
   SITE_LISTED,
+  SITE_WITH_ACTION,
   withAddedSite,
 } from '../../../../src/lib/desktop/app-scope.ts';
 import { isNeoButtonOnlyCard } from '../../../../src/lib/neo/button-only-card.ts';
@@ -128,6 +129,45 @@ describe('stageNeoWorkerQuestion', () => {
         noStage
       )
     ).toEqual({ ok: false, reason: SITE_LISTED });
+  });
+
+  test('refuses an action and a site in one report with a reason that names the fix', async () => {
+    const { store, sessions } = setup();
+    const action = {
+      kind: 'account',
+      app: 'com.google.Chrome',
+      summary: 'Save the change',
+      call: {
+        tool: 'click',
+        args: { pid: 42, window_id: 7, element_token: 's00000005:9', ui_tree_revision: 5 },
+      },
+    };
+    expect(
+      await stageNeoWorkerQuestion(
+        store,
+        sessions,
+        ref,
+        { ...report, action },
+        'en',
+        noRead,
+        noStage
+      )
+    ).toEqual({ ok: false, reason: SITE_WITH_ACTION });
+    sessions.bind('todo', { adapter: 'hyperneo', id: 'other' }, 3);
+    expect(
+      await stageNeoWorkerQuestion(
+        store,
+        sessions,
+        ref,
+        { ...report, action },
+        'en',
+        noRead,
+        noStage
+      )
+    ).toEqual({
+      ok: false,
+      reason: 'report_assignment: choose a current todo assigned to this worker.',
+    });
   });
 });
 
