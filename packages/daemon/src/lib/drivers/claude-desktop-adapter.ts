@@ -15,6 +15,7 @@ import {
 } from './claude-native-writes.ts';
 import { collectDescendantPids, listProcesses } from '../process-watchdog.ts';
 import { readClaudeSenderMode, claudeReceiverClass } from './claude-receiver-mode.ts';
+import { recordOfAnotherLogin } from './claude-login.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
 import type { createClaudeDesktopModsDriver } from './claude-desktop-mods-driver.ts';
@@ -2339,6 +2340,11 @@ async function archiveClaudeSession(
   }
   if (!deps.archiveInApp)
     return reject('unsupported', 'Archiving in Claude Desktop needs the Claude Desktop helper.');
+  if (await recordOfAnotherLogin(paths[0][0], deps))
+    return reject(
+      'unsupported',
+      `${record.title} belongs to another Claude Desktop login, so the signed-in Desktop cannot archive it. Sign in to that login to archive it.`
+    );
   if (
     !byHuman &&
     remoteControlKeptOn(record) &&

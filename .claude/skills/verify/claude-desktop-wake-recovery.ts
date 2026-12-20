@@ -441,10 +441,10 @@ try {
   console.log('Automatic archive requiring approval: worker open, no additional archive relay.');
   assert.deepEqual(readEvents().filter(event => event.kind === 'relay' && event.text?.startsWith('Please archive')).map(event => event.helper), [helperId]);
 
-  const logins = ['first', 'second'].map((name) => ({
-    accountUuid: `synthetic-account-${name}`,
-    organizationUuid: `synthetic-organization-${name}`,
-  }));
+  const logins = [
+    { accountUuid: 'synthetic-account-first', organizationUuid: 'synthetic-organization-first' },
+    { accountUuid: 'synthetic', organizationUuid: 'account' },
+  ];
   const signIn = (login: object) =>
     writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: login }));
   const transcripts = join(home, '.claude/projects');
@@ -468,6 +468,13 @@ try {
   console.log('Login switch: 1 new helper, 2 workers archived through it, 0 requests to the old helper.');
   ownedBy(fresh[0]!.id!, logins[1]!);
   signIn(logins[0]!);
+  const foreign = seed('Worker saved under another login', 'Synthetic worker', 'stopped');
+  const beforeForeign = readEvents().length;
+  const foreignArchive = await rpc<Result<unknown>>('neo.session.archive', { ...ref, id: `local_${foreign}` });
+  assert(!foreignArchive.ok && foreignArchive.reason === 'unsupported', JSON.stringify(foreignArchive));
+  assert(!record(foreign).isArchived);
+  assert.equal(readEvents().slice(beforeForeign).filter(({ text }) => text?.startsWith('Please archive')).length, 0);
+  console.log('Session saved under another login: refused at once, 0 requests to any helper.');
   stopSession(pinned);
   const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
   const shutdownRef = { ...ref, id: `local_${shuttingDown}` };

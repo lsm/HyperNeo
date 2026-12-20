@@ -1,29 +1,20 @@
-import { readFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { z } from 'zod';
 import {
   type ClaudeDesktopAdapterDeps,
   type ClaudeDesktopRecord,
   locateClaudeTranscript,
 } from './claude-desktop-adapter.ts';
+import {
+  type ClaudeLogin,
+  LoginSchema,
+  differentLogin,
+  parseJson,
+  readClaudeLogin,
+} from './claude-login.ts';
 import { readTailLines } from './transcript-tail.ts';
 
 const OWNER_TAIL_BYTES = 256 * 1024;
-const LoginSchema = z.object({
-  accountUuid: z.string().min(1),
-  organizationUuid: z.string().min(1),
-});
 const OwnerRowSchema = z.object({ type: z.literal('session-owner') });
-const ConfigSchema = z.object({ oauthAccount: LoginSchema });
-type ClaudeLogin = z.infer<typeof LoginSchema>;
-
-function parseJson(text: string): unknown {
-  try {
-    return JSON.parse(text);
-  } catch {
-    return null;
-  }
-}
 
 function lastOwnerRow(transcript: readonly string[]): unknown {
   return transcript
@@ -42,15 +33,7 @@ async function readOwnerRow(path: string): Promise<unknown> {
 
 function belongsToAnotherLogin(ownerRow: unknown, login: ClaudeLogin): boolean {
   const owner = LoginSchema.safeParse(ownerRow).data;
-  return (
-    !!owner &&
-    (owner.accountUuid !== login.accountUuid || owner.organizationUuid !== login.organizationUuid)
-  );
-}
-
-async function readClaudeLogin(homeDir: string): Promise<ClaudeLogin | undefined> {
-  const text = await readFile(join(homeDir, '.claude.json'), 'utf8').catch(() => '');
-  return ConfigSchema.safeParse(parseJson(text)).data?.oauthAccount;
+  return !!owner && differentLogin(owner, login);
 }
 
 export async function retireOtherLogins(
