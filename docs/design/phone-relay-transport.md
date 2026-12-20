@@ -1,6 +1,7 @@
 # Phone apps over the e2e relay, as a connection option
 
-Status: design, 2026-12-05. Nothing here is built yet.
+Status: design, 2026-12-05, revised 2026-12-20 for the first-time journey.
+Nothing here is built yet.
 
 Today the iOS and Android apps reach the daemon through Tailscale Serve
 ([daemon security](daemon-security.md), section 3). They use these HTTP paths:
@@ -26,22 +27,74 @@ Self-hosting users keep entering an address (Tailscale or any URL) or choose the
 relay. A later product step runs the server side in the cloud for users with an
 account, so they need neither; it is out of scope here.
 
-## Choosing a connection
+## First-time journey
 
-Each daemon saved in the app has one connection kind, shown and changeable in
-that daemon's settings:
+One QR, one pairing, a first message. Each step says what the user sees when it
+fails and what they can do next. Rarer cases are in Build notes at the end of
+Pairing.
 
-- **Address** (today's behavior, unchanged): a URL the user types or scans, over
-  Tailscale or any reachable host.
-- **Relay**: available once the phone has a relay pin for that daemon.
+1. **Desktop sign-in (optional).** On the daemon's own computer, Settings →
+   Remote access → Sign in opens the browser (OAuth with PKCE, loopback
+   redirect). Success shows "Relay: connected". A failed or closed sign-in
+   shows "Not signed in", the reason and Retry; pairing still works over an
+   address. A relay outage shows "Relay: offline, retrying" and the last error.
+   A page opened from another machine shows `hyperneo remote login` instead.
+   Users without an account skip this step.
+2. **One QR.** Settings → Pair a phone shows one QR with every path the daemon
+   has: its HTTPS address (as today) and, while signed in, the relay fields. The
+   page lists both under it ("Address: https://… · Relay: on"). A QR never
+   carries a plain HTTP address, so an address pairing from it can always get
+   the relay later through a hub-issued join. Relay fields
+   are only put in a QR on a loopback page, an HTTPS page or the local CLI, so
+   they never cross a LAN in cleartext. A signed-in daemon on `localhost` now
+   gets a QR too; today's typed address and code stay below it as "Or pair by
+   address". With no QR possible, the page keeps today's address-and-code
+   steps and names the fixes: sign in, or open this page over HTTPS (Tailscale
+   Serve) or on this computer.
+3. **Scan and pair.** The app's own scanner reads the QR and pairs over one
+   path: the relay when the QR has it and the relay redeem succeeds, otherwise
+   the address. The granted device works over both paths, and the app saves the
+   QR's address too, so Automatic can use it right away.
+   - Expired, used or cancelled QR: "This code expired. Show a new one on the
+     desktop." The scanner stays open.
+   - Nothing connects within 10 s: one screen lists each path and why it failed
+     ("Address: can't reach this host. Is the phone on the same Wi-Fi or
+     Tailscale?", "Relay: the daemon is offline"), with Retry, Scan again and
+     Pair by address.
+   - A drop or lost reply mid-enrollment: Retry resumes the same attempt (see
+     Lost replies). Scan again appears once the daemon says the attempt was
+     refused or expired.
+   - Unknown QR version: "Update the app to pair with this daemon."
+4. **Approval.** Rules unchanged ([v2 approval](pairing-v2-approval.md),
+   [code flow](device-pairing-flow.md)). The first device needs none. Otherwise
+   the phone says where to approve: on a paired phone (v2), or with the shown
+   confirmation code on the desktop or a paired phone (v1). With no approver
+   left, the desktop names `hyperneo devices reset-human`. Denied or expired:
+   the phone says so and offers Scan again.
+5. **First message.** The chat opens. The header shows the path in use ("via
+   address" or "via relay"). On a drop, a banner says "Reconnecting…" and
+   Automatic tries the other path.
 
-The daemon's QR carries the relay fields only while it is signed in to remote
-access. Scanning a QR with both an address and relay fields asks once which to
-use. Switching an address-paired daemon to relay scans a relay QR, which pairs a
-new device over the relay; the old device can then be revoked. Switching back to
-address needs that daemon's address device, or a new address pairing. The app
-never falls back from one kind to the other on its own, so a relay test measures
-the relay alone.
+**Adding the relay later.** A phone paired by address before the daemon signed
+in needs no new scan. On its next HTTPS connection the daemon issues it a relay
+join credential over the authenticated hub, and the app adds the relay path. The
+daemon's settings in the app show the relay state and an Enable relay button
+that asks for a fresh join.
+
+## Choosing a path
+
+Each daemon saved in the app has up to two paths, the address and the relay,
+under one device credential. Its settings show both and a path setting:
+
+- **Automatic** (default): use the path that last worked; if it fails or does
+  not connect within 3 s, try the other and keep whichever authenticates. When
+  neither works, the chat shows each path's error with Retry and a link to the
+  daemon's settings.
+- **Address only** or **Relay only**: never use the other path, so a relay test
+  measures the relay alone. A failure shows that path's error and a shortcut
+  back to Automatic.
+
+Address-only phones without an account work as today.
 
 ## Shape
 
@@ -77,7 +130,10 @@ boundaries to the caller. Each application message is:
 type (1 byte) | length (4 bytes, big-endian) = body bytes | body (UTF-8 JSON)
 type 1 http        body = {id, method, path, contentType?, body?}
                    reply type 1 = {id, status, contentType?, body?}
-type 2 auth        body = device credential; reply type 2 = {ok} or session close
+type 2 auth        body = device credential; reply type 2 = {ok}, or {refused}
+                   then close when the daemon conclusively rejects the
+                   credential or binding; a transient failure closes with no
+                   reply
 type 3 hub         body = one MessageHub text message
 type 4 http-media  same envelope as type 1, for photo bytes only
 ```
@@ -97,13 +153,18 @@ Pure decision, unit-tested over byte inputs:
   closes the session.
 - Phase `unauthenticated` accepts `auth` and `http`; `authenticated` accepts
   `hub`, `http` and `http-media`.
-- A second pure check, `admitTunnelRequest(phase, type, method, path)`, runs on
-  the parsed envelope before any route handler. It matches exact method and
-  path patterns: before auth only `POST /pair` and the `/pair2/*` methods that
-  route serves, as `http`; after auth also
-  `GET /api/sessions/{id}/messages/{id}/images/{n}` as `http` and
-  `PUT /api/attachments/{sha256}` as `http-media`. Anything else closes the
-  session. The image reply is `http-media`; every other reply is `http`.
+- A second pure check, `admitTunnelRequest(phase, target, type, method, path)`,
+  runs on the parsed envelope before any route handler. `target` is the
+  daemon's own record of the join credential that created this peer's pin. It
+  matches exact method and path patterns. Before auth, only a QR target may
+  enroll, and only for its own ticket or code: `POST /pair`, or the
+  `/pair2/bind`, `/pair2/status`, `/pair2/complete` and `/pair2/cancel` calls
+  whose ticket or request belongs to that target, as `http`. A hub-issued pin
+  sends only `auth`. After auth, the bound device may also call `/pair2/pending`,
+  `/pair2/approve` and `/pair2/deny`, `GET /api/sessions/{id}/messages/{id}/images/{n}`
+  as `http` and `PUT /api/attachments/{sha256}` as `http-media`. Anything else
+  closes the session. The image reply is `http-media`; every other reply is
+  `http`.
 
 The header type alone sets the encoded cap. Route limits then apply to the
 decoded body inside the route handlers, as today:
@@ -111,6 +172,7 @@ decoded body inside the route handlers, as today:
 | Type         | Direction | Header cap (encoded) | Route limit after parsing (raw)   |
 | ------------ | --------- | -------------------- | --------------------------------- |
 | `auth`       | to daemon | 4 KiB                | none                              |
+| `auth`       | to phone  | 64 B, before auth    | none                              |
 | `http`       | both      | 16 KiB               | 4 KiB pairing (`readBoundedText`) |
 | `http-media` | both      | 5 MiB + 4 KiB        | 3.75 MiB (`MAX_IMAGE_BYTES`)      |
 | `hub`        | to daemon | 32 MiB               | 32 MiB (`MAX_MESSAGE_SIZE`)       |
@@ -163,41 +225,103 @@ them in the app's own scanner, never through a URL scheme. Then:
    unchanged.
 3. P stores the credential in Keychain or Keystore and sends `auth`.
 
-**Binding.** The tunnel passes the Noise-verified peer ID to the grant write as
-an argument, never from the request body. Both grant writes (`completeRequest`
-for v2, code redemption for v1) record it on the new paired device (one nullable
-column on the existing device row) in the same transaction that grants it. Over
-the relay, code redemption accepts only `human` (phone) codes. `auth` succeeds
-only when the credential's device is bound to the session's peer.
+If step 1 fails (relay unreachable, or the daemon not signed in), the phone
+pairs over the address exactly as today. It keeps its saved join credential and
+static key until an address grant retires the join or the daemon answers that
+the join is no longer valid, so an ambiguous redeem can still resume.
+
+**One pairing, both paths.** Pairing runs over one path, so each grant has
+one claimant. The granted device credential is accepted over the address as
+today and over the relay once the device is bound to a pin. A device paired over
+the address gets its pin through a hub-issued join credential: on an
+authenticated hub connection the daemon issues one, recorded against that
+device, and the phone redeems it and goes straight to `auth`, with no enrollment
+calls.
+
+**Binding.** Over the relay, the tunnel passes the Noise-verified peer ID and
+its join target to the pairing handlers as arguments, never from the request
+body. The enrollment writes resolve the parsed ticket, code or request ID and
+refuse it unless it belongs to that target and the peer's pin is still current;
+deleting a pin closes its tunnel. `/pair2/status` checks the request
+ID from its query the same way before returning any state. A grant over the
+address (v2 `complete`, v1 `/pair`) retires the QR's join and deletes any pin it
+created, so the relay is then added through a hub-issued join; a lost reply for
+that grant is recovered over the address only. The desktop's
+Cancel on a v1 QR expires the code and its join in one write. Both grant writes
+(`completeRequest` for v2, code redemption for v1) record it on the new paired
+device (one nullable column on the existing device row) in the same transaction
+that grants it. A hub-issued join binds its pin to the device it was issued to,
+in the redeem's transaction, after rechecking that the device is still paired.
+If the device was bound to another pin, that write deletes the old pin and
+queues its relay revoke and invalidates the join that created it, and the old
+peer's sessions close after commit. Issuing a new hub join for a device
+invalidates its earlier unused ones, and redeem rechecks that its join is
+current.
+Over the relay, code redemption accepts only `human` (phone) codes. `auth`
+succeeds only when the credential's device is bound to the session's peer.
+
+**Join credentials.** Each join credential records its target in the daemon:
+the QR's ticket or code, or the device it was issued to. A QR join expires with
+its ticket or code; a hub-issued join after 10 minutes. The deny, cancel,
+revoke and human-device reset writes invalidate outstanding joins for their
+target in the same transaction, and redeem rechecks the target inside its own
+transaction. The daemon commits the verified peer, its target and, for a
+hub-issued join, the device binding in that one write. The phone saves the join
+credential and its static key before redeeming. After a restart or a lost
+activation reply it redeems again with them; the same peer resumes its committed
+redemption while its pin is current and the join and target stay valid (for a
+hub-issued join, also while that pin is the device's current binding). Once E's pin is saved, it goes
+on to step 2 (or `auth` for a hub-issued join).
 
 **Enrollment failure.** If the daemon refuses the request or its retry (denied,
-or expired with no grant), the phone discards its pin and asks for a new QR. A relay pin with no bound device after the
-ticket's expiry plus 10 minutes is deleted and its relay endpoint revoked.
+cancelled, or expired with no grant), the phone discards its pin and asks for a
+new QR. A relay pin with no bound device after its join's expiry plus 10
+minutes is deleted and its relay endpoint revoked.
 
-**Lost credential reply.** The grant is recovered, not repeated. The phone keeps
-its pin and retry state in Keychain or Keystore until its first successful
-`auth`, so a restart can retry. For v2 that is the signed `complete` body
-(request ID, phone key, and the signature over request ID and bind nonce),
-saved before it is first sent; the nonce comes only from the bind reply. For v1
-it is the code and request ID. Until that first `auth`, and for up to 24 hours after the grant whatever
-the code or ticket expiry, a repeated v2 `complete` with a valid proof, or a
-repeated v1 `/pair` with the same code, from the same bound peer replaces the
-device's credential hash and returns the new credential. The device and its
-owner flag stay as granted. After 24 hours an unconfirmed device is revoked
-through the normal revoke write, which also removes its pin. If it was the first
-device, `hyperneo devices reset-human` reopens first-device pairing, as it does
-for a lost phone today. Tests, for both versions: drop the reply right after the
-grant commits, then retry at once, and once after both a phone restart and the
-code or ticket expiry; and an unconfirmed grant revoked at 24 hours.
+**Lost replies.** The grant is recovered, not repeated. The grant transaction
+records the new device and its claimant on the request or code row. The phone
+saves its claimant before the first request (v2: the signed `complete` body;
+v1: the code and request ID) and keeps it, with any pin, until its first
+successful `auth` on either path confirms the device. Until then, and for up to
+24 hours after the grant, a repeated v2 `complete` with a valid proof or v1
+`/pair` with the same code and request ID, over the path the grant used (over
+the relay only from the device's bound peer), replaces the credential hash and returns a new
+credential. After 24 hours an unconfirmed device is revoked through the normal
+revoke write. These rules apply only to tickets and codes issued for a
+relay-capable QR; other pairings keep today's behavior. Tests, both versions
+and both paths: drop the grant reply, then retry at once, after a phone restart
+and after the code or ticket expiry; an unconfirmed grant revoked at 24 hours.
 
 **Approval from a relay-only phone.** An authenticated phone calls
 `/pair2/pending`, `/pair2/approve` and `/pair2/deny` over `http`. The existing
 `mayApprove` check applies unchanged because the synthetic request carries its
-credential. Over the relay the pending reply lists the oldest requests that fit
-the 16 KiB cap, measured on the encoded envelope after JSON escaping and base64.
-One worst-case row is under 1 KiB encoded, so every page holds at least one
-request. The phone approves or denies them and asks again. Test: 20 bound
-requests with 80-character names of escaped control characters.
+credential. Over the relay the pending reply lists, from an optional `after`
+cursor, the oldest requests that fit the 16 KiB cap, measured on the encoded
+envelope after JSON escaping and base64, plus the cursor for the next page. One
+worst-case row is under 1 KiB encoded, so every page holds at least one request,
+and the phone pages through all of them. Test: 20 bound requests with
+80-character names of escaped control characters, the newest one reachable and
+approved while the older ones stay pending.
+
+**Build notes.** Edge cases a slice settles without new states:
+
+- A repeated v2 `bind` with the same ticket and phone key returns the same
+  request ID and nonce while the ticket is valid.
+- Concurrent recovery retries: the phone numbers them and ignores replies to
+  older ones; the daemon refuses a number it has already passed.
+- Retry first tries `auth` with a credential the phone already holds.
+- A recovery the phone cannot reach shows as "Not confirmed yet" with Remove in
+  the desktop's device list and `hyperneo devices`; Cancel for a request not
+  yet granted. Then a new QR (`hyperneo pair --qr`) or typed code.
+- Hub joins go out only over HTTPS. A phone on a plain HTTP LAN address is told
+  to set up an HTTPS address (Tailscale Serve) to add the relay.
+- A relay-paired phone adds or replaces its address by picking one of the HTTPS
+  origins the daemon reports over the relay; it sends its credential only there.
+- In Address only, Enable relay first asks to switch to Automatic; in Relay
+  only, Add address does the same.
+- A relay refusal (`revoked`, `authentication_failed`, a `{refused}` `auth`)
+  ends the relay path only; Pair again appears when every saved path refuses or
+  the device was removed.
 
 **Revocation.** Both revoke writes, `pairing.device.revoke`
 (`pairing-revoke-write.ts`) and the human-device reset (`resetHumanDevices`),
@@ -217,9 +341,13 @@ Endpoint private keys live in the data directory with mode 0600.
 
 - `relay.session.open`: `!handshakeComplete` halt → pin check (pure) → inner
   auth and peer binding gate (`result:auth`) → effect: replace any older virtual
-  connection for this peer, then register the new one.
-- `relay.pair.redeem`: QR fields (pure validation) → redeem → `IKpsk2` →
-  confirmation checks (pure, already in the SDK) → effects: save the pin, activate.
+  connection for this peer, recheck that the binding is still current, then
+  register the new one.
+- `relay.pair.redeem`: QR or hub-issued fields (pure validation) → redeem →
+  `IKpsk2` → confirmation checks (pure, already in the SDK) → effect: one write
+  that rechecks the target and saves the pin and, for a hub-issued join, binds
+  it to its device → activate that committed pin. If the pin was removed before
+  activation finished, the link queues another relay revoke for it.
 - The socket loop, framing and reconnect timer stay imperative and consult pure
   functions.
 
@@ -281,14 +409,17 @@ offsets.
 Pure delay: `nextDelay(attempt, cause, jitter) → ms`, with `jitter` in [-1, 1]
 passed in. It returns 0 on foreground or network change, then 0.5, 1, 2, 4 … up
 to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and a
-refused `auth` are terminal: no automatic retry, the app asks to pair again.
+`{refused}` `auth` are terminal for the relay path; a close or timeout before any
+`auth` reply is retried on a fresh session. In Automatic the app then uses the
+address and restores the relay through a hub-issued join; the app asks to pair
+again only when every saved path refuses the device.
 
 ## Push
 
 Relay notifications (kind 4) need, per pair, a separate notification key from
 pairing and APNs registration (`register_apns`). The daemon sends each iOS
 notice with `wake = 1` and a positive `store_ttl`; without `wake` an offline
-phone's notice is only queued. iOS moves to them in slice 7. The existing push
+phone's notice is only queued. iOS moves to them in slice 8. The existing push
 relay process stays for iOS until, on a real locked iPhone whose relay socket is
 offline, a Neo reply is delivered, the notification opens the app, and the app
 reconnects and resyncs. Phones on an address keep the existing push path.
@@ -298,7 +429,8 @@ FCM.
 ## Rollout
 
 1. Ship the daemon relay link next to the address route. Both work.
-2. A phone chooses relay per daemon. Address-connected phones see no change.
+2. Phones get the relay path under their existing pairing and pick a path
+   automatically; Address only keeps today's behavior.
 3. The relay is ready for general use when the measurement passes on both
    networks, photo send and image display work with Serve off, and iOS push
    passes its gate.
@@ -307,15 +439,16 @@ FCM.
 
 Each slice is about 100–200 production lines and builds on its own.
 
-| #   | Slice                                                                               | Proof                                                                                  |
-| --- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| 1   | iOS and Android: Opus for live calls over Tailscale                                 | Latency script on Tailscale, both codecs                                               |
-| 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired  | Unit tests; a TS SDK phone endpoint reaches `system.health` through a local relay node |
-| 3   | Wire: remote-access sign-in, combined QR, `relay.pair.redeem`, peer binding, revoke | verify skill: pair, approve from a relay phone, chat, photo, revoke closes the session |
-| 4   | iOS: relay transport and the per-daemon connection choice                           | Simulator pairs from an injected QR, voice round trip, photo send, switch to address   |
-| 5   | Android: the same transport over the Rust Noise core the Swift SDK builds           | Emulator does the same                                                                 |
-| 6   | `relay-voice-latency.ts` and its verify journey                                     | Both routes measured on real phones, budget met                                        |
-| 7   | iOS push through relay notifications                                                | Locked iPhone, socket offline: delivered, opened, resynced                             |
+| #   | Slice                                                                                                                          | Proof                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | iOS and Android: Opus for live calls over Tailscale; `relay-voice-latency.ts` with the Tailscale route                         | Script on Tailscale, both codecs                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired                                             | Unit tests; an integration test wires the link to a test hub, and a TS SDK phone endpoint reaches `system.health` through a local relay node                                                                                                                                                                                                                                                                                                                                               |
+| 3   | Wire: remote-access sign-in, combined QR page, `relay.pair.redeem`, join targets, peer binding, grant claimant records, revoke | verify skill: sign-in and QR page states; a TS SDK phone pairs over the relay and over the address, approves, sends a photo; revoke, also during redeem, closes the session                                                                                                                                                                                                                                                                                                                |
+| 4   | Hub-issued join, repeatable v2 `bind`, grant recovery and confirmation                                                         | Integration: an address-paired phone gains the relay; out-of-order grant replies, lost first `auth` reply, lost bind reply recovered while the ticket is valid, a new QR after an ungranted ticket expires, grant recovery after ticket expiry, lost activation reply before and after a grant, a stale hub join refused, lost address grant reply, rebinding a device to a new pin closes the old one and refuses the old peer's retry, overlapping retries on both paths, 24-hour expiry |
+| 5   | iOS: relay transport, Automatic and forced paths, the journey's failure screens                                                | Simulator: journey steps 3–5 and each failure screen, both path orders, drop after redeem, an out-of-order grant reply, relay added later, Relay only and its repair                                                                                                                                                                                                                                                                                                                       |
+| 6   | Android: the same over the Rust Noise core the Swift SDK builds                                                                | Emulator does the same                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| 7   | Relay route in `relay-voice-latency.ts` and its verify journey                                                                 | Both routes measured on real phones, budget met                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| 8   | iOS push through relay notifications                                                                                           | Locked iPhone, socket offline: delivered, opened, resynced                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
 Not in scope: removing the address option, cloud-hosted daemons, the web app
 over the relay, peer-to-peer, metadata padding, multi-region, Android relay push
