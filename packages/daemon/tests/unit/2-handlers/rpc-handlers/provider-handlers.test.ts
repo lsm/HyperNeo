@@ -1,4 +1,7 @@
-import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { afterAll, afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MessageHub } from '@hyperneo/shared';
 import {
   setupProviderHandlers,
@@ -24,6 +27,15 @@ import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus';
+
+const loginDir = mkdtempSync(join(tmpdir(), 'hyperneo-provider-handlers-'));
+const previousDataDir = process.env.HYPERNEO_DATA_DIR;
+process.env.HYPERNEO_DATA_DIR = loginDir;
+afterAll(() => {
+  if (previousDataDir === undefined) delete process.env.HYPERNEO_DATA_DIR;
+  else process.env.HYPERNEO_DATA_DIR = previousDataDir;
+  rmSync(loginDir, { recursive: true, force: true });
+});
 
 type RequestHandler = (data: unknown, context: unknown) => Promise<unknown>;
 
