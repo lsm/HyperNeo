@@ -52,6 +52,7 @@ export function startRelayLink(options: Options) {
       connection.readyState === WebSocket.OPEN && connection.bufferedAmount <= socketCap;
     function send(peer: Buffer, kind: number, body: Uint8Array) {
       if (canWrite()) connection.send(relayEnvelope(endpoint, peer, kind, body));
+      else connection.close();
     }
 
     async function open(peer: Buffer, id: string, body: Buffer) {
