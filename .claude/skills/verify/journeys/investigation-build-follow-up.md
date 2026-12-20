@@ -20,5 +20,10 @@ Repeat with the design and plan arguments. Neither case accepts a no-change
 finding. Both can settle after a build, or be dropped when the human decides
 to stop. The plan run uses an untyped plan with design-only sign-off scope.
 
-Check the wrapper exit code and the five check results in result.json.
+The design and plan runs also add another todo while the matter is still
+open. Once the aged design has a direct coding build, that new todo opens a
+separate matter.
+
+Check the wrapper exit code and result.json (five checks for investigation,
+six each for design and plan).
 Run without a mode for the existing producesFollowUp behavior.

@@ -488,11 +488,12 @@ export const en = {
     'Limit sign-off for plan "{plan}" to its design? The matter still requires a build before it can be marked done.',
   'question.designScopeStop': 'Stop at the design',
   'question.planSignoff': 'Sign to merge the design. The steps start after it merges.{steps}',
-  'question.planSignoffDesign': 'Sign to merge the design. No implementation follows.{steps}',
+  'question.planSignoffDesign':
+    'Sign to merge the design. The matter still needs an implementation todo.{steps}',
   'question.planSignoffManual':
     'Sign, then merge the design pull request. The steps start after it merges.{steps}',
   'question.planSignoffManualDesign':
-    'Sign, then merge the design pull request. No implementation follows.{steps}',
+    'Sign, then merge the design pull request. The matter still needs an implementation todo.{steps}',
   'question.planSign': 'Sign',
   'question.planSignoffBotApproved': ' Review bot {bot} approved this commit{engine}',
   'question.planSignoffBotChanges': ' Review bot {bot} requested changes on this commit{engine}',

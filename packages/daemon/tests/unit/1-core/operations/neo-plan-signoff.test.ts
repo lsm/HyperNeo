@@ -298,7 +298,7 @@ describe('planNeoSignoffCard', () => {
     const todo = { ...plan, deliveryScope: 'design' as const };
     const design = { ...unsigned, todo, steps: [], subject: neoPlanSubject(todo, [], revision) };
     expect(planNeoSignoffCard(design, policy, true)).toMatchObject({
-      text: 'Sign, then merge the design pull request. No implementation follows.',
+      text: 'Sign, then merge the design pull request. The matter still needs an implementation todo.',
       options: ['Sign'],
       todos: [],
       document: policy.design,
