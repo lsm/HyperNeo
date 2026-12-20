@@ -3,11 +3,7 @@ import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './
 import { neoSourcePlanAfter } from './source-plan.ts';
 import { neoTodoAfterRefusal } from './todo-dependencies.ts';
 import type { NeoWorkKind } from './pack-contract.ts';
-import {
-  neoPlanRefusal,
-  neoRecordedPlanFacts,
-  neoTodoNeedsImplementation,
-} from './todo-follow-up.ts';
+import { neoAskPlanGap } from './todo-follow-up.ts';
 
 const LIVE_WINDOW_MS = 24 * 60 * 60 * 1000;
 
@@ -94,11 +90,8 @@ function isLive(
     (todo.finishedAt !== null && now - todo.finishedAt <= LIVE_WINDOW_MS)
   )
     return true;
-  const plan = neoRecordedPlanFacts(todo, allTodos, []);
   return (
-    neoTodoNeedsImplementation(todo, allTodos, workKinds) ||
-    (todo.producesFollowUp === true && !plan.steps.length) ||
-    (plan.plan && neoPlanRefusal(plan, 'steps') !== null) ||
+    !!neoAskPlanGap(ask.id, allTodos, workKinds, { todoId: todo.id }) ||
     (!!ask.sourcePlan && neoSourcePlanAfter(ownTodos).includes(todo.id))
   );
 }

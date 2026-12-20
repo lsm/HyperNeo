@@ -88,36 +88,28 @@ function implementsChange(todo: WorkKindFacts, workKinds: readonly NeoWorkKind[]
   );
 }
 
-export function neoTodoNeedsImplementation(
-  todo: NeoTodo,
-  family: readonly NeoTodo[],
-  workKinds: readonly NeoWorkKind[]
-) {
-  return (
-    (neoTodoIsDesign(todo) || todo.named?.workKind === 'investigate') &&
-    !family.some(
-      (step) =>
-        step.state !== 'removed' &&
-        step.dependsOn?.includes(todo.id) &&
-        implementsChange(step, workKinds)
-    )
-  );
-}
-
 export function neoAskPlanGap(
   askId: string,
   family: readonly NeoTodo[],
   workKinds: readonly NeoWorkKind[] = [],
-  noChangeNeeded: readonly string[] = []
+  { todoId, noChangeNeeded = [] }: { todoId?: string; noChangeNeeded?: readonly string[] } = {}
 ): { todo: NeoTodo; reason: string; action?: string } | null {
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
-    if (todo.state !== 'done') continue;
+    if (todo.state !== 'done' || (todoId && todo.id !== todoId)) continue;
     const design = neoTodoIsDesign(todo);
     const investigation = todo.named?.workKind === 'investigate' && !design;
     if (design || investigation) {
       if (investigation && noChangeNeeded.includes(todo.id)) continue;
-      if (!neoTodoNeedsImplementation(todo, family, workKinds)) continue;
+      if (
+        family.some(
+          (step) =>
+            step.state !== 'removed' &&
+            step.dependsOn?.includes(todo.id) &&
+            implementsChange(step, workKinds)
+        )
+      )
+        continue;
       const next = design
         ? 'If the human decides to stop, settle the matter as dropped.'
         : 'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and record the conclusion and why in outcome.';

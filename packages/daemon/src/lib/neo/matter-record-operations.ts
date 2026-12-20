@@ -44,7 +44,7 @@ import {
   sameDesktopScope,
   withDesktopSites,
 } from '../desktop/app-scope.ts';
-import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
+import type { NeoPack, NeoTodoPolicyScope, NeoWorkKind } from './pack-contract.ts';
 import { neoTodoRepository } from './pack-contract.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
@@ -705,6 +705,11 @@ export function createNeoMatterRecordOperations(
   const refKey = (ref: WorkRef | null) =>
     ref ? JSON.stringify([ref.adapter, ref.id, ref.daemon ?? null]) : null;
   type MatterSettlementInput = Omit<z.infer<typeof Settle>, 'askId'> & { matterId: string };
+  const doneMatterGap = (
+    { status, matterId, noChangeNeeded }: MatterSettlementInput,
+    family: readonly NeoTodo[],
+    workKinds: readonly NeoWorkKind[]
+  ) => (status === 'done' ? neoAskPlanGap(matterId, family, workKinds, { noChangeNeeded }) : null);
   const settle = (superpipe({})('neo.matter.settle') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
@@ -721,15 +726,13 @@ export function createNeoMatterRecordOperations(
     )
     .pipe(
       async (current: { matter: NeoAsk; todos: NeoTodo[] }, input: MatterSettlementInput) => {
-        const gap =
-          input.status === 'done'
-            ? neoAskPlanGap(
-                input.matterId,
-                await store.read('listFamilyTodos', input.matterId),
-                packs().flatMap((pack) => pack.workKinds ?? []),
-                input.noChangeNeeded
-              )
-            : null;
+        const family =
+          input.status === 'done' ? await store.read('listFamilyTodos', input.matterId) : [];
+        const gap = doneMatterGap(
+          input,
+          family,
+          packs().flatMap((pack) => pack.workKinds ?? [])
+        );
         return gap ? { reason: { ok: false as const, reason: gap.reason } } : { value: current };
       },
       ['outcome', 'input'],
@@ -771,15 +774,11 @@ export function createNeoMatterRecordOperations(
         );
         if ('ok' in fresh) return fresh;
         const family = await store.read('listFamilyTodos', input.matterId);
-        const late =
-          input.status === 'done'
-            ? neoAskPlanGap(
-                input.matterId,
-                family,
-                packs().flatMap((pack) => pack.workKinds ?? []),
-                input.noChangeNeeded
-              )
-            : null;
+        const late = doneMatterGap(
+          input,
+          family,
+          packs().flatMap((pack) => pack.workKinds ?? [])
+        );
         if (late) return { ok: false, reason: late.reason };
         const committed = await settlement.gateway.call(
           neoMatterSettlementWrites,
