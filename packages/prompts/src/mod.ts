@@ -1,5 +1,6 @@
-import mdJudgeModel from './neo/packs/model-routing/judge.md' with { type: 'text' };
 /// <reference path="./markdown.d.ts" />
+
+import mdJudgeModel from './neo/packs/model-routing/judge.md' with { type: 'text' };
 
 import mdagentsLongHorizonOwnerReviewContract from './agents/long-horizon/owner-review-contract.md' with {
   type: 'text',

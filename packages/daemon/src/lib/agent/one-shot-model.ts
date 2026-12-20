@@ -103,44 +103,43 @@ export function readAssistantReply(
   return message.error ? { error: text ? `${message.error}: ${text}` : message.error } : { text };
 }
 
-export async function firstAssistantText(
+export type OneShotReply = { text: string | null; usage: { input: number; output: number } };
+
+async function readAssistantStream(
   messages: AsyncIterable<SDKMessage>,
-  separator = ' '
-): Promise<string | null> {
+  separator: string | undefined,
+  includeUsage: boolean
+): Promise<OneShotReply> {
   for await (const message of messages) {
     if (!isSDKAssistantMessage(message)) continue;
     const reply = readAssistantReply(message, separator);
     if ('error' in reply) throw new Error(`The model answered with an error: ${reply.error}`);
-    if (reply.text) return reply.text;
+    if (reply.text)
+      return {
+        text: reply.text,
+        usage: includeUsage
+          ? {
+              input: message.message.usage.input_tokens,
+              output: message.message.usage.output_tokens,
+            }
+          : { input: 0, output: 0 },
+      };
   }
-  return null;
+  return { text: null, usage: { input: 0, output: 0 } };
 }
 
-export type OneShotReply = { text: string | null; usage: { input: number; output: number } };
+export async function firstAssistantText(
+  messages: AsyncIterable<SDKMessage>,
+  separator = ' '
+): Promise<string | null> {
+  return (await readAssistantStream(messages, separator, false)).text;
+}
 
 async function readFirstAssistantText(
   messages: AsyncIterable<SDKMessage>,
   request: OneShotModelRequest
 ): Promise<OneShotReply> {
-  if (!request.includeUsage)
-    return {
-      text: await firstAssistantText(messages, request.separator),
-      usage: { input: 0, output: 0 },
-    };
-  for await (const message of messages) {
-    if (!isSDKAssistantMessage(message)) continue;
-    const reply = readAssistantReply(message, request.separator);
-    if ('error' in reply) throw new Error(`The model answered with an error: ${reply.error}`);
-    if (reply.text)
-      return {
-        text: reply.text,
-        usage: {
-          input: message.message.usage.input_tokens,
-          output: message.message.usage.output_tokens,
-        },
-      };
-  }
-  return { text: null, usage: { input: 0, output: 0 } };
+  return readAssistantStream(messages, request.separator, request.includeUsage === true);
 }
 
 const oneShotModel = (superpipe({})('run-one-shot-model') as PipelineAPI)

@@ -33,6 +33,7 @@ describe('readJudgePick', () => {
     expect(readJudgePick('{"line":1,"reason":"Fits."}', 1)).toEqual({ line: 1, reason: 'Fits.' });
     for (const text of [
       'no',
+      '```json\n{"line":1,"reason":"Fits."}\n```',
       '{"line":2,"reason":"No"}',
       '{"line":0,"reason":"No"}',
       '{"line":1,"reason":""}',
