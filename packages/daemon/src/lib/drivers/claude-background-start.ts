@@ -3,6 +3,7 @@ import { readClaudeWorkerSandbox } from './claude-native-writes.ts';
 import {
   type ClaudeDesktopAdapterDeps,
   type ClaudeDesktopRecord,
+  type ClaudeLiveSession,
   runToExit,
 } from './claude-desktop-adapter.ts';
 import type { Rejected } from './types.ts';
@@ -64,29 +65,38 @@ export async function startInBackground(
       `Claude Code could not start ${record.title} in the background: ${started.stderr || `exit ${started.code}`}`
     );
   const job = started.stdout.match(/backgrounded · ([\w-]+)/)?.[1];
-  const remove = async (id: string) => {
-    await runToExit(deps, ['claude', 'stop', id], cwd);
-    await runToExit(deps, ['claude', 'rm', id], cwd);
+  const remove = async (id: string, done: string) => {
+    for (const verb of ['stop', 'rm']) {
+      const ran = await runToExit(deps, ['claude', verb, id], cwd);
+      if (ran.code !== 0)
+        return reject(
+          'not_delivered',
+          `${done} HyperNeo could not remove background job ${id} (claude ${verb}: ${ran.stderr || `exit ${ran.code}`}); stop it with \`claude stop ${id}\`.`
+        );
+    }
+    return null;
   };
   if (job && !record.cliSessionId.startsWith(job)) {
-    await remove(job);
-    return reject(
-      'busy',
-      `${record.title} is still running or stopping in the background. Tap Open again in a moment.`
-    );
+    const busy = `${record.title} is still running or stopping in the background.`;
+    return (await remove(job, busy)) ?? reject('busy', `${busy} Tap Open again in a moment.`);
   }
   const list = deps.liveSessionsCurrent ?? deps.liveSessions;
-  for (let poll = 0; poll < LINK_POLLS; poll++) {
-    const session = (await list()).find(
+  const own = async () =>
+    (await list().catch((): readonly ClaudeLiveSession[] => [])).find(
       ({ sessionId, owner, pid }) => sessionId === record.cliSessionId && owner === 'cli' && pid
     );
-    const url = session && (await deps.runningLink?.(session));
+  for (let poll = 0; poll < LINK_POLLS; poll++) {
+    const session = await own();
+    const url = session && (await deps.runningLink?.(session).catch(() => undefined));
     if (url) return { state: 'on', url, delivered: false };
     await deps.sleep(LINK_POLL_MS);
   }
-  await remove(job ?? record.cliSessionId.slice(0, 8));
-  return reject(
-    'not_delivered',
-    `${record.title} started in the background, but Remote Control gave no link.`
+  const noLink = `${record.title} started in the background, but Remote Control gave no link.`;
+  const latest = await own();
+  if (latest && (latest.status !== 'idle' || latest.prompt))
+    return reject('not_delivered', `${noLink} It is working now, so it was left running.`);
+  return (
+    (await remove(job ?? record.cliSessionId.slice(0, 8), noLink)) ??
+    reject('not_delivered', noLink)
   );
 }

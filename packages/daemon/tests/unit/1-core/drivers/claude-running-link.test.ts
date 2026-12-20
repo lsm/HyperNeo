@@ -251,6 +251,48 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     ]);
   });
 
+  test('reports a copy it could not remove', async () => {
+    live = [];
+    record({ cwd: dir });
+    const outcome = await follow((args) =>
+      args[1] === 'stop'
+        ? ran(1)
+        : ran(0, args[1] === 'agents' ? '[]' : args[1] === '--bg' ? 'backgrounded · copy1' : '')
+    );
+    expect(outcome).toMatchObject({
+      ok: false,
+      reason: 'not_delivered',
+      detail: expect.stringContaining('claude stop copy1'),
+    });
+  });
+
+  test('leaves a start that gave no link running once it is working', async () => {
+    live = [];
+    record({ cwd: dir });
+    const started: string[][] = [];
+    const outcome = await follow((args) => {
+      started.push(args);
+      if (args[1] === '--bg')
+        live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'cli', status: 'busy' }];
+      return ran(0, args[1] === 'agents' ? '[]' : `backgrounded · ${session.sessionId}`);
+    });
+    expect(outcome).toMatchObject({ ok: false, detail: expect.stringContaining('left running') });
+    expect(started.some((args) => args[1] === 'stop' || args[1] === 'rm')).toBe(false);
+  });
+
+  test('still removes the start when live sessions cannot be listed', async () => {
+    live = [];
+    record({ cwd: dir });
+    const started: string[][] = [];
+    const outcome = await follow((args) => {
+      started.push(args);
+      if (args[1] === '--bg') listFails = true;
+      return ran(0, args[1] === 'agents' ? '[]' : `backgrounded · ${session.sessionId}`);
+    });
+    expect(outcome).toMatchObject({ ok: false, detail: expect.stringContaining('no link') });
+    expect(started.slice(-2).map((args) => args[1])).toEqual(['stop', 'rm']);
+  });
+
   test('reports a background start that gives no link', async () => {
     live = [];
     record({ cwd: dir });
