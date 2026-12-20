@@ -449,6 +449,12 @@ export class AnthropicProvider implements Provider {
       if (windows && version === this.credentialsVersion) {
         return { supported: true, provider: this.id, windows };
       }
+      return {
+        supported: false,
+        provider: this.id,
+        reason: 'not_supported',
+        detail: 'Claude returned no plan usage for this sign-in.',
+      };
     }
     return { supported: false, provider: this.id, reason: 'not_supported' };
   }

@@ -163,6 +163,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
       supported: false,
       provider: 'anthropic-codex',
       reason: 'not_supported',
+      detail: expect.stringContaining('different account'),
     });
   });
 
