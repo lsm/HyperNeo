@@ -13,7 +13,7 @@ const LoginSchema = z.object({
   accountUuid: z.string().min(1),
   organizationUuid: z.string().min(1),
 });
-const OwnerRowSchema = LoginSchema.extend({ type: z.literal('session-owner') });
+const OwnerRowSchema = z.object({ type: z.literal('session-owner') });
 const ConfigSchema = z.object({ oauthAccount: LoginSchema });
 type ClaudeLogin = z.infer<typeof LoginSchema>;
 
@@ -25,16 +25,25 @@ function parseJson(text: string): unknown {
   }
 }
 
-export function belongsToAnotherLogin(
-  transcript: readonly string[],
-  login: ClaudeLogin | undefined
-): boolean {
-  const owner = transcript
-    .flatMap((line) => OwnerRowSchema.safeParse(parseJson(line)).data ?? [])
-    .at(-1);
+function lastOwnerRow(transcript: readonly string[]): unknown {
+  return transcript
+    .filter((line) => line.includes('"session-owner"'))
+    .map(parseJson)
+    .findLast((row) => OwnerRowSchema.safeParse(row).success);
+}
+
+async function readOwnerRow(path: string): Promise<unknown> {
+  for (let bytes = OWNER_TAIL_BYTES; ; bytes *= 4) {
+    const { lines, truncated } = await readTailLines(path, bytes);
+    const row = lastOwnerRow(lines);
+    if (row || !truncated) return row;
+  }
+}
+
+function belongsToAnotherLogin(ownerRow: unknown, login: ClaudeLogin): boolean {
+  const owner = LoginSchema.safeParse(ownerRow).data;
   return (
     !!owner &&
-    !!login &&
     (owner.accountUuid !== login.accountUuid || owner.organizationUuid !== login.organizationUuid)
   );
 }
@@ -55,8 +64,8 @@ export async function retireOtherLogins(
   const retired = await Promise.all(
     helpers.map(async (record) => {
       const path = await locateClaudeTranscript(deps.projectsDir, record).catch(() => null);
-      const tail = path && (await readTailLines(path, OWNER_TAIL_BYTES).catch(() => null));
-      return tail && belongsToAnotherLogin(tail.lines, login) ? record : undefined;
+      const owner = path && (await readOwnerRow(path).catch(() => null));
+      return belongsToAnotherLogin(owner, login) ? record : undefined;
     })
   );
   return records.map((record) =>

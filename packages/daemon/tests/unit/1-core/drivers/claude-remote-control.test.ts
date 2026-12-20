@@ -710,13 +710,13 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
   const oldLogin = { accountUuid: 'account-old', organizationUuid: 'org-old' };
   const newLogin = { accountUuid: 'account-new', organizationUuid: 'org-new' };
 
-  function helperOwnedBy(owner: object, login: object | null) {
+  function helperOwnedBy(owner: object, login: object | null, earlier: object = newLogin) {
     const transcript = helperTranscript();
     writeFileSync(
       transcript,
       [
         JSON.stringify({ type: 'user', isCompactSummary: true }),
-        JSON.stringify({ type: 'session-owner', ...newLogin }),
+        JSON.stringify({ type: 'session-owner', ...earlier }),
         JSON.stringify({ type: 'session-owner', ...owner }),
         '',
       ].join('\n')
@@ -745,10 +745,24 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     });
   });
 
+  test('finds the owner however much transcript follows it', async () => {
+    const shared = helperOwnedBy(oldLogin, newLogin);
+    const refused = `${JSON.stringify({ type: 'assistant', text: 'x'.repeat(1000) })}\n`;
+    appendFileSync(join(dir, 'projects/-Users-test/cli-rc.jsonl'), refused.repeat(1500));
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
+    });
+  });
+
+  test('an incomplete last owner is unknown, whatever an earlier row says', async () => {
+    const owner = { accountUuid: 'account-new' };
+    await openCurrentDesktopHelper(helperOwnedBy(owner, newLogin, oldLogin));
+    expect(created()).toEqual([]);
+  });
+
   test.each([
     ['the last owner is the current login', newLogin, newLogin],
     ['the current login is unknown', oldLogin, null],
-    ['the transcript names no complete owner', { accountUuid: 'account-new' }, newLogin],
   ])('keeps the helper when %s', async (_label, owner, login) => {
     await openCurrentDesktopHelper(helperOwnedBy(owner, login));
     expect(created()).toEqual([]);
