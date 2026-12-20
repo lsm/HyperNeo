@@ -21,6 +21,7 @@ import type {
 } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
+import { breakdownStepId, MAX_BREAKDOWN_STEPS } from './derived-id.ts';
 import { neoCoreWorkKinds } from './todo-work.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
@@ -88,6 +89,19 @@ function implementsChange(todo: WorkKindFacts, workKinds: readonly NeoWorkKind[]
   );
 }
 
+function hasBreakdownImplementation(plan: NeoTodo, family: readonly NeoTodo[], steps: NeoTodo[]) {
+  if (!plan.plan || !steps.length) return false;
+  const ids = new Set(steps.filter((step) => !neoTodoIsDesign(step)).map((step) => step.id));
+  return family.some(
+    (job) =>
+      job.state === 'done' &&
+      job.breakdown?.planId === plan.id &&
+      Array.from({ length: MAX_BREAKDOWN_STEPS }, (_, index) =>
+        breakdownStepId(job.id, index)
+      ).some((id) => ids.has(id))
+  );
+}
+
 export function neoAskPlanGap(
   askId: string,
   family: readonly NeoTodo[],
@@ -101,13 +115,12 @@ export function neoAskPlanGap(
     const investigation = todo.named?.workKind === 'investigate' && !design;
     if (design || investigation) {
       if (investigation && noChangeNeeded.includes(todo.id)) continue;
+      const steps = family.filter(
+        (step) => step.state !== 'removed' && step.dependsOn?.includes(todo.id)
+      );
       if (
-        family.some(
-          (step) =>
-            step.state !== 'removed' &&
-            step.dependsOn?.includes(todo.id) &&
-            implementsChange(step, workKinds)
-        )
+        steps.some((step) => implementsChange(step, workKinds)) ||
+        hasBreakdownImplementation(todo, family, steps)
       )
         continue;
       const next = design

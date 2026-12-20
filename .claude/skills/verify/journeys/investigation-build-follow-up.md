@@ -24,6 +24,9 @@ The design and plan runs also add another todo while the matter is still
 open. Once the aged design has a direct coding build, that new todo opens a
 separate matter.
 
+The plan run also records an untyped implementation step through the breakdown
+writer and settles the completed managed plan through Neo’s operation.
+
 Check the wrapper exit code and result.json (five checks for investigation,
-six each for design and plan).
+six for design, and seven for plan).
 Run without a mode for the existing producesFollowUp behavior.
