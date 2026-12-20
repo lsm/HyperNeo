@@ -66,11 +66,11 @@ export const recordNeoWorkerReport = defineDbOp({
         )
           return {
             kind: 'rejected' as const,
-            reason: 'harder requires your active, automatically sized todo.',
+            reason: 'harder requires your active, automatically routed todo.',
           };
         store.updateTodo(
           todo,
-          { named: { ...todo.named, routing: { ...routing, harder: true } } },
+          { named: { ...todo.named, routing: { ...routing, harder: { report: report.note } } } },
           now
         );
       }

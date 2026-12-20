@@ -4,6 +4,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
 import { type RankInput, rankLines, USAGE_STALE_MS } from '@hyperneo/shared/usage-routing';
+import { judgeMedium } from '../../helpers/model-judge.ts';
 
 const NOW = Date.parse('2026-11-16T12:00:00Z');
 const A = { provider: 'anthropic', model: 'opus', harness: 'hyperneo' };
@@ -228,6 +229,7 @@ describe('createModelRoutingPack', () => {
       kimi: provider(false, null),
     };
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: (id) => providers[id],
       now: () => NOW,
@@ -260,6 +262,7 @@ describe('createModelRoutingPack', () => {
       kimi: { ...provider(true, null), isAvailable: never } as unknown as Provider,
     };
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: (id) => providers[id],
       now: () => NOW,
@@ -294,6 +297,7 @@ describe('createModelRoutingPack', () => {
       },
     } as unknown as Provider;
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => counted,
       now: () => NOW,
@@ -318,6 +322,7 @@ describe('createModelRoutingPack', () => {
       },
     } as unknown as Provider;
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => slow,
       now: () => NOW,
@@ -357,6 +362,7 @@ describe('createModelRoutingPack', () => {
       }),
     } as unknown as Provider;
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => resetting,
       now: () => clock,
@@ -389,6 +395,7 @@ describe('createModelRoutingPack', () => {
       getUsage: () => (calls.shift() ?? (async () => window(100)))(),
     } as unknown as Provider;
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => hung,
       now: () => clock,
@@ -426,6 +433,7 @@ describe('createModelRoutingPack', () => {
     seed('timed', 'haiku', { retryAt: NOW - 60_000, reason: 'limit' });
     const lines = ['opus', 'sonnet', 'haiku'].map((model) => ({ ...A, model }));
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => provider(true, null),
       now: () => NOW,
@@ -453,6 +461,7 @@ describe('createModelRoutingPack', () => {
       }) as unknown as Provider;
     let current = reading(100, 'first@example.com');
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => current,
       now: () => NOW,
@@ -488,6 +497,7 @@ describe('createModelRoutingPack', () => {
     const fresh = provider(true, 0);
     let current = slow;
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => current,
       now: () => NOW,
@@ -525,6 +535,7 @@ describe('createModelRoutingPack', () => {
     insert.run('archived', 'archived', config, cooling, '2026-11-16');
     insert.run('ended', 'ended', config, cooling, null);
     const pack = createModelRoutingPack({
+      judge: judgeMedium,
       database: () => db,
       provider: () => provider(true, 10),
       now: () => NOW,

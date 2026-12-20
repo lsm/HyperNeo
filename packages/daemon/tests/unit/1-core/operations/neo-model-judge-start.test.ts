@@ -1,0 +1,142 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import type { ModelInfo } from '@hyperneo/shared';
+import type { Provider } from '@hyperneo/shared/provider';
+import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
+import { createModelRoutingPack } from '../../../../src/lib/neo/packs/model-routing/pack.ts';
+import type { JudgeInput } from '../../../../src/lib/neo/packs/model-routing/judge.ts';
+
+const model = (id: string, provider = 'anthropic') =>
+  ({ id, provider, name: id, effortLevels: ['low', 'medium', 'high'] }) as ModelInfo;
+const provider = { isAvailable: async () => true } as unknown as Provider;
+const target = { verb: 'start' as const, adapter: 'hyperneo' };
+const draft = {
+  title: 'Release the desktop app',
+  instruction: 'Run the three release steps.',
+  named: { workKind: 'operate' },
+  producesFollowUp: true,
+};
+
+describe('rankStart with the model judge', () => {
+  let db: Database;
+  let seen: JudgeInput[];
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    seen = [];
+  });
+  afterEach(() => db.close());
+
+  const pack = (judge: (input: JudgeInput) => Promise<unknown>) =>
+    createModelRoutingPack({
+      database: () => db,
+      provider: () => provider,
+      models: () => [model('opus'), model('sonnet')],
+      judge: async (input) => {
+        seen.push(input);
+        return (await judge(input)) as Awaited<ReturnType<typeof createJudge>>;
+      },
+    });
+  const createJudge = async (line: number) => ({
+    line,
+    reason: 'A routine release needs the cheaper line.',
+    usage: { input: 1200, output: 40 },
+  });
+
+  test('offers every effort pair, starts on the pick and records its reason and tokens', async () => {
+    const routing = pack(() => createJudge(5));
+    const selected = await routing.rankStart!({ draft, target, scope: {} });
+    expect(seen[0]?.ranking.ranked.map(({ line }) => `${line.model}:${line.effort}`)).toEqual([
+      'opus:low',
+      'opus:medium',
+      'opus:high',
+      'sonnet:low',
+      'sonnet:medium',
+      'sonnet:high',
+    ]);
+    expect(seen[0]?.task).toMatchObject({
+      kind: 'operate',
+      title: draft.title,
+      producesFollowUp: true,
+    });
+    expect(selected).toMatchObject({ provider: 'anthropic', model: 'sonnet', effort: 'medium' });
+    if ('reason' in selected) throw new Error(selected.reason);
+    const record = routing.routingFor!({
+      rankingId: selected.rankingId,
+      draft,
+      target: { ...target, provider: 'anthropic', model: 'sonnet', effort: 'medium' },
+    });
+    expect(record).toMatchObject({
+      automatic: true,
+      judgeTokens: { input: 1200, output: 40 },
+      rankedFirst: { reason: 'A routine release needs the cheaper line.' },
+    });
+  });
+
+  test('adds the previous judge tokens and passes the harder report on a harder restart', async () => {
+    const routing = pack(() => createJudge(3));
+    const harder = {
+      ...draft,
+      named: {
+        workKind: 'operate',
+        routing: {
+          automatic: true,
+          harder: { report: 'More dependencies found' },
+          line: { provider: 'anthropic', model: 'sonnet', effort: 'low' },
+          judgeTokens: { input: 100, output: 10 },
+        },
+      },
+    };
+    const selected = await routing.rankStart!({ draft: harder, target, scope: {} });
+    if ('reason' in selected) throw new Error(selected.reason);
+    expect(seen[0]?.task.harder).toEqual({
+      line: { provider: 'anthropic', model: 'sonnet', effort: 'low' },
+      report: 'More dependencies found',
+    });
+    expect(
+      routing.routingFor!({
+        rankingId: selected.rankingId,
+        draft: harder,
+        target: { ...target, ...selected },
+      })
+    ).toMatchObject({ judgeTokens: { input: 1300, output: 50 } });
+  });
+
+  test('refuses the start with the judge failure and never picks a line itself', async () => {
+    const routing = pack(async () => {
+      throw new Error('model_judge_failed: anthropic/judge (setting): timeout');
+    });
+    expect(await routing.rankStart!({ draft, target, scope: {} })).toEqual({
+      reason: 'model_judge_failed: anthropic/judge (setting): timeout',
+    });
+  });
+
+  test('an only rule keeps every effort pair of its model out of the judge list', async () => {
+    db.prepare(
+      `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+       VALUES ('model-routing', 'global', '', 'rules', ?, 'human', 1)`
+    ).run(
+      JSON.stringify([
+        { line: { provider: 'anthropic', model: 'opus' }, only: { kinds: ['coding.verify'] } },
+      ])
+    );
+    await pack(() => createJudge(1)).rankStart!({ draft, target, scope: {} });
+    expect(seen[0]?.ranking.ranked.map(({ line }) => line.model)).toEqual([
+      'sonnet',
+      'sonnet',
+      'sonnet',
+    ]);
+  });
+
+  test('a named model keeps the pinned path and never calls the judge', async () => {
+    const selected = await pack(() => createJudge(1)).rankStart!({
+      draft,
+      target: { ...target, model: 'opus' },
+      scope: {},
+    });
+    expect(selected).toMatchObject({ model: 'opus', effort: 'medium' });
+    expect(seen).toEqual([]);
+  });
+});

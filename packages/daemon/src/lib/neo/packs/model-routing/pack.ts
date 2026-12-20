@@ -38,18 +38,15 @@ import {
   waitsOnSomeone,
 } from './cooldowns.ts';
 import { DEFAULT_ON_HOLD, type HoldRule } from './held.ts';
+import type { JudgeInput, judgeModel } from './judge.ts';
 import {
   type Availability,
   type ModelTier,
   type Choice,
-  chooseLines,
   fitCandidate,
-  proposalsFor,
   type LineHold,
   type LineRule,
   loginOf,
-  sizeEffort,
-  taskSize,
   type Task,
   type RankInput,
   type Route,
@@ -116,6 +113,7 @@ export interface ModelRoutingDeps {
   workAdapters?: (daemon?: string, startFor?: string) => Promise<unknown>;
   now?: () => number;
   readDeadlineMs?: number;
+  judge: (input: JudgeInput) => ReturnType<typeof judgeModel>;
 }
 
 const placedLine = ({ daemon, ...line }: NeoLine): NeoLine =>
@@ -248,7 +246,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const now = deps.now ?? Date.now;
   const deadline = deps.readDeadlineMs ?? READ_DEADLINE_MS;
   const readings = new Map<string, UsageReading>();
-  type Automatic = { automatic: true; providerPinned?: true };
+  type Automatic = {
+    automatic: true;
+    providerPinned?: true;
+    judgeTokens?: { input: number; output: number };
+  };
   const rankings = new Map<
     string,
     { ranking: NeoLineRanking; at: number; automatic?: Automatic }
@@ -383,26 +385,13 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       retainAlternatives: !!task.catalog,
       prefs: task.catalog ? catalogPrefs : input.prefs,
     };
-    if (task.pinned)
-      return rankLines({
-        ...choice,
-        candidates:
-          task.pinned === 'model'
-            ? choice.candidates.map((line) => fitCandidate(line, choice))
-            : choice.candidates,
-      });
-    const pending = new Map<string, NeoLine>();
-    for (const { line, check } of proposalsFor(choice).flat()) if (check) pending.set(check, line);
-    const checks = new Map(
-      await Promise.all(
-        Array.from(
-          pending,
-          async ([key, line]) =>
-            [key, (await deps.check?.(line).catch(() => false)) ?? false] as const
-        )
-      )
-    );
-    return chooseLines({ ...choice, checks });
+    return rankLines({
+      ...choice,
+      candidates:
+        task.pinned === 'model'
+          ? choice.candidates.map((line) => fitCandidate(line, choice))
+          : choice.candidates,
+    });
   };
 
   const remember = <T extends NeoLineRanking>(ranking: T, automatic?: Automatic) => {
@@ -561,11 +550,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         placement.repo ??
         (typeof draft.named?.repository === 'string' ? draft.named.repository : undefined);
       const scope = { ...placement, repo: repo?.replace(/^github\.com\//i, '') };
-      const { estimate, plan, producesFollowUp, named } = draft;
+      const { named } = draft;
       const kind = typeof named?.workKind === 'string' ? named.workKind : 'general';
-      const task = { estimate, plan, producesFollowUp, harderFrom: draft.harderFrom };
-      const effort = sizeEffort(task.harderFrom ? taskSize(kind, estimate, task).size : 'medium');
+      const effort = 'medium';
       const { adapter: harness, provider, model, place } = target;
+      const automatic = !model && !target.effort;
       const ids = place?.daemon
         ? [place.daemon]
         : !place && !scope.repo && !model && !target.effort
@@ -638,16 +627,19 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           (saved?.effort && (!levels?.length || levels.includes(saved.effort))
             ? saved.effort
             : undefined);
-        const fitted = levels?.length
-          ? fitThinking(
-              effort,
-              THINKING.filter((value) => levels.includes(value)),
-              'up'
-            )
-          : effort;
-        const selected = requested ?? fitted;
-        if (!selected || (levels?.length && !levels.includes(selected))) continue;
-        const candidate = { ...line, effort: selected };
+        const published = THINKING.filter((value) => levels?.includes(value));
+        const efforts = requested
+          ? [requested]
+          : !levels?.length
+            ? [effort]
+            : automatic
+              ? published
+              : [fitThinking(effort, published, 'up')];
+        const pairs = efforts.flatMap((selected) =>
+          selected && (!levels?.length || levels.includes(selected))
+            ? [{ ...line, effort: selected }]
+            : []
+        );
         const preferred =
           !daemon && !native && deps.provider(row.provider)?.getModelForTier?.('default');
         const at =
@@ -656,9 +648,19 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
                 (entry) => entry.provider === row.provider && entry.daemon === daemon
               )
             : -1;
-        if (at < 0) candidates.push(candidate);
-        else candidates.splice(at, 0, candidate);
+        if (at < 0) candidates.push(...pairs);
+        else candidates.splice(at, 0, ...pairs);
       }
+      if (automatic && harness === 'codex-desktop' && native)
+        for (const entry of readPreference(deps.database(), 'modelTiers') as ModelTier[]) {
+          const line = { harness, provider: entry.provider, model: entry.model, effort };
+          if (
+            entry.provider === provider &&
+            !catalog.some((row) => row.id === entry.model) &&
+            (await deps.check?.(line).catch(() => false))
+          )
+            candidates.push(line);
+        }
       const daemon = place?.daemon;
       const pinnedPeer = daemon
         ? peers.get(daemon)?.find((entry) => entry.id === harness)
@@ -686,12 +688,54 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           candidates.push(line);
         }
       }
-      const ranking = await rank(kind, candidates, scope, true, {
-        ...task,
+      const ranked = await rank(kind, candidates, scope, true, {
         catalog,
         peers,
         pinned: target.effort ? 'effort' : model ? 'model' : undefined,
       });
+      let ranking = ranked;
+      let judgeTokens;
+      if (automatic && ranked.ranked.length) {
+        const harder = draft.named?.routing as
+          | { line?: unknown; harder?: { report?: string } }
+          | undefined;
+        const pick = await deps
+          .judge({
+            task: {
+              kind,
+              title: draft.title ?? '',
+              instruction: draft.instruction ?? '',
+              doneWhen: draft.doneWhen,
+              estimate: draft.estimate,
+              plan: draft.plan,
+              producesFollowUp: draft.producesFollowUp,
+              repo: scope.repo,
+              ...(harder?.harder
+                ? { harder: { line: harder.line, report: harder.harder.report } }
+                : {}),
+            },
+            ranking: ranked,
+            routes: readPrefs(deps.database()).routes,
+            scope,
+            catalog: [...(deps.models?.() ?? []), ...catalog] as ModelInfo[],
+            tiers: readPreference(deps.database(), 'modelTiers') as ModelTier[],
+          })
+          .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+        if (pick instanceof Error) return { reason: pick.message };
+        const chosen = ranked.ranked[pick.line - 1]!;
+        ranking = {
+          ...ranked,
+          ranked: [
+            { line: chosen.line, reason: pick.reason },
+            ...ranked.ranked.filter((entry) => entry !== chosen),
+          ],
+        };
+        const before = (draft.named?.routing as Automatic | undefined)?.judgeTokens;
+        judgeTokens = {
+          input: (before?.input ?? 0) + pick.usage.input,
+          output: (before?.output ?? 0) + pick.usage.output,
+        };
+      }
       const first = ranking.ranked[0]?.line;
       if (!first?.effort)
         return {
@@ -706,12 +750,13 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         effort: first.effort,
         rankingId: remember(
           ranking,
-          model || target.effort
-            ? undefined
-            : {
+          automatic
+            ? {
                 automatic: true,
                 ...(provider ? { providerPinned: true } : {}),
+                judgeTokens,
               }
+            : undefined
         ).rankingId,
       };
     },
@@ -728,16 +773,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         inputSchema: RankLinesInput,
         resultSchema: RankLinesResult,
         policy: { safetyClass: 'read', roles: ['neo'] },
-        execute: async ({ kind, lines, repo, projectId, ...task }) =>
-          remember(
-            await rank(
-              kind,
-              lines.map(placedLine),
-              { repo, projectId },
-              true,
-              Object.keys(task).length || kind === 'coding.review' ? task : undefined
-            )
-          ),
+        execute: async ({ kind, lines, repo, projectId }) =>
+          remember(await rank(kind, lines.map(placedLine), { repo, projectId }, true)),
       }),
     ],
     attention: {

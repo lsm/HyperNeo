@@ -754,7 +754,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
       if (target.verb === 'start' && (todo.named?.routing as { automatic?: boolean })?.automatic)
-        call.input.message += `\nIf the task is harder than sized, use report with kind done and harder true, or replace --kind done with --harder ${todo.id} in your milestone command. The next start moves up one size, capped at large.`;
+        call.input.message += `\nIf the task needs a stronger line than this one, use report with kind done and harder true, or replace --kind done with --harder ${todo.id} in your milestone command. The next start lets the model judge pick a line with your report in view.`;
       const message = String(call.input.message);
       const oversized = oversizedWorkMessage(message);
       call.input.message = message;
@@ -1012,11 +1012,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { todo, ask } = context;
     let { target } = context;
     const routing = todo.named?.routing as
-      | { harder?: boolean; providerPinned?: boolean; size: 'small' | 'medium' | 'large' }
+      | { harder?: unknown; providerPinned?: boolean }
       | undefined;
     let promotion;
     if (routing?.harder && target.verb === 'start' && ranker?.rankStart) {
-      const draft = { ...todo, harderFrom: routing.size };
+      const draft = todo;
       const selected = await ranker.rankStart({
         draft,
         target: {

@@ -9,7 +9,12 @@ type StartTarget = {
   effort?: string;
   place?: { daemon?: string };
 };
-export type RoutingDraft = Task & { named?: Record<string, unknown> | null };
+export type RoutingDraft = Task & {
+  named?: Record<string, unknown> | null;
+  title?: string;
+  instruction?: string | null;
+  doneWhen?: string;
+};
 
 export function dispatchLogin(
   ref: { adapter: string; daemon?: string } | null | undefined,
