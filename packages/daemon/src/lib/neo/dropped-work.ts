@@ -6,6 +6,7 @@ import type {
 } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from './derived-id.ts';
+import { neoHeldCardsReads } from '../../storage/repositories/neo-held-cards-read.ts';
 import { neoFrontTargetsReads } from '../../storage/repositories/neo-front-targets-read.ts';
 import type { NeoService } from './service.ts';
 
@@ -18,7 +19,11 @@ async function readCounts(service: NeoService, now: number) {
   return {
     'stalled asks': (await service.todos.read('listStalledMatters', now - STALLED_ASK_AFTER_MS))
       .length,
-    'cards held >1d': await service.todos.read('countHeldCards', now - HELD_AFTER_MS),
+    'cards held >1d': await service.db.gateway.call(
+      neoHeldCardsReads,
+      'countHeldBefore',
+      now - HELD_AFTER_MS
+    ),
     'todos waiting >2h': todos.filter(
       (todo) => todo.state === 'todo' && todo.updatedAt <= now - WAITING_AFTER_MS
     ).length,
