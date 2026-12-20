@@ -257,6 +257,17 @@ try {
   assert.equal(accepted.ok, true);
   if (typed) {
     finished('no-change-ask', 'no-change-step', true);
+    if (investigation) {
+      const remove = ops['neo.todo.remove']!;
+      const removed = (await remove.execute(
+        remove.inputSchema.parse({ todoId: 'no-change-step', reason: 'Skip implementation' }),
+        caller
+      )) as { ok: boolean; reason?: string };
+      assert.equal(removed.ok, false, 'a finished investigation cannot be removed');
+      assert.match(removed.reason ?? '', /noChangeNeeded.*outcome/);
+      assert.equal(service.todos.getTodo('no-change-step')?.state, 'done');
+      (evidence.checks as unknown[]).push({ name: 'refuse to remove a finished investigation' });
+    }
     const outcome = 'The investigation found the requested behavior already works.';
     const noChange = (await settle.execute(
       settle.inputSchema.parse({
