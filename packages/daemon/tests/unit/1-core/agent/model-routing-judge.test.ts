@@ -36,6 +36,14 @@ describe('judgePrompt', () => {
     const result = JSON.parse(judgePrompt({ ...input, catalog, routes }));
     expect(result.candidates[0].routePosition).toBe(2);
   });
+  it('resolves tier overrides through the matching provider catalog', () => {
+    const catalog = [
+      { provider: 'anthropic', id: 'a', alias: 'sonnet', name: 'Sonnet', tier: 'standard' },
+    ] as ModelInfo[];
+    const tiers = [{ provider: 'anthropic', model: 'sonnet', tier: 'strong' as const }];
+    const result = JSON.parse(judgePrompt({ ...input, catalog, tiers }));
+    expect(result.candidates[0].tier).toBe('strong');
+  });
   it('omits internal ranking fields from candidates', () => {
     const line = { ...candidate, daemon: 'local', routedAs: candidate, unsized: true };
     const result = JSON.parse(

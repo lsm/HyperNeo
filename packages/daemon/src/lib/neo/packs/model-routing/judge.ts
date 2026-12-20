@@ -78,18 +78,18 @@ export type JudgeInput = {
 
 export function judgePrompt(input: JudgeInput): string {
   const route = routeFor(input.routes, input.task.kind, input.scope);
+  const modelId = (entry: { provider: string; model: string }) =>
+    findInModels(
+      input.catalog.filter((item) => item.provider === entry.provider),
+      entry.model
+    )?.id ?? entry.model;
   const candidates = input.ranking.ranked.map(({ line, reason }, index) => {
     const position =
       route?.lines.findIndex((entry) => {
-        const model =
-          findInModels(
-            input.catalog.filter((item) => item.provider === entry.provider),
-            entry.model
-          )?.id ?? entry.model;
-        return names({ ...entry, model }, line);
+        return names({ ...entry, model: modelId(entry) }, line);
       }) ?? -1;
     const tier =
-      input.tiers.find((entry) => entry.provider === line.provider && entry.model === line.model)
+      input.tiers.find((entry) => entry.provider === line.provider && modelId(entry) === line.model)
         ?.tier ??
       input.catalog.find((entry) => entry.provider === line.provider && entry.id === line.model)
         ?.tier;
