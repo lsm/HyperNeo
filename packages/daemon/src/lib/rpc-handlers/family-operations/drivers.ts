@@ -93,7 +93,7 @@ import {
 import { readDriverOutcome } from '../../neo/driver-work.ts';
 import { existsSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { createCodexStateSource } from '../../drivers/codex-state-source.ts';
-import { homedir, hostname, totalmem } from 'node:os';
+import { homedir, hostname, totalmem, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { messageSearchVectorReads } from '../../../storage/repositories/sdk-message-repository.ts';
@@ -574,7 +574,7 @@ function claudeDesktopAdapters(
     homeDir: homedir(),
     language: () => expectedReportLanguage(context.deps.db.getGlobalSettings().language),
     helperDir: join(getDataDir(), 'claude-desktop-helper'),
-    createsHelpers: process.env.NODE_ENV !== 'test',
+    createsHelpers: process.env.NODE_ENV !== 'test' || homedir() !== userInfo().homedir,
     gitCheckout: readGitCheckout,
     newId: () => crypto.randomUUID(),
     sleep: (ms) => delay(ms, undefined, { signal }),
