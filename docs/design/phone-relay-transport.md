@@ -41,12 +41,15 @@ is stuck. Each step says what the user sees when it fails and what they can do.
 2. **One QR.** Settings → Pair a phone shows one QR that carries every path the
    daemon has: the address when the page is served over HTTPS (as today), and
    the relay fields while it is signed in. Under the QR the page lists both
-   ("Address: https://… · Relay: on"). A signed-in daemon on `localhost` now
-   gets a QR too, with relay fields only; today's typed address and code stay
-   below it under "Or pair by address", so a relay outage still has a way in.
-   With neither path (plain HTTP, not signed in) the page keeps today's
-   address-and-code steps and offers the two fixes beside them: sign in to
-   remote access, or open this page over Tailscale or a LAN address.
+   ("Address: https://… · Relay: on"). The daemon puts relay fields in a QR
+   only for a loopback page, the local CLI or an HTTPS page, so its secrets
+   never cross a LAN in cleartext. A signed-in daemon on `localhost` now gets a
+   QR too, with the relay fields and the daemon's configured HTTPS origin if it
+   has one; today's typed address and code stay below it under "Or pair by
+   address", so a relay outage still has a way in. Without a QR (a plain HTTP
+   LAN page, or not signed in and no HTTPS) the page keeps today's
+   address-and-code steps and offers the fixes beside them: sign in to remote
+   access, or open this page over HTTPS (Tailscale Serve) or on this computer.
 3. **Scan and pair.** The app's own scanner reads the QR. Pairing runs over one
    path: the relay when the QR has it and the relay redeem succeeds, otherwise
    the address. The device it grants works over both paths (see Pairing), and
@@ -64,9 +67,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
      it (see Lost replies). Scan again appears when the daemon answers that the
      attempt is refused or expired. When no path can carry it (for example a
      relay-only QR with the relay offline), the screen also offers Pair by
-     address. If no device was granted yet, it says to cancel this QR on the
-     desktop first; if one was, it points to the desktop's Remove (see
-     Unconfirmed devices).
+     address and says to open Pair a phone on the desktop first, which shows
+     Cancel for a pending request or Remove for an unconfirmed device,
+     including ones from CLI-issued QRs (see Unconfirmed devices).
    - Unknown QR version: "Update the app to pair with this daemon."
 4. **Approval.** Unchanged rules ([v2 approval](pairing-v2-approval.md),
    [code flow](device-pairing-flow.md)); this design only says where to look.
@@ -89,9 +92,12 @@ is stuck. Each step says what the user sees when it fails and what they can do.
 **Adding the other path later.** A phone paired by address before the daemon
 signed in needs no new scan: on its next connection the daemon issues it a relay
 join credential over the authenticated hub (see Pairing), and the app adds the
-relay path. The daemon issues hub joins only over HTTPS connections; on a plain
-HTTP LAN address the settings say the relay needs a new QR scan instead
-(Pair a phone on the desktop), and the address keeps working. The daemon's settings show the relay state ("Relay: added", "Relay:
+relay path. The daemon issues hub joins only over HTTPS connections. On a plain
+HTTP LAN address the settings offer Switch to HTTPS: the daemon reports its
+HTTPS origins over the current connection, the phone picks one, checks its
+certificate, authenticates there with its existing credential, and then gets
+the join. With no HTTPS origin, the screen says how to set one up (Tailscale
+Serve); the plain address keeps working meanwhile. The daemon's settings show the relay state ("Relay: added", "Relay:
 setting up" or the last error) and an Enable relay button that asks for a fresh
 join over the current connection, so a failed or expired join is one tap away. A phone paired over the
 relay from a QR without an address adds one in its daemon settings ("Add address"): the daemon reports
@@ -294,7 +300,8 @@ on to step 2 (or `auth` for a hub-issued join).
 
 **Unconfirmed devices.** When a grant's reply is lost and the phone cannot
 reach the path that recovers it, the desktop's device list shows the grant as
-"Not confirmed yet" with Remove, for grants from either path. After Remove, the
+"Not confirmed yet" with Remove, for grants from either path; a request not yet
+granted shows Cancel. After Remove, the
 page says a new pairing can start and shows a new QR. If it was the first
 device, or no approver remains, it names `hyperneo devices reset-human` first.
 
