@@ -86,9 +86,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
    desktop when the terminal approval policy allows it, otherwise on a paired
    phone or browser, which uses the existing v1 hub operations (also over the
    relay). When no approver is available, the page names the recovery,
-   `hyperneo devices reset-human`, then a new code from `hyperneo pair`, which
-   prints a relay-only QR when no HTTPS address exists and remote access is
-   connected. Denied or
+   `hyperneo devices reset-human`, then `hyperneo pair --qr` for a new QR
+   (relay-only when no HTTPS address exists and remote access is connected) or
+   `hyperneo pair` for a typed code. Denied or
    expired: the phone says so and offers Scan again; nothing is kept.
 5. **First message.** The app opens the daemon's chat. The header shows the
    path in use ("via address" or "via relay"). When it drops, a banner says
@@ -105,8 +105,9 @@ the daemon's own computer (a loopback page) or by `hyperneo remote status`; the 
 existing credential, and then gets the join. With no HTTPS origin, the screen says how to set one up (Tailscale
 Serve); the plain address keeps working meanwhile. The daemon's settings show the relay state ("Relay: added", "Relay:
 setting up" or the last error) and an Enable relay button that asks for a fresh
-join over the current connection, so a failed or expired join is one tap away. A phone paired over the
-relay from a QR without an address adds one in its daemon settings ("Add address"): the daemon reports
+join over the current connection, so a failed or expired join is one tap away. A phone
+adds or replaces its address in its daemon settings ("Add address"; in
+Relay only it first asks to switch to Automatic): the daemon reports
 over the authenticated relay the exact HTTPS origins it serves (for example its
 Tailscale Serve URL), and the app sends its existing credential only over HTTPS,
 with the usual certificate check, to one picked from that list, with no new
@@ -166,7 +167,8 @@ boundaries to the caller. Each application message is:
 type (1 byte) | length (4 bytes, big-endian) = body bytes | body (UTF-8 JSON)
 type 1 http        body = {id, method, path, contentType?, body?}
                    reply type 1 = {id, status, contentType?, body?}
-type 2 auth        body = device credential; reply type 2 = {ok} or session close
+type 2 auth        body = device credential; reply type 2 = {ok} or {refused},
+                   then close
 type 3 hub         body = one MessageHub text message
 type 4 http-media  same envelope as type 1, for photo bytes only
 ```
@@ -456,8 +458,10 @@ offsets.
 
 Pure delay: `nextDelay(attempt, cause, jitter) → ms`, with `jitter` in [-1, 1]
 passed in. It returns 0 on foreground or network change, then 0.5, 1, 2, 4 … up
-to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and a
-refused `auth` are terminal for the relay path: no automatic retry. In
+to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and an
+explicit `{refused}` `auth` reply are terminal for the relay path: no
+automatic retry. A close or timeout before any `auth` reply is retryable on a
+fresh session. In
 Automatic the app uses the address and, once authenticated there, restores the
 relay through a hub-issued join. In Relay only it shows the error with the
 shortcut back to Automatic. When every saved path refuses the device (or the
