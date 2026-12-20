@@ -129,7 +129,7 @@ for (const name of ['connecting', 'refused'] as const) {
 assert.deepEqual(switches, ['accepted', 'refused']);
 const record = { ...target, cliSessionId: 'probe', isArchived: false, lastActivityAt: 0 };
 const plan = planClaudeRemoteControl(target, [record], [], [], new Map(), 0);
-assert.deepEqual(plan, { freeSlots: [], wake: true });
+assert.deepEqual(plan, { background: record });
 assert.deepEqual(nextClaudeRemoteControlStep('off', 'accepted', 2), { state: 'connecting' });
 console.log(
   JSON.stringify({ readRequests: reads, on, late, switches, plan, retryBudgetExhausted: true })
@@ -341,12 +341,8 @@ for (const viaPeer of [false, true]) {
         }
         assert(!blocked, 'A full Desktop must leave the existing Remote Control link alone');
         if (message.includes('<native_forward_request>')) {
-          assert(!outside && !blocked && !woke);
-          woke = true;
-          calls.push('wake');
-          return { ok: true, value: { delivered: true } };
+          throw new Error('A worker Desktop runs needs no wake');
         }
-        assert(woke);
         assert.match(message, /mcp__ccd_session_mgmt__get_session/);
         calls.push('read');
         writeRows(turns.on.rows, 'a');
@@ -355,7 +351,7 @@ for (const viaPeer of [false, true]) {
     };
     let outside = blocker === 'outside-turn';
     let blocked = blocker !== 'outside-turn';
-    let woke = false;
+    const woke = true;
     const calls: string[] = [];
     const adapter = withCheckedClaudeRemoteControl(
       createClaudeDesktopAdapter(localDeps),
@@ -422,7 +418,7 @@ for (const viaPeer of [false, true]) {
         JSON.stringify({ viaPeer, blocker, calls, result })
       );
       assert.equal(result.link, 'https://claude.ai/code/session_Probe2');
-      assert.deepEqual(calls, [...beforeRetry, 'wake', 'read']);
+      assert.deepEqual(calls, [...beforeRetry, 'read']);
       console.log(
         JSON.stringify({
           route: viaPeer ? 'attached' : 'local',

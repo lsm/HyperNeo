@@ -205,6 +205,21 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     ]);
   });
 
+  test('removes a background start that gives no link so a later Open can retry', async () => {
+    live = [];
+    record({ cwd: dir });
+    const started: string[][] = [];
+    const outcome = await follow((args) => {
+      started.push(args);
+      return ran(0, args[1] === 'agents' ? '[]' : `backgrounded · ${session.sessionId}`);
+    });
+    expect(outcome).toMatchObject({ ok: false, detail: expect.stringContaining('no link') });
+    expect(started.slice(-2)).toEqual([
+      ['claude', 'stop', session.sessionId],
+      ['claude', 'rm', session.sessionId],
+    ]);
+  });
+
   test('reports a background start that gives no link', async () => {
     live = [];
     record({ cwd: dir });

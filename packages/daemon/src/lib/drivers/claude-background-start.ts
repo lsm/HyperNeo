@@ -46,9 +46,12 @@ export async function startInBackground(
       `Claude Code could not start ${record.title} in the background: ${started.stderr || `exit ${started.code}`}`
     );
   const job = started.stdout.match(/backgrounded · ([\w-]+)/)?.[1];
+  const remove = async (id: string) => {
+    await runToExit(deps, ['claude', 'stop', id], cwd);
+    await runToExit(deps, ['claude', 'rm', id], cwd);
+  };
   if (job && !record.cliSessionId.startsWith(job)) {
-    await runToExit(deps, ['claude', 'stop', job], cwd);
-    await runToExit(deps, ['claude', 'rm', job], cwd);
+    await remove(job);
     return reject(
       'busy',
       `${record.title} is still running or stopping in the background. Tap Open again in a moment.`
@@ -63,6 +66,7 @@ export async function startInBackground(
     if (url) return { state: 'on', url, delivered: false };
     await deps.sleep(LINK_POLL_MS);
   }
+  await remove(job ?? record.cliSessionId.slice(0, 8));
   return reject(
     'not_delivered',
     `${record.title} started in the background, but Remote Control gave no link.`
