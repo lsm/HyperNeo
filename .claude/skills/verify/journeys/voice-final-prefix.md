@@ -1,6 +1,6 @@
 # Finalized speech stays stable while recording
 
-Build the current web checkout. Use Bun 1.4.4 and the isolated verify launcher:
+Build the current web checkout. Use Bun 1.5.0 and the isolated verify launcher:
 
 ```sh
 VERIFY_BROWSER=<installed-chromium> VERIFY_PLAYWRIGHT=<playwright-package-path> \
@@ -31,3 +31,10 @@ rendering, not native desktop packaging or microphone permissions. Mobile client
 can adopt optional finalText on voice.stream.text independently. text remains the
 complete transcript, and isFinal still signals stream completion, never an ASR
 segment boundary.
+
+For a correction while earlier characters are still fading, rerun with
+VERIFY_ASR_SCENARIO=--fade-correction. The fixture changes abc to abX after
+420 ms. The browser must observe b continuing its partial opacity after the
+correction and reaching full opacity without another ASR update. This catches
+both a stopped fade and a premature jump to full opacity. Before the settlement
+fix the browser exits 1; all outstanding character fades must settle independently.

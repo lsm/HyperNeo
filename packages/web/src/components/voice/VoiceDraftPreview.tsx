@@ -46,10 +46,9 @@ function advance(pace: Pace, time: number) {
 }
 
 function settled(pace: Pace) {
-  const last = pace.revealedAt.at(-1);
   return (
     pace.revealedAt.length === pace.chars.length &&
-    (last === undefined || pace.now === undefined || pace.now - last >= FADE_S)
+    pace.revealedAt.every((at) => pace.now === undefined || pace.now - at >= FADE_S)
   );
 }
 

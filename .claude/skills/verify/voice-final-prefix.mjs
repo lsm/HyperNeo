@@ -49,6 +49,7 @@ try {
       const draft = document.querySelector('[data-testid=voice-draft-text]');
       const t = performance.now() - start;
       out.push({ t, text: root?.textContent, pending: document.querySelector('[data-testid=voice-interim-pending]')?.textContent ?? '',
+        fade: [...document.querySelectorAll('[data-testid=voice-interim-fresh]')].map(char => ({ text: char.textContent, opacity: Number(getComputedStyle(char).opacity) })),
         final: final?.textContent ?? '', draft: draft?.textContent ?? '',
         finalStyle: final ? { color: getComputedStyle(final).color, font: getComputedStyle(final).fontStyle } : null,
         draftStyle: draft ? { color: getComputedStyle(draft).color, font: getComputedStyle(draft).fontStyle } : null });
@@ -61,6 +62,13 @@ try {
   const last = observations.at(-1);
   console.log(JSON.stringify({ frames: observations.length, revised, last }));
   await form.getByRole('button', { name: 'Cancel recording', exact: true }).click();
+  if (process.env.VERIFY_ASR_SCENARIO === '--fade-correction') {
+    assert(observations.some(row => row.text === 'abc' && row.fade.some(char => char.opacity > 0 && char.opacity < 1)), 'correction overlaps earlier fades');
+    assert(observations.some(row => row.text === 'abX' && row.fade.some(char => char.text === 'b' && char.opacity > 0 && char.opacity < 1)), 'earlier fade must continue rather than jumping to full opacity');
+    assert.equal(last.text, 'abX');
+    assert.equal(last.pending, '');
+    assert.equal(last.fade.length, 0, 'earlier characters must finish fading after correction');
+  } else {
   assert(observations.some(row => row.text === 'hello strange' && row.pending === ''), 'initial thirteen characters settle');
   assert.equal(revised?.pending, '', 'correction must not replay shown characters');
   assert.equal(last.final, 'heLlo');
@@ -68,6 +76,7 @@ try {
   assert.equal(last.finalStyle.font, 'normal');
   assert.equal(last.draftStyle.font, 'italic');
   assert.notEqual(last.finalStyle.color, last.draftStyle.color);
+  }
   await context.close();
 } finally {
   await browser.close();

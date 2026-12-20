@@ -6,7 +6,8 @@ const transcript = process.argv[3];
 const finalizeDelayMs = Number(process.argv[4] ?? 0);
 const numbered = process.argv[5] === '--numbered';
 const bursts = process.argv[5] === '--bursts';
-const segments = process.argv[5] === '--segments';
+const fadeCorrection = process.argv[5] === '--fade-correction';
+const segments = process.argv[5] === '--segments' || fadeCorrection;
 const burstWords = [3, 1, 4, 2];
 const burstGapsMs = [900, 300, 1200, 600];
 const burstCount = (elapsedMs: number) => {
@@ -87,12 +88,13 @@ server.on('connection', (socket, request) => {
     if (segments) {
       if (!segmentStarted) {
         segmentStarted = true;
-        for (const [delay, text, final] of [
+        const frames = fadeCorrection ? [[0, 'abc', false], [420, 'abX', false]] as const : [
           [0, 'hello strange', false],
           [2500, 'heLlo strange', false],
           [3500, 'heLlo', true],
           [4000, 'strange', false],
-        ] as const) segmentTimers.push(setTimeout(() => socket.send(result(text, final)), delay));
+        ] as const;
+        for (const [delay, text, final] of frames) segmentTimers.push(setTimeout(() => socket.send(result(text, final)), delay));
       }
     } else socket.send(result(heard(bytes), false));
     if (disconnect) socket.close(1011, 'synthetic streaming fallback');
