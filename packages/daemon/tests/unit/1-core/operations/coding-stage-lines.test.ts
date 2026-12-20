@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { chooseLine } from '../../../../src/lib/neo/pack-selection.ts';
-import { CODING_WORK_KINDS } from '../../../../src/lib/neo/packs/coding/implementation-work.ts';
+import { neoPackWorkKinds } from '../../../../src/lib/neo-work-kind-catalog.ts';
 import {
   codingCandidateLine,
   codingStartAlternatives,
@@ -241,9 +241,9 @@ describe('rankCodingTargets with an inherited start', () => {
   });
 });
 
-describe('CODING_WORK_KINDS', () => {
+describe('coding work kinds', () => {
   test('coding declares its three kinds of work for routes', () => {
-    expect(CODING_WORK_KINDS.map((kind) => kind.id)).toEqual([
+    expect(neoPackWorkKinds.get('coding')?.map((kind) => kind.id)).toEqual([
       'coding.write',
       'coding.review',
       'coding.verify',

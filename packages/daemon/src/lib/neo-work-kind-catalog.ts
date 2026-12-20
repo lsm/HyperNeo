@@ -1,6 +1,6 @@
-import type { NeoWorkKind } from '../../pack-contract.ts';
+import type { NeoWorkKind } from './neo/pack-contract.ts';
 
-export const CODING_WORK_KINDS: readonly NeoWorkKind[] = [
+const codingWorkKinds: readonly NeoWorkKind[] = [
   {
     id: 'coding.write',
     implementsChange: true,
@@ -18,3 +18,7 @@ export const CODING_WORK_KINDS: readonly NeoWorkKind[] = [
     estimate: 'steps',
   },
 ];
+
+export const neoPackWorkKinds: ReadonlyMap<string, readonly NeoWorkKind[]> = new Map([
+  ['coding', codingWorkKinds],
+]);

@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import type { NeoPack, NeoWorkKind } from './pack-contract.ts';
-import { neoPackWorkKinds } from './packs/work-kinds.ts';
+import { neoPackWorkKinds } from '../neo-work-kind-catalog.ts';
 
 const count = z.number().int().nonnegative();
 const by = z.enum(['design', 'neo']);
