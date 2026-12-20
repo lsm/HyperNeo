@@ -79,7 +79,7 @@ echo "$mock_pid" > "$RUN/mock-api.pid"
 low=(nice -n 19)
 [ -x /usr/sbin/taskpolicy ] && low=(/usr/sbin/taskpolicy -b nice -n 19)
 [ "${VERIFY_NORMAL_PRIORITY:-0}" = 1 ] && low=(env)
-"${clean_env[@]}" HYPERNEO_DATA_DIR="$RUN/data" "${low[@]}" \
+"${clean_env[@]}" HYPERNEO_DATA_DIR="$RUN/data" ${VERIFY_WORKER_ROOT:+HYPERNEO_WORKER_ROOT="$VERIFY_WORKER_ROOT"} "${low[@]}" \
   "${tagged[@]}" "hyperneo-verify:$owner:daemon" bun run packages/cli/main.ts --port "$PORT" --host 127.0.0.1 --db-path "$RUN/data/daemon.db" \
   < /dev/null > "$RUN/daemon.log" 2>&1 &
 daemon_pid=$!

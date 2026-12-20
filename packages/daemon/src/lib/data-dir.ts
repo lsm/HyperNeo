@@ -16,7 +16,5 @@ export function resolveWorkerRoot(home: string = homedir()): string {
 }
 
 export function workerRoot(): string {
-  if (process.env.HYPERNEO_WORKER_ROOT) return process.env.HYPERNEO_WORKER_ROOT;
-  const dataDir = process.env.HYPERNEO_DATA_DIR;
-  return dataDir ? join(dataDir, 'Workers') : resolveWorkerRoot();
+  return process.env.HYPERNEO_WORKER_ROOT || resolveWorkerRoot();
 }

@@ -13,6 +13,8 @@ export const neoUserFolder = (workspaceRoot?: string) =>
   resolve(workspaceRoot ?? join(homedir(), 'HyperNeo'));
 
 export function neoFolderPath(): string {
+  if (process.env.HYPERNEO_DATA_DIR && !process.env.HYPERNEO_WORKER_ROOT)
+    return join(process.env.HYPERNEO_DATA_DIR, 'Neo');
   return join(workerRoot(), 'Neo');
 }
 
@@ -98,7 +100,8 @@ export const moveNeoFolderDisk = (superpipe({})('neo.folder.move') as PipelineAP
 
 export async function moveNeoFolder(deps: NeoFolderMoveDeps): Promise<void> {
   const oldFolder = join(deps.dataDir ?? getDataDir(), 'Neo');
-  const newFolder = join(deps.workerRootDir ?? workerRoot(), 'Neo');
+  const newFolder =
+    deps.workerRootDir === undefined ? neoFolderPath() : join(deps.workerRootDir, 'Neo');
   const sessionId = deps.bindingSessionId;
   if (
     newFolder === oldFolder ||

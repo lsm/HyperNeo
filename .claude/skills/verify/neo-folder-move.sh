@@ -6,7 +6,7 @@ RUN=${2:-${RUN:?usage: neo-folder-move.sh <port> <fresh-absolute-run-dir>}}
 case "$RUN" in /*) ;; *) echo 'Use an absolute run directory' >&2; exit 2 ;; esac
 if [[ "$PORT" = 8399 ]]; then echo 'refusing 8399: that is the real daemon port' >&2; exit 2; fi
 DIR=$(cd "$(dirname "$0")" && pwd)
-export VERIFY_PORT="$PORT" HYPERNEO_DATA_DIR="$RUN/data"
+export VERIFY_PORT="$PORT" HYPERNEO_DATA_DIR="$RUN/data" VERIFY_WORKER_ROOT="$RUN/home/HyperNeo/Workers"
 DB="$RUN/data/daemon.db"
 OLD="$RUN/data/Neo"
 NEW="$RUN/home/HyperNeo/Workers/Neo"

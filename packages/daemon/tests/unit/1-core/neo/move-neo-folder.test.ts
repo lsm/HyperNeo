@@ -208,6 +208,8 @@ describe('neoFolderPath', () => {
     try {
       process.env.HYPERNEO_DATA_DIR = dataDir;
       delete process.env.HYPERNEO_WORKER_ROOT;
+      expect(neoFolderPath()).toBe(join(dataDir, 'Neo'));
+      process.env.HYPERNEO_WORKER_ROOT = join(dataDir, 'Workers');
       expect(neoFolderPath()).toBe(join(dataDir, 'Workers', 'Neo'));
     } finally {
       if (previousDataDir === undefined) delete process.env.HYPERNEO_DATA_DIR;
