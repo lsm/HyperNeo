@@ -6,6 +6,7 @@ import type {
   ProviderCapabilities,
   ProviderSdkConfig,
   ProviderSessionConfig,
+  ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import type { ModelInfo } from '@hyperneo/shared';
 import {
@@ -29,6 +30,7 @@ import {
   type AnthropicMessagesBridgeConfig,
   type AnthropicMessagesBridgeServer,
 } from './anthropic-messages-bridge/server.js';
+import { CommandCodeProvider } from './command-code-provider.ts';
 import { DEFAULT_PROBE_TIMEOUT_MS, normalizeBaseUrlForProbe } from './shared/credential-probe.js';
 import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
 import { autoCompactReserveTokens } from '../agent/context-tracker.js';
@@ -204,6 +206,16 @@ export class CustomEndpointProvider implements Provider {
 
   async isAvailable(): Promise<boolean> {
     return Boolean(this.config.baseUrl);
+  }
+
+  async getUsage(): Promise<ProviderUsageResult> {
+    const { apiKey, baseUrl } = this.config;
+    if (!apiKey || new URL(baseUrl).origin !== new URL(CommandCodeProvider.BASE_URL).origin) {
+      return { supported: false, provider: this.id, reason: 'not_supported' };
+    }
+    const commandCode = new CommandCodeProvider({}, this.options.bridgeFetchImpl);
+    commandCode.setCredentials({ type: 'api_key', apiKey });
+    return { ...(await commandCode.getUsage()), provider: this.id };
   }
 
   private async probeEndpoint(): Promise<void> {

@@ -81,11 +81,17 @@ describe('ProviderUsage', () => {
   it.each([
     ['switched off', { isEnabled: false }],
     ['not connected', { available: false, authStatus: undefined }],
-    ['a custom server', { kind: 'custom_endpoint' }],
   ])('does not ask a provider that is %s', (_name, extra) => {
     const { container } = render(<ProviderUsage provider={glm(extra)} />);
     expect(container.textContent).toBe('');
     expect(usage).not.toHaveBeenCalled();
+  });
+
+  it('shows a custom server only once it has usage', async () => {
+    usage.mockResolvedValue(reply([window('5 hours', 10)]));
+    const { container } = render(<ProviderUsage provider={glm({ kind: 'custom_endpoint' })} />);
+    expect(container.textContent).toBe('');
+    expect(await screen.findByText('10% used')).toBeTruthy();
   });
 
   it('shows why usage could not be read and tries again', async () => {

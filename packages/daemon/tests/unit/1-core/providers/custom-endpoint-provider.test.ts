@@ -1053,3 +1053,48 @@ describe('desktop observation collapse setting', () => {
     expect(p.collapseDesktopObservations).toBe(false);
   });
 });
+
+describe('CustomEndpointProvider.getUsage', () => {
+  const server = (baseUrl: string, apiKey?: string) => {
+    const requests: { url: string; key: string | null }[] = [];
+    const bridgeFetchImpl = (async (url: string, init?: RequestInit) => {
+      requests.push({ url, key: new Headers(init?.headers).get('authorization') });
+      return Response.json({ credits: { monthlyCredits: 12.5 } });
+    }) as unknown as typeof fetch;
+    const provider = new CustomEndpointProvider(
+      { ...baseConfig, id: 'cc', baseUrl, apiKey },
+      { bridgeFetchImpl }
+    );
+    return { provider, requests };
+  };
+
+  it('reads the usage of a server that is Command Code', async () => {
+    const { provider, requests } = server(
+      'https://api.commandcode.ai/provider/v1',
+      'synthetic-key'
+    );
+    expect(await provider.getUsage()).toEqual({
+      supported: true,
+      provider: 'custom:cc',
+      windows: [],
+      balances: [{ label: 'Plan credits', amount: 12.5, currency: 'USD' }],
+    });
+    expect(requests).toEqual([
+      { url: 'https://api.commandcode.ai/v1/billing/credits', key: 'Bearer synthetic-key' },
+    ]);
+  });
+
+  it.each([
+    ['another server', 'https://api.commandcode.ai.example.com/v1', 'synthetic-key'],
+    ['the same host without encryption', 'http://api.commandcode.ai/provider/v1', 'synthetic-key'],
+    ['no key', 'https://api.commandcode.ai/provider/v1', undefined],
+  ])('sends nothing for %s', async (_name, baseUrl, apiKey) => {
+    const { provider, requests } = server(baseUrl, apiKey);
+    expect(await provider.getUsage()).toEqual({
+      supported: false,
+      provider: 'custom:cc',
+      reason: 'not_supported',
+    });
+    expect(requests).toEqual([]);
+  });
+});
