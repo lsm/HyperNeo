@@ -1,7 +1,7 @@
 use super::{
     aim::{self, Frame},
     channel::Channel,
-    commitment::{gate, label, payment_facts, payment_method_shown, Card, Effect, Input, Judged, Mode},
+    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
 use core_foundation::base::{CFType, TCFType};
 use platform_macos::{
@@ -14,6 +14,7 @@ use tokio::time::{timeout_at, Instant};
 const CARD: &str = "action_needs_card";
 const HIDDEN: &str = "target_not_visible";
 const PAYMENT_CHANGED: &str = "payment_changed";
+const SITE: &str = "site_not_approved";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Key {
@@ -502,6 +503,7 @@ pub(super) async fn commitment(
     tool: &str,
     args: &Value,
     effect: Option<Effect>,
+    mode: Mode,
     seen: bool,
     frame: Option<Frame>,
     aims: bool,
@@ -540,7 +542,7 @@ pub(super) async fn commitment(
     let none = json!({});
     let Some(tree) = tree else {
         channel.payment_shown = true;
-        let card = gate(&Input::Press(&none), effect, Mode::Step, true, None);
+        let card = gate(&Input::Press(&none), effect, mode, true, None);
         return Ok(Some(Judged { card, label: String::new(), read: false, default: false, aim: None }));
     };
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
@@ -581,7 +583,7 @@ pub(super) async fn commitment(
     if system["address"] == true {
         target["automation_id"] = json!(super::commitment::ADDRESS);
     }
-    let judge = |input: &Input| gate(input, effect, Mode::Step, seen, Some(&tree));
+    let judge = |input: &Input| gate(input, effect, mode, seen, Some(&tree));
     let default = Some(&system["default"]).filter(|row| row.is_object());
     let hit = Some(&system["hit"]).filter(|row| row.is_object());
     let input = match (code, returns) {
@@ -596,6 +598,63 @@ pub(super) async fn commitment(
         .max(unresolved.then_some(if paid { Card::Unclear } else { Card::Step }));
     let default = default.is_some_and(|row| judge(&Input::Press(row)).is_some());
     Ok(Some(Judged { card, label: label(&target), read: true, default, aim }))
+}
+
+/// Whole task: refuse a click, drag, key or typed text whose target is not on a listed site. The
+/// target is the located token, the control under each point, or else the focused element; a read
+/// that fails leaves the origin unknown.
+pub(super) async fn site(
+    channel: &mut Channel,
+    tool: &str,
+    args: &Value,
+    sites: &[String],
+    frame: Option<Frame>,
+    by: Instant,
+) -> Result<(), &'static str> {
+    if !matches!(tool, "click" | "double_click" | "right_click" | "drag" | "press_key" | "type_text" | "set_value") {
+        return Ok(());
+    }
+    let token = args["element_token"].is_string();
+    let mut lookup = aim::read(args);
+    lookup["session"] = json!("hyperneo-site");
+    if token {
+        lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
+    }
+    let body = read(channel, lookup, by).await?;
+    let tree = &body["structuredContent"];
+    if body["isError"] == true || !complete(tree) {
+        return Err(SITE);
+    }
+    let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let at = |x: &str, y: &str| {
+        let point = json!({"window_id": args["window_id"], "x": args[x], "y": args[y]});
+        match frame {
+            Some(frame) => under(tree, &point, (frame[4], frame[5])),
+            None => click_target(tree, &point),
+        }
+    };
+    let targets = if token {
+        vec![rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])]
+    } else if tool == "drag" {
+        vec![at("from_x", "from_y"), at("to_x", "to_y")]
+    } else if args["x"].is_number() && args["y"].is_number() {
+        vec![at("x", "y")]
+    } else {
+        vec![rows.iter().find(|row| row["focused"] == true)]
+    };
+    let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
+    let window = args["window_id"].as_u64().and_then(|id| u32::try_from(id).ok());
+    let page = match pid.zip(window).filter(|_| args["action"] == "focus") {
+        Some((pid, window)) => timeout_at(by, tokio::task::spawn_blocking(move || document(pid, window)))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .flatten(),
+        None => None,
+    };
+    site_allowed(tree, &targets, page.as_deref(), sites, args["action"] == "focus")
+        .then_some(())
+        .ok_or(SITE)
 }
 
 pub(super) struct Grant {

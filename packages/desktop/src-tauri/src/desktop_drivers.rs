@@ -78,7 +78,7 @@ pub(crate) fn inject_accept_failure() {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant"];
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
@@ -233,6 +233,8 @@ struct Request {
     /// The effect the worker stated for its input, and the kind of card a human approved.
     effect: Option<commitment::Effect>,
     card_kind: Option<commitment::Card>,
+    /// Whole task: the sites each browser may act on, by bundle id; sent by the daemon, never by the worker.
+    task_grant: Option<BTreeMap<String, Vec<String>>>,
 }
 
 pub(crate) struct Control {
@@ -1421,11 +1423,16 @@ impl Drivers {
                     let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
                     let aims = request.approved_card.is_none();
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
+                    let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
+                    let sites = request.task_grant.iter().flatten()
+                        .find(|(app, _)| bundle.as_str().is_some_and(|id| app.eq_ignore_ascii_case(id)))
+                        .map(|(_, sites)| sites.as_slice())
+                        .filter(|_| request.card_kind != Some(commitment::Card::Payment));
                     let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
-                        match action_guard::commitment(&mut active.channel, &bundle, tool, args, effect, seen, frame, aims, by).await {
+                        match action_guard::commitment(&mut active.channel, &bundle, tool, args, effect, mode, seen, frame, aims, by).await {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
                                 default_needs_card = judged.default;
@@ -1479,6 +1486,13 @@ impl Drivers {
                     let raises = aim == Some(aim::Aim::Raises);
                     if let Some((args, aim)) = arguments.as_mut().zip(aim).filter(|_| !raises) {
                         *args = aim::aimed(args, aim);
+                    }
+                    if let Some((args, sites)) = arguments.as_ref().zip(sites) {
+                        let (by, frame) = (deadline.min(Instant::now() + limit), active.frame(args));
+                        if let Err(reason) = action_guard::site(&mut active.channel, tool, args, sites, frame, by).await {
+                            acting.settled = reason != "desktop_timeout" || self.retire(&worker_id, &mut worker).await.is_ok();
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        }
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1611,12 +1625,15 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                let judged = action_guard::commitment(&mut active.channel, &bundle, tool, arguments, effect, seen, frame, false, by).await?;
+                                let judged = action_guard::commitment(&mut active.channel, &bundle, tool, arguments, effect, mode, seen, frame, false, by).await?;
                                 if let Some(judged) = judged {
                                     let step = commitment::admit(&judged, request.card_kind)?;
                                     if (step && !used_step) || (used_step && judged.default) {
                                         return Err("action_needs_card");
                                     }
+                                }
+                                if let Some(sites) = sites {
+                                    action_guard::site(&mut active.channel, tool, arguments, sites, frame, by).await?;
                                 }
                                 if (request.approved_card.is_some() || used_step)
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
@@ -2327,7 +2344,7 @@ mod peer_tests {
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.77.0");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
