@@ -5,6 +5,22 @@ import {
 } from '@hyperneo/shared/types/remote-control';
 import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 
+export function opensInClaudeDesktop(): boolean {
+  const host = window.location.hostname;
+  return (
+    hasNativeSessionLinkOpener() ||
+    ['localhost', '127.0.0.1', '[::1]'].includes(host) ||
+    host.endsWith('.localhost')
+  );
+}
+
+export function openInClaudeDesktop(sessionId: string): Promise<unknown> | undefined {
+  const link = `claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`;
+  if (hasNativeSessionLinkOpener()) return openNativeSessionLink(link);
+  window.location.assign(link);
+  return undefined;
+}
+
 type FollowedSession =
   | { adapter: string; link: string | null; remoteControl?: RemoteControlState | boolean }
   | { ok: false; detail?: string };

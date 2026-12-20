@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
-import { openCheckedClaudeSession } from '../open-claude-session.ts';
+import {
+  openCheckedClaudeSession,
+  openInClaudeDesktop,
+  opensInClaudeDesktop,
+} from '../open-claude-session.ts';
 
 const bridge = 'https://claude.ai/code/session_FreshBridge';
 const source = { adapter: 'claude-desktop', link: bridge, remoteControl: 'on' } as const;
@@ -92,5 +96,43 @@ describe('openCheckedClaudeSession', () => {
     ).toEqual({ state: 'on', opened: true });
     expect(open).not.toHaveBeenCalled();
     expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', { url: bridge });
+  });
+});
+
+describe('openInClaudeDesktop', () => {
+  test('hands the session to the desktop app opener when there is one', async () => {
+    const invoke = vi.fn(async () => undefined);
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    await openInClaudeDesktop('local_abc');
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', {
+      url: 'claude://claude.ai/epitaxy/local_abc',
+    });
+  });
+
+  test('opens the Claude app link from the browser', () => {
+    const assign = vi.fn();
+    vi.stubGlobal('location', { ...window.location, assign });
+    expect(openInClaudeDesktop('local_abc')).toBeUndefined();
+    expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
+  });
+});
+
+describe('opensInClaudeDesktop', () => {
+  test.each([
+    ['localhost', true],
+    ['127.0.0.1', true],
+    ['[::1]', true],
+    ['hyperneo.localhost', true],
+    ['laptop.example.test', false],
+    ['192.168.1.20', false],
+  ])('a browser on %s → %s', (hostname, expected) => {
+    vi.stubGlobal('location', { ...window.location, hostname });
+    expect(opensInClaudeDesktop()).toBe(expected);
+  });
+
+  test('is true inside the desktop app whatever the host', () => {
+    vi.stubGlobal('location', { ...window.location, hostname: 'laptop.example.test' });
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() });
+    expect(opensInClaudeDesktop()).toBe(true);
   });
 });
