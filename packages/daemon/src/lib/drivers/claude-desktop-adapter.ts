@@ -98,6 +98,8 @@ import { claudeInboxText, type ClaudeInboxSubmission } from './claude-inbox.ts';
 import { planWorkPlacement, type GitCheckout } from './work-placement.ts';
 import { usageLimitReset, type DriverLimitRecorder, type DriverLimitText } from './driver-limit.ts';
 import {
+  claudeDeliverySessions,
+  idleDesktopSpare,
   readClaudeSessionOwner,
   readDesktopSpares,
   requireClaudePeerOwner,
@@ -1608,15 +1610,20 @@ export async function resumeIdleClaudeSession(
   message: string,
   deps: ClaudeDesktopAdapterDeps
 ): Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Result<WorkDelivery> }> {
-  const running = (sessions: readonly ClaudeLiveSession[]) =>
-    sessions.some((session) => session.sessionId === record.cliSessionId && session.pid);
+  const owners = (sessions: readonly ClaudeLiveSession[]) =>
+    sessions.filter((session) => session.sessionId === record.cliSessionId);
+  const idleSpare = (sessions: readonly ClaudeLiveSession[]) =>
+    sessions.length === 1 && idleDesktopSpare(sessions[0]);
   const folder = record.cwd ?? record.originCwd ?? deps.homeDir;
   const policy = await readClaudeWorkerSandbox(folder).then(
     (value) => ({ value }),
     settingsPolicyRefusal
   );
   if ('reason' in policy) return policy;
-  if (running(liveSessions)) return { value: liveSessions };
+  const initial = owners(liveSessions);
+  if (initial.length && !idleSpare(initial)) return { value: liveSessions };
+  const worker = await deps.trustedWorker?.(record.sessionId);
+  if (initial.length && !worker) return { value: liveSessions };
   if (!deps.folderExists(folder))
     return {
       reason: reject(
@@ -1638,8 +1645,6 @@ export async function resumeIdleClaudeSession(
         `${record.title} is not running, and in ${record.permissionMode ?? 'default'} permission mode a headless turn cannot get tool approvals. Open it in Claude Desktop: claude://claude.ai/epitaxy/${record.sessionId}`
       ),
     };
-  const recheck = await deps.liveSessions().catch(() => liveSessions);
-  if (running(recheck)) return { value: recheck };
   const settings = policy.value
     ? [
         '--settings',
@@ -1647,7 +1652,7 @@ export async function resumeIdleClaudeSession(
         '--append-system-prompt',
         workerWorkLocationsBrief(folder),
       ]
-    : (await deps.trustedWorker?.(record.sessionId))
+    : worker
       ? ['--settings', JSON.stringify({ env: workerWorkEnvironment(folder) })]
       : [];
   const choice = claudeResumeChoice(
@@ -1655,6 +1660,12 @@ export async function resumeIdleClaudeSession(
     claudeImportedModel(head),
     (await deps.startedIdentity?.(record.sessionId)) ?? null
   );
+  const recheck = await probeLiveClaudeSessions({
+    liveSessions: deps.liveSessionsCurrent ?? deps.liveSessions,
+  });
+  if ('reason' in recheck) return recheck;
+  const current = owners(recheck.value);
+  if (current.length && !(worker && idleSpare(current))) return recheck;
   const turn = await runClaudeTurn(
     [
       'claude',
@@ -1708,8 +1719,10 @@ async function startInDesktop(
   liveSessions: readonly ClaudeLiveSession[],
   deps: ClaudeDesktopAdapterDeps
 ): Promise<{ value: readonly ClaudeLiveSession[] } | { reason: Rejected }> {
-  if (!liveSessions.some((session) => session.sessionId === record.cliSessionId && session.spare))
-    return { value: liveSessions };
+  const target = liveSessions.find((session) => session.sessionId === record.cliSessionId);
+  if (!target?.spare) return { value: liveSessions };
+  if (!idleDesktopSpare(target))
+    return { reason: reject('busy', 'The Claude Desktop session is not idle.') };
   const started = await deps.startSession?.(record.cliSessionId);
   if (started && 'value' in started) return started;
   return {
@@ -1729,7 +1742,7 @@ const runClaudeOwnerSend = (superpipe({})('claude-owner-send') as PipelineAPI)
     'cliSessionId'
   )
   .pipe(resumeIdleClaudeSession, ['record', 'liveSessions', 'message', 'deps'], 'result:outcome')
-  .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')
+  .pipe(claudeDeliverySessions, ['cliSessionId', 'outcome'], 'running')
   .pipe(requireClaudePeerOwner, ['cliSessionId', 'running'], 'result:outcome')
   .pipe(startInDesktop, ['record', 'running', 'deps'], 'result:outcome')
   .pipe((live: readonly ClaudeLiveSession[]) => live, 'outcome', 'running')

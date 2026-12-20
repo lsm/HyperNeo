@@ -114,7 +114,11 @@ try {
     assert(follow.ok && follow.value.delivered, JSON.stringify(follow));
     assert.equal(frames.length, 3);
     assert(frames.at(-1)?.message.content.includes('FOLLOW_RUNNING_TURN'));
-    console.log('PASS: two Desktop frames, one standby resume, one CLI frame alongside a spare');
+    writeFileSync(join(registrations, '9002.json'), JSON.stringify({ ...registration, pid: 9002 }));
+    const conflict = await deliver('TWO_OWNERS');
+    assert(!conflict.ok && conflict.reason === 'unreachable', JSON.stringify(conflict));
+    assert.equal(frames.length, 3);
+    console.log('PASS: two Desktop frames, one standby resume, one CLI frame alongside a spare, two owners refused');
   } else {
   if (!installed) {
     const failedProbe = await send('LIVE_PROBE_FAILURE'); assert(!failedProbe.ok && failedProbe.reason === 'unreachable', JSON.stringify(failedProbe)); assert.equal(frames.length, 0); saveState();
