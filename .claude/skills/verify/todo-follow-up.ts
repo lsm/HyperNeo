@@ -11,6 +11,11 @@ import {
 } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { neoLegacyFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
+import { breakdownId, planBreakdownSteps } from '../../../packages/daemon/src/lib/neo/plan-breakdown.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+
+import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/preferences.ts';
 
 const [revision, mode] = process.argv.slice(2, -1);
 const run = resolve(process.argv.at(-1)!);
@@ -288,6 +293,49 @@ try {
       mode,
       accepted: noChange.ok,
     });
+  }
+  if (plan) {
+    const askId = 'managed-ask';
+    const planId = 'managed-plan';
+    const revision = 'a'.repeat(40);
+    const repo = 'synthetic/design';
+    const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
+    const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
+    service.todos.openMatter({
+      id: askId, sessionId: root, projectId: null, originMessageId: null,
+      title: 'Managed design', request: 'Implement after sign-off.', createdAt: clock,
+    });
+    saveNeoPackPreference(db, 'coding', { kind: 'global', key: '' }, 'watchedRepos', [repo], clock);
+    new CodingPrLedgerRepository(db).replace(repo, [{
+      repo, number: 1, title: 'Design', branch: 'design', head: revision,
+      state: 'approved_green', closedAt: null,
+    }], clock);
+    const managed = service.todos.addTodo(planId, askId, {
+      title: 'Design', instruction: 'Design the change.', doneWhen: 'Merged',
+      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/${repo}/pull/1`] } },
+      named: null, plan: true, approvedAt: clock,
+    }, clock);
+    assert.equal(await service.todos.write('queueBreakdown', planId, revision, managed.updatedAt,
+      'Draft implementation steps.', line, clock), true);
+    const jobId = breakdownId(planId, revision);
+    new NeoTodoSessionRepository(db).bind(jobId, worker, clock);
+    const draft = planBreakdownSteps(jobId, planId, [{
+      title: 'Implement', instruction: 'Build the change.', doneWhen: 'Evidence recorded',
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'managed.md') } }, after: [],
+    }]);
+    assert(draft.value);
+    assert(await service.todos.write('recordBreakdown', jobId, managed.updatedAt, worker,
+      draft.value, line, clock, null));
+    const step = service.todos.getTodo(draft.value[0]!.id)!;
+    assert.equal(step.named, null);
+    service.todos.updateTodo(step, { state: 'done' }, clock);
+    service.todos.updateTodo(managed, { state: 'done' }, clock);
+    const result = (await settle.execute(
+      settle.inputSchema.parse({ matterId: askId, status: 'done', outcome: 'Designed and built' }),
+      caller
+    )) as { ok: boolean; reason?: string };
+    (evidence.checks as unknown[]).push({ name: 'settle after a recorded breakdown', result });
+    assert.equal(result.ok, true, result.reason);
   }
   evidence.passed = true;
 } catch (error) {
