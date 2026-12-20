@@ -46,6 +46,7 @@ async function press(name: string, change: string, shown: object, expected: bool
     tool: 'click',
     arguments: { ...window, session, ui_tree_revision: tree.ui_tree_revision, element_token: tree.elements[0].element_token },
     approvedCard: 'card',
+    cardKind: 'payment',
     cardCompare: 'view',
     paymentFacts: shown,
   };

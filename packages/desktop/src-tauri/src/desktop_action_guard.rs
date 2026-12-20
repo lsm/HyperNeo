@@ -1,7 +1,7 @@
 use super::{
     aim::{self, Frame},
     channel::Channel,
-    commitment::{gate, label, payment_facts, Effect, Input, Judged, Mode},
+    commitment::{gate, label, payment_facts, payment_method_shown, Card, Effect, Input, Judged, Mode},
 };
 use core_foundation::base::{CFType, TCFType};
 use platform_macos::{
@@ -14,9 +14,6 @@ use tokio::time::{timeout_at, Instant};
 const CARD: &str = "action_needs_card";
 const HIDDEN: &str = "target_not_visible";
 const PAYMENT_CHANGED: &str = "payment_changed";
-const VERBS: &str =
-    "pay buy purchase transfer final order send book delete remove confirm submit accept";
-const CHINESE_VERBS: &str = "支付 付款 购买 購買 下单 下單 发送 發送 傳送 预订 預訂 删除 刪除 移除 确认 確認 提交 送出 同意 接受 取消订单 取消訂單";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Key {
@@ -39,62 +36,16 @@ fn activation_key(tool: &str, args: &Value) -> Option<Key> {
     }
 }
 
-fn sensitive_label(label: &str) -> bool {
-    let label = label.trim();
-    if label.to_ascii_lowercase().starts_with("place order") {
-        return true;
-    }
-    let first = label
-        .split(|c: char| !c.is_alphabetic())
-        .find(|word| !word.is_empty());
-    VERBS
-        .split_whitespace()
-        .any(|verb| first.is_some_and(|word| word.eq_ignore_ascii_case(verb)))
-        || CHINESE_VERBS
-            .split_whitespace()
-            .any(|verb| label.starts_with(verb))
-}
-
-fn labelled(element: &Value) -> bool {
-    ["title", "description", "label"]
-        .iter()
-        .find_map(|name| element[*name].as_str())
-        .is_some_and(sensitive_label)
-}
-
-fn text_entry(role: Option<&str>, subrole: Option<&str>, browser_address: bool) -> bool {
-    matches!(role, Some("AXTextField" | "AXTextArea" | "AXComboBox"))
-        && subrole != Some("AXSearchField")
-        && !browser_address
-}
-
-const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
-
-fn protected_element(element: &Value, key: Option<Key>) -> bool {
-    labelled(element)
-        || (key == Some(Key::Return)
-            && text_entry(
-                element["role"].as_str(),
-                element["subrole"].as_str(),
-                element["identifier"] == ADDRESS && element["in_web_content"] != true,
-            ))
-}
-
 unsafe fn take(element: ax::AXUIElementRef) -> CFType {
     CFType::wrap_under_create_rule(element.cast())
 }
 
-unsafe fn labels(element: ax::AXUIElementRef) -> bool {
-    ["AXTitle", "AXDescription"].iter().any(|attr| {
-        ax::copy_string_attr(element, attr).is_some_and(|label| sensitive_label(&label))
-    })
+unsafe fn named(element: ax::AXUIElementRef) -> Value {
+    let text = |key| ax::copy_string_attr(element, key);
+    json!({"role": text("AXRole"), "title": text("AXTitle"), "description": text("AXDescription")})
 }
 
-unsafe fn default_button<T>(
-    app: ax::AXUIElementRef,
-    window: Option<u32>,
-    see: impl Fn(ax::AXUIElementRef) -> T,
-) -> Option<T> {
+unsafe fn default_button(app: ax::AXUIElementRef, window: Option<u32>) -> Option<Value> {
     let windows = match window {
         Some(_) => ax::copy_ax_windows(app),
         None => ax::copy_element_attr(app, "AXFocusedWindow")
@@ -108,33 +59,8 @@ unsafe fn default_button<T>(
         }
         let button = ax::copy_element_attr(el, "AXDefaultButton")?;
         let _owned = take(button);
-        Some(see(button))
+        Some(named(button))
     })
-}
-
-unsafe fn default_button_needs_card(app: ax::AXUIElementRef, window: Option<u32>) -> bool {
-    default_button(app, window, |button| labels(button)).unwrap_or(false)
-}
-
-/// The window's default button as a read row, which Return may press.
-fn default_row(args: &Value, pid: i32, window: Option<u32>) -> Option<Value> {
-    #[cfg(test)]
-    if !super::delivery::live_proof() {
-        return Some(args["fixture_key"]["default"].clone()).filter(|row| !row.is_null());
-    }
-    let _ = args;
-    unsafe {
-        let app = ax::AXUIElementCreateApplication(pid);
-        if app.is_null() {
-            return None;
-        }
-        let _owned = take(app);
-        ax::AXUIElementSetMessagingTimeout(app, 0.25);
-        default_button(app, window, |button| {
-            json!({"role": "AXButton", "title": ax::copy_string_attr(button, "AXTitle"),
-                "description": ax::copy_string_attr(button, "AXDescription")})
-        })
-    }
 }
 
 fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
@@ -185,46 +111,43 @@ unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
     chrome_address(parents, || ax::copy_string_attr(focus, "AXValue"))
 }
 
-fn key_needs_card(args: &Value, pid: i32, window: Option<u32>, key: Key, navigation: bool) -> bool {
-    let untargeted = args["element_token"].is_null();
+/// What macOS itself reports for an input: the default button Return may press, the element under
+/// a point, and whether Chrome's address field has focus.
+fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Value {
     #[cfg(test)]
     if !super::delivery::live_proof() {
-        return (untargeted && protected_element(&args["fixture_key"]["focus"], Some(key)))
-            || (key == Key::Return && labelled(&args["fixture_key"]["default"]));
+        let default = &args["fixture_key"]["default"];
+        assert!(*default != "unreadable");
+        return json!({"default": default, "hit": args["fixture_point"], "address": false});
     }
     unsafe {
         let app = ax::AXUIElementCreateApplication(pid);
         if app.is_null() {
-            return false;
+            return json!({});
         }
         let _owned = take(app);
         ax::AXUIElementSetMessagingTimeout(app, 0.25);
-        if let Some(focus) = untargeted
-            .then(|| ax::copy_element_attr(app, "AXFocusedUIElement"))
-            .flatten()
-        {
+        let ours = |element| {
+            window.is_none_or(|id| {
+                exact_target::element_window_id(element).is_some_and(|owner| owner.is(id))
+            })
+        };
+        let default = returns.then(|| default_button(app, window)).flatten();
+        let focus = navigation.then(|| ax::copy_element_attr(app, "AXFocusedUIElement")).flatten();
+        let address = focus.is_some_and(|focus| {
             let _owned = take(focus);
-            let in_scope = window.is_none_or(|id| {
-                exact_target::element_window_id(focus).is_some_and(|owner| owner.is(id))
+            ours(focus)
+                && ax::copy_string_attr(focus, "AXRole").as_deref() == Some("AXTextField")
+                && ax::copy_string_attr(focus, "AXSubrole").as_deref() != Some("AXSecureTextField")
+                && omnibox(focus)
+        });
+        let hit = screen_point(args, window, frame)
+            .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y))
+            .and_then(|hit| {
+                let _owned = take(hit);
+                ours(hit).then(|| named(hit))
             });
-            if in_scope && labels(focus) {
-                return true;
-            }
-            if in_scope && key == Key::Return {
-                let role = ax::copy_string_attr(focus, "AXRole");
-                let subrole = ax::copy_string_attr(focus, "AXSubrole");
-                let address = ax::copy_string_attr(focus, "AXIdentifier").as_deref()
-                    == Some(ADDRESS)
-                    || (navigation
-                        && role.as_deref() == Some("AXTextField")
-                        && subrole.as_deref() != Some("AXSecureTextField")
-                        && omnibox(focus));
-                if text_entry(role.as_deref(), subrole.as_deref(), address) {
-                    return true;
-                }
-            }
-        }
-        key == Key::Return && default_button_needs_card(app, window)
+        json!({"default": default, "hit": hit, "address": address})
     }
 }
 
@@ -246,28 +169,6 @@ fn screen_point(args: &Value, window: Option<u32>, frame: Option<Frame>) -> Opti
         }
     };
     Some((bounds.x + x * scale_x, bounds.y + y * scale_y))
-}
-
-fn point_needs_card(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>) -> bool {
-    #[cfg(test)]
-    if !super::delivery::live_proof() {
-        return labelled(&args["fixture_point"]);
-    }
-    let Some((x, y)) = screen_point(args, window, frame) else {
-        return false;
-    };
-    unsafe {
-        let Some(hit) = ax::element_at_screen_position(pid, x, y) else {
-            return false;
-        };
-        let _owned = take(hit);
-        if window.is_some_and(|id| {
-            !exact_target::element_window_id(hit).is_some_and(|owner| owner.is(id))
-        }) {
-            return false;
-        }
-        labels(hit)
-    }
 }
 
 async fn read(channel: &mut Channel, args: Value, by: Instant) -> Result<Value, &'static str> {
@@ -308,14 +209,19 @@ fn complete(tree: &Value) -> bool {
 
 /// Match the same unique smallest control as the daemon, without redirecting the click.
 fn click_target<'a>(tree: &'a Value, args: &Value) -> Option<&'a Value> {
-    let rows = tree["elements"].as_array()?;
     if let Some(token) = args["element_token"].as_str() {
-        return rows.iter().find(|row| row["element_token"] == token);
+        return tree["elements"].as_array()?.iter().find(|row| row["element_token"] == token);
     }
-    let (_, x, y) = aim::target(args)?;
     let scale = tree["screenshot_scale"].as_f64().filter(|s| *s > 0.0)?;
-    let x = x / scale + tree["window_bounds"]["x"].as_f64()?;
-    let y = y / scale + tree["window_bounds"]["y"].as_f64()?;
+    under(tree, args, (1.0 / scale, 1.0 / scale))
+}
+
+/// The unique smallest control under the point, at the given screen points per pixel.
+fn under<'a>(tree: &'a Value, args: &Value, scale: (f64, f64)) -> Option<&'a Value> {
+    let rows = tree["elements"].as_array()?;
+    let (_, x, y) = aim::target(args)?;
+    let x = x * scale.0 + tree["window_bounds"]["x"].as_f64()?;
+    let y = y * scale.1 + tree["window_bounds"]["y"].as_f64()?;
     let mut hits = rows
         .iter()
         .filter_map(|row| {
@@ -574,13 +480,18 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// Judge a click, key press or code entry; other inputs are not gated. A read that stays
-/// incomplete counts as a payment page on which a payment method has appeared.
+/// incomplete counts as a payment page on which a payment method has appeared. `aims` says the
+/// host may press the control a click is aimed at, which is then the one judged.
+#[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
+    bundle: &Value,
     tool: &str,
     args: &Value,
     effect: Option<Effect>,
     seen: bool,
+    frame: Option<Frame>,
+    aims: bool,
     by: Instant,
 ) -> Result<Option<Judged>, &'static str> {
     let key = activation_key(tool, args);
@@ -614,35 +525,58 @@ pub(super) async fn commitment(
     let Some(tree) = tree else {
         channel.payment_shown = true;
         let card = gate(&Input::Press(&none), effect, Mode::Step, true, None);
-        return Ok(Some(Judged { card, label: String::new(), read: false }));
+        return Ok(Some(Judged { card, label: String::new(), read: false, default: false }));
     };
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let target = if token {
+    let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
+    let mut pressed = None;
+    if let (true, Some(frame), Some((_, x, y))) = (aims && tool == "click", frame, aim::target(args)) {
+        match aim::choose(&json!({"structuredContent": &tree}), frame, (x, y)) {
+            Some(aim::Aim::Press(token)) => {
+                pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
+            }
+            Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
+            _ => {}
+        }
+    }
+    let found = if token {
         rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])
     } else if key.is_none() && text.is_none() {
-        click_target(&tree, args)
+        pressed.or_else(|| match frame {
+            Some(frame) => under(&tree, args, (frame[4], frame[5])),
+            None => click_target(&tree, args),
+        })
     } else {
         rows.iter().find(|row| row["focused"] == true)
-    }
-    .unwrap_or(&none);
+    };
     let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
-    let window = args["window_id"].as_u64().and_then(|id| u32::try_from(id).ok());
-    let default = match pid.filter(|_| returns) {
-        Some(pid) => {
-            let args = args.clone();
-            let found = tokio::task::spawn_blocking(move || default_row(&args, pid, window));
-            timeout_at(by, found).await.ok().and_then(Result::ok).flatten()
-        }
-        None => None,
+    let window = args["window_id"].as_u64().or(tree["window_id"].as_u64()).and_then(|id| u32::try_from(id).ok());
+    let mut system = json!({});
+    if let Some(pid) = pid.filter(|_| returns || (pointed && pressed.is_none())) {
+        let args = args.clone();
+        let navigation = chrome_return(bundle, &args, key);
+        let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns, navigation));
+        system = timeout_at(by, asked).await.ok().and_then(Result::ok).ok_or("target_unverified")?;
+    }
+    let mut target = found.cloned().unwrap_or(json!({}));
+    if system["address"] == true {
+        target["automation_id"] = json!(super::commitment::ADDRESS);
+    }
+    let judge = |input: &Input| gate(input, effect, Mode::Step, seen, Some(&tree));
+    let default = Some(&system["default"]).filter(|row| row.is_object());
+    let hit = Some(&system["hit"]).filter(|row| row.is_object());
+    let input = match (code, returns) {
+        (true, _) => Input::Code(&target),
+        (_, true) => Input::Return { field: &target, default },
+        _ => Input::Press(&target),
     };
-    let button = ["AXButton", "AXLink"].iter().any(|role| target["role"] == *role);
-    let input = match (code, returns && !button) {
-        (true, _) => Input::Code(target),
-        (_, true) => Input::Return { field: target, default: default.as_ref() },
-        _ => Input::Press(target),
-    };
-    let card = gate(&input, effect, Mode::Step, seen, Some(&tree));
-    Ok(Some(Judged { card, label: label(target), read: true }))
+    let unresolved = found.is_none() && system["address"] != true && ((pointed && hit.is_none()) || (returns && !token));
+    let paid = seen || payment_method_shown(&tree);
+    let card = judge(&input)
+        .max(hit.and_then(|row| judge(&Input::Press(row))))
+        .max(unresolved.then_some(if paid { Card::Unclear } else { Card::Step }));
+    let default = default.is_some_and(|row| judge(&Input::Press(row)).is_some());
+    Ok(Some(Judged { card, label: label(&target), read: true, default }))
 }
 
 pub(super) struct Grant {
@@ -719,10 +653,8 @@ impl Grant {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn preflight(
     channel: &mut Channel,
-    bundle: &Value,
     tool: &str,
     args: &mut Value,
     frame: Option<Frame>,
@@ -740,9 +672,6 @@ pub(super) async fn preflight(
         return Err(CARD);
     }
 
-    let mut window = args["window_id"]
-        .as_u64()
-        .and_then(|id| u32::try_from(id).ok());
     let token = args["element_token"].is_string();
     let mut raises = false;
     let mut granted = false;
@@ -769,14 +698,6 @@ pub(super) async fn preflight(
         if let Some(grant) = grant {
             granted = grant.matches(tool, args, current, element, by).await;
         }
-        if !granted && protected_element(element, key) {
-            return Err(CARD);
-        }
-        window = window.or_else(|| {
-            current["window_id"]
-                .as_u64()
-                .and_then(|id| u32::try_from(id).ok())
-        });
     } else if let (true, Some(frame), Some((_, x, y))) =
         (may_aim && tool == "click", frame, aim::target(args))
     {
@@ -791,9 +712,6 @@ pub(super) async fn preflight(
                 if row.is_some_and(|row| !aim::visible(&body, row)) {
                     return Err(HIDDEN);
                 }
-                if row.is_some_and(labelled) {
-                    return Err(CARD);
-                }
             }
             if aim == aim::Aim::Ambiguous {
                 return Err("ambiguous_target");
@@ -801,28 +719,10 @@ pub(super) async fn preflight(
             raises = aim == aim::Aim::Raises;
             if !raises {
                 *args = aim::aimed(args, aim);
-                return Ok((false, false));
             }
         }
     }
 
-    let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
-    if let Some(pid) = pid.filter(|_| key.is_some() || (pointer && !token)) {
-        let navigation = chrome_return(bundle, args, key);
-        let args = args.clone();
-        let checked = tokio::task::spawn_blocking(move || match key {
-            Some(key) => key_needs_card(&args, pid, window, key, navigation),
-            None => point_needs_card(&args, pid, window, frame),
-        });
-        if timeout_at(by, checked)
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .ok_or("target_unverified")?
-        {
-            return Err(CARD);
-        }
-    }
     Ok((raises, granted))
 }
 

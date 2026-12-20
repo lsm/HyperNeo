@@ -147,7 +147,7 @@ def verify(root, evidence, browser_pid, expected_count, guard=False):
             assert 'Send count: 0' in unchanged, unchanged
             target = dict(window, element_token=f'{current}:{draft}', key='Return')
             assert idle_seconds() >= 5, 'The Mac is in use'
-            approved = dispatch('press_key', target, approvedCard='fixture-approval')
+            approved = dispatch('press_key', target, approvedCard='fixture-approval', cardKind='send')
             (evidence / 'approved.json').write_text(json.dumps(approved, indent=2) + '\n')
             assert approved['dispatched'], approved
             after, _ = read_window('after')

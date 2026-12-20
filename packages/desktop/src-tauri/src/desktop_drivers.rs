@@ -1420,14 +1420,16 @@ impl Drivers {
                         arguments["delivery_mode"] = json!("background");
                     }
                     let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
-                    let gated = effect.is_some();
+                    let aims = request.approved_card.is_none();
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
-                    let mut step_needed = false;
-                    if let Some(args) = arguments.as_ref().filter(|_| gated) {
+                    let (mut step_needed, mut default_needs_card) = (false, false);
+                    if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
-                        match action_guard::commitment(&mut active.channel, tool, args, effect, seen, by).await {
+                        let frame = active.frame(args);
+                        match action_guard::commitment(&mut active.channel, &bundle, tool, args, effect, seen, frame, aims, by).await {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
+                                default_needs_card = judged.default;
                                 match commitment::admit(&judged, request.card_kind) {
                                     Ok(step) => step_needed = step,
                                     Err(reason) => {
@@ -1438,7 +1440,7 @@ impl Drivers {
                             }
                             Ok(None) => {}
                             Err(reason) => {
-                                acting.settled = self.retire(&worker_id, &mut worker).await.is_ok();
+                                acting.settled = reason != "desktop_timeout" || self.retire(&worker_id, &mut worker).await.is_ok();
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
@@ -1460,17 +1462,13 @@ impl Drivers {
                             scope: scope.clone(), plan, until: Instant::now() + Duration::from_secs(600),
                         });
                         let frame = active.frame(args);
-                        let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope);
+                        let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope && !default_needs_card);
                         match action_guard::preflight(
-                            &mut active.channel, &bundle, tool, args, frame, deadline.min(Instant::now() + limit), true, grant,
+                            &mut active.channel, tool, args, frame, deadline.min(Instant::now() + limit), true, grant,
                         ).await {
                             Ok((bring_forward, granted)) => {
                                 raises = bring_forward;
                                 used_step = granted;
-                                if (pending.is_some() || step_needed) && !used_step {
-                                    acting.settled = true;
-                                    return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
-                                }
                             },
                             Err(reason) => {
                                 acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
@@ -1478,6 +1476,10 @@ impl Drivers {
                                 return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                             }
                         }
+                    }
+                    if (pending.is_some() || step_needed) && !used_step {
+                        acting.settled = true;
+                        return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1610,12 +1612,11 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if gated {
-                                    let judged = action_guard::commitment(&mut active.channel, tool, arguments, effect, seen, by).await?;
-                                    if let Some(judged) = judged {
-                                        if commitment::admit(&judged, request.card_kind)? && !used_step {
-                                            return Err("action_needs_card");
-                                        }
+                                let judged = action_guard::commitment(&mut active.channel, &bundle, tool, arguments, effect, seen, frame, false, by).await?;
+                                if let Some(judged) = judged {
+                                    let step = commitment::admit(&judged, request.card_kind)?;
+                                    if (step && !used_step) || (used_step && judged.default) {
+                                        return Err("action_needs_card");
                                     }
                                 }
                                 if (request.approved_card.is_some() || used_step)
@@ -1628,7 +1629,7 @@ impl Drivers {
                                 }
                                 let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
                                 let (_, granted) = action_guard::preflight(
-                                    &mut active.channel, &bundle, tool, arguments, frame, by, false, grant,
+                                    &mut active.channel, tool, arguments, frame, by, false, grant,
                                 ).await?;
                                 if used_step && !granted {
                                     return Err("action_needs_card");
