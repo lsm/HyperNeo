@@ -10,6 +10,7 @@ import { neoFrontTargetsReads } from '../../storage/repositories/neo-front-targe
 import type { NeoService } from './service.ts';
 
 const WAITING_AFTER_MS = 2 * 60 * 60 * 1000;
+const HELD_AFTER_MS = 24 * 60 * 60 * 1000;
 const log = new Logger('neo-dropped-work');
 
 async function readCounts(service: NeoService, now: number) {
@@ -17,6 +18,7 @@ async function readCounts(service: NeoService, now: number) {
   return {
     'stalled asks': (await service.todos.read('listStalledMatters', now - STALLED_ASK_AFTER_MS))
       .length,
+    'cards held >1d': await service.todos.read('countHeldCards', now - HELD_AFTER_MS),
     'todos waiting >2h': todos.filter(
       (todo) => todo.state === 'todo' && todo.updatedAt <= now - WAITING_AFTER_MS
     ).length,

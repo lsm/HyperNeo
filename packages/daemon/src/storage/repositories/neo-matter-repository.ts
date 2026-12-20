@@ -2314,6 +2314,14 @@ export class NeoMatterRepository {
     return this.listQuestionsForMatters(ask.parentId ? [ask.parentId, ask.id] : [ask.id]);
   }
 
+  countHeldCards(before: number): number {
+    return (
+      this.db
+        .prepare("SELECT COUNT(*) AS n FROM neo_questions WHERE state = 'open' AND held_at <= ?")
+        .get(before) as { n: number }
+    ).n;
+  }
+
   hasOpenQuestion(id: string): boolean {
     const todo = this.getTodo(id);
     return !!todo && neoTodoCovered(todo, this.todoCards(todo));
@@ -2468,6 +2476,7 @@ export const neoTodoReads = defineRepositoryOp(
     'openQuestionChecks',
     'openActionCards',
     'hasOpenQuestion',
+    'countHeldCards',
     'snapshot',
     'planContext',
     'planCheckFacts',
