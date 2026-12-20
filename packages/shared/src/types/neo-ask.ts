@@ -243,6 +243,17 @@ export interface NeoQuestionActionSnapshot {
   target: Pick<NeoQuestionActionRow, 'role' | 'label'> & { at: number[]; scroll_path: number[] };
   rows: NeoQuestionActionRow[];
   deleteItem?: NeoQuestionActionRow & { dialogs: [] };
+  payment?: NeoPaymentFacts;
+}
+
+export interface NeoPaymentFacts {
+  address: string | null;
+  button: [string, string];
+  amount: [string, string] | null;
+  numbers: string[];
+  payee: string[];
+  method: string[];
+  choices: [string, unknown][];
 }
 
 export interface NeoQuestionClipboardSnapshot {
@@ -263,6 +274,7 @@ export interface NeoQuestionAction {
   kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard' | 'step';
   app: string;
   summary: string;
+  payment?: { amount: string; currency: string; method: string; payee?: string };
   call: { tool: string; args: Record<string, unknown> };
   snapshot?: NeoQuestionActionSnapshot | NeoQuestionClipboardSnapshot;
   outcome?: NeoQuestionActionOutcome;

@@ -504,25 +504,37 @@ pub(super) async fn revision(
         args["ui_tree_revision"] = next.clone();
     }
     if let Some(facts) = facts {
-        let located = current["elements"].as_array().into_iter().flatten().find(|row| {
-            current["located"].is_u64() && row["walk_order"] == current["located"]
-        });
-        let (pid, window) = (args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()), u32::try_from(id).ok());
-        let address = match pid.zip(window) {
-            Some((pid, window)) => timeout_at(by, tokio::task::spawn_blocking(move || document(pid, window)))
-                .await
-                .ok()
-                .and_then(Result::ok)
-                .flatten(),
-            None => None,
-        };
         if !approval_read(previous, current)
-            || located.is_none_or(|row| payment_facts(current, row, address.as_deref()) != *facts)
+            || read_facts(current, by).await.as_ref() != Some(facts)
         {
             return Err(PAYMENT_CHANGED);
         }
     }
     Ok(())
+}
+
+/// The payment facts of a read that located its target, as a payment card shows and sends them.
+pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
+    let located = tree["elements"]
+        .as_array()?
+        .iter()
+        .find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])?;
+    let pid = tree["pid"].as_i64().and_then(|p| i32::try_from(p).ok());
+    let window = tree["window_id"]
+        .as_u64()
+        .and_then(|w| u32::try_from(w).ok());
+    let address = match pid.zip(window) {
+        Some((pid, window)) => timeout_at(
+            by,
+            tokio::task::spawn_blocking(move || document(pid, window)),
+        )
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .flatten(),
+        None => None,
+    };
+    Some(payment_facts(tree, located, address.as_deref()))
 }
 
 pub(super) struct Grant {

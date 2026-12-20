@@ -1,0 +1,32 @@
+# Show and send the checked payment on a payment card
+
+Use macOS with Finder running, Bun 1.5.0, Playwright in `NODE_PATH` and
+`VERIFY_BROWSER` set if needed. An isolated daemon with a paired browser drives
+the embedded Desktop host and a fake driver that shows a page with an amount
+due. Finder supplies the process and window identity only. No GUI input is sent
+and no provider or model port is used.
+
+```sh
+(cd packages/web && bunx vite build --outDir "$VERIFY_WEB_DIST" --emptyOutDir) &&
+  cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \
+    --bin desktop-driver-fixture -- --cfg test &&
+  python3 .claude/skills/verify/desktop-approved-click.py \
+    "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
+    .claude/skills/verify/desktop-payment-card.ts
+```
+
+Set `VERIFY_WEB_DIST` and `EVIDENCE` to absolute folders outside the checkout.
+
+A worker's payment card without `payment`, with an amount the page does not
+show or with a method that is not the selected one, opens no card. When the amount due changes while a card is open, that card
+closes by itself. With the amount on the page, the card shows the site,
+amount, payee and method. Approve it in the browser after other text on the page
+changed: the input is sent. Approve a second card after the amount due changed:
+nothing is sent and the card ends as `payment_changed`. Approve a third after a
+text field's value changed: nothing is sent.
+
+Expect exit zero, `sent=1` and `driver_clicks=1`. Keep the `payment-card-*.png`
+screenshots from `EVIDENCE`.
+
+On the daemon from before this change, the same card without `payment` shows no
+amount, and the approved press ends as `stale_revision`.

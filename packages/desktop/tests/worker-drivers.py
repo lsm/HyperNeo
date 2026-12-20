@@ -131,6 +131,12 @@ with channel.makefile('rb') as stream:
                     {'role': 'AXStaticText', 'walk_order': 5, 'depth': 1, 'value': 'Amount due'},
                     {'role': 'AXStaticText', 'walk_order': 6, 'depth': 1,
                      'value': '$45.00' if change == 'amount' or moved else '$42.00'}]
+                if os.path.exists(os.path.join(os.path.dirname(home), 'payment-choices')):
+                    tree['elements'] += [
+                        {'role': 'AXRadioButton', 'walk_order': at, 'depth': 1, 'element_index': at, 'label': label,
+                         'value': value, 'element_token': f's{revision:08x}:{at}',
+                         'frame': {'x': 110, 'y': 60 * at, 'w': 200, 'h': 30}}
+                        for at, label, value in ((7, 'Visa ending in 4242', '1'), (8, 'Mastercard ending in 1111', '0'))]
             if change == 'retry' and os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                 button['label'] = 'Remove'
             if arguments.get('locate') and change != 'replaced':
@@ -2355,8 +2361,10 @@ open(sys.argv[2], 'w').write(reply.decode())
         def press(change, shown=facts, **fixture):
             (self.work / 'click-revision').write_text(change)
             (self.work / 'ui-moved').unlink(missing_ok=True)
+            locate = dict(element_token='s00000001:0', session='hyperneo-approval-fixture')
             read = self.dispatch('get_window_state', dict(window, session='hyperneo-approval-fixture', max_elements=600,
-                                 tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+                                 tree_format='elements', locate=locate), workDir=str(self.work))['result']['structuredContent']
+            self.assertEqual(read['payment_facts'], facts)
             args = dict(window, session='hyperneo-approval-fixture', ui_tree_revision=read['ui_tree_revision'],
                         element_token=read['elements'][0]['element_token'], **fixture)
             return self.dispatch('click', args, workDir=str(self.work), approvedCard='card', cardCompare='view',

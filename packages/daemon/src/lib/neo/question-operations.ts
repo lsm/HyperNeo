@@ -12,6 +12,9 @@ import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
 import {
   ClipboardActionSnapshot,
   DeleteDialog,
+  PaymentFacts,
+  PaymentStated,
+  paymentMethod,
   StepPlan,
   WorkerActionBase,
   WorkerActionSchema,
@@ -160,7 +163,26 @@ function workerActionCard(
     delete: ['Delete', '删除'],
     clipboard: ['Clipboard', '剪贴板'],
   }[action.kind];
-  return { text: `${kind[zh ? 1 : 0]} · ${action.app}\n${action.summary}`, options };
+  const lines = [`${kind[zh ? 1 : 0]} · ${action.app}`, ...paymentCardLines(action, zh)];
+  return { text: [...lines, action.summary].join('\n'), options };
+}
+
+function paymentCardLines({ snapshot, app }: NeoQuestionAction, zh: boolean) {
+  const facts = snapshot && 'window' in snapshot ? snapshot.payment : undefined;
+  if (!facts?.amount) return [];
+  const url = facts.address ? URL.parse(facts.address) : null;
+  const selected = paymentMethod(facts);
+  const method =
+    ('value' in selected && selected.value) || (zh ? '页面未显示' : 'not shown on the page');
+  const [amount, payee, shown] = zh
+    ? ['金额：', '收款方：', '付款方式：']
+    : ['Amount: ', 'Payee: ', 'Method: '];
+  return [
+    url?.origin ?? app,
+    `${amount}${facts.amount.join(' ')}`,
+    `${payee}${[url?.hostname ?? app, ...facts.payee].join(' · ')}`,
+    `${shown}${method}`,
+  ];
 }
 
 export const expectedReportLanguage = (configured: LanguageSetting | undefined) =>
@@ -685,7 +707,13 @@ export const NeoQuestionSchema = z.object({
     plan: StepPlan.optional(),
     confirm: DeleteDialog.optional(),
     confirmText: z.string().optional(),
-    snapshot: z.union([DesktopApprovalSnapshot, ClipboardActionSnapshot]).optional(),
+    payment: PaymentStated.optional(),
+    snapshot: z
+      .union([
+        DesktopApprovalSnapshot.extend({ payment: PaymentFacts.optional() }),
+        ClipboardActionSnapshot,
+      ])
+      .optional(),
     call: z.object({ tool: z.string(), args: z.record(z.string(), z.unknown()) }),
     outcome: z
       .union([

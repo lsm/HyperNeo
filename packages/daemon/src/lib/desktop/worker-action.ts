@@ -1,5 +1,6 @@
 import type {
   DeleteFollowup,
+  NeoPaymentFacts,
   NeoQuestionAction,
   NeoQuestionClipboardSnapshot,
 } from '@hyperneo/shared/types/neo-ask';
@@ -7,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
@@ -66,6 +68,95 @@ const Detail = z
   .min(1)
   .max(100)
   .regex(/^[^\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+$/u);
+export const PaymentStated = z.strictObject({
+  amount: Detail,
+  currency: Detail,
+  method: Detail,
+  payee: Detail.optional(),
+});
+export const PaymentFacts = z.strictObject({
+  address: z.string().nullable(),
+  button: z.tuple([z.string(), z.string()]),
+  amount: z.tuple([z.string(), z.string()]).nullable(),
+  numbers: z.array(z.string()),
+  payee: z.array(z.string()),
+  method: z.array(z.string()),
+  choices: z.array(z.tuple([z.string(), z.unknown()])),
+});
+const CURRENCIES: Record<string, string[]> = {
+  $: ['usd', 'cad', 'aud', 'nzd', 'hkd', 'sgd'],
+  '€': ['eur'],
+  '£': ['gbp'],
+  '¥': ['cny', 'jpy'],
+  '￥': ['cny', 'jpy'],
+  '₹': ['inr'],
+  元: ['cny'],
+};
+const amountValue = (text: string) =>
+  Number(
+    text
+      .replace(/[^\d.,]/g, '')
+      .replace(/[.,](?=\d{1,2}$)/, '#')
+      .replace(/[.,]/g, '')
+      .replace('#', '.')
+  );
+
+export function paymentMethod({
+  method,
+  choices,
+}: NeoPaymentFacts): { value?: string } | { reason: string } {
+  const names = (text: string) => !!text && method.some((shown) => shown.includes(text));
+  const offered = choices.flatMap(([label, state]) => {
+    const value = String(state ?? '').toLowerCase();
+    const toggle = /^(0|1|true|false|)$/.test(value);
+    if (!toggle) return names(value) ? [{ name: value, selected: true }] : [];
+    return names(label) ? [{ name: label, selected: value === '1' || value === 'true' }] : [];
+  });
+  if (!offered.length) return { value: new Set(method).size === 1 ? method[0] : undefined };
+  const selected = new Set(offered.filter((one) => one.selected).map(({ name }) => name));
+  if (selected.size !== 1) return { reason: 'the page does not show one selected payment method' };
+  return { value: [...selected][0] };
+}
+
+export function checkPaymentFacts(
+  stated: NeoQuestionAction['payment'],
+  facts: NeoPaymentFacts | undefined
+): { value: NeoPaymentFacts } | { reason: string } {
+  if (!stated)
+    return {
+      reason:
+        'payment_facts_required: add question.action.payment {amount, currency, method, payee?} as the page shows them.',
+    };
+  const unverified = (what: string) => ({
+    reason: `payment_not_verified: ${what}. Hand the final press to the human.`,
+  });
+  if (!facts?.amount) return unverified('the page shows no single amount due');
+  const [amount, unit] = facts.amount;
+  const currency = stated.currency.toLowerCase();
+  if (amountValue(stated.amount) !== amountValue(amount))
+    return unverified(`the page shows ${amount} ${unit}`);
+  if (
+    currency !== unit &&
+    !CURRENCIES[unit]?.includes(currency) &&
+    !CURRENCIES[currency]?.includes(unit)
+  )
+    return unverified(`the page shows the currency ${unit}`);
+  const shows = (list: string[], text: string) =>
+    list.some((shown) => shown.includes(text.toLowerCase()));
+  const method = paymentMethod(facts);
+  if ('reason' in method) return unverified(method.reason);
+  const methods = method.value ? [method.value] : facts.method;
+  if (methods.length && !shows(methods, stated.method))
+    return unverified(`the page shows the method ${methods.join(', ')}`);
+  const host = facts.address ? (URL.parse(facts.address)?.hostname ?? '') : '';
+  if (stated.payee && !shows([...facts.payee, host], stated.payee))
+    return unverified(`the page names the payee ${[host, ...facts.payee].join(', ')}`);
+  return { value: facts };
+}
+
+const approvedPayment = ({ snapshot }: Pick<NeoQuestionAction, 'snapshot'>) =>
+  snapshot && 'window' in snapshot ? snapshot.payment : undefined;
+
 const normalizeStepText = (text: string) => text.normalize('NFKC').replaceAll('_', ' ');
 const commitment =
   /\b(pay(?:ment|now)?|buy(?:now)?|purchase|(?:place)?order|delete|remove|send|transfer|final|checkout|terms|agree|subscribe|cancel|save)\b/i;
@@ -96,6 +187,7 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
   WorkerActionBase.extend({
     kind: z.enum(['payment', 'account', 'send', 'delete', 'step']),
     plan: StepPlan.optional(),
+    payment: PaymentStated.optional(),
     confirm: DeleteDialog.optional(),
     call: DesktopCallInput.refine(
       (call) =>
@@ -107,7 +199,8 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
           'An action that needs approval cannot request repeat or copy tracking or use a clipboard tool.',
       }
     ),
-  }).refine(({ confirm, kind, plan, call: { tool, args } }) => {
+  }).refine(({ confirm, kind, plan, payment, call: { tool, args } }) => {
+    if (payment && kind !== 'payment') return false;
     if (kind !== 'step') return !plan && (!confirm || (kind === 'delete' && tool === 'click'));
     return (
       !confirm &&
@@ -190,7 +283,7 @@ function planActionRead(
         max_elements: 600,
         ...(action.confirm && { verbose: true }),
         ...(typeof element_token === 'string' &&
-          !stored && {
+          (!stored || approvedPayment({ snapshot: stored })) && {
             locate: { element_token, session: args.session },
           }),
       },
@@ -261,16 +354,38 @@ async function reviewRead(
   if (action.kind === 'clipboard')
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
+  const approved = approvedPayment({ snapshot: stored });
   const read = approvalSnapshot(
     reply.structuredContent,
     action.call,
     stored,
     action.confirm,
-    byLabel
+    byLabel || !!approved
   );
   if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
     return approvalReadFailure(read.reason, dataDir);
   if (!read.value) return { reason: read.reason };
+  const shown = z
+    .object({ payment_facts: PaymentFacts.optional().catch(undefined) })
+    .safeParse(reply.structuredContent).data?.payment_facts;
+  if (
+    approved &&
+    stored &&
+    (!sameActionCard(action.kind, stored, read.value.snapshot) ||
+      (shown &&
+        !isDeepStrictEqual({ ...shown, address: shown.address ?? approved.address }, approved)))
+  )
+    return { reason: 'context_changed' };
+  if (
+    action.kind === 'payment' &&
+    !stored &&
+    (await readDesktopAppBuild(dataDir))?.features.includes('paymentRead')
+  ) {
+    const payment = checkPaymentFacts(action.payment, shown);
+    if ('reason' in payment) return payment;
+    const snapshot = { ...read.value.snapshot, payment: payment.value };
+    return { value: { ...read.value, snapshot, plan, session } };
+  }
   if (action.kind === 'step') {
     const first = action.plan?.steps[0];
     if (
@@ -451,6 +566,7 @@ async function prepareWorkerActionAttempt(
   if (expectedWorkDir !== undefined && scope.workDir !== expectedWorkDir)
     return { refused: 'target_changed' };
   const { tool, args } = action.call;
+  const paymentFacts = approvedPayment(action);
   const byView = CARD_VIEW_KINDS.has(action.kind) && typeof args.element_token === 'string';
   const stored = action.snapshot;
   const read = await readWorkerActionSnapshot(action, scope, stored, deadline, byView).catch(
@@ -464,10 +580,11 @@ async function prepareWorkerActionAttempt(
     !sameActionCard(action.kind, stored, read.snapshot)
   )
     return { refused: 'context_changed' };
-  const cardCompare =
-    byView &&
-    tool === 'click' &&
-    (await readDesktopAppBuild(scope.dataDir))?.features.includes('approvedCardView')
+  const cardCompare = paymentFacts
+    ? 'values'
+    : byView &&
+        tool === 'click' &&
+        (await readDesktopAppBuild(scope.dataDir))?.features.includes('approvedCardView')
       ? action.kind === 'step'
         ? 'view'
         : 'values'
@@ -515,6 +632,7 @@ async function prepareWorkerActionAttempt(
           approvedCard,
           ...(action.kind === 'step' && { stepPlan: action.plan }),
           ...(cardCompare && { cardCompare }),
+          ...(paymentFacts && { paymentFacts }),
           deadline,
           dispatchByMs: expiresAt,
           ...call,

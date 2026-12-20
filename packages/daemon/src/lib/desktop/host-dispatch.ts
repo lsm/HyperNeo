@@ -1,4 +1,4 @@
-import type { NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
+import type { NeoPaymentFacts, NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
@@ -86,6 +86,7 @@ export function dispatchDesktopCall(
     approvedCard?: string;
     stepPlan?: NeoQuestionAction['plan'];
     cardCompare?: 'view' | 'values';
+    paymentFacts?: NeoPaymentFacts;
     expectedChangeCount?: number;
     destination?: string;
     matter?: string;
