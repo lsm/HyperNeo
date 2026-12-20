@@ -3,7 +3,8 @@ import { createConnection, createServer } from 'node:net';
 import { appendFileSync, chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 const repo = resolve(import.meta.dir, '../../..');
-const installed = process.argv[2] === 'desktop';
+const worker = process.argv[2] === 'worker';
+const installed = worker || process.argv[2] === 'desktop';
 const { createDaemonApp } = await import(join(repo, 'packages/daemon/src/app.ts'));
 const { getConfig } = await import(join(repo, 'packages/daemon/src/config.ts'));
 const { createLocalSocket } = await import(join(repo, 'packages/daemon/src/lib/pairing/local-credential.ts'));
@@ -88,6 +89,25 @@ try {
     ws!.addEventListener('message', receive);
     ws!.send(JSON.stringify({ id: requestId, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name: 'work.send', input: { ref: { adapter, id: target }, from: 'session:synthetic-origin', message: label } }, timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
+  if (worker) {
+    app.db.getDatabase().prepare("INSERT INTO work_started_sessions (adapter, id, started_at, kind) VALUES ('claude-desktop', ?, ?, 'worker')").run(`local_${id}`, Date.now());
+    const deliver = (label: string) => send(label, 'claude-desktop', `local_${id}`);
+    for (const status of ['idle', 'busy']) {
+      state.status = status; saveState();
+      const active = await deliver(`ACTIVE_${status}`);
+      assert(active.ok && active.value.delivered, JSON.stringify(active));
+    }
+    assert.equal(frames.length, 2);
+    state.status = 'idle'; saveState(); saveRegistration({ ...registration, spare: true });
+    writeFileSync(join(run, 'home', '.claude', 'settings.json'), JSON.stringify({ permissions: { deny: ['mcp__ccd_session_mgmt__send_message'] } }));
+    const result = await deliver('CONTINUE_WORKER');
+    assert(result.ok && result.value.delivered, JSON.stringify(result));
+    assert.equal(frames.length, 2);
+    const turns = readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(event => event.kind === 'headless-turn');
+    assert.deepEqual(turns.map(turn => turn.target), [id]);
+    assert.equal(readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'user' && row.message.content === 'CONTINUE_WORKER').length, 1);
+    console.log('PASS: two live frames, one standby resume, one continue input');
+  } else {
   if (!installed) {
     const failedProbe = await send('LIVE_PROBE_FAILURE'); assert(!failedProbe.ok && failedProbe.reason === 'unreachable', JSON.stringify(failedProbe)); assert.equal(frames.length, 0); saveState();
   }
@@ -201,6 +221,7 @@ try {
   const receiptJobs = raw.query("SELECT queue, status, payload FROM job_queue WHERE payload LIKE '%Claude inbox transport fact%'").all();
   observed.push({ result: 'pass', installed, syntheticPeer: true, expiryMs: 250, port: app.server.port, receiptJobs });
   console.log(`PASS: isolated daemon ${installed ? 'registered Desktop live/unstarted/dead starter replaced/stopped/CLI-owned' : 'Desktop absent; CLI default/auto/plan/bypass; unknown mode; hold/refuse without resend'}; owner uniqueness and wrong-id refusal.`);
+  }
 } finally {
   for (const timer of timers) clearTimeout(timer);
   ws?.close(); await app?.cleanup(); await new Promise<void>(done => peer.close(() => done()));
