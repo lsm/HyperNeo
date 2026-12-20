@@ -1,0 +1,160 @@
+import type { KeyObject } from 'node:crypto';
+import { replySession } from 'hyperneo-relay';
+import { challengeResponse, readRelayEnvelope, relayEnvelope } from './relay-wire.ts';
+
+const socketCap = 4 * 1024 * 1024;
+type Pin = { peer: Uint8Array; credential: Uint8Array };
+type Session = Awaited<ReturnType<typeof replySession>>['session'];
+type Phone = { receive(frame: Buffer): void; close(): void };
+type Peer = { phone: Phone; close(notify?: boolean): void };
+export type RelayFlow = {
+  current(): boolean;
+  canWrite(): boolean;
+  send(frame: Uint8Array): void;
+  close(): void;
+};
+type Options = {
+  dial(): WebSocket;
+  endpoint: Buffer;
+  signingKey: KeyObject;
+  staticSeed: Uint8Array;
+  pin(id: string): Pin | undefined;
+  attach(id: string, session: Session, flow: RelayFlow): Phone;
+};
+
+export function startRelayLink(options: Options) {
+  const { endpoint, signingKey } = options;
+  const peers = new Map<string, Peer>();
+  let socket: WebSocket | undefined;
+  let stopped = false;
+  let attempt = 0;
+  let retry: ReturnType<typeof setTimeout>;
+  function reconnect() {
+    if (stopped) return;
+    const delay = Math.min(30_000, 500 * 2 ** attempt++);
+    retry = setTimeout(dial, delay * (0.8 + Math.random() * 0.4));
+  }
+  function dial() {
+    let connection: WebSocket;
+    try {
+      connection = options.dial();
+    } catch {
+      reconnect();
+      return;
+    }
+    socket = connection;
+    connection.binaryType = 'arraybuffer';
+    const deadline = setTimeout(() => connection.close(), 10_000);
+    const pending = new Map<string, symbol>();
+    let challenged = false;
+    let ready = false;
+    const canWrite = () =>
+      connection.readyState === WebSocket.OPEN && connection.bufferedAmount <= socketCap;
+    function send(peer: Buffer, kind: number, body: Uint8Array) {
+      if (canWrite()) connection.send(relayEnvelope(endpoint, peer, kind, body));
+    }
+
+    async function open(peer: Buffer, id: string, body: Buffer) {
+      const pin = options.pin(id);
+      if (!pin || pending.has(id)) return;
+      const opening = Symbol();
+      pending.set(id, opening);
+      const current = () => {
+        const latest = options.pin(id);
+        return (
+          !!latest &&
+          Buffer.from(pin.credential).equals(latest.credential) &&
+          Buffer.from(pin.peer).equals(latest.peer)
+        );
+      };
+      try {
+        const answer = await replySession(
+          {
+            pair: [pin.credential, endpoint, peer],
+            peer: pin.peer,
+            staticSeed: options.staticSeed,
+          },
+          body
+        ).catch(() => undefined);
+        if (!answer) return;
+        const { session, message2 } = answer;
+        if (
+          stopped ||
+          socket !== connection ||
+          pending.get(id) !== opening ||
+          !current() ||
+          !canWrite()
+        ) {
+          session.close();
+          return;
+        }
+        peers.get(id)?.close(false);
+        const owner: Peer = {
+          close(notify = true) {
+            if (peers.get(id) !== owner) return;
+            peers.delete(id);
+            session.close();
+            owner.phone.close();
+            if (notify) send(peer, 3, Buffer.alloc(0));
+          },
+          phone: options.attach(id, session, {
+            current,
+            canWrite,
+            send: (frame) => send(peer, 2, frame),
+            close: () => owner.close(),
+          }),
+        };
+        peers.set(id, owner);
+        send(peer, 1, message2);
+      } finally {
+        if (pending.get(id) === opening) pending.delete(id);
+      }
+    }
+    connection.onmessage = ({ data }) => {
+      if (stopped || connection !== socket) return;
+      try {
+        if (typeof data === 'string') {
+          const message = JSON.parse(data);
+          if (message.type === 'error' && message.code === 'revoked') stopped = true;
+          if (ready && !stopped) return;
+          if (!challenged && message.type === 'challenge') {
+            challenged = true;
+            connection.send(challengeResponse(endpoint, signingKey, message.challenge));
+          } else if (challenged && message.type === 'ready') {
+            ready = true;
+            attempt = 0;
+            clearTimeout(deadline);
+          } else {
+            stopped ||= ['authentication_failed', 'pair_not_allowed'].includes(message.code);
+            connection.close();
+          }
+        } else if (ready && data instanceof ArrayBuffer) {
+          const frame = readRelayEnvelope(Buffer.from(data), endpoint);
+          if (!frame) return;
+          const id = frame.peer.toString('hex');
+          if (frame.kind === 1)
+            void open(frame.peer, id, frame.body).catch(() => connection.close());
+          if (frame.kind === 2) peers.get(id)?.phone.receive(frame.body);
+          if (frame.kind === 3) {
+            pending.delete(id);
+            peers.get(id)?.close(false);
+          }
+        } else connection.close();
+      } catch {
+        connection.close();
+      }
+    };
+    connection.onclose = () => {
+      clearTimeout(deadline);
+      socket = undefined;
+      for (const peer of peers.values()) peer.close(false);
+      reconnect();
+    };
+  }
+  dial();
+  return () => {
+    stopped = true;
+    clearTimeout(retry);
+    socket?.close();
+  };
+}
