@@ -68,9 +68,11 @@ export function desktopConsent(row: DesktopTodoRow) {
   if (!requested.length || JSON.parse(row.named ?? '{}').desktopControl === false)
     return 'desktop_not_enabled';
   const approved = JSON.parse(row.askApps ?? '[]') as NeoDesktopApp[];
+  const own = JSON.parse(row.apps ?? '[]') as NeoDesktopApp[];
   const scope = requested.map((id) => {
     const bundleId = id.toLowerCase();
-    return approved.find((app) => app.bundleId.toLowerCase() === bundleId);
+    const named = (app: NeoDesktopApp) => app.bundleId.toLowerCase() === bundleId;
+    return approved.find(named) ?? own.find(named);
   });
   if (scope.some((app) => !app)) return 'desktop_not_enabled';
   if (scope.some((app) => app?.seen !== 'all')) return 'desktop_consent_outdated';

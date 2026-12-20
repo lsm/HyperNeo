@@ -79,6 +79,7 @@ function planTodoWorker(
 async function neoTodoDesktopScope(
   bundleIds: readonly string[],
   ask: NeoAsk,
+  direct: boolean,
   name?: DesktopAppName
 ): Promise<{ value: NeoDesktopApp[] } | { reason: string }> {
   const resolved = await resolveDesktopApps(bundleIds, name);
@@ -86,6 +87,7 @@ async function neoTodoDesktopScope(
     return {
       reason: `app_not_found: no installed app has bundle id ${resolved.missing}. Use the bundleId desktop.access.request returned.`,
     };
+  if (direct) return { value: resolved.value.map((app) => ({ ...app, seen: 'all' as const })) };
   for (const app of resolved.value) {
     const approved = ask.desktopApps?.find(({ bundleId }) => bundleId === app.bundleId);
     if (!approved)
@@ -334,7 +336,12 @@ export function wireNeoTodoAdd(
     .pipe(
       async (draft: ResolvedNeoTodoDraft, ask: NeoAsk, input: AddInput) => {
         if (!input.desktopApps) return { value: draft };
-        const scope = await neoTodoDesktopScope(input.desktopApps, ask, controls.desktopAppName);
+        const scope = await neoTodoDesktopScope(
+          input.desktopApps,
+          ask,
+          Boolean(input.input),
+          controls.desktopAppName
+        );
         return 'reason' in scope
           ? { reason: { ok: false as const, reason: scope.reason } }
           : { value: { ...draft, desktopScope: scope.value } };

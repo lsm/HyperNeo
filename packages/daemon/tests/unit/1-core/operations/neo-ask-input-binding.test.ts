@@ -135,16 +135,39 @@ describe('neo ask binding from human input', () => {
     }
   });
 
-  test('a human message cannot grant desktop access without an approved ask card', async () => {
+  test('a direct human message approves its desktop apps for that todo only', async () => {
     const f = setup();
     try {
       const input = f.human('Use Chrome to find the March invoice');
-      expect(
-        await f.add({ sourcePlan: null, input, desktopApps: ['com.google.Chrome'] })
-      ).toMatchObject({
-        ok: false,
-        reason: expect.stringContaining('desktop_app_not_approved'),
+      const added = await f.add({ sourcePlan: null, input, desktopApps: ['com.google.Chrome'] });
+      if (!added.ok || !added.todo) throw new Error('add failed');
+      expect(f.store.listTodos(added.todo.askId)[0]?.desktopApps).toEqual([
+        { bundleId: 'com.google.Chrome', name: 'Google Chrome', seen: 'all' },
+      ]);
+      expect(f.store.getMatter(added.todo.askId)?.desktopApps).toBeUndefined();
+      const again = await f.add({
+        askId: added.todo.askId,
+        title: 'Open the invoice',
+        desktopApps: ['com.google.Chrome'],
       });
+      expect(again.ok).toBe(false);
+      expect(f.store.listTodos(added.todo.askId)).toHaveLength(1);
+    } finally {
+      f.db.close();
+    }
+  });
+
+  test('a standalone card reply cannot approve desktop apps', async () => {
+    const f = setup();
+    try {
+      const request = f.human('There are two Open buttons on the card');
+      const asked = await f.ask({ input: request, sourcePlan: null });
+      if (!asked.ok) throw new Error(asked.reason);
+      const input = f.human('Yes, Chrome', { kind: 'question', id: asked.question.id });
+      expect(
+        await f.add({ input, sourcePlan: null, desktopApps: ['com.google.Chrome'] })
+      ).toMatchObject({ ok: false, reason: expect.stringContaining('card_reply') });
+      expect(f.store.listOpenMatters()).toEqual([f.slow]);
     } finally {
       f.db.close();
     }
