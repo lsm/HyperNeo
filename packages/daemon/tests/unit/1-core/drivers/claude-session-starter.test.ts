@@ -188,6 +188,20 @@ describe('createClaudeSessionStarter', () => {
     }
   );
 
+  test.each([['running-starter-only' as const], [undefined]])(
+    'replaces a starter archived right after it was made, with policy %s',
+    async (policy) => {
+      const f = fixture({ desktopOpens: false });
+      f.addSpare('first');
+      const start = createClaudeSessionStarter(f.deps);
+      expect(await start('first', policy)).toMatchObject(stopped);
+      f.register(f.made[0]!, 0, true);
+      for (let attempt = 0; attempt < 2; attempt++)
+        expect(await start('first', policy)).toMatchObject(stopped);
+      expect(f.made).toHaveLength(2);
+    }
+  );
+
   test('says so and leaves its hook off when Desktop does not start the session', async () => {
     const f = fixture({ desktopStarts: false });
     const start = createClaudeSessionStarter(f.deps);
