@@ -52,6 +52,7 @@ import {
   type ClaudeRemoteControlRead,
   type ClaudeRemoteControlSwitch,
 } from './claude-remote-control-probe.ts';
+import { retireOtherLogins } from './claude-helper-login.ts';
 import { claudePendingTool, ensureClaudeHelperRules } from './claude-helper-permissions.ts';
 import { requireClaudePeerOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
 import { readTailLines } from './transcript-tail.ts';
@@ -138,6 +139,10 @@ function isDesktopHelper(record: Pick<ClaudeDesktopRecord, 'title' | 'cliSession
       !!record.cliSessionId &&
       record.title === `${DESKTOP_HELPER_PREFIX}${version}-${record.cliSessionId}`)
   );
+}
+
+async function loadHelperRecords(deps: ClaudeDesktopAdapterDeps): Promise<ClaudeDesktopRecord[]> {
+  return retireOtherLogins(await loadClaudeDesktopRecords(deps, new Map()), isDesktopHelper, deps);
 }
 
 function pinnedHelper(record: ClaudeDesktopRecord): boolean {
@@ -348,8 +353,9 @@ async function recordsForDesktopSlot(
   deps: ClaudeDesktopAdapterDeps,
   target: RemoteControlTarget
 ) {
-  const { usable, reuse, hasSlot } = await selectDesktopHelper(records, live, deps, target);
-  const helper = reuse ?? (!hasSlot ? findIdleHelper(records, live) : undefined);
+  const current = await retireOtherLogins(records, isDesktopHelper, deps);
+  const { usable, reuse, hasSlot } = await selectDesktopHelper(current, live, deps, target);
+  const helper = reuse ?? (!hasSlot ? findIdleHelper(current, live) : undefined);
   return helper && !usable.includes(helper) ? [...usable, helper] : usable;
 }
 
@@ -429,7 +435,7 @@ async function openUsableHelper(
       ),
     };
   const preparing = (async (): Promise<OpenHelper> => {
-    const current = await loadClaudeDesktopRecords(deps, new Map());
+    const current = await loadHelperRecords(deps);
     const live = await probeLiveClaudeSessions(deps);
     if ('reason' in live) return live;
     const { usable, reuse } = await selectDesktopHelper(current, live.value, deps, target);
@@ -480,7 +486,7 @@ export async function openCurrentDesktopHelper(
   target?: RemoteControlTarget
 ): Promise<OpenHelper> {
   await checkHelperRules(deps);
-  const records = await loadClaudeDesktopRecords(deps, new Map());
+  const records = await loadHelperRecords(deps);
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
   const { usable, hasSlot, reuse } = await selectDesktopHelper(records, live.value, deps, target);
@@ -1155,7 +1161,8 @@ async function liveArchiveHelper(
   deps: ClaudeDesktopAdapterDeps,
   checkInput?: ArchiveInputCheck
 ): Promise<OpenHelper> {
-  const records = await loadClaudeDesktopRecords(deps, new Map());
+  const stored = await loadClaudeDesktopRecords(deps, new Map());
+  const records = await retireOtherLogins(stored, isDesktopHelper, deps);
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
   const saved = findRcToggle(records, live.value);
@@ -1165,13 +1172,18 @@ async function liveArchiveHelper(
     'not_delivered',
     'The saved Claude Desktop helper is not idle in Desktop.'
   );
-  if (!saved) return { reason: unavailable };
-  if (!idle && running.some((session) => session.sessionId === saved.record.cliSessionId)) {
+  if (!saved && !findRcToggle(stored, live.value)) return { reason: unavailable };
+  if (
+    saved &&
+    !idle &&
+    running.some((session) => session.sessionId === saved.record.cliSessionId)
+  ) {
     const ready = readyHelper(saved.record, live.value, deps);
     return 'reason' in ready ? ready : { reason: unavailable };
   }
   const problem = await checkHelperRules(deps, !!checkInput);
   if (checkInput && problem) return { reason: reject('not_delivered', problem) };
+  if (!saved) return openLifecycleHelper(deps);
   if (idle) return useIdleLifecycleHelper(idle, live.value, deps);
   if (!deps.startSession) return { reason: unavailable };
   const started = await deps.startSession(saved.record.cliSessionId, 'running-starter-only');

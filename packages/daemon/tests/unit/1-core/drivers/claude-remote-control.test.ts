@@ -707,6 +707,79 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(messages).toEqual([CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF]);
   });
 
+  const oldLogin = { accountUuid: 'account-old', organizationUuid: 'org-old' };
+  const newLogin = { accountUuid: 'account-new', organizationUuid: 'org-new' };
+
+  function helperOwnedBy(owner: object, login: object | null) {
+    const transcript = helperTranscript();
+    writeFileSync(
+      transcript,
+      [
+        JSON.stringify({ type: 'user', isCompactSummary: true }),
+        JSON.stringify({ type: 'session-owner', ...newLogin }),
+        JSON.stringify({ type: 'session-owner', ...owner }),
+        '',
+      ].join('\n')
+    );
+    const homeDir = join(dir, 'home');
+    mkdirSync(homeDir);
+    if (login)
+      writeFileSync(join(homeDir, '.claude.json'), JSON.stringify({ oauthAccount: login }));
+    return { ...deps(), homeDir };
+  }
+  const created = () => spawned.filter((call) => call.args.includes('--session-id'));
+
+  test('replaces a running helper that belongs to another login, once', async () => {
+    const shared = helperOwnedBy(oldLogin, newLogin);
+    for (let open = 0; open < 2; open++)
+      expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+        value: { record: { sessionId: 'local_new-rc' } },
+      });
+    expect(created()).toHaveLength(1);
+  });
+
+  test('replaces a helper whose organization changed within the same account', async () => {
+    const owner = { ...newLogin, organizationUuid: 'org-old' };
+    expect(await openCurrentDesktopHelper(helperOwnedBy(owner, newLogin))).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
+    });
+  });
+
+  test.each([
+    ['the last owner is the current login', newLogin, newLogin],
+    ['the current login is unknown', oldLogin, null],
+    ['the transcript names no complete owner', { accountUuid: 'account-new' }, newLogin],
+  ])('keeps the helper when %s', async (_label, owner, login) => {
+    await openCurrentDesktopHelper(helperOwnedBy(owner, login));
+    expect(created()).toEqual([]);
+  });
+
+  test('a helper from another login does not take the slot its replacement needs', async () => {
+    const shared = { ...helperOwnedBy(oldLogin, newLogin), processCap: 1 };
+    expect(await openCurrentDesktopHelper(shared)).toMatchObject({
+      value: { record: { sessionId: 'local_new-rc' } },
+    });
+  });
+
+  test('archive makes a new helper when the saved one belongs to another login', async () => {
+    write(record('t1'));
+    const shared = helperOwnedBy(oldLogin, newLogin);
+    await runClaudeHelperArchive(target, shared);
+    expect(created()).toHaveLength(1);
+    const relay = spawned.find((call) => call.args.includes('HyperNeo relay'))!;
+    expect(JSON.stringify(relay.args)).toContain('new-rc');
+    expect(JSON.stringify(relay.args)).not.toContain('cli-rc');
+    expect(relayed()).toContain('Please archive the Claude Code session local_t1');
+  });
+
+  test('archive makes no helper when none was saved', async () => {
+    write(record('t1'));
+    expect(await runClaudeHelperArchive(target, deps())).toMatchObject({
+      detail: expect.stringContaining('not idle'),
+    });
+    expect(created()).toEqual([]);
+  });
+
   test('a helper prepared with the current brief is reused', async () => {
     const current = record('cur', { title: desktopHelperTitle('cli-cur'), cwd: '/Users/test' });
     write(current);
