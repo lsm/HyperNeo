@@ -20,6 +20,22 @@ const input: JudgeInput = {
 const model = { provider: 'anthropic', model: 'judge', source: 'setting' } as const;
 
 describe('judgePrompt', () => {
+  it('matches saved model aliases to catalog IDs while preserving effort', () => {
+    const catalog = [
+      { provider: 'anthropic', id: 'a', alias: 'sonnet', name: 'Sonnet' },
+    ] as ModelInfo[];
+    const routes = [
+      {
+        kind: 'operate',
+        lines: [
+          { provider: 'anthropic', model: 'sonnet', effort: 'high' },
+          { provider: 'anthropic', model: 'sonnet', effort: 'low' },
+        ],
+      },
+    ];
+    const result = JSON.parse(judgePrompt({ ...input, catalog, routes }));
+    expect(result.candidates[0].routePosition).toBe(2);
+  });
   it('omits internal ranking fields from candidates', () => {
     const line = { ...candidate, daemon: 'local', routedAs: candidate, unsized: true };
     const result = JSON.parse(

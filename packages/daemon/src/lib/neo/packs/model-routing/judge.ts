@@ -15,6 +15,7 @@ import {
   type OneShotModelRequest,
 } from '../../../agent/one-shot-model.ts';
 import { pickCatalogModel } from '../../../session/new-session-model.ts';
+import { findInModels } from '../../../model-service.ts';
 import { usableModels } from '../../../usable-models.ts';
 
 type Model = { provider: string; model: string };
@@ -78,7 +79,15 @@ export type JudgeInput = {
 export function judgePrompt(input: JudgeInput): string {
   const route = routeFor(input.routes, input.task.kind, input.scope);
   const candidates = input.ranking.ranked.map(({ line, reason }, index) => {
-    const position = route?.lines.findIndex((entry) => names(entry, line)) ?? -1;
+    const position =
+      route?.lines.findIndex((entry) => {
+        const model =
+          findInModels(
+            input.catalog.filter((item) => item.provider === entry.provider),
+            entry.model
+          )?.id ?? entry.model;
+        return names({ ...entry, model }, line);
+      }) ?? -1;
     const tier =
       input.tiers.find((entry) => entry.provider === line.provider && entry.model === line.model)
         ?.tier ??
