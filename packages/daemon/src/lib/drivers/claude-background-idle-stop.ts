@@ -21,19 +21,18 @@ export type BackgroundIdleFacts = {
 };
 
 export function decideBackgroundIdleStop(facts: BackgroundIdleFacts): string[] {
-  return facts.running.flatMap(({ sessionId, transcriptWrittenAt }) =>
-    transcriptWrittenAt !== null &&
-    facts.now - transcriptWrittenAt >= BACKGROUND_IDLE_STOP_MS &&
-    facts.live.some(
-      (session) =>
-        session.sessionId === sessionId &&
-        session.owner === 'cli' &&
-        session.status === 'idle' &&
-        !session.prompt
-    )
-      ? [sessionId]
-      : []
-  );
+  return facts.running.flatMap(({ sessionId, transcriptWrittenAt }) => {
+    const session = facts.live.find(
+      (live) =>
+        live.sessionId === sessionId &&
+        live.owner === 'cli' &&
+        live.status === 'idle' &&
+        !live.prompt
+    );
+    if (!session || transcriptWrittenAt === null) return [];
+    const idleSince = Math.max(transcriptWrittenAt, session.startedAt ?? 0);
+    return facts.now - idleSince >= BACKGROUND_IDLE_STOP_MS ? [sessionId] : [];
+  });
 }
 
 async function writtenAt(deps: ClaudeDesktopAdapterDeps, record: ClaudeDesktopRecord) {

@@ -14,6 +14,9 @@ const facts = (
 describe('decideBackgroundIdleStop', () => {
   test('stops a background Desktop session idle for 30 minutes', () => {
     expect(decideBackgroundIdleStop(facts([idle]))).toEqual(['cli-1']);
+    expect(
+      decideBackgroundIdleStop(facts([{ ...idle, startedAt: now - BACKGROUND_IDLE_STOP_MS }]))
+    ).toEqual(['cli-1']);
   });
 
   test.each([
@@ -23,6 +26,10 @@ describe('decideBackgroundIdleStop', () => {
     ['it waits on a question', facts([{ ...idle, prompt: { since: 1 } }])],
     ['Desktop runs it', facts([{ ...idle, owner: 'desktop' }])],
     ['it is not running', facts([])],
+    [
+      'its process started less than 30 minutes ago',
+      facts([{ ...idle, startedAt: now - BACKGROUND_IDLE_STOP_MS + 1 }]),
+    ],
   ])('keeps it when %s', (_, input) => {
     expect(decideBackgroundIdleStop(input)).toEqual([]);
   });
