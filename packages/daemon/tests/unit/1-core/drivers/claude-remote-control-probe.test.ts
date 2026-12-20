@@ -165,12 +165,19 @@ describe('planClaudeRemoteControl', () => {
     expect(planClaudeRemoteControl(target, [record], [outside], [], new Map(), 0)).toMatchObject({
       reason: { detail: expect.stringContaining('running a turn outside Claude Desktop') },
     });
-    expect(planClaudeRemoteControl(target, [record], [], [], new Map(), 0, 1)).toMatchObject({
-      reason: { detail: expect.stringContaining('has no free slot') },
-    });
+    expect(planClaudeRemoteControl(target, [record], [desktop], [], new Map(), 0, 1)).toMatchObject(
+      {
+        reason: { detail: expect.stringContaining('has no free slot') },
+      }
+    );
     expect(planClaudeRemoteControl(target, [record], [desktop], [], new Map(), 0)).toEqual({
       freeSlots: [],
-      wake: false,
+    });
+  });
+
+  test('starts a target Desktop does not run in the background, needing no Desktop slot', () => {
+    expect(planClaudeRemoteControl(target, [record], [], [], new Map(), 0, 1)).toEqual({
+      background: record,
     });
   });
 });

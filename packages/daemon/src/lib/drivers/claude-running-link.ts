@@ -17,7 +17,7 @@ export function claudeRunningLink(
   registration: unknown,
   startedAt: string
 ): string | undefined {
-  if (claudeSessionOwner(session, registration) !== 'desktop') return undefined;
+  if (claudeSessionOwner(session, registration) === 'unknown') return undefined;
   const linked = LinkedRegistrationSchema.safeParse(registration);
   if (!linked.success || startTime(linked.data.procStart) !== startTime(startedAt))
     return undefined;
