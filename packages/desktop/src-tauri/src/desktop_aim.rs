@@ -282,11 +282,12 @@ pub(super) enum Aim {
     MenuOpen,
 }
 
-/// While a menu is open, a click may only press an item of that menu: the page behind it is not
+/// While a native menu is open (a web page's own role=menu is page content), a click may only press an item of that menu: the page behind it is not
 /// what the click was aimed at, and any other point is refused.
 fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
     let open = |row: &Value| {
         row["role"] == "AXMenu"
+            && row["in_web_content"] != true
             && row["frame"]["w"].as_f64().is_some_and(|w| w > 0.0)
     };
     if !elements.iter().any(open) {
@@ -535,6 +536,18 @@ mod tests {
         assert_eq!(choose(&read, SCREEN, (350.0, 210.0)), Some(press("s1:4")));
         let closed = read_with(json!([read["structuredContent"]["elements"][0].clone()]));
         assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(press("s1:2")));
+    }
+
+    #[test]
+    fn a_menu_inside_the_page_keeps_its_buttons_clickable() {
+        let mut menu = element("AXMenu", "s1:1", 300.0, 200.0, 200.0, 80.0);
+        menu["in_web_content"] = json!(true);
+        menu["element_index"] = json!(1);
+        let mut branch = element("AXButton", "s1:2", 310.0, 210.0, 100.0, 20.0);
+        branch["in_web_content"] = json!(true);
+        branch["parent_index"] = json!(1);
+        let read = read_with(json!([menu, branch]));
+        assert_eq!(choose(&read, SCREEN, (350.0, 220.0)), Some(press("s1:2")));
     }
 
     #[test]
