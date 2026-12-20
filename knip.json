@@ -19,6 +19,7 @@
         "scripts/**/*.ts",
         "tests/**/*.ts",
         "claude-desktop-bridge/hooks/register.ts",
+        "src/lib/neo/packs/model-routing/judge.ts",
         "src/lib/db-query/db-query-worker.ts",
         "src/lib/event-loop-watchdog-worker.ts",
         "src/lib/artifact-open-worker.ts",

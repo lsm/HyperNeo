@@ -772,3 +772,5 @@ For GitHub token status and removal, check [webhook registration counts](journey
 For a card a human message made unnecessary, check [the one-shot reminder](journeys/stale-card-reminder.md).
 
 For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
+
+For the standalone model judge, see [model judge](journeys/model-judge.md).
