@@ -716,10 +716,8 @@ export async function stopHyperneoWork(
 ): Promise<Result<{ stopped: boolean }>> {
   if (row.processing === 'interrupted_by_restart')
     return { ok: true, value: { stopped: await deps.sessions.dropRestartResume(row.id) } };
-  return {
-    ok: true,
-    value: { stopped: hyperneoSessionBusy(row) && (await deps.sessions.interrupt(row.id)) },
-  };
+  const live = hyperneoSessionBusy(row) || row.processing === 'waiting_for_input';
+  return { ok: true, value: { stopped: live && (await deps.sessions.interrupt(row.id)) } };
 }
 
 const runHyperneoStart = (superpipe({})('hyperneo-start-work') as PipelineAPI)
