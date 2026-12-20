@@ -1,7 +1,7 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -12,9 +12,9 @@ import {
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { neoLegacyFinishedAskUuids } from '../../../packages/daemon/src/lib/neo/stalled-asks.ts';
 
-const [revision] = process.argv.slice(2, -1);
+const [revision, mode] = process.argv.slice(2, -1);
 const run = resolve(process.argv.at(-1)!);
-assert(/^\/(private\/)?tmp\//.test(run));
+assert(basename(run).startsWith('hyperneo-proof-') || /^\/(private\/)?tmp\//.test(run));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -66,6 +66,7 @@ try {
     '{}'
   );
   db.prepare("INSERT INTO neo_session_bindings (session_id, kind) VALUES (?, 'neo')").run(root);
+  const investigation = mode === 'investigation';
   const finished = (askId: string, todoId: string, producesFollowUp: boolean) => {
     service!.todos.openMatter({
       id: askId,
@@ -84,8 +85,8 @@ try {
         doneWhen: 'Written',
         check: null,
         instruction: null,
-        named: null,
-        ...(producesFollowUp ? { producesFollowUp: true } : {}),
+        named: investigation && producesFollowUp ? { workKind: 'investigate' } : null,
+        ...(!investigation && producesFollowUp ? { producesFollowUp: true } : {}),
       },
       at
     );
@@ -107,12 +108,25 @@ try {
     'unrelated-step',
     'plan-ask',
     {
-      title: 'Unrelated work', doneWhen: 'Done', check: null, instruction: null, named: null,
-      dependsOn: [],
+      title: 'Later work', doneWhen: 'Done', check: null, instruction: null,
+      named: investigation ? { workKind: 'investigate' } : null,
+      dependsOn: investigation ? ['plan-step'] : [],
     },
     at
   );
   service.todos.updateTodo(unrelated, { state: 'done' }, at);
+  if (investigation) {
+    const laterBuild = service.todos.addTodo(
+      'later-build',
+      'plan-ask',
+      {
+        title: 'Build the later change', doneWhen: 'Merged', check: null, instruction: null,
+        named: { workKind: 'coding.write' }, dependsOn: ['unrelated-step'],
+      },
+      at
+    );
+    service.todos.updateTodo(laterBuild, { state: 'done' }, at);
+  }
   const wakeUuid = (askId: string) =>
     neoLegacyFinishedAskUuids({
       id: askId,
@@ -192,7 +206,8 @@ try {
     'build-step',
     'plan-ask',
     {
-      title: 'Build it', doneWhen: 'Merged', check: null, instruction: null, named: null,
+      title: 'Build it', doneWhen: 'Merged', check: null, instruction: null,
+      named: investigation ? { workKind: 'coding.write' } : null,
       dependsOn: ['plan-step'],
     },
     at
