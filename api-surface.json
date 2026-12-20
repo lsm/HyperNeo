@@ -8765,6 +8765,13 @@
             "maxLength": 80,
             "minLength": 1,
             "type": "string"
+          },
+          "qr": {
+            "enum": [
+              "combined",
+              "relay-only"
+            ],
+            "type": "string"
           }
         },
         "required": [
@@ -8798,6 +8805,47 @@
               "ok": {
                 "const": true,
                 "type": "boolean"
+              },
+              "relay": {
+                "additionalProperties": false,
+                "properties": {
+                  "credential_id": {
+                    "type": "string"
+                  },
+                  "e_encryption_key": {
+                    "type": "string"
+                  },
+                  "e_id": {
+                    "type": "string"
+                  },
+                  "e_signing_key": {
+                    "type": "string"
+                  },
+                  "p": {
+                    "type": "string"
+                  },
+                  "r": {
+                    "type": "string"
+                  },
+                  "relay_host": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "const": 0,
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "version",
+                  "relay_host",
+                  "e_id",
+                  "e_signing_key",
+                  "e_encryption_key",
+                  "credential_id",
+                  "r",
+                  "p"
+                ],
+                "type": "object"
               }
             },
             "required": [

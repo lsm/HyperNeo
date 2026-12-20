@@ -9,6 +9,7 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import type { PairWaits } from './pair-waits.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import { createDeviceRevoker } from './revoke-device.ts';
+import { RelayQrFieldsSchema, type RelayQrFields } from '../relay/relay-enrollment.ts';
 
 export const SESSION_DOOR_PRINCIPAL = 'session-door';
 
@@ -22,6 +23,7 @@ export interface PairingOperationDeps {
   readonly now: () => number;
   readonly revoked: (deviceId: string) => void;
   readonly waits: PairWaits;
+  readonly relayInvitation?: () => Promise<RelayQrFields>;
 }
 
 export const ALLOW_NEEDS_PAIRED_HUMAN =
@@ -73,6 +75,17 @@ export function planPairingCode(
 type Refusal = z.infer<typeof Refused>;
 type Gate<T> = { value: T } | { reason: Refusal };
 type Run<Result> = (input: unknown, caller: OperationCaller) => Promise<Awaited<Result> | Refusal>;
+type CreateCodeInput = {
+  kind: DeviceKind;
+  name?: string;
+  confirm?: 'two-way';
+  qr?: 'combined' | 'relay-only';
+};
+
+const admitCodeQr = (input: CreateCodeInput, caller: OperationCaller): Gate<CreateCodeInput> =>
+  !input.qr || (input.kind === 'human' && input.confirm === 'two-way' && fromDoor(caller))
+    ? { value: input }
+    : { reason: refused };
 
 export function createDevicePairingOperations({
   repo: pairing,
@@ -80,6 +93,7 @@ export function createDevicePairingOperations({
   now,
   revoked,
   waits,
+  relayInvitation,
 }: PairingOperationDeps) {
   const revoke = createDeviceRevoker(pairing, now, revoked);
   const isPairedHuman = (caller: OperationCaller) =>
@@ -107,11 +121,20 @@ export function createDevicePairingOperations({
       return reason ? { ok: false, reason } : { ok: true };
     };
 
-  const createCode = (
-    input: { kind: DeviceKind; name?: string; confirm?: 'two-way' },
-    caller: OperationCaller
-  ) =>
-    pairing().createCodeAsync({
+  type PreparedCode = { input: CreateCodeInput; relay: RelayQrFields | undefined };
+  const prepareQr = async (input: CreateCodeInput): Promise<Gate<PreparedCode>> => {
+    const relay = input.qr ? await relayInvitation?.().catch(() => undefined) : undefined;
+    return !relay && input.qr === 'relay-only'
+      ? {
+          reason: {
+            ok: false,
+            reason: 'No HTTPS Tailscale address or relay invitation is available.',
+          },
+        }
+      : { value: { input, relay } };
+  };
+  const createCode = async ({ input, relay }: PreparedCode, caller: OperationCaller) => {
+    const created = await pairing().createCodeAsync({
       kind: input.kind,
       name: input.name ?? null,
       caller: {
@@ -124,9 +147,13 @@ export function createDevicePairingOperations({
       now: now(),
       twoWay: input.confirm === 'two-way',
     });
+    return created.ok && relay ? { ...created, relay } : created;
+  };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])
-    .pipe(createCode, ['input', 'caller'], 'created')
+    .pipe(admitCodeQr, ['input', 'caller'], 'result:admitted')
+    .pipe(prepareQr, 'admitted', 'result:prepared')
+    .pipe(createCode, ['prepared', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
   const listPending = async () => ({
@@ -274,6 +301,7 @@ export function createDevicePairingOperations({
           kind: Kind,
           name: z.string().trim().min(1).max(80).optional(),
           confirm: z.literal('two-way').optional(),
+          qr: z.enum(['combined', 'relay-only']).optional(),
         })
         .strict(),
       resultSchema: z.union([
@@ -283,6 +311,7 @@ export function createDevicePairingOperations({
           code: z.string(),
           expiresAt: z.number(),
           approval: z.enum(['approved', 'pending']),
+          relay: RelayQrFieldsSchema.optional(),
         }),
         Refused,
       ]),

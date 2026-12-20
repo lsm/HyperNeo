@@ -65,19 +65,17 @@ describe('pairOrigin', () => {
     expect(pairOrigin(null, { TCP: { '443': {} } })).toBeNull();
   });
 
-  test('accepts an --address only on a tailnet host', () => {
+  test('accepts an HTTPS --address only on a tailnet host', () => {
     expect(pairOrigin(null, null, 'https://mac.example.ts.net:8443/x')).toBe(
       'https://mac.example.ts.net:8443'
     );
-    expect(pairOrigin(host, null, 'http://100.64.0.1:8399')).toBe('http://100.64.0.1:8399');
+    expect(pairOrigin(host, null, 'http://100.64.0.1:8399')).toBeNull();
     expect(pairOrigin(host, null, 'https://evil.example.com')).toBeNull();
     expect(pairOrigin(host, null, 'ftp://mac.example.ts.net')).toBeNull();
     expect(pairOrigin(host, null, 'not a url')).toBeNull();
     expect(pairOrigin(host, null, 'https://100.evil.example.com')).toBeNull();
     expect(pairOrigin(host, null, 'http://100.12.0.1:8399')).toBeNull();
-    expect(pairOrigin(host, null, 'http://100.127.255.254:8399')).toBe(
-      'http://100.127.255.254:8399'
-    );
+    expect(pairOrigin(host, null, 'http://100.127.255.254:8399')).toBeNull();
   });
 });
 
@@ -181,7 +179,12 @@ describe('runPairQr', () => {
       'device.pair.pending',
       'device.pair.approve',
     ]);
-    expect(calls[0].input).toEqual({ kind: 'human', confirm: 'two-way', name: 'Phone' });
+    expect(calls[0].input).toEqual({
+      kind: 'human',
+      confirm: 'two-way',
+      name: 'Phone',
+      qr: 'combined',
+    });
     expect(calls[3].input).toEqual({ codeId: 'c1', confirmCode: ' mrnv - jhmh ' });
     expect(out.join('\n')).not.toContain('????');
     expect(out.join('\n')).not.toContain('MRNV-JHMH');
@@ -220,13 +223,16 @@ describe('runPairQr', () => {
     }
   );
 
-  test('refuses without a tailnet address and creates no code', async () => {
+  test('requires a relay invitation without an HTTPS address', async () => {
     const calls: string[] = [];
     const out: string[] = [];
     const code = await runPairQr(['--qr'], {
       call: async (name) => {
         calls.push(name);
-        return {};
+        return {
+          ok: false,
+          reason: 'No HTTPS Tailscale address or relay invitation is available.',
+        };
       },
       tailscale: async () => null,
       ask: async () => '',
@@ -235,7 +241,7 @@ describe('runPairQr', () => {
       sleep: async () => {},
     });
     expect(code).toBe(1);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual(['device.pair.create']);
     expect(out.join('\n')).toContain('Tailscale');
   });
 

@@ -17,7 +17,13 @@ type Refused = { ok: false; reason: string };
 type Created =
   { ok: true; code: string; expiresAt: number; approval: 'approved' | 'pending' } | Refused;
 type Listed = { ok: true; devices: Device[] } | Refused;
-type Made = { requestId: string; ticket: string; expiresAt: number; firstDevice: boolean };
+type Made = {
+  requestId: string;
+  ticket: string;
+  expiresAt: number;
+  firstDevice: boolean;
+  relay?: { relay_host: string };
+};
 type Seen = { state: string; name: string | null };
 
 type Flow =
@@ -27,8 +33,9 @@ type Flow =
       kind: 'qr';
       requestId: string;
       image: string;
-      address: string;
-      link: string;
+      address: string | null;
+      link: string | null;
+      relay: string | undefined;
       expiresAt: number;
       firstDevice: boolean;
     }
@@ -122,15 +129,30 @@ export function PairPhoneFlow({
     return Boolean(ended);
   };
 
-  const watchQr = async (made: Made, address: string, signal: AbortSignal) => {
-    const link = `hyperneo://pair2?v=2&t=${encodeURIComponent(made.ticket)}&a=${encodeURIComponent(address)}`;
+  const watchQr = async (made: Made, address: string | null, signal: AbortSignal) => {
+    const link = address
+      ? `hyperneo://pair2?v=2&t=${encodeURIComponent(made.ticket)}&a=${encodeURIComponent(address)}`
+      : null;
+    const content = made.relay
+      ? JSON.stringify({ v: 2, t: made.ticket, ...(address ? { a: address } : {}), ...made.relay })
+      : link;
+    if (!content) return;
     const qr = qrcode(0, 'M');
-    qr.addData(link);
+    qr.addData(content);
     qr.make();
     const { requestId, expiresAt, firstDevice } = made;
     const image = qr.createDataURL(5, 4);
     setCopied(false);
-    setFlow({ kind: 'qr', requestId, image, address, link, expiresAt, firstDevice });
+    setFlow({
+      kind: 'qr',
+      requestId,
+      image,
+      address,
+      link,
+      relay: made.relay?.relay_host,
+      expiresAt,
+      firstDevice,
+    });
     let missed = 0;
     while (!signal.aborted) {
       await pause(pollMs, signal);
@@ -145,19 +167,24 @@ export function PairPhoneFlow({
   const cancelQr = async (requestId: string, firstDevice: boolean) => {
     current.current?.abort();
     await pair2('/pair2/cancel', { requestId });
-    if (!settle(requestId, await seen(requestId), firstDevice))
+    const status = await seen(requestId);
+    if (!settle(requestId, status, firstDevice))
       setFlow({ kind: 'failed', message: t('pair.cancelUnconfirmed') });
+    return status?.state === 'cancelled';
   };
 
-  const start = async () => {
+  const start = async (addressOnly = false) => {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
     setFlow({ kind: 'starting' });
     const address = location.protocol === 'https:' ? location.origin : null;
-    const made = address ? await pair2<Made>('/pair2/request', {}) : null;
+    const made =
+      !addressOnly && (address || ON_LOOPBACK)
+        ? await pair2<Made>(address ? '/pair2/request' : '/pair2/request?relayOnly=1', {})
+        : null;
     if (controller.signal.aborted) return;
-    if (address && made?.ticket) return watchQr(made, address, controller.signal);
+    if (made?.ticket && (address || made.relay)) return watchQr(made, address, controller.signal);
     const created = await call<Created>('device.pair.create', { kind: 'human' }).catch(() => null);
     if (!created) {
       if (!controller.signal.aborted) setFlow({ kind: 'failed', message: UNREACHABLE });
@@ -265,13 +292,26 @@ export function PairPhoneFlow({
           <>
             <p class="text-fg">{t('pair.scanPrompt')}</p>
             <img src={flow.image} alt={t('pair.qrLabel')} class="h-48 w-48 rounded-lg" />
-            <div class="font-mono break-all text-fg">{flow.address}</div>
-            <Button
-              variant="secondary"
-              onClick={async () => setCopied(await copyToClipboard(flow.link))}
-            >
-              {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
-            </Button>
+            {flow.address && <div class="font-mono break-all text-fg">{flow.address}</div>}
+            {flow.relay && <div class="break-all text-fg">Relay: {flow.relay}</div>}
+            {flow.link && (
+              <Button
+                variant="secondary"
+                onClick={async () => flow.link && setCopied(await copyToClipboard(flow.link))}
+              >
+                {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
+              </Button>
+            )}
+            {flow.relay && (
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  if (await cancelQr(flow.requestId, flow.firstDevice)) await start(true);
+                }}
+              >
+                Pair by address
+              </Button>
+            )}
             <Countdown until={flow.expiresAt} />
           </>
         )}

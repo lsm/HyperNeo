@@ -7,6 +7,7 @@ import {
 } from '../../storage/repositories/pairing-request-repository.ts';
 import { pairingStateReads } from '../../storage/repositories/pairing-state-read.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
+import type { RelayQrFields } from '../relay/relay-enrollment.ts';
 
 export interface Pair2Identity {
   deviceId: string;
@@ -17,6 +18,10 @@ export interface Pair2RouteDeps {
   readonly db: DbGateway;
   readonly limiter: PairingLimiter;
   readonly now: () => number;
+  readonly relayInvitation?: (
+    req: Request,
+    peer: string | null
+  ) => Promise<RelayQrFields | undefined>;
   readonly authenticate: (
     req: Request,
     remoteAddress: string | null
@@ -55,7 +60,13 @@ async function readJson(req: Request): Promise<unknown | null> {
   }
 }
 
-export function createPair2Route({ db, limiter, now, authenticate }: Pair2RouteDeps) {
+export function createPair2Route({
+  db,
+  limiter,
+  now,
+  authenticate,
+  relayInvitation,
+}: Pair2RouteDeps) {
   const admitHuman = async (req: Request, remoteAddress: string | null) => {
     const identity = await authenticate(req, remoteAddress);
     return identity?.kind === 'human' ? identity : null;
@@ -130,7 +141,11 @@ export function createPair2Route({ db, limiter, now, authenticate }: Pair2RouteD
     if (url.pathname === '/pair2/request') {
       const identity = await admitHuman(req, remoteAddress);
       if (!identity) return answer(403, { error: 'not_allowed' });
-      return answer(200, await db.call(pairingRequestWrites, 'createRequest', now()));
+      const relay = await relayInvitation?.(req, remoteAddress);
+      if (!relay && url.searchParams.get('relayOnly') === '1')
+        return answer(404, { error: 'relay_unavailable' });
+      const ticket = await db.call(pairingRequestWrites, 'createRequest', now());
+      return answer(200, relay ? { ...ticket, relay } : ticket);
     }
 
     const body = await readJson(req);
