@@ -9,8 +9,10 @@ import {
 } from '../../../../src/lib/neo/memory-review-source';
 import { nightlyChildId } from '../../../../src/lib/neo/nightly-child';
 import { nightlyReviewWindow } from '../../../../src/lib/neo/nightly-review-builders';
+import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
+import { getProviderRegistry } from '../../../../src/lib/providers/registry';
 import { createScheduleDelivery } from '../../../../src/lib/scheduler/session-schedule-delivery';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import type { SessionManager } from '../../../../src/lib/session/session-manager';
@@ -222,4 +224,39 @@ test('delivery adds the desktop sweep counts to the child brief', async () => {
   scheduler.delete(row);
   expect(await source.deliver!(row, 'm', 'BRIEF', 0, { note } as never)).toBe('unconfirmed');
   expect(starts).toHaveLength(1);
+});
+
+test.each([
+  ['runs when only the usage cannot be read', true, 'custom:lab'],
+  ['waits when the provider itself is down', false, undefined],
+])('the nightly review %s', async (_name, available, provider) => {
+  const { deps, scheduler } = setup();
+  const session = createTestSession(neo);
+  await db.updateSession(neo, {
+    config: { ...session.config, provider: 'custom:lab' as never, model: 'm' },
+  });
+  getProviderRegistry().register({
+    id: 'custom:lab',
+    isAvailable: async () => {
+      if (!available) throw new Error('down');
+      return true;
+    },
+    getUsage: async () => {
+      throw new Error('usage request failed with status 500.');
+    },
+  } as never);
+  setModelsCache(
+    new Map([
+      ['global', [{ id: 'm', name: 'M', provider: 'custom:lab', available: true }]],
+    ]) as never
+  );
+  try {
+    now = scheduler.repo.getBySource('memory_review', neo)!.nextRunAt!;
+    const facts = await memoryReviewSource(deps).facts!(neo);
+    expect(facts === 'not_due').toBe(!available);
+    if (provider) expect(JSON.stringify(facts)).toContain(provider);
+  } finally {
+    getProviderRegistry().unregister('custom:lab');
+    clearModelsCache();
+  }
 });

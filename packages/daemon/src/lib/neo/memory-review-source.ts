@@ -77,7 +77,7 @@ async function readProviderFacts(db: Database) {
     providers.map(async (provider) => {
       try {
         const healthy = await provider.isAvailable();
-        const usage = healthy ? await provider.getUsage?.() : undefined;
+        const usage = healthy ? await provider.getUsage?.().catch(() => undefined) : undefined;
         return [provider.id, { healthy, usage }] as const;
       } catch {
         return [provider.id, { healthy: false, usage: undefined }] as const;
