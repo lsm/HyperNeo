@@ -20,6 +20,24 @@ const input: JudgeInput = {
 const model = { provider: 'anthropic', model: 'judge', source: 'setting' } as const;
 
 describe('judgePrompt', () => {
+  it('omits internal ranking fields from candidates', () => {
+    const line = { ...candidate, daemon: 'local', routedAs: candidate, unsized: true };
+    const result = JSON.parse(
+      judgePrompt({ ...input, ranking: { ...input.ranking, ranked: [{ line, reason: 'room' }] } })
+    );
+    expect(result.candidates).toEqual([
+      {
+        number: 1,
+        provider: 'anthropic',
+        model: 'a',
+        effort: 'low',
+        harness: 'hyperneo',
+        machine: 'local',
+        routePosition: 1,
+        reason: 'room',
+      },
+    ]);
+  });
   it('includes only eligible numbered lines and limits instructions', () => {
     const result = JSON.parse(judgePrompt(input));
     expect(result.task.instruction).toHaveLength(4000);

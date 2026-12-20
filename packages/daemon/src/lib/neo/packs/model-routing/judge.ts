@@ -86,7 +86,9 @@ export function judgePrompt(input: JudgeInput): string {
         ?.tier;
     return {
       number: index + 1,
-      ...line,
+      provider: line.provider,
+      model: line.model,
+      effort: line.effort,
       harness: line.harness ?? 'hyperneo',
       machine: line.daemon ?? 'local',
       tier,
