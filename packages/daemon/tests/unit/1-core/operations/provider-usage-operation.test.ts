@@ -76,6 +76,18 @@ describe('settings.provider.usage', () => {
     expect(JSON.stringify(result)).not.toContain(credential);
   });
 
+  test('keeps the reason a provider gives for missing usage', async () => {
+    const value = {
+      supported: false as const,
+      provider: 'kimi',
+      reason: 'not_supported' as const,
+      detail: 'Signed in to a different account.',
+    };
+    const provider = { getUsage: async () => value } as unknown as Provider;
+
+    expect(await invoke(provider)).toEqual({ kind: 'completed', value });
+  });
+
   test('returns account balances beside the windows', async () => {
     const value = {
       supported: true as const,

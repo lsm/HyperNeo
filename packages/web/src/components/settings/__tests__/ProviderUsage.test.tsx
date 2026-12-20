@@ -78,6 +78,19 @@ describe('ProviderUsage', () => {
     await waitFor(() => expect(container.textContent).toBe(''));
   });
 
+  it('says why a provider that has usage did not give it', async () => {
+    usage.mockResolvedValue({
+      supported: false,
+      provider: 'glm',
+      reason: 'not_supported',
+      detail: 'Signed in to a different account.',
+    });
+    render(<ProviderUsage provider={glm()} />);
+    expect(await screen.findByText('Signed in to a different account.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Refresh usage' })).toBeTruthy();
+    expect(screen.queryByText('This account has no limit or balance to show.')).toBeNull();
+  });
+
   it.each([
     ['switched off', { isEnabled: false }],
     ['not connected', { available: false, authStatus: undefined }],

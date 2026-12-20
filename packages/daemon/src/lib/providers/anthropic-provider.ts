@@ -449,8 +449,22 @@ export class AnthropicProvider implements Provider {
       if (windows && version === this.credentialsVersion) {
         return { supported: true, provider: this.id, windows };
       }
+      return {
+        supported: false,
+        provider: this.id,
+        reason: 'not_supported',
+        detail: 'Claude returned no plan usage for this sign-in.',
+      };
     }
     return { supported: false, provider: this.id, reason: 'not_supported' };
+  }
+
+  private loginScopes(): string | undefined {
+    if (this.credentials?.type !== 'oauth') return undefined;
+    const granted = this.credentials.raw?.scope;
+    return typeof granted === 'string' && granted
+      ? granted
+      : CLAUDE_SUBSCRIPTION_OAUTH_CONFIG.refreshScopes.join(' ');
   }
 
   private async readControlQuery<T>(
@@ -463,6 +477,8 @@ export class AnthropicProvider implements Provider {
     for (const [key, value] of Object.entries(this.buildSdkConfig().envVars)) {
       env[key] = value === '' ? undefined : value;
     }
+    const scopes = this.loginScopes();
+    if (scopes) env.CLAUDE_CODE_OAUTH_SCOPES = scopes;
     const cli = await awaitSDKCliPath();
     const profile = await mkdtemp(join(tmpdir(), 'hyperneo-usage-'));
     try {

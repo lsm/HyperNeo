@@ -81,7 +81,8 @@ export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
   const current = reading?.source === source ? reading : null;
   const view = current?.view;
   const unasked = provider.kind === 'custom_endpoint' && !current;
-  if (!readable || unasked || view?.supported === false) return null;
+  const silent = view?.supported === false && !view.detail;
+  if (!readable || unasked || silent) return null;
 
   return (
     <SettingsSection
@@ -104,7 +105,8 @@ export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
         </p>
       )}
       {!current && <div class="st-empty">Reading usage…</div>}
-      {view && (
+      {view?.detail && <p class="break-words px-1 text-sm text-fg-muted">{view.detail}</p>}
+      {view?.supported && (
         <SettingsGroup>
           {view.limits.map((limit, index) => (
             <UsageMeter key={`${index}:${limit.label}`} {...limit} />

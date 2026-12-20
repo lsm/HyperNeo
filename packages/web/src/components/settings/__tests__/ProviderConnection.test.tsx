@@ -177,7 +177,7 @@ describe('ProviderConnection', () => {
     });
     expect(screen.getByText('http://localhost:1234/v1')).toBeTruthy();
     expect(screen.queryByLabelText('API key')).toBeNull();
-    fireEvent.click(button('Edit'));
+    fireEvent.click(button('Edit server'));
     expect(onEditServer).toHaveBeenCalledTimes(1);
   });
 });

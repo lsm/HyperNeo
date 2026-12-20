@@ -1,7 +1,13 @@
-import { describe, expect, test } from 'bun:test';
+import { afterAll, describe, expect, test } from 'bun:test';
+import { mkdtempSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import type { CodexAppServer } from '../../../../src/lib/drivers/codex-app-server.ts';
 import { AnthropicToCodexBridgeProvider } from '../../../../src/lib/providers/anthropic-to-codex-bridge-provider.ts';
+
+const loginDir = mkdtempSync(join(tmpdir(), 'hyperneo-codex-usage-'));
+afterAll(() => rm(loginDir, { recursive: true, force: true }));
 
 const reset5h = '2026-11-13T20:00:00.000Z';
 const reset7d = '2026-11-20T20:00:00.000Z';
@@ -68,7 +74,7 @@ function serverWith(result: unknown) {
 async function provider(server: Pick<CodexAppServer, 'call' | 'close'>, accountId = 'acct-1') {
   const bridge = new AnthropicToCodexBridgeProvider(
     {},
-    undefined,
+    loginDir,
     '/synthetic/codex-home',
     undefined,
     async () => server
@@ -157,6 +163,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
       supported: false,
       provider: 'anthropic-codex',
       reason: 'not_supported',
+      detail: expect.stringContaining('different account'),
     });
   });
 
@@ -164,7 +171,7 @@ describe('AnthropicToCodexBridgeProvider.getUsage', () => {
     const { server } = serverWith(fixture('acct-1'));
     const bridge = new AnthropicToCodexBridgeProvider(
       {},
-      undefined,
+      loginDir,
       '/synthetic/codex-home',
       undefined,
       async () => server

@@ -218,7 +218,10 @@ export function ProvidersSettings() {
   };
 
   const handleEditCustom = (provider: EnrichedProvider) => {
-    if (!provider.customEndpointConfigJson) return;
+    if (!provider.customEndpointConfigJson) {
+      toast.error('The settings of this server are missing. Remove it and add it again.');
+      return;
+    }
     try {
       const config = JSON.parse(
         provider.customEndpointConfigJson
