@@ -216,7 +216,7 @@ export function ProviderConnection({
         {custom && (
           <SettingsRow label="Server" description={provider.baseUrl}>
             <Button size="sm" variant="secondary" onClick={onEditServer}>
-              Edit
+              Edit server
             </Button>
           </SettingsRow>
         )}
