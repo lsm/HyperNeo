@@ -312,6 +312,17 @@ test('desktop.call accepts an app the todo itself lists as approved when the mat
   expect(requests).toHaveLength(1);
 });
 
+test('desktop.call prefers an approval on the todo itself over an outdated matter entry', async () => {
+  db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(
+    '[{"bundleId":"org.example.app","name":"app"}]'
+  );
+  db.prepare('UPDATE neo_todos SET desktop_apps = ?').run(
+    '[{"bundleId":"org.example.app","name":"app","seen":"all"}]'
+  );
+  expect(await call()).toMatchObject({ value: { ok: true, dispatched: true } });
+  expect(requests).toHaveLength(1);
+});
+
 test('a desktop worker cannot invoke operation discovery or unrelated operations', async () => {
   let operations: OperationRegistry;
   const trivial = (name: 'message.send' | 'work.read') =>

@@ -72,7 +72,8 @@ export function desktopConsent(row: DesktopTodoRow) {
   const scope = requested.map((id) => {
     const bundleId = id.toLowerCase();
     const named = (app: NeoDesktopApp) => app.bundleId.toLowerCase() === bundleId;
-    return approved.find(named) ?? own.find((app) => named(app) && app.seen === 'all');
+    const seen = (app: NeoDesktopApp) => named(app) && app.seen === 'all';
+    return approved.find(seen) ?? own.find(seen) ?? approved.find(named);
   });
   if (scope.some((app) => !app)) return 'desktop_not_enabled';
   if (scope.some((app) => app?.seen !== 'all')) return 'desktop_consent_outdated';
