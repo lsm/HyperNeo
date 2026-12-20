@@ -106,7 +106,15 @@ try {
     const turns = readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(event => event.kind === 'headless-turn');
     assert.deepEqual(turns.map(turn => turn.target), [id]);
     assert.equal(readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)).filter(row => row.type === 'user' && row.message.content === 'CONTINUE_WORKER').length, 1);
-    console.log('PASS: two live frames, one standby resume, one continue input');
+    appendFileSync(transcript, JSON.stringify({ type: 'permission-mode', sessionId: id, permissionMode: 'auto' }) + '\n');
+    writeFileSync(join(registrations, '9002.json'), JSON.stringify({ ...registration, pid: 9002, spare: true }));
+    saveRegistration({ ...registration, entrypoint: 'sdk-cli' });
+    saveState([{ ...state, pid: 9002 }, { ...state, status: 'busy' }]);
+    const follow = await deliver('FOLLOW_RUNNING_TURN');
+    assert(follow.ok && follow.value.delivered, JSON.stringify(follow));
+    assert.equal(frames.length, 3);
+    assert(frames.at(-1)?.message.content.includes('FOLLOW_RUNNING_TURN'));
+    console.log('PASS: two Desktop frames, one standby resume, one CLI frame alongside a spare');
   } else {
   if (!installed) {
     const failedProbe = await send('LIVE_PROBE_FAILURE'); assert(!failedProbe.ok && failedProbe.reason === 'unreachable', JSON.stringify(failedProbe)); assert.equal(frames.length, 0); saveState();
