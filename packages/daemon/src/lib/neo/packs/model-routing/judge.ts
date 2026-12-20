@@ -17,6 +17,7 @@ import {
 import { pickCatalogModel } from '../../../session/new-session-model.ts';
 import { findInModels } from '../../../model-service.ts';
 import { usableModels } from '../../../usable-models.ts';
+import { getProviderService } from '../../../provider-service.ts';
 
 type Model = { provider: string; model: string };
 type JudgeModel = Model & { source: 'setting' | 'provider' | 'default' | 'neo' };
@@ -137,6 +138,11 @@ export function readJudgePick(
   return { line: value.line, reason: value.reason.trim() };
 }
 
+const judgeFailure = (model: JudgeModel, error: unknown) =>
+  new Error(
+    `model_judge_failed: ${model.provider}/${model.model} (${model.source}): ${error instanceof Error ? error.message : String(error)}`
+  );
+
 async function runJudgeModel(
   input: JudgeInput,
   model: JudgeModel,
@@ -167,9 +173,7 @@ async function runJudgeModel(
     ]);
     return { ...readJudgePick(result.text, input.ranking.ranked.length), usage: result.usage };
   } catch (error) {
-    throw new Error(
-      `model_judge_failed: ${model.provider}/${model.model} (${model.source}): ${error instanceof Error ? error.message : String(error)}`
-    );
+    throw judgeFailure(model, error);
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -179,3 +183,17 @@ export const judgeModel = (superpipe({})('judge-model') as PipelineAPI)
   .input(['input', 'model', 'env', 'query'])
   .pipe(runJudgeModel, ['input', 'model', 'env', 'query'], 'result')
   .endAsync('result') as typeof runJudgeModel;
+
+export async function judgeStart(
+  input: JudgeInput,
+  settings: Pick<GlobalSettings, 'judgeModel' | 'model' | 'modelProvider'>,
+  current: Model
+) {
+  const model = selectJudgeModel(settings, current, input.catalog);
+  const env = await getProviderService()
+    .getIsolatedEnvForModel(model.provider, model.model)
+    .catch((error: unknown) => {
+      throw judgeFailure(model, error);
+    });
+  return judgeModel(input, model, env);
+}

@@ -19,6 +19,7 @@ import {
   existingTodoTarget,
   pendingTodoCheck,
 } from '../../helpers/todo-check-packs.ts';
+import { judgeMedium } from '../../helpers/model-judge.ts';
 
 const caller: OperationCaller = { source: 'mcp', sessionId: 'synthetic-neo', role: 'neo' };
 const NOW = Date.now();
@@ -101,6 +102,7 @@ function setup(routingEnabled = true, peers: string[] = [], catalog?: () => Prom
       ],
     }),
     now: () => NOW,
+    judge: judgeMedium,
   };
   const routing = createModelRoutingPack(deps);
   const packs = [...createTodoCheckPacks(db), routing];

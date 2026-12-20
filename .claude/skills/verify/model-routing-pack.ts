@@ -63,7 +63,7 @@ try {
   assert.equal((await invoke('pack.preferences.set', preference('rules', [{ line: opus, never: { kinds: ['coding.review'] } }]))).ok, true);
   assert.deepEqual((await invoke('pack.preferences.get', preference('routes', undefined))).preference.value, [{ kind: 'coding.write', lines: [nowhere, opus] }]);
 
-  const pack = createModelRoutingPack({ database: () => app.db.getDatabase(), provider: (id) => getProviderRegistry().get(id) });
+  const pack = createModelRoutingPack({ database: () => app.db.getDatabase(), provider: (id) => getProviderRegistry().get(id), judge: async () => { throw new Error('rankLines never asks the judge'); } });
   const anthropic = getProviderRegistry().get('anthropic');
   const observed = {
     anthropicRegistered: anthropic !== undefined,
@@ -96,8 +96,6 @@ try {
   assert.deepEqual((await invoke('pack.preferences.get', preference('modelTiers', undefined))).preference.value, tiers);
   setModelsCache(new Map([['global', fallback]]));
   const rank = (plan: boolean) => invoke('neo.model.rank', { kind: 'operate', lines: [line], estimate: { steps: 2, by: 'neo' }, plan });
-  const unsized = await rank(false);
-  assert.deepEqual(unsized.ranked[0].line, {...line,unsized:true});
   const models = catalog.convertSdkModels(tiers.map(({model}) => ({
     value:model, resolvedModel:'claude-'+model+'-5-5', displayName:model, description:'',
     supportsEffort:true, supportedEffortLevels:['low','medium','high'],
@@ -105,35 +103,23 @@ try {
   assert.deepEqual(models.map(m=>m.tier), ['cheap','strong']);
   setModelsCache(new Map([['global', models]]));
   const review = await invoke('neo.model.rank', { kind: 'coding.review', lines: [line] });
-  assert.equal(review.size, 'medium');
-  assert.deepEqual(review.ranked[0].line, {...line,routedAs:line});
   const small = await rank(false);
   const large = await rank(true);
   console.log(JSON.stringify({small,review,large}));
-  assert.equal(small.size, 'small');
-  assert.equal(large.size, 'large');
+  for (const result of [review, small, large]) {
+    assert.equal(result.size, undefined);
+    assert.equal(result.rule, undefined);
+    assert.deepEqual(result.ranked[0].line, line);
+  }
   assert.ok(small.rankingId && large.rankingId && small.rankingId !== large.rankingId);
-  assert.deepEqual(small.ranked[0].line, {...line,model:'sonnet',effort:'low',routedAs:line});
-  assert.deepEqual(large.ranked[0].line, {...line,effort:'high',routedAs:line});
-  setModelsCache(new Map([['global', [models[1]]]]));
-  const fixed = await rank(false);
-  assert.deepEqual(fixed.ranked[0].line, {...line,unsized:true});
-  setModelsCache(new Map([['global', models]]));
-  const rule = {line:{provider,model:'claude-sonnet-5-5'},never:{kinds:['operate']}};
-  assert.equal((await invoke('pack.preferences.set',preference('rules',[rule]))).ok,true);
-  const excluded = await rank(false);
-  assert.equal(excluded.skipped[0].reason,'excluded by a rule');
-  const alias = {provider,model:'sonnet'};
-  assert.equal((await invoke('pack.preferences.set',preference('rules',[{...rule,line:alias}]))).ok,true);
+  const alias = {provider,model:'opus'};
+  assert.equal((await invoke('pack.preferences.set',preference('rules',[{line:alias,never:{kinds:['operate']}}]))).ok,true);
   const blocked = await rank(false);
   assert.equal((await invoke('pack.preferences.set',preference('rules',[]))).ok,true);
-  const route = {kind:'operate',lines:[{...alias,effort:'high'}]};
-  assert.equal((await invoke('pack.preferences.set',preference('routes',[route]))).ok,true);
-  const routed = await rank(false);
   const qualified = catalog.convertSdkModels(['sonnet[1m]','opus[1m]'].map(value=>({value,displayName:value,description:''})));
-  const observedAliases = [blocked.skipped[0]?.reason,routed.ranked[0]?.line.effort,...qualified.map(m=>m.tier)];
-  console.log(JSON.stringify({unsized,fixed,excluded,observedAliases}));
-  assert.deepEqual(observedAliases,['excluded by a rule','high','cheap','strong']);
+  const observedAliases = [blocked.skipped[0]?.reason,...qualified.map(m=>m.tier)];
+  console.log(JSON.stringify({blocked,observedAliases}));
+  assert.deepEqual(observedAliases,['excluded by a rule','cheap','strong']);
 } finally {
   ws?.close();
   await app.cleanup();

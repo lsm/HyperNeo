@@ -1627,7 +1627,7 @@ export class NeoService {
             kind: input.kind!,
             text,
             note: input.harder
-              ? `Harder than sized. Next automatic start moves up one size.\n${prepared}`
+              ? `Needs a stronger line. The next automatic start asks the model judge again.\n${prepared}`
               : prepared,
             todoId: input.harder ?? assigned?.id ?? null,
             ...(input.harder ? { harder: this.senderRef(sender) } : {}),
