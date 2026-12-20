@@ -20,7 +20,9 @@ An archived session without a worker-start marker keeps its worktree. A finished
 todo's quiet worker is archived and fenced, and its legacy checkout remains. A
 finished worker with newer human input remains active through both the owner RPC
 and the hourly sweep, even after todo release records that it was kept. Unmarked,
-unsaved, active and ownerless folders also stay. Human Codex and Claude folders are excluded from the receipt. The attention
+unsaved, active and ownerless folders also stay. Folders under the old data-root
+locations (`worktrees`, `projects`, `claude-worktrees`, `work/builds`, `work/scratch`)
+stay untouched and never appear in the receipt. Human Codex and Claude folders are excluded from the receipt. The attention
 entry records a cleanup digest, and a second sweep is safe.
 It then runs the registered cleanup job and observes exactly one pending next
 run, scheduled an hour later. The hourly job queues a digest only if it removes

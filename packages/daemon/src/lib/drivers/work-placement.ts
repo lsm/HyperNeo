@@ -19,7 +19,7 @@ import {
   readWorkerBranchHistory,
   statusWithoutClaudeSettings,
 } from './worktree-cleanup-facts.ts';
-import { exclusiveWorkerRoots } from './exclusive-worker-workspace.ts';
+import { exclusiveWorkerRoot } from './exclusive-worker-workspace.ts';
 import { workerWorkKey } from '../work-locations.ts';
 
 const log = new Logger('work-placement');
@@ -438,9 +438,9 @@ async function readExclusiveCleanup(
   protection: WorktreeProtection,
   project?: string
 ): Promise<{ value: VerifiedCleanupFacts } | { reason: Cleanup }> {
-  const exclusiveRoot = exclusiveWorkerRoots().find(
-    (root) => directoryIdentity(root) && dirname(canonical) === realpathSync(root)
-  );
+  const exclusiveRoot = exclusiveWorkerRoot();
+  const insideExclusiveRoot =
+    !!directoryIdentity(exclusiveRoot) && dirname(canonical) === realpathSync(exclusiveRoot);
   const desktop = 'checkout' in claim;
   const identity = desktop ? directoryIdentity(directory) : claim.identity;
   const adminParent = join(common, 'worktrees');
@@ -457,7 +457,7 @@ async function readExclusiveCleanup(
   if (
     (desktop
       ? !isAbsolute(claim.checkout) || canonical !== (await realpath(claim.checkout))
-      : canonical !== claim.folder || !exclusiveRoot) ||
+      : canonical !== claim.folder || !insideExclusiveRoot) ||
     dirname(own) !== adminParent ||
     !directoryIdentity(adminParent) ||
     !adminIdentity ||

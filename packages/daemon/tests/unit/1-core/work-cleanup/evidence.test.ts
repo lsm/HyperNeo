@@ -60,6 +60,7 @@ describe('createWorkCleanupRuntime', () => {
   beforeAll(() => {
     process.env.HOME = root;
     process.env.HYPERNEO_DATA_DIR = root;
+    process.env.HYPERNEO_WORKER_ROOT = root;
     process.env.CODEX_HOME = join(root, 'codex');
     process.env.HYPERNEO_TEST_OWN_PROCESSES = '1';
     process.env.NODE_ENV = 'test';

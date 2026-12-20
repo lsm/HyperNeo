@@ -33,9 +33,9 @@ Preview the proof's worker folders directly: after a run, list
 `$HOME/HyperNeo/Workers` (in a proof run, `<run>/home/HyperNeo/Workers`) and
 open `work-locations.json` next to the worker folders it names, so the paths a
 worker is told about and the folders on disk are seen together. The release
-sweep (`work-cleanup/runtime.ts`) still watches the old data-root locations,
-so pre-move worktrees and build folders keep aging out instead of being
-stranded.
+sweep (`work-cleanup/runtime.ts`) and the archive and sandbox release paths
+only watch the worker root; folders left under the old data-root locations are
+never touched and are cleaned by hand.
 
 Keep the proof's run directory short: the worker scratch path grew by
 `home/HyperNeo/Workers` versus the old data-root layout, and a long run root

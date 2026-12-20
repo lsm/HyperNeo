@@ -6,6 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { workerRoot } from '../../../packages/daemon/src/lib/data-dir.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 import { todoEvidenceFile, workerWorkKey } from '../../../packages/daemon/src/lib/work-locations.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -83,15 +84,17 @@ try {
     writeFileSync(file, 'Retained completion evidence');
   }
   writeFileSync(join(trees.unsaved, 'draft.txt'), 'keep this draft');
-  const unknown = join(run, 'data/worktrees/orphan');
+  const unknown = join(workerRoot(), 'worktrees/orphan');
   const humanCodex = join(run, 'home/.codex/worktrees/human/source');
   const humanClaude = join(source, '.claude/worktrees/human');
-  for (const path of [unknown, humanCodex, humanClaude]) {
+  const oldRoots = ['worktrees/orphan', 'projects/old/worktrees/stale', 'claude-worktrees/stale', 'work/builds/hn-stale', 'work/scratch/hn-stale']
+    .map((path) => join(run, 'data', path));
+  for (const path of [unknown, humanCodex, humanClaude, ...oldRoots]) {
     mkdirSync(path, { recursive: true });
     writeFileSync(join(path, 'keep.txt'), 'human or unknown');
   }
-  const broken = join(run, 'data/projects/broken/worktrees');
-  mkdirSync(join(run, 'data/projects/broken'), { recursive: true });
+  const broken = join(workerRoot(), 'projects/broken/worktrees');
+  mkdirSync(dirname(broken), { recursive: true });
   writeFileSync(broken, 'not a directory');
   const rpc = () => new Promise<unknown>((resolveReply, reject) => {
     const child = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'work.cleanup.sweep', '{}'], {
@@ -122,12 +125,13 @@ try {
   assert.equal(evidence.humanWorkerStatus, 'active', 'cleanup must keep the worker with newer human input');
   assert(existsSync(trees.human));
 
-  for (const path of [trees.unsaved, trees.live, unknown, humanCodex, humanClaude]) assert(existsSync(path), path);
+  for (const path of [trees.unsaved, trees.live, unknown, humanCodex, humanClaude, ...oldRoots]) assert(existsSync(path), path);
   const receipt = JSON.stringify(evidence.first);
   assert(Object.entries(first.reply.kept).some(([reason, kept]) => reason.includes('changes') && kept.includes(trees.unsaved)), receipt);
   assert(receipt.includes('unknown'));
   assert(!receipt.includes(humanCodex));
   assert(!receipt.includes(humanClaude));
+  for (const path of oldRoots) assert(!receipt.includes(path), `old data-root folder ${path} is outside the sweep`);
   evidence.second = await rpc();
   assert.equal(existsSync(trees.clean), true);
   assert((evidence.second as typeof first).reply.kept.not_started_by_us.includes(trees.clean));
@@ -165,11 +169,13 @@ try {
   assert.equal(diskNotes, 1, 'a low-disk sweep queues a cleanup digest');
   assert.deepEqual(app.jobQueue.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' }).map(({ id }) => id), [next[0].id]);
   for (const file of retainedEvidence) assert.equal(readFileSync(file, 'utf8'), 'Retained completion evidence');
+  for (const path of oldRoots) assert.equal(readFileSync(join(path, 'keep.txt'), 'utf8'), 'human or unknown');
+  evidence.oldRootsUntouched = oldRoots;
   evidence.retainedEvidence = retainedEvidence;
   evidence.mailbox = raw.prepare("SELECT payload FROM job_queue WHERE queue = 'neo_notes'").all();
   assert(JSON.stringify(evidence.mailbox).includes('Work cleanup:'), 'cleanup reaches the attention digest');
   evidence.retained = [trees.clean, trees.unsaved, trees.live, unknown, humanCodex, humanClaude].length;
-  console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts. The scheduled job completed with one run queued an hour later.');
+  console.log('PASS: the sweep archived a finished worker and retained all legacy checkouts and left the old data-root folders alone. The scheduled job completed with one run queued an hour later.');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/work-cleanup-sweep.json'), JSON.stringify(evidence, null, 2));
