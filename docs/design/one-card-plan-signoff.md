@@ -175,7 +175,7 @@ for the sign-off, which waits for the steps. Instead it records its purpose in a
   `breakdown_json`, which is the one todo that must not wait for the plan.
 
 Its worker reads the design at `R` and reports the steps through `message.send` with
-`steps: [{ title, instruction, doneWhen, check, after }]`, the same way a checker reports
+`steps: [{ title, instruction, doneWhen, workKind, check, after }]`, the same way a checker reports
 `check`. The daemon validates the list (non-empty, dependencies inside the list, no
 cycle). It refuses a report whose `revision` is no longer the plan's ready revision, from
 a breakdown todo that is no longer live, or for a plan that already has live steps. It

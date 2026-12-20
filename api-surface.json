@@ -25411,12 +25411,17 @@
                 "title": {
                   "minLength": 1,
                   "type": "string"
+                },
+                "workKind": {
+                  "minLength": 1,
+                  "type": "string"
                 }
               },
               "required": [
                 "title",
                 "instruction",
                 "doneWhen",
+                "workKind",
                 "check",
                 "after"
               ],

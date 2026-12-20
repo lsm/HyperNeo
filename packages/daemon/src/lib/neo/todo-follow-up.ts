@@ -16,7 +16,6 @@ import type {
 import type { NeoPlanSignoffPolicy, NeoTodoJudgement, NeoTodoPack } from './pack-contract.ts';
 import type { NeoQuestionDraft } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { HUMAN_QUESTION_DECLINE } from './card-policy.ts';
-import { breakdownStepId, MAX_BREAKDOWN_STEPS } from './derived-id.ts';
 import { neoImplementationKinds } from './todo-work.ts';
 import { choiceCard } from './human-card.ts';
 import { NEO_PLAN_SIGN, neoPlanSignoffLine } from './plan-signoff-text.ts';
@@ -101,19 +100,6 @@ const implementsChange = (todo: WorkKindFacts, kinds: ReadonlySet<string>) =>
   typeof todo.named?.workKind === 'string' &&
   kinds.has(todo.named.workKind);
 
-function hasBreakdownImplementation(plan: NeoTodo, family: readonly NeoTodo[], steps: NeoTodo[]) {
-  if (!plan.plan || !steps.length) return false;
-  const ids = new Set(steps.filter((step) => !neoTodoIsDesign(step)).map((step) => step.id));
-  return family.some(
-    (job) =>
-      job.state === 'done' &&
-      job.breakdown?.planId === plan.id &&
-      Array.from({ length: MAX_BREAKDOWN_STEPS }, (_, index) =>
-        breakdownStepId(job.id, index)
-      ).some((id) => ids.has(id))
-  );
-}
-
 export function neoAskPlanGap(
   askId: string,
   family: readonly NeoTodo[],
@@ -133,14 +119,14 @@ export function neoAskPlanGap(
     const kind = requiredImplementationKind(todo);
     if (kind) {
       if (kind === 'investigate' && noChangeNeeded.includes(todo.id)) continue;
-      const steps = family.filter(
-        (step) => step.state !== 'removed' && step.dependsOn?.includes(todo.id)
+      const hasImplementation = family.some(
+        (step) =>
+          step.state !== 'removed' &&
+          (step.askId === askId || step.state === 'done') &&
+          step.dependsOn?.includes(todo.id) &&
+          implementsChange(step, implementationKinds)
       );
-      if (
-        steps.some((step) => implementsChange(step, implementationKinds)) ||
-        hasBreakdownImplementation(todo, family, steps)
-      )
-        continue;
+      if (hasImplementation) continue;
       const next =
         kind === 'design'
           ? 'If the human decides to stop, settle the matter as dropped.'
@@ -486,10 +472,12 @@ export function neoPlanFrozen(
       continue;
     const next = updated.get(plan.id);
     const signedIds = new Set(signed.get(plan.id)?.flatMap((card) => card.todos));
-    const signedSteps = before.filter((step) => step.state !== 'removed' && signedIds.has(step.id));
-    const canAddImplementation =
-      !signedSteps.some((step) => implementsChange(step, implementationKinds)) &&
-      !hasBreakdownImplementation(plan, before, signedSteps);
+    const canAddImplementation = !before.some(
+      (step) =>
+        step.state !== 'removed' &&
+        signedIds.has(step.id) &&
+        implementsChange(step, implementationKinds)
+    );
     const frozenSteps = <T extends StepLink & WorkKindFacts>(todos: readonly T[]) =>
       plan.state === 'done'
         ? todos.filter(

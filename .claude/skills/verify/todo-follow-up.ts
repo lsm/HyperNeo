@@ -332,72 +332,73 @@ try {
   }
   if (plan) {
     for (const verificationOnly of [true, false]) {
-    const askId = verificationOnly ? 'verify-only-ask' : 'managed-ask';
-    const planId = verificationOnly ? 'verify-only-plan' : 'managed-plan';
-    const revision = 'a'.repeat(40);
-    const repo = 'synthetic/design';
-    const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
-    const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
-    service.todos.openMatter({
-      id: askId, sessionId: root, projectId: null, originMessageId: `todo:fixture-${askId}`,
-      title: 'Managed design', request: 'Implement after sign-off.', createdAt: clock,
-    });
-    saveNeoPackPreference(db, 'coding', { kind: 'global', key: '' }, 'watchedRepos', [repo], clock);
-    new CodingPrLedgerRepository(db).replace(repo, [{
-      repo, number: 1, title: 'Design', branch: 'design', head: revision,
-      state: 'approved_green', closedAt: null,
-    }], clock);
-    const managed = service.todos.addTodo(planId, askId, {
-      title: 'Design', instruction: 'Design the change.', doneWhen: 'Merged',
-      check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/${repo}/pull/1`] } },
-      named: null, plan: true, deliveryScope: 'implementation', approvedAt: clock,
-    }, clock);
-    assert.equal(await service.todos.write('queueBreakdown', planId, revision, managed.updatedAt,
-      'Draft implementation steps.', line, clock), true);
-    const jobId = breakdownId(planId, revision);
-    new NeoTodoSessionRepository(db).bind(jobId, worker, clock);
-    const draft = planBreakdownSteps(jobId, planId, [{
-      title: verificationOnly ? 'Verify' : 'Implement',
-      instruction: verificationOnly ? 'Verify existing behavior.' : 'Build the change.',
-      doneWhen: 'Evidence recorded',
-      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'managed.md') } }, after: [],
-    }]);
-    assert(draft.value);
-    assert(await service.todos.write('recordBreakdown', jobId, managed.updatedAt, worker,
-      draft.value, line, clock, null));
-    const step = service.todos.getTodo(draft.value[0]!.id)!;
-    assert.equal(step.named, null);
-    service.todos.updateTodo(step, { state: 'done' }, clock);
-    service.todos.updateTodo(managed, { state: 'done', finishedAt: clock }, clock);
-    if (verificationOnly) {
-      const verification = (await settle.execute(settle.inputSchema.parse({
-        matterId: askId, status: 'done', outcome: 'Verified existing behavior',
-      }), caller)) as { ok: boolean; reason?: string };
-      assert.equal(verification.ok, false, 'verification alone does not implement a design');
-      assert.match(verification.reason ?? '', /^successor_missing/);
-      (evidence.checks as unknown[]).push({ name: 'refuse to settle after a verification-only breakdown' });
-      continue;
-    }
-    const signedBreakdown = service.todos.askQuestion('managed-signoff', askId, {
-      kind: 'choice', text: 'Sign the plan', options: ['Sign'], cause: 'plan-signoff',
-      todoId: planId, todos: [step.id],
-      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
-    }, clock);
-    assert.equal(service.todos.answerQuestion(signedBreakdown, 'Sign', 'button', clock)?.state, 'answered');
-    const extra = (await add.execute(add.inputSchema.parse({
-      title: 'Add another build', instruction: 'Build a separate change.',
-      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'extra.md') } },
-      named: { workKind: 'coding.write' }, after: [planId], plan: false,
-    }), caller)) as typeof build;
-    assert.equal(extra.ok, false, 'a signed breakdown already supplies the implementation');
-    assert.match(extra.reason ?? '', /^plan_step_signed/);
-    (evidence.checks as unknown[]).push({ name: 'refuse extra work on a signed breakdown' });
-    const result = (await settle.execute(
-      settle.inputSchema.parse({ matterId: askId, status: 'done', outcome: 'Designed and built' }),
-      caller
-    )) as { ok: boolean; reason?: string };
-    (evidence.checks as unknown[]).push({ name: 'settle after a recorded breakdown', result });
-    assert.equal(result.ok, true, result.reason);
+      const askId = verificationOnly ? 'verify-only-ask' : 'managed-ask';
+      const planId = verificationOnly ? 'verify-only-plan' : 'managed-plan';
+      const revision = 'a'.repeat(40);
+      const repo = 'synthetic/design';
+      const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
+      const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
+      service.todos.openMatter({
+        id: askId, sessionId: root, projectId: null, originMessageId: `todo:fixture-${askId}`,
+        title: 'Managed design', request: 'Implement after sign-off.', createdAt: clock,
+      });
+      saveNeoPackPreference(db, 'coding', { kind: 'global', key: '' }, 'watchedRepos', [repo], clock);
+      new CodingPrLedgerRepository(db).replace(repo, [{
+        repo, number: 1, title: 'Design', branch: 'design', head: revision,
+        state: 'approved_green', closedAt: null,
+      }], clock);
+      const managed = service.todos.addTodo(planId, askId, {
+        title: 'Design', instruction: 'Design the change.', doneWhen: 'Merged',
+        check: { pack: 'coding', kind: 'pr_merged', params: { urls: [`https://github.com/${repo}/pull/1`] } },
+        named: null, plan: true, deliveryScope: 'implementation', approvedAt: clock,
+      }, clock);
+      assert.equal(await service.todos.write('queueBreakdown', planId, revision, managed.updatedAt,
+        'Draft implementation steps.', line, clock), true);
+      const jobId = breakdownId(planId, revision);
+      new NeoTodoSessionRepository(db).bind(jobId, worker, clock);
+      const draft = planBreakdownSteps(jobId, planId, [{
+        title: verificationOnly ? 'Verify' : 'Implement',
+        instruction: verificationOnly ? 'Verify existing behavior.' : 'Build the change.',
+        doneWhen: 'Evidence recorded',
+        workKind: verificationOnly ? 'coding.verify' : 'coding.write',
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'managed.md') } }, after: [],
+      }]);
+      assert(draft.value);
+      assert(await service.todos.write('recordBreakdown', jobId, managed.updatedAt, worker,
+        draft.value, line, clock, null));
+      const step = service.todos.getTodo(draft.value[0]!.id)!;
+      assert.equal(step.named?.workKind, verificationOnly ? 'coding.verify' : 'coding.write');
+      service.todos.updateTodo(step, { state: 'done' }, clock);
+      service.todos.updateTodo(managed, { state: 'done', finishedAt: clock }, clock);
+      if (verificationOnly) {
+        const verification = (await settle.execute(settle.inputSchema.parse({
+          matterId: askId, status: 'done', outcome: 'Verified existing behavior',
+        }), caller)) as { ok: boolean; reason?: string };
+        assert.equal(verification.ok, false, 'verification alone does not implement a design');
+        assert.match(verification.reason ?? '', /^successor_missing/);
+        (evidence.checks as unknown[]).push({ name: 'refuse to settle after a verification-only breakdown' });
+        continue;
+      }
+      const signedBreakdown = service.todos.askQuestion('managed-signoff', askId, {
+        kind: 'choice', text: 'Sign the plan', options: ['Sign'], cause: 'plan-signoff',
+        todoId: planId, todos: [step.id],
+        retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
+      }, clock);
+      assert.equal(service.todos.answerQuestion(signedBreakdown, 'Sign', 'button', clock)?.state, 'answered');
+      const extra = (await add.execute(add.inputSchema.parse({
+        title: 'Add another build', instruction: 'Build a separate change.',
+        check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'extra.md') } },
+        named: { workKind: 'coding.write' }, after: [planId], plan: false,
+      }), caller)) as typeof build;
+      assert.equal(extra.ok, false, 'a signed breakdown already supplies the implementation');
+      assert.match(extra.reason ?? '', /^plan_step_signed/);
+      (evidence.checks as unknown[]).push({ name: 'refuse extra work on a signed breakdown' });
+      const result = (await settle.execute(
+        settle.inputSchema.parse({ matterId: askId, status: 'done', outcome: 'Designed and built' }),
+        caller
+      )) as { ok: boolean; reason?: string };
+      (evidence.checks as unknown[]).push({ name: 'settle after a recorded breakdown', result });
+      assert.equal(result.ok, true, result.reason);
     }
 
     finished('replacement-ask', 'signed-plan', true, 'implementation');

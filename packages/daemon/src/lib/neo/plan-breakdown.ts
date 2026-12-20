@@ -14,6 +14,7 @@ export const PlanBreakdownSteps = z
       title: text,
       instruction: text,
       doneWhen: text,
+      workKind: text,
       check: z.object({ pack: text, kind: text, params: z.record(z.string(), z.unknown()) }),
       after: z.array(z.number().int().nonnegative()).max(MAX_BREAKDOWN_STEPS),
     })
@@ -90,10 +91,10 @@ export function planBreakdownSteps(jobId: string, planId: string, steps: PlanBre
   if (hasDependencyCycle(nodes)) return { reason: 'dependency_cycle' };
   const ids = steps.map((_, index) => breakdownStepId(jobId, index));
   return {
-    value: steps.map(({ after, ...step }, index) => ({
+    value: steps.map(({ after, workKind, ...step }, index) => ({
       ...step,
       id: ids[index],
-      named: null,
+      named: { workKind },
       dependsOn: [planId, ...after.map((dependency) => ids[dependency])],
     })),
   };

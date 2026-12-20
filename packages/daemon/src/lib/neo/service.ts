@@ -1,4 +1,4 @@
-import { neoImplementationKinds } from './todo-work.ts';
+import { neoImplementationKinds, neoTodoWorkRefusal } from './todo-work.ts';
 import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
@@ -1430,6 +1430,7 @@ export class NeoService {
         const drafts = [];
         for (const step of steps.value) {
           const refused =
+            neoTodoWorkRefusal(step, packs) ??
             neoTodoPlaceRefusal(step, packs, { ask }) ??
             neoEvidencePathRefusal(step.check, null, getDataDir());
           if (refused) return reject(refused);
