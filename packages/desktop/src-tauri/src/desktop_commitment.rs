@@ -448,6 +448,38 @@ pub(super) fn admit(judged: &Judged, approved: Option<Card>) -> Result<bool, &'s
     }
 }
 
+pub(super) fn https_origin(address: &str) -> Option<String> {
+    url::Url::parse(address)
+        .ok()
+        .filter(|url| url.scheme() == "https")
+        .map(|url| url.origin().ascii_serialization())
+}
+
+/// Whole task: whether an input may act on what it targets. The site is the origin of the web
+/// area that holds the target, so a frame counts as its own site. The browser's own controls and
+/// a window without web content have none. A focus sends no click, so it may reach a text field
+/// in another origin's frame while the page itself is listed.
+pub(super) fn site_allowed(
+    read: &Value,
+    targets: &[Option<&Value>],
+    page: Option<&str>,
+    sites: &[String],
+    focus: bool,
+) -> bool {
+    let listed = |origin: Option<&str>| {
+        origin.is_some_and(|origin| sites.iter().any(|site| site.eq_ignore_ascii_case(origin)))
+    };
+    let web = rows(read).iter().any(|row| row["in_web_content"] == true);
+    targets.iter().all(|target| match target {
+        None => !web,
+        Some(row) if row["in_web_content"] != true => true,
+        Some(row) => {
+            listed(row["web_origin"].as_str())
+                || (focus && has(row, FIELDS) && listed(page.and_then(https_origin).as_deref()))
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1057,5 +1089,40 @@ mod tests {
         }
         assert!(serde_json::from_value::<Card>(json!("clipboard")).is_err());
         assert_eq!(serde_json::from_value::<Effect>(json!("continue")).unwrap(), Effect::Continue);
+    }
+
+    #[test]
+    fn whole_task_acts_only_on_a_listed_site_and_its_own_controls() {
+        let sites = ["https://shop.example".to_owned()];
+        let row = |role: &str, origin: Option<&str>| {
+            json!({"role": role, "in_web_content": origin.is_some(), "web_origin": origin, "walk_order": 1})
+        };
+        let shop = row("AXButton", Some("https://shop.example"));
+        let other = row("AXButton", Some("https://other.example"));
+        let frame = row("AXTextField", Some("https://pay.example"));
+        let address = json!({"role": "AXTextField", "automation_id": ADDRESS, "walk_order": 0});
+        let unread = json!({"role": "AXButton", "in_web_content": true, "walk_order": 2});
+        let page = json!({"elements": [&shop, &other, &frame, &address, &unread], "observations": []});
+        let native = json!({"elements": [{"role": "AXButton", "label": "OK"}]});
+        let listed = Some("https://shop.example/cart?step=2");
+        let allowed = |targets: &[Option<&Value>], page_url: Option<&str>, focus: bool| {
+            site_allowed(&page, targets, page_url, &sites, focus)
+        };
+        assert!(allowed(&[Some(&shop)], None, false));
+        assert!(!allowed(&[Some(&other)], listed, false));
+        assert!(!allowed(&[Some(&other)], listed, true));
+        assert!(!allowed(&[Some(&frame)], listed, false));
+        assert!(allowed(&[Some(&frame)], listed, true));
+        assert!(!allowed(&[Some(&frame)], Some("https://other.example/"), true));
+        assert!(!allowed(&[Some(&frame)], Some("http://shop.example/"), true));
+        assert!(!allowed(&[Some(&frame)], None, true));
+        assert!(allowed(&[Some(&address)], None, false));
+        assert!(!allowed(&[Some(&unread)], listed, false));
+        assert!(!allowed(&[None], listed, false));
+        assert!(!allowed(&[Some(&shop), Some(&other)], listed, false));
+        assert!(allowed(&[Some(&shop), Some(&address)], None, false));
+        assert!(site_allowed(&native, &[None], None, &sites, false));
+        assert!(site_allowed(&page, &[Some(&json!({"in_web_content": true, "web_origin": "HTTPS://SHOP.EXAMPLE"}))], None, &sites, false));
+        assert!(!site_allowed(&page, &[Some(&shop)], None, &[], false));
     }
 }
