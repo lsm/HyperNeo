@@ -45,6 +45,13 @@ import { ModelsSettings } from '../ModelsSettings.tsx';
 import { globalSettings } from '../../../lib/state.ts';
 import { updateGlobalSettings } from '../../../lib/api-helpers.ts';
 
+function defaultModelChange() {
+  const heading = screen.getByRole('heading', { name: 'Default Model' });
+  return within(heading.parentElement?.parentElement as HTMLElement).getByRole('button', {
+    name: 'Change',
+  });
+}
+
 describe('ModelsSettings — load failure surfacing', () => {
   beforeEach(() => {
     cleanup();
@@ -129,7 +136,7 @@ describe('ModelsSettings — load failure surfacing', () => {
           await vi.advanceTimersByTimeAsync(forced ? 50000 : 5000);
         });
         expect(screen.queryByRole('alert')).toBeNull();
-        fireEvent.click(screen.getByRole('button', { name: 'Change', exact: true }));
+        fireEvent.click(defaultModelChange());
         expect(screen.getAllByText('Cold SDK model').length).toBeGreaterThan(0);
       } finally {
         cleanup();
@@ -452,7 +459,7 @@ describe('ModelsSettings — default model', () => {
   it('shows the saved default and saves a new one with its provider', async () => {
     render(<ModelsSettings />);
     await screen.findByText(/^Claude Opus · /);
-    fireEvent.click(screen.getByRole('button', { name: 'Change' }));
+    fireEvent.click(defaultModelChange());
     fireEvent.click(await screen.findByRole('button', { name: 'Kimi K3' }));
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenCalledWith({ model: 'kimi-k3', modelProvider: 'kimi' })

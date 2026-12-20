@@ -99,6 +99,14 @@ describe('settings handlers — custom endpoints integration', () => {
   });
 
   describe('settings.global.update', () => {
+    it('removes only the judge model when cleared', async () => {
+      const handler = hubData.handlers.get('settings.global.update')!;
+      await handler({ updates: { judgeModel: { provider: 'anthropic', model: 'sonnet' } } }, {});
+      await handler({ updates: { judgeModel: null } }, {});
+      expect(settings.state.settings.judgeModel).toBeUndefined();
+      expect(settings.state.settings.customEndpoints).toEqual([validEndpoint]);
+    });
+
     it('validates customEndpoints before persisting', async () => {
       const handler = hubData.handlers.get('settings.global.update')!;
       await expect(
