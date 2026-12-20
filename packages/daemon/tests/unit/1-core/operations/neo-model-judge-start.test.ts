@@ -139,4 +139,30 @@ describe('rankStart with the model judge', () => {
     expect(selected).toMatchObject({ model: 'opus', effort: 'medium' });
     expect(seen).toEqual([]);
   });
+
+  test('a manual ranking applies a rule saved on a model alias to its catalog id', async () => {
+    db.prepare(
+      `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+       VALUES ('model-routing', 'global', '', 'rules', ?, 'human', 1)`
+    ).run(
+      JSON.stringify([
+        { line: { provider: 'anthropic', model: 'sonnet' }, never: { kinds: ['operate'] } },
+      ])
+    );
+    const routing = createModelRoutingPack({
+      database: () => db,
+      provider: () => provider,
+      models: () => [{ ...model('claude-sonnet-5-5'), alias: 'sonnet' }],
+      judge: async () => createJudge(1),
+    });
+    const rank = routing.operations!.find((entry) => entry.name === 'neo.model.rank')!;
+    const line = { harness: 'hyperneo', provider: 'anthropic', model: 'claude-sonnet-5-5' };
+    const result = (await rank.execute({ kind: 'operate', lines: [line] }, {} as never)) as {
+      ranked: unknown[];
+      skipped: { line: unknown; reason: string }[];
+    };
+    expect(result.ranked).toEqual([]);
+    expect(result.skipped).toEqual([{ line, reason: 'excluded by a rule' }]);
+    expect(seen).toEqual([]);
+  });
 });

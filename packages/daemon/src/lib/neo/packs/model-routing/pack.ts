@@ -390,7 +390,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       candidates:
         task.pinned === 'model'
           ? choice.candidates.map((line) => fitCandidate(line, choice))
-          : choice.candidates,
+          : task.catalog
+            ? choice.candidates
+            : choice.candidates.map((line) => ({ ...line, catalogId: id(line) })),
     });
   };
 
@@ -774,7 +776,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         resultSchema: RankLinesResult,
         policy: { safetyClass: 'read', roles: ['neo'] },
         execute: async ({ kind, lines, repo, projectId }) =>
-          remember(await rank(kind, lines.map(placedLine), { repo, projectId }, true)),
+          remember(await rank(kind, lines.map(placedLine), { repo, projectId }, true, {})),
       }),
     ],
     attention: {
