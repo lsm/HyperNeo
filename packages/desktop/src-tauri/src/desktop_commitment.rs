@@ -85,18 +85,23 @@ const WALLETS: &str = "apple pay|google pay|paypal|shop pay|amazon pay|支付宝
 const DUE: &str =
     "amount due|due now|due today|balance due|to pay|应付|應付|实付|實付|合计|合計|总计|總計";
 const MONEY: &str = "$|€|£|¥|￥|₹|usd|eur|gbp|cny|jpy|元";
-const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
+pub(super) const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
 const NUMBERS: &str = "invoice|order|receipt|reference|发票|發票|订单|訂單";
 const NUMBER_MARKS: &str = "number|no.|no|id|编号|編號|号|號";
 const PAYEES: &str = "paid to|pay to|payee|merchant|收款方|收款人|商户|商戶";
 
-pub(super) fn label(row: &Value) -> String {
+/// Every name the element shows; its title and description can differ.
+fn names(row: &Value) -> Vec<String> {
     ["label", "title", "description"]
         .iter()
-        .find_map(|key| row[*key].as_str().filter(|text| !text.trim().is_empty()))
-        .unwrap_or("")
-        .trim()
-        .to_lowercase()
+        .filter_map(|key| row[*key].as_str())
+        .map(|text| text.trim().to_lowercase())
+        .filter(|text| !text.is_empty())
+        .collect()
+}
+
+pub(super) fn label(row: &Value) -> String {
+    names(row).into_iter().next().unwrap_or_default()
 }
 
 fn text(row: &Value) -> String {
@@ -138,7 +143,8 @@ fn has(row: &Value, roles: &'static str) -> bool {
 }
 
 fn starts(label: &str, verbs: &'static str) -> bool {
-    let first = words(label).first().copied().unwrap_or("");
+    let mut letters = label.split(|c: char| !c.is_alphabetic());
+    let first = letters.find(|word| !word.is_empty()).unwrap_or("");
     list(verbs).any(|verb| first == verb || (!verb.is_ascii() && label.starts_with(verb)))
 }
 
@@ -171,6 +177,14 @@ fn stops(label: &str) -> bool {
     words(label).iter().any(|word| one_of(STOPS, word)) || any(STOPS_ZH, label)
 }
 
+/// A label that starts with a word that commits, which asks on any element; a button also asks for a later stop word.
+fn leads(label: &str) -> bool {
+    [PAYS, PAYS_ZH, PAY_FIRST, SEND_FIRST, DELETE_FIRST, ACCOUNT_FIRST, STOPS, STOPS_ZH]
+        .iter()
+        .any(|verbs| starts(label, verbs))
+        || label.starts_with("place order")
+}
+
 fn contact(label: &str) -> bool {
     list(CONTACT_VERBS).any(|verb| {
         label
@@ -182,7 +196,7 @@ fn contact(label: &str) -> bool {
 fn text_entry(row: &Value) -> bool {
     has(row, FIELDS)
         && row["subrole"] != "AXSearchField"
-        && !(row["identifier"] == ADDRESS && row["in_web_content"] != true)
+        && !(row["automation_id"] == ADDRESS && row["in_web_content"] != true)
 }
 
 fn rows(read: &Value) -> Vec<&Value> {
@@ -343,11 +357,14 @@ enum Act {
 /// Rules 3 to 5 for one element; they only ever ask for a `step` or `unclear` card.
 fn judge(row: &Value, act: Act, mode: Mode, seen: bool, read: Option<&Value>) -> Option<Card> {
     let paying = read.is_none_or(payment_page);
-    let label = label(row);
-    let button = act == Act::Press && (has(row, BUTTONS) || row["role"].is_null());
+    let press = act == Act::Press;
+    let button = press && (has(row, BUTTONS) || row["role"].is_null());
+    let stop = names(row)
+        .iter()
+        .any(|name| (button && stops(name)) || (act != Act::Code && leads(name)));
     let entry = act == Act::Return && text_entry(row);
     let code = act == Act::Code && paying;
-    if button && contact(&label) && !(seen && paying) {
+    if press && contact(&label(row)) && !(seen && paying) {
         return (mode == Mode::Step).then_some(Card::Step);
     }
     let any_button = button
@@ -356,10 +373,10 @@ fn judge(row: &Value, act: Act, mode: Mode, seen: bool, read: Option<&Value>) ->
             let web = rows(read).iter().any(|row| row["in_web_content"] == true);
             (!web || row["in_web_content"] == true) && !helper(read, row)
         });
-    if seen && ((button && stops(&label)) || any_button || entry || code) {
+    if seen && (stop || any_button || entry || code) {
         return Some(Card::Unclear);
     }
-    (!seen && mode == Mode::Step && ((button && stops(&label)) || entry || code))
+    (!seen && mode == Mode::Step && (stop || entry || code))
         .then_some(Card::Step)
 }
 
@@ -378,11 +395,11 @@ pub(super) fn gate(
         Input::Return { field, default } => default
             .iter()
             .map(|row| (*row, Act::Press))
-            .chain([(*field, Act::Return)])
+            .chain([(*field, if has(field, FIELDS) { Act::Return } else { Act::Press })])
             .collect(),
     };
     let mut pressed = targets.iter().filter(|(_, act)| *act == Act::Press);
-    if let Some(card) = pressed.find_map(|(row, _)| label_card(&label(row))) {
+    if let Some(card) = pressed.find_map(|(row, _)| names(row).iter().find_map(|name| label_card(name))) {
         return Some(card);
     }
     let stated = match effect {
@@ -413,6 +430,10 @@ pub(super) struct Judged {
     pub card: Option<Card>,
     pub label: String,
     pub read: bool,
+    /// Return may press a default button that needs a card of its own, which no step grant names.
+    pub default: bool,
+    /// How the host sends a click at a point, chosen from the read that was judged.
+    pub aim: Option<super::aim::Aim>,
 }
 
 /// Whether a judged input may go: `Ok(true)` when only a step grant can still cover it. An
@@ -699,7 +720,7 @@ mod tests {
     fn return_in_a_text_field_asks_by_mode_and_judges_the_default_button() {
         let text = field("Name");
         let search = json!({"role":"AXTextField","subrole":"AXSearchField","in_web_content":true});
-        let address = json!({"role":"AXTextField","identifier":ADDRESS,"in_web_content":false});
+        let address = json!({"role":"AXTextField","automation_id":ADDRESS,"in_web_content":false});
         let keys = |field: &Value, default: Option<&Value>, mode: Mode, seen: bool| {
             let input = Input::Return { field, default };
             gate(&input, Some(Effect::Continue), mode, seen, Some(&plain()))
@@ -742,6 +763,37 @@ mod tests {
         assert_eq!(enter(Mode::Task, false, &due()), None);
         assert_eq!(enter(Mode::Step, false, &due()), Some(Card::Step));
         assert_eq!(enter(Mode::Step, false, &plain()), None);
+    }
+
+    #[test]
+    fn a_stop_word_asks_on_any_pressed_element_and_in_any_of_its_names() {
+        for role in ["AXMenuItem", "AXMenuButton", "AXCheckBox", "AXGroup", "AXStaticText"] {
+            for label in ["Confirm", "Submit", "Book now", "Final step", "确认", "送出"] {
+                let row = json!({"role":role,"label":label});
+                assert_eq!(press(&row, Effect::Continue, Mode::Step, false, &plain()), Some(Card::Step));
+                assert_eq!(press(&row, Effect::Continue, Mode::Step, true, &plain()), Some(Card::Unclear));
+            }
+            let counted = json!({"role":role,"label":"2. Submit"});
+            assert_eq!(press(&counted, Effect::Continue, Mode::Step, false, &plain()), Some(Card::Step));
+            let later = json!({"role":role,"label":"Notes to confirm"});
+            assert_eq!(press(&later, Effect::Continue, Mode::Step, false, &plain()), None);
+        }
+        let named = json!({"role":"AXButton","label":"Continue","title":"Continue","description":"Submit"});
+        assert_eq!(press(&named, Effect::Continue, Mode::Step, false, &plain()), Some(Card::Step));
+    }
+
+    #[test]
+    fn return_on_a_focused_control_presses_it_and_the_default_button() {
+        let submit = button("Submit");
+        for (focus, default, card) in [
+            (button("Cancel"), Some(&submit), Some(Card::Step)),
+            (json!({"role":"AXCheckBox","label":"Submit"}), None, Some(Card::Step)),
+            (json!({"role":"AXTextField","subrole":"AXSearchField","label":"Book a flight"}), None, Some(Card::Step)),
+            (json!({"role":"AXWebArea"}), None, None),
+        ] {
+            let input = Input::Return { field: &focus, default };
+            assert_eq!(gate(&input, None, Mode::Step, false, Some(&plain())), card, "{focus}");
+        }
     }
 
     #[test]
@@ -967,7 +1019,7 @@ mod tests {
 
     #[test]
     fn an_input_goes_only_when_its_card_covers_what_the_gate_names() {
-        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read };
+        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read, default: false, aim: None };
         let card = "action_needs_card";
         assert_eq!(admit(&judged(None, true), None), Ok(false));
         assert_eq!(admit(&judged(Some(Card::Step), true), None), Ok(true));

@@ -161,9 +161,11 @@ with channel.makefile('rb') as stream:
                 and os.path.exists(os.path.join(os.path.dirname(home), 'hold-aim'))):
             open(os.path.join(os.path.dirname(home), 'aim-reading'), 'w').close()
             time.sleep(0.5)
-        if name == 'get_window_state' and arguments.get('session') == 'hyperneo-aim':
+        judged = arguments.get('session') == 'hyperneo-commitment'
+        if (name == 'get_window_state' and not arguments.get('fixture_tree')
+                and (arguments.get('session') == 'hyperneo-aim' or judged and not os.path.exists(scenario))):
             result = {'structuredContent': {
-                'screenshot_frame_valid': True,
+                'screenshot_frame_valid': True, 'screenshot_scale': 2,
                 'window_bounds': {'x': 100, 'y': 50, 'width': 800, 'height': 600},
                 'elements': [
                 {'role': 'AXStaticText', 'element_token': 's00000009:3',
@@ -174,11 +176,20 @@ with channel.makefile('rb') as stream:
                  'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
                 {'role': 'AXTextField', 'element_token': 's00000009:6',
                  'frame': {'x': 200, 'y': 400, 'w': 500, 'h': 30}}]}}
+            if judged or arguments.get('session') == 'hyperneo-aim':
+                result['structuredContent']['elements'].append({'role': 'AXGroup', 'walk_order': 0, 'focused': True,
+                    'frame': {'x': 100, 'y': 50, 'w': 800, 'h': 600}})
             approval = os.path.join(os.path.dirname(home), 'approval.json')
             if os.path.exists(approval):
                 result['structuredContent'].update(json.load(open(approval)))
                 if os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                     result['structuredContent']['elements'][0]['label'] = 'Next'
+            swap = os.path.join(os.path.dirname(home), 'swap-control')
+            if os.path.exists(swap):
+                first = open(swap).read() == ''
+                open(swap, 'w').write('read')
+                result['structuredContent']['elements'][1].update(
+                    label='Next' if first else 'Pay', element_token=f"s{9 if first else 10:08x}:4")
             if os.path.exists(os.path.join(os.path.dirname(home), 'browser-aim')):
                 result['structuredContent']['elements'] += [
                     {'role': 'AXButton', 'element_token': 's00000009:7', 'actions': ['AXPress'],
@@ -198,6 +209,10 @@ with channel.makefile('rb') as stream:
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
                 structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
+        if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
+            structured = result.setdefault('structuredContent', {})
+            structured.setdefault('elements', [])
+            structured.setdefault('observations', [])
         if arguments.get('fixture_nudge') and not escalated:
             result = {'content': [{'type': 'text', 'text': 'Clicked. Send known next actions in one run_steps call.'}],
                       'structuredContent': {'effect': 'confirmed', 'hint': 'Send known next actions in one '
@@ -2308,7 +2323,8 @@ open(sys.argv[2], 'w').write(reply.decode())
                                          tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
                     target = dict(element_token=read['elements'][0]['element_token']) if token else dict(x=60, y=60)
                     args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'], **target)
-                    result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card')['result']
+                    result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card',
+                                           cardKind='step')['result']
                     if change:
                         self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
                     else:
@@ -2317,7 +2333,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         calls = [json.loads(line[len('call click '):]) for line in next(self.work.glob('log-*')).read_text().splitlines()
                  if line.startswith('call click ')]
         self.assertEqual(len(calls), 2)
-        self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision'] - 1:08x}:0")
+        self.assertEqual(calls[0]['element_token'], f"s{calls[0]['ui_tree_revision'] - 2:08x}:0")
         self.assertEqual((calls[1]['x'], calls[1]['y']), (60, 60))
 
     def test_approved_card_compares_only_what_the_card_showed(self):
@@ -2338,7 +2354,7 @@ open(sys.argv[2], 'w').write(reply.decode())
                 target = dict(element_token=read['elements'][0]['element_token']) if token else dict(x=60, y=60)
                 args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'], **target)
                 result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card',
-                                       cardCompare=compare)['result']
+                                       cardKind='step', cardCompare=compare)['result']
                 if token and (change in ('context', 'moved', '') or (change, compare) == ('value', 'view')):
                     sent += 1
                     self.assertTrue(result['dispatched'], result)
@@ -2367,7 +2383,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             self.assertEqual(read['payment_facts'], facts)
             args = dict(window, session='hyperneo-approval-fixture', ui_tree_revision=read['ui_tree_revision'],
                         element_token=read['elements'][0]['element_token'], **fixture)
-            return self.dispatch('click', args, workDir=str(self.work), approvedCard='card', cardCompare='view',
+            return self.dispatch('click', args, workDir=str(self.work), approvedCard='card', cardKind='payment', cardCompare='view',
                                  paymentFacts=shown)['result']
 
         def clicks():
@@ -2410,7 +2426,7 @@ open(sys.argv[2], 'w').write(reply.decode())
             if case == 'retry':
                 args.update(fixture_effect='refused', fixture_away=True, fixture_ui_moves=True)
             result = self.dispatch('press_key' if case == 'key' else 'click', args, workDir=str(self.work),
-                                   approvedCard=None if case == 'unapproved' else 'card')['result']
+                                   cardKind='step', approvedCard=None if case == 'unapproved' else 'card')['result']
             if case != 'retry':
                 self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False), case)
         log = next(self.work.glob('log-*')).read_text()
@@ -2432,7 +2448,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
         log = next(self.work.glob('log-*')).read_text()
         self.assertNotIn('call click ', log)
-        self.assertEqual(log.count('call get_window_state '), 2)
+        self.assertEqual(log.count('call get_window_state '), 3)
 
     def test_host_chooses_the_delivery_mode(self):
         pid = finder()
@@ -2918,7 +2934,7 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'x': 400, 'y': 230,
                                            'delivery_mode': 'background'})
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
-        self.assertEqual(calls('get_window_state'), [])
+        self.assertEqual({read['session'] for read in calls('get_window_state')}, {'hyperneo-commitment'})
         self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
                       workDir=str(self.work))
         self.assertEqual(click(400, 230), {'pid': pid, 'window_id': window, 'element_token': 's00000009:4',
@@ -2932,11 +2948,26 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
 
+    def test_a_click_presses_only_the_control_that_was_judged(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'swap-control').touch()
+        reply = self.dispatch('click', dict(target, x=400, y=230), workDir=str(self.work))['result']
+        self.assertTrue(reply['dispatched'], reply)
+        log = next(self.work.glob('log-*')).read_text().splitlines()
+        clicks = [json.loads(line[len('call click '):]) for line in log if line.startswith('call click ')]
+        self.assertEqual([click['element_token'] for click in clicks], ['s00000009:4'])
+        print('control_swapped_after_judging=not_pressed')
+
     def test_sensitive_input_needs_a_card(self):
         pid = finder()
         window = owned_window(pid)
         target = {'pid': pid, 'window_id': window}
-        for tool in ('click', 'press_key', 'type_text', 'set_value'):
+        for tool in ('click', 'double_click', 'press_key', 'type_text', 'set_value'):
             self.call('fixture-admit', tool=tool, arguments=target)
 
         def send(tool, args, **params):
@@ -2949,9 +2980,14 @@ if CommandLine.arguments.count == 2 {
             {'role': 'AXLink', 'label': 'Next', 'walk_order': 5, 'element_token': 's00000009:5',
              'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
             {'role': 'AXTextArea', 'label': 'Draft', 'walk_order': 6, 'element_token': 's00000009:6'},
+            {'role': 'AXGroup', 'walk_order': 7, 'focused': True},
         ]}
-        (self.work / 'approval.json').write_text(json.dumps(tree))
-        draft = {'focus': {'role': 'AXTextArea'}}
+
+        def focus(row=None):
+            tree['elements'][3:] = [dict(row, walk_order=7, focused=True)] if row else []
+            (self.work / 'approval.json').write_text(json.dumps(tree))
+
+        focus({'role': 'AXGroup'})
         pay = {'default': {'label': 'Pay $4.00'}}
         blocked = [
             ('click', {'x': 400, 'y': 230}),
@@ -2959,27 +2995,45 @@ if CommandLine.arguments.count == 2 {
             ('press_key', {'key': 'Space', 'element_token': 's00000001:4'}),
             ('type_text', {'text': 'hello\r\n'}),
             ('press_key', {'key': 'Return', 'fixture_key': pay}),
-            ('press_key', {'key': 'KP_Enter', 'modifiers': ['cmd'], 'fixture_key': draft}),
+            ('click', {'x': 400, 'y': 190}),
+            ('click', {'x': 1500, 'y': 1100}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
         ]
         for tool, args in blocked:
             result = send(tool, args)
             self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
+        for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
+                           ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
+            unread = send(tool, args)
+            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
+        for row in (None, {'role': 'AXTextArea'}, {'role': 'AXCheckBox', 'title': 'Submit'}):
+            focus(row)
+            result = send('press_key', {'key': 'KP_Enter', 'modifiers': ['cmd']})
+            self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), (row, result))
+        focus()
+        result = send('press_key', {'key': 'Space'})
+        self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
         tree['located'] = 6
-        (self.work / 'approval.json').write_text(json.dumps(tree))
+        focus({'role': 'AXGroup'})
         explicit_return = {'key': 'Enter', 'element_token': 's00000001:6'}
         result = send('press_key', explicit_return)
         self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
 
         for tool, args in [('click', {'x': 900, 'y': 520}), ('type_text', {'text': 'hello'}),
-                           ('press_key', {'key': 'Return', 'fixture_key': {'focus': {'role': 'AXSearchField'}}}),
-                           ('press_key', {'key': 'Return', 'fixture_key': {'focus': {
-                               'role': 'AXTextField', 'identifier': 'WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD'}}}),
                            ('set_value', {'element_token': 's00000001:6', 'value': 'hello\nworld'})]:
             result = send(tool, args)
             self.assertTrue(result['dispatched'], result)
-        self.assertTrue(send('click', {'x': 400, 'y': 230}, approvedCard='test-approval')['dispatched'])
-        self.assertTrue(send('press_key', explicit_return, approvedCard='test-approval')['dispatched'])
-        print('sensitive_inputs_refused=7 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
+        for row in ({'role': 'AXTextField', 'subrole': 'AXSearchField'},
+                    {'role': 'AXTextField', 'automation_id': 'WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD'}):
+            focus(row)
+            result = send('press_key', {'key': 'Return'})
+            self.assertTrue(result['dispatched'], (row, result))
+        approved = [('click', {'x': 400, 'y': 230}, 'send'), ('press_key', explicit_return, 'step')]
+        for tool, args, kind in approved:
+            self.assertEqual(send(tool, args, approvedCard='test-approval')['reason'], 'action_needs_card')
+            result = send(tool, args, approvedCard='test-approval', cardKind=kind)
+            self.assertTrue(result['dispatched'], result)
+        print('sensitive_inputs_refused=16 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()

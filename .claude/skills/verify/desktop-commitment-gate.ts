@@ -47,7 +47,7 @@ let refused = 0;
 const build = await readDesktopAppBuild(dataDir);
 assert(build?.features.includes('commitmentGate'), JSON.stringify(build));
 
-async function press(name: string, effect: 'continue' | 'payment', card: string | null) {
+async function press(name: string, effect: 'continue' | 'payment' | undefined, card: string | null) {
   const reply = await dispatchAuditedDesktopCall(
     dataDir,
     {
@@ -101,6 +101,7 @@ async function approve(name: string, kind: 'unclear' | 'account' | 'step', chang
 }
 
 page('');
+await press('Confirm without a stated effect', undefined, 'step');
 await press('Confirm before a payment method', 'continue', 'step');
 await press('Confirm stated as payment', 'payment', 'payment');
 writeFileSync(join(work, 'payment-page'), '');
