@@ -72,8 +72,29 @@ export function neoRecordedPlanFacts(
 
 type WorkKindFacts = { plan?: boolean; named?: NeoTodo['named'] };
 
-export const neoTodoIsDesign = (todo: WorkKindFacts) =>
+const neoTodoIsDesign = (todo: WorkKindFacts) =>
   todo.plan === true || todo.named?.workKind === 'design';
+
+function requiredImplementationKind(todo: WorkKindFacts) {
+  if (neoTodoIsDesign(todo)) return 'design';
+  if (todo.named?.workKind === 'investigate') return 'investigate';
+  return null;
+}
+
+const RECORD_NO_CHANGE =
+  'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and record the conclusion and why in outcome.';
+
+export function neoFinishedFollowUpRemovalRefusal(todo: NeoTodo): string | null {
+  if (todo.state !== 'done') return null;
+  switch (requiredImplementationKind(todo)) {
+    case 'design':
+      return 'design_finished: add its implementation todo, or settle dropped if the human decides to stop.';
+    case 'investigate':
+      return `investigation_finished: add its implementation todo. ${RECORD_NO_CHANGE}`;
+    default:
+      return null;
+  }
+}
 
 const implementsChange = (todo: WorkKindFacts) =>
   !neoTodoIsDesign(todo) && neoWorkKindImplementsChange(todo.named?.workKind);
@@ -99,17 +120,17 @@ export function neoAskPlanGap(
   const todos = family.filter((todo) => todo.askId === askId);
   for (const todo of todos) {
     if (todo.state !== 'done' || (todoId && todo.id !== todoId)) continue;
-    const design = neoTodoIsDesign(todo);
-    const investigation = todo.named?.workKind === 'investigate' && !design;
-    if (design || investigation) {
-      if (investigation && noChangeNeeded.includes(todo.id)) continue;
+    const kind = requiredImplementationKind(todo);
+    if (kind) {
+      if (kind === 'investigate' && noChangeNeeded.includes(todo.id)) continue;
       const steps = family.filter(
         (step) => step.state !== 'removed' && step.dependsOn?.includes(todo.id)
       );
       if (steps.some(implementsChange) || hasBreakdownImplementation(todo, family, steps)) continue;
-      const next = design
-        ? 'If the human decides to stop, settle the matter as dropped.'
-        : 'If the findings require no change, pass this todo ID in neo.matter.settle noChangeNeeded and record the conclusion and why in outcome.';
+      const next =
+        kind === 'design'
+          ? 'If the human decides to stop, settle the matter as dropped.'
+          : RECORD_NO_CHANGE;
       const action = `add an implementation todo with neo.todo.add after:[${JSON.stringify(todo.id)}]. ${next}`;
       const code = todo.plan ? 'successor_missing' : 'follow_up_missing';
       return {

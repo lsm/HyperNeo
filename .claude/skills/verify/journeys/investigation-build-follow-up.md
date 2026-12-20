@@ -13,8 +13,10 @@ the driver refresh leaves the matter open and the attention sweep names the
 original investigation. Explicit settlement is refused until an implementation
 todo directly follows the original investigation. Add that todo through Neo’s
 operation after the investigation is two days old. The investigation run uses
-an operational change to check implementation outside coding. A separate investigation
-settles when Neo names it in noChangeNeeded and records the finding in outcome.
+an operational change to check implementation outside coding. For a separate
+finished investigation, verify that removal is refused and leaves the todo done.
+The matter settles when Neo names that todo in noChangeNeeded and records the
+finding in outcome.
 
 Repeat with the design and plan arguments. Neither case accepts a no-change
 finding. Both can settle after a build, or be dropped when the human decides
@@ -29,6 +31,6 @@ writer and settles the completed managed plan through Neo’s operation.
 It then adds a replacement for a removed signed implementation todo and
 settles that matter when the replacement finishes.
 
-Check the wrapper exit code and result.json (five checks for investigation,
+Check the wrapper exit code and result.json (six checks for investigation,
 six for design, and eight for plan).
 Run without a mode for the existing producesFollowUp behavior.

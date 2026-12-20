@@ -1,4 +1,4 @@
-import { neoTodoIsDesign } from './todo-follow-up.ts';
+import { neoFinishedFollowUpRemovalRefusal } from './todo-follow-up.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { neoSourcePlanRefusal } from './source-plan.ts';
 import { neoToolDescription } from '@hyperneo/prompts';
@@ -840,10 +840,8 @@ export function planNeoTodoRemove(
   input: z.infer<typeof Remove>
 ): Gate<TodoPlan> {
   if (todo.state === 'removed') return fail('todo_removed: this todo was already removed.');
-  if (todo.state === 'done' && neoTodoIsDesign(todo))
-    return fail(
-      'design_finished: add its implementation todo, or settle dropped if the human decides to stop.'
-    );
+  const refusal = neoFinishedFollowUpRemovalRefusal(todo);
+  if (refusal) return fail(refusal);
   const invalid =
     input.replacedBy &&
     (!todos.some(
