@@ -325,6 +325,7 @@ export const en = {
   'live.drop.hint': 'Added to this conversation. Review before sending.',
   'live.work': 'Your work',
   'live.workAttention': 'Your work, {count} need your attention',
+  'live.workHeld': 'Your work, {count} on hold',
   'live.heading': 'A little less on your mind.',
   'live.intro':
     'Tell me what’s going on. I’ll hold the context, connect the right work, and bring back what matters.',

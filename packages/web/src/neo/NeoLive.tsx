@@ -1030,7 +1030,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                   ? [t('live.work'), ...workStatuses.map(({ label }) => label)].join(', ')
                   : attentionCount
                     ? t('live.workAttention', { count: attentionCount })
-                    : t('live.work')
+                    : workStatusCounts.held
+                      ? t('live.workHeld', { count: workStatusCounts.held })
+                      : t('live.work')
               }
               aria-expanded={sheet && scenesOpen}
               aria-controls="neo-preview-work-panel"
@@ -1063,6 +1065,11 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               {!desktopSettings && attentionCount > 0 && (
                 <span class="neo-work-badge absolute -right-1.5 -top-1.5 min-w-5 rounded-full bg-accent px-1.5 text-center text-[11px] font-medium leading-5 text-accent-fg">
                   {attentionCount}
+                </span>
+              )}
+              {!desktopSettings && attentionCount === 0 && workStatusCounts.held > 0 && (
+                <span class="neo-work-badge absolute -right-1.5 -top-1.5 min-w-5 rounded-full border border-line bg-surface px-1.5 text-center text-[11px] leading-5 text-fg-muted">
+                  {workStatusCounts.held}
                 </span>
               )}
             </button>

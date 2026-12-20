@@ -87,6 +87,10 @@ try {
       store.askQuestion(questionId, id, { text: `Held ${id}?`, kind: 'yesno', options: null, multiple: false, noLabel: 'Not now', yesLabel: 'Agree' }, now + i);
       assert(store.holdQuestion(questionId, true, crypto.randomUUID(), now));
     }
+  } else if (phase === 'held-only') {
+    ask('trip', 'Synthetic trip', 'Travel');
+    card('trip-card', 'trip', 'Book the synthetic trip?');
+    assert(store.holdQuestion('trip-card', true, crypto.randomUUID(), now));
   } else if (phase === 'phone-parity') {
     const day = 24 * 60 * 60 * 1000;
     const old = now - 3 * day;
