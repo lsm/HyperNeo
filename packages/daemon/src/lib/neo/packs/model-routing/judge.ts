@@ -115,7 +115,12 @@ export function readJudgePick(
   text: string | null,
   count: number
 ): { line: number; reason: string } {
-  const value: unknown = JSON.parse(text ?? '');
+  const reply = text?.trim() ?? '';
+  const fenced = reply.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  const start = reply.indexOf('{');
+  const end = reply.lastIndexOf('}');
+  const json = fenced?.[1] ?? (start >= 0 && end > start ? reply.slice(start, end + 1) : reply);
+  const value: unknown = JSON.parse(json);
   if (
     !value ||
     typeof value !== 'object' ||

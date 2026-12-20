@@ -65,9 +65,17 @@ describe('judgePrompt', () => {
 describe('readJudgePick', () => {
   it('accepts a listed line and rejects invalid replies', () => {
     expect(readJudgePick('{"line":1,"reason":"Fits."}', 1)).toEqual({ line: 1, reason: 'Fits.' });
+    expect(readJudgePick('```json\n{"line":1,"reason":"Fits."}\n```', 1)).toEqual({
+      line: 1,
+      reason: 'Fits.',
+    });
+    expect(readJudgePick('Selection: {"line":1,"reason":"Fits."}', 1)).toEqual({
+      line: 1,
+      reason: 'Fits.',
+    });
     for (const text of [
       'no',
-      '```json\n{"line":1,"reason":"Fits."}\n```',
+      '```json\n{"line":2,"reason":"No"}\n```',
       '{"line":2,"reason":"No"}',
       '{"line":0,"reason":"No"}',
       '{"line":1,"reason":""}',
