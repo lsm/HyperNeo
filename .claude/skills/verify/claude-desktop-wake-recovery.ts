@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -440,6 +440,34 @@ try {
   writeFileSync(rulesPath, '{}');
   console.log('Automatic archive requiring approval: worker open, no additional archive relay.');
   assert.deepEqual(readEvents().filter(event => event.kind === 'relay' && event.text?.startsWith('Please archive')).map(event => event.helper), [helperId]);
+
+  const logins = ['first', 'second'].map((name) => ({
+    accountUuid: `synthetic-account-${name}`,
+    organizationUuid: `synthetic-organization-${name}`,
+  }));
+  const signIn = (login: object) =>
+    writeFileSync(join(home, '.claude.json'), JSON.stringify({ oauthAccount: login }));
+  const transcripts = join(home, '.claude/projects');
+  const ownedBy = (id: string, login: object) => {
+    const file = readdirSync(transcripts, { recursive: true }).map(String).find((path) => path.endsWith(`${id}.jsonl`))!;
+    appendFileSync(join(transcripts, file), `${JSON.stringify({ type: 'session-owner', sessionId: id, ...login })}\n`);
+  };
+  for (const id of [helperId, oldId, legacy, pinned]) ownedBy(id, logins[0]!);
+  signIn(logins[1]!);
+  const beforeSwitch = readEvents().length;
+  for (const name of ['first', 'second']) {
+    const worker = seed(`Worker archived ${name} after a login switch`, 'Synthetic worker', 'stopped');
+    const archived = await rpc<Result<unknown>>('neo.session.archive', { ...ref, id: `local_${worker}` });
+    assert(archived.ok && record(worker).isArchived, JSON.stringify(archived));
+  }
+  const switched = readEvents().slice(beforeSwitch);
+  const fresh = switched.filter(({ kind, text }) => kind === 'prepare' && text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF);
+  assert.equal(fresh.length, 1);
+  const archivers = switched.filter(({ kind, text }) => kind === 'relay' && text?.startsWith('Please archive'));
+  assert.deepEqual(archivers.map(({ helper }) => helper), [fresh[0]!.id, fresh[0]!.id]);
+  console.log('Login switch: 1 new helper, 2 workers archived through it, 0 requests to the old helper.');
+  ownedBy(fresh[0]!.id!, logins[1]!);
+  signIn(logins[0]!);
   stopSession(pinned);
   const shuttingDown = seed('Worker replaying during shutdown', 'Pending Remote Control', 'running');
   const shutdownRef = { ...ref, id: `local_${shuttingDown}` };
