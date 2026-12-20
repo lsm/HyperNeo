@@ -93,16 +93,22 @@ export const DesktopSiteRequest = z.strictObject({
 
 export function withAddedSite(
   apps: readonly NeoDesktopApp[],
-  { app, site }: NeoDesktopSiteSubject
+  { app, site }: NeoDesktopSiteSubject,
+  own: readonly NeoDesktopApp[] = []
 ): { value: NeoDesktopApp[] } | { reason: string } {
-  const browser = apps.find(
-    ({ bundleId }) => bundleId.toLowerCase() === app.toLowerCase() && isBrowserBundle(bundleId)
-  );
+  const find = (list: readonly NeoDesktopApp[]) =>
+    list.find(
+      ({ bundleId }) => bundleId.toLowerCase() === app.toLowerCase() && isBrowserBundle(bundleId)
+    );
+  const listed = find(apps);
+  const browser = listed ?? find(own);
   if (!browser) return { reason: 'site_needs_browser: the matter does not list this browser.' };
   if (browser.sites?.includes(site)) return { reason: SITE_LISTED };
+  if (!listed)
+    return { value: [...apps, { bundleId: browser.bundleId, name: browser.name, sites: [site] }] };
   return {
     value: apps.map((entry) =>
-      entry === browser ? { ...entry, sites: [...(entry.sites ?? []), site] } : entry
+      entry === listed ? { ...entry, sites: [...(entry.sites ?? []), site] } : entry
     ),
   };
 }
