@@ -210,6 +210,60 @@ export function attributeStalls(text: string, window: Window = {}): StallAttribu
   return [...rows.values()].sort((a, b) => a.source.localeCompare(b.source));
 }
 
+export interface SlowReplies {
+  total: number;
+  unanswered: number;
+  worstMs: number;
+  methods: Map<string, number>;
+}
+
+export function countSlowReplies(text: string, window: Window = {}): SlowReplies {
+  const byRequest = new Map<string, { method: string; elapsedMs: number; answered: boolean }>();
+  let anonymous = 0;
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue;
+    let record: {
+      timestamp?: number;
+      message?: string;
+      metadata?: { requestId?: string; method?: string; elapsedMs?: number; answered?: boolean };
+    };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.message !== 'request.slow_reply') continue;
+    const at = timestampOf(record.timestamp);
+    if (at === undefined || at < (window.since ?? -Infinity) || at >= (window.until ?? Infinity))
+      continue;
+    const meta = record.metadata ?? {};
+    const key = meta.requestId ?? `anonymous-${anonymous++}`;
+    const before = byRequest.get(key);
+    byRequest.set(key, {
+      method: meta.method ?? before?.method ?? 'unknown',
+      elapsedMs: Math.max(before?.elapsedMs ?? 0, Math.round(Number(meta.elapsedMs) || 0)),
+      answered: (before?.answered ?? false) || meta.answered !== false,
+    });
+  }
+  const result: SlowReplies = { total: 0, unanswered: 0, worstMs: 0, methods: new Map() };
+  for (const request of byRequest.values()) {
+    result.total++;
+    if (!request.answered) result.unanswered++;
+    result.worstMs = Math.max(result.worstMs, request.elapsedMs);
+    result.methods.set(request.method, (result.methods.get(request.method) ?? 0) + 1);
+  }
+  return result;
+}
+
+export function renderSlowReplies(replies: SlowReplies): string {
+  const top = [...replies.methods]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(([method, count]) => `${method} ${count}`)
+    .join(', ');
+  return `Slow replies (a request took 10 s or more, the default client timeout; callers with another deadline can differ): ${replies.total}, never answered ${replies.unanswered}, worst ${replies.worstMs} ms${top ? `; by method: ${top}` : ''}`;
+}
+
 export function renderLagReport(report: Report, attribution: StallAttribution[] = []): string {
   return [
     '| Day (UTC) | Blocks | Unresponsive | Worst block (ms) |',
@@ -274,6 +328,7 @@ if (import.meta.main) {
       `Window (UTC): ${values.since ?? 'unbounded'} <= timestamp < ${values.until ?? 'unbounded'}`
     );
     console.log(renderLagReport(summarizeLag(events, window), attributeStalls(text, window)));
+    console.log(renderSlowReplies(countSlowReplies(text, window)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

@@ -27,7 +27,7 @@ function isLagEvent(event: StructuredLogEvent): boolean {
     LAG_LINE.test(event.message) ||
     (event.module === 'hyperneo:daemon:sqlite.query' && event.message === 'sqlite.query.slow') ||
     (event.module === 'hyperneo:daemon:event-loop-lag' &&
-      event.message === 'event_loop.lag_activity')
+      (event.message === 'event_loop.lag_activity' || event.message === 'request.slow_reply'))
   );
 }
 

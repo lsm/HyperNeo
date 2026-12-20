@@ -1,6 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 import { runLagPhase } from '../../../src/lib/event-loop-activity';
-import { rpcActivityName, startEventLoopLagLog } from '../../../src/lib/event-loop-lag';
+import {
+  rpcActivityName,
+  startDaemonLagDiagnostics,
+  startEventLoopLagLog,
+} from '../../../src/lib/event-loop-lag';
+import { subscribeToStructuredLogs } from '../../../src/lib/logger';
 import {
   SQLiteQueryObserver,
   takeSlowestQuery,
@@ -368,5 +373,39 @@ describe('stalled-tick sampling output', () => {
     expect(reports).toHaveLength(1);
     expect(reports[0].samplingProfile).toEqual({ status: 'captured', stacks: [] });
     expect(lines).toEqual(['[Daemon] Event loop blocked for 1490ms']);
+  });
+});
+
+describe('startDaemonLagDiagnostics slow replies', () => {
+  test('logs a request whose reply leaves after 10 s', () => {
+    let handler: (message: unknown, direction: 'in' | 'out') => void = () => {};
+    const events: { message: string; metadata: Record<string, unknown> }[] = [];
+    const off = subscribeToStructuredLogs((event) => {
+      if (event.message === 'request.slow_reply') events.push(event);
+    });
+    const realNow = Date.now;
+    let clock = 1_000_000;
+    Date.now = () => clock;
+    const stop = startDaemonLagDiagnostics(
+      { onMessage: (fn) => ((handler = fn as typeof handler), () => {}) },
+      () => {}
+    );
+    try {
+      handler({ type: 'REQ', id: 'r1', method: 'space.list' }, 'in');
+      clock += 12_000;
+      handler({ type: 'RSP', requestId: 'r1', method: 'space.list' }, 'out');
+    } finally {
+      Date.now = realNow;
+      stop();
+      off();
+    }
+    expect(events).toHaveLength(1);
+    expect(events[0].metadata).toMatchObject({
+      requestId: 'r1',
+      method: 'space.list',
+      elapsedMs: 12_000,
+      answered: true,
+      thresholdMs: 10_000,
+    });
   });
 });

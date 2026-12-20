@@ -5,6 +5,7 @@ import { loadRuntimeSamplingProfiler } from './runtime-sampling-profiler.ts';
 import { EventLoopActivity, nameProcessStarts, observeLagGc } from './event-loop-activity.ts';
 import { emitStructuredLogEvent, subscribeToStructuredLogs } from './logger.ts';
 import type { MessageHub } from '@hyperneo/shared';
+import { SlowReplyTracker, type SlowReply } from './slow-reply-tracker.ts';
 import { collectSlowQueryTicks, takeSlowestQuery } from '../storage/sqlite-query-observability.ts';
 
 export const EVENT_LOOP_LAG_TICK_MS = 250;
@@ -181,6 +182,8 @@ export function startEventLoopLagLog(
   };
 }
 
+const SLOW_REPLY_MS = 10_000;
+
 export function rpcActivityName(
   message: { type?: string; method?: string; data?: unknown },
   direction: string
@@ -198,9 +201,25 @@ export function startDaemonLagDiagnostics(
   warn: (line: string) => void
 ): () => void {
   const activity = new EventLoopActivity();
+  const slowReplies = new SlowReplyTracker(SLOW_REPLY_MS);
+  const reportSlowReply = (request: SlowReply) =>
+    emitStructuredLogEvent({
+      level: 'warn',
+      args: ['request.slow_reply'],
+      source: 'logger',
+      module: 'hyperneo:daemon:event-loop-lag',
+      metadata: { ...request, thresholdMs: SLOW_REPLY_MS },
+    });
+  const slowReplySweep = setInterval(() => {
+    for (const request of slowReplies.sweep(Date.now())) reportSlowReply(request);
+  }, 1000);
+  slowReplySweep.unref?.();
   const offRpc = hub.onMessage((message, direction) => {
-    if (message.type === 'REQ' || message.type === 'RSP')
+    if (message.type === 'REQ' || message.type === 'RSP') {
       activity.record(rpcActivityName(message, direction));
+      const slow = slowReplies.observe(message, direction, Date.now());
+      if (slow) reportSlowReply(slow);
+    }
   });
   const offLogs = subscribeToStructuredLogs((event) => {
     const module = event.module?.match(/^hyperneo:daemon:[a-z0-9_-]+/)?.[0];
@@ -232,6 +251,7 @@ export function startDaemonLagDiagnostics(
   });
   return () => {
     stopped = true;
+    clearInterval(slowReplySweep);
     offRpc();
     offLogs();
     offStarts();
