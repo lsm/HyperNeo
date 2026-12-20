@@ -863,18 +863,21 @@ test('a whole-task matter sends its browser sites as the task grant only to a ho
   features = ['taskGrant'];
   await call();
   expect(requests[0]).not.toHaveProperty('taskGrant');
+  setApps([app, { ...chrome, sites: ['https://shop.example'] }]);
+  await call();
+  expect(requests[1]).not.toHaveProperty('taskGrant');
   setApps([
     { ...app, inputs: 'task' },
     { ...chrome, inputs: 'task', sites: ['https://shop.example'] },
   ]);
   await call();
-  expect(requests[1].taskGrant).toEqual({ 'com.google.Chrome': ['https://shop.example'] });
+  expect(requests[2].taskGrant).toEqual({ 'com.google.Chrome': ['https://shop.example'] });
   setApps([{ ...app, inputs: 'task' }]);
   await call();
-  expect(requests[2].taskGrant).toEqual({});
+  expect(requests[3].taskGrant).toEqual({});
   features = [];
   await call();
-  expect(requests[3]).not.toHaveProperty('taskGrant');
+  expect(requests[4]).not.toHaveProperty('taskGrant');
 });
 
 test('a host that does not know card kinds is told nothing was sent', async () => {

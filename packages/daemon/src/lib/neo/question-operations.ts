@@ -261,7 +261,11 @@ export async function stageNeoWorkerQuestion(
     const todo = assignedTodo();
     if (!todo) return unassigned;
     if (question.action) return { ok: false, reason: SITE_WITH_ACTION };
-    const added = withAddedSite(store.getMatter(todo.askId)?.desktopApps ?? [], question.site);
+    const added = withAddedSite(
+      store.getMatter(todo.askId)?.desktopApps ?? [],
+      question.site,
+      todo.desktopApps
+    );
     if ('reason' in added) return { ok: false, reason: added.reason };
   }
   let snapshot: ActionFacts | undefined;
@@ -385,7 +389,10 @@ export function createNeoWorkerQuestionWriter(
           : input.site
             ? siteCard(
                 input.site,
-                store.getMatter(store.getTodo(input.todoId)?.askId ?? '')?.desktopApps,
+                [
+                  ...(store.getMatter(store.getTodo(input.todoId)?.askId ?? '')?.desktopApps ?? []),
+                  ...(store.getTodo(input.todoId)?.desktopApps ?? []),
+                ],
                 input.title,
                 inChinese
               )

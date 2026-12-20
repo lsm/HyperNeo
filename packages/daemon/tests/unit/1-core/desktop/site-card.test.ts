@@ -34,7 +34,7 @@ const report = {
   site,
 };
 
-function setup(apps: NeoDesktopApp[] = [chrome, notes]) {
+function setup(apps: NeoDesktopApp[] = [chrome, notes], own?: NeoDesktopApp[]) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -53,7 +53,14 @@ function setup(apps: NeoDesktopApp[] = [chrome, notes]) {
   const todo = store.addTodo(
     'todo',
     'ask',
-    { title: 'Order', doneWhen: 'Done', check: null, instruction: null, named: null },
+    {
+      title: 'Order',
+      doneWhen: 'Done',
+      check: null,
+      instruction: null,
+      named: null,
+      desktopScope: own,
+    },
     1
   );
   sessions.bind(todo.id, ref, 2);
@@ -95,6 +102,20 @@ describe('withAddedSite', () => {
   });
 });
 
+describe('withAddedSite for a todo that lists the browser itself', () => {
+  const own = [{ ...chrome, sites: undefined, seen: 'all' as const }];
+
+  test('records the browser without its consent marker', () => {
+    expect(withAddedSite([notes], site, own)).toEqual({
+      value: [notes, { bundleId: chrome.bundleId, name: chrome.name, sites: [site.site] }],
+    });
+  });
+
+  test('still refuses an app that is no browser', () => {
+    expect(withAddedSite([], { ...site, app: notes.bundleId }, [notes])).toHaveProperty('reason');
+  });
+});
+
 describe('stageNeoWorkerQuestion', () => {
   test('stages a site card for a browser the matter lists', async () => {
     const { store, sessions } = setup();
@@ -129,6 +150,13 @@ describe('stageNeoWorkerQuestion', () => {
         noStage
       )
     ).toEqual({ ok: false, reason: SITE_LISTED });
+  });
+
+  test('stages a site card for a browser only the todo lists', async () => {
+    const { store, sessions } = setup([notes], [{ ...chrome, sites: undefined, seen: 'all' }]);
+    expect(
+      await stageNeoWorkerQuestion(store, sessions, ref, report, 'en', noRead, noStage)
+    ).toEqual({ ok: true });
   });
 
   test('refuses an action and a site in one report with a reason that names the fix', async () => {
@@ -202,6 +230,19 @@ describe('neo.question.answer on a site card', () => {
     });
     expect(chromeSites(store)).toEqual(['https://shop.example', 'https://pay.example']);
     expect(store.getMatter('ask')?.desktopApps?.[1]).toEqual(notes);
+  });
+
+  test('lists the todo browser with the origin on the matter when only the todo has it', async () => {
+    const env = setup([notes], [{ ...chrome, sites: undefined, seen: 'all' }]);
+    const written = await env.write(ref, report);
+    if (!written.ok) throw new Error(written.reason);
+    expect(env.store.answerQuestion(written.question, 'Approve', 'button', 4)).toMatchObject({
+      state: 'answered',
+    });
+    expect(env.store.getMatter('ask')?.desktopApps).toEqual([
+      notes,
+      { bundleId: chrome.bundleId, name: chrome.name, sites: ['https://pay.example'] },
+    ]);
   });
 
   test('leaves the sites alone on any other answer', async () => {
