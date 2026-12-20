@@ -354,6 +354,7 @@ import {
 } from '../repositories/agent-memory-repository.ts';
 import { spaceListReads } from '../repositories/space-repository.ts';
 import { neoFrontTargetsReads } from '../repositories/neo-front-targets-read.ts';
+import { neoHeldCardsReads } from '../repositories/neo-held-cards-read.ts';
 import { spaceAgentReminderReads } from '../repositories/space-agent-reminder-repository.ts';
 import { humanDeviceResetWrites } from '../repositories/human-device-reset-write.ts';
 import { humanDeviceResetReads } from '../repositories/human-device-reset-read.ts';
@@ -658,6 +659,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     agentMemoryDuplicatePlans,
     spaceListReads,
     neoFrontTargetsReads,
+    neoHeldCardsReads,
     spaceAgentReminderReads,
     neoIntakeLookupReads,
     humanDeviceResetWrites,
