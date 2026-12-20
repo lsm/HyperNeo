@@ -67,6 +67,34 @@ describe('LagEventArchive', () => {
     expect(records[0].metadata.durationMs).toBe(300);
   });
 
+  it('archives the CPU and load report of a block and stamps each record with the machine load', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    const archive = new LagEventArchive({ directory });
+    archive.capture(
+      event(START, 'event_loop.lag_activity', 'hyperneo:daemon:event-loop-lag', {
+        lagMs: 1957,
+        resources: { threadCpuMs: 15, offCpuMs: 1942 },
+      })
+    );
+    archive.capture(event(START + 1, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+    await archive.close();
+
+    const records = (await readFile(join(directory, '2026-12-10.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as StructuredLogEvent & { machineLoad: unknown });
+    expect(records.map((record) => record.message)).toEqual([
+      'event_loop.lag_activity',
+      'sqlite.query.slow',
+    ]);
+    expect(records[0].metadata.resources).toEqual({ threadCpuMs: 15, offCpuMs: 1942 });
+    for (const record of records)
+      expect(record.machineLoad).toEqual({
+        runnable: expect.any(Number),
+        cpus: expect.any(Number),
+      });
+  });
+
   it('keeps today plus seven earlier days and prunes older files as days start', async () => {
     const directory = join(await tempRoot(), 'lag-archive');
     await mkdir(directory, { recursive: true });

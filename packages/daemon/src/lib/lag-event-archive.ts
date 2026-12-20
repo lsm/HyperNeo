@@ -1,4 +1,5 @@
 import { appendFile, mkdir, readdir, unlink } from 'node:fs/promises';
+import { availableParallelism, loadavg } from 'node:os';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { StructuredLogEvent } from '@hyperneo/shared';
@@ -24,7 +25,9 @@ export function lagEventArchiveDirectory(structuredLogPath: string): string {
 function isLagEvent(event: StructuredLogEvent): boolean {
   return (
     LAG_LINE.test(event.message) ||
-    (event.module === 'hyperneo:daemon:sqlite.query' && event.message === 'sqlite.query.slow')
+    (event.module === 'hyperneo:daemon:sqlite.query' && event.message === 'sqlite.query.slow') ||
+    (event.module === 'hyperneo:daemon:event-loop-lag' &&
+      event.message === 'event_loop.lag_activity')
   );
 }
 
@@ -34,13 +37,14 @@ export function planLagArchiveEntry(
   event: StructuredLogEvent,
   directory: string,
   previousDay: string | null,
-  retainDays: number
+  retainDays: number,
+  machineLoad: { runnable: number; cpus: number }
 ): LagArchiveEntry {
   const day = utcDay(event.timestamp);
   return {
     day,
     file: join(directory, `${day}.jsonl`),
-    line: `${JSON.stringify(redactStructuredLogEvent(event))}\n`,
+    line: `${JSON.stringify({ ...redactStructuredLogEvent(event), machineLoad })}\n`,
     ...(day === previousDay ? {} : { pruneBefore: utcDay(event.timestamp - retainDays * DAY_MS) }),
   };
 }
@@ -64,15 +68,20 @@ async function appendLagArchiveLine(entry: LagArchiveEntry): Promise<string> {
 }
 
 const archiveLagEvent = (superpipe({})('archive-lag-event') as PipelineAPI)
-  .input(['event', 'directory', 'previousDay', 'retainDays'])
-  .pipe(planLagArchiveEntry, ['event', 'directory', 'previousDay', 'retainDays'], 'entry')
+  .input(['event', 'directory', 'previousDay', 'retainDays', 'machineLoad'])
+  .pipe(
+    planLagArchiveEntry,
+    ['event', 'directory', 'previousDay', 'retainDays', 'machineLoad'],
+    'entry'
+  )
   .pipe(pruneLagArchive, ['entry', 'directory'], 'entry')
   .pipe(appendLagArchiveLine, 'entry', 'day')
   .endAsync('day') as (
   event: StructuredLogEvent,
   directory: string,
   previousDay: string | null,
-  retainDays: number
+  retainDays: number,
+  machineLoad: { runnable: number; cpus: number }
 ) => Promise<string>;
 
 export class LagEventArchive {
@@ -88,9 +97,16 @@ export class LagEventArchive {
 
   capture(event: StructuredLogEvent): void {
     if (!isLagEvent(event)) return;
+    const machineLoad = { runnable: loadavg()[0], cpus: availableParallelism() };
     this.tail = this.tail
       .then(async () => {
-        this.day = await archiveLagEvent(event, this.directory, this.day, this.retainDays);
+        this.day = await archiveLagEvent(
+          event,
+          this.directory,
+          this.day,
+          this.retainDays,
+          machineLoad
+        );
       })
       .catch(() => {});
   }

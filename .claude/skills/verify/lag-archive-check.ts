@@ -66,8 +66,18 @@ process.stdout.write(
 );
 assert(!rotated.includes('Event loop blocked'), 'rotation should have dropped the block');
 assert(blocks.length >= 1 && slow.length >= 1);
+const reports = archived
+  .split('\n')
+  .filter((line) => line.includes('"message":"event_loop.lag_activity"'))
+  .map((line) => JSON.parse(line));
+process.stdout.write(`block CPU reports: ${reports.length}\n`);
+assert(reports.length >= 1, 'the block CPU report should be archived');
+assert(typeof reports[0].metadata.resources.threadCpuMs === 'number');
+assert(typeof reports[0].machineLoad.runnable === 'number');
 const tally = spawnSync('bun', [join(import.meta.dirname, '../../../scripts/daemon-lag-tally.ts'), ...files], {
   encoding: 'utf8',
 });
 process.stdout.write(tally.stdout);
 assert.equal(tally.status, 0);
+assert(/\| block \| \d+ \|/.test(tally.stdout), 'the tally should attribute the block');
+assert(/\| slow query \| \d+ \|/.test(tally.stdout), 'the tally should attribute the slow query');
