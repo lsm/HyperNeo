@@ -24,7 +24,6 @@ import {
   THIS_MACHINE,
 } from '../../pack-contract.ts';
 import { getNeoPackPreference } from '../../preferences.ts';
-import { TodoEstimate } from '../../todo-work.ts';
 import {
   type Cooldown,
   type HeldTodo,
@@ -47,7 +46,6 @@ import {
   type LineHold,
   type LineRule,
   loginOf,
-  type Task,
   type RankInput,
   type Route,
   names,
@@ -131,9 +129,6 @@ const Line = z.object({
 });
 const RankLinesInput = z.object({
   kind: z.string().min(1),
-  estimate: TodoEstimate.optional(),
-  plan: z.boolean().optional(),
-  producesFollowUp: z.boolean().optional(),
   lines: z
     .array(Line)
     .min(1)
@@ -160,8 +155,6 @@ const RankLinesResult = z.union([
     ranked: Places,
     skipped: Places,
     exhausted: z.boolean(),
-    size: z.enum(['small', 'medium', 'large']).optional(),
-    rule: z.string().optional(),
     rankingId: z.string().optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -353,11 +346,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   const sizeRanking = async (
     input: RankInput,
     task:
-      | (Task & {
+      | {
           catalog?: Choice['models'];
           pinned?: 'model' | 'effort';
           peers?: Map<string, Adapters>;
-        })
+        }
       | undefined
   ) => {
     if (!task) return rankLines(input);

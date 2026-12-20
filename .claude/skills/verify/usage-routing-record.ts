@@ -127,7 +127,6 @@ try {
   const ranking = await call('neo.model.rank', {
     kind: 'operate',
     lines: [line],
-    estimate: { steps: 2, by: 'neo' },
   });
   assert.equal(ranking.size, undefined);
   assert.ok(ranking.rankingId);
@@ -240,7 +239,7 @@ try {
     target: { verb: 'start', adapter: 'hyperneo' },
   });
   assert.equal(medium.ok, true, JSON.stringify(medium));
-  assert.equal(medium.todo.named.routing.size, 'medium');
+  for (const field of ['size', 'rule', 'table']) assert.equal(medium.todo.named.routing[field], undefined);
   assert.equal(medium.todo.named.routing.line.effort, 'medium');
   const todoId = automatic.todo.id;
   const sessions = new NeoTodoSessionRepository(db);

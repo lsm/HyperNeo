@@ -357,11 +357,8 @@ describe('named.routing on neo.todo.add', () => {
       const followed = await add('Followed', { target: startOn(roomy), rankingId: both });
       const other = await add('Other', { target: startOn(roomy), rankingId: alone });
       expect(routingOf(followed.id)).toMatchObject({
-        size: 'small',
-        rule: 'steps<=2',
         line: { harness: 'hyperneo', provider: 'kimi', model: 'k2', effort: 'low' },
         login: 'kimi',
-        table: { effort: 'low' },
         rankedFirst: { login: 'kimi' },
         admitted: true,
       });
@@ -389,14 +386,13 @@ describe('named.routing on neo.todo.add', () => {
     }
   });
 
-  test('no or unknown ranking id still records the size, with rankedFirst and admitted unknown', async () => {
+  test('no or unknown ranking id leaves rankedFirst and admitted unknown', async () => {
     const { db, add, routingOf } = setup();
     try {
       const plain = await add('Plain', { target: startOn(roomy) });
       const stale = await add('Stale', { target: startOn(roomy), rankingId: 'gone' });
       for (const todo of [plain, stale])
         expect(routingOf(todo.id)).toMatchObject({
-          size: 'small',
           rankedFirst: null,
           admitted: null,
         });

@@ -1,5 +1,4 @@
 import { loginOf, type NeoLineRanking } from './rank.ts';
-import { sizeEffort, type Task, taskSize } from './size.ts';
 
 type StartTarget = {
   verb: string;
@@ -9,7 +8,10 @@ type StartTarget = {
   effort?: string;
   place?: { daemon?: string };
 };
-export type RoutingDraft = Task & {
+export type RoutingDraft = {
+  estimate?: { files: number; lines: number; testLines?: number } | { steps: number };
+  plan?: boolean;
+  producesFollowUp?: boolean;
   named?: Record<string, unknown> | null;
   title?: string;
   instruction?: string | null;
@@ -27,13 +29,11 @@ export function dispatchLogin(
 }
 
 export function routingRecord(
-  draft: RoutingDraft,
+  _draft: RoutingDraft,
   target: StartTarget | null | undefined,
   ranking: NeoLineRanking | null
 ) {
   if (target?.verb !== 'start' || !target.adapter) return null;
-  const kind = typeof draft.named?.workKind === 'string' ? draft.named.workKind : 'general';
-  const { size, rule } = taskSize(kind, draft.estimate, draft);
   const daemon = target.place?.daemon ?? null;
   const line = {
     harness: target.adapter,
@@ -57,11 +57,8 @@ export function routingRecord(
       }
     : null;
   return {
-    size,
-    rule,
     line,
     login,
-    table: { effort: sizeEffort(size) },
     rankedFirst,
     admitted: rankedFirst && login ? login === rankedFirst.login : null,
   };
