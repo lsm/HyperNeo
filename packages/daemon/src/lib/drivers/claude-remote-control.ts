@@ -252,6 +252,10 @@ export async function createHelper(
   folder = deps.helperDir,
   brief: string = CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
 ): Promise<{ value: RcToggle['record'] } | { reason: Rejected }> {
+  if (deps.createsHelpers === false)
+    return {
+      reason: reject('not_delivered', 'This daemon does not create Claude Desktop helpers.'),
+    };
   const cliSessionId = deps.newId();
   const name = titleOf(cliSessionId);
   const opened = await runToExit(
