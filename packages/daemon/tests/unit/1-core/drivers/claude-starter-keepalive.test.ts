@@ -5,6 +5,7 @@ import type {
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import {
   STARTER_KEEPALIVE_AFTER_MS,
+  STARTER_KEEPALIVE_IDLE_STOP_MS,
   STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS,
   STARTER_KEEPALIVE_MESSAGE,
   STARTER_KEEPALIVE_RETRY_BACKOFF_MS,
@@ -134,10 +135,10 @@ describe('createStarterKeepalive', () => {
     }
   });
 
-  test('retries failed sends on a growing backoff while the starter stays eligible', async () => {
-    let attempts = 0;
+  test('retries failed sends on a growing backoff, bounded by the idle deadline', async () => {
+    let attempts: number[] = [];
     let delivered = false;
-    let writtenAt = 20 * MINUTE;
+    const writtenAt = 35 * MINUTE;
     let now = 60 * MINUTE;
     const keepalive = createStarterKeepalive({
       read: async () => ({
@@ -146,29 +147,27 @@ describe('createStarterKeepalive', () => {
         starters: [{ record, transcriptWrittenAt: writtenAt }],
       }),
       send: async () => {
-        attempts += 1;
-        if (delivered) writtenAt = now;
+        attempts = [...attempts, now / MINUTE];
         return delivered;
       },
     });
     try {
       expect(STARTER_KEEPALIVE_RETRY_BACKOFF_MS).toBe(2 * MINUTE);
       expect(STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS).toBe(15 * MINUTE);
+      expect(STARTER_KEEPALIVE_IDLE_STOP_MS).toBe(30 * MINUTE);
       await keepalive.check();
-      expect(attempts).toBe(1);
       now += MINUTE;
       await keepalive.check();
-      expect(attempts).toBe(1);
       now += MINUTE;
       await keepalive.check();
-      expect(attempts).toBe(2);
-      for (now += MINUTE; now < 66 * MINUTE; now += MINUTE) await keepalive.check();
-      expect(attempts).toBe(2);
+      now += MINUTE;
+      await keepalive.check();
+      now += MINUTE;
+      await keepalive.check();
       delivered = true;
+      now += MINUTE;
       await keepalive.check();
-      expect(attempts).toBe(3);
-      await keepalive.check();
-      expect(attempts).toBe(3);
+      expect(attempts).toEqual([60, 62, 64, 65]);
     } finally {
       await keepalive.close();
     }
@@ -177,7 +176,7 @@ describe('createStarterKeepalive', () => {
   test('a keep-alive episode that ended resets the retry backoff', async () => {
     let attempts = 0;
     let eligible = true;
-    let writtenAt = 20 * MINUTE;
+    const writtenAt = 35 * MINUTE;
     let now = 60 * MINUTE;
     const keepalive = createStarterKeepalive({
       read: async () => ({
@@ -192,14 +191,14 @@ describe('createStarterKeepalive', () => {
     });
     try {
       await keepalive.check();
-      expect(attempts).toBe(1);
-      eligible = false;
-      now += MINUTE;
-      await keepalive.check();
-      eligible = true;
       now += 2 * MINUTE;
       await keepalive.check();
       expect(attempts).toBe(2);
+      eligible = false;
+      await keepalive.check();
+      eligible = true;
+      await keepalive.check();
+      expect(attempts).toBe(3);
     } finally {
       await keepalive.close();
     }

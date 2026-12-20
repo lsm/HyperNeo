@@ -16,6 +16,7 @@ export const STARTER_KEEPALIVE_AFTER_MS = 25 * 60_000;
 export const STARTER_KEEPALIVE_MESSAGE = 'Reply only: ok';
 export const STARTER_KEEPALIVE_RETRY_BACKOFF_MS = 2 * 60_000;
 export const STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS = 15 * 60_000;
+export const STARTER_KEEPALIVE_IDLE_STOP_MS = 30 * 60_000;
 const CHECK_MS = 60_000;
 const log = new Logger('claude-starter-keepalive');
 
@@ -50,11 +51,16 @@ export function decideStarterKeepalive(facts: StarterKeepaliveFacts): readonly S
   );
 }
 
-export function starterKeepaliveRetryDelay(failedSends: number): number {
-  return Math.min(
+export function starterKeepaliveRetryNotBefore(
+  failedSends: number,
+  now: number,
+  idleUntil: number
+): number {
+  const backoff = Math.min(
     STARTER_KEEPALIVE_RETRY_BACKOFF_MS * 2 ** (failedSends - 1),
     STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS
   );
+  return Math.min(now + backoff, idleUntil - CHECK_MS);
 }
 
 export function createStarterKeepalive(effects: {
@@ -73,6 +79,9 @@ export function createStarterKeepalive(effects: {
           retries.delete(cliSessionId);
       for (const record of selected) {
         if (closed) return;
+        const written =
+          facts.starters.find((entry) => entry.record.cliSessionId === record.cliSessionId)
+            ?.transcriptWrittenAt ?? facts.now;
         const retry = retries.get(record.cliSessionId);
         if (retry && facts.now < retry.notBefore) continue;
         if (await effects.send(record)) retries.delete(record.cliSessionId);
@@ -80,7 +89,11 @@ export function createStarterKeepalive(effects: {
           const failedSends = (retry?.failedSends ?? 0) + 1;
           retries.set(record.cliSessionId, {
             failedSends,
-            notBefore: facts.now + starterKeepaliveRetryDelay(failedSends),
+            notBefore: starterKeepaliveRetryNotBefore(
+              failedSends,
+              facts.now,
+              written + STARTER_KEEPALIVE_IDLE_STOP_MS
+            ),
           });
         }
       }
