@@ -282,6 +282,44 @@ pub(super) enum Aim {
     MenuOpen,
 }
 
+/// While a menu is open, a click may only press an item of that menu: the page behind it is not
+/// what the click was aimed at, and any other point is refused.
+fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
+    let open = |row: &Value| {
+        row["role"] == "AXMenu"
+            && row["frame"]["w"].as_f64().is_some_and(|w| w > 0.0)
+    };
+    if !elements.iter().any(open) {
+        return None;
+    }
+    let in_menu = |row: &Value| {
+        let mut parent = row["parent_index"].as_u64();
+        for _ in 0..elements.len() {
+            let above = parent.and_then(|index| {
+                elements
+                    .iter()
+                    .find(|row| row["element_index"].as_u64() == Some(index))
+            })?;
+            if open(above) {
+                return true;
+            }
+            parent = above["parent_index"].as_u64();
+        }
+        false
+    };
+    let item = elements
+        .iter()
+        .filter(|row| row["role"] == "AXMenuItem" && distance(point, &row["frame"]) == Some(0.0))
+        .filter(|row| in_menu(row))
+        .collect::<Vec<_>>();
+    match item.as_slice() {
+        [row] => Some(row["element_token"].as_str().map_or(Aim::MenuOpen, |token| {
+            Aim::Press(token.to_owned())
+        })),
+        _ => Some(Aim::MenuOpen),
+    }
+}
+
 /// A click on or just beside a control presses it by token, and a click inside a text field
 /// focuses it; the smallest control or field under the point decides, whatever order the driver
 /// lists them in. Two differently labelled controls of that size under the point are ambiguous:
@@ -300,6 +338,9 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     }
     let point = point(frame, pixel);
     let elements = read["structuredContent"]["elements"].as_array()?;
+    if let Some(aim) = under_menu(elements, point) {
+        return Some(aim);
+    }
     let web = elements
         .iter()
         .any(|element| element["in_web_content"] == true);

@@ -558,6 +558,7 @@ pub(super) async fn commitment(
             }
         }
         Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
+        Some(aim::Aim::MenuOpen) => return Err("menu_open_click_not_on_menu_item"),
         _ => {}
     }
     let found = if token {
