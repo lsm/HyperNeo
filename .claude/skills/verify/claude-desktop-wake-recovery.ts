@@ -42,7 +42,7 @@ for (const [name, code] of [['gh', 1], ['ps', 0]]) {
 const scope = join(home, 'Library/Application Support/Claude/claude-code-sessions/synthetic/account');
 function setSession(
   id: string,
-  patch: { pid?: number; remoteActive?: boolean; status?: string; waitingFor?: string }
+  patch: { pid?: number; remoteActive?: boolean; status?: string; waitingFor?: string; background?: boolean }
 ) {
   const statePath = join(evidence, 'native-sessions.json');
   const sessions: { id: string; pid: number }[] = JSON.parse(readFileSync(statePath, 'utf8'));
@@ -120,9 +120,25 @@ try {
     });
   const before = await rpc<Result<WorkDetail>>('work.status');
   assert(before.ok && !before.value.remoteControl && !before.value.remoteLink, JSON.stringify(before));
-  const unavailable = await rpc<{ ok: boolean; detail: string }>('neo.session.follow');
-  assert.equal(unavailable.ok, false);
-  assert.match(unavailable.detail, /Desktop does not run it yet/);
+  const readEvents = (): { kind: string; id?: string; helper?: string; text?: string; target?: string }[] =>
+    readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n')
+      .map((line) => JSON.parse(line));
+  const background = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
+  assert.equal(background.remoteControl, 'on');
+  assert.equal(background.link, 'https://claude.ai/code/session_SyntheticBackground');
+  const startEvents = readEvents();
+  assert.deepEqual(startEvents.filter((event) => event.kind === 'background').map((event) => event.id), [target]);
+  assert(!startEvents.some((event) => ['relay', 'native-send', 'wake-refused'].includes(event.kind)));
+  console.log('Stopped worker: started in the background with Remote Control, link returned. Helper requests: 0.');
+
+  const runAs = (id: string, pid: number, entrypoint: string, status = 'idle') => {
+    setSession(id, { pid, status, background: false, remoteActive: false });
+    writeFileSync(join(home, '.claude/sessions', `${pid}.json`), JSON.stringify({
+      sessionId: id, pid, procStart: 1, entrypoint, version: '2.1.302',
+      peerProtocol: 1, peerFeatures: ['notify_idle'], messagingSocketPath: join(run, `${pid}.sock`),
+    }));
+  };
+  runAs(target, 9900, 'claude-desktop');
   writeFileSync(join(evidence, 'fault'), 'wake-recovery');
   const opened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
   assert.equal(opened.remoteControl, 'on');
@@ -130,25 +146,20 @@ try {
   const after = await rpc<Result<WorkDetail>>('work.status');
   assert(after.ok && after.value.remoteControl === 'on' && !after.value.remoteLink, JSON.stringify(after));
 
-  const readEvents = (): { kind: string; id?: string; helper?: string; text?: string; target?: string }[] =>
-    readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n')
-      .map((line) => JSON.parse(line));
   const events = readEvents();
   const replacements = events.filter(
     (event) => event.kind === 'prepare' && event.text === CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
   );
   assert.equal(replacements.length, 0);
-  assert.deepEqual(events.filter((event) => event.kind === 'wake-refused').map((event) => event.helper), [refusing]);
-  assert.deepEqual(events.filter((event) => event.kind === 'native-send').map((event) => event.helper), [refusing]);
   assert.deepEqual(
     events.filter((event) => event.kind === 'relay' && event.text?.startsWith('Please turn on Remote Control'))
       .map((event) => event.helper),
     [refusing]
   );
   assert(!events.some((event) => event.kind === 'relay' && event.helper === pinned));
-  console.log('Wake refusals: 1. Fresh helpers: 0. Confirmed forwards: 1. Remote Control: on.');
+  console.log('Desktop worker with Remote Control off: 1 switch through the existing helper. Fresh helpers: 0.');
   const headless = seed('Worker resumed outside Desktop', 'Competing headless start', 'stopped');
-  writeFileSync(join(evidence, 'fault'), 'wake-headless');
+  runAs(headless, 9901, 'sdk-cli', 'busy');
   const refused = await rpc<Result<{ delivered: boolean; state: string }>>('work.remoteControl', {
     ...ref,
     id: `local_${headless}`,
@@ -184,20 +195,15 @@ try {
   assert.equal(record(madeStarters[0]!).title, `desktop-starter-${madeStarters[0]}`);
   stopSession(madeStarters[0]!);
   const started = Date.now();
-  const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
-  const elapsed = Date.now() - started;
-  console.log({ elapsed });
-  assert(elapsed < 10000);
-  assert(!stalled.ok && stalled.detail === instruction, JSON.stringify(stalled));
-  const retryStarted = Date.now();
-  const immediate = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
-  assert(Date.now() - retryStarted < 10000, 'A stopped helper with no starter must not arm the retry wait');
-  assert(!immediate.ok && immediate.detail === instruction, JSON.stringify(immediate));
+  const openedStopped = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow', archiveRef);
+  assert(Date.now() - started < 10000, 'Open of a stopped worker must not wait for a helper');
+  assert.equal(openedStopped.remoteControl, 'on');
+  assert.equal(openedStopped.link, 'https://claude.ai/code/session_SyntheticBackground');
   const attempts = readEvents().slice(start);
-  assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [madeStarters[0], helperId, helperId]);
   assert.deepEqual(attempts.filter(event => event.kind === 'prepare').map(event => event.id), madeStarters);
+  assert.deepEqual(attempts.filter(event => event.kind === 'background').map(event => event.id), [lifecycle]);
   assert(!attempts.some(event => event.kind === 'relay'));
-  console.log('Stopped helper, no starter: 1 starter made, then every tap refuses fast with the instruction and no retry wait. New helpers: 0. Archive relays: 0.');
+  console.log('Stopped helper, no starter: archive refuses with the instruction, Open starts the worker in the background. New helpers: 0. Relays: 0.');
   setSession(helperId, { pid: helperPid, status: 'idle' });
 
   const archiveOnDisk = () => writeFileSync(
