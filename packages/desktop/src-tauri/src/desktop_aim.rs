@@ -279,6 +279,48 @@ pub(super) enum Aim {
     Focus,
     Raises,
     Ambiguous,
+    MenuOpen,
+}
+
+/// While a native menu is open (a web page's own role=menu is page content), a click may only press an item of that menu: the page behind it is not
+/// what the click was aimed at, and any other point is refused.
+fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
+    let open = |row: &Value| {
+        row["role"] == "AXMenu"
+            && row["in_web_content"] != true
+            && row["frame"]["w"].as_f64().is_some_and(|w| w > 0.0)
+    };
+    if !elements.iter().any(open) {
+        return None;
+    }
+    let in_menu = |row: &Value| {
+        let mut parent = row["parent_index"].as_u64();
+        for _ in 0..elements.len() {
+            let Some(above) = parent.and_then(|index| {
+                elements
+                    .iter()
+                    .find(|row| row["element_index"].as_u64() == Some(index))
+            }) else {
+                return false;
+            };
+            if open(above) {
+                return true;
+            }
+            parent = above["parent_index"].as_u64();
+        }
+        false
+    };
+    let item = elements
+        .iter()
+        .filter(|row| row["role"] == "AXMenuItem" && distance(point, &row["frame"]) == Some(0.0))
+        .filter(|row| in_menu(row))
+        .collect::<Vec<_>>();
+    match item.as_slice() {
+        [row] => Some(row["element_token"].as_str().map_or(Aim::MenuOpen, |token| {
+            Aim::Press(token.to_owned())
+        })),
+        _ => Some(Aim::MenuOpen),
+    }
 }
 
 /// A click on or just beside a control presses it by token, and a click inside a text field
@@ -299,6 +341,9 @@ pub(super) fn choose(read: &Value, frame: Frame, pixel: (f64, f64)) -> Option<Ai
     }
     let point = point(frame, pixel);
     let elements = read["structuredContent"]["elements"].as_array()?;
+    if let Some(aim) = under_menu(elements, point) {
+        return Some(aim);
+    }
     let web = elements
         .iter()
         .any(|element| element["in_web_content"] == true);
@@ -381,7 +426,7 @@ pub(super) fn aimed(arguments: &Value, aim: Aim) -> Value {
             {
                 fields.insert("action".into(), json!("focus"));
             }
-            Aim::Focus | Aim::Raises | Aim::Ambiguous => {}
+            Aim::Focus | Aim::Raises | Aim::Ambiguous | Aim::MenuOpen => {}
         }
     }
     aimed
@@ -473,6 +518,36 @@ mod tests {
             aimed(&click, press("s1:4")),
             json!({"pid": 42, "window_id": 7, "element_token": "s1:4", "session": SESSION})
         );
+    }
+
+    #[test]
+    fn a_click_while_a_menu_is_open_never_reaches_the_page_behind_it() {
+        let mut logo = element("AXLink", "s1:2", 150.0, 100.0, 80.0, 60.0);
+        logo["in_web_content"] = json!(true);
+        logo["element_index"] = json!(2);
+        let mut menu = element("AXMenu", "s1:3", 300.0, 200.0, 100.0, 80.0);
+        menu["element_index"] = json!(3);
+        let mut item = element("AXMenuItem", "s1:4", 300.0, 200.0, 100.0, 20.0);
+        item["element_index"] = json!(4);
+        item["parent_index"] = json!(3);
+        let read = read_with(json!([logo, menu, item]));
+        assert_eq!(choose(&read, SCREEN, (184.0, 135.0)), Some(Aim::MenuOpen));
+        assert_eq!(choose(&read, SCREEN, (350.0, 250.0)), Some(Aim::MenuOpen));
+        assert_eq!(choose(&read, SCREEN, (350.0, 210.0)), Some(press("s1:4")));
+        let closed = read_with(json!([read["structuredContent"]["elements"][0].clone()]));
+        assert_eq!(choose(&closed, SCREEN, (184.0, 135.0)), Some(press("s1:2")));
+    }
+
+    #[test]
+    fn a_menu_inside_the_page_keeps_its_buttons_clickable() {
+        let mut menu = element("AXMenu", "s1:1", 300.0, 200.0, 200.0, 80.0);
+        menu["in_web_content"] = json!(true);
+        menu["element_index"] = json!(1);
+        let mut branch = element("AXButton", "s1:2", 310.0, 210.0, 100.0, 20.0);
+        branch["in_web_content"] = json!(true);
+        branch["parent_index"] = json!(1);
+        let read = read_with(json!([menu, branch]));
+        assert_eq!(choose(&read, SCREEN, (350.0, 220.0)), Some(press("s1:2")));
     }
 
     #[test]
