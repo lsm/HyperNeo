@@ -58,9 +58,11 @@ is stuck. Each step says what the user sees when it fails and what they can do.
      Scan again. Retry reuses the same QR until it expires.
    - The path drops during enrollment, or a reply is lost: the phone shows
      Retry. Its claimant (v2 phone key, v1 request ID) is saved before the first
-     request, so Retry resumes the same attempt on either usable path and keeps
-     any redeemed pin (see Lost replies). Scan again appears only when the
-     daemon answers that the attempt is refused or expired.
+     request, so Retry resumes the same attempt on a path that can still carry
+     it (see Lost replies). Scan again appears when the daemon answers that the
+     attempt is refused or expired. When no path can carry it (for example a
+     relay-only QR with the relay offline), the screen also offers Pair by
+     address and says to cancel this attempt on the desktop first.
    - Unknown QR version: "Update the app to pair with this daemon."
 4. **Approval.** Unchanged rules ([v2 approval](pairing-v2-approval.md),
    [code flow](device-pairing-flow.md)); this design only says where to look.
@@ -248,12 +250,15 @@ calls.
 **Binding.** Over the relay, the tunnel passes the Noise-verified peer ID and
 its join target to the pairing handlers as arguments, never from the request
 body. The enrollment writes resolve the parsed ticket, code or request ID and
-refuse it unless it belongs to that target; `/pair2/status` checks the request
+refuse it unless it belongs to that target and the peer's pin is still current;
+deleting a pin closes its tunnel. `/pair2/status` checks the request
 ID from its query the same way before returning any state. A grant over the
 address (v2 `complete`, v1 `/pair`) retires the QR's join and deletes any pin it
 created, so the relay is then added through a hub-issued join. If that grant's
-reply is lost, the phone retries over the address; while it cannot, the desktop
-lists the unconfirmed device with Remove, and a new QR starts over. The desktop's
+reply is lost, the phone shows Retry address; while it cannot reach the address,
+it points to the desktop, which lists the unconfirmed device with Remove. If
+that was the first device, or no approver remains, the desktop names
+`hyperneo devices reset-human` before showing a new QR. The desktop's
 Cancel on a v1 QR expires the code and its join in one write. Both grant writes
 (`completeRequest` for v2, code redemption for v1) record it on the new paired
 device (one nullable column on the existing device row) in the same transaction
@@ -290,14 +295,15 @@ The phone keeps its pin and retry state in Keychain or Keystore until
 the device is confirmed, so a restart can retry on either usable path. For
 v2 that is the signed `complete` body (request ID, phone key, and the signature
 over request ID and bind nonce), saved before it is first sent; the nonce comes
-only from the bind reply. For v1 it is the code and request ID; a v1 attempt
-without a saved request ID keeps today's address-only behavior. A device is
+only from the bind reply. For v1 it is the code and request ID. These recovery and
+expiry rules apply only to codes the daemon issued for a relay-capable QR;
+other v1 pairings keep today's behavior. A device is
 confirmed by its first successful authentication on either path, checked
 against its current credential hash (and, on the relay, its bound peer). Until then,
 and for up to 24 hours after the grant whatever the code or ticket expiry, a
 repeated v2 `complete` with a valid proof, or a repeated v1 `/pair` with the
-same code and request ID, from the same claimant (over the relay, also from its
-bound peer if the device has one), while the device is still active, replaces
+same code and request ID, from the same claimant (over the relay, only from the
+device's currently bound peer), while the device is still active, replaces
 the device's credential hash and returns the new credential. The device and its owner flag stay as granted. After 24 hours an unconfirmed
 device is revoked through the normal revoke write, which also removes its pin.
 Confirmation, credential replacement and expiry each check the unconfirmed state
