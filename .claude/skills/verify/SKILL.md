@@ -22,6 +22,7 @@ For Command Code balances, check [partial credit replies](journeys/command-code-
 
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
 
+For a desktop todo the human asked for directly, check [no approval card](journeys/desktop-direct-instruction.md).
 For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
 For a site added during the work, check [the site card](journeys/desktop-site-card.md).
 For the Whole task choice on a desktop proposal card, check [whole task](journeys/desktop-whole-task.md).
@@ -107,6 +108,8 @@ For web conversation media tiles, check [media-list tiles](journeys/web-conversa
 For Open during a Claude CLI turn or a stopped helper, check [retry feedback](journeys/claude-open-feedback.md).
 
 For Open starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
+
+For archive choosing a saved helper whose folder is gone, check [the folderless helper check](journeys/claude-archive-folderless-helper.md).
 
 For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
 

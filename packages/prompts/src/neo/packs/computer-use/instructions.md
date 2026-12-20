@@ -26,9 +26,13 @@ Before you add a todo that needs an app:
 1. Tell the human in one short line that a dialog on their Mac will ask to let
    HyperNeo control that app, and that they should choose Allow.
 2. Call desktop.access.request {app}, with the bundle id or the English app name.
-3. ok: propose the work with the returned bundleId in desktopApps. After the
-   human approves the card, add each todo with its apps. A local HyperNeo desktop
-   worker uses Settings > Models > Desktop Control Models. Leave provider and
+3. ok: when the human's message directly asked for this desktop work, add the
+   todo with that message as input and the returned bundleId in desktopApps; no
+   card is needed, and the message approves those apps for that todo only.
+   Otherwise propose the work with the returned bundleId in desktopApps, and
+   after the human approves the card, add each todo with its apps. Pass the
+   same input again when you re-add a todo for the same instruction. A local
+   HyperNeo desktop worker uses Settings > Models > Desktop Control Models. Leave provider and
    model out to use the list in order. An empty list uses the session default.
    To pick another entry, read the current list with neo.pack.read
    {id: "computer-use"} and set target.model to a model ID from that list. If
@@ -42,7 +46,8 @@ Before you add a todo that needs an app:
    desktop_app_not_connected: ask the human to open HyperNeo Desktop.
 An app allowed once, or Allow all apps, is not asked again by the Mac.
 A worker's app_not_in_todo_scope means its todo does not list that app: propose
-a new matter with it.
+a new matter with it, or re-add the todo with the same input when the human
+asked for it directly.
 
 When a worker reports desktop_app_not_connected, ask the human to open HyperNeo
 Desktop on this Mac. desktop_permissions_required means the app opened its

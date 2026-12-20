@@ -141,8 +141,30 @@ function isDesktopHelper(record: Pick<ClaudeDesktopRecord, 'title' | 'cliSession
   );
 }
 
+function retireFolderlessHelpers(
+  records: readonly ClaudeDesktopRecord[],
+  folderExists: (folder: string) => boolean
+): ClaudeDesktopRecord[] {
+  return records.map((record) => {
+    const folder = record.cwd ?? record.originCwd;
+    return isDesktopHelper(record) && folder !== undefined && !folderExists(folder)
+      ? { ...record, isArchived: true }
+      : record;
+  });
+}
+
+async function retireUnusableHelpers(
+  records: readonly ClaudeDesktopRecord[],
+  deps: ClaudeDesktopAdapterDeps
+): Promise<ClaudeDesktopRecord[]> {
+  return retireFolderlessHelpers(
+    await retireOtherLogins(records, isDesktopHelper, deps),
+    deps.folderExists
+  );
+}
+
 async function loadHelperRecords(deps: ClaudeDesktopAdapterDeps): Promise<ClaudeDesktopRecord[]> {
-  return retireOtherLogins(await loadClaudeDesktopRecords(deps, new Map()), isDesktopHelper, deps);
+  return retireUnusableHelpers(await loadClaudeDesktopRecords(deps, new Map()), deps);
 }
 
 function pinnedHelper(record: ClaudeDesktopRecord): boolean {
@@ -230,6 +252,10 @@ export async function createHelper(
   folder = deps.helperDir,
   brief: string = CLAUDE_DESKTOP_UNIFIED_HELPER_BRIEF
 ): Promise<{ value: RcToggle['record'] } | { reason: Rejected }> {
+  if (deps.createsHelpers === false)
+    return {
+      reason: reject('not_delivered', 'This daemon does not create Claude Desktop helpers.'),
+    };
   const cliSessionId = deps.newId();
   const name = titleOf(cliSessionId);
   const opened = await runToExit(
@@ -353,7 +379,7 @@ async function recordsForDesktopSlot(
   deps: ClaudeDesktopAdapterDeps,
   target: RemoteControlTarget
 ) {
-  const current = await retireOtherLogins(records, isDesktopHelper, deps);
+  const current = await retireUnusableHelpers(records, deps);
   const { usable, reuse, hasSlot } = await selectDesktopHelper(current, live, deps, target);
   const helper = reuse ?? (!hasSlot ? findIdleHelper(current, live) : undefined);
   return helper && !usable.includes(helper) ? [...usable, helper] : usable;
@@ -1162,7 +1188,7 @@ async function liveArchiveHelper(
   checkInput?: ArchiveInputCheck
 ): Promise<OpenHelper> {
   const stored = await loadClaudeDesktopRecords(deps, new Map());
-  const records = await retireOtherLogins(stored, isDesktopHelper, deps);
+  const records = await retireUnusableHelpers(stored, deps);
   const live = await probeLiveClaudeSessions(deps);
   if ('reason' in live) return live;
   const saved = findRcToggle(records, live.value);
