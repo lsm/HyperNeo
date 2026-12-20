@@ -7,12 +7,14 @@ import {
   type ClaudeLiveSession,
   type ClaudeRecordCache,
   loadClaudeDesktopRecords,
+  claudeTranscriptState,
   locateClaudeTranscript,
-  readClaudeTranscript,
 } from './claude-desktop-adapter.ts';
+import { readTailLines } from './transcript-tail.ts';
 
 export const BACKGROUND_IDLE_STOP_MS = 30 * 60_000;
 const CHECK_MS = 60_000;
+const TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024;
 const log = new Logger('claude-background-idle-stop');
 
 type BackgroundRunning = {
@@ -46,18 +48,17 @@ async function readRunning(
   deps: ClaudeDesktopAdapterDeps,
   record: ClaudeDesktopRecord
 ): Promise<BackgroundRunning> {
+  const sessionId = record.cliSessionId ?? '';
   const path = await locateClaudeTranscript(deps.projectsDir, record);
-  const transcriptWrittenAt = path
-    ? await stat(path).then(
-        ({ mtimeMs }) => mtimeMs,
-        () => null
-      )
-    : null;
-  const state = await readClaudeTranscript(record, deps, 0).catch(() => null);
+  const read =
+    path &&
+    (await Promise.all([stat(path), readTailLines(path, TRANSCRIPT_TAIL_BYTES)]).catch(() => null));
+  if (!read) return { sessionId, transcriptWrittenAt: null };
+  const [{ mtimeMs }, { lines }] = read;
   return {
-    sessionId: record.cliSessionId ?? '',
-    transcriptWrittenAt,
-    ...(state?.question ? { asksQuestion: true } : {}),
+    sessionId,
+    transcriptWrittenAt: mtimeMs,
+    ...(claudeTranscriptState(lines).question ? { asksQuestion: true } : {}),
   };
 }
 
