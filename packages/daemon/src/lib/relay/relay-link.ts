@@ -39,8 +39,7 @@ export function startRelayLink(options: Options) {
     try {
       connection = options.dial();
     } catch {
-      reconnect();
-      return;
+      return reconnect();
     }
     socket = connection;
     connection.binaryType = 'arraybuffer';
@@ -56,39 +55,32 @@ export function startRelayLink(options: Options) {
     }
 
     async function open(peer: Buffer, id: string, body: Buffer) {
-      const pin = options.pin(id);
-      if (!pin || pending.has(id)) return;
+      if (pending.has(id)) return;
       const opening = Symbol();
       pending.set(id, opening);
-      const current = () => {
-        const latest = options.pin(id);
-        return (
-          !!latest &&
-          Buffer.from(pin.credential).equals(latest.credential) &&
-          Buffer.from(pin.peer).equals(latest.peer)
-        );
-      };
+      let unattached: Session | undefined;
       try {
-        const answer = await replySession(
+        const pin = options.pin(id);
+        if (!pin) return;
+        const current = () => {
+          const latest = options.pin(id);
+          return (
+            !!latest &&
+            Buffer.from(pin.credential).equals(latest.credential) &&
+            Buffer.from(pin.peer).equals(latest.peer)
+          );
+        };
+        const { session, message2 } = await replySession(
           {
             pair: [pin.credential, endpoint, peer],
             peer: pin.peer,
             staticSeed: options.staticSeed,
           },
           body
-        ).catch(() => undefined);
-        if (!answer) return;
-        const { session, message2 } = answer;
-        if (
-          stopped ||
-          socket !== connection ||
-          pending.get(id) !== opening ||
-          !current() ||
-          !canWrite()
-        ) {
-          session.close();
-          return;
-        }
+        );
+        unattached = session;
+        if (stopped || socket !== connection || pending.get(id) !== opening) return;
+        if (!current() || !canWrite()) return;
         peers.get(id)?.close(false);
         const owner: Peer = {
           close(notify = true) {
@@ -106,13 +98,20 @@ export function startRelayLink(options: Options) {
           }),
         };
         peers.set(id, owner);
+        unattached = undefined;
         send(peer, 1, message2);
+      } catch {
+        if (socket !== connection || pending.get(id) !== opening) return;
+        peers.get(id)?.close(false);
+        send(peer, 3, Buffer.alloc(0));
       } finally {
+        unattached?.close();
         if (pending.get(id) === opening) pending.delete(id);
       }
     }
     connection.onmessage = ({ data }) => {
       if (stopped || connection !== socket) return;
+      let active: Peer | undefined;
       try {
         if (typeof data === 'string') {
           const message = JSON.parse(data);
@@ -133,16 +132,17 @@ export function startRelayLink(options: Options) {
           const frame = readRelayEnvelope(Buffer.from(data), endpoint);
           if (!frame) return;
           const id = frame.peer.toString('hex');
-          if (frame.kind === 1)
-            void open(frame.peer, id, frame.body).catch(() => connection.close());
-          if (frame.kind === 2) peers.get(id)?.phone.receive(frame.body);
+          active = peers.get(id);
+          if (frame.kind === 1) void open(frame.peer, id, frame.body);
+          if (frame.kind === 2) active?.phone.receive(frame.body);
           if (frame.kind === 3) {
             pending.delete(id);
-            peers.get(id)?.close(false);
+            active?.close(false);
           }
         } else connection.close();
       } catch {
-        connection.close();
+        if (active) active.close();
+        else connection.close();
       }
     };
     connection.onclose = () => {
