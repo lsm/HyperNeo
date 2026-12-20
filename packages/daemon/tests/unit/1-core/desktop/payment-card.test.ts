@@ -122,6 +122,16 @@ describe('checkPaymentFacts', () => {
   });
 
   test.each([
+    ['usd', '$'],
+    ['$', 'USD'],
+    ['eur', '€'],
+    ['€', 'EUR'],
+  ])('matches the page currency %s with the stated %s', (unit, currency) => {
+    const shown = { ...facts, amount: ['42.00', unit] as [string, string] };
+    expect(checkPaymentFacts({ ...stated, currency }, shown)).toEqual({ value: shown });
+  });
+
+  test.each([
     ['no stated payment', undefined, facts, 'payment_facts_required'],
     [
       'no single amount due',
@@ -166,6 +176,22 @@ describe('readWorkerActionSnapshot', () => {
     expect(typeof read !== 'string' && 'token' in read && read.snapshot).not.toHaveProperty(
       'payment'
     );
+  });
+});
+
+describe('an open payment card', () => {
+  test.each([
+    ['the amount due changes', { ...facts, amount: ['45.00', '$'] }, true],
+    ['another saved card is chosen', { ...facts, choices: [['visa ending in 4242', 0]] }, true],
+    ['the address cannot be read for a moment', { ...facts, address: null }, false],
+    ['the button is no longer located', undefined, false],
+  ])('is compared with the page when %s', async (_, shown, changed) => {
+    const read = await readWorkerActionSnapshot(action(stated), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const open = { ...action(stated), snapshot: read.snapshot };
+    host.facts = shown;
+    const fresh = await readWorkerActionSnapshot(open, scope, read.snapshot);
+    expect(fresh === 'context_changed').toBe(changed);
   });
 });
 

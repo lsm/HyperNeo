@@ -1,6 +1,6 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
 
@@ -105,6 +105,16 @@ try {
     assert.equal(store.listQuestions(askId).length, 0, name);
     console.log(`${name}: no card (${reason})`);
   }
+
+  start('open');
+  const open = await card('open');
+  writeFileSync(join(work, 'ui-moved'), '');
+  for (let tries = 0; store.getQuestion(open)?.state === 'open'; tries++) {
+    assert(tries < 100, 'the open card outlived the amount change');
+    await Bun.sleep(200);
+  }
+  rmSync(join(work, 'ui-moved'));
+  console.log(`the amount due changes while the card is open: card ${store.getQuestion(open)?.state}`);
 
   const front = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(req, server) {
     const path = new URL(req.url).pathname;

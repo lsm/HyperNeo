@@ -8,6 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { randomUUID } from 'node:crypto';
 import { lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
@@ -117,7 +118,11 @@ export function checkPaymentFacts(
   const currency = stated.currency.toLowerCase();
   if (amountValue(stated.amount) !== amountValue(amount))
     return unverified(`the page shows ${amount} ${unit}`);
-  if (currency !== unit && !CURRENCIES[unit]?.includes(currency))
+  if (
+    currency !== unit &&
+    !CURRENCIES[unit]?.includes(currency) &&
+    !CURRENCIES[currency]?.includes(unit)
+  )
     return unverified(`the page shows the currency ${unit}`);
   const shows = (list: string[], text: string) =>
     list.some((shown) => shown.includes(text.toLowerCase()));
@@ -129,7 +134,7 @@ export function checkPaymentFacts(
   return { value: facts };
 }
 
-const approvedPayment = ({ snapshot }: NeoQuestionAction) =>
+const approvedPayment = ({ snapshot }: Pick<NeoQuestionAction, 'snapshot'>) =>
   snapshot && 'window' in snapshot ? snapshot.payment : undefined;
 
 const normalizeStepText = (text: string) => text.normalize('NFKC').replaceAll('_', ' ');
@@ -258,7 +263,7 @@ function planActionRead(
         max_elements: 600,
         ...(action.confirm && { verbose: true }),
         ...(typeof element_token === 'string' &&
-          !stored && {
+          (!stored || approvedPayment({ snapshot: stored })) && {
             locate: { element_token, session: args.session },
           }),
       },
@@ -329,24 +334,31 @@ async function reviewRead(
   if (action.kind === 'clipboard')
     return clipboardSnapshot(action, plan, reply.bundle_id, reply.structuredContent);
   if (stored && !('window' in stored)) return { reason: 'context_incomplete' };
+  const approved = approvedPayment({ snapshot: stored });
   const read = approvalSnapshot(
     reply.structuredContent,
     action.call,
     stored,
     action.confirm,
-    byLabel || (!!stored && !!approvedPayment(action))
+    byLabel || !!approved
   );
   if (read.reason === 'context_incomplete: unreadable ui_tree_revision')
     return approvalReadFailure(read.reason, dataDir);
   if (!read.value) return { reason: read.reason };
+  const shown = z
+    .object({ payment_facts: PaymentFacts.optional().catch(undefined) })
+    .safeParse(reply.structuredContent).data?.payment_facts;
+  if (
+    approved &&
+    shown &&
+    !isDeepStrictEqual({ ...shown, address: shown.address ?? approved.address }, approved)
+  )
+    return { reason: 'context_changed' };
   if (
     action.kind === 'payment' &&
     !stored &&
     (await readDesktopAppBuild(dataDir))?.features.includes('paymentFacts')
   ) {
-    const shown = z
-      .object({ payment_facts: PaymentFacts.optional().catch(undefined) })
-      .safeParse(reply.structuredContent).data?.payment_facts;
     const payment = checkPaymentFacts(action.payment, shown);
     if ('reason' in payment) return payment;
     const snapshot = { ...read.value.snapshot, payment: payment.value };

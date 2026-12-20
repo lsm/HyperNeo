@@ -18,7 +18,8 @@ and no provider or model port is used.
 Set `VERIFY_WEB_DIST` and `EVIDENCE` to absolute folders outside the checkout.
 
 A worker's payment card without `payment`, or with an amount the page does not
-show, opens no card. With the amount on the page, the card shows the site,
+show, opens no card. When the amount due changes while a card is open, that card
+closes by itself. With the amount on the page, the card shows the site,
 amount, payee and method. Approve it in the browser after other text on the page
 changed: the input is sent. Approve a second card after the amount due changed:
 nothing is sent and the card ends as `payment_changed`.
