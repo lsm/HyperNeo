@@ -1179,7 +1179,7 @@ export class NeoService {
       ) => {
         if (existing) return { ok: true as const, question: existing };
         const setting = this.db.getGlobalSettings().language;
-        if (!staged.action) {
+        if (!staged.action && !staged.site) {
           const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
           if ('reason' in card) return card.reason;
         }
@@ -1187,7 +1187,11 @@ export class NeoService {
         const { fromTurn, answerInApp, snapshot, ...report } = staged;
         return this.storeWorkerQuestion(
           ref,
-          { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
+          {
+            ...report,
+            ...(report.action || report.site ? { todoId: input.todoId } : input),
+            language,
+          },
           (question) => {
             const current = this.todoSessions.readNudge(input.todoId);
             if (
@@ -1665,7 +1669,9 @@ export class NeoService {
           (staged, question, reportId) => {
             const guidance = question.action
               ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card shows the action for the human to approve.`
-              : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`;
+              : question.site
+                ? `Desktop site request on todo ${staged.id}: add ${question.site.site} to ${question.site.app}.\nUse neo.question.ask with kind relay. Only the human's button on the card adds the site; do not answer the worker yourself.`
+                : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`;
             hold(reportId, { type: 'todo', id: staged.id }, [guidance, prepared].join('\n\n'));
           }
         );

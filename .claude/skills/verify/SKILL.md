@@ -23,6 +23,7 @@ For Command Code balances, check [partial credit replies](journeys/command-code-
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
 
 For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
+For a site added during the work, check [the site card](journeys/desktop-site-card.md).
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 

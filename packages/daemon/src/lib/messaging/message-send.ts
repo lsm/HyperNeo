@@ -19,6 +19,7 @@ import {
 import { createMailboxEntry, toMailboxMessage } from '../mailbox/entry.ts';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
+import { DesktopSiteRequest } from '../desktop/app-scope.ts';
 import {
   CopySteps,
   requireVerifiedCopy,
@@ -112,6 +113,7 @@ export const SendMessageInputSchema = z
         options: z.array(z.string()),
         language: z.enum(['en', 'zh-Hans']),
         action: WorkerActionSchema.optional(),
+        site: DesktopSiteRequest.optional(),
       })
       .optional(),
     files: z

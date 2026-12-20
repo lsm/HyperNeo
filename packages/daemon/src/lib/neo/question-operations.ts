@@ -10,6 +10,12 @@ import { WorkerOpenSourceSchema } from '../drivers/worker-identity-schema.ts';
 import { WorkRefSchema, type WorkRef } from '../drivers/types.ts';
 import { DesktopApprovalSnapshot } from '../desktop/approval-snapshot.ts';
 import {
+  DesktopSiteRequest,
+  NEO_DESKTOP_SITE,
+  SITE_WITH_ACTION,
+  withAddedSite,
+} from '../desktop/app-scope.ts';
+import {
   ClipboardActionSnapshot,
   DeleteDialog,
   PaymentFacts,
@@ -88,6 +94,7 @@ const WorkerQuestion = z.strictObject({
   options: z.array(ReportLine).min(2).max(6),
   language: z.enum(['en', 'zh-Hans']),
   action: WorkerActionSchema.optional(),
+  site: DesktopSiteRequest.optional(),
   report: z
     .string()
     .min(1)
@@ -95,6 +102,19 @@ const WorkerQuestion = z.strictObject({
 });
 
 type ActionFacts = NonNullable<NeoQuestionAction['snapshot']>;
+
+function siteCard(
+  { app, site }: z.infer<typeof DesktopSiteRequest>,
+  apps: NeoAsk['desktopApps'],
+  title: string,
+  zh: boolean
+): { text: string; options: string[]; confirmText?: string } {
+  const name = apps?.find(({ bundleId }) => bundleId.toLowerCase() === app.toLowerCase())?.name;
+  return {
+    text: [`${zh ? '添加网站' : 'Add a site'} · ${name ?? app}`, site, title].join('\n'),
+    options: zh ? ['批准', '不批准'] : ['Approve', "Don't approve"],
+  };
+}
 
 function clipboardCardText(facts: NeoQuestionClipboardSnapshot, zh: boolean) {
   const size = `${facts.type}, ${facts.byte_length ?? '?'} ${zh ? '字节' : 'bytes'}`;
@@ -236,6 +256,13 @@ export async function stageNeoWorkerQuestion(
     ok: false,
     reason: 'report_assignment: choose a current todo assigned to this worker.',
   } as const;
+  if (question.site) {
+    const todo = assignedTodo();
+    if (!todo) return unassigned;
+    if (question.action) return { ok: false, reason: SITE_WITH_ACTION };
+    const added = withAddedSite(store.getMatter(todo.askId)?.desktopApps ?? [], question.site);
+    if ('reason' in added) return { ok: false, reason: added.reason };
+  }
   let snapshot: ActionFacts | undefined;
   if (question.action) {
     if (!assignedTodo()) return unassigned;
@@ -262,6 +289,7 @@ export async function stageNeoWorkerQuestion(
         question.title,
         question.options,
         ...(question.action ? [question.action] : []),
+        ...(question.site ? [question.site] : []),
       ])
     );
     sessions.recordNudge(todoId, {
@@ -353,19 +381,27 @@ export function createNeoWorkerQuestionWriter(
         };
         const cardText = action
           ? workerActionCard(action, input.language)
-          : answerInApp
-            ? {
-                text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
-                options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
-              }
-            : { text: input.title, options: input.options };
+          : input.site
+            ? siteCard(
+                input.site,
+                store.getMatter(store.getTodo(input.todoId)?.askId ?? '')?.desktopApps,
+                input.title,
+                inChinese
+              )
+            : answerInApp
+              ? {
+                  text: `${input.title} ${inChinese ? '请在应用中回答。' : 'Answer in the app.'}`,
+                  options: [inChinese ? '已在应用中回答' : 'I answered in the app'],
+                }
+              : { text: input.title, options: input.options };
         const { text, options } = cardText;
         if (action && 'confirmText' in cardText) action.confirmText = cardText.confirmText;
-        const document = action
-          ? null
-          : answerInApp
-            ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
-            : input.report;
+        const document =
+          action || input.site
+            ? null
+            : answerInApp
+              ? [input.report, ...input.options.map((option) => `- ${option}`)].join('\n')
+              : input.report;
         const reason = await checkCard(packs, {
           kind: 'choice',
           text,
@@ -417,7 +453,7 @@ export function createNeoWorkerQuestionWriter(
             return null;
           }
           const allowed =
-            existing || action
+            existing || action || input.site
               ? null
               : requireHumanCard({ text, kind: 'choice' as const }, language());
           if (allowed && 'reason' in allowed) {
@@ -440,7 +476,8 @@ export function createNeoWorkerQuestionWriter(
                 todoId: todo.id,
                 sourceSession: source,
                 document,
-                cause,
+                cause: input.site ? NEO_DESKTOP_SITE : cause,
+                ...(input.site ? { subject: input.site } : {}),
                 ...(action ? { action } : {}),
               },
               Date.now()

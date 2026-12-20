@@ -25300,6 +25300,24 @@
                 },
                 "type": "array"
               },
+              "site": {
+                "additionalProperties": false,
+                "properties": {
+                  "app": {
+                    "pattern": "^[A-Za-z0-9-]+(\\.[A-Za-z0-9-]+)+$",
+                    "type": "string"
+                  },
+                  "site": {
+                    "format": "uri",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "app",
+                  "site"
+                ],
+                "type": "object"
+              },
               "title": {
                 "minLength": 1,
                 "type": "string"
