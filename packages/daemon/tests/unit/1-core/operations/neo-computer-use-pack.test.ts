@@ -53,6 +53,17 @@ test('tells workers and Neo to wait out desktop_busy without unlocking', () => {
   }
 });
 
+test('tells workers to switch to the next listed browser when one is broken', () => {
+  const guidance = createComputerUsePack().workerContext?.(desktopTodo) ?? '';
+  const paragraph = guidance.split('\n\n').filter((p) => p.includes('browser_broken'));
+  expect(paragraph).toHaveLength(1);
+  for (const text of ['blank', 'open_tab_failed', 'automation_not_allowed', 'next browser']) {
+    expect(paragraph[0]).toContain(text);
+  }
+  expect(paragraph[0]).toContain('not a blocker');
+  expect(createComputerUsePack().instructions()).toContain('com.apple.Safari');
+});
+
 test('routes Remote Control and archiving through daemon operations', () => {
   const instructions = createComputerUsePack().instructions();
   expect(instructions).toContain(
