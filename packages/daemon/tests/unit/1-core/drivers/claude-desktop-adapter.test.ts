@@ -671,7 +671,7 @@ describe('claude-desktop adapter against the app session records', () => {
     expect(!!JSON.parse(readFileSync(path, 'utf8')).isArchived).toBe(!given.reason);
   });
 
-  test.each([
+  test.each<{ name: string; id: string; asked: string[]; archived: boolean }>([
     { name: 'the signed-in login', id: 'local_a1', asked: ['local_a1'], archived: true },
     { name: 'another login', id: 'local_b2', asked: [], archived: false },
   ])('asks Desktop to archive only a session of $name', async (given) => {
