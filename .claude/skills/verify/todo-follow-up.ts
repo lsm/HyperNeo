@@ -316,7 +316,7 @@ try {
     const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
     const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
     service.todos.openMatter({
-      id: askId, sessionId: root, projectId: null, originMessageId: null,
+      id: askId, sessionId: root, projectId: null, originMessageId: 'todo:managed-fixture',
       title: 'Managed design', request: 'Implement after sign-off.', createdAt: clock,
     });
     saveNeoPackPreference(db, 'coding', { kind: 'global', key: '' }, 'watchedRepos', [repo], clock);
@@ -344,6 +344,20 @@ try {
     assert.equal(step.named, null);
     service.todos.updateTodo(step, { state: 'done' }, clock);
     service.todos.updateTodo(managed, { state: 'done' }, clock);
+    const signedBreakdown = service.todos.askQuestion('managed-signoff', askId, {
+      kind: 'choice', text: 'Sign the plan', options: ['Sign'], cause: 'plan-signoff',
+      todoId: planId, todos: [step.id],
+      retireWhen: { pack: 'coding', kind: 'pr_merged', params: { head: revision } },
+    }, clock);
+    assert.equal(service.todos.answerQuestion(signedBreakdown, 'Sign', 'button', clock)?.state, 'answered');
+    const extra = (await add.execute(add.inputSchema.parse({
+      title: 'Add another build', instruction: 'Build a separate change.',
+      check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'extra.md') } },
+      named: { workKind: 'coding.write' }, after: [planId], plan: false,
+    }), caller)) as typeof build;
+    assert.equal(extra.ok, false, 'a signed breakdown already supplies the implementation');
+    assert.match(extra.reason ?? '', /^plan_step_signed/);
+    (evidence.checks as unknown[]).push({ name: 'refuse extra work on a signed breakdown' });
     const result = (await settle.execute(
       settle.inputSchema.parse({ matterId: askId, status: 'done', outcome: 'Designed and built' }),
       caller
