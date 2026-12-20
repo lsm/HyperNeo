@@ -49,7 +49,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
    remote access, or open this page over Tailscale or a LAN address.
 3. **Scan and pair.** The app's own scanner reads the QR. Pairing runs over one
    path: the relay when the QR has it and the relay redeem succeeds, otherwise
-   the address. The device it grants works over both paths (see Pairing).
+   the address. The device it grants works over both paths (see Pairing), and
+   the app saves the QR's address with it, so Automatic can use the address
+   right away.
    - QR expired, used or cancelled: "This code expired. Show a new one on the
      desktop." The scanner stays open.
    - No path connects within 10 s: one screen lists each path and why it failed
@@ -62,7 +64,7 @@ is stuck. Each step says what the user sees when it fails and what they can do.
      it (see Lost replies). Scan again appears when the daemon answers that the
      attempt is refused or expired. When no path can carry it (for example a
      relay-only QR with the relay offline), the screen also offers Pair by
-     address and says to cancel this attempt on the desktop first.
+     address and points to the desktop's recovery (see Unconfirmed devices).
    - Unknown QR version: "Update the app to pair with this daemon."
 4. **Approval.** Unchanged rules ([v2 approval](pairing-v2-approval.md),
    [code flow](device-pairing-flow.md)); this design only says where to look.
@@ -74,7 +76,9 @@ is stuck. Each step says what the user sees when it fails and what they can do.
    desktop when the terminal approval policy allows it, otherwise on a paired
    phone or browser, which uses the existing v1 hub operations (also over the
    relay). When no approver is available, the page names the recovery,
-   `hyperneo devices reset-human`. Denied or
+   `hyperneo devices reset-human`, then a new code from `hyperneo pair`, which
+   prints a relay-only QR when no HTTPS address exists and remote access is
+   connected. Denied or
    expired: the phone says so and offers Scan again; nothing is kept.
 5. **First message.** The app opens the daemon's chat. The header shows the
    path in use ("via address" or "via relay"). When it drops, a banner says
@@ -86,7 +90,7 @@ join credential over the authenticated hub (see Pairing), and the app adds the
 relay path. The daemon's settings show the relay state ("Relay: added", "Relay:
 setting up" or the last error) and an Enable relay button that asks for a fresh
 join over the current connection, so a failed or expired join is one tap away. A phone paired over the
-relay adds an address in its daemon settings ("Add address"): the daemon reports
+relay from a QR without an address adds one in its daemon settings ("Add address"): the daemon reports
 over the authenticated relay the exact HTTPS origins it serves (for example its
 Tailscale Serve URL), and the app sends its existing credential only over HTTPS,
 with the usual certificate check, to one picked from that list, with no new
@@ -237,7 +241,9 @@ them in the app's own scanner, never through a URL scheme. Then:
 3. P stores the credential in Keychain or Keystore and sends `auth`.
 
 If step 1 fails (relay unreachable, or the daemon not signed in), the phone
-deletes any partial relay state and pairs over the address exactly as today.
+pairs over the address exactly as today. It keeps its saved join credential and
+static key until an address grant retires the join or the daemon answers that
+the join is no longer valid, so an ambiguous redeem can still resume.
 
 **One pairing, both paths.** Pairing runs over one path, so each grant has
 one claimant. The granted device credential is accepted over the address as
@@ -254,18 +260,16 @@ refuse it unless it belongs to that target and the peer's pin is still current;
 deleting a pin closes its tunnel. `/pair2/status` checks the request
 ID from its query the same way before returning any state. A grant over the
 address (v2 `complete`, v1 `/pair`) retires the QR's join and deletes any pin it
-created, so the relay is then added through a hub-issued join. If that grant's
-reply is lost, the phone shows Retry address; while it cannot reach the address,
-it points to the desktop, which lists the unconfirmed device with Remove. If
-that was the first device, or no approver remains, the desktop names
-`hyperneo devices reset-human` before showing a new QR. The desktop's
+created, so the relay is then added through a hub-issued join; a lost reply for
+that grant is recovered over the address only. The desktop's
 Cancel on a v1 QR expires the code and its join in one write. Both grant writes
 (`completeRequest` for v2, code redemption for v1) record it on the new paired
 device (one nullable column on the existing device row) in the same transaction
 that grants it. A hub-issued join binds its pin to the device it was issued to,
 in the redeem's transaction, after rechecking that the device is still paired.
 If the device was bound to another pin, that write deletes the old pin and
-queues its relay revoke, and the old peer's sessions close after commit.
+queues its relay revoke and invalidates the join that created it, and the old
+peer's sessions close after commit.
 Over the relay, code redemption accepts only `human` (phone) codes. `auth`
 succeeds only when the credential's device is bound to the session's peer.
 
@@ -278,8 +282,15 @@ transaction. The daemon commits the verified peer, its target and, for a
 hub-issued join, the device binding in that one write. The phone saves the join
 credential and its static key before redeeming. After a restart or a lost
 activation reply it redeems again with them; the same peer resumes its committed
-redemption while the join and target stay valid. Once E's pin is saved, it goes
+redemption while the join and target stay valid and that redemption's pin is
+still the device's current binding. Once E's pin is saved, it goes
 on to step 2 (or `auth` for a hub-issued join).
+
+**Unconfirmed devices.** When a grant's reply is lost and the phone cannot
+reach the path that recovers it, the desktop's device list shows the grant as
+"Not confirmed yet" with Remove, for grants from either path. After Remove, the
+page says a new pairing can start and shows a new QR. If it was the first
+device, or no approver remains, it names `hyperneo devices reset-human` first.
 
 **Enrollment failure.** If the daemon refuses the request or its retry (denied,
 cancelled, or expired with no grant), the phone discards its pin and asks for a
@@ -441,16 +452,16 @@ FCM.
 
 Each slice is about 100–200 production lines and builds on its own.
 
-| #   | Slice                                                                                                                          | Proof                                                                                                                                                                                                                                                                                                          |
-| --- | ------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | iOS and Android: Opus for live calls over Tailscale; `relay-voice-latency.ts` with the Tailscale route                         | Script on Tailscale, both codecs                                                                                                                                                                                                                                                                               |
-| 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired                                             | Unit tests; an integration test wires the link to a test hub, and a TS SDK phone endpoint reaches `system.health` through a local relay node                                                                                                                                                                   |
-| 3   | Wire: remote-access sign-in, combined QR page, `relay.pair.redeem`, join targets, peer binding, grant claimant records, revoke | verify skill: sign-in and QR page states; a TS SDK phone pairs over the relay and over the address, approves, sends a photo; revoke, also during redeem, closes the session                                                                                                                                    |
-| 4   | Hub-issued join, repeatable v2 `bind`, grant recovery and confirmation                                                         | Integration: an address-paired phone gains the relay; lost bind reply recovered while the ticket is valid, a new QR after an ungranted ticket expires, grant recovery after ticket expiry, lost activation reply, lost address grant reply, rebinding a device to a new pin closes the old one, 24-hour expiry |
-| 5   | iOS: relay transport, Automatic and forced paths, the journey's failure screens                                                | Simulator: journey steps 3–5 and each failure screen, both path orders, drop after redeem, relay added later, Relay only and its repair                                                                                                                                                                        |
-| 6   | Android: the same over the Rust Noise core the Swift SDK builds                                                                | Emulator does the same                                                                                                                                                                                                                                                                                         |
-| 7   | Relay route in `relay-voice-latency.ts` and its verify journey                                                                 | Both routes measured on real phones, budget met                                                                                                                                                                                                                                                                |
-| 8   | iOS push through relay notifications                                                                                           | Locked iPhone, socket offline: delivered, opened, resynced                                                                                                                                                                                                                                                     |
+| #   | Slice                                                                                                                          | Proof                                                                                                                                                                                                                                                                                                                                           |
+| --- | ------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | iOS and Android: Opus for live calls over Tailscale; `relay-voice-latency.ts` with the Tailscale route                         | Script on Tailscale, both codecs                                                                                                                                                                                                                                                                                                                |
+| 2   | Build: daemon relay link, framing, `decideTunnelHeader`, virtual socket. Not wired                                             | Unit tests; an integration test wires the link to a test hub, and a TS SDK phone endpoint reaches `system.health` through a local relay node                                                                                                                                                                                                    |
+| 3   | Wire: remote-access sign-in, combined QR page, `relay.pair.redeem`, join targets, peer binding, grant claimant records, revoke | verify skill: sign-in and QR page states; a TS SDK phone pairs over the relay and over the address, approves, sends a photo; revoke, also during redeem, closes the session                                                                                                                                                                     |
+| 4   | Hub-issued join, repeatable v2 `bind`, grant recovery and confirmation                                                         | Integration: an address-paired phone gains the relay; lost bind reply recovered while the ticket is valid, a new QR after an ungranted ticket expires, grant recovery after ticket expiry, lost activation reply, lost address grant reply, rebinding a device to a new pin closes the old one and refuses the old peer's retry, 24-hour expiry |
+| 5   | iOS: relay transport, Automatic and forced paths, the journey's failure screens                                                | Simulator: journey steps 3–5 and each failure screen, both path orders, drop after redeem, relay added later, Relay only and its repair                                                                                                                                                                                                         |
+| 6   | Android: the same over the Rust Noise core the Swift SDK builds                                                                | Emulator does the same                                                                                                                                                                                                                                                                                                                          |
+| 7   | Relay route in `relay-voice-latency.ts` and its verify journey                                                                 | Both routes measured on real phones, budget met                                                                                                                                                                                                                                                                                                 |
+| 8   | iOS push through relay notifications                                                                                           | Locked iPhone, socket offline: delivered, opened, resynced                                                                                                                                                                                                                                                                                      |
 
 Not in scope: removing the address option, cloud-hosted daemons, the web app
 over the relay, peer-to-peer, metadata padding, multi-region, Android relay push
