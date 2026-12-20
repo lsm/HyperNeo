@@ -1,0 +1,94 @@
+import { describe, expect, it } from 'vitest';
+import {
+  judgeModel,
+  judgePrompt,
+  readJudgePick,
+  selectJudgeModel,
+  type JudgeInput,
+} from '../../../../src/lib/neo/packs/model-routing/judge';
+import type { ModelInfo } from '@hyperneo/shared';
+
+const candidate = { provider: 'anthropic', model: 'a', effort: 'low' };
+const input: JudgeInput = {
+  task: { kind: 'operate', title: 'Task', instruction: 'x'.repeat(4100) },
+  ranking: { ranked: [{ line: candidate, reason: 'room' }], skipped: [], exhausted: false },
+  routes: [{ kind: 'operate', lines: [candidate] }],
+  scope: {},
+  catalog: [],
+  tiers: [],
+};
+const model = { provider: 'anthropic', model: 'judge', source: 'setting' } as const;
+
+describe('judgePrompt', () => {
+  it('includes only eligible numbered lines and limits instructions', () => {
+    const result = JSON.parse(judgePrompt(input));
+    expect(result.task.instruction).toHaveLength(4000);
+    expect(result.candidates).toMatchObject([
+      { number: 1, model: 'a', routePosition: 1, reason: 'room' },
+    ]);
+  });
+});
+describe('readJudgePick', () => {
+  it('accepts a listed line and rejects invalid replies', () => {
+    expect(readJudgePick('{"line":1,"reason":"Fits."}', 1)).toEqual({ line: 1, reason: 'Fits.' });
+    for (const text of [
+      'no',
+      '{"line":2,"reason":"No"}',
+      '{"line":0,"reason":"No"}',
+      '{"line":1,"reason":""}',
+    ])
+      expect(() => readJudgePick(text, 1)).toThrow();
+  });
+});
+describe('selectJudgeModel', () => {
+  it('uses the setting, then the newest usable Terra, then the current model', () => {
+    const current = { provider: 'anthropic-codex', model: 'current' };
+    const catalog = [
+      { id: 'gpt-5.6-terra', provider: current.provider, available: true },
+      { id: 'gpt-6.1-terra', provider: current.provider, available: true },
+    ] as ModelInfo[];
+    expect(
+      selectJudgeModel({ judgeModel: { provider: 'x', model: 'y' } }, current, catalog).model
+    ).toBe('y');
+    expect(selectJudgeModel({}, current, catalog).model).toBe('gpt-6.1-terra');
+    expect(selectJudgeModel({}, current, []).model).toBe('current');
+  });
+});
+describe('judgeModel', () => {
+  it('returns the chosen line and the SDK usage', async () => {
+    const query = async function* () {
+      yield {
+        type: 'assistant',
+        message: {
+          content: [{ type: 'text', text: '{"line":1,"reason":"Fits."}' }],
+          usage: { input_tokens: 12, output_tokens: 3 },
+        },
+      };
+    } as unknown as NonNullable<Parameters<typeof judgeModel>[3]>;
+    expect(await judgeModel(input, model, {}, query)).toEqual({
+      line: 1,
+      reason: 'Fits.',
+      usage: { input: 12, output: 3 },
+    });
+  });
+  it('reports model errors without selecting a fallback', async () => {
+    const query = async function* () {
+      yield { type: 'assistant', error: 'model_not_found', message: { content: [] } };
+    } as unknown as NonNullable<Parameters<typeof judgeModel>[3]>;
+    await expect(judgeModel(input, model, {}, query)).rejects.toThrow(
+      'model_judge_failed: anthropic/judge (setting)'
+    );
+  });
+  it('rejects a reply naming a line outside the list', async () => {
+    const query = async function* () {
+      yield {
+        type: 'assistant',
+        message: {
+          content: [{ type: 'text', text: '{"line":2,"reason":"Fits."}' }],
+          usage: { input_tokens: 12, output_tokens: 3 },
+        },
+      };
+    } as unknown as NonNullable<Parameters<typeof judgeModel>[3]>;
+    await expect(judgeModel(input, model, {}, query)).rejects.toThrow('invalid judge reply');
+  });
+});

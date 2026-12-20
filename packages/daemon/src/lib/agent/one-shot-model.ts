@@ -19,6 +19,7 @@ export interface OneShotModelRequest {
   abortController?: AbortController;
   cwd?: string;
   query?: SdkQueryFunction;
+  includeUsage?: boolean;
 }
 
 export interface OneShotRuntime {
@@ -115,11 +116,31 @@ export async function firstAssistantText(
   return null;
 }
 
+export type OneShotReply = { text: string | null; usage: { input: number; output: number } };
+
 async function readFirstAssistantText(
   messages: AsyncIterable<SDKMessage>,
   request: OneShotModelRequest
-): Promise<{ text: string | null }> {
-  return { text: await firstAssistantText(messages, request.separator) };
+): Promise<OneShotReply> {
+  if (!request.includeUsage)
+    return {
+      text: await firstAssistantText(messages, request.separator),
+      usage: { input: 0, output: 0 },
+    };
+  for await (const message of messages) {
+    if (!isSDKAssistantMessage(message)) continue;
+    const reply = readAssistantReply(message, request.separator);
+    if ('error' in reply) throw new Error(`The model answered with an error: ${reply.error}`);
+    if (reply.text)
+      return {
+        text: reply.text,
+        usage: {
+          input: message.message.usage.input_tokens,
+          output: message.message.usage.output_tokens,
+        },
+      };
+  }
+  return { text: null, usage: { input: 0, output: 0 } };
 }
 
 const oneShotModel = (superpipe({})('run-one-shot-model') as PipelineAPI)
@@ -129,8 +150,15 @@ const oneShotModel = (superpipe({})('run-one-shot-model') as PipelineAPI)
   .pipe(loadSdkQuery, 'request', 'query')
   .pipe(callOneShotModel, ['query', 'request', 'options'], 'messages')
   .pipe(readFirstAssistantText, ['messages', 'request'], 'reply')
-  .endAsync('reply') as (request: OneShotModelRequest) => Promise<{ text: string | null }>;
+  .endAsync('reply') as (request: OneShotModelRequest) => Promise<OneShotReply>;
 
-export async function runOneShotModel(request: OneShotModelRequest): Promise<string | null> {
-  return (await oneShotModel(request)).text;
+export function runOneShotModel(
+  request: OneShotModelRequest & { includeUsage: true }
+): Promise<OneShotReply>;
+export function runOneShotModel(request: OneShotModelRequest): Promise<string | null>;
+export async function runOneShotModel(
+  request: OneShotModelRequest
+): Promise<string | null | OneShotReply> {
+  const reply = await oneShotModel(request);
+  return request.includeUsage ? reply : reply.text;
 }

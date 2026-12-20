@@ -1,3 +1,4 @@
+import mdJudgeModel from './neo/packs/model-routing/judge.md' with { type: 'text' };
 /// <reference path="./markdown.d.ts" />
 
 import mdagentsLongHorizonOwnerReviewContract from './agents/long-horizon/owner-review-contract.md' with {
@@ -403,6 +404,7 @@ import mdworkflowsReviewOnlyReviewPrompt from './workflows/review-only/review-pr
 };
 
 const registry: Record<string, string> = {
+  'neo/packs/model-routing/judge.md': mdJudgeModel,
   'agents/long-horizon-scheduling-guardrail.md': mdagentsLongHorizonSchedulingGuardrail,
   'agents/long-horizon/owner-review-contract.md': mdagentsLongHorizonOwnerReviewContract,
   'agents/long-horizon/space-manager.md': mdagentsLongHorizonSpaceManager,
@@ -721,6 +723,7 @@ export const {
   RESEARCH_PROMPT,
   RESEARCH_REVIEW_PROMPT,
   REVIEW_ONLY_REVIEW_PROMPT,
+  MODEL_ROUTING_JUDGE,
 } = buildPromptRegistry(registry);
 
 export const NEO_ROOT_TURN_END = fillPrompt(NEO_ROOT_TURN_END_TEMPLATE, {
