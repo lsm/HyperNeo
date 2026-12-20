@@ -413,7 +413,10 @@ jobs:
 
       - name: Install cleanup sandbox
         run: |
-          apt_options=()
+          apt_options=(
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+            -o Dir::Etc::sourceparts=-
+          )
           if ! getent hosts azure.archive.ubuntu.com >/dev/null; then
             . /etc/os-release
             printf '%s\n' https://mirrors.mit.edu/ubuntu/ https://mirrors.edge.kernel.org/ubuntu/ | sudo tee /etc/apt/apt-mirrors.txt
@@ -513,7 +516,10 @@ jobs:
 
       - name: Install cleanup sandbox
         run: |
-          apt_options=()
+          apt_options=(
+            -o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources
+            -o Dir::Etc::sourceparts=-
+          )
           if ! getent hosts azure.archive.ubuntu.com >/dev/null; then
             . /etc/os-release
             printf '%s\n' https://mirrors.mit.edu/ubuntu/ https://mirrors.edge.kernel.org/ubuntu/ | sudo tee /etc/apt/apt-mirrors.txt

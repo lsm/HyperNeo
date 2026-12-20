@@ -13,8 +13,9 @@ A simulated DNS outage starts with a direct Ubuntu source URL. The script must
 select its mirror+file source explicitly, request package policy before the
 install command and preserve the namespace smoke command. The CI logs retain the selected candidate
 and archive component on the runner itself.
-Healthy DNS must retain the runner mirror configuration. The reproduction on the
-old workflow fails both outage subcases. All fixture data is temporary.
+With healthy DNS, select the runner’s Ubuntu source file explicitly. The fixture
+simulates APT exit 100 when unrelated feeds are enabled and checks both workflow
+steps. All fixture data is temporary.
 
 On an Ubuntu test host, run the package rehearsal below with a fresh absolute
 evidence directory. It uses separate APT sources, lists, cache and status files.
