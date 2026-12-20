@@ -132,18 +132,21 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     expect(helperAsked).toBe(false);
   });
 
+  const ran = (code: number, stdout = '') =>
+    ({
+      stdout: new Response(stdout).body,
+      stderr: new Response('').body,
+      exited: Promise.resolve(code),
+      kill: () => {},
+    }) as ReturnType<ClaudeDesktopAdapterDeps['spawn']>;
   const backgroundStart = (jobs: unknown[], started: string[][]) =>
     ((args, options) => {
       started.push(args);
+      if (args[1] === 'agents') return ran(0, JSON.stringify(jobs));
       expect(options?.cwd).toBe(dir);
-      if (args[1] === 'agents')
-        return {
-          stdout: new Response(JSON.stringify(jobs)).body,
-          exited: Promise.resolve(0),
-        } as ReturnType<ClaudeDesktopAdapterDeps['spawn']>;
       register({ entrypoint: 'cli' });
       live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'cli', status: 'idle' }];
-      return { exited: Promise.resolve(0) } as ReturnType<ClaudeDesktopAdapterDeps['spawn']>;
+      return ran(0, `backgrounded · ${session.sessionId}`);
     }) as ClaudeDesktopAdapterDeps['spawn'];
 
   test('starts a session Desktop stopped in the background and answers its link', async () => {
@@ -171,7 +174,7 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     live = [];
     record({ cwd: dir, permissionMode: 'acceptEdits' });
     const started: string[][] = [];
-    const jobs = [{ sessionId: session.sessionId, kind: 'background' }];
+    const jobs = [{ id: 'cli-t1', sessionId: session.sessionId, kind: 'background' }];
     expect(await follow(backgroundStart(jobs, started))).toEqual({
       state: 'on',
       url: link,
@@ -187,12 +190,25 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     expect(helperAsked).toBe(false);
   });
 
+  test('removes a copy Claude Code started instead of the session itself', async () => {
+    live = [];
+    record({ cwd: dir });
+    const started: string[][] = [];
+    const outcome = await follow((args) => {
+      started.push(args);
+      return ran(0, args[1] === 'agents' ? '[]' : args[1] === '--bg' ? 'backgrounded · copy1' : '');
+    });
+    expect(outcome).toMatchObject({ ok: false, reason: 'busy' });
+    expect(started.slice(-2)).toEqual([
+      ['claude', 'stop', 'copy1'],
+      ['claude', 'rm', 'copy1'],
+    ]);
+  });
+
   test('reports a background start that gives no link', async () => {
     live = [];
     record({ cwd: dir });
-    const outcome = await follow(
-      () => ({ exited: Promise.resolve(1) }) as ReturnType<ClaudeDesktopAdapterDeps['spawn']>
-    );
+    const outcome = await follow((args) => ran(args[1] === 'agents' ? 0 : 1, '[]'));
     expect(outcome).toMatchObject({ ok: false, detail: expect.stringContaining('exit 1') });
   });
 

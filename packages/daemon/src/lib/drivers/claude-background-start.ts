@@ -1,40 +1,17 @@
-import type { ClaudeDesktopAdapterDeps, ClaudeDesktopRecord } from './claude-desktop-adapter.ts';
-import { z } from 'zod';
+import { readBackgroundSessions } from './claude-code-background.ts';
+import {
+  type ClaudeDesktopAdapterDeps,
+  type ClaudeDesktopRecord,
+  runToExit,
+} from './claude-desktop-adapter.ts';
 import type { Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
 
-const START_TIMEOUT_MS = 30_000;
 const LINK_POLLS = 15;
 const LINK_POLL_MS = 2_000;
 const KEPT_MODES = new Set(['default', 'acceptEdits', 'auto', 'plan', 'dontAsk']);
 
-const BackgroundJobsSchema = z.array(
-  z.object({ sessionId: z.string().optional(), kind: z.string().optional() }).passthrough()
-);
-
-async function knownBackgroundJob(
-  cliSessionId: string,
-  spawn: ClaudeDesktopAdapterDeps['spawn'],
-  cwd: string
-): Promise<boolean> {
-  try {
-    const listed = spawn(['claude', 'agents', '--json', '--all'], {
-      cwd,
-      stdout: 'pipe',
-      stderr: 'ignore',
-    });
-    const [text] = await Promise.all([new Response(listed.stdout).text(), listed.exited]);
-    const jobs = BackgroundJobsSchema.safeParse(JSON.parse(text));
-    return (
-      jobs.success &&
-      jobs.data.some((job) => job.sessionId === cliSessionId && job.kind === 'background')
-    );
-  } catch {
-    return false;
-  }
-}
-
-export function backgroundStartArgs(
+function backgroundStartArgs(
   record: ClaudeDesktopRecord & { cliSessionId: string },
   known: boolean
 ) {
@@ -59,21 +36,24 @@ export async function startInBackground(
   const cwd = record.originCwd ?? record.cwd;
   if (!cwd || !deps.folderExists(cwd))
     return reject('not_found', `The folder of ${record.title} no longer exists.`);
-  const known = await knownBackgroundJob(record.cliSessionId, deps.spawn, cwd);
-  const started = deps.spawn(backgroundStartArgs(record, known), {
-    cwd,
-    stdout: 'ignore',
-    stderr: 'ignore',
-  });
-  const code = await Promise.race([
-    started.exited.catch(() => -1),
-    deps.sleep(START_TIMEOUT_MS).then(() => undefined),
-  ]);
-  if (code !== 0)
+  const jobs = await readBackgroundSessions(deps);
+  if ('reason' in jobs) return jobs.reason;
+  const known = jobs.value.some(({ sessionId }) => sessionId === record.cliSessionId);
+  const started = await runToExit(deps, backgroundStartArgs(record, known), cwd);
+  if (started.code !== 0)
     return reject(
       'not_delivered',
-      `Claude Code could not start ${record.title} in the background (${code === undefined ? 'timed out' : `exit ${code}`}).`
+      `Claude Code could not start ${record.title} in the background: ${started.stderr || `exit ${started.code}`}`
     );
+  const job = started.stdout.match(/backgrounded · ([\w-]+)/)?.[1];
+  if (job && !record.cliSessionId.startsWith(job)) {
+    await runToExit(deps, ['claude', 'stop', job], cwd);
+    await runToExit(deps, ['claude', 'rm', job], cwd);
+    return reject(
+      'busy',
+      `${record.title} is still running or stopping in the background. Tap Open again in a moment.`
+    );
+  }
   const list = deps.liveSessionsCurrent ?? deps.liveSessions;
   for (let poll = 0; poll < LINK_POLLS; poll++) {
     const session = (await list()).find(
