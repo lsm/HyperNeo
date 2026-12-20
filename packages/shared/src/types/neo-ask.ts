@@ -295,11 +295,18 @@ export type NeoBilingualText = { en: string; zh: string };
 
 export type NeoSettingCardSubject = { text: NeoBilingualText; options: NeoBilingualText[] };
 
+export type NeoDesktopSiteSubject = { app: string; site: string };
+
 export type NeoQuestion = NeoQuestionOwner & {
   media?: MediaDisplay['media'];
   display?: MediaDisplay['display'];
   answerProvenance?: NeoAnswerProvenance;
-  subject?: NeoPlanSubject | NeoHomeConflictSubject | NeoPackCardSubject | NeoSettingCardSubject;
+  subject?:
+    | NeoPlanSubject
+    | NeoHomeConflictSubject
+    | NeoPackCardSubject
+    | NeoSettingCardSubject
+    | NeoDesktopSiteSubject;
   readonly artifacts?: readonly (ArtifactRef | PublicHandoffReference)[];
   retireWhen?: NeoTodoCheck;
   sourceSession?: NeoQuestionSource;

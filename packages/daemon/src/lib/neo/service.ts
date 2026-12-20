@@ -1179,7 +1179,7 @@ export class NeoService {
       ) => {
         if (existing) return { ok: true as const, question: existing };
         const setting = this.db.getGlobalSettings().language;
-        if (!staged.action) {
+        if (!staged.action && !staged.site) {
           const card = requireHumanCard({ text: input.title, kind: 'choice' }, setting);
           if ('reason' in card) return card.reason;
         }
@@ -1187,7 +1187,11 @@ export class NeoService {
         const { fromTurn, answerInApp, snapshot, ...report } = staged;
         return this.storeWorkerQuestion(
           ref,
-          { ...report, ...(report.action ? { todoId: input.todoId } : input), language },
+          {
+            ...report,
+            ...(report.action || report.site ? { todoId: input.todoId } : input),
+            language,
+          },
           (question) => {
             const current = this.todoSessions.readNudge(input.todoId);
             if (

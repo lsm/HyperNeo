@@ -119,6 +119,7 @@ import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { SessionGoalRepository } from './session-goal-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
+import { NEO_DESKTOP_SITE, SITE_LISTED, withAddedSite } from '../../lib/desktop/app-scope.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 
 export type NeoTodoDraft = Pick<NeoTodo, 'title' | 'doneWhen' | 'check' | 'instruction' | 'named'> &
@@ -778,7 +779,7 @@ export class NeoMatterRepository {
 
   private setOpenMatter(
     id: string,
-    column: 'goal_id' | 'focused_session_json',
+    column: 'goal_id' | 'focused_session_json' | 'desktop_apps',
     value: string,
     now: number
   ): boolean {
@@ -2100,6 +2101,16 @@ export class NeoMatterRepository {
       const proposal = question.sessionId && this.matterProposals.getMatterProposal(question.id);
       if (proposal && by !== 'button')
         return 'button_required: the human must use the card button.';
+      const site =
+        question.cause === NEO_DESKTOP_SITE && question.subject && 'site' in question.subject
+          ? question.subject
+          : null;
+      if (site && by !== 'button') return 'button_required: the human must use the card button.';
+      const sites =
+        site && question.askId && [answer].flat()[0] === question.options?.[0]
+          ? withAddedSite(this.getMatter(question.askId)?.desktopApps ?? [], site)
+          : null;
+      if (sites && 'reason' in sites && sites.reason !== SITE_LISTED) return sites.reason;
       const toOpen =
         proposal && answer === 'yes' && this.getQuestion(question.id)?.state === 'open'
           ? this.planProposalApproval(proposal, matterKey)
@@ -2136,6 +2147,8 @@ export class NeoMatterRepository {
         return answered;
       }
       if (answered) {
+        if (sites && 'value' in sites && question.askId)
+          this.setOpenMatter(question.askId, 'desktop_apps', JSON.stringify(sites.value), now);
         const isProposal =
           question.askId !== undefined && question.id === proposalQuestionId(question.askId);
         if (isProposal && answer === 'no') {

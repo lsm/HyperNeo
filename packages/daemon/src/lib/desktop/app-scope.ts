@@ -1,4 +1,4 @@
-import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
+import type { NeoDesktopApp, NeoDesktopSiteSubject } from '@hyperneo/shared/types/neo-ask';
 import { isBrowserBundle, withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
@@ -56,6 +56,30 @@ export function withDesktopSites(
   const list = [...new Set(sites)];
   return {
     value: apps.map((app) => (isBrowserBundle(app.bundleId) ? { ...app, sites: list } : app)),
+  };
+}
+
+export const NEO_DESKTOP_SITE = 'desktop-site';
+export const SITE_LISTED = 'site_listed: the matter already lists this site.';
+
+export const DesktopSiteRequest = z.strictObject({
+  app: z.string().regex(BUNDLE_ID),
+  site: HttpsOrigin,
+});
+
+export function withAddedSite(
+  apps: readonly NeoDesktopApp[],
+  { app, site }: NeoDesktopSiteSubject
+): { value: NeoDesktopApp[] } | { reason: string } {
+  const browser = apps.find(
+    ({ bundleId }) => bundleId.toLowerCase() === app.toLowerCase() && isBrowserBundle(bundleId)
+  );
+  if (!browser) return { reason: 'site_needs_browser: the matter does not list this browser.' };
+  if (browser.sites?.includes(site)) return { reason: SITE_LISTED };
+  return {
+    value: apps.map((entry) =>
+      entry === browser ? { ...entry, sites: [...(entry.sites ?? []), site] } : entry
+    ),
   };
 }
 

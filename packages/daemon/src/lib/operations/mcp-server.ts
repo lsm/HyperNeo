@@ -3,6 +3,7 @@ import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
+import { DesktopSiteRequest } from '../desktop/app-scope.ts';
 import { CopySteps } from '../desktop/clipboard-evidence.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { PlanCheckReportSchema } from '../messaging/message-send.ts';
@@ -68,6 +69,7 @@ const WorkerReport = z.strictObject({
       options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
       language: z.enum(['en', 'zh-Hans']),
       action: WorkerActionSchema.optional(),
+      site: DesktopSiteRequest.optional(),
     })
     .optional(),
 });
