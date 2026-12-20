@@ -29,110 +29,68 @@ account, so they need neither; it is out of scope here.
 
 ## First-time journey
 
-The goal is one QR, one pairing and a first message, with no step where the user
-is stuck. Each step says what the user sees when it fails and what they can do.
+One QR, one pairing, a first message. Each step says what the user sees when it
+fails and what they can do next. Rarer cases are in Build notes at the end of
+Pairing.
 
-1. **Desktop sign-in (optional).** Settings → Remote access → Sign in opens the
-   browser (OAuth with PKCE). Success shows "Relay: connected". If the user
-   closes the browser or the sign-in fails, the page shows "Not signed in" with
-   the reason and a Retry button; pairing still works over an address. If the
-   relay is unreachable after sign-in, the page shows "Relay: offline, retrying"
-   and the last error. The Sign in button appears only on a page opened on the
-   daemon's own computer, because the OAuth redirect returns to loopback; a page
-   opened from elsewhere shows `hyperneo remote login` (device authorization)
-   instead. Users without an account skip this step.
-2. **One QR.** Settings → Pair a phone shows one QR that carries every path the
-   daemon has: the address when the page is served over HTTPS (as today), and
-   the relay fields while it is signed in. Under the QR the page lists both
-   ("Address: https://… · Relay: on"). The daemon puts relay fields in a QR
-   only for a loopback page, the local CLI or an HTTPS page, so its secrets
-   never cross a LAN in cleartext. A signed-in daemon on `localhost` now gets a
-   QR too, with the relay fields and the daemon's configured HTTPS origin if it
-   has one; today's typed address and code stay below it under "Or pair by
-   address", so a relay outage still has a way in. Without a QR (a plain HTTP
-   LAN page, or not signed in and no HTTPS) the page keeps today's
-   address-and-code steps and offers the fixes beside them: sign in to remote
-   access, or open this page over HTTPS (Tailscale Serve) or on this computer.
-3. **Scan and pair.** The app's own scanner reads the QR. Pairing runs over one
+1. **Desktop sign-in (optional).** On the daemon's own computer, Settings →
+   Remote access → Sign in opens the browser (OAuth with PKCE, loopback
+   redirect). Success shows "Relay: connected". A failed or closed sign-in
+   shows "Not signed in", the reason and Retry; pairing still works over an
+   address. A relay outage shows "Relay: offline, retrying" and the last error.
+   A page opened from another machine shows `hyperneo remote login` instead.
+   Users without an account skip this step.
+2. **One QR.** Settings → Pair a phone shows one QR with every path the daemon
+   has: its HTTPS address (as today) and, while signed in, the relay fields. The
+   page lists both under it ("Address: https://… · Relay: on"). Relay fields
+   are only put in a QR on a loopback page, an HTTPS page or the local CLI, so
+   they never cross a LAN in cleartext. A signed-in daemon on `localhost` now
+   gets a QR too; today's typed address and code stay below it as "Or pair by
+   address". With no QR possible, the page keeps today's address-and-code
+   steps and names the fixes: sign in, or open this page over HTTPS (Tailscale
+   Serve) or on this computer.
+3. **Scan and pair.** The app's own scanner reads the QR and pairs over one
    path: the relay when the QR has it and the relay redeem succeeds, otherwise
-   the address. The device it grants works over both paths (see Pairing), and
-   the app saves the QR's address with it, so Automatic can use the address
-   right away.
-   - QR expired, used or cancelled: the phone first resumes any attempt it
-     saved for this QR (a granted device stays recoverable for 24 hours, see
-     Lost replies). Otherwise: "This code expired. Show a new one on the
-     desktop, or run `hyperneo pair --qr`." The scanner stays open.
-   - No path connects within 10 s: one screen lists each path and why it failed
-     (for example "Address: can't reach this host. Is the phone on the same
-     Wi-Fi or Tailscale?" and "Relay: the daemon is offline"), with Retry, Scan
-     again and Pair by address. Retry reuses the same QR until it expires.
-   - The path drops during enrollment, or a reply is lost: the phone shows
-     Retry. Its claimant (v2 phone key, v1 request ID) is saved before the first
-     request, so Retry resumes the same attempt on a path that can still carry
-     it (see Lost replies). Scan again appears when the daemon answers that the
-     attempt is refused or expired. When no path can carry it (for example a
-     relay-only QR with the relay offline), the screen also offers Pair by
-     address and says to clear this attempt first: Pair a phone on the
-     desktop, or `hyperneo devices` on the daemon, shows Cancel for a pending
-     request or Remove for an unconfirmed device (see Unconfirmed devices). If
-     the phone already holds a credential, it also offers Add address, which
-     finishes the same pairing over a verified HTTPS address; Start over then
-     points to the issuer's normal Remove for that device.
+   the address. The granted device works over both paths, and the app saves the
+   QR's address too, so Automatic can use it right away.
+   - Expired, used or cancelled QR: "This code expired. Show a new one on the
+     desktop." The scanner stays open.
+   - Nothing connects within 10 s: one screen lists each path and why it failed
+     ("Address: can't reach this host. Is the phone on the same Wi-Fi or
+     Tailscale?", "Relay: the daemon is offline"), with Retry, Scan again and
+     Pair by address.
+   - A drop or lost reply mid-enrollment: Retry resumes the same attempt (see
+     Lost replies). Scan again appears once the daemon says the attempt was
+     refused or expired.
    - Unknown QR version: "Update the app to pair with this daemon."
-4. **Approval.** Unchanged rules ([v2 approval](pairing-v2-approval.md),
-   [code flow](device-pairing-flow.md)); this design only says where to look.
-   The first device needs none. For v2 the new phone shows "Waiting for
-   approval on one of your paired phones" with its name; the request appears on
-   every paired phone, which approves over `/pair2/*`, and the desktop's Pair a
-   phone page says the same. For v1 the new phone shows its confirmation code;
-   the desktop page says where it can be approved with that code: on this
-   desktop when the terminal approval policy allows it, otherwise on a paired
-   phone or browser, which uses the existing v1 hub operations (also over the
-   relay). When no approver is available, the page names the recovery,
-   `hyperneo devices reset-human`, then `hyperneo pair --qr` for a new QR
-   (relay-only when no HTTPS address exists and remote access is connected) or
-   `hyperneo pair` for a typed code. Denied or
-   expired: the phone says so and offers Scan again; nothing is kept.
-5. **First message.** The app opens the daemon's chat. The header shows the
-   path in use ("via address" or "via relay"). When it drops, a banner says
-   "Reconnecting…" and Automatic tries the other path.
+4. **Approval.** Rules unchanged ([v2 approval](pairing-v2-approval.md),
+   [code flow](device-pairing-flow.md)). The first device needs none. Otherwise
+   the phone says where to approve: on a paired phone (v2), or with the shown
+   confirmation code on the desktop or a paired phone (v1). With no approver
+   left, the desktop names `hyperneo devices reset-human`. Denied or expired:
+   the phone says so and offers Scan again.
+5. **First message.** The chat opens. The header shows the path in use ("via
+   address" or "via relay"). On a drop, a banner says "Reconnecting…" and
+   Automatic tries the other path.
 
-**Adding the other path later.** A phone paired by address before the daemon
-signed in needs no new scan: on its next connection the daemon issues it a relay
-join credential over the authenticated hub (see Pairing), and in Automatic the
-app adds the relay path; in Address only, Enable relay first asks to switch to
-Automatic. The daemon issues hub joins only over HTTPS connections. On a plain
-HTTP LAN address the settings offer Switch to HTTPS: the user types or picks
-the HTTPS origin and confirms it matches the one shown by Remote access on
-the daemon's own computer (a loopback page) or by `hyperneo remote status`; the phone checks its certificate, authenticates there with its
-existing credential, and then gets the join. With no HTTPS origin, the screen says how to set one up (Tailscale
-Serve); the plain address keeps working meanwhile. The daemon's settings show the relay state ("Relay: added", "Relay:
-setting up" or the last error) and an Enable relay button that asks for a fresh
-join over the current connection, so a failed or expired join is one tap away. A phone
-adds or replaces its address in its daemon settings ("Add address"; in
-Relay only it first asks to switch to Automatic): the daemon reports
-over the authenticated relay the exact HTTPS origins it serves (for example its
-Tailscale Serve URL), and the app sends its existing credential only over HTTPS,
-with the usual certificate check, to one picked from that list, with no new
-pairing. With none listed, the screen says how to set one up (Tailscale Serve)
-and offers Refresh. While the relay is offline, Add address takes a typed HTTPS
-origin instead, which the user confirms against the one shown on the daemon's
-own computer or by `hyperneo remote status`, as for Switch to HTTPS.
+**Adding the relay later.** A phone paired by address before the daemon signed
+in needs no new scan. On its next HTTPS connection the daemon issues it a relay
+join credential over the authenticated hub, and the app adds the relay path. The
+daemon's settings in the app show the relay state and an Enable relay button
+that asks for a fresh join.
 
 ## Choosing a path
 
 Each daemon saved in the app has up to two paths, the address and the relay,
 under one device credential. Its settings show both and a path setting:
 
-- **Automatic** (default): connect over the path that last worked; if it fails,
-  for any reason, or does not connect within 3 s, try the other, and keep
-  whichever authenticates. A network change or return to the foreground starts
-  over from the last working path. When neither works, the chat shows each
-  path's error with Retry and a link to the daemon's settings. A refused `auth`
-  on one path does not end the pairing while the other path authenticates.
+- **Automatic** (default): use the path that last worked; if it fails or does
+  not connect within 3 s, try the other and keep whichever authenticates. When
+  neither works, the chat shows each path's error with Retry and a link to the
+  daemon's settings.
 - **Address only** or **Relay only**: never use the other path, so a relay test
-  measures the relay alone. A failure shows the forced path's error and a
-  shortcut back to Automatic.
+  measures the relay alone. A failure shows that path's error and a shortcut
+  back to Automatic.
 
 Address-only phones without an account work as today.
 
@@ -313,60 +271,24 @@ redemption while its pin is current and the join and target stay valid (for a
 hub-issued join, also while that pin is the device's current binding). Once E's pin is saved, it goes
 on to step 2 (or `auth` for a hub-issued join).
 
-**Unconfirmed devices.** When a grant's reply is lost and the phone cannot
-reach the path that recovers it, the desktop's device list shows the grant as
-"Not confirmed yet" with Remove, for grants from either path; a request not yet
-granted shows Cancel. After Remove, the
-page says a new pairing can start and shows a new QR, approved the usual way, or
-today's typed address and code when no QR can be shown.
-Only when the new pairing would need approval and no approver remains does it
-name `hyperneo devices reset-human`. Without a browser, `hyperneo devices`
-lists the same pending and unconfirmed entries and runs the same cancel or
-remove writes, then `hyperneo pair --qr` shows a new QR, or `hyperneo pair` a
-typed code.
-
 **Enrollment failure.** If the daemon refuses the request or its retry (denied,
 cancelled, or expired with no grant), the phone discards its pin and asks for a
 new QR. A relay pin with no bound device after its join's expiry plus 10
 minutes is deleted and its relay endpoint revoked.
 
-**Lost replies.** A repeated v2 `bind` with the same ticket and phone key, while
-the ticket is unexpired, returns the same request ID and bind nonce, so a lost
-bind reply is retried rather than a dead end. The grant itself is recovered, not
-repeated: the grant transaction records the new device and its claimant on
-the request or code row (v2 request ID and phone key; v1 code and request ID).
-The phone keeps its pin and retry state in Keychain or Keystore until
-the device is confirmed, so a restart can retry on either usable path. For
-v2 that is the signed `complete` body (request ID, phone key, and the signature
-over request ID and bind nonce), saved before it is first sent; the nonce comes
-only from the bind reply. For v1 it is the code and request ID. These recovery and
-expiry rules apply only to tickets and codes the daemon issued for a
-relay-capable QR, in both versions; other pairings keep today's behavior. A device is
-confirmed by its first successful authentication on either path, checked
-against its current credential hash (and, on the relay, its bound peer). Until then,
-and for up to 24 hours after the grant whatever the code or ticket expiry, a
-repeated v2 `complete` with a valid proof, or a repeated v1 `/pair` with the
-same code and request ID, from the same claimant (over the relay, only from the
-device's currently bound peer), while the device is still active, replaces
-the device's credential hash and returns the new credential. Each retry carries
-an attempt number the phone increments and saves before sending; the daemon
-accepts only a number above the last one it accepted, so a delayed older retry
-on another path cannot replace a newer credential, and the phone discards any
-reply for an attempt older than the newest it sent. The phone keeps Retry and
-its claimant until authentication confirms the device, and Retry first tries
-`auth` with the credential it holds, so a lost reply to that first `auth` does
-not strand it. While the attempt is unconfirmed, a refused `auth` leads to
-grant recovery with the saved claimant, not to pairing again. The device and its
-owner flag stay as granted. After 24 hours an unconfirmed
-device is revoked through the normal revoke write, which also removes its pin.
-Confirmation, credential replacement and expiry each check the unconfirmed state
-in their own transaction, so only one of them wins. If it was the first device,
-`hyperneo devices reset-human` reopens first-device pairing, as it does for a
-lost phone today. Tests, for both versions and both paths: drop the bind
-reply and retry before the ticket expires; let an ungranted attempt expire and
-get Scan again; drop the grant reply, then retry at once, and once after both a
-phone restart and the code or ticket expiry; and an unconfirmed grant revoked
-at 24 hours.
+**Lost replies.** The grant is recovered, not repeated. The grant transaction
+records the new device and its claimant on the request or code row. The phone
+saves its claimant before the first request (v2: the signed `complete` body;
+v1: the code and request ID) and keeps it, with any pin, until its first
+successful `auth` on either path confirms the device. Until then, and for up to
+24 hours after the grant, a repeated v2 `complete` with a valid proof or v1
+`/pair` with the same code and request ID, over either path (over the relay only
+from the device's bound peer), replaces the credential hash and returns a new
+credential. After 24 hours an unconfirmed device is revoked through the normal
+revoke write. These rules apply only to tickets and codes issued for a
+relay-capable QR; other pairings keep today's behavior. Tests, both versions
+and both paths: drop the grant reply, then retry at once, after a phone restart
+and after the code or ticket expiry; an unconfirmed grant revoked at 24 hours.
 
 **Approval from a relay-only phone.** An authenticated phone calls
 `/pair2/pending`, `/pair2/approve` and `/pair2/deny` over `http`. The existing
@@ -378,6 +300,26 @@ worst-case row is under 1 KiB encoded, so every page holds at least one request,
 and the phone pages through all of them. Test: 20 bound requests with
 80-character names of escaped control characters, the newest one reachable and
 approved while the older ones stay pending.
+
+**Build notes.** Edge cases a slice settles without new states:
+
+- A repeated v2 `bind` with the same ticket and phone key returns the same
+  request ID and nonce while the ticket is valid.
+- Concurrent recovery retries: the phone numbers them and ignores replies to
+  older ones; the daemon refuses a number it has already passed.
+- Retry first tries `auth` with a credential the phone already holds.
+- A recovery the phone cannot reach shows as "Not confirmed yet" with Remove in
+  the desktop's device list and `hyperneo devices`; Cancel for a request not
+  yet granted. Then a new QR (`hyperneo pair --qr`) or typed code.
+- Hub joins go out only over HTTPS. A phone on a plain HTTP LAN address is told
+  to set up an HTTPS address (Tailscale Serve) to add the relay.
+- A relay-paired phone adds or replaces its address by picking one of the HTTPS
+  origins the daemon reports over the relay; it sends its credential only there.
+- In Address only, Enable relay first asks to switch to Automatic; in Relay
+  only, Add address does the same.
+- A relay refusal (`revoked`, `authentication_failed`, a `{refused}` `auth`)
+  ends the relay path only; Pair again appears when every saved path refuses or
+  the device was removed.
 
 **Revocation.** Both revoke writes, `pairing.device.revoke`
 (`pairing-revoke-write.ts`) and the human-device reset (`resetHumanDevices`),
@@ -464,17 +406,11 @@ offsets.
 
 Pure delay: `nextDelay(attempt, cause, jitter) → ms`, with `jitter` in [-1, 1]
 passed in. It returns 0 on foreground or network change, then 0.5, 1, 2, 4 … up
-to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and an
-explicit `{refused}` `auth` reply are terminal for the relay path: no
-automatic retry. A close or timeout before any `auth` reply is retryable on a
-fresh session. Pair again applies only after enrollment recovery has ended
-(the device is confirmed, the 24-hour window closed, or the daemon answers that
-the device was removed or revoked). In
-Automatic the app uses the address and, once authenticated there, restores the
-relay through a hub-issued join. In Relay only it shows the error with the
-shortcut back to Automatic. When every saved path refuses the device (or the
-relay is its only path), the app asks to pair again. When the relay refuses and
-the saved address is unreachable, it shows Retry and Pair again.
+to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and a
+`{refused}` `auth` are terminal for the relay path; a close or timeout before any
+`auth` reply is retried on a fresh session. In Automatic the app then uses the
+address and restores the relay through a hub-issued join; the app asks to pair
+again only when every saved path refuses the device.
 
 ## Push
 
