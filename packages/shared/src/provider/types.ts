@@ -98,7 +98,7 @@ export type ProviderUsageResult =
       windows: UsageWindow[];
       balances?: UsageBalance[];
     }
-  | { supported: false; provider: string; reason: 'not_supported' };
+  | { supported: false; provider: string; reason: 'not_supported'; detail?: string };
 
 export type TokenRefreshOutcome = 'refreshed' | 'transient' | 'definitive';
 

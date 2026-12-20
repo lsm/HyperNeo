@@ -161,6 +161,7 @@ describe('AnthropicProvider.getUsage', () => {
       supported: false,
       provider: 'anthropic',
       reason: 'not_supported',
+      detail: expect.stringContaining('no plan usage'),
     });
   });
 
@@ -171,6 +172,7 @@ describe('AnthropicProvider.getUsage', () => {
       supported: false,
       provider: 'anthropic',
       reason: 'not_supported',
+      detail: expect.stringContaining('no plan usage'),
     });
   });
 
@@ -191,6 +193,7 @@ describe('AnthropicProvider.getUsage', () => {
       supported: false,
       provider: 'anthropic',
       reason: 'not_supported',
+      detail: expect.stringContaining('no plan usage'),
     });
   });
 
