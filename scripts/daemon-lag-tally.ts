@@ -210,47 +210,58 @@ export function attributeStalls(text: string, window: Window = {}): StallAttribu
   return [...rows.values()].sort((a, b) => a.source.localeCompare(b.source));
 }
 
-export interface RequestTimeouts {
+export interface SlowReplies {
   total: number;
   unanswered: number;
   worstMs: number;
   methods: Map<string, number>;
 }
 
-export function countRequestTimeouts(text: string, window: Window = {}): RequestTimeouts {
-  const result: RequestTimeouts = { total: 0, unanswered: 0, worstMs: 0, methods: new Map() };
+export function countSlowReplies(text: string, window: Window = {}): SlowReplies {
+  const byRequest = new Map<string, { method: string; elapsedMs: number; answered: boolean }>();
+  let anonymous = 0;
   for (const line of text.split(/\r?\n/)) {
     if (!line.startsWith('{')) continue;
     let record: {
       timestamp?: number;
       message?: string;
-      metadata?: { method?: string; elapsedMs?: number; answered?: boolean };
+      metadata?: { requestId?: string; method?: string; elapsedMs?: number; answered?: boolean };
     };
     try {
       record = JSON.parse(line);
     } catch {
       continue;
     }
-    if (record.message !== 'request.timeout') continue;
+    if (record.message !== 'request.slow_reply') continue;
     const at = timestampOf(record.timestamp);
     if (at === undefined || at < (window.since ?? -Infinity) || at >= (window.until ?? Infinity))
       continue;
+    const meta = record.metadata ?? {};
+    const key = meta.requestId ?? `anonymous-${anonymous++}`;
+    const before = byRequest.get(key);
+    byRequest.set(key, {
+      method: meta.method ?? before?.method ?? 'unknown',
+      elapsedMs: Math.max(before?.elapsedMs ?? 0, Math.round(Number(meta.elapsedMs) || 0)),
+      answered: (before?.answered ?? false) || meta.answered !== false,
+    });
+  }
+  const result: SlowReplies = { total: 0, unanswered: 0, worstMs: 0, methods: new Map() };
+  for (const request of byRequest.values()) {
     result.total++;
-    if (record.metadata?.answered === false) result.unanswered++;
-    result.worstMs = Math.max(result.worstMs, Math.round(Number(record.metadata?.elapsedMs) || 0));
-    const method = record.metadata?.method ?? 'unknown';
-    result.methods.set(method, (result.methods.get(method) ?? 0) + 1);
+    if (!request.answered) result.unanswered++;
+    result.worstMs = Math.max(result.worstMs, request.elapsedMs);
+    result.methods.set(request.method, (result.methods.get(request.method) ?? 0) + 1);
   }
   return result;
 }
 
-export function renderRequestTimeouts(timeouts: RequestTimeouts): string {
-  const top = [...timeouts.methods]
+export function renderSlowReplies(replies: SlowReplies): string {
+  const top = [...replies.methods]
     .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
     .slice(0, 5)
     .map(([method, count]) => `${method} ${count}`)
     .join(', ');
-  return `Request timeouts (reply later than 10 s or never sent): ${timeouts.total}, never answered ${timeouts.unanswered}, worst ${timeouts.worstMs} ms${top ? `; by method: ${top}` : ''}`;
+  return `Slow replies (a request took 10 s or more, the default client timeout; callers with another deadline can differ): ${replies.total}, never answered ${replies.unanswered}, worst ${replies.worstMs} ms${top ? `; by method: ${top}` : ''}`;
 }
 
 export function renderLagReport(report: Report, attribution: StallAttribution[] = []): string {
@@ -317,7 +328,7 @@ if (import.meta.main) {
       `Window (UTC): ${values.since ?? 'unbounded'} <= timestamp < ${values.until ?? 'unbounded'}`
     );
     console.log(renderLagReport(summarizeLag(events, window), attributeStalls(text, window)));
-    console.log(renderRequestTimeouts(countRequestTimeouts(text, window)));
+    console.log(renderSlowReplies(countSlowReplies(text, window)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;

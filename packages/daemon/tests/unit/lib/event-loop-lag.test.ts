@@ -376,12 +376,12 @@ describe('stalled-tick sampling output', () => {
   });
 });
 
-describe('startDaemonLagDiagnostics request timeouts', () => {
-  test('logs a request whose reply leaves after the client timeout', () => {
+describe('startDaemonLagDiagnostics slow replies', () => {
+  test('logs a request whose reply leaves after 10 s', () => {
     let handler: (message: unknown, direction: 'in' | 'out') => void = () => {};
     const events: { message: string; metadata: Record<string, unknown> }[] = [];
     const off = subscribeToStructuredLogs((event) => {
-      if (event.message === 'request.timeout') events.push(event);
+      if (event.message === 'request.slow_reply') events.push(event);
     });
     const realNow = Date.now;
     let clock = 1_000_000;
@@ -401,10 +401,11 @@ describe('startDaemonLagDiagnostics request timeouts', () => {
     }
     expect(events).toHaveLength(1);
     expect(events[0].metadata).toMatchObject({
+      requestId: 'r1',
       method: 'space.list',
       elapsedMs: 12_000,
       answered: true,
-      timeoutMs: 10_000,
+      thresholdMs: 10_000,
     });
   });
 });

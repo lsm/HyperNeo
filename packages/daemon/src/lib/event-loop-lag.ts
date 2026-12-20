@@ -5,7 +5,7 @@ import { loadRuntimeSamplingProfiler } from './runtime-sampling-profiler.ts';
 import { EventLoopActivity, nameProcessStarts, observeLagGc } from './event-loop-activity.ts';
 import { emitStructuredLogEvent, subscribeToStructuredLogs } from './logger.ts';
 import type { MessageHub } from '@hyperneo/shared';
-import { RequestTimeoutTracker, type TimedOutRequest } from './request-timeout-tracker.ts';
+import { SlowReplyTracker, type SlowReply } from './slow-reply-tracker.ts';
 import { collectSlowQueryTicks, takeSlowestQuery } from '../storage/sqlite-query-observability.ts';
 
 export const EVENT_LOOP_LAG_TICK_MS = 250;
@@ -182,7 +182,7 @@ export function startEventLoopLagLog(
   };
 }
 
-const CLIENT_REQUEST_TIMEOUT_MS = 10_000;
+const SLOW_REPLY_MS = 10_000;
 
 export function rpcActivityName(
   message: { type?: string; method?: string; data?: unknown },
@@ -201,24 +201,24 @@ export function startDaemonLagDiagnostics(
   warn: (line: string) => void
 ): () => void {
   const activity = new EventLoopActivity();
-  const timeouts = new RequestTimeoutTracker(CLIENT_REQUEST_TIMEOUT_MS);
-  const reportTimeout = (request: TimedOutRequest) =>
+  const slowReplies = new SlowReplyTracker(SLOW_REPLY_MS);
+  const reportSlowReply = (request: SlowReply) =>
     emitStructuredLogEvent({
       level: 'warn',
-      args: ['request.timeout'],
+      args: ['request.slow_reply'],
       source: 'logger',
       module: 'hyperneo:daemon:event-loop-lag',
-      metadata: { ...request, timeoutMs: CLIENT_REQUEST_TIMEOUT_MS },
+      metadata: { ...request, thresholdMs: SLOW_REPLY_MS },
     });
-  const timeoutSweep = setInterval(() => {
-    for (const request of timeouts.sweep(Date.now())) reportTimeout(request);
+  const slowReplySweep = setInterval(() => {
+    for (const request of slowReplies.sweep(Date.now())) reportSlowReply(request);
   }, 1000);
-  timeoutSweep.unref?.();
+  slowReplySweep.unref?.();
   const offRpc = hub.onMessage((message, direction) => {
     if (message.type === 'REQ' || message.type === 'RSP') {
       activity.record(rpcActivityName(message, direction));
-      const late = timeouts.observe(message, direction, Date.now());
-      if (late) reportTimeout(late);
+      const slow = slowReplies.observe(message, direction, Date.now());
+      if (slow) reportSlowReply(slow);
     }
   });
   const offLogs = subscribeToStructuredLogs((event) => {
@@ -251,7 +251,7 @@ export function startDaemonLagDiagnostics(
   });
   return () => {
     stopped = true;
-    clearInterval(timeoutSweep);
+    clearInterval(slowReplySweep);
     offRpc();
     offLogs();
     offStarts();

@@ -1,4 +1,5 @@
-export interface TimedOutRequest {
+export interface SlowReply {
+  requestId: string;
   method: string;
   elapsedMs: number;
   answered: boolean;
@@ -17,12 +18,12 @@ interface Pending {
   reported: boolean;
 }
 
-export class RequestTimeoutTracker {
+export class SlowReplyTracker {
   private readonly pending = new Map<string, Pending>();
 
-  constructor(private readonly timeoutMs: number) {}
+  constructor(private readonly thresholdMs: number) {}
 
-  observe(message: Observed, direction: 'in' | 'out', at: number): TimedOutRequest | undefined {
+  observe(message: Observed, direction: 'in' | 'out', at: number): SlowReply | undefined {
     if (direction === 'in' && message.type === 'REQ' && message.id) {
       this.pending.set(message.id, {
         method: message.method ?? '',
@@ -36,19 +37,19 @@ export class RequestTimeoutTracker {
     if (!entry) return undefined;
     this.pending.delete(message.requestId);
     const elapsedMs = at - entry.startedAt;
-    return entry.reported || elapsedMs < this.timeoutMs
+    return elapsedMs < this.thresholdMs
       ? undefined
-      : { method: entry.method, elapsedMs, answered: true };
+      : { requestId: message.requestId, method: entry.method, elapsedMs, answered: true };
   }
 
-  sweep(at: number): TimedOutRequest[] {
-    const overdue: TimedOutRequest[] = [];
-    for (const [id, entry] of this.pending) {
-      if (entry.reported && at - entry.startedAt >= this.timeoutMs * 10) this.pending.delete(id);
+  sweep(at: number): SlowReply[] {
+    const overdue: SlowReply[] = [];
+    for (const [requestId, entry] of this.pending) {
       const elapsedMs = at - entry.startedAt;
-      if (entry.reported || elapsedMs < this.timeoutMs) continue;
+      if (entry.reported && elapsedMs >= this.thresholdMs * 10) this.pending.delete(requestId);
+      if (entry.reported || elapsedMs < this.thresholdMs) continue;
       entry.reported = true;
-      overdue.push({ method: entry.method, elapsedMs, answered: false });
+      overdue.push({ requestId, method: entry.method, elapsedMs, answered: false });
     }
     return overdue;
   }

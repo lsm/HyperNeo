@@ -78,7 +78,7 @@ describe('LagEventArchive', () => {
     );
     archive.capture(event(START + 1, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
     archive.capture(
-      event(START + 2, 'request.timeout', 'hyperneo:daemon:event-loop-lag', {
+      event(START + 2, 'request.slow_reply', 'hyperneo:daemon:event-loop-lag', {
         method: 'space.list',
         elapsedMs: 12500,
         answered: true,
@@ -93,7 +93,7 @@ describe('LagEventArchive', () => {
     expect(records.map((record) => record.message)).toEqual([
       'event_loop.lag_activity',
       'sqlite.query.slow',
-      'request.timeout',
+      'request.slow_reply',
     ]);
     expect(records[0].metadata.resources).toEqual({ threadCpuMs: 15, offCpuMs: 1942 });
     for (const record of records)
