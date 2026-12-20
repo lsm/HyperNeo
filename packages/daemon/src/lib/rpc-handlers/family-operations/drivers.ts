@@ -52,6 +52,7 @@ import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { gateLimitedDriver } from '../../drivers/driver-limit-gate.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
 import { startCuChecker } from '../../drivers/codex-cu-reaper.ts';
+import { startBackgroundIdleStop } from '../../drivers/claude-background-idle-stop.ts';
 import { startStarterKeepalive } from '../../drivers/claude-starter-keepalive.ts';
 import { createCopilotAdapter } from '../../drivers/copilot-adapter.ts';
 import {
@@ -602,6 +603,7 @@ function claudeDesktopAdapters(
   };
   deps.startSession = createClaudeSessionStarter(deps);
   context.driverCleanup?.push(startStarterKeepalive(deps));
+  context.driverCleanup?.push(startBackgroundIdleStop(deps));
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target, checkInput) => runClaudeHelperArchive(target, deps, checkInput),

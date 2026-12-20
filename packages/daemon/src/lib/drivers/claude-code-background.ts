@@ -45,7 +45,7 @@ const run = (deps: ClaudeBackgroundDeps, args: string[], cwd = homedir()) =>
 
 const said = (ran: Ran) => ran.stderr || ran.stdout || `claude exited with ${ran.code}.`;
 
-async function readBackgroundSessions(
+export async function readBackgroundSessions(
   deps: ClaudeBackgroundDeps
 ): Promise<Gate<BackgroundSession[]>> {
   const ran = await run(deps, ['agents', '--json', '--all']);
