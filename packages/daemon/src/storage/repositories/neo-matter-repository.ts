@@ -2117,7 +2117,11 @@ export class NeoMatterRepository {
       if (site && by !== 'button') return 'button_required: the human must use the card button.';
       const sites =
         site && question.askId && [answer].flat()[0] === question.options?.[0]
-          ? withAddedSite(this.getMatter(question.askId)?.desktopApps ?? [], site)
+          ? withAddedSite(
+              this.getMatter(question.askId)?.desktopApps ?? [],
+              site,
+              (question.todoId && this.getTodo(question.todoId)?.desktopApps) || []
+            )
           : null;
       if (sites && 'reason' in sites && sites.reason !== SITE_LISTED) return sites.reason;
       const toOpen =
