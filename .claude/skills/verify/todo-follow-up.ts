@@ -255,6 +255,28 @@ try {
   )) as { ok: boolean; reason?: string };
   (evidence.checks as unknown[]).push({ name: 'settle done after a follow-up', ok: accepted.ok });
   assert.equal(accepted.ok, true, accepted.reason);
+  if (investigation) {
+    finished('cross-matter-ask', 'cross-matter-step', true);
+    service.todos.openMatter({
+      id: 'implementation-matter', parentId: 'cross-matter-ask', sessionId: root,
+      projectId: null, originMessageId: null, title: 'Implementation', request: 'Build it.',
+      createdAt: clock,
+    });
+    const child = service.todos.addTodo('child-build', 'implementation-matter', {
+      title: 'Build', instruction: 'Apply the change.', doneWhen: 'Evidence recorded',
+      check: null, named: { workKind: 'operate' }, dependsOn: ['cross-matter-step'],
+    }, clock);
+    const crossMatter = () => settle.execute(settle.inputSchema.parse({
+      matterId: 'cross-matter-ask', status: 'done', outcome: 'Investigation complete',
+    }), caller) as Promise<{ ok: boolean; reason?: string }>;
+    const pending = await crossMatter();
+    assert.equal(pending.ok, false, 'unfinished child implementation must keep the parent open');
+    assert.match(pending.reason ?? '', /^follow_up_missing/);
+    service.todos.updateTodo(child, { state: 'done' }, clock);
+    const completed = await crossMatter();
+    assert.equal(completed.ok, true, completed.reason);
+    (evidence.checks as unknown[]).push({ name: 'settle after the implementation in a child matter finishes' });
+  }
   if (typed) {
     finished('no-change-ask', 'no-change-step', true);
     if (investigation) {
@@ -309,14 +331,15 @@ try {
     });
   }
   if (plan) {
-    const askId = 'managed-ask';
-    const planId = 'managed-plan';
+    for (const verificationOnly of [true, false]) {
+    const askId = verificationOnly ? 'verify-only-ask' : 'managed-ask';
+    const planId = verificationOnly ? 'verify-only-plan' : 'managed-plan';
     const revision = 'a'.repeat(40);
     const repo = 'synthetic/design';
     const line = { provider: 'anthropic', model: 'claude-sonnet-4-6', effort: 'medium' };
     const worker = { adapter: 'hyperneo' as const, id: 'fixture-worker' };
     service.todos.openMatter({
-      id: askId, sessionId: root, projectId: null, originMessageId: 'todo:managed-fixture',
+      id: askId, sessionId: root, projectId: null, originMessageId: `todo:fixture-${askId}`,
       title: 'Managed design', request: 'Implement after sign-off.', createdAt: clock,
     });
     saveNeoPackPreference(db, 'coding', { kind: 'global', key: '' }, 'watchedRepos', [repo], clock);
@@ -334,7 +357,9 @@ try {
     const jobId = breakdownId(planId, revision);
     new NeoTodoSessionRepository(db).bind(jobId, worker, clock);
     const draft = planBreakdownSteps(jobId, planId, [{
-      title: 'Implement', instruction: 'Build the change.', doneWhen: 'Evidence recorded',
+      title: verificationOnly ? 'Verify' : 'Implement',
+      instruction: verificationOnly ? 'Verify existing behavior.' : 'Build the change.',
+      doneWhen: 'Evidence recorded',
       check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'managed.md') } }, after: [],
     }]);
     assert(draft.value);
@@ -344,6 +369,15 @@ try {
     assert.equal(step.named, null);
     service.todos.updateTodo(step, { state: 'done' }, clock);
     service.todos.updateTodo(managed, { state: 'done', finishedAt: clock }, clock);
+    if (verificationOnly) {
+      const verification = (await settle.execute(settle.inputSchema.parse({
+        matterId: askId, status: 'done', outcome: 'Verified existing behavior',
+      }), caller)) as { ok: boolean; reason?: string };
+      assert.equal(verification.ok, false, 'verification alone does not implement a design');
+      assert.match(verification.reason ?? '', /^successor_missing/);
+      (evidence.checks as unknown[]).push({ name: 'refuse to settle after a verification-only breakdown' });
+      continue;
+    }
     const signedBreakdown = service.todos.askQuestion('managed-signoff', askId, {
       kind: 'choice', text: 'Sign the plan', options: ['Sign'], cause: 'plan-signoff',
       todoId: planId, todos: [step.id],
@@ -364,6 +398,7 @@ try {
     )) as { ok: boolean; reason?: string };
     (evidence.checks as unknown[]).push({ name: 'settle after a recorded breakdown', result });
     assert.equal(result.ok, true, result.reason);
+    }
 
     finished('replacement-ask', 'signed-plan', true, 'implementation');
     const original = service.todos.addTodo('signed-build', 'replacement-ask', {
