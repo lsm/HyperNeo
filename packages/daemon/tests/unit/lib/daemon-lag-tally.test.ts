@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   attributeStalls,
+  countRequestTimeouts,
+  renderRequestTimeouts,
   readLagEvents,
   renderLagReport,
   summarizeLag,
@@ -67,6 +69,26 @@ describe('daemon lag tally', () => {
     expect(renderLagReport(summarizeLag([]), attributeStalls(text))).toContain(
       '| block | 1 | 1 | 0 | 1957 | 1 |'
     );
+  });
+
+  test('counts request timeouts by method inside the window', () => {
+    const line = (timestamp: number, method: string, elapsedMs: number, answered: boolean) =>
+      JSON.stringify({
+        timestamp,
+        message: 'request.timeout',
+        metadata: { method, elapsedMs, answered, timeoutMs: 10000 },
+      });
+    const start = Date.parse('2026-12-19T12:00:00Z');
+    const text = [
+      line(start, 'space.list', 12500, true),
+      line(start + 1, 'space.list', 10000, false),
+      line(start + 2, 'message.search', 31000, true),
+      line(start - 5, 'old.method', 99000, true),
+    ].join('\n');
+    const timeouts = countRequestTimeouts(text, { since: start });
+    expect(timeouts).toMatchObject({ total: 3, unanswered: 1, worstMs: 31000 });
+    expect(timeouts.methods.get('space.list')).toBe(2);
+    expect(renderRequestTimeouts(timeouts)).toContain('3, never answered 1, worst 31000 ms');
   });
 
   test('bounds a last-24-hours report by timestamp and includes a zero-SQL group', () => {

@@ -23,6 +23,6 @@ For a real daemon, read the archive with the tally (read-only):
 bun scripts/daemon-lag-tally.ts <log dir>/lag-archive/*.jsonl --since <ISO> --until <ISO>
 ```
 
-It prints daily block count, worst block and, per stall, how many waited off-CPU (80% or more), how many were CPU-bound and how many ran with load above the CPU count. Count slow queries per day with
+It prints daily block count, worst block and, per stall, how many waited off-CPU (80% or more), how many were CPU-bound and how many ran with load above the CPU count. It also prints the request-timeout count: replies that left later than the 10 s client timeout, and requests still unanswered after it (`request.timeout` records). Count slow queries per day with
 `grep -c '"message":"sqlite.query.slow"' <log dir>/lag-archive/<day>.jsonl`.
 Synthetic CI coverage: `tests/unit/1-core/core/lag-event-archive.test.ts`.

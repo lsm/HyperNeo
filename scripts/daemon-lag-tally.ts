@@ -210,6 +210,49 @@ export function attributeStalls(text: string, window: Window = {}): StallAttribu
   return [...rows.values()].sort((a, b) => a.source.localeCompare(b.source));
 }
 
+export interface RequestTimeouts {
+  total: number;
+  unanswered: number;
+  worstMs: number;
+  methods: Map<string, number>;
+}
+
+export function countRequestTimeouts(text: string, window: Window = {}): RequestTimeouts {
+  const result: RequestTimeouts = { total: 0, unanswered: 0, worstMs: 0, methods: new Map() };
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue;
+    let record: {
+      timestamp?: number;
+      message?: string;
+      metadata?: { method?: string; elapsedMs?: number; answered?: boolean };
+    };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (record.message !== 'request.timeout') continue;
+    const at = timestampOf(record.timestamp);
+    if (at === undefined || at < (window.since ?? -Infinity) || at >= (window.until ?? Infinity))
+      continue;
+    result.total++;
+    if (record.metadata?.answered === false) result.unanswered++;
+    result.worstMs = Math.max(result.worstMs, Math.round(Number(record.metadata?.elapsedMs) || 0));
+    const method = record.metadata?.method ?? 'unknown';
+    result.methods.set(method, (result.methods.get(method) ?? 0) + 1);
+  }
+  return result;
+}
+
+export function renderRequestTimeouts(timeouts: RequestTimeouts): string {
+  const top = [...timeouts.methods]
+    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    .slice(0, 5)
+    .map(([method, count]) => `${method} ${count}`)
+    .join(', ');
+  return `Request timeouts (reply later than 10 s or never sent): ${timeouts.total}, never answered ${timeouts.unanswered}, worst ${timeouts.worstMs} ms${top ? `; by method: ${top}` : ''}`;
+}
+
 export function renderLagReport(report: Report, attribution: StallAttribution[] = []): string {
   return [
     '| Day (UTC) | Blocks | Unresponsive | Worst block (ms) |',
@@ -274,6 +317,7 @@ if (import.meta.main) {
       `Window (UTC): ${values.since ?? 'unbounded'} <= timestamp < ${values.until ?? 'unbounded'}`
     );
     console.log(renderLagReport(summarizeLag(events, window), attributeStalls(text, window)));
+    console.log(renderRequestTimeouts(countRequestTimeouts(text, window)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
