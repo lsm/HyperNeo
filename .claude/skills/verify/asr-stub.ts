@@ -7,7 +7,8 @@ const finalizeDelayMs = Number(process.argv[4] ?? 0);
 const numbered = process.argv[5] === '--numbered';
 const bursts = process.argv[5] === '--bursts';
 const fadeCorrection = process.argv[5] === '--fade-correction';
-const segments = process.argv[5] === '--segments' || fadeCorrection;
+const cjkDraft = process.argv[5] === '--cjk-draft';
+const segments = process.argv[5] === '--segments' || fadeCorrection || cjkDraft;
 const burstWords = [3, 1, 4, 2];
 const burstGapsMs = [900, 300, 1200, 600];
 const burstCount = (elapsedMs: number) => {
@@ -88,7 +89,10 @@ server.on('connection', (socket, request) => {
     if (segments) {
       if (!segmentStarted) {
         segmentStarted = true;
-        const frames = fadeCorrection ? [[0, 'abc', false], [420, 'abX', false]] as const : [
+        const frames = cjkDraft ? [
+          [0, '\u5df2\u5b8c\u6210', true],
+          [250, id % 2 ? '\u4e2d\u6587\u8349\u7a3f' : '\u4e2d\u6587\u8349\u7a3f  English', false],
+        ] as const : fadeCorrection ? [[0, 'abc', false], [420, 'abX', false]] as const : [
           [0, 'hello strange', false],
           [2500, 'heLlo strange', false],
           [3500, 'heLlo', true],
