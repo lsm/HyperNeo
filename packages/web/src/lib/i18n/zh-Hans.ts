@@ -323,6 +323,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'live.drop.hint': '会加到这次对话里，发送前可以检查。',
   'live.work': '你的事',
   'live.workAttention': '你的事，{count} 件等你处理',
+  'live.workHeld': '你的事，{count} 件已搁置',
   'live.heading': '少操一点心。',
   'live.intro': '说说你在忙什么。我来记住上下文，接上该做的事，再把要紧的带回来。',
   'live.connecting': '正在连接 HyperNeo…',
