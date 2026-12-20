@@ -407,7 +407,8 @@ export function createNeoMatterRecordOperations(
             ok: false,
             reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
           };
-        if (current && !input.replaces && input.desktopApps) return desktopAppRefusal;
+        if (current && !input.replaces && (input.desktopApps || input.desktopSites))
+          return desktopAppRefusal;
         const resolved = input.desktopApps
           ? await resolveDesktopApps(input.desktopApps, controls.desktopAppName)
           : null;

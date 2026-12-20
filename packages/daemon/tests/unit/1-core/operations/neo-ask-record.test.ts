@@ -12,6 +12,7 @@ import {
   requireNeoMatterProject,
   requireNeoMatterSession,
 } from '../../../../src/lib/neo/matter-record-operations.ts';
+import { NeoMatterEntrySchema } from '../../../../src/lib/neo/matter-entries.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -456,6 +457,22 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       },
       { bundleId: 'com.apple.mail', name: 'Mail', seen: 'all' },
     ]);
+    const { sourcePlan, title, request, desktopSites } = input;
+    expect(
+      await call(
+        'neo.matter.propose',
+        { sourcePlan, title, request, desktopSites },
+        turn('sites-only-open')
+      )
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('desktop_apps_need_new_card'),
+    });
+    const reused = await call('neo.matter.propose', { sourcePlan, title, request }, turn('reuse'));
+    if (!reused.ok) throw new Error(reused.reason);
+    expect(NeoMatterEntrySchema.shape.ask.parse(reused.matter)).toMatchObject({
+      desktopApps: [{ sites: ['https://shop.example', 'https://pay.example'] }, { name: 'Mail' }],
+    });
   });
 
   test('a proposal refuses sites without a browser or that are not HTTPS origins', async () => {

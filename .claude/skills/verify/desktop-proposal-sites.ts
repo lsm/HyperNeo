@@ -37,7 +37,12 @@ const transport = new WebSocketClientTransport({
   autoReconnect: false,
 });
 hub.registerTransport(transport);
-type Reply = { ok: boolean; reason?: string; proposal?: { questionId: string } };
+type Reply = {
+  ok: boolean;
+  reason?: string;
+  proposal?: { questionId: string };
+  matter?: { desktopApps?: { sites?: string[] }[] };
+};
 const mcp = createOperationMcpHandler(
   () => app.sessionManager.getOperationRegistry(),
   () => ({ role: 'neo', sessionId })
@@ -101,10 +106,17 @@ try {
     human('neo.question.answer', { questionId: id, answer: 'yes' })
   );
   results.matterApps = store.getMatter(matter.id)?.desktopApps;
-  if (!before)
+  if (!before) {
     assert.deepEqual(results.matterApps, [
       { bundleId: 'com.apple.Safari', name: 'Safari', seen: 'all', sites },
     ]);
+    const { title, request, sourcePlan } = draft;
+    const sitesOnly = await neo('neo.matter.propose', { title, request, sourcePlan, desktopSites: sites });
+    assert.match(sitesOnly.reason ?? '', /desktop_apps_need_new_card/);
+    const reused = await neo('neo.matter.propose', { title, request, sourcePlan });
+    assert.deepEqual(reused.matter?.desktopApps?.[0]?.sites, sites, JSON.stringify(reused));
+    Object.assign(results, { sitesOnly, reused });
+  }
   console.log(`PASS desktop proposal sites ${before ? 'before' : 'after'}: card, refusals and matter scope`);
 } finally {
   try {

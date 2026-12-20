@@ -16,7 +16,9 @@ desktop and phone views. The same proposal with the sites in another order
 returns the same card. A retry with other sites, without sites, or without any
 desktop scope gets `desktop_apps_need_new_card`. Sites without a browser get
 `desktop_sites_need_browser`, and a path instead of an origin is invalid input.
-After the human's yes, the matter's Safari entry keeps both sites.
+After the human's yes, the matter's Safari entry keeps both sites, and the
+reply to a plain retry shows them. A retry that gives only sites then gets
+`desktop_apps_need_new_card`.
 
 Pass `--before` on a tree without this change to capture the old card: the
 sites are dropped and the card names only the apps.

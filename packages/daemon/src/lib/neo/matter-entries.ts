@@ -321,7 +321,15 @@ export const NeoMatterEntrySchema = z.object({
     topic: Nullable,
     topicKey: z.string().optional(),
     topicSource: NeoTopicLabelSchema.shape.topicSource,
-    desktopApps: z.array(z.object({ bundleId: z.string(), name: z.string() })).optional(),
+    desktopApps: z
+      .array(
+        z.object({
+          bundleId: z.string(),
+          name: z.string(),
+          sites: z.array(z.string()).optional(),
+        })
+      )
+      .optional(),
     request: z.string(),
     status: z.enum(['open', 'done', 'dropped']),
     outcome: Nullable,
