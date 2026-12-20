@@ -7,7 +7,10 @@ import { createTables, runMigrations } from '../../../../src/storage/schema/inde
 
 const target = { verb: 'start' as const, adapter: 'codex-desktop', provider: 'openai' };
 const draft = { title: 'Fix it', instruction: 'Fix it.', named: { workKind: 'operate' } };
-const provider = { isAvailable: async () => true } as unknown as Provider;
+const provider = {
+  isAvailable: async () => true,
+  getAuthStatus: async () => ({ isAuthenticated: true }),
+} as unknown as Provider;
 
 describe('rankStart for an adapter-only Codex start', () => {
   let db: Database;
@@ -25,6 +28,16 @@ describe('rankStart for an adapter-only Codex start', () => {
       models: () => [],
       readDeadlineMs: 10,
       startModels,
+      workAdapters: async () => ({
+        ok: true,
+        value: [
+          {
+            id: 'codex-desktop',
+            capabilities: ['start'],
+            identity: { fixedProvider: 'openai', configurable: true },
+          },
+        ],
+      }),
       check,
       judge: async () => ({ line: 1, reason: 'only line', usage: { input: 1, output: 1 } }),
     });
