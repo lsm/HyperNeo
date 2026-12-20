@@ -1424,10 +1424,13 @@ impl Drivers {
                     let aims = request.approved_card.is_none();
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
                     let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
-                    let sites = request.task_grant.iter().flatten()
+                    let paid_site = request.payment_facts.as_ref()
+                        .filter(|_| request.card_kind == Some(commitment::Card::Payment))
+                        .and_then(|facts| commitment::https_origin(facts["address"].as_str()?));
+                    let sites: Option<Vec<String>> = request.task_grant.iter().flatten()
                         .find(|(app, _)| bundle.as_str().is_some_and(|id| app.eq_ignore_ascii_case(id)))
-                        .map(|(_, sites)| sites.as_slice())
-                        .filter(|_| request.card_kind != Some(commitment::Card::Payment));
+                        .map(|(_, sites)| sites.iter().cloned().chain(paid_site).collect());
+                    let sites = sites.as_deref();
                     let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);

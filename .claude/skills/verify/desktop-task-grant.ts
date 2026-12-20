@@ -63,4 +63,49 @@ await act('a click in the payment frame', 'click', { element_token: 's00000001:3
 await act('a focus in the payment frame', 'click', { x: 500, y: 720, action: 'focus' }, taskGrant, true);
 await act('typing in the payment frame', 'type_text', { text: 'hello' }, taskGrant, false);
 await act('another site, step by step', 'click', { element_token: 's00000001:2' }, undefined, true);
+
+const facts = {
+  address: 'https://example.org?form=1#details',
+  button: ['AXButton', 'confirm'],
+  amount: ['42.00', '$'],
+  numbers: [],
+  payee: [],
+  method: [],
+  choices: [],
+};
+writeFileSync(join(workDir, 'click-revision'), '');
+writeFileSync(join(workDir, 'payment-page'), '');
+async function pay(name: string, origin: string, expected: boolean) {
+  const button = row(1, 'AXButton', 'Confirm', origin, { x: 110, y: 70, w: 80, h: 30 }, { element_token: 's00000001:0' });
+  const page = { screenshot_frame_valid: true, observations: [], elements: [button] };
+  writeFileSync(join(workDir, 'site-page'), JSON.stringify(page));
+  const approval = 'hyperneo-approval-proof';
+  const read = await dispatchDesktopCall(dataDir, {
+    ...base,
+    callId: `read-${name}`,
+    tool: 'get_window_state',
+    arguments: { ...window, session: approval, tree_format: 'elements', max_elements: 600 },
+  });
+  const tree = (read.structuredContent ?? {}) as { ui_tree_revision: number; elements: { element_token: string }[] };
+  const args = { ui_tree_revision: tree.ui_tree_revision, element_token: tree.elements[0].element_token };
+  const request = {
+    ...base,
+    callId: name,
+    tool: 'click',
+    arguments: { ...window, session: approval, ...args },
+    approvedCard: 'card',
+    cardKind: 'payment',
+    cardCompare: 'view',
+    paymentFacts: facts,
+    taskGrant: { 'com.apple.finder': ['https://shop.example'] },
+  };
+  const reply = await dispatchDesktopCall(dataDir, request as Request);
+  assert.equal(reply.dispatched, expected, `${name}: ${JSON.stringify(reply)}`);
+  if (!expected) assert.equal(reply.reason, 'site_not_approved', name);
+  console.log(`${name}: ${expected ? 'sent' : `not sent (${reply.reason})`}`);
+  if (expected) sent++;
+  else refused++;
+}
+await pay('an approved payment on its own unlisted site', 'https://example.org', true);
+await pay('an approved payment on a third site', 'https://pay.example', false);
 console.log(`sent=${sent} refused=${refused}`);

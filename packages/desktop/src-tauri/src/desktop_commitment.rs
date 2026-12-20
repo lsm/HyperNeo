@@ -448,7 +448,7 @@ pub(super) fn admit(judged: &Judged, approved: Option<Card>) -> Result<bool, &'s
     }
 }
 
-fn https_origin(address: &str) -> Option<String> {
+pub(super) fn https_origin(address: &str) -> Option<String> {
     url::Url::parse(address)
         .ok()
         .filter(|url| url.scheme() == "https")

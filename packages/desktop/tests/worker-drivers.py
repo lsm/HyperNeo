@@ -202,7 +202,8 @@ with channel.makefile('rb') as stream:
         if name == 'get_window_state' and arguments.get('session') == 'hyperneo-site' and os.path.exists(site):
             tree = dict(json.load(open(site)), pid=arguments['pid'], window_id=arguments['window_id'])
             token = (arguments.get('locate') or {}).get('element_token')
-            tree['located'] = next((row['walk_order'] for row in tree['elements'] if token and row['element_token'] == token), None)
+            tree['located'] = next((row['walk_order'] for row in tree['elements']
+                                   if token and row['element_token'].split(':')[-1] == token.split(':')[-1]), None)
             result = {'structuredContent': tree}
         paid = os.path.join(os.path.dirname(home), 'payment-then-exit')
         if name == 'get_window_state' and os.path.exists(paid):
