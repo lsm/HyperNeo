@@ -14,7 +14,8 @@ import type { WorkCallContext } from './types.ts';
 
 export const STARTER_KEEPALIVE_AFTER_MS = 25 * 60_000;
 export const STARTER_KEEPALIVE_MESSAGE = 'Reply only: ok';
-export const STARTER_KEEPALIVE_MAX_FAILED_SENDS = 3;
+export const STARTER_KEEPALIVE_RETRY_BACKOFF_MS = 2 * 60_000;
+export const STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS = 15 * 60_000;
 const CHECK_MS = 60_000;
 const log = new Logger('claude-starter-keepalive');
 
@@ -49,32 +50,39 @@ export function decideStarterKeepalive(facts: StarterKeepaliveFacts): readonly S
   );
 }
 
+export function starterKeepaliveRetryDelay(failedSends: number): number {
+  return Math.min(
+    STARTER_KEEPALIVE_RETRY_BACKOFF_MS * 2 ** (failedSends - 1),
+    STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS
+  );
+}
+
 export function createStarterKeepalive(effects: {
   read: () => Promise<StarterKeepaliveFacts>;
   send: (record: StarterRecord) => Promise<boolean>;
 }) {
   let checking: Promise<void> | undefined;
   let closed = false;
-  const failures = new Map<string, { count: number; transcriptWrittenAt: number | null }>();
+  const retries = new Map<string, { failedSends: number; notBefore: number }>();
   const check = () =>
     (checking ??= (async () => {
       const facts = await effects.read();
-      for (const record of decideStarterKeepalive(facts)) {
+      const selected = decideStarterKeepalive(facts);
+      for (const cliSessionId of retries.keys())
+        if (!selected.some((record) => record.cliSessionId === cliSessionId))
+          retries.delete(cliSessionId);
+      for (const record of selected) {
         if (closed) return;
-        const written =
-          facts.starters.find((entry) => entry.record.cliSessionId === record.cliSessionId)
-            ?.transcriptWrittenAt ?? null;
-        const failure = failures.get(record.cliSessionId);
-        if (failure && failure.transcriptWrittenAt !== written)
-          failures.delete(record.cliSessionId);
-        if ((failures.get(record.cliSessionId)?.count ?? 0) >= STARTER_KEEPALIVE_MAX_FAILED_SENDS)
-          continue;
-        if (await effects.send(record)) failures.delete(record.cliSessionId);
-        else
-          failures.set(record.cliSessionId, {
-            count: (failures.get(record.cliSessionId)?.count ?? 0) + 1,
-            transcriptWrittenAt: written,
+        const retry = retries.get(record.cliSessionId);
+        if (retry && facts.now < retry.notBefore) continue;
+        if (await effects.send(record)) retries.delete(record.cliSessionId);
+        else {
+          const failedSends = (retry?.failedSends ?? 0) + 1;
+          retries.set(record.cliSessionId, {
+            failedSends,
+            notBefore: facts.now + starterKeepaliveRetryDelay(failedSends),
           });
+        }
       }
     })()
       .catch((error) => log.warn('starter keep-alive check skipped', { error: String(error) }))

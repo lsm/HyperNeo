@@ -5,8 +5,9 @@ import type {
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import {
   STARTER_KEEPALIVE_AFTER_MS,
-  STARTER_KEEPALIVE_MAX_FAILED_SENDS,
+  STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS,
   STARTER_KEEPALIVE_MESSAGE,
+  STARTER_KEEPALIVE_RETRY_BACKOFF_MS,
   createStarterKeepalive,
   decideStarterKeepalive,
   readStarterKeepaliveFacts,
@@ -133,7 +134,7 @@ describe('createStarterKeepalive', () => {
     }
   });
 
-  test('stops retrying a starter after repeated failed sends until its transcript advances', async () => {
+  test('retries failed sends on a growing backoff while the starter stays eligible', async () => {
     let attempts = 0;
     let delivered = false;
     let writtenAt = 20 * MINUTE;
@@ -151,19 +152,54 @@ describe('createStarterKeepalive', () => {
       },
     });
     try {
-      for (let check = 0; check < 6; check++) {
-        now += MINUTE;
-        await keepalive.check();
-      }
-      expect(STARTER_KEEPALIVE_MAX_FAILED_SENDS).toBe(3);
-      expect(attempts).toBe(3);
-      writtenAt = 40 * MINUTE;
-      delivered = true;
+      expect(STARTER_KEEPALIVE_RETRY_BACKOFF_MS).toBe(2 * MINUTE);
+      expect(STARTER_KEEPALIVE_MAX_RETRY_BACKOFF_MS).toBe(15 * MINUTE);
+      await keepalive.check();
+      expect(attempts).toBe(1);
       now += MINUTE;
       await keepalive.check();
-      expect(attempts).toBe(4);
+      expect(attempts).toBe(1);
+      now += MINUTE;
       await keepalive.check();
-      expect(attempts).toBe(4);
+      expect(attempts).toBe(2);
+      for (now += MINUTE; now < 66 * MINUTE; now += MINUTE) await keepalive.check();
+      expect(attempts).toBe(2);
+      delivered = true;
+      await keepalive.check();
+      expect(attempts).toBe(3);
+      await keepalive.check();
+      expect(attempts).toBe(3);
+    } finally {
+      await keepalive.close();
+    }
+  });
+
+  test('a keep-alive episode that ended resets the retry backoff', async () => {
+    let attempts = 0;
+    let eligible = true;
+    let writtenAt = 20 * MINUTE;
+    let now = 60 * MINUTE;
+    const keepalive = createStarterKeepalive({
+      read: async () => ({
+        now,
+        live: eligible ? [live()] : [],
+        starters: [{ record, transcriptWrittenAt: writtenAt }],
+      }),
+      send: async () => {
+        attempts += 1;
+        return false;
+      },
+    });
+    try {
+      await keepalive.check();
+      expect(attempts).toBe(1);
+      eligible = false;
+      now += MINUTE;
+      await keepalive.check();
+      eligible = true;
+      now += 2 * MINUTE;
+      await keepalive.check();
+      expect(attempts).toBe(2);
     } finally {
       await keepalive.close();
     }
