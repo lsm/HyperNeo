@@ -198,6 +198,13 @@ with channel.makefile('rb') as stream:
                      'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
                     {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
                      'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
+        site = os.path.join(os.path.dirname(home), 'site-page')
+        if name == 'get_window_state' and arguments.get('session') == 'hyperneo-site' and os.path.exists(site):
+            tree = dict(json.load(open(site)), pid=arguments['pid'], window_id=arguments['window_id'])
+            token = (arguments.get('locate') or {}).get('element_token')
+            tree['located'] = next((row['walk_order'] for row in tree['elements']
+                                   if token and row['element_token'].split(':')[-1] == token.split(':')[-1]), None)
+            result = {'structuredContent': tree}
         paid = os.path.join(os.path.dirname(home), 'payment-then-exit')
         if name == 'get_window_state' and os.path.exists(paid):
             result = {'structuredContent': {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'located': 1,

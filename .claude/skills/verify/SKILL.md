@@ -43,6 +43,7 @@ For a payment method seen during a desktop matter, check [the matter's
 record](journeys/desktop-payment-seen.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
+For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
 
 For Codex opening turn ownership, check [start delivery keys](journeys/codex-start-turn-id.md).
 
@@ -774,3 +775,5 @@ For a card a human message made unnecessary, check [the one-shot reminder](journ
 For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
 
 For the model judge on automatic starts, see [judged worker start](journeys/judged-worker-start.md).
+
+For sends to idle Claude Desktop workers, see [standby delivery](journeys/claude-standby-delivery.md).

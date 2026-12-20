@@ -241,6 +241,35 @@ describe('createClaudeCodeAdapter owner-aware delivery', () => {
     expect(f.spawns).toEqual([]);
   });
 
+  test('an idle Desktop spare resumes a known worker once without queuing a copy', async () => {
+    const f = fixture(true, { trustedWorker: async (id) => id === `local_${f.id}` });
+    f.live([{ sessionId: f.id, owner: 'desktop', pid: 1234, status: 'idle', spare: true }]);
+    expect(
+      await f.desktop.send!({ adapter: 'claude-desktop', id: `local_${f.id}` }, 'Continue', context)
+    ).toMatchObject({
+      ok: true,
+      value: { delivered: true },
+    });
+    expect(f.spawns).toHaveLength(1);
+    expect(f.spawns[0]).toContain(f.id);
+    expect(f.frames).toEqual([]);
+  });
+
+  test('a worker claimed by Desktop during the recheck uses its live inbox', async () => {
+    const f = fixture(true, {
+      trustedWorker: async () => true,
+      liveSessionsCurrent: async (): Promise<ClaudeLiveSession[]> => [
+        { sessionId: f.id, owner: 'desktop', pid: 1234, status: 'busy' },
+      ],
+    });
+    f.live([{ sessionId: f.id, owner: 'desktop', pid: 1234, status: 'idle', spare: true }]);
+    expect(
+      await f.desktop.send!({ adapter: 'claude-desktop', id: `local_${f.id}` }, 'Continue', context)
+    ).toMatchObject({ ok: true });
+    expect(f.spawns).toEqual([]);
+    expect(f.frames).toHaveLength(1);
+  });
+
   test.each([true, false])(
     'a Desktop session that has not started yet gets nothing and says so (reply context: %s)',
     async (replies) => {

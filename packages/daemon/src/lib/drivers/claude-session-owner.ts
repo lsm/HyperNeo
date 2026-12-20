@@ -120,11 +120,45 @@ export async function readDesktopSpares(spawn: SpawnFn, sessionsDir: string): Pr
   }
 }
 
+type ClaudePeer = ClaudeSessionIdentity & {
+  owner?: ClaudeSessionOwner;
+  spare?: true;
+  status?: string;
+  prompt?: ClaudeRegisteredPrompt;
+  waitingFor?: string;
+};
+
+export function idleDesktopSpare(session: ClaudePeer) {
+  return (
+    !!session.pid &&
+    session.owner === 'desktop' &&
+    session.spare === true &&
+    session.status === 'idle' &&
+    !session.prompt &&
+    !session.waitingFor
+  );
+}
+
+export function claudeDeliverySessions<T extends ClaudePeer>(
+  sessionId: string,
+  live: readonly T[]
+) {
+  if (
+    !live.some(
+      (session) => session.sessionId === sessionId && session.owner === 'cli' && session.pid
+    )
+  )
+    return live;
+  return live.filter((session) => session.sessionId !== sessionId || !idleDesktopSpare(session));
+}
+
 export function requireClaudePeerOwner(
   sessionId: string,
-  live: readonly (ClaudeSessionIdentity & { owner?: ClaudeSessionOwner })[]
+  live: readonly ClaudePeer[]
 ): { value: ClaudeSessionIdentity & { owner: 'cli' | 'desktop' } } | { reason: Rejected } {
-  const candidates = live.filter((session) => session.sessionId === sessionId);
+  const candidates = claudeDeliverySessions(sessionId, live).filter(
+    (session) => session.sessionId === sessionId
+  );
   const session = candidates[0];
   return candidates.length === 1 &&
     (session.owner === 'cli' || session.owner === 'desktop') &&
