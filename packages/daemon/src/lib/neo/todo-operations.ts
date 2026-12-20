@@ -185,7 +185,7 @@ const Add = TodoDraft.extend({
     'The rankingId neo.model.rank returned for this step, so the daemon records which ranking the start followed.'
   ),
   desktopApps: DesktopAppsSchema.optional().describe(
-    'Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure. Uses a new local HyperNeo worker with the Desktop Control Models setting. Leave provider, model and effort out of the target.'
+    'Bundle ids of the apps on this Mac this todo drives. Each must be on its ask’s approved proposal card with the visibility disclosure, or the human message in input must directly ask for it. Uses a new local HyperNeo worker with the Desktop Control Models setting. Leave provider, model and effort out of the target.'
   ),
   after: z
     .array(Text)
