@@ -162,7 +162,7 @@ export function sameActionCard(kind: NeoQuestionAction['kind'], stored: Snapshot
     (view.path ?? null) === (fresh.view.path ?? null) &&
     same(view.fields, fresh.view.fields) &&
     same(view.section, fresh.view.section) &&
-    ((kind !== 'delete' && kind !== 'account') ||
+    (kind === 'step' ||
       (same(view.values, fresh.view.values) && same(stored.deleteItem, fresh.deleteItem)))
   );
 }

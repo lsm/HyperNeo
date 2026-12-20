@@ -101,6 +101,23 @@ const amountValue = (text: string) =>
       .replace('#', '.')
   );
 
+export function paymentMethod({
+  method,
+  choices,
+}: NeoPaymentFacts): { value?: string } | { reason: string } {
+  const names = (text: string) => !!text && method.some((shown) => shown.includes(text));
+  const offered = choices.flatMap(([label, state]) => {
+    const value = String(state ?? '').toLowerCase();
+    const toggle = /^(0|1|true|false|)$/.test(value);
+    if (!toggle) return names(value) ? [{ name: value, selected: true }] : [];
+    return names(label) ? [{ name: label, selected: value === '1' || value === 'true' }] : [];
+  });
+  if (!offered.length) return { value: new Set(method).size === 1 ? method[0] : undefined };
+  const selected = new Set(offered.filter((one) => one.selected).map(({ name }) => name));
+  if (selected.size !== 1) return { reason: 'the page does not show one selected payment method' };
+  return { value: [...selected][0] };
+}
+
 export function checkPaymentFacts(
   stated: NeoQuestionAction['payment'],
   facts: NeoPaymentFacts | undefined
@@ -126,8 +143,11 @@ export function checkPaymentFacts(
     return unverified(`the page shows the currency ${unit}`);
   const shows = (list: string[], text: string) =>
     list.some((shown) => shown.includes(text.toLowerCase()));
-  if (facts.method.length && !shows(facts.method, stated.method))
-    return unverified(`the page shows the method ${facts.method.join(', ')}`);
+  const method = paymentMethod(facts);
+  if ('reason' in method) return unverified(method.reason);
+  const methods = method.value ? [method.value] : facts.method;
+  if (methods.length && !shows(methods, stated.method))
+    return unverified(`the page shows the method ${methods.join(', ')}`);
   const host = facts.address ? (URL.parse(facts.address)?.hostname ?? '') : '';
   if (stated.payee && !shows([...facts.payee, host], stated.payee))
     return unverified(`the page names the payee ${[host, ...facts.payee].join(', ')}`);
@@ -350,14 +370,16 @@ async function reviewRead(
     .safeParse(reply.structuredContent).data?.payment_facts;
   if (
     approved &&
-    shown &&
-    !isDeepStrictEqual({ ...shown, address: shown.address ?? approved.address }, approved)
+    stored &&
+    (!sameActionCard(action.kind, stored, read.value.snapshot) ||
+      (shown &&
+        !isDeepStrictEqual({ ...shown, address: shown.address ?? approved.address }, approved)))
   )
     return { reason: 'context_changed' };
   if (
     action.kind === 'payment' &&
     !stored &&
-    (await readDesktopAppBuild(dataDir))?.features.includes('paymentFacts')
+    (await readDesktopAppBuild(dataDir))?.features.includes('paymentRead')
   ) {
     const payment = checkPaymentFacts(action.payment, shown);
     if ('reason' in payment) return payment;
@@ -545,8 +567,7 @@ async function prepareWorkerActionAttempt(
     return { refused: 'target_changed' };
   const { tool, args } = action.call;
   const paymentFacts = approvedPayment(action);
-  const byView =
-    !!paymentFacts || (CARD_VIEW_KINDS.has(action.kind) && typeof args.element_token === 'string');
+  const byView = CARD_VIEW_KINDS.has(action.kind) && typeof args.element_token === 'string';
   const stored = action.snapshot;
   const read = await readWorkerActionSnapshot(action, scope, stored, deadline, byView).catch(
     () => 'desktop_host_error'
@@ -560,7 +581,7 @@ async function prepareWorkerActionAttempt(
   )
     return { refused: 'context_changed' };
   const cardCompare = paymentFacts
-    ? 'view'
+    ? 'values'
     : byView &&
         tool === 'click' &&
         (await readDesktopAppBuild(scope.dataDir))?.features.includes('approvedCardView')

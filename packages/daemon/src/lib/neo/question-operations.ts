@@ -14,6 +14,7 @@ import {
   DeleteDialog,
   PaymentFacts,
   PaymentStated,
+  paymentMethod,
   StepPlan,
   WorkerActionBase,
   WorkerActionSchema,
@@ -170,7 +171,9 @@ function paymentCardLines({ snapshot, app }: NeoQuestionAction, zh: boolean) {
   const facts = snapshot && 'window' in snapshot ? snapshot.payment : undefined;
   if (!facts?.amount) return [];
   const url = facts.address ? URL.parse(facts.address) : null;
-  const method = facts.method.join(', ') || (zh ? '页面未显示' : 'not shown on the page');
+  const selected = paymentMethod(facts);
+  const method =
+    ('value' in selected && selected.value) || (zh ? '页面未显示' : 'not shown on the page');
   const [amount, payee, shown] = zh
     ? ['金额：', '收款方：', '付款方式：']
     : ['Amount: ', 'Payee: ', 'Method: '];

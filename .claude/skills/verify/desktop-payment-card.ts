@@ -34,6 +34,7 @@ const askId = 'fixture-ask';
 const finder = 'com.apple.finder';
 const page = (change: string) => writeFileSync(join(work, 'click-revision'), change);
 writeFileSync(join(work, 'payment-page'), '');
+writeFileSync(join(work, 'payment-choices'), '');
 page('');
 
 function send(input: unknown) {
@@ -57,8 +58,8 @@ const app = await createDaemonApp({ config, verbose: false });
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  const checked = (await readDesktopAppBuild(dataDir))?.features.includes('paymentFacts');
-  assert(checked, 'the host lists paymentFacts');
+  const checked = (await readDesktopAppBuild(dataDir))?.features.includes('paymentRead');
+  assert(checked, 'the host lists paymentRead');
   const db = app.db.getDatabase();
   for (const [id, path] of [[neo, dataDir], [worker, work]])
     db.prepare(`INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, ?, ?, '2026-12-18T00:00:00Z', '2026-12-18T00:00:00Z', 'active', '{}', '{}')`).run(id, id, path);
@@ -68,7 +69,7 @@ try {
   store.openMatter({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Pay the invoice', request: 'Pay the invoice', createdAt: 1 });
   const grant = JSON.stringify([{ bundleId: finder, name: 'Finder', seen: 'all' }]);
   db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(grant, askId);
-  const stated = { amount: '42.00', currency: 'USD', method: 'Visa 4242' };
+  const stated = { amount: '42.00', currency: 'USD', method: '4242' };
   const start = (todoId: string) => {
     store.addTodo(todoId, askId, { title: todoId, doneWhen: 'Paid', instruction: null, check: null, named: null }, 1);
     new NeoTodoSessionRepository(db).bind(todoId, { adapter: 'hyperneo', id: worker }, 2);
@@ -99,6 +100,7 @@ try {
   for (const [name, payment, reason] of [
     ['a card without payment facts', undefined, 'payment_facts_required'],
     ['a card that states another amount', { ...stated, amount: '24.00' }, 'payment_not_verified'],
+    ['a card that states the unselected method', { ...stated, method: '1111' }, 'payment_not_verified'],
   ] as const) {
     const reply = JSON.stringify(await report('first', payment));
     assert(reply.includes(reason), `${name}: ${reply}`);
@@ -131,10 +133,11 @@ try {
   }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
   let sent = 0;
   try {
-    const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: not shown on the page'];
-    for (const [name, todoId, change, dispatched] of [
-      ['other text changes before the press', 'first', 'context', true],
-      ['the amount due changes before the press', 'second', 'amount', false],
+    const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: visa ending in 4242'];
+    for (const [name, todoId, change, refused] of [
+      ['other text changes before the press', 'first', 'context', null],
+      ['the amount due changes before the press', 'second', 'amount', 'payment_changed'],
+      ['a field value changes before the press', 'third', 'value', 'stale_revision'],
     ] as const) {
       if (todoId !== 'first') start(todoId);
       page('');
@@ -147,9 +150,9 @@ try {
       assert.equal(await browser.exited, 0, 'Browser journey');
       const result = await outcome(id);
       const text = JSON.stringify(result);
-      assert.equal(text, JSON.stringify(dispatched ? { done: 'Desktop host confirmed the action.' } : { not_done: 'payment_changed' }), name);
-      console.log(`${name}: ${dispatched ? 'sent' : 'not sent'} ${text}`);
-      if (dispatched) sent++;
+      assert.equal(text, JSON.stringify(refused ? { not_done: refused } : { done: 'Desktop host confirmed the action.' }), name);
+      console.log(`${name}: ${refused ? 'not sent' : 'sent'} ${text}`);
+      if (!refused) sent++;
     }
   } finally { front.stop(true); }
   console.log(`sent=${sent}`);

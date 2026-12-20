@@ -131,6 +131,12 @@ with channel.makefile('rb') as stream:
                     {'role': 'AXStaticText', 'walk_order': 5, 'depth': 1, 'value': 'Amount due'},
                     {'role': 'AXStaticText', 'walk_order': 6, 'depth': 1,
                      'value': '$45.00' if change == 'amount' or moved else '$42.00'}]
+                if os.path.exists(os.path.join(os.path.dirname(home), 'payment-choices')):
+                    tree['elements'] += [
+                        {'role': 'AXRadioButton', 'walk_order': at, 'depth': 1, 'element_index': at, 'label': label,
+                         'value': value, 'element_token': f's{revision:08x}:{at}',
+                         'frame': {'x': 110, 'y': 60 * at, 'w': 200, 'h': 30}}
+                        for at, label, value in ((7, 'Visa ending in 4242', '1'), (8, 'Mastercard ending in 1111', '0'))]
             if change == 'retry' and os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                 button['label'] = 'Remove'
             if arguments.get('locate') and change != 'replaced':

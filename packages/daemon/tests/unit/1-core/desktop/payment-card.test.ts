@@ -9,6 +9,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 const host = vi.hoisted(() => ({
   calls: [] as { tool: string; paymentFacts?: unknown; cardCompare?: string }[],
   timer: '',
+  recipient: '',
   facts: undefined as unknown,
   features: [] as string[],
 }));
@@ -30,6 +31,13 @@ vi.mock('../../../../src/lib/desktop/call-audit.ts', () => ({
               observations: [
                 ...page.observations,
                 { role: 'AXStaticText', label: host.timer, depth: 1, walk_order: 9 },
+                {
+                  role: 'AXTextField',
+                  title: 'Recipient',
+                  value: host.recipient,
+                  depth: 1,
+                  walk_order: 10,
+                },
               ],
               ...(request.arguments.locate !== undefined && { payment_facts: host.facts }),
             }
@@ -41,8 +49,13 @@ vi.mock('../../../../src/lib/desktop/app-build.ts', () => ({
   readDesktopAppBuild: async () => ({ version: '1', commit: null, features: host.features }),
 }));
 
-const { checkPaymentFacts, prepareWorkerAction, readWorkerActionSnapshot, WorkerActionSchema } =
-  await import('../../../../src/lib/desktop/worker-action.ts');
+const {
+  checkPaymentFacts,
+  paymentMethod,
+  prepareWorkerAction,
+  readWorkerActionSnapshot,
+  WorkerActionSchema,
+} = await import('../../../../src/lib/desktop/worker-action.ts');
 
 const app = 'com.google.Chrome';
 const page = {
@@ -103,7 +116,8 @@ beforeEach(() => {
   host.calls = [];
   host.facts = facts;
   host.timer = '';
-  host.features = ['paymentFacts'];
+  host.features = ['paymentFacts', 'paymentRead'];
+  host.recipient = 'Alice';
 });
 
 describe('checkPaymentFacts', () => {
@@ -169,8 +183,8 @@ describe('readWorkerActionSnapshot', () => {
     expect(await readWorkerActionSnapshot(action(), scope)).toMatch(/^payment_facts_required/);
   });
 
-  test('leaves the card as it is with a host that does not list the feature', async () => {
-    host.features = [];
+  test('leaves the card as it is with a host that only checks the facts', async () => {
+    host.features = ['paymentFacts'];
     host.facts = undefined;
     const read = await readWorkerActionSnapshot(action(), scope);
     expect(typeof read !== 'string' && 'token' in read && read.snapshot).not.toHaveProperty(
@@ -179,7 +193,67 @@ describe('readWorkerActionSnapshot', () => {
   });
 });
 
+describe('paymentMethod', () => {
+  const visa = 'visa ending in 4242';
+  const master = 'mastercard ending in 1111';
+  test.each([
+    [
+      'the selected radio button',
+      [visa, master],
+      [
+        [visa, '0'],
+        [master, '1'],
+      ],
+      { value: master },
+    ],
+    ['a text that repeats its state', [`${visa} 1`], [[visa, '1']], { value: visa }],
+    ['the menu value', [`pay with ${visa}`], [['pay with', visa]], { value: visa }],
+    ['a method without a choice', [visa], [['add insurance', '1']], { value: visa }],
+    ['nothing for several named cards', [visa, master], [], { value: undefined }],
+  ])('names %s', (_, method, choices, shown) => {
+    expect(paymentMethod({ ...facts, method, choices: choices as never })).toEqual(shown);
+  });
+
+  test.each([
+    ['none is selected', ['0', '0']],
+    ['two are selected', ['1', '1']],
+    ['the state cannot be read', [null, null]],
+  ])('refuses the card when %s', (_, [first, second]) => {
+    const shown = {
+      ...facts,
+      method: [visa, master],
+      choices: [
+        [visa, first],
+        [master, second],
+      ] as NeoPaymentFacts['choices'],
+    };
+    const checked = checkPaymentFacts(stated, shown);
+    expect('reason' in checked && checked.reason).toContain('one selected payment method');
+  });
+
+  test('refuses a stated method that is offered but not selected', () => {
+    const shown = {
+      ...facts,
+      method: [visa, master],
+      choices: [
+        [visa, '0'],
+        [master, '1'],
+      ] as NeoPaymentFacts['choices'],
+    };
+    expect(checkPaymentFacts(stated, shown)).toHaveProperty('reason');
+    expect(checkPaymentFacts({ ...stated, method: '1111' }, shown)).toHaveProperty('value');
+  });
+});
+
 describe('an open payment card', () => {
+  test('is closed when a field value changes', async () => {
+    const read = await readWorkerActionSnapshot(action(stated), scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const open = { ...action(stated), snapshot: read.snapshot };
+    host.recipient = 'Bob';
+    expect(await readWorkerActionSnapshot(open, scope, read.snapshot)).toBe('context_changed');
+  });
+
   test.each([
     ['the amount due changes', { ...facts, amount: ['45.00', '$'] }, true],
     ['another saved card is chosen', { ...facts, choices: [['visa ending in 4242', 0]] }, true],
@@ -208,7 +282,7 @@ describe('prepareWorkerAction', () => {
     await prepared.perform?.();
     expect(host.calls.find((request) => request.tool === 'click')).toMatchObject({
       paymentFacts: facts,
-      cardCompare: 'view',
+      cardCompare: 'values',
     });
   });
 

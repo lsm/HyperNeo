@@ -78,7 +78,7 @@ pub(crate) fn inject_accept_failure() {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead"];
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
@@ -2281,7 +2281,7 @@ mod peer_tests {
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.77.0");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
