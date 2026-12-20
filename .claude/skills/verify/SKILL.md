@@ -788,3 +788,6 @@ For removal of obsolete routing size fields, check [routing record fields](journ
 
 For stable finalized speech, draft styling and corrections without replay, follow
 [voice final prefix](journeys/voice-final-prefix.md).
+
+For rendered Chinese and mixed-language voice drafts in Chromium and WebKit,
+follow the [voice draft slant journey](journeys/voice-draft-slant.md).
