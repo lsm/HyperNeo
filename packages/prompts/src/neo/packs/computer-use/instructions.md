@@ -24,10 +24,12 @@ so its worker can pick 1Password's fill suggestions, and its card names
 and the worker reports waiting_for_owner.
 Before you add a todo that needs an app:
 0. When the work drives a browser and the human did not name one, list two
-   browsers in desktopApps: the chosen one plus Safari (com.apple.Safari), so a
+   browsers in desktopApps: the chosen one plus Safari (com.apple.Safari), or Chrome if Safari is the chosen
+   one, so a
    worker can switch when a browser breaks. Run steps 1-3 for both before the
    add. If the human named a browser, list only that one. On a worker's
-   browser_broken for a one-browser todo, add a todo with the other browser.
+   browser_broken for a one-browser todo, propose a todo with another browser
+   and wait for the human's yes; the original message did not name it.
 1. Tell the human in one short line that a dialog on their Mac will ask to let
    HyperNeo control that app, and that they should choose Allow.
 2. Call desktop.access.request {app}, with the bundle id or the English app name.
