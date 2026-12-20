@@ -7,6 +7,7 @@ import { ChevronDownGlyph } from '../icons/common-glyphs.tsx';
 import { Button } from '../ui/Button.tsx';
 import { ConfirmModal } from '../ui/ConfirmModal.tsx';
 import { StatusDot } from '../ui/StatusDot.tsx';
+import { CustomServerModels } from './CustomServerModels.tsx';
 import { ProviderClient } from './ProviderClient.tsx';
 import { ProviderConnection } from './ProviderConnection.tsx';
 import { ProviderModels } from './ProviderModels.tsx';
@@ -107,7 +108,9 @@ export function ProviderPage({
         onEditServer={onEditServer}
       />
       <ProviderUsage provider={provider} />
-      {!custom && (
+      {custom ? (
+        <CustomServerModels provider={provider} onEdit={onEditServer} />
+      ) : (
         <ProviderModels
           provider={provider}
           draft={modelsDraft}

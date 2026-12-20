@@ -1152,7 +1152,7 @@ describe('ProvidersSettings', () => {
     expect(container.textContent).toContain('Sign-in needs a refresh');
   });
 
-  it('opens EditorModal when custom endpoint edit is clicked', async () => {
+  it("lists a custom server's models and opens its editor from there", async () => {
     const providers = [
       createMockProvider('1', 'custom:lm', {
         displayName: 'LM Studio',
@@ -1163,28 +1163,42 @@ describe('ProvidersSettings', () => {
           type: 'openai-chat',
           name: 'LM Studio',
           baseUrl: 'http://localhost:1234/v1',
-          models: [{ id: 'qwen' }],
+          defaultModelId: 'qwen',
+          models: [
+            { id: 'qwen', name: 'Qwen Coder', capabilities: { maxContextTokens: 256000 } },
+            { id: 'gpt-oss' },
+          ],
         }),
       }),
     ];
     mockListProviders.mockResolvedValue({ providers });
     mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('LM Studio'));
 
-    const { container } = render(<ProvidersSettings />);
-    await waitFor(() => expect(container.textContent).toContain('LM Studio'));
+    expect(screen.getByText('Qwen Coder')).toBeTruthy();
+    expect(screen.getByText('Default · 256k context')).toBeTruthy();
+    expect(screen.getByText('gpt-oss')).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Edit server' })).toBeTruthy();
+    expect(screen.queryByTestId('editor-modal')).toBeNull();
 
-    const row = container.querySelector('[class*="cursor-pointer"]');
-    if (row) fireEvent.click(row);
-    await waitFor(() => expect(container.textContent).toContain('Edit'));
+    fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
+    expect(await screen.findByTestId('editor-modal')).toBeTruthy();
+  });
 
-    const editButton = Array.from(container.querySelectorAll('button')).find((b) =>
-      b.textContent?.includes('Edit')
-    );
-    if (editButton) fireEvent.click(editButton);
-
-    await waitFor(() => {
-      expect(screen.getByTestId('editor-modal')).toBeTruthy();
+  it('says so when the settings of a custom server are missing', async () => {
+    mockListProviders.mockResolvedValue({
+      providers: [
+        createMockProvider('1', 'custom:lm', { displayName: 'Lab', kind: 'custom_endpoint' }),
+      ],
     });
+    render(<ProvidersSettings />);
+    fireEvent.click(await screen.findByText('Lab'));
+    expect(screen.getByText('No models chosen yet.')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
+    expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining('settings of this server'));
+    expect(screen.queryByTestId('editor-modal')).toBeNull();
   });
 
   it('applies only the latest load when overlapping reloads resolve out of order', async () => {
