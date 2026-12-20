@@ -44,14 +44,13 @@ function UsageMeter({ label, percent, reset }: UsageView['limits'][number]) {
 }
 
 export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
-  const { providerId, configJson, authStatus } = provider;
+  const { providerId, configJson, customEndpointConfigJson, authStatus } = provider;
   const readable =
-    provider.kind !== 'custom_endpoint' &&
-    provider.isEnabled &&
-    (provider.available || Boolean(authStatus?.isAuthenticated));
+    provider.isEnabled && (provider.available || Boolean(authStatus?.isAuthenticated));
   const source = JSON.stringify([
     providerId,
     configJson,
+    customEndpointConfigJson,
     authStatus?.credentialVersion,
     authStatus?.user?.email,
   ]);
@@ -81,7 +80,9 @@ export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
 
   const current = reading?.source === source ? reading : null;
   const view = current?.view;
-  if (!readable || (view?.supported === false && !view.detail)) return null;
+  const unasked = provider.kind === 'custom_endpoint' && !current;
+  const silent = view?.supported === false && !view.detail;
+  if (!readable || unasked || silent) return null;
 
   return (
     <SettingsSection
