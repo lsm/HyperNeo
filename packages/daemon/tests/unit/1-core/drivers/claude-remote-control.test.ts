@@ -862,7 +862,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     const absent = {
       ok: false as const,
       reason: 'not_delivered' as const,
-      detail: 'The saved Claude Desktop helper is stopped and no Desktop starter is running.',
+      detail:
+        'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.',
       [starterNotRunning]: true,
     };
     const shared = {
@@ -886,7 +887,8 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     const absent = {
       ok: false as const,
       reason: 'not_delivered' as const,
-      detail: 'The saved Claude Desktop helper is stopped and no Desktop starter is running.',
+      detail:
+        'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.',
       [starterNotRunning]: true,
     };
     const shared = {
