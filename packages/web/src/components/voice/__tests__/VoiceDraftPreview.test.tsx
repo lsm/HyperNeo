@@ -128,6 +128,18 @@ describe('VoiceDraftPreview', () => {
     expect(fresh()).toHaveLength(0);
   });
 
+  it('finishes earlier fades after correcting the last character', () => {
+    const view = render(live('abc'));
+    frames(25);
+    expect(fresh().length).toBeGreaterThan(0);
+    view.rerender(live('abX'));
+    frames(2);
+    expect(fresh().some((char) => char.textContent === 'b')).toBe(true);
+    frames(90);
+    expect(shown()).toBe('abX');
+    expect(fresh()).toHaveLength(0);
+  });
+
   it('finalizes only the stable prefix while recording continues', () => {
     const props = { text: '', start: 0, end: 0, transcribing: false, interim: 'hello strange' };
     const view = render(<VoiceDraftPreview {...props} />);
