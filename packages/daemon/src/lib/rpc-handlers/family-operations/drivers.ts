@@ -574,6 +574,7 @@ function claudeDesktopAdapters(
     homeDir: homedir(),
     language: () => expectedReportLanguage(context.deps.db.getGlobalSettings().language),
     helperDir: join(getDataDir(), 'claude-desktop-helper'),
+    createsHelpers: process.env.NODE_ENV !== 'test',
     gitCheckout: readGitCheckout,
     newId: () => crypto.randomUUID(),
     sleep: (ms) => delay(ms, undefined, { signal }),
