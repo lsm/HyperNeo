@@ -10,6 +10,4 @@ These human preferences apply to every task. Use the JSON values below even when
 - commitments: ask = ask before sending, booking, cancelling or accepting terms; direct = prepare the action and leave the final step to the human.
 - humanStep: computer = the human can use a computer; phoneOnly = send the step to their phone and never ask them to open a computer.
 
-Whole task on the starting card is the human's yes for formFill and for booking under commitments; sending, cancelling an order and accepting terms still need a card.
-
 CAPTCHAs always belong to the human. Stop for permissions, credentials you must not type, payments, sends, bookings, account changes and outside deletions. Without desktop control you have no action card, so hand the final step to the human.
