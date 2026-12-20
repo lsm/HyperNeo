@@ -119,16 +119,19 @@ describe('openInClaudeDesktop', () => {
 
 describe('opensInClaudeDesktop', () => {
   test.each([
-    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)', true],
-    ['Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', false],
-    ['Mozilla/5.0 (Linux; Android 15)', false],
-  ])('%s → %s', (userAgent, expected) => {
-    vi.stubGlobal('navigator', { ...navigator, userAgent });
+    ['localhost', true],
+    ['127.0.0.1', true],
+    ['[::1]', true],
+    ['hyperneo.localhost', true],
+    ['laptop.example.test', false],
+    ['192.168.1.20', false],
+  ])('a browser on %s → %s', (hostname, expected) => {
+    vi.stubGlobal('location', { ...window.location, hostname });
     expect(opensInClaudeDesktop()).toBe(expected);
   });
 
-  test('is true inside the desktop app', () => {
-    vi.stubGlobal('navigator', { ...navigator, userAgent: 'iPhone' });
+  test('is true inside the desktop app whatever the host', () => {
+    vi.stubGlobal('location', { ...window.location, hostname: 'laptop.example.test' });
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() });
     expect(opensInClaudeDesktop()).toBe(true);
   });

@@ -6,7 +6,12 @@ import {
 import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 
 export function opensInClaudeDesktop(): boolean {
-  return hasNativeSessionLinkOpener() || !/Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+  const host = window.location.hostname;
+  return (
+    hasNativeSessionLinkOpener() ||
+    ['localhost', '127.0.0.1', '[::1]'].includes(host) ||
+    host.endsWith('.localhost')
+  );
 }
 
 export function openInClaudeDesktop(sessionId: string): Promise<unknown> | undefined {

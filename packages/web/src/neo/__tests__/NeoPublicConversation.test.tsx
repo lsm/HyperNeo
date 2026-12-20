@@ -173,14 +173,13 @@ describe('message preview references', () => {
 
 describe('publication session Open', () => {
   beforeEach(() => {
-    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (iPhone)' });
+    vi.stubGlobal('location', { ...window.location, hostname: 'laptop.example.test' });
   });
   afterEach(() => vi.unstubAllGlobals());
 
-  it('opens a Claude Desktop session in the Claude app from a computer browser', async () => {
-    vi.stubGlobal('navigator', { ...navigator, userAgent: 'Mozilla/5.0 (Macintosh)' });
+  it('opens a Claude Desktop session in the Claude app from a browser on the daemon host', async () => {
     const assign = vi.fn();
-    vi.stubGlobal('location', { ...window.location, assign });
+    vi.stubGlobal('location', { ...window.location, hostname: 'localhost', assign });
     const request = vi.fn(async () => ({
       id: 'local_abc',
       adapter: 'claude-desktop',
