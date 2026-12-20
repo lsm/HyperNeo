@@ -432,6 +432,8 @@ pub(super) struct Judged {
     pub read: bool,
     /// Return may press a default button that needs a card of its own, which no step grant names.
     pub default: bool,
+    /// How the host sends a click at a point, chosen from the read that was judged.
+    pub aim: Option<super::aim::Aim>,
 }
 
 /// Whether a judged input may go: `Ok(true)` when only a step grant can still cover it. An
@@ -1017,7 +1019,7 @@ mod tests {
 
     #[test]
     fn an_input_goes_only_when_its_card_covers_what_the_gate_names() {
-        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read, default: false };
+        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read, default: false, aim: None };
         let card = "action_needs_card";
         assert_eq!(admit(&judged(None, true), None), Ok(false));
         assert_eq!(admit(&judged(Some(Card::Step), true), None), Ok(true));

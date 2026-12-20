@@ -1409,7 +1409,6 @@ impl Drivers {
                         .and_then(Value::as_object_mut)
                         .and_then(|fields| fields.remove("copy_step"))
                         .is_some_and(|value| value.is_string());
-                    let mut raises = false;
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
@@ -1422,7 +1421,7 @@ impl Drivers {
                     let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
                     let aims = request.approved_card.is_none();
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
-                    let (mut step_needed, mut default_needs_card) = (false, false);
+                    let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
@@ -1431,7 +1430,7 @@ impl Drivers {
                                 judgement = json!({"card": judged.card, "label": judged.label});
                                 default_needs_card = judged.default;
                                 match commitment::admit(&judged, request.card_kind) {
-                                    Ok(step) => step_needed = step,
+                                    Ok(step) => (step_needed, aim) = (step, judged.aim),
                                     Err(reason) => {
                                         acting.settled = true;
                                         return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1461,15 +1460,11 @@ impl Drivers {
                         pending = request.step_plan.clone().filter(|_| request.approved_card.is_some()).map(|plan| action_guard::Grant {
                             scope: scope.clone(), plan, until: Instant::now() + Duration::from_secs(600),
                         });
-                        let frame = active.frame(args);
                         let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope && !default_needs_card);
                         match action_guard::preflight(
-                            &mut active.channel, tool, args, frame, deadline.min(Instant::now() + limit), true, grant,
+                            &mut active.channel, tool, args, deadline.min(Instant::now() + limit), grant,
                         ).await {
-                            Ok((bring_forward, granted)) => {
-                                raises = bring_forward;
-                                used_step = granted;
-                            },
+                            Ok(granted) => used_step = granted,
                             Err(reason) => {
                                 acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                     || self.retire(&worker_id, &mut worker).await.is_ok();
@@ -1480,6 +1475,10 @@ impl Drivers {
                     if (pending.is_some() || step_needed) && !used_step {
                         acting.settled = true;
                         return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
+                    }
+                    let raises = aim == Some(aim::Aim::Raises);
+                    if let Some((args, aim)) = arguments.as_mut().zip(aim).filter(|_| !raises) {
+                        *args = aim::aimed(args, aim);
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1628,8 +1627,8 @@ impl Drivers {
                                     return Ok(());
                                 }
                                 let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
-                                let (_, granted) = action_guard::preflight(
-                                    &mut active.channel, tool, arguments, frame, by, false, grant,
+                                let granted = action_guard::preflight(
+                                    &mut active.channel, tool, arguments, by, grant,
                                 ).await?;
                                 if used_step && !granted {
                                     return Err("action_needs_card");

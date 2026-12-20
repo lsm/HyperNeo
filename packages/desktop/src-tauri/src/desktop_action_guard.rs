@@ -489,7 +489,8 @@ const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
 /// Judge a click, key press or code entry; other inputs are not gated. A read that stays
 /// incomplete counts as a payment page on which a payment method has appeared. `aims` says the
-/// host may press the control a click is aimed at, which is then the one judged.
+/// host may press the control a click is aimed at, which is then the one judged and returned, so
+/// a page that changes afterwards cannot put another control under the press.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
@@ -514,7 +515,10 @@ pub(super) async fn commitment(
     }
     let token = args["element_token"].is_string();
     let mut lookup = aim::read(args);
-    lookup["session"] = json!("hyperneo-commitment");
+    let point = aim::target(args).filter(|_| aims && tool == "click").zip(frame);
+    if point.is_none() {
+        lookup["session"] = json!("hyperneo-commitment");
+    }
     if token {
         lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
     }
@@ -533,19 +537,22 @@ pub(super) async fn commitment(
     let Some(tree) = tree else {
         channel.payment_shown = true;
         let card = gate(&Input::Press(&none), effect, Mode::Step, true, None);
-        return Ok(Some(Judged { card, label: String::new(), read: false, default: false }));
+        return Ok(Some(Judged { card, label: String::new(), read: false, default: false, aim: None }));
     };
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
-    if let (true, Some(frame), Some((_, x, y))) = (aims && tool == "click", frame, aim::target(args)) {
-        match aim::choose(&json!({"structuredContent": &tree}), frame, (x, y)) {
-            Some(aim::Aim::Press(token)) => {
-                pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
+    let body = json!({"structuredContent": &tree});
+    let aim = point.and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
+    match &aim {
+        Some(aim::Aim::Press(token)) => {
+            pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
+            if pressed.is_some_and(|row| !aim::visible(&body, row)) {
+                return Err(HIDDEN);
             }
-            Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
-            _ => {}
         }
+        Some(aim::Aim::Ambiguous) => return Err("ambiguous_target"),
+        _ => {}
     }
     let found = if token {
         rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])
@@ -584,7 +591,7 @@ pub(super) async fn commitment(
         .max(hit.and_then(|row| judge(&Input::Press(row))))
         .max(unresolved.then_some(if paid { Card::Unclear } else { Card::Step }));
     let default = default.is_some_and(|row| judge(&Input::Press(row)).is_some());
-    Ok(Some(Judged { card, label: label(&target), read: true, default }))
+    Ok(Some(Judged { card, label: label(&target), read: true, default, aim }))
 }
 
 pub(super) struct Grant {
@@ -664,12 +671,10 @@ impl Grant {
 pub(super) async fn preflight(
     channel: &mut Channel,
     tool: &str,
-    args: &mut Value,
-    frame: Option<Frame>,
+    args: &Value,
     by: Instant,
-    may_aim: bool,
     grant: Option<&Grant>,
-) -> Result<(bool, bool), &'static str> {
+) -> Result<bool, &'static str> {
     let key = activation_key(tool, args);
     let pointer = matches!(tool, "click" | "double_click" | "right_click");
     if tool == "type_text"
@@ -681,7 +686,6 @@ pub(super) async fn preflight(
     }
 
     let token = args["element_token"].is_string();
-    let mut raises = false;
     let mut granted = false;
     if token && (pointer || key.is_some()) {
         let mut lookup = aim::read(args);
@@ -706,32 +710,9 @@ pub(super) async fn preflight(
         if let Some(grant) = grant {
             granted = grant.matches(tool, args, current, element, by).await;
         }
-    } else if let (true, Some(frame), Some((_, x, y))) =
-        (may_aim && tool == "click", frame, aim::target(args))
-    {
-        let body = read(channel, aim::read(args), by).await?;
-        if let Some(aim) = aim::choose(&body, frame, (x, y)) {
-            if let aim::Aim::Press(ref token) = aim {
-                let row = body["structuredContent"]["elements"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .find(|row| row["element_token"] == token.as_str());
-                if row.is_some_and(|row| !aim::visible(&body, row)) {
-                    return Err(HIDDEN);
-                }
-            }
-            if aim == aim::Aim::Ambiguous {
-                return Err("ambiguous_target");
-            }
-            raises = aim == aim::Aim::Raises;
-            if !raises {
-                *args = aim::aimed(args, aim);
-            }
-        }
     }
 
-    Ok((raises, granted))
+    Ok(granted)
 }
 
 #[cfg(test)]
