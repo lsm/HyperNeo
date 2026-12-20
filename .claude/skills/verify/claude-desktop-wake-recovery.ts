@@ -177,20 +177,27 @@ try {
   const archiveUnavailable = await rpc<Result<unknown>>('neo.session.archive', archiveRef);
   assert(!archiveUnavailable.ok && archiveUnavailable.reason === 'not_delivered', JSON.stringify(archiveUnavailable));
   assert(!record(lifecycle).isArchived);
+  const instruction = 'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.';
+  assert.equal(archiveUnavailable.detail, instruction);
+  const madeStarters = readEvents().slice(start).filter(event => event.kind === 'prepare').map(event => event.id!);
+  assert.equal(madeStarters.length, 1);
+  assert.equal(record(madeStarters[0]!).title, `desktop-starter-${madeStarters[0]}`);
+  stopSession(madeStarters[0]!);
   const started = Date.now();
   const stalled = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
   const elapsed = Date.now() - started;
   console.log({ elapsed });
   assert(elapsed < 10000);
-  assert(!stalled.ok && stalled.detail.includes('no Desktop starter is running'), JSON.stringify(stalled));
+  assert(!stalled.ok && stalled.detail === instruction, JSON.stringify(stalled));
   const retryStarted = Date.now();
   const immediate = await rpc<Result<unknown>>('neo.session.follow', archiveRef);
   assert(Date.now() - retryStarted < 10000, 'A stopped helper with no starter must not arm the retry wait');
-  assert(!immediate.ok && immediate.detail.includes('no Desktop starter is running'), JSON.stringify(immediate));
+  assert(!immediate.ok && immediate.detail === instruction, JSON.stringify(immediate));
   const attempts = readEvents().slice(start);
-  assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [helperId, helperId]);
-  assert(!attempts.some(event => event.kind === 'prepare' || event.kind === 'relay'));
-  console.log('Stopped helper, no starter: every tap refuses fast with no retry wait. New helpers: 0. Archive relays: 0.');
+  assert.deepEqual(attempts.filter(event => event.kind === 'import').map(event => event.id), [madeStarters[0], helperId, helperId]);
+  assert.deepEqual(attempts.filter(event => event.kind === 'prepare').map(event => event.id), madeStarters);
+  assert(!attempts.some(event => event.kind === 'relay'));
+  console.log('Stopped helper, no starter: 1 starter made, then every tap refuses fast with the instruction and no retry wait. New helpers: 0. Archive relays: 0.');
   setSession(helperId, { pid: helperPid, status: 'idle' });
 
   const archiveOnDisk = () => writeFileSync(

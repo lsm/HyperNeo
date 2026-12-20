@@ -16,8 +16,9 @@ environment so `claude --desktop` handoffs keep account auth.
 With a stopped saved helper in that scope, call `openCurrentDesktopHelper`.
 Expect the helper running again, owned by Desktop, in well under 30 seconds.
 
-With no starter record in scope, expect the "no Desktop starter is running"
-refusal, and an immediate second call to retry at once instead of reporting
+With no starter record in scope, expect one new starter and the refusal "Open
+the HyperNeo starter in Claude Desktop and send it one word, then tap Open
+again.", and an immediate second call to retry at once instead of reporting
 the ten-minute wait.
 
 A real phone tap on Open and a Remote Control link that opens on it need the
