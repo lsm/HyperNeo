@@ -18,10 +18,9 @@ to the saved address (protocol v0: pinned
 keys, `Noise_IKpsk2` pairing, `Noise_IK` sessions, at most 65,519 plaintext bytes
 per Noise transport frame, encrypted notifications). Both ends dial out on TLS
 443; the relay forwards ciphertext only between paired endpoints. The app
-protocol inside is unchanged. Prerequisite: the relay protocol v0 spec and the
-TypeScript and Swift SDKs are published publicly. Slice 2 adds the spec link and
-pins the SDK versions here, so the framing, reconnect and push claims can be
-checked against them.
+protocol inside is unchanged. The [relay protocol v0 spec](https://github.com/lsm/hyperneo-relay/blob/v0.2.0/spec/protocol-v0.md)
+and the [TypeScript and Swift SDKs at v0.2.0](https://github.com/lsm/hyperneo-relay/releases/tag/v0.2.0)
+define the relay wire format and interoperability contract.
 
 Self-hosting users keep entering an address (Tailscale or any URL) or choose the
 relay. A later product step runs the server side in the cloud for users with an
