@@ -16,7 +16,8 @@ import {
 import { createNeoHomeOperations } from '../neo/home/operations.ts';
 import { createNeoHomeGithubOperation } from '../neo/packs/coding/home/github.ts';
 import { NeoHomeRepository } from '../neo/packs/coding/home/repository.ts';
-import { neoFolderPath } from '../neo/folder.ts';
+import { moveNeoFolder, neoFolderPath } from '../neo/folder.ts';
+import { NEO_HOME_CONFLICT } from '../neo/home/conflict-binding.ts';
 import { neoRootFolderRead } from '../../storage/repositories/neo-root-folder-worker.ts';
 import { homedir } from 'node:os';
 import { SessionScheduler } from '../scheduler/session-schedules.ts';
@@ -504,6 +505,14 @@ export async function setupRPCHandlers<SpaceServices = never>(
     (settings) => publishGlobalSettings(deps.internalEventBus, settings, deps.credentialManager),
     neoUserFolder(deps.config.workspaceRoot)
   );
+  await moveNeoFolder({
+    db: deps.db,
+    bindingSessionId: neoService.repo.defaultBinding()?.sessionId,
+    homeConflictCardOpen: neoService.todos
+      .openQuestionChecks()
+      .some(({ question }) => question.cause === NEO_HOME_CONFLICT),
+    warn: (message, error) => log.warn(message, error),
+  });
   neoService.registerTurnContext();
   deps.sessionManager.setOperationGuard(neoService.matterGuard());
   deps.extensions.register(neoPacksExtension(neoService));
