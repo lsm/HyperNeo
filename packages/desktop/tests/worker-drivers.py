@@ -176,7 +176,7 @@ with channel.makefile('rb') as stream:
                  'frame': {'x': 500, 'y': 300, 'w': 100, 'h': 20}},
                 {'role': 'AXTextField', 'element_token': 's00000009:6',
                  'frame': {'x': 200, 'y': 400, 'w': 500, 'h': 30}}]}}
-            if judged:
+            if judged or arguments.get('session') == 'hyperneo-aim':
                 result['structuredContent']['elements'].append({'role': 'AXGroup', 'walk_order': 0, 'focused': True,
                     'frame': {'x': 100, 'y': 50, 'w': 800, 'h': 600}})
             approval = os.path.join(os.path.dirname(home), 'approval.json')
@@ -184,6 +184,12 @@ with channel.makefile('rb') as stream:
                 result['structuredContent'].update(json.load(open(approval)))
                 if os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved')):
                     result['structuredContent']['elements'][0]['label'] = 'Next'
+            swap = os.path.join(os.path.dirname(home), 'swap-control')
+            if os.path.exists(swap):
+                first = open(swap).read() == ''
+                open(swap, 'w').write('read')
+                result['structuredContent']['elements'][1].update(
+                    label='Next' if first else 'Pay', element_token=f"s{9 if first else 10:08x}:4")
             if os.path.exists(os.path.join(os.path.dirname(home), 'browser-aim')):
                 result['structuredContent']['elements'] += [
                     {'role': 'AXButton', 'element_token': 's00000009:7', 'actions': ['AXPress'],
@@ -203,7 +209,7 @@ with channel.makefile('rb') as stream:
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
                 structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
-        if name == 'get_window_state' and judged:
+        if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
             structured = result.setdefault('structuredContent', {})
             structured.setdefault('elements', [])
             structured.setdefault('observations', [])
@@ -2941,6 +2947,21 @@ if CommandLine.arguments.count == 2 {
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
+
+    def test_a_click_presses_only_the_control_that_was_judged(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        self.call('fixture-admit', tool='click', arguments=target)
+        self.dispatch('get_window_state', dict(target, fixture_frame=True), workDir=str(self.work))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'swap-control').touch()
+        reply = self.dispatch('click', dict(target, x=400, y=230), workDir=str(self.work))['result']
+        self.assertTrue(reply['dispatched'], reply)
+        log = next(self.work.glob('log-*')).read_text().splitlines()
+        clicks = [json.loads(line[len('call click '):]) for line in log if line.startswith('call click ')]
+        self.assertEqual([click['element_token'] for click in clicks], ['s00000009:4'])
+        print('control_swapped_after_judging=not_pressed')
 
     def test_sensitive_input_needs_a_card(self):
         pid = finder()
