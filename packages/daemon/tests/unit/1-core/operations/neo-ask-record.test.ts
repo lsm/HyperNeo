@@ -12,6 +12,7 @@ import {
   requireNeoMatterProject,
   requireNeoMatterSession,
 } from '../../../../src/lib/neo/matter-record-operations.ts';
+import { NeoMatterEntrySchema } from '../../../../src/lib/neo/matter-entries.ts';
 import { neoSystemCardCodes } from '../../../../src/lib/neo/system-cards.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
@@ -417,6 +418,88 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     );
     expect(unknown).toMatchObject({ ok: false, reason: expect.stringContaining('app_not_found') });
     expect(store.getMatter(matter.id)?.desktopApps).toEqual([chrome]);
+  });
+
+  test('a proposal records its sites on the browser entry and the card lists them', async () => {
+    const { call, store, approve } = setup();
+    const input = {
+      sourcePlan: null,
+      title: 'Order the paper',
+      request: 'Order printer paper',
+      desktopApps: ['com.google.Chrome', 'com.apple.mail'],
+      desktopSites: ['https://shop.example', 'https://pay.example', 'https://shop.example'],
+    };
+    const result = await call<ProposalReceipt>('neo.matter.propose', input, turn('sites'));
+    if (!result.ok) throw new Error(result.reason);
+    expect(store.getQuestion(result.proposal.questionId)?.text).toBe(
+      'Order printer paper\n\nNo source plan.\n\n🖥 Google Chrome (https://shop.example, https://pay.example), Mail, 1Password. The worker and its model will see everything these apps show, on every page.'
+    );
+    const reordered = { ...input, desktopSites: ['https://pay.example', 'https://shop.example'] };
+    expect(
+      await call<ProposalReceipt>('neo.matter.propose', reordered, turn('sites-same'))
+    ).toEqual(result);
+    for (const retry of [
+      { ...input, desktopSites: ['https://shop.example'] },
+      { ...input, desktopSites: undefined },
+      { sourcePlan: null, title: input.title, request: input.request },
+    ])
+      expect(await call('neo.matter.propose', retry, turn('sites-other'))).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining('desktop_apps_need_new_card'),
+      });
+    const matter = approve(result);
+    expect(store.getMatter(matter.id)?.desktopApps).toEqual([
+      {
+        bundleId: 'com.google.Chrome',
+        name: 'Google Chrome',
+        seen: 'all',
+        sites: ['https://shop.example', 'https://pay.example'],
+      },
+      { bundleId: 'com.apple.mail', name: 'Mail', seen: 'all' },
+    ]);
+    const { sourcePlan, title, request, desktopSites } = input;
+    expect(
+      await call(
+        'neo.matter.propose',
+        { sourcePlan, title, request, desktopSites },
+        turn('sites-only-open')
+      )
+    ).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('desktop_apps_need_new_card'),
+    });
+    const reused = await call('neo.matter.propose', { sourcePlan, title, request }, turn('reuse'));
+    if (!reused.ok) throw new Error(reused.reason);
+    expect(NeoMatterEntrySchema.shape.ask.parse(reused.matter)).toMatchObject({
+      desktopApps: [{ sites: ['https://shop.example', 'https://pay.example'] }, { name: 'Mail' }],
+    });
+  });
+
+  test('a proposal refuses sites without a browser or that are not HTTPS origins', async () => {
+    const { call } = setup();
+    const base = { sourcePlan: null, title: 'Send mail', request: 'Send the note' };
+    expect(
+      await call(
+        'neo.matter.propose',
+        { ...base, desktopApps: ['com.apple.mail'], desktopSites: ['https://shop.example'] },
+        turn('no-browser')
+      )
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('desktop_sites_need_browser') });
+    expect(
+      await call(
+        'neo.matter.propose',
+        { ...base, desktopSites: ['https://shop.example'] },
+        turn('no-apps')
+      )
+    ).toMatchObject({ ok: false, reason: expect.stringContaining('desktop_sites_need_browser') });
+    for (const site of ['http://shop.example', 'https://shop.example/cart', 'https://Shop.example'])
+      await expect(
+        call(
+          'neo.matter.propose',
+          { ...base, desktopApps: ['com.google.Chrome'], desktopSites: [site] },
+          turn('bad-site')
+        )
+      ).rejects.toThrow();
   });
 
   test('a settled proposal retry records that no new todo was added', async () => {

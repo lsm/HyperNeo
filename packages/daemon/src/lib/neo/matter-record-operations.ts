@@ -36,7 +36,14 @@ import {
   recordNeoTodoAdmission,
 } from './todo-add-operation.ts';
 import { neoTodoWorkRefusal } from './todo-work.ts';
-import { DesktopAppsSchema, desktopAppNames, resolveDesktopApps } from '../desktop/app-scope.ts';
+import {
+  DesktopAppsSchema,
+  DesktopSitesSchema,
+  desktopAppNames,
+  resolveDesktopApps,
+  sameDesktopScope,
+  withDesktopSites,
+} from '../desktop/app-scope.ts';
 import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
 import { neoTodoRepository } from './pack-contract.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
@@ -77,6 +84,9 @@ const Open = z.object({
   todos: z.array(NeoTodoDraftSchema).max(20).default([]),
   desktopApps: DesktopAppsSchema.optional().describe(
     'Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.'
+  ),
+  desktopSites: DesktopSitesSchema.optional().describe(
+    'Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser.'
   ),
 });
 
@@ -397,15 +407,21 @@ export function createNeoMatterRecordOperations(
             ok: false,
             reason: `source_plan_fixed: this ask's source plan is ${current.sourcePlan ?? 'null'}. Pass that value again.`,
           };
-        if (current && !input.replaces && input.desktopApps) return desktopAppRefusal;
-        const desktop = input.desktopApps
+        if (current && !input.replaces && (input.desktopApps || input.desktopSites))
+          return desktopAppRefusal;
+        const resolved = input.desktopApps
           ? await resolveDesktopApps(input.desktopApps, controls.desktopAppName)
           : null;
-        if (desktop && 'missing' in desktop)
+        if (resolved && 'missing' in resolved)
           return {
             ok: false,
-            reason: `app_not_found: no installed app has bundle id ${desktop.missing}. Use the bundleId desktop.access.request returned.`,
+            reason: `app_not_found: no installed app has bundle id ${resolved.missing}. Use the bundleId desktop.access.request returned.`,
           };
+        const desktop =
+          resolved || input.desktopSites
+            ? withDesktopSites(resolved?.value ?? [], input.desktopSites)
+            : null;
+        if (desktop && 'reason' in desktop) return { ok: false, reason: desktop.reason };
         const proposal = neoProposalCard(
           input.request,
           input.sourcePlan,
@@ -443,14 +459,12 @@ export function createNeoMatterRecordOperations(
             );
             if (same && same.sourcePlan !== input.sourcePlan)
               return refuseProposal(`source_plan_fixed: retry with ${same.sourcePlan ?? 'null'}.`);
-            if (same && desktop) {
-              const ids = (apps: typeof desktop.value = []) =>
-                apps
-                  .map(({ bundleId }) => bundleId)
-                  .sort()
-                  .join();
-              if (ids(desktop.value) !== ids(same.desktopApps)) return desktopAppRefusal;
-            }
+            if (
+              same &&
+              (desktop || same.desktopApps?.some((app) => app.sites)) &&
+              !sameDesktopScope(desktop?.value, same.desktopApps)
+            )
+              return desktopAppRefusal;
             if (same) return proposalReceipt(same.questionId);
             const taken = neoMatterKeyRefusal(
               { ...input, projectId },

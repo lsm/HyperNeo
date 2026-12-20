@@ -32730,6 +32730,12 @@
                               },
                               "name": {
                                 "type": "string"
+                              },
+                              "sites": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
                               }
                             },
                             "required": [
@@ -34983,6 +34989,12 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "sites": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
@@ -35833,6 +35845,16 @@
             "minItems": 1,
             "type": "array"
           },
+          "desktopSites": {
+            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser.",
+            "items": {
+              "format": "uri",
+              "type": "string"
+            },
+            "maxItems": 10,
+            "minItems": 1,
+            "type": "array"
+          },
           "goalId": {
             "anyOf": [
               {
@@ -36327,6 +36349,12 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "sites": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
@@ -37228,6 +37256,12 @@
                             },
                             "name": {
                               "type": "string"
+                            },
+                            "sites": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
                             }
                           },
                           "required": [
@@ -39651,6 +39685,12 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "sites": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
@@ -40512,6 +40552,12 @@
                         },
                         "name": {
                           "type": "string"
+                        },
+                        "sites": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
                         }
                       },
                       "required": [
@@ -44571,6 +44617,12 @@
                               },
                               "name": {
                                 "type": "string"
+                              },
+                              "sites": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
                               }
                             },
                             "required": [
@@ -64070,6 +64122,12 @@
                               },
                               "name": {
                                 "type": "string"
+                              },
+                              "sites": {
+                                "items": {
+                                  "type": "string"
+                                },
+                                "type": "array"
                               }
                             },
                             "required": [

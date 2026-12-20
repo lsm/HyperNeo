@@ -13,6 +13,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { CreateMcpAuditLogParams } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { readDesktopAppBuild } from './app-build.ts';
+import { HttpsOrigin } from './app-scope.ts';
 import { type ApprovedAttempt, decideApprovedRetry } from './approved-retry.ts';
 import {
   actionPoint,
@@ -161,7 +162,7 @@ const normalizeStepText = (text: string) => text.normalize('NFKC').replaceAll('_
 const commitment =
   /\b(pay(?:ment|now)?|buy(?:now)?|purchase|(?:place)?order|delete|remove|send|transfer|final|checkout|terms|agree|subscribe|cancel|save)\b/i;
 export const StepPlan = z.strictObject({
-  site: z.url({ protocol: /^https$/ }).refine((site) => URL.parse(site)?.origin === site),
+  site: HttpsOrigin,
   steps: z
     .array(
       z.strictObject({

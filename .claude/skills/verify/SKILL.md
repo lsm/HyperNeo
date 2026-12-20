@@ -22,6 +22,8 @@ For Command Code balances, check [partial credit replies](journeys/command-code-
 
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
 
+For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
+
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)

@@ -1,5 +1,5 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
-import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
+import { isBrowserBundle, withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
@@ -9,6 +9,12 @@ const run = promisify(execFile);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
 
 export const DesktopAppsSchema = z.array(z.string().regex(BUNDLE_ID)).min(1).max(5);
+
+export const HttpsOrigin = z
+  .url({ protocol: /^https$/ })
+  .refine((site) => URL.parse(site)?.origin === site);
+
+export const DesktopSitesSchema = z.array(HttpsOrigin).min(1).max(10);
 
 export type DesktopAppName = (bundleId: string) => Promise<string | null>;
 
@@ -40,7 +46,31 @@ export async function resolveDesktopApps(
   return { value: apps };
 }
 
+export function withDesktopSites(
+  apps: readonly NeoDesktopApp[],
+  sites: readonly string[] | undefined
+): { value: NeoDesktopApp[] } | { reason: string } {
+  if (!sites) return { value: [...apps] };
+  if (!apps.some((app) => isBrowserBundle(app.bundleId)))
+    return { reason: 'desktop_sites_need_browser: list a browser in desktopApps.' };
+  const list = [...new Set(sites)];
+  return {
+    value: apps.map((app) => (isBrowserBundle(app.bundleId) ? { ...app, sites: list } : app)),
+  };
+}
+
+const scopeKey = (apps: readonly NeoDesktopApp[] = []) =>
+  apps
+    .map(({ bundleId, sites = [] }) => [bundleId, ...[...sites].sort()].join(' '))
+    .sort()
+    .join('\n');
+
+export const sameDesktopScope = (
+  left: readonly NeoDesktopApp[] | undefined,
+  right: readonly NeoDesktopApp[] | undefined
+) => scopeKey(left) === scopeKey(right);
+
 export const desktopAppNames = (apps: readonly NeoDesktopApp[]) =>
   withBrowserHelpers(apps)
-    .map((app) => app.name)
+    .map((app) => (app.sites?.length ? `${app.name} (${app.sites.join(', ')})` : app.name))
     .join(', ');
