@@ -119,7 +119,10 @@ async function readAssistantStream(
         text: reply.text,
         usage: includeUsage
           ? {
-              input: message.message.usage.input_tokens,
+              input:
+                message.message.usage.input_tokens +
+                (message.message.usage.cache_read_input_tokens ?? 0) +
+                (message.message.usage.cache_creation_input_tokens ?? 0),
               output: message.message.usage.output_tokens,
             }
           : { input: 0, output: 0 },

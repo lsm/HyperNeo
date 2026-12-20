@@ -137,7 +137,7 @@ async function runJudgeModel(
         prompt: judgePrompt(input),
         system: MODEL_ROUTING_JUDGE,
         provider: model.provider,
-        ...oneShotModelIds(model.provider, model.model, env),
+        ...oneShotModelIds(model.provider, model.model, model.provider === 'anthropic' ? {} : env),
         thinking: { type: 'disabled' },
         env,
         abortController,

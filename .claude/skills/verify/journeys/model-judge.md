@@ -14,9 +14,9 @@ NODE_ENV=test bun -e '
 const {judgeModel} = await import("./packages/daemon/src/lib/neo/packs/model-routing/judge.ts");
 const input = {task:{kind:"operate",title:"Proof",instruction:"Complete the task"},ranking:{ranked:[{line:{provider:"anthropic",model:"worker",effort:"low"}}],skipped:[],exhausted:false},routes:[],scope:{},catalog:[],tiers:[]};
 const model = {provider:"anthropic",model:"judge",source:"setting"};
-const query = async function* () { yield {type:"assistant",message:{content:[{type:"text",text:JSON.stringify({line:1,reason:"Fits."})}],usage:{input_tokens:12,output_tokens:3}}}; };
-const result = await judgeModel(input, model, {}, query);
-if (result.line !== 1 || result.usage.input !== 12 || result.usage.output !== 3) throw Error("wrong judge result");
-console.log("judge results: 1; input tokens: 12; output tokens: 3");
+const query = async function* ({options}) { if (options.model !== "judge") throw Error("wrong model"); yield {type:"assistant",message:{content:[{type:"text",text:JSON.stringify({line:1,reason:"Fits."})}],usage:{input_tokens:12,cache_read_input_tokens:20,cache_creation_input_tokens:5,output_tokens:3}}}; };
+const result = await judgeModel(input, model, {ANTHROPIC_MODEL:"ambient"}, query);
+if (result.line !== 1 || result.usage.input !== 37 || result.usage.output !== 3) throw Error("wrong judge result");
+console.log("judge results: 1; input tokens: 37; output tokens: 3");
 '
 ```

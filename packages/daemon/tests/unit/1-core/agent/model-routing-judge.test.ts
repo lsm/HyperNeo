@@ -75,20 +75,28 @@ describe('selectJudgeModel', () => {
 });
 describe('judgeModel', () => {
   it('returns the chosen line and the SDK usage', async () => {
-    const query = async function* () {
+    let selected: string | undefined;
+    const query = async function* (request: { options: { model?: string } }) {
+      selected = request.options.model;
       yield {
         type: 'assistant',
         message: {
           content: [{ type: 'text', text: '{"line":1,"reason":"Fits."}' }],
-          usage: { input_tokens: 12, output_tokens: 3 },
+          usage: {
+            input_tokens: 12,
+            cache_read_input_tokens: 20,
+            cache_creation_input_tokens: 5,
+            output_tokens: 3,
+          },
         },
       };
     } as unknown as NonNullable<Parameters<typeof judgeModel>[3]>;
-    expect(await judgeModel(input, model, {}, query)).toEqual({
+    expect(await judgeModel(input, model, { ANTHROPIC_MODEL: 'ambient' }, query)).toEqual({
       line: 1,
       reason: 'Fits.',
-      usage: { input: 12, output: 3 },
+      usage: { input: 37, output: 3 },
     });
+    expect(selected).toBe('judge');
   });
   it('reports model errors without selecting a fallback', async () => {
     const query = async function* () {
