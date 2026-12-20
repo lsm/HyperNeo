@@ -50,6 +50,7 @@ export interface NeoTopicLabel {
 export interface NeoDesktopApp {
   seen?: 'all';
   paymentSeen?: true;
+  sites?: string[];
   bundleId: string;
   name: string;
 }
