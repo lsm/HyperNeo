@@ -125,7 +125,7 @@ describe('hyperneoSessionControl withdraw', () => {
 });
 
 describe('hyperneoSessionControl interrupt', () => {
-  test.each(['processing', 'queued'])(
+  test.each(['processing', 'queued', 'waiting_for_input'])(
     'stopping ordinary %s work preserves queued deliveries',
     async (initial) => {
       const fixture = createMailboxTestDb();
