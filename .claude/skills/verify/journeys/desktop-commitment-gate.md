@@ -26,8 +26,8 @@ Expect exit zero, `sent=3 refused=7` and `driver_clicks=3`.
 
 The gate is the only check, so it also judges what macOS reports for the input.
 Run the host test for menu items, clicks beside a control or on nothing, an
-overlay the read does not show, Return without a focused element and a default
-button that cannot be read:
+overlay the read does not show, Return or Space without a focused element, and
+a default button or an element under the point that cannot be read:
 
 ```sh
 python3 packages/desktop/tests/worker-drivers.py \
@@ -35,7 +35,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   WorkerDrivers.test_sensitive_input_needs_a_card
 ```
 
-Expect `sensitive_inputs_refused=14 ordinary_inputs_dispatched=5
+Expect `sensitive_inputs_refused=16 ordinary_inputs_dispatched=5
 approved_inputs_dispatched=2`.
 
 For the `unclear` card in the browser, see [the payment card](desktop-payment-card.md).

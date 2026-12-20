@@ -119,14 +119,15 @@ unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
 }
 
 /// What macOS itself reports for an input: the default button Return may press, the element under
-/// a point, and whether Chrome's address field has focus. `None` when the app or the default
-/// button could not be read.
+/// a point, and whether Chrome's address field has focus. `None` when the app, the default button
+/// or the element under the point could not be read.
 fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Option<Value> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
         let default = &args["fixture_key"]["default"];
-        return (*default != "unreadable")
-            .then(|| json!({"default": default, "hit": args["fixture_point"], "address": false}));
+        let hit = &args["fixture_point"];
+        return (*default != "unreadable" && *hit != "unreadable")
+            .then(|| json!({"default": default, "hit": hit, "address": false}));
     }
     unsafe {
         let app = ax::AXUIElementCreateApplication(pid);
@@ -149,12 +150,15 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
                 && ax::copy_string_attr(focus, "AXSubrole").as_deref() != Some("AXSecureTextField")
                 && omnibox(focus)
         });
-        let hit = screen_point(args, window, frame)
-            .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y))
-            .and_then(|hit| {
-                let _owned = take(hit);
-                ours(hit).then(|| named(hit)).flatten()
-            });
+        let found = screen_point(args, window, frame)
+            .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y));
+        let mut hit = Value::Null;
+        if let Some(found) = found {
+            let _owned = take(found);
+            if ours(found) {
+                hit = named(found)?;
+            }
+        }
         Some(json!({"default": default, "hit": hit, "address": address}))
     }
 }
@@ -585,7 +589,7 @@ pub(super) async fn commitment(
         (_, true) => Input::Return { field: &target, default },
         _ => Input::Press(&target),
     };
-    let unresolved = found.is_none() && system["address"] != true && ((pointed && hit.is_none()) || (returns && !token));
+    let unresolved = found.is_none() && system["address"] != true && ((pointed && hit.is_none()) || ((returns || key.is_some()) && !token));
     let paid = seen || payment_method_shown(&tree);
     let card = judge(&input)
         .max(hit.and_then(|row| judge(&Input::Press(row))))

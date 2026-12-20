@@ -3002,12 +3002,17 @@ if CommandLine.arguments.count == 2 {
         for tool, args in blocked:
             result = send(tool, args)
             self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
-        unread = send('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}})
-        self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
+        for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
+                           ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
+            unread = send(tool, args)
+            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
         for row in (None, {'role': 'AXTextArea'}, {'role': 'AXCheckBox', 'title': 'Submit'}):
             focus(row)
             result = send('press_key', {'key': 'KP_Enter', 'modifiers': ['cmd']})
             self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), (row, result))
+        focus()
+        result = send('press_key', {'key': 'Space'})
+        self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
         tree['located'] = 6
         focus({'role': 'AXGroup'})
         explicit_return = {'key': 'Enter', 'element_token': 's00000001:6'}
@@ -3028,7 +3033,7 @@ if CommandLine.arguments.count == 2 {
             self.assertEqual(send(tool, args, approvedCard='test-approval')['reason'], 'action_needs_card')
             result = send(tool, args, approvedCard='test-approval', cardKind=kind)
             self.assertTrue(result['dispatched'], result)
-        print('sensitive_inputs_refused=14 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
+        print('sensitive_inputs_refused=16 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()
