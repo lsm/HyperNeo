@@ -128,6 +128,27 @@ describe('AnthropicProvider.getUsage', () => {
     expect(readings).toEqual(['system', 'settings']);
   });
 
+  it('tells the CLI what the Settings login may read, and leaves a system login alone', async () => {
+    const scopes: (string | undefined)[] = [];
+    mockSdk(
+      async () => controlResponse(),
+      (env) => scopes.push(env.CLAUDE_CODE_OAUTH_SCOPES)
+    );
+    const instance = new AnthropicProvider({ CLAUDE_CODE_OAUTH_TOKEN: 'synthetic-system' });
+    await instance.getUsage();
+    instance.setCredentials({
+      ...subscription,
+      raw: { scope: 'user:profile user:inference' },
+    });
+    await instance.getUsage();
+    instance.setCredentials(subscription);
+    await instance.getUsage();
+
+    expect(scopes[0]).toBeUndefined();
+    expect(scopes[1]).toBe('user:profile user:inference');
+    expect(scopes[2]?.split(' ')).toContain('user:profile');
+  });
+
   it('uses the configured subscription when an inherited bearer is present', async () => {
     let usesSelectedCredential = false;
     let freshProfile = false;
