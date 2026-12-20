@@ -295,11 +295,13 @@ fn under_menu(elements: &[Value], point: (f64, f64)) -> Option<Aim> {
     let in_menu = |row: &Value| {
         let mut parent = row["parent_index"].as_u64();
         for _ in 0..elements.len() {
-            let above = parent.and_then(|index| {
+            let Some(above) = parent.and_then(|index| {
                 elements
                     .iter()
                     .find(|row| row["element_index"].as_u64() == Some(index))
-            })?;
+            }) else {
+                return false;
+            };
             if open(above) {
                 return true;
             }
