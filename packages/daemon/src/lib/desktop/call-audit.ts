@@ -20,7 +20,7 @@ type Request = Parameters<typeof dispatchDesktopCall>[1];
 type AuditTarget = Pick<Reply, 'bundle_id' | 'class'>;
 const ClipboardSaved = z.object({ byte_length: z.number().int().positive() });
 type AuditOutcome =
-  | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard'> & {
+  | (Pick<Reply, 'decision' | 'reason' | 'dispatched' | 'clipboard' | 'commitment'> & {
       cleared?: z.infer<typeof ClipboardStatus>;
       saved?: z.infer<typeof ClipboardSaved>;
     })
@@ -32,7 +32,7 @@ type AuditOutcome =
     };
 
 function desktopCallAuditEntry(
-  { worker, todo, tool, callId, approvedCard }: Request,
+  { worker, todo, tool, callId, approvedCard, effect, cardKind }: Request,
   outcome: AuditOutcome,
   target: AuditTarget,
   copyStep: string | undefined
@@ -46,6 +46,9 @@ function desktopCallAuditEntry(
       tool,
       callId,
       approvedCard,
+      effect,
+      cardKind,
+      commitment: 'commitment' in outcome ? outcome.commitment : undefined,
       app: target.bundle_id,
       class: target.class,
       decision: outcome.decision,
@@ -94,18 +97,21 @@ export async function dispatchAuditedDesktopCall(
   {
     onQueued,
     payment,
+    effect,
     ...input
   }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued; payment?: DesktopPayment },
   recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
-  const build = payment && (await readDesktopAppBuild(dataDir));
+  const build = (payment || effect) && (await readDesktopAppBuild(dataDir));
   const looks = build?.features.includes('paymentSeen') ? payment : undefined;
+  const gated = build?.features.includes('commitmentGate');
   const watched = looks ?? (build === null ? payment : undefined);
   const request = {
     ...input,
     callId: randomUUID(),
     ...(looks && { matter: looks.matter, paymentSeen: looks.seen }),
+    ...(gated && { effect }),
   };
   const observe = async (reported: (string | null)[]) => {
     const bundles = reported.filter((bundle) => bundle !== null);

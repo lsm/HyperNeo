@@ -49,6 +49,7 @@ let body: {
   structuredContent?: unknown;
   bundle_id?: string;
   payment_seen?: true;
+  commitment?: { card: string | null; label: string };
 };
 let features: string[] | null;
 const caller: OperationCaller = {
@@ -795,3 +796,30 @@ test.each(['clipboard_status', 'clipboard_clear', 'clipboard_save'])(
     expect(reply).toMatchObject({ reason: 'locked_use_paused', content: body.content });
   }
 );
+
+test('a host with the commitment gate gets the stated effect and the audit keeps its answer', async () => {
+  features = ['commitmentGate'];
+  reason = 'action_needs_card';
+  dispatched = false;
+  body = { commitment: { card: 'unclear', label: 'confirm' } };
+  expect(await call(caller, { ...input, effect: 'continue' })).toMatchObject({
+    kind: 'completed',
+    value: { reason, commitment: { card: 'unclear', label: 'confirm' } },
+  });
+  expect(requests[0]).toMatchObject({ effect: 'continue' });
+  expect(JSON.parse(audit()[0].params_summary)).toMatchObject({
+    effect: 'continue',
+    commitment: { card: 'unclear', label: 'confirm' },
+  });
+  features = [];
+  await call(caller, { ...input, effect: 'continue' });
+  expect(requests[1]).not.toHaveProperty('effect');
+});
+
+test('a host that does not know card kinds is told nothing was sent', async () => {
+  hostError = 'unknown field `cardKind`, expected one of `action`, `worker`';
+  expect(await call()).toMatchObject({
+    kind: 'completed',
+    value: { reason: 'desktop_update_required', dispatched: false },
+  });
+});

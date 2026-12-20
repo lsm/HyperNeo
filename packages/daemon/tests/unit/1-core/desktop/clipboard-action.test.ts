@@ -62,6 +62,7 @@ const scope = () => ({
   workDir,
   liveTodos: ['todo'],
   dataDir: workDir,
+  humanPays: false,
   recordAudit: async () => {},
   recordPaymentSeen: async () => {},
 });

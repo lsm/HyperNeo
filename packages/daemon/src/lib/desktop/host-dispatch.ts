@@ -2,6 +2,7 @@ import type { NeoPaymentFacts, NeoQuestionAction } from '@hyperneo/shared/types/
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { DesktopEffect } from './call-input.ts';
 import { ClipboardChange } from './clipboard-evidence.ts';
 
 export class DesktopTurn {
@@ -49,6 +50,10 @@ export const DesktopDispatchReply = z.object({
   occupied: z.number().int().min(1).max(4).optional(),
   clipboard_changed: z.boolean().optional(),
   payment_seen: z.literal(true).optional(),
+  commitment: z
+    .object({ card: z.string().nullable(), label: z.string() })
+    .optional()
+    .catch(undefined),
   clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z
     .array(z.looseObject({ type: z.string() }))
@@ -65,6 +70,10 @@ const HostRefusal = z.object({
   error: z.enum(['desktop_busy', 'Desktop worker is stopped']),
 });
 const Envelope = z.object({ ok: z.literal(true), result: DesktopDispatchReply });
+const OlderHost = z.object({
+  ok: z.literal(false),
+  error: z.string().startsWith('unknown field `cardKind`'),
+});
 
 export function dispatchDesktopCall(
   dataDir: string,
@@ -87,6 +96,8 @@ export function dispatchDesktopCall(
     stepPlan?: NeoQuestionAction['plan'];
     cardCompare?: 'view' | 'values';
     paymentFacts?: NeoPaymentFacts;
+    effect?: z.infer<typeof DesktopEffect>;
+    cardKind?: NeoQuestionAction['kind'];
     expectedChangeCount?: number;
     destination?: string;
     matter?: string;
@@ -156,6 +167,7 @@ export function dispatchDesktopCall(
         const envelope: unknown = JSON.parse(text.slice(0, text.indexOf('\n')));
         const refusal = HostRefusal.safeParse(envelope);
         if (refusal.success) return refuse(HOST_REFUSALS[refusal.data.error]);
+        if (OlderHost.safeParse(envelope).success) return refuse('desktop_update_required');
         const { result } = Envelope.parse(envelope);
         if (result.call_id !== request.callId)
           return fail(new Error('Desktop host reply does not match this call.'));

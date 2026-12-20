@@ -106,6 +106,7 @@ const scope = {
   workDir: '/work',
   liveTodos: ['todo'],
   dataDir: '/data',
+  humanPays: false,
   recordAudit: async () => {},
   recordPaymentSeen: async () => {},
 };
@@ -360,6 +361,106 @@ describe('createNeoWorkerQuestionWriter', () => {
         'Payee: shop.example · acme store',
         'Method: not shown on the page',
         'Pay the invoice',
+      ].join('\n')
+    );
+  });
+});
+
+describe('an unclear card', () => {
+  const unclear = { ...action(), kind: 'unclear', summary: 'Book the table' } as NeoQuestionAction;
+
+  test('keeps what the page shows and sends it with the approved input and its kind', async () => {
+    const read = await readWorkerActionSnapshot(unclear, scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    expect(read.snapshot.payment).toEqual(facts);
+    const prepared = await prepareWorkerAction(
+      { ...unclear, snapshot: read.snapshot },
+      'card',
+      Date.now() + 600000,
+      async () => scope
+    );
+    await prepared.perform?.();
+    expect(host.calls.find((request) => request.tool === 'click')).toMatchObject({
+      cardKind: 'unclear',
+      paymentFacts: facts,
+    });
+  });
+
+  test.each(['payment', 'unclear'] as const)(
+    'a %s card is refused before any window read when the human pays',
+    async (kind) => {
+      host.calls.length = 0;
+      const request = { ...unclear, kind, ...(kind === 'payment' && { payment: stated }) };
+      expect(await readWorkerActionSnapshot(request, { ...scope, humanPays: true })).toBe(
+        'payment_left_to_human: the human presses this button'
+      );
+      expect(host.calls).toEqual([]);
+    }
+  );
+
+  test('is refused when the window read has no page facts', async () => {
+    host.facts = undefined;
+    expect(await readWorkerActionSnapshot(unclear, scope)).toBe(
+      'context_incomplete: the window read shows no page facts'
+    );
+  });
+
+  test('warns that the button may place the order and charge a saved method', async () => {
+    const db = new Database(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    const store = new NeoAskTodoRepository(db);
+    const sessions = new NeoTodoSessionRepository(db);
+    store.openMatter({
+      id: 'ask',
+      sessionId: 'neo',
+      projectId: null,
+      originMessageId: null,
+      title: 'Book',
+      request: 'Book',
+      createdAt: 1,
+    });
+    const todo = store.addTodo(
+      'todo',
+      'ask',
+      { title: 'Book', doneWhen: 'Done', check: null, instruction: null, named: null },
+      1
+    );
+    const ref = { adapter: 'hyperneo', id: 'worker' };
+    sessions.bind(todo.id, ref, 2);
+    store.updateTodo(todo, { state: 'doing', startedAt: 2 }, 2);
+    const read = await readWorkerActionSnapshot(unclear, scope);
+    if (typeof read === 'string' || !('token' in read)) throw new Error(String(read));
+    const write = createNeoWorkerQuestionWriter(
+      store,
+      sessions,
+      () => 'en',
+      async (source) => ({ ...source, name: 'W', label: 'W', provider: 'Test', link: null }),
+      undefined,
+      undefined,
+      false,
+      undefined,
+      read.snapshot
+    );
+    const written = await write(ref, {
+      todoId: 'todo',
+      kind: 'question',
+      title: 'Approve the button',
+      options: ['Approve', 'Decline'],
+      language: 'en',
+      report: 'Book it',
+      action: unclear,
+    });
+    expect(written).toMatchObject({ ok: true });
+    expect(store.listQuestions('ask')[0].text).toBe(
+      [
+        `Unclear button · ${app}`,
+        'https://shop.example',
+        'Amount: 42.00 $',
+        'Payee: shop.example · acme store',
+        'Method: visa ending in 4242',
+        'Pressing “Pay” on Checkout · https://shop.example may place the order and charge a saved payment method.',
+        'Book the table',
       ].join('\n')
     );
   });

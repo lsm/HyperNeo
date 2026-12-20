@@ -271,7 +271,7 @@ export interface NeoQuestionAction {
   };
   confirm?: { item: string; texts: string[]; buttons: string[]; press: string };
   confirmText?: string;
-  kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard' | 'step';
+  kind: 'payment' | 'account' | 'send' | 'delete' | 'clipboard' | 'step' | 'unclear';
   app: string;
   summary: string;
   payment?: { amount: string; currency: string; method: string; payee?: string };

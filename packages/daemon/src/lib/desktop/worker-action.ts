@@ -33,7 +33,7 @@ import { desktopApps, desktopConsent, desktopPayment, type DesktopTodoRow } from
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
 export const WorkerActionBase = z.strictObject({
-  kind: z.enum(['payment', 'account', 'send', 'delete', 'clipboard', 'step']),
+  kind: z.enum(['payment', 'account', 'send', 'delete', 'clipboard', 'step', 'unclear']),
   app: z.string().min(1),
   summary: z
     .string()
@@ -185,7 +185,7 @@ export const StepPlan = z.strictObject({
 
 export const WorkerActionSchema = z.discriminatedUnion('kind', [
   WorkerActionBase.extend({
-    kind: z.enum(['payment', 'account', 'send', 'delete', 'step']),
+    kind: z.enum(['payment', 'account', 'send', 'delete', 'step', 'unclear']),
     plan: StepPlan.optional(),
     payment: PaymentStated.optional(),
     confirm: DeleteDialog.optional(),
@@ -234,6 +234,7 @@ export type WorkerActionScope = {
   workDir: string | null;
   liveTodos: string[];
   dataDir: string;
+  humanPays: boolean;
   onQueued?: DesktopQueued;
   recordAudit: (entry: CreateMcpAuditLogParams) => Promise<void>;
   recordPaymentSeen: (write: PaymentSeenWrite) => Promise<unknown>;
@@ -241,7 +242,7 @@ export type WorkerActionScope = {
 
 function planActionRead(
   action: NeoQuestionAction,
-  { todo, workDir, liveTodos, recordPaymentSeen }: WorkerActionScope,
+  { todo, workDir, liveTodos, humanPays, recordPaymentSeen }: WorkerActionScope,
   session: string,
   stored?: NeoQuestionAction['snapshot']
 ) {
@@ -250,6 +251,8 @@ function planActionRead(
   if (!app) return { reason: stored ? 'desktop_not_enabled' : 'action_app_not_approved' };
   const consent = desktopConsent(todo);
   if (consent) return { reason: consent };
+  if (humanPays && (action.kind === 'payment' || action.kind === 'unclear'))
+    return { reason: 'payment_left_to_human: the human presses this button' };
   if (!workDir || !liveTodos.includes(todo.id)) return { reason: 'desktop_not_enabled' };
   const { tool, args } = action.call;
   const { element_token, pid, window_id, ui_tree_revision } = args;
@@ -384,6 +387,11 @@ async function reviewRead(
     const payment = checkPaymentFacts(action.payment, shown);
     if ('reason' in payment) return payment;
     const snapshot = { ...read.value.snapshot, payment: payment.value };
+    return { value: { ...read.value, snapshot, plan, session } };
+  }
+  if (action.kind === 'unclear' && !stored) {
+    if (!shown) return { reason: 'context_incomplete: the window read shows no page facts' };
+    const snapshot = { ...read.value.snapshot, payment: shown };
     return { value: { ...read.value, snapshot, plan, session } };
   }
   if (action.kind === 'step') {
@@ -536,6 +544,7 @@ async function followDelete(
       ...current,
       tool: 'click',
       approvedCard,
+      cardKind: action.kind,
       deadline,
       dispatchByMs: Math.min(expiresAt, now + Math.floor(remaining)),
       onSent,
@@ -630,6 +639,7 @@ async function prepareWorkerActionAttempt(
           ...plan,
           tool,
           approvedCard,
+          ...(action.kind !== 'clipboard' && { cardKind: action.kind }),
           ...(action.kind === 'step' && { stepPlan: action.plan }),
           ...(cardCompare && { cardCompare }),
           ...(paymentFacts && { paymentFacts }),

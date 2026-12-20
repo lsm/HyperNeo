@@ -1,7 +1,7 @@
 use super::{
     aim::{self, Frame},
     channel::Channel,
-    commitment::payment_facts,
+    commitment::{gate, label, payment_facts, Effect, Input, Judged, Mode},
 };
 use core_foundation::base::{CFType, TCFType};
 use platform_macos::{
@@ -90,7 +90,11 @@ unsafe fn labels(element: ax::AXUIElementRef) -> bool {
     })
 }
 
-unsafe fn default_button_needs_card(app: ax::AXUIElementRef, window: Option<u32>) -> bool {
+unsafe fn default_button<T>(
+    app: ax::AXUIElementRef,
+    window: Option<u32>,
+    see: impl Fn(ax::AXUIElementRef) -> T,
+) -> Option<T> {
     let windows = match window {
         Some(_) => ax::copy_ax_windows(app),
         None => ax::copy_element_attr(app, "AXFocusedWindow")
@@ -98,13 +102,39 @@ unsafe fn default_button_needs_card(app: ax::AXUIElementRef, window: Option<u32>
             .collect(),
     };
     let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
-    owned.iter().any(|&(el, _)| {
-        window.is_none_or(|id| ax::ax_get_window_id(el) == Some(id))
-            && ax::copy_element_attr(el, "AXDefaultButton").is_some_and(|button| {
-                let _owned = take(button);
-                labels(button)
-            })
+    owned.iter().find_map(|&(el, _)| {
+        if !window.is_none_or(|id| ax::ax_get_window_id(el) == Some(id)) {
+            return None;
+        }
+        let button = ax::copy_element_attr(el, "AXDefaultButton")?;
+        let _owned = take(button);
+        Some(see(button))
     })
+}
+
+unsafe fn default_button_needs_card(app: ax::AXUIElementRef, window: Option<u32>) -> bool {
+    default_button(app, window, |button| labels(button)).unwrap_or(false)
+}
+
+/// The window's default button as a read row, which Return may press.
+fn default_row(args: &Value, pid: i32, window: Option<u32>) -> Option<Value> {
+    #[cfg(test)]
+    if !super::delivery::live_proof() {
+        return Some(args["fixture_key"]["default"].clone()).filter(|row| !row.is_null());
+    }
+    let _ = args;
+    unsafe {
+        let app = ax::AXUIElementCreateApplication(pid);
+        if app.is_null() {
+            return None;
+        }
+        let _owned = take(app);
+        ax::AXUIElementSetMessagingTimeout(app, 0.25);
+        default_button(app, window, |button| {
+            json!({"role": "AXButton", "title": ax::copy_string_attr(button, "AXTitle"),
+                "description": ax::copy_string_attr(button, "AXDescription")})
+        })
+    }
 }
 
 fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
@@ -258,7 +288,11 @@ pub(super) fn approval_read(args: &Value, tree: &Value) -> bool {
         && tree["pid"] == args["pid"]
         && tree["window_id"] == args["window_id"]
         && tree["screenshot_frame_valid"] == true
-        && tree["observations"].is_array()
+        && complete(tree)
+}
+
+fn complete(tree: &Value) -> bool {
+    tree["observations"].is_array()
         && tree["elements"].is_array()
         && tree["degraded_reason"].is_null()
         && (tree["nodes_pending"].is_null() || tree["nodes_pending"] == 0)
@@ -537,6 +571,80 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
     Some(payment_facts(tree, located, address.as_deref()))
 }
 
+const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
+
+/// Judge a click, key press or code entry; other inputs are not gated. A read that stays
+/// incomplete counts as a payment page on which a payment method has appeared.
+pub(super) async fn commitment(
+    channel: &mut Channel,
+    tool: &str,
+    args: &Value,
+    effect: Option<Effect>,
+    seen: bool,
+    by: Instant,
+) -> Result<Option<Judged>, &'static str> {
+    let key = activation_key(tool, args);
+    let text = args["text"].as_str().filter(|_| tool == "type_text");
+    let returns = key == Some(Key::Return) || text.is_some_and(|text| text.contains(LINE_BREAKS));
+    let code = text.is_some_and(|text| {
+        let text = text.trim();
+        (4..=8).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
+    });
+    if !(matches!(tool, "click" | "double_click" | "right_click") || key.is_some() || returns || code) {
+        return Ok(None);
+    }
+    let token = args["element_token"].is_string();
+    let mut lookup = aim::read(args);
+    lookup["session"] = json!("hyperneo-commitment");
+    if token {
+        lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
+    }
+    let mut tree = None;
+    for _ in 0..2 {
+        match read(channel, lookup.clone(), by).await {
+            Err("desktop_timeout") => return Err("desktop_timeout"),
+            Ok(body) if body["isError"] != true && complete(&body["structuredContent"]) => {
+                tree = Some(body["structuredContent"].clone());
+                break;
+            }
+            _ => {}
+        }
+    }
+    let none = json!({});
+    let Some(tree) = tree else {
+        channel.payment_shown = true;
+        let card = gate(&Input::Press(&none), effect, Mode::Step, true, None);
+        return Ok(Some(Judged { card, label: String::new(), read: false }));
+    };
+    let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let target = if token {
+        rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])
+    } else if key.is_none() && text.is_none() {
+        click_target(&tree, args)
+    } else {
+        rows.iter().find(|row| row["focused"] == true)
+    }
+    .unwrap_or(&none);
+    let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
+    let window = args["window_id"].as_u64().and_then(|id| u32::try_from(id).ok());
+    let default = match pid.filter(|_| returns) {
+        Some(pid) => {
+            let args = args.clone();
+            let found = tokio::task::spawn_blocking(move || default_row(&args, pid, window));
+            timeout_at(by, found).await.ok().and_then(Result::ok).flatten()
+        }
+        None => None,
+    };
+    let button = ["AXButton", "AXLink"].iter().any(|role| target["role"] == *role);
+    let input = match (code, returns && !button) {
+        (true, _) => Input::Code(target),
+        (_, true) => Input::Return { field: target, default: default.as_ref() },
+        _ => Input::Press(target),
+    };
+    let card = gate(&input, effect, Mode::Step, seen, Some(&tree));
+    Ok(Some(Judged { card, label: label(target), read: true }))
+}
+
 pub(super) struct Grant {
     pub scope: Value,
     pub plan: Value,
@@ -627,7 +735,7 @@ pub(super) async fn preflight(
     if tool == "type_text"
         && args["text"]
             .as_str()
-            .is_some_and(|text| text.contains(['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}']))
+            .is_some_and(|text| text.contains(LINE_BREAKS))
     {
         return Err(CARD);
     }

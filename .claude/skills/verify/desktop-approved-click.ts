@@ -14,7 +14,7 @@ const workDir = join(dataDir, 'work');
 const app = 'com.apple.finder';
 const apps = JSON.stringify([{ bundleId: app, seen: 'all' }]);
 const todo = { id: 'todo', worker: 'worker-a', title: 'Fixture', named: null, apps, askApps: apps, active: 1 };
-const scope = { dataDir, workDir, todo, liveTodos: [todo.id], recordAudit: async () => {} };
+const scope = { dataDir, workDir, todo, liveTodos: [todo.id], humanPays: false, recordAudit: async () => {}, recordPaymentSeen: async () => {} };
 writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
 
 for (const target of [{ element_token: 's00000001:0' }, { x: 60, y: 60 }]) {

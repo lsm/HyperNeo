@@ -2115,6 +2115,10 @@ export class NeoService {
       onQueued: this.desktopQueued,
       liveTodos: liveDesktopTodos(rows, (id) => this.db.getSession(id)),
       dataDir: getDataDir(),
+      humanPays: !this.packPreferences().some(
+        ({ pack, key, value }) =>
+          pack === 'delegation' && key === 'payment' && value === 'confirmed'
+      ),
       recordAudit: (entry) =>
         this.runDbOp(desktopCallAuditWrite, { ...entry, spaceId: worker?.context?.spaceId }),
       recordPaymentSeen: ({ matter, bundles }) =>
