@@ -22,6 +22,7 @@ const { readDesktopAppBuild } = await import('../../../packages/daemon/src/lib/d
 const { sessionDoorPath } = await import('../../../packages/daemon/src/lib/messaging/session-door.ts');
 const { invokeOperation } = await import('../../../packages/daemon/src/lib/operations/invoke.ts');
 const { readLocalCredential } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
+const { saveNeoPackPreference } = await import('../../../packages/daemon/src/lib/neo/preferences.ts');
 const { createWebSocketHandlers } = await import('../../../packages/daemon/src/routes/setup-websocket.ts');
 const { NeoAskTodoRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts');
 const { NeoRepository } = await import('../../../packages/daemon/src/storage/repositories/neo-repository.ts');
@@ -69,19 +70,20 @@ try {
   store.openMatter({ id: askId, sessionId: neo, projectId: null, originMessageId: null, title: 'Pay the invoice', request: 'Pay the invoice', createdAt: 1 });
   const grant = JSON.stringify([{ bundleId: finder, name: 'Finder', seen: 'all' }]);
   db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(grant, askId);
+  const prefer = (value: string) => saveNeoPackPreference(db, 'delegation', { kind: 'global', key: '' }, 'payment', value, Date.now());
   const stated = { amount: '42.00', currency: 'USD', method: '4242' };
   const start = (todoId: string) => {
     store.addTodo(todoId, askId, { title: todoId, doneWhen: 'Paid', instruction: null, check: null, named: null }, 1);
     new NeoTodoSessionRepository(db).bind(todoId, { adapter: 'hyperneo', id: worker }, 2);
     db.prepare("UPDATE neo_todos SET state = 'doing', approved_at = 2, desktop_apps = ? WHERE id = ?").run(grant, todoId);
   };
-  const report = (todoId: string, payment?: object) => {
+  const report = (todoId: string, payment?: object, kind = 'payment') => {
     const args = { pid: Number(pid), window_id: Number(windowId), ui_tree_revision: 1, element_token: 's00000001:0' };
-    const action = { kind: 'payment', app: finder, summary: 'Pay invoice 7', call: { tool: 'click', args }, ...(payment && { payment }) };
+    const action = { kind, app: finder, summary: 'Pay invoice 7', call: { tool: 'click', args }, ...(payment && { payment }) };
     return send({ to: neo, kind: 'question', text: 'Ready to pay.', question: { todoId, title: 'Approve payment?', options: ['Approve', 'Decline'], language: 'en', action } });
   };
-  const card = async (todoId: string) => {
-    const reported = await report(todoId, stated);
+  const card = async (todoId: string, kind = 'payment') => {
+    const reported = await report(todoId, kind === 'payment' ? stated : undefined, kind);
     assert.equal((reported as { kind: string }).kind, 'accepted', JSON.stringify(reported));
     const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask', { kind: 'relay', todoId, text: 'Approve payment?', options: ['Approve', 'Decline'] }, { source: 'mcp', sessionId: neo, role: 'neo' });
     assert(relay.kind === 'completed', JSON.stringify(relay));
@@ -97,6 +99,12 @@ try {
   };
 
   start('first');
+  prefer('fillStop');
+  const left = JSON.stringify(await report('first', stated));
+  assert(left.includes('payment_left_to_human'), left);
+  assert.equal(store.listQuestions(askId).length, 0);
+  console.log('the human presses the last button: no card (payment_left_to_human)');
+  prefer('confirmed');
   for (const [name, payment, reason] of [
     ['a card without payment facts', undefined, 'payment_facts_required'],
     ['a card that states another amount', { ...stated, amount: '24.00' }, 'payment_not_verified'],
@@ -133,19 +141,21 @@ try {
   }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
   let sent = 0;
   try {
+    const warning = 'Pressing “Confirm” on Fixture · https://example.org may place the order and charge a saved payment method.';
     const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: visa ending in 4242'];
-    for (const [name, todoId, change, refused] of [
-      ['other text changes before the press', 'first', 'context', null],
-      ['the amount due changes before the press', 'second', 'amount', 'payment_changed'],
-      ['a field value changes before the press', 'third', 'value', 'stale_revision'],
+    for (const [name, todoId, change, refused, kind] of [
+      ['other text changes before the press', 'first', 'context', null, 'payment'],
+      ['the amount due changes before the press', 'second', 'amount', 'payment_changed', 'payment'],
+      ['a field value changes before the press', 'third', 'value', 'stale_revision', 'payment'],
+      ['other text changes before an unclear press', 'fourth', 'context', null, 'unclear'],
     ] as const) {
       if (todoId !== 'first') start(todoId);
       page('');
-      const id = await card(todoId);
+      const id = await card(todoId, kind);
       page(change);
       const pairing = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic payment browser' })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
       const pair = JSON.parse(await new Response(pairing.stdout).text()).reply;
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown, shot: join(evidence, `payment-card-${todoId}.png`) };
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown: kind === 'unclear' ? [...shown, warning] : shown, shot: join(evidence, `payment-card-${todoId}.png`) };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'desktop-payment-card-web.mjs')], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
       assert.equal(await browser.exited, 0, 'Browser journey');
       const result = await outcome(id);

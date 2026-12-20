@@ -14,7 +14,8 @@ pub(super) enum Effect {
 }
 
 /// The card an input needs. `Step` and `Unclear` order below the kinds a label or a statement names.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(serde::Deserialize, serde::Serialize, Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(rename_all = "lowercase")]
 pub(super) enum Card {
     Step,
     Unclear,
@@ -22,6 +23,19 @@ pub(super) enum Card {
     Send,
     Delete,
     Account,
+}
+
+impl Card {
+    /// The effect a card states through its kind.
+    pub(super) fn effect(self) -> Effect {
+        match self {
+            Card::Step | Card::Unclear => Effect::Continue,
+            Card::Payment => Effect::Payment,
+            Card::Send => Effect::Send,
+            Card::Delete => Effect::Delete,
+            Card::Account => Effect::Account,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +90,7 @@ const NUMBERS: &str = "invoice|order|receipt|reference|发票|發票|订单|訂�
 const NUMBER_MARKS: &str = "number|no.|no|id|编号|編號|号|號";
 const PAYEES: &str = "paid to|pay to|payee|merchant|收款方|收款人|商户|商戶";
 
-fn label(row: &Value) -> String {
+pub(super) fn label(row: &Value) -> String {
     ["label", "title", "description"]
         .iter()
         .find_map(|key| row[*key].as_str().filter(|text| !text.trim().is_empty()))
@@ -392,6 +406,25 @@ pub(super) fn gate(
 /// Whether an approved card covers the card an input needs. A payment card also covers `unclear`.
 pub(super) fn covers(needed: Card, approved: Card) -> bool {
     needed == approved || (needed == Card::Unclear && approved == Card::Payment)
+}
+
+/// The commitment gate's answer for one input, judged on a full read of its window.
+pub(super) struct Judged {
+    pub card: Option<Card>,
+    pub label: String,
+    pub read: bool,
+}
+
+/// Whether a judged input may go: `Ok(true)` when only a step grant can still cover it. An
+/// approved input goes only when its card covers what the input needs and its page was read.
+pub(super) fn admit(judged: &Judged, approved: Option<Card>) -> Result<bool, &'static str> {
+    match (judged.card, approved) {
+        (_, Some(_)) if !judged.read => Err("target_unverified"),
+        (None, _) => Ok(false),
+        (Some(card), Some(approved)) if covers(card, approved) => Ok(false),
+        (Some(Card::Step), None) => Ok(true),
+        _ => Err("action_needs_card"),
+    }
 }
 
 #[cfg(test)]
@@ -930,5 +963,47 @@ mod tests {
         let same_twice = [("AXStaticText", "Total $42"), ("AXStaticText", "Total $42"), pay];
         assert_eq!(amount(&same_twice), json!(["42", "$"]));
         assert_eq!(amount(&[("AXStaticText", "Item $42"), pay]), Value::Null);
+    }
+
+    #[test]
+    fn an_input_goes_only_when_its_card_covers_what_the_gate_names() {
+        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read };
+        let card = "action_needs_card";
+        assert_eq!(admit(&judged(None, true), None), Ok(false));
+        assert_eq!(admit(&judged(Some(Card::Step), true), None), Ok(true));
+        assert_eq!(admit(&judged(Some(Card::Unclear), true), None), Err(card));
+        assert_eq!(admit(&judged(Some(Card::Payment), true), None), Err(card));
+        assert_eq!(admit(&judged(Some(Card::Unclear), true), Some(Card::Unclear)), Ok(false));
+        assert_eq!(admit(&judged(Some(Card::Unclear), true), Some(Card::Payment)), Ok(false));
+        assert_eq!(admit(&judged(Some(Card::Unclear), true), Some(Card::Step)), Err(card));
+        assert_eq!(admit(&judged(Some(Card::Payment), true), Some(Card::Step)), Err(card));
+        assert_eq!(admit(&judged(Some(Card::Payment), true), Some(Card::Unclear)), Err(card));
+        assert_eq!(admit(&judged(Some(Card::Delete), true), Some(Card::Delete)), Ok(false));
+        assert_eq!(admit(&judged(None, true), Some(Card::Send)), Ok(false));
+        assert_eq!(admit(&judged(Some(Card::Unclear), false), Some(Card::Unclear)), Err("target_unverified"));
+    }
+
+    #[test]
+    fn a_card_states_its_effect_so_it_covers_a_plain_confirm_but_not_another_kind_of_label() {
+        let page = json!({"elements": [], "observations": []});
+        let confirm = json!({"role": "AXButton", "label": "Confirm"});
+        let remove = json!({"role": "AXButton", "label": "Remove"});
+        for card in [Card::Payment, Card::Send, Card::Delete, Card::Account] {
+            let needed = |row: &Value| {
+                gate(&Input::Press(row), Some(card.effect()), Mode::Step, false, Some(&page)).unwrap()
+            };
+            assert!(covers(needed(&confirm), card));
+            assert_eq!(covers(needed(&remove), card), card == Card::Delete);
+        }
+    }
+
+    #[test]
+    fn card_kinds_and_effects_use_the_daemon_names() {
+        for (name, card) in [("step", Card::Step), ("unclear", Card::Unclear), ("payment", Card::Payment)] {
+            assert_eq!(serde_json::from_value::<Card>(json!(name)).unwrap(), card);
+            assert_eq!(serde_json::to_value(card).unwrap(), json!(name));
+        }
+        assert!(serde_json::from_value::<Card>(json!("clipboard")).is_err());
+        assert_eq!(serde_json::from_value::<Effect>(json!("continue")).unwrap(), Effect::Continue);
     }
 }

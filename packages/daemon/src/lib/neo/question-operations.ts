@@ -162,8 +162,20 @@ function workerActionCard(
     send: ['Send', '发送'],
     delete: ['Delete', '删除'],
     clipboard: ['Clipboard', '剪贴板'],
+    unclear: ['Unclear button', '作用不明的按钮'],
   }[action.kind];
   const lines = [`${kind[zh ? 1 : 0]} · ${action.app}`, ...paymentCardLines(action, zh)];
+  const snapshot = action.snapshot && 'window' in action.snapshot ? action.snapshot : undefined;
+  if (action.kind === 'unclear' && snapshot) {
+    const { window, target, payment } = snapshot;
+    const site = payment?.address ? URL.parse(payment.address)?.origin : undefined;
+    const where = [window, site].filter(Boolean).join(' · ');
+    lines.push(
+      zh
+        ? `在 ${where} 按下“${target.label}”可能会下单，并从已保存的付款方式扣款。`
+        : `Pressing “${target.label}” on ${where} may place the order and charge a saved payment method.`
+    );
+  }
   return { text: [...lines, action.summary].join('\n'), options };
 }
 

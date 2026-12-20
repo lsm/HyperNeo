@@ -148,6 +148,7 @@ export function createDesktopCallOperation(
             ),
             tool: input.tool,
             arguments: input.args,
+            effect: input.effect,
             turn: caller.desktopTurn ?? undefined,
           },
           (entry, copyId) => {

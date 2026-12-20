@@ -102,6 +102,7 @@ describe('checkActionCard', () => {
       workDir: null,
       liveTodos: [],
       dataDir: '/nonexistent',
+      humanPays: false,
       recordAudit: async () => {},
       recordPaymentSeen: async () => {},
     }));

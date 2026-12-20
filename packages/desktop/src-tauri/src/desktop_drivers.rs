@@ -78,7 +78,7 @@ pub(crate) fn inject_accept_failure() {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 const CONTROL_READ: Duration = Duration::from_secs(3);
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate"];
 type CallSignals = BTreeMap<(String, String), (Instant, watch::Sender<bool>)>;
 
 // An unfiltered listing names every app's windows; keep only the todo's approved apps.
@@ -230,6 +230,9 @@ struct Request {
     payment_seen: Option<Vec<String>>,
     /// What an approved payment card showed; the input is sent only while the page still shows it.
     payment_facts: Option<Value>,
+    /// The effect the worker stated for its input, and the kind of card a human approved.
+    effect: Option<commitment::Effect>,
+    card_kind: Option<commitment::Card>,
 }
 
 pub(crate) struct Control {
@@ -1108,6 +1111,7 @@ impl Drivers {
         } else {
             slot.lock().await
         };
+        let mut judgement = Value::Null;
         let mut result: Result<Option<Value>> = async {
             match request.action.as_str() {
                 "start" => {
@@ -1415,6 +1419,30 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
+                    let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
+                    let gated = effect.is_some();
+                    let seen = active.channel.payment_shown || self.seen(&request, &bundle);
+                    let mut step_needed = false;
+                    if let Some(args) = arguments.as_ref().filter(|_| gated) {
+                        let by = deadline.min(Instant::now() + limit);
+                        match action_guard::commitment(&mut active.channel, tool, args, effect, seen, by).await {
+                            Ok(Some(judged)) => {
+                                judgement = json!({"card": judged.card, "label": judged.label});
+                                match commitment::admit(&judged, request.card_kind) {
+                                    Ok(step) => step_needed = step,
+                                    Err(reason) => {
+                                        acting.settled = true;
+                                        return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                                    }
+                                }
+                            }
+                            Ok(None) => {}
+                            Err(reason) => {
+                                acting.settled = self.retire(&worker_id, &mut worker).await.is_ok();
+                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                            }
+                        }
+                    }
                     let facts = request.payment_facts.as_ref();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
@@ -1439,7 +1467,7 @@ impl Drivers {
                             Ok((bring_forward, granted)) => {
                                 raises = bring_forward;
                                 used_step = granted;
-                                if pending.is_some() && !used_step {
+                                if (pending.is_some() || step_needed) && !used_step {
                                     acting.settled = true;
                                     return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
                                 }
@@ -1582,13 +1610,21 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if request.approved_card.is_some() || used_step {
-                                    if !arguments["ui_tree_revision"].is_null() || facts.is_some() {
-                                        action_guard::revision(active, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                if gated {
+                                    let judged = action_guard::commitment(&mut active.channel, tool, arguments, effect, seen, by).await?;
+                                    if let Some(judged) = judged {
+                                        if commitment::admit(&judged, request.card_kind)? && !used_step {
+                                            return Err("action_needs_card");
+                                        }
                                     }
-                                    if !used_step {
-                                        return Ok(());
-                                    }
+                                }
+                                if (request.approved_card.is_some() || used_step)
+                                    && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
+                                {
+                                    action_guard::revision(active, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                }
+                                if request.approved_card.is_some() && !used_step {
+                                    return Ok(());
                                 }
                                 let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
                                 let (_, granted) = action_guard::preflight(
@@ -1781,16 +1817,15 @@ impl Drivers {
             | self.sightings.lock().unwrap().remove(&worker_id);
         let bundle = observed["bundle_id"].as_str().map(str::to_lowercase);
         if let (Some(matter), Some(bundle)) = (&request.matter, bundle) {
-            let key = (matter.clone(), bundle);
-            let mut payments = self.payments.lock().unwrap();
             if shown {
-                payments.insert(key.clone());
+                self.payments.lock().unwrap().insert((matter.clone(), bundle));
             }
-            let mut recorded = request.payment_seen.iter().flatten();
-            let seen = payments.contains(&key) || recorded.any(|app| app.eq_ignore_ascii_case(&key.1));
-            if let (true, Ok(Some(reply))) = (seen, result.as_mut()) {
+            if let (true, Ok(Some(reply))) = (self.seen(&request, &observed["bundle_id"]), result.as_mut()) {
                 reply["payment_seen"] = json!(true);
             }
+        }
+        if let (false, Ok(Some(reply))) = (judgement.is_null(), result.as_mut()) {
+            reply["commitment"] = judgement;
         }
         // A driver whose exit is unconfirmed stays in its slot so Stop can confirm it.
         if !self.unconfirmed.lock().unwrap().contains(&worker_id)
@@ -1975,6 +2010,17 @@ impl Drivers {
             .unwrap_or_default()
             .saturating_sub(gone.len() as u64));
         Ok(report)
+    }
+
+    /// Whether a payment method appeared for this call's matter in the app, by memory or record.
+    fn seen(&self, request: &Request, bundle: &Value) -> bool {
+        let Some(bundle) = bundle.as_str().map(str::to_lowercase) else {
+            return false;
+        };
+        request.payment_seen.iter().flatten().any(|app| app.eq_ignore_ascii_case(&bundle))
+            || request.matter.as_ref().is_some_and(|matter| {
+                self.payments.lock().unwrap().contains(&(matter.clone(), bundle))
+            })
     }
 
     /// The only way a driver leaves its slot: its exit is confirmed, or the worker is marked
@@ -2281,7 +2327,7 @@ mod peer_tests {
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.77.0");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
