@@ -786,6 +786,23 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
     expect(relayed()).toContain('Please archive the Claude Code session local_t1');
   });
 
+  test('archive makes a new helper when the saved one lost its folder', async () => {
+    write(record('t1'));
+    write(record('rc', { title: desktopHelperTitle('cli-rc'), cwd: '/gone' }));
+    const starts: string[] = [];
+    const result = await runClaudeHelperArchive(target, {
+      ...deps(),
+      folderExists: (folder) => folder !== '/gone',
+      startSession: async (id) => {
+        starts.push(id);
+        return { reason: { ok: false, reason: 'not_delivered', detail: 'Cannot start' } };
+      },
+    });
+    expect(starts).not.toContain('cli-rc');
+    expect(created()).toHaveLength(1);
+    expect(result).not.toMatchObject({ detail: 'Cannot start' });
+  });
+
   test('archive makes no helper when none was saved', async () => {
     write(record('t1'));
     expect(await runClaudeHelperArchive(target, deps())).toMatchObject({
