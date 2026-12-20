@@ -19,3 +19,5 @@ process for it before each call if Desktop holds it as a spare.
 3. Mark that starter archived (in Desktop, or as `isArchived` in the private
    copy), then call it three times. Expect exactly one new starter in total and
    the same refusal each time.
+4. Repeat 1 and 3 in one process with the same `deps`, as the daemon runs: the
+   starter made in step 1 must not be reused once it is archived.

@@ -78,8 +78,10 @@ async function openStarter(
       .filter((session) => !policy || (session.owner === 'desktop' && !session.spare))
       .map((session) => session.sessionId)
   );
-  const known = knownStarters(await loadClaudeDesktopRecords(deps, new Map()), folder);
-  if (known.length > 0) unopenedStarters.delete(deps);
+  const records = await loadClaudeDesktopRecords(deps, new Map());
+  const known = knownStarters(records, folder);
+  const unopened = unopenedStarters.get(deps);
+  if (records.some((record) => record.cliSessionId === unopened)) unopenedStarters.delete(deps);
   if (known.some((id) => live.has(id))) return { value: folder };
   let id = known[0] ?? unopenedStarters.get(deps);
   if (id && policy) return { reason: starterStopped() };
