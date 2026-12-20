@@ -66,6 +66,38 @@ effort are all named, `neo.todo.add` skips `rankStart` entirely, as today
 (`packages/daemon/src/lib/neo/todo-add-operation.ts:292-298`). Desktop-control todos stay outside
 routing ([desktop worker model choice](desktop-worker-model-choice.md)).
 
+### Limiting a model to some kinds of work
+
+The owner can say that a model only takes certain kinds of work. This is a hard limit, unlike a
+saved route, and it needs no new setting, field or UI. An entry in the existing `rules` setting
+already takes `only` and `never` with a list of work kinds
+(`packages/daemon/src/lib/neo/preference-operations.ts:40-75`), and `rankLines` skips a line that
+breaks one as "excluded by a rule" (`allowed`, `rank.ts:123-135`). For example, this keeps one
+model to small chores:
+
+```json
+{
+  "line": { "provider": "glm", "model": "<model id>" },
+  "only": { "kinds": ["investigate", "operate", "coding.verify"] }
+}
+```
+
+- The rule names no effort, so it removes every (model, effort) pair of that model before the
+  judge runs. The judge never sees them, and cannot pick GLM for `coding.write` or `design`.
+- The names are the todo's work kinds: `general`, `investigate`, `operate` and `design`
+  (`packages/daemon/src/lib/neo/todo-work.ts:11-16`), and `coding.write`, `coding.review` and
+  `coding.verify` (`packages/daemon/src/lib/neo/packs/coding/stage-lines.ts:27-43`). Research is
+  `investigate`.
+- A rule names one model. To limit a whole provider, each of its models gets this rule and a
+  separate `allow: true` rule. Unlisted models of that provider, later ones included, are then
+  excluded (`modelAllowed`, `rank.ts:112-121`).
+- If no pair is left, the start is refused with `identity_required`, as today. A target that names
+  provider, model and effort skips ranking, so the rule does not stop it, also as today.
+
+What is missing is that Neo is not told. The `pack.preferences.ask` prompt describes rules with
+only `allow`, `minEffort` and `maxEffort` (`packages/prompts/src/neo/tools/pack.preferences.ask.md:4`).
+It gets `only` and `never` with the work kind names.
+
 ### Which model judges
 
 The owner can set the judge model. One new global setting, `judgeModel?: { provider, model }`,
@@ -185,16 +217,20 @@ reported beside the result.
 
 ## Delivery
 
-1. Setting. The `judgeModel` field and its "Judge model" row on Settings → Models. Nothing reads
+1. Rule wording. The `pack.preferences.ask` prompt describes `only` and `never` and lists the work
+   kinds. It depends on nothing below, so the limit can be set at once. Estimate: 1 file, 2 lines,
+   20 test lines.
+2. Setting. The `judgeModel` field and its "Judge model" row on Settings → Models. Nothing reads
    it yet. Estimate: 2 files, 60 lines, 70 test lines.
-2. Build. The judge module: the four-step model lookup, prompt, numbered list and reply check,
+3. Build. The judge module: the four-step model lookup, prompt, numbered list and reply check,
    and `runOneShotModel` returning the reply's usage. It is tested and exported, but nothing calls
    it yet. Estimate: 4 files, 155 lines, 190 test lines.
-3. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
+4. Wire. `rankStart` and the harder restart call the judge in place of `chooseLines`. The pick
    leads the ranking with its reason, the record gets `judgeTokens`, and a failure refuses the
    start. `neo.model.rank` stops sizing and its prompt sentence goes. The two daemon strings and
    both verify scripts' size checks change with it. From this PR the table no longer decides.
-   Estimate: 9 files, 110 lines, 220 test lines.
-4. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
+   A test checks that an `only` rule keeps every effort pair of a model out of the judge's list.
+   Estimate: 9 files, 110 lines, 240 test lines.
+5. Delete. Remove the size code, the record fields, the `neo.model.rank` inputs and the prompt and
    design text listed above. Estimate: 8 files, 15 added and about 200 removed, 120 test lines
    removed.
