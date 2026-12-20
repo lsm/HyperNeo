@@ -76,7 +76,11 @@ export function startBackgroundIdleStop(deps: ClaudeDesktopAdapterDeps) {
   let checking: Promise<void> | undefined;
   const check = () =>
     (checking ??= (async () => {
-      for (const id of decideBackgroundIdleStop(await readBackgroundIdleFacts(deps, cache))) {
+      const facts = await readBackgroundIdleFacts(deps, cache);
+      for (const id of decideBackgroundIdleStop(facts)) {
+        const running = facts.running.filter(({ sessionId }) => sessionId === id);
+        const live = await deps.liveSessions();
+        if (!decideBackgroundIdleStop({ now: deps.now(), live, running }).length) continue;
         const stopped = await verbs.stop({ adapter: 'claude-code', id });
         if (!stopped.ok)
           log.warn('idle background session not stopped', { id, detail: stopped.detail });

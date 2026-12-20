@@ -19,6 +19,11 @@ describe('decideBackgroundIdleStop', () => {
     ).toEqual(['cli-1']);
   });
 
+  test('is not shadowed by a Desktop spare listed first for the same session', () => {
+    const spare = { ...idle, pid: 3, owner: 'desktop', spare: true } as const;
+    expect(decideBackgroundIdleStop(facts([spare, idle]))).toEqual(['cli-1']);
+  });
+
   test.each([
     ['written less than 30 minutes ago', facts([idle], now - BACKGROUND_IDLE_STOP_MS + 1)],
     ['its transcript is missing', facts([idle], null)],
