@@ -34,8 +34,8 @@ ring = "=0.17.14"
 base64 = "=0.23.1"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "b75b90c24ea88d815f444704803dec8db9bd5f80" }
-platform-macos = { git = "https://github.com/lsm/cua.git", rev = "b75b90c24ea88d815f444704803dec8db9bd5f80" }
+cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "80e6b6aaedc5cb4fde5513a8e1d17cf0a6958772" }
+platform-macos = { git = "https://github.com/lsm/cua.git", rev = "80e6b6aaedc5cb4fde5513a8e1d17cf0a6958772" }
 libc = "=0.2.191"
 notify-rust = "=4.19.0"
 tempfile = "=3.27.0"
