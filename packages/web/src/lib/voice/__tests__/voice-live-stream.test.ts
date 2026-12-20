@@ -79,6 +79,26 @@ describe('VoiceLiveStream', () => {
     expect(hub.events.size).toBe(0);
   });
 
+  it('keeps segment finality separate from the stream lifecycle', async () => {
+    const live = new VoiceLiveStream();
+    live.push(new Uint8Array(4));
+    await settle();
+    hub.events.get('voice.stream.text')?.({
+      streamId: 'live-1',
+      text: 'hello tail',
+      finalText: 'hello',
+      isFinal: false,
+    });
+    expect(live.text.value).toBe('hello tail');
+    expect((live as unknown as { finalText?: { value: string } }).finalText?.value).toBe('hello');
+    live.push(new Uint8Array(4));
+    await settle();
+    expect(chunks()).toHaveLength(2);
+    hub.events.get('voice.stream.text')?.({ streamId: 'live-1', text: 'legacy', isFinal: false });
+    expect((live as unknown as { finalText?: { value: string } }).finalText?.value).toBe('');
+    await live.cancel();
+  });
+
   it('keeps resuming when a chunk sent before the drop times out after the reconnect', async () => {
     let timeOut: (error: Error) => void = () => {};
     let answerResume: (value: { receivedBytes: number }) => void = () => {};
