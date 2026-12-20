@@ -4,6 +4,7 @@ import {
   type ClaudeDesktopAdapterDeps,
   type ClaudeDesktopRecord,
   type ClaudeLiveSession,
+  type ClaudeRecordCache,
   loadClaudeDesktopRecords,
   locateClaudeTranscript,
   sendClaudeMessage,
@@ -104,13 +105,15 @@ async function readTranscriptMtime(
   }
 }
 
-async function readStarterKeepaliveFacts(
-  deps: ClaudeDesktopAdapterDeps
+export async function readStarterKeepaliveFacts(
+  deps: ClaudeDesktopAdapterDeps,
+  cache: ClaudeRecordCache
 ): Promise<StarterKeepaliveFacts> {
   const folder = starterFolder(deps);
-  const starters = (await loadClaudeDesktopRecords(deps, new Map())).flatMap((record) =>
+  const starters = (await loadClaudeDesktopRecords(deps, cache)).flatMap((record) =>
     isStarterRecord(record, folder) ? [record] : []
   );
+  if (!starters.length) return { now: deps.now(), live: [], starters: [] };
   return {
     now: deps.now(),
     live: await deps.liveSessions(),
@@ -125,13 +128,14 @@ async function readStarterKeepaliveFacts(
 
 export function startStarterKeepalive(deps: ClaudeDesktopAdapterDeps) {
   if (process.env.NODE_ENV === 'test') return async () => {};
+  const cache: ClaudeRecordCache = new Map();
   const context: WorkCallContext = {
     from: `session:${deps.machine}-starter-keepalive`,
     caller: { source: 'internal' },
     noReply: true,
   };
   return createStarterKeepalive({
-    read: () => readStarterKeepaliveFacts(deps),
+    read: () => readStarterKeepaliveFacts(deps, cache),
     send: async (record) => {
       const live = await deps.liveSessions();
       if (!idleStarterSession(live, record.cliSessionId)) {

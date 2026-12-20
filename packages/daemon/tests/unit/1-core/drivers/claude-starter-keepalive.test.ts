@@ -9,6 +9,7 @@ import {
   STARTER_KEEPALIVE_MESSAGE,
   createStarterKeepalive,
   decideStarterKeepalive,
+  readStarterKeepaliveFacts,
   startStarterKeepalive,
   type StarterKeepaliveFacts,
 } from '../../../../src/lib/drivers/claude-starter-keepalive';
@@ -215,6 +216,35 @@ describe('createStarterKeepalive', () => {
       await closing;
     }
     expect(sent).toEqual([]);
+  });
+});
+
+describe('readStarterKeepaliveFacts', () => {
+  test('skips the live-session probe when no starter record exists', async () => {
+    const facts = await readStarterKeepaliveFacts(
+      {
+        sessionsDir: '/synthetic/no-such-dir',
+        projectsDir: '/synthetic',
+        machine: 'synthetic',
+        homeDir: '/synthetic',
+        helperDir: '/synthetic/claude-desktop-helper',
+        liveSessions: () => {
+          throw new Error('live probe must not run without a starter');
+        },
+        folderExists: () => false,
+        gitCheckout: async () => null,
+        makeFolder: () => {},
+        newId: () => crypto.randomUUID(),
+        now: () => 0,
+        sleep: async () => {},
+        spawn: () => {
+          throw new Error('no spawn in tests');
+        },
+      } as Parameters<typeof readStarterKeepaliveFacts>[0],
+      new Map()
+    );
+    expect(facts.live).toEqual([]);
+    expect(facts.starters).toEqual([]);
   });
 });
 
