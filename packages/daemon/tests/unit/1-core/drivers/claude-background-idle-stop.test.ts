@@ -32,6 +32,10 @@ describe('decideBackgroundIdleStop', () => {
     ['Desktop runs it', facts([{ ...idle, owner: 'desktop' }])],
     ['it is not running', facts([])],
     [
+      'its last turn asks a question',
+      { ...facts([idle]), running: [{ ...facts([idle]).running[0], asksQuestion: true }] },
+    ],
+    [
       'its process started less than 30 minutes ago',
       facts([{ ...idle, startedAt: now - BACKGROUND_IDLE_STOP_MS + 1 }]),
     ],
