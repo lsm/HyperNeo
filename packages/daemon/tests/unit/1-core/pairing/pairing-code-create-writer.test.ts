@@ -201,7 +201,6 @@ describe('pairing code creation writer admission', () => {
   });
 
   test.each([
-    { ...combined, qr: 'relay-only' },
     { ...combined, address: undefined },
     { ...combined, address: 'http://daemon.example.ts.net' },
   ])('refuses QR pairing without an eligible HTTPS fallback (%j)', async (input) => {

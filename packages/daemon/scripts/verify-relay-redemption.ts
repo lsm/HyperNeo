@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { on, once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
-import { beginPair } from 'hyperneo-relay';
+import { beginPair, beginSession } from 'hyperneo-relay';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
 import {
   challengeResponse,
@@ -97,6 +97,41 @@ export async function verifyRelayRedemption(
       key: bytes(`302a300506032b6570032100${qr.e_signing_key}`),
     });
     return {
+      async openTunnel() {
+        const opening = await beginSession({
+          pair,
+          staticSeed: encryption.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32),
+          peer: bytes(qr.e_encryption_key),
+        });
+        const send = (kind: number, body: Uint8Array) =>
+          socket.send(relayEnvelope(local, endpoint, kind, body));
+        const receive = async (kind: number) => {
+          for (;;) {
+            const response = await read();
+            assert(response instanceof ArrayBuffer, String(response));
+            const frame = readRelayEnvelope(Buffer.from(response), local);
+            assert(frame?.peer.equals(endpoint));
+            if (kind === 3 && frame.kind === 2) continue;
+            assert.equal(frame.kind, kind);
+            return frame.body;
+          }
+        };
+        try {
+          send(1, opening.message1);
+          const session = opening.finish(await receive(1));
+          return {
+            send: (body: Uint8Array) => {
+              for (const frame of session.seal(body)) send(2, frame);
+            },
+            read: async () => session.open(await receive(2)),
+            waitForClose: () => receive(3),
+            close: () => opening.close(),
+          };
+        } catch (error) {
+          opening.close();
+          throw error;
+        }
+      },
       peerId: local.toString('hex'),
       peerKey: encryptionKey.toString('hex'),
       signal,

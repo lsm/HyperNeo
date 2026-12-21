@@ -68,9 +68,23 @@ export async function verifyRelayEnrollmentPage(run, credential, expectedEndpoin
     const context = await browser.newContext({ viewport: { width: 1100, height: 900 }, ignoreHTTPSErrors: true });
     await context.addCookies([{ name: 'hyperneo_device', value: credential, url: base }]);
     await context.addCookies([{ name: 'hyperneo_device', value: credential, url: secure, secure: true }]);
+    const decode = async (view, filename) => {
+      const qr = join(run, filename);
+      await view.getByRole('img', { name: 'Pairing QR code' }).screenshot({ path: qr });
+      const payload = JSON.parse(execFileSync('swift', [
+        '.claude/skills/verify/qr-read.swift', qr
+      ], { encoding: 'utf8' }));
+      assert.equal(payload.e_id, expectedEndpoint);
+      assert.equal(payload.v, 2);
+      assert.equal(typeof payload.t, 'string');
+      return payload;
+    };
     const local = await context.newPage();
     await local.goto(`${base}/settings?tab=devices`);
     await local.getByRole('button', { name: 'Start pairing' }).click();
+    await local.getByText(/^Relay: /).waitFor();
+    assert.equal((await decode(local, 'relay-loopback-qr.png')).a, undefined);
+    await local.getByRole('button', { name: 'Pair by address' }).click();
     await local.getByText('Enter this pairing code:').waitFor();
     assert.equal(await local.getByRole('img', { name: 'Pairing QR code' }).count(), 0);
     await local.close();
@@ -78,17 +92,11 @@ export async function verifyRelayEnrollmentPage(run, credential, expectedEndpoin
     await page.goto(`${secure}/settings?tab=devices`);
     await page.getByRole('button', { name: 'Start pairing' }).click();
     await page.getByText(/^Relay: /).waitFor();
-    const qr = join(run, 'relay-code.png');
-    await page.getByRole('img', { name: 'Pairing QR code' }).screenshot({ path: qr });
-    const payload = JSON.parse(execFileSync('swift', ['.claude/skills/verify/qr-read.swift', qr], { encoding: 'utf8' }));
-    assert.equal(payload.e_id, expectedEndpoint);
-    assert.equal(payload.v, 2);
-    assert.equal(payload.a, secure);
-    assert.equal(typeof payload.t, 'string');
+    assert.equal((await decode(page, 'relay-code.png')).a, secure);
     await page.getByRole('button', { name: 'Pair by address' }).click();
     await page.getByText('Enter this pairing code:').waitFor();
     assert.equal(await page.getByRole('img', { name: 'Pairing QR code' }).count(), 0);
-    process.stdout.write('Decoded the combined Settings QR on HTTPS after restart and verified typed pairing on loopback and after switching by address\n');
+    process.stdout.write('Decoded the relay-only Settings QR on loopback and the combined QR on HTTPS, then switched both to typed pairing\n');
   } finally {
     await browser?.close();
     if (proxy?.listening) await new Promise((resolve) => proxy.close(resolve));

@@ -3,13 +3,19 @@ import { replySession } from 'hyperneo-relay';
 import { challengeResponse, readRelayEnvelope, relayEnvelope } from './relay-wire.ts';
 
 const socketCap = 4 * 1024 * 1024;
-type Pin = { peer: Uint8Array; credential: Uint8Array };
+export type RelayPin = {
+  peer: Uint8Array;
+  credential: Uint8Array;
+  host: string;
+  deviceId: string | null;
+  target: 'code' | 'ticket' | null;
+};
 type Session = Awaited<ReturnType<typeof replySession>>['session'];
 type Phone = { receive(frame: Buffer): void; close(): void };
 type Peer = { phone: Phone; close(notify?: boolean): void };
 type Outbound = string | ReturnType<typeof relayEnvelope>;
 export type RelayFlow = {
-  current(): boolean;
+  current(): Promise<RelayPin | undefined>;
   canWrite(): boolean;
   send(frame: Uint8Array): void;
   close(): void;
@@ -25,7 +31,7 @@ type Options = {
   endpoint: Buffer;
   signingKey: KeyObject;
   staticSeed: Uint8Array;
-  pin?(id: string): Pin | undefined;
+  pin?(id: string): RelayPin | undefined | Promise<RelayPin | undefined>;
   attach?(id: string, session: Session, flow: RelayFlow): Phone;
   pairing?(send: (data: Outbound) => void): Pairing;
 };
@@ -71,15 +77,19 @@ export function startRelayLink(options: Options) {
       pending.set(id, opening);
       let unattached: Session | undefined;
       try {
-        const pin = options.pin?.(id);
-        if (!pin) return;
-        const current = () => {
-          const latest = options.pin?.(id);
-          return (
-            !!latest &&
+        const pin = await options.pin?.(id);
+        if (stopped || socket !== connection || pending.get(id) !== opening) return;
+        if (!pin) {
+          pairing?.frame({ peer, kind: 1, body });
+          return;
+        }
+        const current = async () => {
+          const latest = await options.pin?.(id);
+          return latest &&
             Buffer.from(pin.credential).equals(latest.credential) &&
             Buffer.from(pin.peer).equals(latest.peer)
-          );
+            ? latest
+            : undefined;
         };
         const { session, message2 } = await replySession(
           {
@@ -91,7 +101,7 @@ export function startRelayLink(options: Options) {
         );
         unattached = session;
         if (stopped || socket !== connection || pending.get(id) !== opening) return;
-        if (!current() || !canWrite()) return;
+        if (!(await current()) || !canWrite() || pending.get(id) !== opening) return;
         peers.get(id)?.close(false);
         const owner: Peer = {
           close(notify = true) {
@@ -143,7 +153,7 @@ export function startRelayLink(options: Options) {
         } else if (ready && data instanceof ArrayBuffer) {
           const frame = readRelayEnvelope(Buffer.from(data), endpoint);
           if (!frame) return;
-          if (pairing?.frame(frame)) return;
+          if ((frame.kind !== 1 || !options.attach) && pairing?.frame(frame)) return;
           const id = frame.peer.toString('hex');
           active = peers.get(id);
           if (frame.kind === 1) void open(frame.peer, id, frame.body);

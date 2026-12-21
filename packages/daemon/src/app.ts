@@ -47,6 +47,7 @@ import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
 import { createJoinRoute, judgeJoinTransport } from './lib/pairing/join-route.ts';
 import { relayEnrollmentFor } from './lib/relay/relay-enrollment.ts';
+import { createRelayHttp } from './lib/relay/relay-routes.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
@@ -626,7 +627,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,
-      maxConcurrent: 1,
+      maxConcurrent: 2,
       staleThresholdMs: 5 * 60 * 1000,
     });
     const mailboxExpireProcessor = new JobQueueProcessor(jobQueue, {
@@ -1441,7 +1442,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
           relayInvitation: (req, peer) =>
             issueRelayInvitation &&
-            req.headers.get('x-forwarded-proto') === 'https' &&
+            (req.headers.get('x-forwarded-proto') === 'https' ||
+              new URL(req.url).searchParams.get('relayOnly') === '1') &&
             judgeJoinTransport(
               req,
               peer,
@@ -1538,7 +1540,20 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       ]);
       await releaseFailedStartup([() => stopProjectMirror(db.getDbPath()), () => db.close()]);
     };
-    relayEnrollment?.start();
+    relayEnrollment?.start({
+      handlers: wsHandlers,
+      http: createRelayHttp(handlePair, handlePair2, handleMessageImage, attachments.handle),
+      async authenticate(credential, pin) {
+        if (!pin.deviceId) return { reason: 'refused' };
+        const req = new Request('http://relay/ws', {
+          headers: { host: 'relay', authorization: `Bearer ${credential}` },
+        });
+        const device = await authenticateUpgrade(req, null, true);
+        return device?.kind === 'human' && device.deviceId === pin.deviceId
+          ? { value: { connectionSessionId: 'global', device } }
+          : { reason: 'refused' };
+      },
+    });
     const codexBridge = settingsManager.getGlobalSettings().codexAppServerBridge;
     if (codexHost && codexBridge?.enabled === true) {
       await (codexSetup?.login() ?? codexHost.startBridge(codexBridge.port)).catch(

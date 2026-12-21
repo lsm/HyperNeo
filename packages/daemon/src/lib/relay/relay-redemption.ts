@@ -8,11 +8,12 @@ import {
   commitRelayQrPin,
   RELAY_QR_LIMIT,
   readLiveRelayQr,
+  readRelayPin,
   readRelayRevocations,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { Logger } from '../logger.ts';
 import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
-import { startRelayLink } from './relay-link.ts';
+import { type RelayTunnelHandlers, startRelayTunnel } from './relay-phone.ts';
 import { relayEnvelope } from './relay-wire.ts';
 
 type Responder = Awaited<ReturnType<typeof replyPair>>;
@@ -47,11 +48,12 @@ function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
   }
 }
 
-export function startRelayRedemption(
+export function startRelayRedemption<T>(
   db: DbGateway,
   origin: URL,
   material: Material,
-  revoke: (peerId: string) => Promise<boolean>
+  revoke: (peerId: string) => Promise<boolean>,
+  handlers: RelayTunnelHandlers<T>
 ) {
   const { endpoint, signingKey, staticSeed } = material;
   const host = origin.host;
@@ -91,8 +93,21 @@ export function startRelayRedemption(
       });
   }
   const unsubscribe = onDeviceRevoked(flushRevocations);
-  const stop = startRelayLink({
+  const stop = startRelayTunnel({
     ...material,
+    ...handlers,
+    async pin(peerId) {
+      const row = await db.run(readRelayPin, { host, peerId, now: Date.now() });
+      return row
+        ? {
+            host,
+            credential: Buffer.from(row.credential, 'hex'),
+            peer: Buffer.from(row.peerKey, 'hex'),
+            deviceId: row.deviceId,
+            target: row.target,
+          }
+        : undefined;
+    },
     dial: () => new WebSocket(socketUrl),
     pairing(send) {
       const attempts = new Map<string, Attempt>();

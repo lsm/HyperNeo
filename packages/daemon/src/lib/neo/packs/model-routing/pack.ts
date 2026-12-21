@@ -263,6 +263,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   type Automatic = {
     automatic: true;
     providerPinned?: true;
+    providerNamed?: true;
     judgeTokens?: { input: number; output: number };
   };
   const rankings = new Map<
@@ -370,6 +371,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       | {
           catalog?: Choice['models'];
           pinned?: 'model' | 'effort';
+          named?: boolean;
           peers?: Map<string, Adapters>;
         }
       | undefined
@@ -393,6 +395,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     const choice: Choice = {
       ...input,
       ...task,
+      keepSpent: task.named,
       models: task.catalog ?? models,
       tiers: tiers.map((entry) => ({ ...entry, id: id(entry) })),
       catalogPrefs,
@@ -424,7 +427,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   ) => {
     const first = ranking.ranked[0]?.line;
     const row = first && ranking.usage?.find((entry) => entry.login === loginOf(first));
-    if (!row?.runsOutBeforeReset) return undefined;
+    const spent = row?.windows.some((window) => window.percentUsed >= 100);
+    if (!row || !(row.runsOutBeforeReset || spent)) return undefined;
     const alternative = await startRank(
       {
         ...input,
@@ -439,7 +443,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           )
         : [];
     const going = [...new Set(others.filter((id) => id !== provider))].slice(0, 3);
-    return `${provider} usage is low: at this pace it runs out before its reset (${Math.round(row.projectedPercentAtReset ?? 0)}% of the window by then). Used as named. Other work is going to ${going.length ? going.join(', ') : 'no other provider'}.`;
+    return `${provider} usage is low: ${spent ? 'a window is used up' : `at this pace it runs out before its reset (${Math.round(row.projectedPercentAtReset ?? 0)}% of the window by then)`}. Used as named. Other work is going to ${going.length ? going.join(', ') : 'no other provider'}.`;
   };
 
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
@@ -576,7 +580,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     );
 
   const startRank = async (
-    { draft, target, scope: placement }: StartInput,
+    { draft, target, scope: placement, providerNamed }: StartInput,
     withJudge: boolean
   ): Promise<StartOutput> => {
     const repo =
@@ -726,6 +730,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       catalog,
       peers,
       pinned: target.effort ? 'effort' : model ? 'model' : undefined,
+      named: !!providerNamed,
     });
     let ranking = ranked;
     let judgeTokens;
@@ -776,7 +781,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? (unread ? 'the model list could not be read, so no model was offered; retry once the app server answers or save a route or tier' : 'no matching models')}).`,
       };
     const warning =
-      withJudge && provider
+      withJudge && provider && providerNamed
         ? await namedProviderWarning({ draft, target, scope: placement }, ranking, provider)
         : undefined;
     return {
@@ -793,6 +798,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           ? {
               automatic: true,
               ...(provider ? { providerPinned: true } : {}),
+              ...(providerNamed ? { providerNamed: true } : {}),
               judgeTokens,
             }
           : undefined

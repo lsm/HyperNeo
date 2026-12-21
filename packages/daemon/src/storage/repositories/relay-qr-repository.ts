@@ -26,6 +26,26 @@ export function readRelayQrTarget(db: Database, peer: RelayQrPeer, now: number) 
   } | null;
 }
 
+export const readRelayPin = defineDbOp({
+  name: 'relay.pin.read',
+  mode: 'read',
+  run: (db, { host, peerId, now }: Scope & { peerId: string }) =>
+    db
+      .prepare(`SELECT j.credential_id AS credential, j.peer_key AS peerKey,
+      d.id AS deviceId, CASE WHEN l.code_id IS NOT NULL THEN 'code'
+        WHEN l.request_id IS NOT NULL THEN 'ticket' END AS target
+      FROM relay_qr_joins j
+      LEFT JOIN paired_devices d ON d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL
+      LEFT JOIN relay_live_qr_joins l ON l.credential_id = j.credential_id AND l.expires_at > ?
+      WHERE j.relay_host = ? AND j.peer_id = ? AND (d.id IS NOT NULL OR l.credential_id IS NOT NULL)`)
+      .get(now, host, peerId) as {
+      credential: string;
+      peerKey: string;
+      deviceId: string | null;
+      target: 'code' | 'ticket' | null;
+    } | null,
+});
+
 export const readRelayRevocations = defineDbOp({
   name: 'relay.revoke.read',
   mode: 'read',
