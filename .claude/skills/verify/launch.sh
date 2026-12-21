@@ -81,6 +81,7 @@ low=(nice -n 19)
 [ "${VERIFY_NORMAL_PRIORITY:-0}" = 1 ] && low=(env)
 "${clean_env[@]}" HYPERNEO_DATA_DIR="$RUN/data" ${VERIFY_WORKER_ROOT:+HYPERNEO_WORKER_ROOT="$VERIFY_WORKER_ROOT"} "${low[@]}" \
   "${tagged[@]}" "hyperneo-verify:$owner:daemon" bun run packages/cli/main.ts --port "$PORT" --host 127.0.0.1 --db-path "$RUN/data/daemon.db" \
+  ${VERIFY_WORKSPACE:+--workspace "$VERIFY_WORKSPACE"} \
   < /dev/null > "$RUN/daemon.log" 2>&1 &
 daemon_pid=$!
 echo "$daemon_pid" > "$RUN/daemon.pid"

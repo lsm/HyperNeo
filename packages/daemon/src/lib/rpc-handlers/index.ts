@@ -130,7 +130,7 @@ import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
 import { setupLiveQueryHandlers } from './live-query-handlers.ts';
 import { readLiveSessionList } from '../../storage/repositories/session-list-live-read.ts';
 import { setupReferenceHandlers } from './reference-handlers.ts';
-import { FileIndex } from '../file-index.ts';
+import type { FileIndex } from '../file-index.ts';
 import { LiveQueryEngine } from '../../storage/live-query.ts';
 import type { McpImportService } from '../mcp/index.ts';
 import { registerAppMcpHandlers, setupAppMcpHandlers } from './app-mcp-handlers.ts';
@@ -178,6 +178,7 @@ export interface RPCHandlerDependencies {
     typeof import('../connections/mcp-oauth-operations.ts').createMcpOAuthOperations
   >['operations'];
   oxapSettings?: OxapSettingsDeps;
+  fileIndex: FileIndex;
 }
 
 import type { OxapSettingsDeps } from '../oxap/oxap-settings.ts';
@@ -368,14 +369,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
 
   setupQuestionHandlers(deps.messageHub, deps.sessionManager, deps.internalEventBus);
 
-  const fileIndex = new FileIndex(deps.config.workspaceRoot);
-  fileIndex.init().catch((err) => {
-    log.warn('FileIndex init failed:', err);
-  });
   setupReferenceHandlers(deps.messageHub, {
     sessionManager: deps.sessionManager,
     workspaceRoot: deps.config.workspaceRoot,
-    fileIndex,
+    fileIndex: deps.fileIndex,
   });
 
   const unsubLiveQuery = setupLiveQueryHandlers(
@@ -783,7 +780,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
         await neoService.dispose();
         await space?.stop();
         unsubLiveQuery();
-        fileIndex.dispose();
       }
     },
     space: space?.services,

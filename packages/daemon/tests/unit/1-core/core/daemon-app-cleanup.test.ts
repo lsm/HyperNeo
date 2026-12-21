@@ -15,6 +15,7 @@ import { createDaemonApp, releaseStartupFileLogCapture } from '../../../../src/a
 import type { Config } from '../../../../src/config';
 import { MAILBOX_EXPIRE_FIRE } from '../../../../src/lib/job-queue-constants';
 import * as watchdog from '../../../../src/lib/event-loop-watchdog';
+import { FileIndex } from '../../../../src/lib/file-index';
 import { SQLiteQueryObserver } from '../../../../src/storage/sqlite-query-observability';
 import {
   clearStructuredLogSubscribers,
@@ -548,6 +549,28 @@ require('node:readline').createInterface({input:process.stdin}).on('line', line 
 
       await daemonContext.cleanup();
     });
+  });
+
+  test('starts one workspace file index and stops it on cleanup', async () => {
+    const workspaceRoot = mkdtempSync(join(tmpdir(), 'hyperneo-one-file-index-'));
+    const init = spyOn(FileIndex.prototype, 'init');
+    const dispose = spyOn(FileIndex.prototype, 'dispose');
+    try {
+      const app = await createDaemonApp({
+        config: { ...config, workspaceRoot },
+        verbose: false,
+      });
+      try {
+        expect(init.mock.contexts).toEqual([app.fileIndex]);
+      } finally {
+        await app.cleanup();
+      }
+      expect(dispose.mock.contexts).toEqual([app.fileIndex]);
+    } finally {
+      init.mockRestore();
+      dispose.mockRestore();
+      rmSync(workspaceRoot, { recursive: true, force: true });
+    }
   });
 
   describe('lock file cleanup on graceful shutdown', () => {
