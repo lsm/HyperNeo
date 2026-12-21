@@ -109,7 +109,12 @@ export function createPair2Route({
       const identity = await mayApprove(req, remoteAddress);
       if (!identity) return answer(403, { error: 'not_allowed' });
       return answer(200, {
-        requests: await db.call(pairingRequestReads, 'pendingForApproval', now()),
+        requests: await db.call(
+          pairingRequestReads,
+          'pendingForApproval',
+          now(),
+          peer ? url.searchParams.get('after') : null
+        ),
       });
     }
     const knownPath = [
@@ -148,13 +153,15 @@ export function createPair2Route({
     if (url.pathname === '/pair2/request') {
       const identity = await admitHuman(req, remoteAddress);
       if (!identity) return answer(403, { error: 'not_allowed' });
-      if (url.searchParams.get('relayOnly') === '1')
-        return answer(404, { error: 'relay_unavailable' });
+      const relayOnly = url.searchParams.get('relayOnly') === '1';
+      const issue = relayInvitation?.(req, remoteAddress);
+      if (relayOnly && !issue) return answer(404, { error: 'relay_unavailable' });
       const ticket = await db.call(pairingRequestWrites, 'createRequest', now());
-      const relay = await relayInvitation?.(
-        req,
-        remoteAddress
-      )?.({ requestId: ticket.requestId }).catch(() => undefined);
+      const relay = await issue?.({ requestId: ticket.requestId }).catch(() => undefined);
+      if (relayOnly && !relay) {
+        await db.call(pairingRequestWrites, 'cancelRequest', ticket.requestId, now());
+        return answer(404, { error: 'relay_unavailable' });
+      }
       return answer(200, relay ? { ...ticket, relay } : ticket);
     }
 

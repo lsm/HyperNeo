@@ -32,7 +32,7 @@ try {
   });
   assert.notEqual(app.server.port, 8399);
   await app.jobProcessor.stop();
-  const pin = { peer: p.peer, credential };
+  const pin = { peer: p.peer, credential, host: 'relay', target: null, deviceId: null };
   const deviceCredential = randomBytes(32).toString('hex');
   const daemonReady = Promise.withResolvers<void>();
   stop = startRelayTunnel({
@@ -48,8 +48,8 @@ try {
     signingKey: e.key,
     staticSeed: e.seed,
     pin: (id) => (id === p.id.toString('hex') ? pin : undefined),
-    authenticate: async (id, token) =>
-      id === p.id.toString('hex') && token === deviceCredential
+    authenticate: async (token) =>
+      token === deviceCredential
         ? { value: { connectionSessionId: randomBytes(16).toString('hex') } }
         : { reason: 'refused' },
     handlers: createWebSocketHandlers(app.transport, app.sessionManager),
