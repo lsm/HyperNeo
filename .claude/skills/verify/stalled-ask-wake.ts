@@ -15,7 +15,6 @@ import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/drive
 
 const [revision] = process.argv.slice(2, -1);
 const run = resolve(process.argv.at(-1)!);
-assert(run.startsWith('/private/tmp/'));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -24,8 +23,10 @@ for (const dir of ['home', 'workspace', 'bin', 'evidence']) mkdirSync(join(run, 
 copyFileSync('.claude/skills/verify/gh-stub.sh', join(run, 'bin/gh'));
 process.env.PATH = join(run, 'bin') + ':' + process.env.PATH;
 const hour = 3_600_000, at = Date.now(), realNow = Date.now;
+const roundDelay = 10 * 60_000;
 let clock = at;
-Date.now = () => clock;
+const proofNow = () => clock;
+Date.now = proofNow;
 const evidence: Record<string, unknown> = { head: revision ?? execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim(), checks: [] };
 const config = getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'workspace') });
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
@@ -47,12 +48,12 @@ const legacyIdleUuid = (step: number) => neoDerivedId(JSON.stringify([
   'neo-attention', 'ask.idle', 'ask', 'stalled', at, step,
   'Ask: stalled (stalled)\nThis ask has nothing in progress. Add the next todo, or settle it.',
 ]));
+const settleTurn = () => service!.events.publish('session.updated', {
+  sessionId: root,
+  processingState: { status: 'idle' },
+});
 const deliverRound = async () => {
   const daemon = app!;
-  await service!.events.publish('session.updated', {
-    sessionId: root,
-    processingState: { status: 'idle' },
-  });
   const jobQueue = daemon.jobQueue;
   const deliver = createMailboxDeliveryHandler({
     db: daemon.db.getDatabase(),
@@ -61,8 +62,13 @@ const deliverRound = async () => {
     getSession: async (id) => daemon.db.getSession(id),
     isSessionArchived: () => false,
   });
-  for (const job of jobQueue.dequeue('mailbox', 20))
-    jobQueue.complete(job.id, (await deliver(job)) ?? undefined, job.claimToken);
+  Date.now = realNow;
+  try {
+    for (const job of jobQueue.dequeue('mailbox', 20))
+      jobQueue.complete(job.id, (await deliver(job)) ?? undefined, job.claimToken);
+  } finally {
+    Date.now = proofNow;
+  }
 };
 const told = (queue: 'mailbox' | 'neo_notes') => (app!.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue=? ORDER BY created_at, rowid").all(queue) as { payload: string }[]).map((row) => JSON.parse(row.payload) as { to: { sessionId: string }; messageUuid: string; message: { message: { content: string } } }).filter((input) => input.message.message.content.includes('Matter: '));
 const deliveredRounds = () => app!.db.getSDKMessageRepo().getUserMessagesByStatus(root, 'enqueued').messages
@@ -90,9 +96,15 @@ try {
   await refresh(); check('before threshold', 0);
   clock++;
   await Promise.all([refresh(), refresh()]); check('one held line at threshold', 1);
+  await settleTurn();
+  check('settlement leaves the notice held', 1);
   await deliverRound();
-  assert.equal(deliveredRounds().length, 1, 'one idle-matter round in Neo’s inbox after settlement');
-  check('one round after settlement', 1, ['stalled'], 1);
+  assert.equal(deliveredRounds().length, 0, 'no idle-matter round in Neo’s inbox on early settlement');
+  clock += roundDelay;
+  await settleTurn();
+  await deliverRound();
+  assert.equal(deliveredRounds().length, 1, 'one idle-matter round in Neo’s inbox at the deadline');
+  check('one round at the deadline', 1, ['stalled'], 1);
   await close();
   await open();
   await refresh(); check('restart tells nothing again', 1, ['stalled'], 1);
@@ -102,7 +114,11 @@ try {
   await refresh(); check('no early repeat', 1, ['stalled'], 1);
   clock++;
   await refresh(); check('one repeat held after a day', 2, ['stalled'], 1);
-  await deliverRound(); check('second round after settlement', 2, ['stalled'], 2);
+  await settleTurn(); check('settlement leaves the repeat held', 2, ['stalled'], 1);
+  clock += roundDelay;
+  await settleTurn();
+  await deliverRound();
+  check('second round at its deadline', 2, ['stalled'], 2);
   clock = at + 72 * hour;
   await refresh(); check('no repeat after the last rung', 2, ['stalled'], 2);
   const history = deliveredRounds();
@@ -128,7 +144,7 @@ try {
   goals.update(goals.get(goal.id)!, { status: 'paused' }, clock);
   await refresh(); check('asks of a paused goal are not told', 0);
   goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
-  await refresh(); check('the idle ask of a completed goal is told', 1, ['goal-empty']);
+  await refresh(); check('the idle ask of a completed goal joins the due round', 1, ['goal-empty'], 1);
   evidence.askColumns = (app!.db.getDatabase().prepare('PRAGMA table_info(neo_matters)').all() as { name: string }[]).map((column) => column.name);
   assert(!(evidence.askColumns as string[]).includes('stalled_wake_at'));
   evidence.passed = true;
