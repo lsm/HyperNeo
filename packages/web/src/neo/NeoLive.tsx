@@ -1633,6 +1633,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               onRebindPreview={() => bindPreview(previewCandidate)}
               onPreviewCapture={() => bindPreview(previewContext)}
               onCancelPreview={() => bindPreview()}
+              onVoiceSend={scrollToBottom}
               onCancelQuote={() => setQuoted(null)}
               key={neo.sessionId}
               store={neo.store}

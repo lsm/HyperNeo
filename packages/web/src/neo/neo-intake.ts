@@ -318,6 +318,7 @@ export type NeoPendingAsk = {
   previewContext?: NeoPreviewReference;
   createdAt: string;
   state: 'sending' | 'accepted' | 'failed';
+  voice?: 'transcribing' | 'transcribed';
   reason?: string;
 };
 

@@ -95,7 +95,9 @@ export function NeoComposer({
   previewCandidate,
   onRebindPreview,
   onPreviewCapture,
+  onVoiceSend,
 }: {
+  onVoiceSend?: () => void;
   previewContext?: NeoPreviewReference;
   onCancelPreview?: () => void;
   previewCandidate?: NeoPreviewReference;
@@ -598,7 +600,10 @@ export function NeoComposer({
               connected={connected}
               draftText={draft}
               onTranscript={onTranscript}
-              onPrepareSend={() => snapshotVoiceSend(draft, attachments.files, quote, boundPreview)}
+              onPrepareSend={() => {
+                onVoiceSend?.();
+                return snapshotVoiceSend(draft, attachments.files, quote, boundPreview);
+              }}
               onSendVoice={async (text, recordId) => {
                 const record = await getVoiceRecord(recordId);
                 if (!record) return { kind: 'unconfirmed' } as const;

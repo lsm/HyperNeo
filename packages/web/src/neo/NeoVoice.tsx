@@ -16,6 +16,7 @@ import {
 } from '../lib/voice/voice-audio-store.ts';
 import {
   beginInteractiveVoiceSubmit,
+  combineVoiceSubmission,
   cancelVoiceTranscription,
   endInteractiveVoiceSubmit,
   markVoiceAudioBusy,
@@ -33,6 +34,7 @@ import { Spinner } from '../components/ui/Spinner.tsx';
 import { PendingVoiceAudioTray } from '../components/voice/PendingVoiceAudioTray.tsx';
 import { Button } from '../components/ui/Button.tsx';
 import { NeoIcon } from './NeoIcon.tsx';
+import { keepNeoVoiceSends, markNeoVoiceSend, showNeoVoiceSend } from './neo-voice-sends.ts';
 import { t } from '../lib/i18n/index.ts';
 import { toast } from '../lib/toast.ts';
 import { useNeoVoiceSettings } from './useNeoVoiceSettings.ts';
@@ -158,6 +160,24 @@ export function NeoVoice({
     }
   }
 
+  function showSend(task: VoiceTask, captured: VoiceSendSnapshot & { sendText?: string }) {
+    showNeoVoiceSend(
+      { ...captured, id: task.id, sessionId, door },
+      captured.sendText ??
+        combineVoiceSubmission(
+          captured.sendDraft ?? '',
+          task.live?.text.value ?? '',
+          captured.sendContext?.suffix
+        ),
+      captured.sendText === undefined ? 'transcribing' : 'transcribed'
+    );
+  }
+
+  function failSend(id: string, message: string) {
+    markNeoVoiceSend(id, 'failed', message);
+    onError(message);
+  }
+
   async function deliverSendIntent(task: { delivering: boolean }, recordId: string, text: string) {
     task.delivering = true;
     updateBackground();
@@ -168,7 +188,7 @@ export function NeoVoice({
       onError(outcome.reason);
       if (outcome.retained) return;
     } else if (outcome.kind === 'unconfirmed') {
-      onError('Could not send that recording. It is saved below so you can retry.');
+      failSend(recordId, 'Could not send that recording. It is saved below so you can retry.');
       return;
     }
     await deleteVoiceRecord(recordId);
@@ -198,6 +218,7 @@ export function NeoVoice({
         ? (delivery.current.onPrepareSend?.() ?? recordingDraft.current ?? captureDraft())
         : (recordingDraft.current ?? captureDraft()));
     if (!entry) recordingDraft.current = null;
+    if (intent === 'send') showSend(task, captured);
     try {
       if (intent === 'send' && entry?.sendText) {
         await deliverSendIntent(task, entry.id, entry.sendText);
@@ -249,7 +270,10 @@ export function NeoVoice({
           const upgraded = task.upgrade ? await task.upgrade : true;
           if (task.cancelled) return;
           if (!upgraded) {
-            onError('Could not save the send request. Your recording is kept so you can retry.');
+            failSend(
+              id,
+              'Could not save the send request. Your recording is kept so you can retry.'
+            );
             return;
           }
           if (task.intent === 'send') {
@@ -266,7 +290,8 @@ export function NeoVoice({
       } else if (result.kind === 'silent-recording')
         onError('I didn’t hear anything. Try speaking closer to the microphone.');
       else
-        onError(
+        failSend(
+          id,
           `${result.message}${result.persisted && !result.dequeued ? ' Your recording is saved below. You can retry.' : ''}`
         );
     } catch (error) {
@@ -274,7 +299,10 @@ export function NeoVoice({
       if (error instanceof Error && error.message === VOICE_DISCONNECTED_HANDOFF) {
         toast.info('Recording saved. Transcription will resume when reconnected.');
       } else {
-        onError(error instanceof Error ? error.message : 'Could not transcribe the recording.');
+        failSend(
+          id,
+          error instanceof Error ? error.message : 'Could not transcribe the recording.'
+        );
       }
     } finally {
       persisted();
@@ -299,6 +327,7 @@ export function NeoVoice({
   async function cancelTranscription(task: VoiceTask) {
     if (task.cancelled || task.delivering) return;
     task.cancelled = true;
+    keepNeoVoiceSends((ask) => ask.requestId !== task.id);
     void task.live?.cancel();
     try {
       await task.persisted;
@@ -330,6 +359,7 @@ export function NeoVoice({
       task.intent = 'send';
       updateBackground();
       const snapshot = delivery.current.onPrepareSend?.() ?? captureDraft();
+      showSend(task, snapshot);
       task.upgrade = task.persisted
         .then(() => queuePendingVoiceSend(task.id, snapshot))
         .catch(() => false);

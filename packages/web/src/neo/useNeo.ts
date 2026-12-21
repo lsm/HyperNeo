@@ -17,6 +17,7 @@ import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type NeoTodoControl, neoTodoControlCall } from './todo-controls.ts';
 import { SessionStore } from '../lib/session-store.ts';
 import { createNeoIntakeClient, type NeoPendingAsk } from './neo-intake.ts';
+import { keepNeoVoiceSends, neoVoiceSends } from './neo-voice-sends.ts';
 import { readNeoConversationAsks } from './conversation-ask-client.ts';
 import { readNeoPublications } from './publication-client.ts';
 import { useNeoTimeline } from './useNeoTimeline.ts';
@@ -39,8 +40,11 @@ export function useNeo() {
   const timeline = useNeoTimeline(snapshot?.sessionId ?? null);
   const { asks, publications, answeredCards } = timeline;
   useEffect(() => {
-    intake.settle(new Set(asks.items.map((ask) => ask.requestId)));
+    const delivered = new Set(asks.items.map((ask) => ask.requestId));
+    intake.settle(delivered);
+    keepNeoVoiceSends((ask) => ask.state !== 'accepted' || !delivered.has(ask.requestId));
   }, [asks.items, intake]);
+  useEffect(() => keepNeoVoiceSends((ask) => ask.state !== 'accepted'), []);
   const [sessionId, setSessionId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [busyWork, setBusyWork] = useState<string | null>(null);
@@ -324,7 +328,9 @@ export function useNeo() {
     holdQuestion,
     discardQuestion,
     send: intake.send,
-    pendingAsks: pendingAsks.filter((ask) => ask.sessionId === sessionId),
+    pendingAsks: [...pendingAsks, ...neoVoiceSends.value]
+      .filter((ask) => ask.sessionId === sessionId)
+      .sort((a, b) => a.createdAt.localeCompare(b.createdAt)),
     retrySend: intake.retry,
     discardSend: intake.discard,
     sendRequestId: intake.requestIdFor,
