@@ -121,7 +121,7 @@ try {
   const before = await rpc<Result<WorkDetail>>('work.status');
   assert(before.ok && !before.value.remoteControl && !before.value.remoteLink, JSON.stringify(before));
   const readEvents = (): { kind: string; id?: string; helper?: string; text?: string; target?: string }[] =>
-    readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').trim().split('\n')
+    readFileSync(join(evidence, 'native-events.jsonl'), 'utf8').split('\n').slice(0, -1)
       .map((line) => JSON.parse(line));
   const background = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
   assert.equal(background.remoteControl, 'on');

@@ -399,6 +399,7 @@ describe('PairPhoneFlow with pairing v2', () => {
     render(<PairPhoneFlow pollMs={5000} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
     await screen.findByText('LEGACY2345');
+    expect(screen.getByText(/if this daemon has pairing v2 enabled/i)).toBeTruthy();
     expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
     expect(posted).toEqual([]);
   });

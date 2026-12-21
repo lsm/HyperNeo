@@ -28,7 +28,7 @@ type Seen = { state: string; name: string | null };
 
 type Flow =
   | { kind: 'idle' | 'starting' }
-  | { kind: 'waiting'; code: string; expiresAt: number; pending: boolean }
+  | { kind: 'waiting'; code: string; expiresAt: number; pending: boolean; showQrHelp: boolean }
   | {
       kind: 'qr';
       requestId: string;
@@ -197,7 +197,13 @@ export function PairPhoneFlow({
       return;
     }
     const { code, expiresAt, approval } = created;
-    setFlow({ kind: 'waiting', code, expiresAt, pending: approval === 'pending' });
+    setFlow({
+      kind: 'waiting',
+      code,
+      expiresAt,
+      pending: approval === 'pending',
+      showQrHelp: !addressOnly && !address,
+    });
     const baseline = await call<Listed>('device.list').catch(() => null);
     if (!baseline?.ok) {
       if (!controller.signal.aborted) setFlow({ kind: 'failed', message: UNREACHABLE });
@@ -249,6 +255,13 @@ export function PairPhoneFlow({
         {flow.kind === 'starting' && <p class="text-fg-muted">Making a pairing code...</p>}
         {flow.kind === 'waiting' && (
           <>
+            {flow.showQrHelp && (
+              <p class="text-fg-muted">
+                If this daemon has pairing v2 enabled, you can get a QR code by opening this page
+                over HTTPS, for example with Tailscale Serve, or on the daemon’s computer when Relay
+                is connected.
+              </p>
+            )}
             <ol class="list-decimal space-y-3 pl-5">
               <li>
                 <p class="text-fg-muted">
