@@ -1,8 +1,9 @@
-import { createHash } from 'node:crypto';
-import { mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loginRelayDevice } from '../../../../src/lib/relay/relay-device-login.ts';
 import { relayEnrollmentFor } from '../../../../src/lib/relay/relay-enrollment.ts';
 import { Database } from '../../../../src/storage/database.ts';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
@@ -53,7 +54,7 @@ describe('relayEnrollmentFor', () => {
     expect(relayEnrollmentFor(new Database(':memory:'))).toBeUndefined();
   });
 
-  function observeRelay() {
+  function observeRelay(oauth?: (url: URL, init: RequestInit) => Response) {
     let nextId = 0;
     const requests: { url: string; authorization: string | null }[] = [];
     vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
@@ -61,6 +62,7 @@ describe('relayEnrollmentFor', () => {
         url: url.href,
         authorization: new Headers(init.headers).get('authorization'),
       });
+      if (oauth && url.pathname.startsWith('/oauth/')) return oauth(url, init);
       if (url.pathname === '/v1/endpoints') {
         const body = JSON.parse(String(init.body)) as { signing_public_key: string };
         return Response.json({
@@ -75,6 +77,52 @@ describe('relayEnrollmentFor', () => {
     });
     return requests;
   }
+
+  it('uses the account issued by device login to create a pairing invitation', async () => {
+    vi.stubEnv('HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE', undefined);
+    const accessToken = randomUUID();
+    const deviceCode = randomUUID();
+    const verificationUri = `${origin}/oauth/device`;
+    const requests = observeRelay((url, init) => {
+      expect(init.method).toBe('POST');
+      const form = new URLSearchParams(String(init.body));
+      expect(form.get('client_id')).toBe('test-cli');
+      if (url.pathname === '/oauth/device/code') {
+        return Response.json({
+          device_code: deviceCode,
+          user_code: 'TEST-CODE',
+          verification_uri: verificationUri,
+          expires_in: 30,
+          interval: 1,
+        });
+      }
+      expect(url.pathname).toBe('/oauth/token');
+      expect(form.get('grant_type')).toBe('urn:ietf:params:oauth:grant-type:device_code');
+      expect(form.get('device_code')).toBe(deviceCode);
+      return Response.json({ access_token: accessToken, token_type: 'Bearer', expires_in: 60 });
+    });
+    const present = vi.fn();
+    await loginRelayDevice({
+      origin: new URL(origin),
+      clientId: 'test-cli',
+      directory: data,
+      present,
+      signal: new AbortController().signal,
+    });
+    expect(present).toHaveBeenCalledExactlyOnceWith(verificationUri, 'TEST-CODE');
+    expect((await stat(join(data, 'relay-account.json'))).mode & 0o777).toBe(0o600);
+
+    const { db, draft } = await createStore();
+    expect(await relayEnrollmentFor(db)!.issue(draft())).toMatchObject({
+      credential_id: '1'.padStart(64, '0'),
+    });
+    expect(requests).toEqual([
+      { url: `${origin}/oauth/device/code`, authorization: null },
+      { url: `${origin}/oauth/token`, authorization: null },
+      { url: `${origin}/v1/endpoints`, authorization: `Bearer ${accessToken}` },
+      { url: `${origin}/v1/join-credentials`, authorization: `Bearer ${accessToken}` },
+    ]);
+  });
 
   it('reuses registration and reads the current token for each invitation', async () => {
     const requests = observeRelay();
