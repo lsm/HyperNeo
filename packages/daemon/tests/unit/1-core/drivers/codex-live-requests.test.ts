@@ -271,6 +271,33 @@ describe('createCodexLiveRequests', () => {
     await live.close();
   });
 
+  test('an answered thread cannot reset backoff while another resume is unanswered', async () => {
+    const h = harness([{ threadId: 'healthy' }, { threadId: 'stuck' }]);
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    try {
+      for (const delay of [1_000, 2_000, 4_000]) {
+        const server = h.server();
+        const healthy = server.take('thread/resume');
+        const stuck = server.take('thread/resume');
+        expect(healthy.threadId).toBe('healthy');
+        expect(stuck.threadId).toBe('stuck');
+        healthy.resolve(thread(waiting));
+        await tick();
+        stuck.reject(new Error('thread/resume got no answer'));
+        await tick();
+        expect(await h.fire()).toBe(delay);
+      }
+      h.server().take('thread/resume').resolve(thread(waiting));
+      h.server().take('thread/resume').resolve(thread(waiting));
+      await tick();
+      h.server().close();
+      expect(await h.fire()).toBe(1_000);
+    } finally {
+      await live.close();
+    }
+  });
+
   test('an unsubscribe timeout reconnects', async () => {
     const h = harness();
     const live = createCodexLiveRequests(h.deps);
