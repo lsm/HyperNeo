@@ -89179,6 +89179,9 @@
               "id"
             ],
             "type": "object"
+          },
+          "withoutHelper": {
+            "type": "boolean"
           }
         },
         "required": [

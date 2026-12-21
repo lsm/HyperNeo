@@ -1721,18 +1721,27 @@ export async function readWorkStatus(
   return result.ok ? { ok: true, value: stampWork(result.value, route.daemon) } : result;
 }
 
+const RemoteControlInputSchema = WorkRefInputSchema.extend({
+  withoutHelper: z.boolean().optional(),
+});
+type RemoteControlInput = z.infer<typeof RemoteControlInputSchema>;
+
 async function remoteControlWork(
   route: Route<'remoteControl'>,
-  input: RefInput,
+  input: RemoteControlInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
 ): Promise<z.infer<typeof RemoteControlWorkResultSchema>> {
   if ('local' in route)
-    return route.local(input.ref, { from: selectMessageOrigin(caller), caller });
+    return route.local(input.ref, {
+      from: selectMessageOrigin(caller),
+      caller,
+      withoutHelper: input.withoutHelper,
+    });
   return forwardWork(
     route.daemon,
     'work.remoteControl',
-    { ref: localRef(input.ref) },
+    { ref: localRef(input.ref), ...(input.withoutHelper && { withoutHelper: true }) },
     RemoteControlWorkResultSchema,
     deps.remote,
     REMOTE_SEND_TIMEOUT_MS
@@ -2199,14 +2208,15 @@ const runStopWork = (superpipe({})('work.stop') as PipelineAPI)
 const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI)
   .input(['input', 'caller', 'deps'])
   .pipe(
-    (input: RefInput, deps: WorkVerbDeps) => pickRoute('remoteControl', input.ref, deps.adapters()),
+    (input: RemoteControlInput, deps: WorkVerbDeps) =>
+      pickRoute('remoteControl', input.ref, deps.adapters()),
     ['input', 'deps'],
     'result:outcome'
   )
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
   .pipe(remoteControlWork, ['outcome', 'input', 'caller', 'deps'], 'outcome')
   .endAsync('outcome') as (
-  input: RefInput,
+  input: RemoteControlInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
 ) => Promise<z.infer<typeof RemoteControlWorkResultSchema>>;
@@ -2407,7 +2417,7 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
     defineOperation({
       name: 'work.remoteControl',
       description: neoToolDescription('work.remoteControl'),
-      inputSchema: WorkRefInputSchema,
+      inputSchema: RemoteControlInputSchema,
       resultSchema: RemoteControlWorkResultSchema,
       policy: { safetyClass: 'mutate' },
       execute: (input, caller) => runRemoteControlWork(input, caller, deps),

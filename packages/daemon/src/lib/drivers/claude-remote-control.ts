@@ -55,7 +55,11 @@ import {
 import { startInBackground } from './claude-background-start.ts';
 import { retireOtherLogins } from './claude-helper-login.ts';
 import { claudePendingTool, ensureClaudeHelperRules } from './claude-helper-permissions.ts';
-import { requireClaudePeerOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
+import {
+  idleDesktopSpare,
+  requireClaudePeerOwner,
+  type ClaudeSessionIdentity,
+} from './claude-session-owner.ts';
 import { readTailLines } from './transcript-tail.ts';
 import { reject } from './work-operations.ts';
 
@@ -1030,7 +1034,13 @@ async function ensureNativeRemoteControl(
   }
 }
 
-async function probeRunningSessions(deps: ClaudeDesktopAdapterDeps) {
+async function probeRunningSessions(deps: ClaudeDesktopAdapterDeps, context?: WorkCallContext) {
+  if (context?.withoutHelper) {
+    const live = await probeLiveClaudeSessions({
+      liveSessions: deps.liveSessionsCurrent ?? deps.liveSessions,
+    });
+    return { live, current: 'value' in live ? live.value : [] };
+  }
   const [live, current] = await Promise.all([
     probeLiveClaudeSessions(deps),
     deps.liveSessionsCurrent?.().catch((): readonly ClaudeLiveSession[] => []),
@@ -1060,7 +1070,7 @@ async function answerRunningLink(
 export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure') as PipelineAPI)
   .input(['target', 'deps', 'cache', 'context'])
   .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
-  .pipe(probeRunningSessions, 'deps', ['live', 'current'])
+  .pipe(probeRunningSessions, ['deps', 'context'], ['live', 'current'])
   .pipe(runningSession, ['target', 'records', 'current'], 'running')
   .pipe(answerRunningLink, ['running', 'deps'], 'result:outcome')
   .pipe(
@@ -1071,6 +1081,26 @@ export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure'
       deps: ClaudeDesktopAdapterDeps,
       context: WorkCallContext | undefined
     ): Promise<EnsuredRemoteControl> => {
+      if (context?.withoutHelper) {
+        const found = remoteControlRecord(target, records);
+        if ('state' in found) return { state: found.state, delivered: false };
+        if ('reason' in found) return found.reason;
+        if ('reason' in live) return live.reason;
+        const active = live.value.filter(
+          (session) => session.sessionId === found.value.cliSessionId && !idleDesktopSpare(session)
+        );
+        if (!active.length) return startInBackground(found.value, deps);
+        const owner = requireClaudePeerOwner(found.value.cliSessionId, active);
+        if ('reason' in owner) return owner.reason;
+        if (owner.value.owner === 'cli') {
+          const outside = requireNoOutsideTurn(target, records, active);
+          if ('reason' in outside) return outside.reason;
+        }
+        return reject(
+          'not_delivered',
+          'This session is running in Claude Desktop without a verified link. Turn on Remote Control in Claude Desktop and try again.'
+        );
+      }
       const sessions = 'value' in live ? live.value : [];
       const workers = await readSlotWorkers(records, sessions, deps);
       const plan = planClaudeRemoteControl(

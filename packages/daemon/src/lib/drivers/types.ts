@@ -417,6 +417,7 @@ export interface StartRequest {
 }
 
 export interface WorkCallContext {
+  withoutHelper?: boolean;
   from: string;
   caller: OperationCaller;
   idempotencyKey?: string;

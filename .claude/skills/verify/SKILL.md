@@ -106,9 +106,9 @@ For assistant and Neo photos, check [both message galleries](journeys/web-assist
 For session photos and Read images, check [one paged row](journeys/web-session-photo-row.md).
 For web conversation media tiles, check [media-list tiles](journeys/web-conversation-media-6b.md).
 
-For Open during a Claude CLI turn or a stopped helper, check [retry feedback](journeys/claude-open-feedback.md).
+For phone Open on a Claude Desktop session, check [direct remote links](journeys/claude-phone-open.md).
 
-For Open starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
+For explicit Remote Control starting a stopped helper through a running Desktop starter, check [the starter live check](journeys/claude-open-through-starter.md).
 
 For archive choosing a saved helper whose folder is gone, check [the folderless helper check](journeys/claude-archive-folderless-helper.md).
 
