@@ -6,6 +6,10 @@ export const runMigration598 = (
 )
   .input('db')
   .pipe((db: Database) => {
+    if (
+      !db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'job_queue'").get()
+    )
+      return;
     db.exec(`
       DELETE FROM job_queue
       WHERE queue IN ('work.feed.claude', 'work.feed.codex', 'usage.ingest')
