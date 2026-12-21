@@ -579,7 +579,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     );
 
   const startRank = async (
-    { draft, target, scope: placement }: StartInput,
+    { draft, target, scope: placement, providerNamed }: StartInput,
     withJudge: boolean
   ): Promise<StartOutput> => {
     const repo =
@@ -729,7 +729,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       catalog,
       peers,
       pinned: target.effort ? 'effort' : model ? 'model' : undefined,
-      named: !!provider,
+      named: !!providerNamed,
     });
     let ranking = ranked;
     let judgeTokens;
@@ -780,7 +780,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? (unread ? 'the model list could not be read, so no model was offered; retry once the app server answers or save a route or tier' : 'no matching models')}).`,
       };
     const warning =
-      withJudge && provider
+      withJudge && provider && providerNamed
         ? await namedProviderWarning({ draft, target, scope: placement }, ranking, provider)
         : undefined;
     return {

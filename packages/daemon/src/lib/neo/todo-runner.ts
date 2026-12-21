@@ -1020,6 +1020,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       const draft = todo;
       const selected = await ranker.rankStart({
         draft,
+        providerNamed: !!routing.providerPinned,
         target: {
           ...target,
           provider: routing.providerPinned ? target.provider : undefined,

@@ -216,6 +216,7 @@ describe('rankStart with the model judge', () => {
     const selected = await routing.rankStart!({
       draft,
       target: { ...target, provider: 'anthropic' },
+      providerNamed: true,
       scope: {},
     });
     expect(selected).toMatchObject({ provider: 'anthropic' });
@@ -226,13 +227,21 @@ describe('rankStart with the model judge', () => {
     const spent = await routing.rankStart!({
       draft,
       target: { ...target, provider: 'anthropic' },
+      providerNamed: true,
       scope: {},
     });
     expect(spent).toMatchObject({ provider: 'anthropic' });
     expect('warning' in spent ? spent.warning : '').toContain('a window is used up');
+    const adapterDefault = await routing.rankStart!({
+      draft,
+      target: { ...target, provider: 'anthropic' },
+      scope: {},
+    });
+    expect(adapterDefault).toMatchObject({ reason: expect.stringContaining('usage exhausted') });
     const quiet = await routing.rankStart!({
       draft,
       target: { ...target, provider: 'anthropic-codex' },
+      providerNamed: true,
       scope: {},
     });
     expect('warning' in quiet).toBe(false);
