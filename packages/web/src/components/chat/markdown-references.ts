@@ -34,8 +34,20 @@ export function markPreviewReferences(
   labels: ReadonlyMap<string, { path: string; label: string }> = new Map()
 ) {
   if (references.length === 0 && labels.size === 0) return;
-  const clickable = new Set(references);
-  const wanted = new Set([...references, ...labels.keys()]);
+  const external = new Set(references.filter((reference) => /^https?:\/\//i.test(reference)));
+  container.querySelectorAll('code').forEach((code) => {
+    const reference = code.textContent ?? '';
+    if (code.closest('a, pre') || !external.has(reference)) return;
+    const anchor = document.createElement('a');
+    anchor.href = reference;
+    anchor.target = '_blank';
+    anchor.rel = 'noopener noreferrer';
+    code.replaceWith(anchor);
+    anchor.append(code);
+  });
+  const clickable = new Set(references.filter((reference) => !external.has(reference)));
+  const wanted = new Set([...clickable, ...labels.keys()]);
+  if (wanted.size === 0) return;
   const apply = (element: Element, reference: string) => {
     const display = labels.get(reference);
     if (display && (element.textContent === reference || element.textContent === display.path)) {

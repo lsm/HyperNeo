@@ -275,6 +275,8 @@ function transformMarkdownUrlNodes(node: MarkdownImageNode, insideAnchor = false
       if (typeof href === 'string' && !isAllowedMarkdownUrl(href, 'link')) {
         child.tagName = 'span';
         child.properties = isMarkdownFileReference(href) ? { dataMarkdownFileReference: href } : {};
+      } else if (typeof href === 'string' && /^https?:\/\//i.test(href)) {
+        child.properties = { ...child.properties, target: '_blank', rel: 'noopener noreferrer' };
       }
     }
     transformMarkdownUrlNodes(child, insideAnchor || child.tagName === 'a');
