@@ -8748,6 +8748,10 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "address": {
+            "maxLength": 2048,
+            "type": "string"
+          },
           "confirm": {
             "const": "two-way",
             "type": "string"

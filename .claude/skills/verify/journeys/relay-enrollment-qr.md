@@ -19,13 +19,14 @@ VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 To drive the Settings page, build the web bundle for this checkout and make it
 available at the CLI's web asset path. Pass `NODE_PATH` for Playwright and
 `VERIFY_BROWSER` for Chromium on macOS. The helper restarts through the CLI,
-opens Settings, decodes the on-screen QR and uses Pair by address to return to
-the typed code.
+opens Settings over HTTP to check for typed pairing, then opens it through a
+local HTTPS proxy and decodes the combined QR. Pair by address cancels the QR
+and returns to the typed code.
 
-The run should exit zero. The loopback page, the trusted HTTPS route and the
-local terminal get invitations for the same endpoint with one registration.
-Each invitation has a distinct join credential. When relay-only terminal
-pairing fails, the pending code list stays the same. Plain LAN HTTP receives
-the address pairing data alone. The browser prints its decoded-QR result
+The run should exit zero. Trusted HTTPS and the local terminal get invitations
+for the same endpoint with one registration. Each invitation has a distinct
+join credential. The daemon refuses relay-only QR requests until phone
+redemption is available. Plain HTTP uses typed pairing. An HTTPS code remains
+available when the relay is down. The browser prints its decoded-QR result
 without the payload, and the log confirms both processes stopped. Phone
 redemption, relay approval and media have later journeys.

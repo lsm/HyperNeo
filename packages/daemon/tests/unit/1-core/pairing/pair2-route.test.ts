@@ -148,20 +148,17 @@ describe('pairing v2 one-time request route', () => {
     expect(writer.prepare('SELECT id FROM pairing_requests').all()).toEqual([]);
   });
 
-  test('a relay-only issuance failure cancels the ticket committed before the relay call', async () => {
-    let pendingId: string | undefined;
+  test('a configured relay cannot issue a relay-only request', async () => {
+    let invitations = 0;
     issueRelayInvitation = async () => {
-      const row = writer
-        .prepare('SELECT id FROM pairing_requests WHERE cancelled_at IS NULL')
-        .get() as { id: string } | null;
-      pendingId = row?.id;
+      invitations++;
       throw new Error('synthetic relay failure');
     };
     const res = await post('/pair2/request?relayOnly=1', {});
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'relay_unavailable' });
-    expect(pendingId).toBeTruthy();
-    expect(await (await status(pendingId!)).json()).toMatchObject({ state: 'cancelled' });
+    expect(invitations).toBe(0);
+    expect(writer.prepare('SELECT id FROM pairing_requests').all()).toEqual([]);
   });
 
   test('a relay failure leaves the address pairing ticket usable', async () => {

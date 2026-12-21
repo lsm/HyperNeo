@@ -281,7 +281,7 @@ describe('PairPhoneFlow with pairing v2', () => {
       vi.fn(async (input: string, init?: RequestInit) => {
         const path = String(input);
         if (init?.method === 'POST') posted.push(path);
-        if (path === '/pair2/request' || (path === '/pair2/request?relayOnly=1' && relay))
+        if (path === '/pair2/request')
           return new Response(
             JSON.stringify({
               requestId: 'req-12345678',
@@ -403,31 +403,31 @@ describe('PairPhoneFlow with pairing v2', () => {
     expect(posted).toEqual([]);
   });
 
-  it('cancels the loopback relay QR before offering typed address pairing', async () => {
-    vi.stubGlobal('location', new URL('http://localhost:8484/settings?tab=devices'));
+  it('cancels the combined QR before offering typed address pairing', async () => {
     relay = { relay_host: 'relay.example' };
     render(<PairPhoneFlow pollMs={5000} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
     await screen.findByRole('img', { name: 'Pairing QR code' });
     expect(screen.getByText('Relay: relay.example')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(screen.getByText('https://mac.tailnet.ts.net:8443')).toBeTruthy();
     expect(invoked('device.pair.create')).toEqual([]);
 
     status = { ...status, state: 'cancelled' };
     fireEvent.click(screen.getByRole('button', { name: 'Pair by address' }));
     await screen.findByText('LEGACY2345');
-    expect(screen.getByText(/only works on this Mac/)).toBeTruthy();
     expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
-    expect(posted).toEqual(['/pair2/request?relayOnly=1', '/pair2/cancel']);
+    expect(posted).toEqual(['/pair2/request', '/pair2/cancel']);
   });
 
-  it('uses a typed code when the loopback relay invite is unavailable', async () => {
+  it('uses a typed code directly on loopback HTTP even when the relay is configured', async () => {
     vi.stubGlobal('location', new URL('http://localhost:8484/settings?tab=devices'));
+    relay = { relay_host: 'relay.example' };
     render(<PairPhoneFlow pollMs={5000} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
     await screen.findByText('LEGACY2345');
+    expect(screen.getByText(/only works on this Mac/)).toBeTruthy();
     expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
-    expect(posted).toEqual(['/pair2/request?relayOnly=1']);
+    expect(posted).toEqual([]);
   });
 
   it('keeps the code flow when the daemon has pairing v2 off', async () => {

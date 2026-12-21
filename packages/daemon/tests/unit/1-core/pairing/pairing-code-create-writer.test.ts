@@ -84,7 +84,12 @@ describe('pairing code creation writer admission', () => {
   });
   const count = () =>
     (writer.prepare('SELECT COUNT(*) AS n FROM pairing_codes').get() as { n: number }).n;
-  const relayOnly = { kind: 'human', confirm: 'two-way', qr: 'relay-only' };
+  const combined = {
+    kind: 'human',
+    confirm: 'two-way',
+    qr: 'combined',
+    address: 'https://daemon.example.ts.net',
+  };
 
   test('the first local code receipt follows committed approved code storage without main SQL', async () => {
     const outcome = await create();
@@ -168,7 +173,7 @@ describe('pairing code creation writer admission', () => {
       invitations++;
       throw new Error('synthetic relay failure');
     };
-    expect(await create(door, relayOnly, issue)).toMatchObject({
+    expect(await create(door, combined, issue)).toMatchObject({
       kind: 'failed',
       code: 'execution_failed',
       message: expect.stringContaining('synthetic code insert failure'),
@@ -186,7 +191,7 @@ describe('pairing code creation writer admission', () => {
       invitations++;
       throw new Error('synthetic relay failure');
     };
-    expect(await create(caller, { ...relayOnly, qr: 'combined' }, issue)).toMatchObject({
+    expect(await create(caller, combined, issue)).toMatchObject({
       kind: 'completed',
       value: { ok: false, reason: 'This action needs the user.' },
     });
@@ -195,19 +200,40 @@ describe('pairing code creation writer admission', () => {
     expect(mainSql).toBe(0);
   });
 
-  test('a relay-only failure discards the previously committed code through the writer', async () => {
+  test.each([
+    { ...combined, qr: 'relay-only' },
+    { ...combined, address: undefined },
+    { ...combined, address: 'http://daemon.example.ts.net' },
+  ])('refuses QR pairing without an eligible HTTPS fallback (%j)', async (input) => {
+    let invitations = 0;
+    const issue = async () => {
+      invitations++;
+      throw new Error('synthetic relay failure');
+    };
+    expect(await create(door, input, issue)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('HTTPS Tailscale address') },
+    });
+    expect(invitations).toBe(0);
+    expect(count()).toBe(0);
+  });
+
+  test('a relay failure leaves the committed two-way code available via HTTPS', async () => {
     const codes = () => writer.prepare('SELECT denied_at, expires_at FROM pairing_codes').all();
-    let atIssuance: unknown;
+    let atIssuance: ReturnType<typeof codes> = [];
     const issue = async () => {
       atIssuance = codes();
       throw new Error('synthetic relay failure');
     };
-    expect(await create(door, relayOnly, issue)).toMatchObject({
+    const outcome = await create(door, combined, issue);
+    expect(outcome).toMatchObject({
       kind: 'completed',
-      value: { ok: false, reason: expect.stringContaining('relay invitation is available') },
+      value: { ok: true, approval: 'pending' },
     });
+    if (outcome.kind !== 'completed') throw new Error(outcome.message);
+    expect(outcome.value).not.toHaveProperty('relay');
     expect(atIssuance).toEqual([{ denied_at: null, expires_at: now + PAIRING_CODE_TTL_MS }]);
-    expect(codes()).toEqual([{ denied_at: now, expires_at: now }]);
+    expect(codes()).toEqual(atIssuance);
     expect(mainSql).toBe(0);
   });
 

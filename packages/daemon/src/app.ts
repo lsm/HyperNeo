@@ -1439,6 +1439,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
           relayInvitation: (req, peer) =>
             issueRelayInvitation &&
+            req.headers.get('x-forwarded-proto') === 'https' &&
             judgeJoinTransport(
               req,
               peer,

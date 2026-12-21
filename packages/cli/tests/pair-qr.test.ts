@@ -184,6 +184,7 @@ describe('runPairQr', () => {
       confirm: 'two-way',
       name: 'Phone',
       qr: 'combined',
+      address: 'https://mac.example.ts.net',
     });
     expect(calls[3].input).toEqual({ codeId: 'c1', confirmCode: ' mrnv - jhmh ' });
     expect(out.join('\n')).not.toContain('????');
@@ -223,16 +224,13 @@ describe('runPairQr', () => {
     }
   );
 
-  test('requires a relay invitation without an HTTPS address', async () => {
+  test('offers typed pairing without creating a QR code when HTTPS is unavailable', async () => {
     const calls: string[] = [];
     const out: string[] = [];
     const code = await runPairQr(['--qr'], {
       call: async (name) => {
         calls.push(name);
-        return {
-          ok: false,
-          reason: 'No HTTPS Tailscale address or relay invitation is available.',
-        };
+        throw new Error('unexpected pairing operation');
       },
       tailscale: async () => null,
       ask: async () => '',
@@ -241,8 +239,8 @@ describe('runPairQr', () => {
       sleep: async () => {},
     });
     expect(code).toBe(1);
-    expect(calls).toEqual(['device.pair.create']);
-    expect(out.join('\n')).toContain('Tailscale');
+    expect(calls).toEqual([]);
+    expect(out.join('\n')).toContain('Run hyperneo pair to use a typed code.');
   });
 
   test('rejects flags it does not understand before making a code', async () => {

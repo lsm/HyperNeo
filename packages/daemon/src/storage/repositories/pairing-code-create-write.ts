@@ -70,15 +70,11 @@ class PairingCodeCreator {
   create(draft: Draft) {
     return commitCodeCreation(this.db, draft);
   }
-
-  discardUndelivered(codeId: string, now: number): void {
-    new DevicePairingRepository(this.db).deny(codeId, now);
-  }
 }
 
 export const pairingCodeCreateWrites = defineRepositoryOp(
   'pairing.createCode.write',
   'write',
   PairingCodeCreator,
-  ['create', 'discardUndelivered'] as const
+  ['create'] as const
 );

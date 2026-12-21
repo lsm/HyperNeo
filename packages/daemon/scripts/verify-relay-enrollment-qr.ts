@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFile, spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { promisify } from 'node:util';
 import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
@@ -124,6 +125,15 @@ try {
   assert.equal(blocked.value.ok, false);
   assert.match(blocked.value.reason, /HTTPS Tailscale address/);
   const combined = { ...relayOnly, qr: 'combined', address: secure };
+  const rpc = await promisify(execFile)(
+    process.execPath,
+    ['.claude/skills/verify/rpc.ts', 'device.pair.create', JSON.stringify(combined)],
+    { signal, env: { ...process.env, VERIFY_PORT: String(app.server.port) } }
+  );
+  assert.deepEqual(JSON.parse(rpc.stdout).reply, {
+    ok: false,
+    reason: 'This action needs the user.',
+  });
   const terminal = await door('device.pair.create', combined);
   assert.equal(terminal.kind, 'completed');
   assert(terminal.value.ok);

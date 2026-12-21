@@ -33,8 +33,8 @@ type Flow =
       kind: 'qr';
       requestId: string;
       image: string;
-      address: string | null;
-      link: string | null;
+      address: string;
+      link: string;
       relay: string | undefined;
       expiresAt: number;
       firstDevice: boolean;
@@ -129,14 +129,11 @@ export function PairPhoneFlow({
     return Boolean(ended);
   };
 
-  const watchQr = async (made: Made, address: string | null, signal: AbortSignal) => {
-    const link = address
-      ? `hyperneo://pair2?v=2&t=${encodeURIComponent(made.ticket)}&a=${encodeURIComponent(address)}`
-      : null;
+  const watchQr = async (made: Made, address: string, signal: AbortSignal) => {
+    const link = `hyperneo://pair2?v=2&t=${encodeURIComponent(made.ticket)}&a=${encodeURIComponent(address)}`;
     const content = made.relay
-      ? JSON.stringify({ v: 2, t: made.ticket, ...(address ? { a: address } : {}), ...made.relay })
+      ? JSON.stringify({ v: 2, t: made.ticket, a: address, ...made.relay })
       : link;
-    if (!content) return;
     const qr = qrcode(0, 'M');
     qr.addData(content);
     qr.make();
@@ -179,12 +176,9 @@ export function PairPhoneFlow({
     current.current = controller;
     setFlow({ kind: 'starting' });
     const address = location.protocol === 'https:' ? location.origin : null;
-    const made =
-      !addressOnly && (address || onLoopback)
-        ? await pair2<Made>(address ? '/pair2/request' : '/pair2/request?relayOnly=1', {})
-        : null;
+    const made = !addressOnly && address ? await pair2<Made>('/pair2/request', {}) : null;
     if (controller.signal.aborted) return;
-    if (made?.ticket && (address || made.relay)) return watchQr(made, address, controller.signal);
+    if (made?.ticket && address) return watchQr(made, address, controller.signal);
     const created = await call<Created>('device.pair.create', { kind: 'human' }).catch(() => null);
     if (!created) {
       if (!controller.signal.aborted) setFlow({ kind: 'failed', message: UNREACHABLE });
@@ -292,16 +286,14 @@ export function PairPhoneFlow({
           <>
             <p class="text-fg">{t('pair.scanPrompt')}</p>
             <img src={flow.image} alt={t('pair.qrLabel')} class="h-48 w-48 rounded-lg" />
-            {flow.address && <div class="font-mono break-all text-fg">{flow.address}</div>}
+            <div class="font-mono break-all text-fg">{flow.address}</div>
             {flow.relay && <div class="break-all text-fg">Relay: {flow.relay}</div>}
-            {flow.link && (
-              <Button
-                variant="secondary"
-                onClick={async () => flow.link && setCopied(await copyToClipboard(flow.link))}
-              >
-                {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              onClick={async () => setCopied(await copyToClipboard(flow.link))}
+            >
+              {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
+            </Button>
             {flow.relay && (
               <Button
                 variant="secondary"

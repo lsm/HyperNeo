@@ -141,16 +141,10 @@ export function createPair2Route({
     if (url.pathname === '/pair2/request') {
       const identity = await admitHuman(req, remoteAddress);
       if (!identity) return answer(403, { error: 'not_allowed' });
-      const issue = relayInvitation?.(req, remoteAddress);
-      const relayOnly = url.searchParams.get('relayOnly') === '1';
-      const unavailable = () => answer(404, { error: 'relay_unavailable' });
-      if (relayOnly && !issue) return unavailable();
+      if (url.searchParams.get('relayOnly') === '1')
+        return answer(404, { error: 'relay_unavailable' });
       const ticket = await db.call(pairingRequestWrites, 'createRequest', now());
-      const relay = await issue?.().catch(() => undefined);
-      if (relayOnly && !relay) {
-        await db.call(pairingRequestWrites, 'cancelRequest', ticket.requestId, now());
-        return unavailable();
-      }
+      const relay = await relayInvitation?.(req, remoteAddress)?.().catch(() => undefined);
       return answer(200, relay ? { ...ticket, relay } : ticket);
     }
 

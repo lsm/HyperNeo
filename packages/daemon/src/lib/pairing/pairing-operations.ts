@@ -80,12 +80,29 @@ type CreateCodeInput = {
   name?: string;
   confirm?: 'two-way';
   qr?: 'combined' | 'relay-only';
+  address?: string;
 };
 
 const admitCodeQr = (input: CreateCodeInput, caller: OperationCaller): Gate<CreateCodeInput> =>
   !input.qr || (input.kind === 'human' && input.confirm === 'two-way' && fromDoor(caller))
     ? { value: input }
     : { reason: refused };
+
+function requireQrAddress(input: CreateCodeInput): Gate<CreateCodeInput> {
+  if (!input.qr) return { value: input };
+  const address = input.address && URL.canParse(input.address) ? new URL(input.address) : null;
+  return input.qr === 'combined' &&
+    address?.protocol === 'https:' &&
+    address.origin === input.address
+    ? { value: input }
+    : {
+        reason: {
+          ok: false,
+          reason:
+            'An HTTPS Tailscale address is required for QR pairing. Run hyperneo pair to use a typed code.',
+        },
+      };
+}
 
 export function createDevicePairingOperations({
   repo: pairing,
@@ -121,10 +138,6 @@ export function createDevicePairingOperations({
       return reason ? { ok: false, reason } : { ok: true };
     };
 
-  const relayUnavailable = {
-    ok: false as const,
-    reason: 'No HTTPS Tailscale address or relay invitation is available.',
-  };
   const createCode = async (input: CreateCodeInput, caller: OperationCaller) => {
     const repo = pairing();
     const created = await repo.createCodeAsync({
@@ -142,23 +155,13 @@ export function createDevicePairingOperations({
     });
     if (!created.ok || !input.qr) return created;
     const relay = await relayInvitation?.().catch(() => undefined);
-    if (relay) return { ...created, relay };
-    if (input.qr !== 'relay-only') return created;
-    await repo.discardUndeliveredCodeAsync(created.codeId, now());
-    return relayUnavailable;
+    return relay ? { ...created, relay } : created;
   };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])
-    .pipe(admitCodeQr, ['input', 'caller'], 'result:admitted')
-    .pipe(
-      (input: CreateCodeInput): Gate<CreateCodeInput> =>
-        input.qr === 'relay-only' && !relayInvitation
-          ? { reason: relayUnavailable }
-          : { value: input },
-      'admitted',
-      'result:admitted'
-    )
-    .pipe(createCode, ['admitted', 'caller'], 'created')
+    .pipe(admitCodeQr, ['input', 'caller'], 'result:created')
+    .pipe(requireQrAddress, 'created', 'result:created')
+    .pipe(createCode, ['created', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
   const listPending = async () => ({
@@ -307,6 +310,7 @@ export function createDevicePairingOperations({
           name: z.string().trim().min(1).max(80).optional(),
           confirm: z.literal('two-way').optional(),
           qr: z.enum(['combined', 'relay-only']).optional(),
+          address: z.string().max(2048).optional(),
         })
         .strict(),
       resultSchema: z.union([
