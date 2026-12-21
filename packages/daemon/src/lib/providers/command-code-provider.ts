@@ -122,6 +122,7 @@ export class CommandCodeProvider implements Provider {
   static readonly BASE_URL = 'https://api.commandcode.ai/provider';
   static readonly MODEL_LIST_URL = `${CommandCodeProvider.BASE_URL}/v1/models`;
   static readonly USAGE_URL = 'https://api.commandcode.ai/v1/billing/credits';
+  static readonly SUBSCRIPTION_URL = 'https://api.commandcode.ai/v1/billing/subscriptions';
   static readonly SESSION_TOKEN_PREFIX = 'command-code';
   static readonly DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
   private static readonly DAEMON_SESSION_ID = 'hyperneo-daemon';
@@ -193,19 +194,24 @@ export class CommandCodeProvider implements Provider {
     const apiKey = this.getApiKey();
     if (!apiKey) throw new Error('Command Code API key not configured');
     const credentialsVersion = this.credentialsVersion;
-    const payload = await fetchUsageJson({
-      url: CommandCodeProvider.USAGE_URL,
-      headers: { Authorization: `Bearer ${apiKey}`, ...CommandCodeProvider.sessionHeaders() },
-      providerName: 'Command Code',
-      fetchImpl: this.fetchImpl,
-    });
+    const read = (url: string) =>
+      fetchUsageJson({
+        url,
+        headers: { Authorization: `Bearer ${apiKey}`, ...CommandCodeProvider.sessionHeaders() },
+        providerName: 'Command Code',
+        fetchImpl: this.fetchImpl,
+      });
+    const [payload, subscription] = await Promise.all([
+      read(CommandCodeProvider.USAGE_URL),
+      read(CommandCodeProvider.SUBSCRIPTION_URL).catch(() => null),
+    ]);
     if (credentialsVersion !== this.credentialsVersion) {
       throw new Error('Command Code API key changed while reading the usage.');
     }
     if (payload === null) {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }
-    return { supported: true, provider: this.id, ...commandCodeUsage(payload) };
+    return { supported: true, provider: this.id, ...commandCodeUsage(payload, subscription) };
   }
 
   private probeModel(): string {

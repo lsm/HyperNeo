@@ -9,11 +9,11 @@ const windowLimits = {
   weekly: { used: 50, cap: 50, exceeded: true, resetAt: 0 },
 };
 
-function providerWith(respond: () => Response) {
+function providerWith(respond: (url: string) => Response) {
   const requests: [string, string | null][] = [];
   const fetchImpl = (async (input: unknown, init?: RequestInit) => {
     requests.push([String(input), new Headers(init?.headers).get('Authorization')]);
-    return respond();
+    return respond(String(input));
   }) as unknown as typeof fetch;
   const provider = new CommandCodeProvider({}, fetchImpl);
   provider.setCredentials({ type: 'api_key', apiKey: credential });
@@ -38,8 +38,84 @@ describe('CommandCodeProvider.getUsage', () => {
     });
     expect(requests).toEqual([
       ['https://api.commandcode.ai/v1/billing/credits', `Bearer ${credential}`],
+      ['https://api.commandcode.ai/v1/billing/subscriptions', `Bearer ${credential}`],
     ]);
   });
+
+  const billing = (subscription: Response, planId?: string) => (url: string) =>
+    url.endsWith('/subscriptions')
+      ? subscription
+      : Response.json({ credits: { monthlyCredits: 30, planId } });
+
+  test('shows the month as the plan credits used, until the period ends', async () => {
+    const { provider } = providerWith(
+      billing(
+        Response.json({
+          data: {
+            planId: 'individual_max_monthly',
+            status: 'active',
+            currentPeriodEnd: '2027-01-03T00:00:00.000Z',
+          },
+        })
+      )
+    );
+
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [{ label: 'Monthly', used: 120, limit: 150, resetAt: '2027-01-03T00:00:00.000Z' }],
+      balances: [{ label: 'Plan credits', amount: 30 }],
+    });
+  });
+
+  test.each([
+    ['the subscription cannot be read', new Response('', { status: 500 }), 'individual-pro-v1', 80],
+    [
+      'the subscription is not active',
+      Response.json({ data: { planId: 'individual-ultra', status: 'canceled' } }),
+      'individual-pro-v1',
+      80,
+    ],
+  ])(
+    'falls back to the plan on the credits when %s',
+    async (_name, subscription, planId, total) => {
+      const { provider } = providerWith(billing(subscription.clone(), planId));
+
+      expect(await provider.getUsage()).toMatchObject({
+        windows: [{ label: 'Monthly', used: total - 30, limit: total, resetAt: null }],
+      });
+    }
+  );
+
+  test('keeps extra credits out of the month and shows them as a balance', async () => {
+    const { provider } = providerWith((url) =>
+      url.endsWith('/subscriptions')
+        ? new Response('', { status: 500 })
+        : Response.json({
+            credits: {
+              monthlyCredits: 0,
+              purchasedCredits: 20,
+              freeCredits: 5,
+              planId: 'individual-pro',
+            },
+          })
+    );
+
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [{ label: 'Monthly', used: 30, limit: 30 }],
+      balances: [
+        { label: 'Plan credits', amount: 0 },
+        { label: 'Extra credits', amount: 25 },
+      ],
+    });
+  });
+
+  test.each(['enterprise-x', 'individual-goatmeal'])(
+    'shows no month for a plan it does not know: %s',
+    async (planId) => {
+      const { provider } = providerWith(billing(new Response('', { status: 404 }), planId));
+
+      expect(await provider.getUsage()).toMatchObject({ windows: [] });
+    }
+  );
 
   test('refuses usage read with a key that has been replaced since', async () => {
     const { provider } = providerWith(() => {
