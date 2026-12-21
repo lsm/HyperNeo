@@ -94,6 +94,7 @@ import {
   readTailLines,
   transcriptHumanInputSince,
 } from './transcript-tail.ts';
+import { trackClaudeTools, type ClaudePendingTools } from './claude-helper-permissions.ts';
 import {
   claudeNativePrompt,
   claudePromptUnconfirmed,
@@ -298,7 +299,7 @@ export function withStartedRecords(
 export async function readLiveClaudeSessions(
   spawn: SpawnFn,
   registrationsDir = join(homedir(), '.claude', 'sessions'),
-  _readPrompts?: () => Promise<readonly ClaudeDesktopPrompt[]>
+  readPrompts: () => Promise<readonly ClaudeDesktopPrompt[]> = async () => []
 ): Promise<ClaudeLiveSession[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -308,10 +309,11 @@ export async function readLiveClaudeSessions(
         proc.kill('SIGKILL');
       } catch {}
     }, LIVE_TIMEOUT_MS);
-    const [output, code, spares] = await Promise.all([
+    const [output, code, spares, prompts] = await Promise.all([
       new Response(proc.stdout).text(),
       proc.exited,
       readDesktopSpares(spawn, registrationsDir),
+      readPrompts(),
     ]);
     if (code !== 0) throw new Error(`claude agents --json exited with ${code}.`);
     const listed = z.array(z.unknown()).safeParse(JSON.parse(output));
@@ -327,7 +329,7 @@ export async function readLiveClaudeSessions(
     return Promise.all(
       [...unlisted, ...sessions].map(async (live) => ({
         ...live,
-        ...(await readClaudeSessionOwner(live, registrationsDir)),
+        ...(await readClaudeSessionOwner(live, registrationsDir, prompts)),
       }))
     );
   } finally {
@@ -599,6 +601,7 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   question?: WorkTurnQuestion;
   limit?: DriverLimitText;
   turn?: ClaudeLastTurn;
+  pendingTools?: { name: string; input?: unknown }[];
 }
 
 type ClaudeLastTurn = { startedAt: number; unfinishedAt?: number; app?: true };
@@ -716,6 +719,7 @@ export function claudeTranscriptState(
   let identity: ClaudeRuntimeIdentity = {};
   let limit: DriverLimitText | undefined;
   let lastTurn: ClaudeLastTurn | undefined;
+  const tools: ClaudePendingTools = new Map();
   for (const line of lines) {
     let entry: ClaudeTranscriptEntry | null;
     try {
@@ -724,6 +728,7 @@ export function claudeTranscriptState(
       continue;
     }
     if (!entry) continue;
+    trackClaudeTools(tools, entry);
     const at = workEntryTime(entry.timestamp);
     identity = observeClaudeIdentity(entry, at) ?? identity;
     if (at !== undefined) lastAt = Math.max(lastAt, at);
@@ -794,6 +799,7 @@ export function claudeTranscriptState(
     ...(question ? { question } : {}),
     ...(limit ? { limit } : {}),
     ...(lastTurn ? { turn: lastTurn } : {}),
+    ...(tools.size ? { pendingTools: [...tools.values()] } : {}),
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
@@ -874,9 +880,16 @@ export function describeClaudeSession(
 ): Result<WorkDetail> {
   const live = new Map(liveSessions.map((session) => [session.sessionId, session.status]));
   const session = liveSessions.findLast((row) => row.sessionId === record.cliSessionId);
-  const waitingFor = session?.status === 'waiting' ? session.waitingFor : undefined;
   const summary = toClaudeWork(record, live, deps.machine);
-  const prompt = summary.status === 'needs_you' && session ? claudeNativePrompt(session) : null;
+  const prompt =
+    summary.status === 'needs_you' && session
+      ? claudeNativePrompt(session, transcript?.pendingTools)
+      : null;
+  const waitingFor = session?.prompt?.tool
+    ? prompt?.text.slice(0, 200)
+    : session?.status === 'waiting'
+      ? session.waitingFor
+      : undefined;
   const work = {
     ...summary,
     ...workExecutionLocation(record.cwd, deps.machine),

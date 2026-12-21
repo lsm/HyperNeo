@@ -1,3 +1,4 @@
+import { z } from 'zod';
 import {
   claudeInputText,
   claudeTurnEnded,
@@ -54,15 +55,47 @@ const queuedReply = (entry: ClaudeTranscriptEntry & { operation?: unknown; conte
   typeof entry.content === 'string' &&
   entry.content.trim().length > 0;
 
-export function claudeNativePrompt(session: ClaudeLiveSession): WorkTurnQuestion | null {
+const ComputerAccess = z.object({
+  apps: z.array(z.string()).min(1),
+  reason: z.string().optional(),
+});
+
+function toolPrompt(
+  tool: string,
+  pending: readonly { name: string; input?: unknown }[]
+): Pick<WorkTurnQuestion, 'text' | 'actions'> {
+  const name = tool.split(':').at(-1);
+  const input = pending.find(
+    (call) => call.name === tool || call.name.endsWith(`__${name}`)
+  )?.input;
+  const access = tool === 'computer:request_access' ? ComputerAccess.safeParse(input).data : null;
+  if (access)
+    return {
+      text: `Claude wants to use ${access.apps.join(', ')} on your computer.${access.reason ? ` Reason: ${access.reason}` : ''}`,
+      actions: ['Allow', 'Deny'],
+    };
+  return {
+    text: `Claude wants permission to use ${tool}${input ? `: ${JSON.stringify(input).slice(0, 500)}` : '.'}`,
+    actions: [],
+  };
+}
+
+export function claudeNativePrompt(
+  session: ClaudeLiveSession,
+  pending: readonly { name: string; input?: unknown }[] = []
+): WorkTurnQuestion | null {
   const since = session.prompt?.since;
   if (session.status !== 'waiting' || since === undefined) return null;
   return {
     id: `claude-wait:${since}`,
     at: since,
     wait: since,
-    text: `Claude Code is waiting for you in the app${session.waitingFor ? `: ${session.waitingFor}` : ''}.`,
-    actions: [],
+    ...(session.prompt?.tool
+      ? toolPrompt(session.prompt.tool, pending)
+      : {
+          text: `Claude Code is waiting for you in the app${session.waitingFor ? `: ${session.waitingFor}` : ''}.`,
+          actions: [],
+        }),
     answerInApp: true,
   };
 }

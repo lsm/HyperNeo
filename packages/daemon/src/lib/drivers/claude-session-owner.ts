@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { ClaudeDesktopPrompt } from '../../storage/claude-desktop-prompts.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import type { Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -14,11 +15,13 @@ export interface ClaudeSessionIdentity {
 
 export interface ClaudeRegisteredPrompt {
   since?: number;
+  tool?: string;
 }
 
 const RegistrationSchema = z.object({
   pid: z.number().int().positive(),
   sessionId: z.string().min(1),
+  hostSessionId: z.string().optional().catch(undefined),
   procStart: z.union([z.number().positive(), z.string().min(1)]),
   entrypoint: z.string(),
   version: z.string(),
@@ -48,11 +51,38 @@ export function claudeSessionOwner(
   return ['cli', 'sdk-cli', 'sdk-ts'].includes(record.entrypoint) ? 'cli' : 'unknown';
 }
 
+const LOG_TIME_STEP_MS = 1_000;
+
+function registeredPrompt(
+  record: z.infer<typeof RegistrationSchema>,
+  prompts: readonly ClaudeDesktopPrompt[]
+): { status?: string; prompt?: ClaudeRegisteredPrompt; waitingFor?: string } {
+  const asked = prompts.find(
+    (prompt) =>
+      prompt.sessionId === record.hostSessionId &&
+      prompt.at + LOG_TIME_STEP_MS > (record.startedAt ?? 0)
+  );
+  if (record.status === 'waiting')
+    return {
+      prompt: { since: record.statusUpdatedAt, ...(asked ? { tool: asked.tool } : {}) },
+      ...(record.waitingFor ? { waitingFor: record.waitingFor } : {}),
+    };
+  return asked && record.status === 'busy'
+    ? {
+        status: 'waiting',
+        prompt: { since: asked.at, tool: asked.tool },
+        waitingFor: `permission to use ${asked.tool}`.slice(0, 200),
+      }
+    : {};
+}
+
 export async function readClaudeSessionOwner(
   live: ClaudeSessionIdentity,
-  sessionsDir: string
+  sessionsDir: string,
+  prompts: readonly ClaudeDesktopPrompt[] = []
 ): Promise<{
   owner: ClaudeSessionOwner;
+  status?: string;
   spare?: true;
   prompt?: ClaudeRegisteredPrompt;
   waitingFor?: string;
@@ -70,12 +100,7 @@ export async function readClaudeSessionOwner(
       owner,
       ...(spare ? { spare } : {}),
       ...(record?.startedAt ? { startedAt: record.startedAt } : {}),
-      ...(record?.status === 'waiting'
-        ? {
-            prompt: { since: record.statusUpdatedAt },
-            ...(record.waitingFor ? { waitingFor: record.waitingFor } : {}),
-          }
-        : {}),
+      ...(record ? registeredPrompt(record, owner === 'desktop' ? prompts : []) : {}),
     };
   } catch {
     return { owner: 'unknown' };

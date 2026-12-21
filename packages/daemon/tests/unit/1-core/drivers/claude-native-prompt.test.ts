@@ -293,8 +293,9 @@ describe('a prompt only the Claude app knows about', () => {
     };
     expect(await read()).toMatchObject(expected);
     expect(await read()).toMatchObject(expected);
-    const [group] = await adapter().find({ includeClosed: false });
-    expect(group.work[0].status).toBe('needs_you');
+    expect(await adapter().find({ includeClosed: false, limit: 5 })).toMatchObject([
+      { work: [{ status: 'needs_you' }] },
+    ]);
   });
 
   test.each([
