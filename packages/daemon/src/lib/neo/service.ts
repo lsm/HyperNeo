@@ -18,7 +18,7 @@ import { selectSendOrigin } from '../messaging/message-send.ts';
 import { frontSessionId, isPublicationSpeaker, frontModeNote } from './front-mode.ts';
 import { frontSession } from './front-session.ts';
 import { createWorkerNameSource } from '../drivers/worker-names.ts';
-import { syncLocalSessions } from '../drivers/work-session-sync.ts';
+import { saveLocalSessions } from '../drivers/work-session-sync.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { sweepNeoTrackerMirrors } from './tracker-mirror.ts';
 import { createQuestionRetirement } from './question-retirement.ts';
@@ -2183,7 +2183,7 @@ export class NeoService {
   }
 
   async syncWorkSessions(): Promise<number> {
-    return syncLocalSessions(this.db.gateway, () => this.workAdapters?.() ?? []);
+    return saveLocalSessions(this.db.gateway, () => this.workAdapters?.() ?? []);
   }
 
   async refreshDriverWork(): Promise<boolean> {

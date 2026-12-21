@@ -56,7 +56,7 @@ export const syncWorkSessions = (superpipe({})('work-session-sync') as PipelineA
   save: (rows: WorkSessionRow[]) => Promise<number>
 ) => Promise<number>;
 
-export function syncLocalSessions(
+export function saveLocalSessions(
   gateway: DbGateway,
   adapters: () => readonly WorkAdapter[]
 ): Promise<number> {
@@ -109,10 +109,10 @@ export function startWorkSessionSync(
   adapters: () => readonly WorkAdapter[]
 ): (adapter: string) => void {
   jobProcessor.register(WORK_SESSION_SYNC, async () => ({
-    changed: await syncLocalSessions(gateway, adapters),
+    changed: await saveLocalSessions(gateway, adapters),
   }));
   jobProcessor.register(WORK_SESSION_SYNC_ADAPTER, async (job) => ({
-    changed: await syncLocalSessions(gateway, () =>
+    changed: await saveLocalSessions(gateway, () =>
       adapters().filter(({ id }) => id === job.payload.adapter)
     ),
   }));
