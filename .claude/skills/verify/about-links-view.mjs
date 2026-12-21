@@ -31,7 +31,7 @@ try {
   await page.goto(`${origin}/settings?tab=about`);
   const github = page.getByRole('link', { name: 'GitHub' });
   await github.waitFor({ timeout: 30000 });
-  const docs = page.getByRole('link', { name: /docs \(upstream\)/ });
+  const docs = page.getByRole('link', { name: 'Claude Agent SDK docs', exact: true });
   const result = {
     url: new URL(page.url()).pathname + new URL(page.url()).search,
     github: await github.getAttribute('href'),
@@ -58,7 +58,7 @@ try {
   });
   await desktop.goto(`${origin}/settings?tab=about`);
   await desktop.getByRole('link', { name: 'GitHub' }).click();
-  await desktop.getByRole('link', { name: /docs \(upstream\)/ }).focus();
+  await desktop.getByRole('link', { name: 'Claude Agent SDK docs', exact: true }).focus();
   await desktop.keyboard.press('Enter');
   const nativeLinks = await desktop.evaluate(() => window.nativeLinks);
   assert.deepEqual(nativeLinks, paths.map((path) => ({ command: 'plugin:shell|open', path })));
@@ -69,7 +69,7 @@ try {
   console.log(JSON.stringify(result));
   assert.equal(result.url, '/settings?tab=about');
   assert.equal(result.github, 'https://github.com/lsm/HyperNeo');
-  assert.equal(result.docsLabel, 'Anthropic / Claude Agent SDK docs (upstream)');
+  assert.equal(result.docsLabel, 'Claude Agent SDK docs');
   assert.equal(result.docsHref, 'https://docs.anthropic.com');
 } finally {
   await browser.close();

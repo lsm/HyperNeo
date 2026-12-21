@@ -343,3 +343,29 @@ test('an older daemon that sends no range keeps the card usable without the wait
   expect(ui.queryByText('Pull request time limits')).toBeNull();
   expect(ui.queryByRole('spinbutton')).toBeNull();
 });
+
+test('a save that finishes after switching repository marks only the scope it wrote', async () => {
+  const ui = await page('acme/app');
+  const normal = request.getMockImplementation()!;
+  let release = () => {};
+  request.mockImplementation((method, call) =>
+    call.name === 'pack.preferences.set'
+      ? new Promise((resolve) => {
+          release = () => resolve(normal(method, call));
+        })
+      : normal(method, call)
+  );
+  fireEvent.change(ui.getByRole('combobox', { name: 'Merge policy' }), {
+    target: { value: 'ci_only' },
+  });
+  fireEvent.input(ui.getByLabelText('Repository'), { target: { value: 'other/repo' } });
+  await act(async () => release());
+  await waitFor(() => expect(sets()).toHaveLength(1));
+  const mark = () =>
+    ui.getByRole('group', { name: 'Merge policy' }).querySelector('[data-save-status]')
+      ?.textContent ?? '';
+  await waitFor(() => expect(state(ui, 'Merge policy')).toBe('Not set (default)'));
+  expect(mark()).not.toContain('Saved');
+  fireEvent.input(ui.getByLabelText('Repository'), { target: { value: 'acme/app' } });
+  await waitFor(() => expect(mark()).toBe('Saved'));
+});

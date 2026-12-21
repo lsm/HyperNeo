@@ -55,10 +55,10 @@ const browser = await chromium.launch({
 const result = { tabs: [] };
 const TABS = [
   ['providers', 'Providers', 'Providers'],
-  ['connections', 'Accounts', 'Accounts'],
+  ['accounts', 'Accounts', 'Accounts'],
   ['devices', 'Devices', 'Devices'],
   ['remote-daemons', 'Remote Daemons', 'Remote Daemons'],
-  ['exa', 'Advanced', 'Exa Web Search'],
+  ['web-search', 'Web search', 'Exa Web Search'],
 ];
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
@@ -103,15 +103,25 @@ try {
   await page.goBack();
   await open('Remote Daemons', 'Remote Daemons');
   await page.goForward();
-  await open('Advanced', 'Exa Web Search');
+  await open('Web search', 'Exa Web Search');
   assert.equal(settingsHash(), before, 'opening and moving between tabs wrote settings');
   result.zeroWrites = true;
 
   await page.goto(`${base}/settings?tab=web-search`);
-  await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
-  assert(!(await page.locator('body').innerText()).includes('Thinking'), 'Advanced shows a thinking control');
+  await page.getByRole('heading', { name: 'Exa Web Search', exact: true }).waitFor();
+  const webSearchText = await page.locator('body').innerText();
+  assert(!webSearchText.includes('Thinking'), 'Web search shows a thinking control');
+  assert(!webSearchText.includes('GitHub polling interval'), 'Web search still shows GitHub polling');
   const saved = () => execFileSync('sqlite3', ['-readonly', db, 'SELECT * FROM global_settings'], { encoding: 'utf8' });
-  const interval = page.getByRole('spinbutton');
+  await page.getByRole('switch').click();
+  for (let tries = 0; tries < 50 && !/"exa":\{[^}]*"enabled":true/.test(saved()); tries += 1)
+    await page.waitForTimeout(100);
+  assert(/"exa":\{[^}]*"enabled":true/.test(saved()), 'Exa switch not saved');
+  result.exaEnabledSaved = true;
+
+  await page.goto(`${base}/settings?tab=coding-pack`);
+  await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
+  const interval = page.locator('input[type="number"][placeholder="120"]');
   const pollingSaved = async (value) => {
     await interval.fill(String(value));
     await interval.blur();
@@ -128,13 +138,8 @@ try {
   assert(saved().includes('"githubPollingInterval":60'));
   await page.reload();
   await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
-  assert.equal(await page.getByRole('spinbutton').inputValue(), '60');
+  assert.equal(await interval.inputValue(), '60');
   result.polling = { zero: true, sixty: true, refused: true };
-  await page.getByRole('switch').click();
-  for (let tries = 0; tries < 50 && !/"exa":\{[^}]*"enabled":true/.test(saved()); tries += 1)
-    await page.waitForTimeout(100);
-  assert(/"exa":\{[^}]*"enabled":true/.test(saved()), 'Exa switch not saved');
-  result.exaEnabledSaved = true;
 
   await page.goto(`${base}/settings?tab=accounts`);
   await page.getByRole('button', { name: 'Connect Google' }).waitFor();
@@ -152,6 +157,7 @@ try {
   });
   await page.goto(`${base}/settings?tab=devices`);
   await page.getByRole('button', { name: 'Allow Push relay' }).click();
+  await page.locator('summary', { hasText: /^Advanced$/ }).click();
   await page.getByText('No codes are waiting for Allow.').waitFor({ timeout: 10000 });
   result.deviceAllow = true;
 

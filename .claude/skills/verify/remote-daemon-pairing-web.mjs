@@ -33,8 +33,8 @@ try {
   await page.getByRole('button', { name: 'Pair this browser' }).click();
   await page.getByText('This browser is paired.').waitFor();
   await page.goto(`${base}/settings?tab=remote-daemons`);
-  await page.getByLabel('Daemon id').fill('synthetic');
-  await page.getByLabel('MessageHub URL').fill(`ws://127.0.0.1:${remotePort}/ws`);
+  await page.getByLabel('Name', { exact: true }).fill('synthetic');
+  await page.getByLabel('Address', { exact: true }).fill(`ws://127.0.0.1:${remotePort}/ws`);
   await page.getByLabel('Pairing code (optional)').fill('wrong-code');
   await page.getByRole('button', { name: 'Attach', exact: true }).click();
   await page.getByRole('alert').getByText(/pairing refused/i).waitFor();
@@ -79,8 +79,8 @@ try {
     await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', `remote-daemon-list-${width}.png`) });
     await edit.click();
     await dialog.waitFor();
-    assert.equal(await dialog.getByLabel('Display name').inputValue(), 'synthetic');
-    assert.equal(await dialog.getByLabel('MessageHub URL').inputValue(), attachedUrl);
+    assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), 'synthetic');
+    assert.equal(await dialog.getByLabel('Address', { exact: true }).inputValue(), attachedUrl);
     assert.equal(await dialog.getByRole('textbox').count(), 2);
     await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', `remote-daemon-edit-${width}.png`) });
     if (width !== 1280) {
@@ -88,8 +88,8 @@ try {
       await dialog.waitFor({ state: 'hidden' });
     }
   }
-  await dialog.getByLabel('Display name').fill('Renamed daemon');
-  await dialog.getByLabel('MessageHub URL').fill(updatedUrl);
+  await dialog.getByLabel('Name', { exact: true }).fill('Renamed daemon');
+  await dialog.getByLabel('Address', { exact: true }).fill(updatedUrl);
   await dialog.getByRole('button', { name: 'Save' }).click();
   await dialog.waitFor({ state: 'hidden' });
   await page.getByText('Renamed daemon', { exact: true }).waitFor();
@@ -104,8 +104,8 @@ try {
   assert(devicesAfterEdit[0].lastSeenAt > (pairedDevice.lastSeenAt ?? 0));
   console.log('PASS: label and endpoint saved; the edited endpoint reconnected with the original paired device');
 
-  await page.getByLabel('Daemon id').fill('synthetic');
-  await page.getByLabel('MessageHub URL').fill(attachedUrl);
+  await page.getByLabel('Name', { exact: true }).fill('synthetic');
+  await page.getByLabel('Address', { exact: true }).fill(attachedUrl);
   await page.getByRole('button', { name: 'Attach', exact: true }).click();
   await page.getByText(attachedUrl, { exact: true }).waitFor();
   assert.equal(await edit.count(), 0);

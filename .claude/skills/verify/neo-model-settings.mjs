@@ -79,7 +79,7 @@ try {
   await page.reload();
   assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
   for (const model of [first, second]) {
-    await section.getByRole('button', { name: 'Add Neo model', exact: true }).click();
+    await section.getByRole('button', { name: 'Add fallback model', exact: true }).click();
     await page.getByRole('button', { name: model.display_name, exact: true }).click();
     await ready();
   }

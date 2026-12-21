@@ -122,7 +122,7 @@ export function CodingPackSettings() {
   const [declarations, setDeclarations] = useState<Record<string, Declaration>>({});
   const [repo, setRepo] = useState('');
   const [error, setError] = useState('');
-  const [status, setStatus] = useState<Partial<Record<Key, SaveStatus>>>({});
+  const [status, setStatus] = useState<Record<string, SaveStatus>>({});
   const [watchDraft, setWatchDraft] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -185,11 +185,13 @@ export function CodingPackSettings() {
   const setBot = (text: string) => setDrafts({ [botDraft]: text, [globsDraft]: globs });
   const setGlobs = (text: string) => setDrafts({ [botDraft]: bot, [globsDraft]: text });
 
-  const mark = (key: Key, next: SaveStatus) =>
-    setStatus((current) => ({ ...current, [key]: next }));
+  const statusKey = (key: Key, at: Scope) => `${at.kind}\n${at.key}\n${key}`;
+  const statusOf = (key: Key) => status[statusKey(key, key === 'watchedRepos' ? GLOBAL : scope)];
+  const mark = (key: Key, at: Scope, next: SaveStatus) =>
+    setStatus((current) => ({ ...current, [statusKey(key, at)]: next }));
 
   async function save(key: Key, value: unknown, targetScope: Scope = scope) {
-    mark(key, 'saving');
+    mark(key, targetScope, 'saving');
     setError('');
     try {
       const address = { pack: 'coding', scope: targetScope, key };
@@ -225,11 +227,11 @@ export function CodingPackSettings() {
           `The saved ${key} did not read back for ${targetScope.kind === 'repo' ? targetScope.key : 'pack global'}.`
         );
       await load();
-      mark(key, 'saved');
+      mark(key, targetScope, 'saved');
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the Coding pack setting.');
-      mark(key, 'error');
+      mark(key, targetScope, 'error');
       return false;
     }
   }
@@ -240,7 +242,7 @@ export function CodingPackSettings() {
         <div class="flex flex-wrap items-baseline justify-between gap-2">
           <span class="flex items-baseline gap-2">
             <span class="text-sm font-medium text-fg">{label}</span>
-            <StatusMark status={status[key]} />
+            <StatusMark status={statusOf(key)} />
           </span>
           <span data-state class="text-xs text-fg-faint">
             {state}
@@ -265,7 +267,7 @@ export function CodingPackSettings() {
         state={state}
         saved={saved}
         range={range}
-        status={status[key]}
+        status={statusOf(key)}
         save={(next) => void save(key, next)}
       />
     );
@@ -335,7 +337,6 @@ export function CodingPackSettings() {
           onInput={(event) => {
             setRepo(event.currentTarget.value);
             setDrafts({});
-            setStatus({});
           }}
         />
         <datalist id="coding-pack-repos">
