@@ -3,6 +3,7 @@ import type {
   SessionScheduleView,
 } from '@hyperneo/shared/types/session-schedule';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
@@ -143,6 +144,37 @@ function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; versi
   );
 }
 
+const readSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI)
+  .input(['sessionId', 'owned'])
+  .pipe(
+    (sessionId: string, owned: boolean) => ({
+      target: { adapter: 'hyperneo', id: sessionId },
+      ...(owned && { scope: 'owner' }),
+    }),
+    ['sessionId', 'owned'],
+    'request'
+  )
+  .pipe(
+    (request: unknown) => call<SessionScheduleListResult>('schedule.session.list', request),
+    'request',
+    'result'
+  )
+  .pipe(
+    (result: SessionScheduleListResult, owned: boolean) => {
+      if (!result.ok) throw new Error(result.reason);
+      return { schedules: result.schedules, targetOnly: owned && result.scope !== 'owner' };
+    },
+    ['result', 'owned'],
+    'view'
+  )
+  .endAsync('view') as (
+  sessionId: string,
+  owned: boolean
+) => Promise<{
+  schedules: SessionScheduleView[];
+  targetOnly: boolean;
+}>;
+
 function ScheduleStrip({
   sessionId,
   readonly,
@@ -152,6 +184,8 @@ function ScheduleStrip({
   readonly?: boolean;
   inline?: boolean;
 }) {
+  const owned = !!inline;
+  const [targetOnly, setTargetOnly] = useState(false);
   const [rows, setRows] = useState<SessionScheduleView[]>([]);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -162,18 +196,15 @@ function ScheduleStrip({
     kind: 'schedule',
     match: (mark) =>
       mark.kind === 'schedule.changed' &&
-      mark.target.adapter === 'hyperneo' &&
-      mark.target.id === sessionId,
+      ((owned && mark.ownerSessionId === sessionId) ||
+        (mark.target.adapter === 'hyperneo' && mark.target.id === sessionId)),
     read: async () => {
       setLoading(true);
       setError('');
-      const result = await call<SessionScheduleListResult>('schedule.session.list', {
-        target: { adapter: 'hyperneo', id: sessionId },
-      });
-      if (!result.ok) throw new Error(result.reason);
-      return result.schedules;
+      return readSchedules(sessionId, owned);
     },
-    apply: (schedules) => {
+    apply: ({ schedules, targetOnly }) => {
+      setTargetOnly(targetOnly);
       setRows(schedules);
       setLoading(false);
       setVersion((value) => value + 1);
@@ -211,6 +242,7 @@ function ScheduleStrip({
         class="mt-2 text-sm"
         data-session-schedules={sessionId}
       >
+        {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
         {error && (
           <p role="alert" class="py-3 text-danger">
             {error}{' '}
@@ -245,16 +277,19 @@ function ScheduleStrip({
                     {cadenceText(row, true)}
                   </p>
                 </div>
-                {row.status !== 'done' && (
-                  <button
-                    type="button"
-                    class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
-                    disabled={readonly || loading || !!busy}
-                    onClick={() => void change(row)}
-                  >
-                    {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
-                  </button>
-                )}
+                {row.status !== 'done' &&
+                  row.target.adapter === 'hyperneo' &&
+                  row.target.id === sessionId &&
+                  !row.target.daemon && (
+                    <button
+                      type="button"
+                      class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
+                      disabled={readonly || loading || !!busy}
+                      onClick={() => void change(row)}
+                    >
+                      {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
+                    </button>
+                  )}
               </div>
               <button
                 type="button"
@@ -367,6 +402,11 @@ export function SessionSchedules({
   inline?: boolean;
 }) {
   return sessionId ? (
-    <ScheduleStrip key={sessionId} sessionId={sessionId} readonly={readonly} inline={inline} />
+    <ScheduleStrip
+      key={JSON.stringify([sessionId, !!inline])}
+      sessionId={sessionId}
+      readonly={readonly}
+      inline={inline}
+    />
   ) : null;
 }

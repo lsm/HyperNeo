@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionScheduleView } from '@hyperneo/shared/types/session-schedule';
 import { SessionSchedules } from '../SessionSchedules.tsx';
+import { activityStore } from '../../lib/activity-store.ts';
 import { locale } from '../../lib/i18n/index.ts';
 
 const request = vi.hoisted(() => vi.fn());
@@ -86,6 +87,53 @@ describe('SessionSchedules', () => {
       new Date(row.lastRunAt!).toISOString(),
     ]);
   });
+  it('refreshes delegated reminders in the work tab when the owner changes', async () => {
+    const subscribe = vi.spyOn(activityStore, 'subscribe');
+    try {
+      const remote = { adapter: 'hyperneo', id: 'worker', daemon: 'remote' };
+      const reminder = {
+        ...row,
+        target: remote,
+        sourceKind: 'reminder',
+        sourceLabel: 'Daily report',
+      };
+      request
+        .mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: [reminder] })
+        .mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: [] });
+      const { container } = render(<SessionSchedules sessionId="neo:root" inline />);
+      await screen.findByText('Daily report');
+      expect(screen.queryByText('Pause')).toBeNull();
+      expect(request).toHaveBeenCalledWith('operation.invoke', {
+        name: 'schedule.session.list',
+        input: { target: { adapter: 'hyperneo', id: 'neo:root' }, scope: 'owner' },
+      });
+      expect(screen.queryByText(/Only reminders/)).toBeNull();
+      const notify = subscribe.mock.calls.at(-1)![0];
+      const changed = (ownerSessionId: string) =>
+        notify({
+          kind: 'marks',
+          marks: [
+            { kind: 'schedule.changed', at: 1, target: remote, scheduleId: row.id, ownerSessionId },
+          ],
+        });
+      await act(async () => changed('neo:other'));
+      expect(request).toHaveBeenCalledTimes(1);
+      await act(async () => changed('neo:root'));
+      await waitFor(() => expect(container.querySelector('[data-schedule]')).toBeNull());
+      expect(request).toHaveBeenCalledTimes(2);
+    } finally {
+      subscribe.mockRestore();
+    }
+  });
+
+  it('labels target-only results from an older server and clears the notice on upgrade', async () => {
+    render(<SessionSchedules sessionId="neo:root" inline />);
+    await screen.findByText('Only reminders sent to this conversation are shown.');
+    request.mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: rows });
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(screen.queryByText(/Only reminders/)).toBeNull());
+  });
+
   it('pauses/resumes through the operations and re-reads the facts', async () => {
     render(<SessionSchedules sessionId="root" />);
     await open();

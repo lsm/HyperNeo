@@ -147,6 +147,7 @@ export const en = {
   'schedules.due': 'Scheduled for',
   'schedules.loading': 'Loading schedules…',
   'schedules.failed': 'Could not read schedules',
+  'schedules.targetOnly': 'Only reminders sent to this conversation are shown.',
   'schedules.empty': 'No schedules',
   'schedules.emptyHint': 'Things Neo does on a schedule show up here.',
   'schedules.refresh': 'Refresh schedules',
