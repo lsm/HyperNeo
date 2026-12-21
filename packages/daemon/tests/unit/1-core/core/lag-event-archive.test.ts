@@ -121,15 +121,18 @@ describe('LagEventArchive', () => {
         return [{ name: 'builder', cpuPercent: 310 }];
       },
     });
-    archive.capture(event(START, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+    const capture = async (offset: number) => {
+      archive.capture(event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+      await archive.close();
+    };
+    await capture(0);
     now += 30_000;
-    archive.capture(event(START + 1, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+    await capture(1);
     now += 31_000;
-    archive.capture(event(START + 2, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+    await capture(2);
     runnable = 3;
     now += 61_000;
-    archive.capture(event(START + 3, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
-    await archive.close();
+    await capture(3);
 
     const records = (await readFile(join(directory, '2026-12-10.jsonl'), 'utf8'))
       .trim()
@@ -142,6 +145,47 @@ describe('LagEventArchive', () => {
       [{ name: 'builder', cpuPercent: 310 }],
       undefined,
     ]);
+  });
+
+  it('rate-limits where a sample starts and leaves a stale queued event without a sample', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    let now = START;
+    let samples = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const archive = new LagEventArchive({
+      directory,
+      readLoad: () => ({ runnable: 20, cpus: 12 }),
+      now: () => now,
+      sampleProcesses: async () => {
+        samples++;
+        if (samples === 1) await gate;
+        return [{ name: 'builder', cpuPercent: 310 }];
+      },
+    });
+    const capture = (offset: number) =>
+      archive.capture(event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+    capture(0);
+    now += 70_000;
+    capture(1);
+    now += 10_000;
+    release();
+    await archive.close();
+    capture(2);
+    capture(3);
+    await archive.close();
+
+    const records = (await readFile(join(directory, '2026-12-10.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { topProcesses?: unknown });
+    expect(records.map((record) => record.topProcesses !== undefined)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(samples).toBe(2);
   });
 
   it('keeps only executable names of the five busiest processes from ps output', () => {

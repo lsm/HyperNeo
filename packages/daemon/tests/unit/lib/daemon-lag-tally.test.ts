@@ -108,7 +108,11 @@ describe('daemon lag tally', () => {
         { name: 'builder', cpuPercent: 300 },
         { name: 'indexer', cpuPercent: 90 },
       ]),
-      line(start + 1, [{ name: 'builder', cpuPercent: 500 }]),
+      line(start + 1, [
+        { name: 'builder', cpuPercent: 200 },
+        { name: 'builder', cpuPercent: 500 },
+        { name: 'builder', cpuPercent: 100 },
+      ]),
       line(start + 2, [{ name: 'indexer', cpuPercent: 120 }]),
       line(start - 5, [{ name: 'old', cpuPercent: 999 }]),
       JSON.stringify({ timestamp: start + 3, message: 'sqlite.query.slow', metadata: {} }),
