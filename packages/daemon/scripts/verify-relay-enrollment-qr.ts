@@ -12,9 +12,9 @@ import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
 import { pairConfirmCode } from '../src/lib/pairing/pair-confirm-code.ts';
 import { createPairRoute } from '../src/lib/pairing/pair-route.ts';
+import { createPairWaits } from '../src/lib/pairing/pair-waits.ts';
 import { createPair2Route } from '../src/lib/pairing/pair2-route.ts';
 import { createPairingLimiter } from '../src/lib/pairing/pairing-limiter.ts';
-import { createPairWaits } from '../src/lib/pairing/pair-waits.ts';
 import { createUpgradeAuthenticator } from '../src/lib/pairing/upgrade-auth.ts';
 import { DevicePairingRepository } from '../src/storage/repositories/device-pairing-repository.ts';
 import { commitRelayQrPin } from '../src/storage/repositories/relay-qr-repository.ts';
@@ -440,25 +440,41 @@ try {
         const revoked = device(relayDevice) as { revoked_at: number; relay_credential_id: null };
         assert(revoked.revoked_at);
         assert.equal(revoked.relay_credential_id, null);
-        await app.cleanup();
-        app = undefined;
-        holdRevoke = undefined;
         const relayClosed = relayPhone.waitForClose();
-        app = await launch();
-        await relayClosed;
-        base = `http://127.0.0.1:${app.server.port}`;
+        holdRevoke = undefined;
+        assert.equal(
+          await Promise.race([
+            relayClosed.then(() => 'closed'),
+            delay(8000, 'timeout', { signal }),
+          ]),
+          'closed',
+          'the relay must disconnect the revoked phone without a daemon restart'
+        );
         while (outbox(relayPeer.peerId)) await delay(30, undefined, { signal });
 
-        const codeClosed = codePhone.waitForClose();
+        const resetAttempt = Promise.withResolvers<string>();
+        holdRevoke = resetAttempt.resolve;
         assert((await door('device.reset_human', {})).value.ok);
+        assert.equal(
+          await Promise.race([resetAttempt.promise, delay(5000, 'timeout', { signal })]),
+          codePeer.peerId
+        );
         assert.equal(pin(codePeer.credential), null);
         const reset = device(codeDevice) as { revoked_at: number; relay_credential_id: null };
         assert(reset.revoked_at);
         assert.equal(reset.relay_credential_id, null);
+        assert(outbox(codePeer.peerId), 'failed reset revocation remains queued');
+        await app.cleanup();
+        app = undefined;
+        assert(outbox(codePeer.peerId), 'reset revocation survives shutdown');
+        holdRevoke = undefined;
+        const codeClosed = codePhone.waitForClose();
+        app = await launch();
+        base = `http://127.0.0.1:${app.server.port}`;
         await codeClosed;
         while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
         process.stdout.write(
-          'Relay-bound grants: 2. Wrong-peer refusals: 2. Relay revocations acknowledged: 2 (one after restart).\n'
+          'Relay-bound grants: 2. Wrong-peer refusals: 2. Relay revocations acknowledged: 2 (one on the same link, one after restart).\n'
         );
       } finally {
         relayPhone.close();
