@@ -48,7 +48,7 @@ try {
     for (let i = 0; i < 100 && saves.length < count; i += 1) await page.waitForTimeout(100);
     await page.waitForTimeout(500);
   };
-  const value = (label) => page.getByLabel(label).inputValue();
+  const value = (label) => page.getByLabel(label, { exact: true }).inputValue();
   const shows = (label, expected) =>
     page.waitForFunction(
       ([name, want]) => document.querySelector(`[aria-label="${name}"]`)?.value === want,
@@ -57,7 +57,7 @@ try {
     );
   await page.goto(`${base}/settings?tab=voice`);
   await page.waitForFunction(
-    () => document.querySelector('[aria-label="Recorded model"]')?.value === 'whisper-1',
+    () => document.querySelector('[aria-label="Transcription model"]')?.value === 'whisper-1',
     null,
     { timeout: 30000 }
   );
@@ -76,11 +76,11 @@ try {
   });
   await page.waitForTimeout(500);
   assert(held > 0, 'the settings push for the other writer was not seen');
-  assert.equal(await value('Recorded model'), 'whisper-1', 'the form already saw the newer voice');
+  assert.equal(await value('Transcription model'), 'whisper-1', 'the form already saw the newer voice');
 
-  await page.getByLabel('Speech voice').fill('nova');
-  await page.getByLabel('Speech voice').blur();
-  await page.waitForFunction(() => document.querySelector('[aria-label="Speech voice"]')?.disabled === false);
+  await page.getByLabel('Spoken replies voice', { exact: true }).fill('nova');
+  await page.getByLabel('Spoken replies voice', { exact: true }).blur();
+  await page.waitForFunction(() => document.querySelector('[aria-label="Spoken replies voice"]')?.disabled === false);
   await settle(2);
   assert.equal(saves.length, 2, `expected a refused save and its retry, saw ${saves.length}`);
   assert.equal(refusals.length, 1);
@@ -89,23 +89,23 @@ try {
 
   holdPushes = false;
   await page.reload();
-  await page.getByLabel('Speech voice').waitFor({ timeout: 30000 });
-  await shows('Recorded model', 'preset-model');
-  await shows('Speech model', 'preset-speech');
-  await shows('Speech voice', 'nova');
+  await page.getByLabel('Spoken replies voice', { exact: true }).waitFor({ timeout: 30000 });
+  await shows('Transcription model', 'preset-model');
+  await shows('Spoken replies model', 'preset-speech');
+  await shows('Spoken replies voice', 'nova');
   assert.equal(await page.getByText('Key saved. Enter a new key to replace it.').count(), 1);
 
   saves.length = 0;
   await page.waitForTimeout(2000);
-  await page.getByLabel('Recorded model').fill('whisper-2');
-  await page.getByLabel('Recorded model').blur();
+  await page.getByLabel('Transcription model', { exact: true }).fill('whisper-2');
+  await page.getByLabel('Transcription model', { exact: true }).blur();
   await settle(1);
   assert.equal(saves.length, 1, 'a save from a fresh form must land first time');
   assert.equal(refusals.length, 1);
   await page.reload();
-  await page.getByLabel('Recorded model').waitFor({ timeout: 30000 });
-  await shows('Recorded model', 'whisper-2');
-  await shows('Speech voice', 'nova');
+  await page.getByLabel('Transcription model', { exact: true }).waitFor({ timeout: 30000 });
+  await shows('Transcription model', 'whisper-2');
+  await shows('Spoken replies voice', 'nova');
   await page.screenshot({ path: `${evidence}/voice-save-compare-and-set.png`, fullPage: true, animations: 'disabled' });
   await context.close();
   console.log(

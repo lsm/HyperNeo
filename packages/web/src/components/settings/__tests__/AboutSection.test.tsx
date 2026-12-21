@@ -13,10 +13,11 @@ describe('AboutSection', () => {
     expect(link.getAttribute('href')).toBe('https://github.com/lsm/HyperNeo');
   });
 
-  it('labels the Anthropic docs link as upstream documentation', () => {
+  it('describes the product and links the SDK docs', () => {
     render(<AboutSection />);
-    const link = screen.getByRole('link', { name: /Claude Agent SDK docs \(upstream\)/ });
+    expect(screen.getByText('Your assistant Neo and the agent sessions it runs')).toBeTruthy();
+    const link = screen.getByRole('link', { name: /Claude Agent SDK docs/ });
     expect(link.getAttribute('href')).toBe('https://docs.anthropic.com');
-    expect(link.textContent).toContain('Anthropic / Claude Agent SDK docs (upstream)');
+    expect(link.textContent).toContain('Claude Agent SDK docs');
   });
 });

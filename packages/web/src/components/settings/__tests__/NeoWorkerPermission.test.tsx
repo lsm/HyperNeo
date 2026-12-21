@@ -45,13 +45,13 @@ beforeEach(() => {
 afterEach(cleanup);
 
 test.each([
-  [undefined, 'auto', 'auto (not set)'],
-  ['bypassPermissions', 'bypassPermissions', 'bypassPermissions'],
-  ['auto', 'auto', 'auto'],
-  ['acceptEdits', 'acceptEdits', 'acceptEdits'],
-  ['default', 'default', 'default'],
+  [undefined, 'auto', 'Auto (default)'],
+  ['bypassPermissions', 'bypassPermissions', 'Allow everything (no prompts)'],
+  ['auto', 'auto', 'Auto'],
+  ['acceptEdits', 'acceptEdits', 'Auto-approve file edits'],
+  ['default', 'default', 'Ask each time'],
 ])(
-  'a saved %s worker permission shows its effective real name and opening writes nothing',
+  'a saved %s worker permission shows a plain label and opening writes nothing',
   (saved, value, label) => {
     settle(saved);
     render(<NeoWorkerPermissionSettings />);
@@ -107,8 +107,20 @@ test('the worker sandbox shows off when unset and saves the chosen mode', async 
   const select = screen.getByRole('combobox', { name: 'Worker sandbox' }) as HTMLSelectElement;
   expect(select.value).toBe('off');
   expect([...select.options].map((option) => option.value)).toEqual(['off', 'always', 'on-demand']);
+  expect([...select.options].map((option) => option.textContent)).toEqual([
+    'Off',
+    'Always',
+    'On demand',
+  ]);
   fireEvent.change(select, { target: { value: 'on-demand' } });
   expect(updateGlobalSettings).toHaveBeenCalledWith({ workerSandbox: 'on-demand' });
+});
+
+test('desktop observation collapse says what it does, not how it is tested', () => {
+  settle();
+  render(<NeoWorkerPermissionSettings />);
+  expect(screen.getByText(/older ones shrink to one line/)).toBeTruthy();
+  expect(screen.queryByText(/recorded desktop replay/)).toBeNull();
 });
 
 test('desktop observation collapse starts off and the switch saves the new value', () => {

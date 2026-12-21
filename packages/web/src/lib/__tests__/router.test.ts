@@ -205,7 +205,21 @@ describe('router', () => {
     expect(currentSpaceTaskIdSignal.value).toBeNull();
   });
 
-  it.each(['providers', 'neo-model', 'coding-pack', 'connections', 'harness'])(
+  it.each([
+    ['harness', 'sessions'],
+    ['neo-model', 'neo'],
+    ['connections', 'accounts'],
+    ['exa', 'web-search'],
+    ['app-mcp-servers', 'mcp-servers'],
+  ])('opens the renamed settings tab for an old %s link', (old, section) => {
+    setPath(`/settings?tab=${old}`);
+    initializeRouter();
+
+    expect(settingsSectionSignal.value).toBe(section);
+    cleanupRouter();
+  });
+
+  it.each(['providers', 'neo', 'coding-pack', 'accounts', 'sessions'])(
     'initializes settings route %s from tab query parameters',
     (section) => {
       setPath(`/settings?tab=${section}`);
@@ -229,7 +243,7 @@ describe('router', () => {
     setPath('/settings?tab=models');
     initializeRouter();
     expect(navSectionSignal.value).toBe('settings');
-    expect(settingsSectionSignal.value).toBe('harness');
+    expect(settingsSectionSignal.value).toBe('sessions');
   });
 
   it('opens Preferences for the bare settings route and the old Appearance link', () => {

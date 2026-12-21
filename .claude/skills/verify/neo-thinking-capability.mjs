@@ -93,7 +93,7 @@ try {
     data: { code: pairing.code, name: 'Neo thinking browser' },
   });
   assert.equal(paired.status(), 200);
-  await page.goto(`${origin}/settings?tab=neo-model`);
+  await page.goto(`${origin}/settings?tab=neo`);
   await row(1).waitFor();
   assert.deepEqual(sent, [], 'opening Settings must not write');
   assert.deepEqual(saved(), before);

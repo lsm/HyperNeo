@@ -54,7 +54,9 @@ export function DriverHealthSettings() {
         </p>
       )}
       {!Object.keys(health).length && (
-        <p class="text-sm text-fg-faint">Health checks are starting.</p>
+        <p class="text-sm text-fg-faint">
+          {busy ? 'Checking worker clients…' : 'No results yet. Select Check now to check them.'}
+        </p>
       )}
       {Object.entries(health).map(([id, result]) => (
         <div key={id} class="space-y-1 py-3 border-b border-line">

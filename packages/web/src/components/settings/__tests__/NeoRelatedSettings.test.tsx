@@ -7,6 +7,9 @@ const { navigateToSettings, updateGlobalSettings } = vi.hoisted(() => ({
   navigateToSettings: vi.fn(),
   updateGlobalSettings: vi.fn(),
 }));
+vi.mock('../PackSettings.tsx', () => ({
+  DelegationSettings: () => <h2>What Neo may do for you</h2>,
+}));
 vi.mock('../../../lib/state.ts', () => ({ globalSettings: signal(null) }));
 vi.mock('../../../lib/router.ts', () => ({ navigateToSettings }));
 vi.mock('../../../lib/api-helpers.ts', () => ({ updateGlobalSettings }));
@@ -47,7 +50,7 @@ test('summarises worker settings without a second control', () => {
   settle({ neo: { workerPermissionMode: 'acceptEdits' }, workerSandbox: 'always' });
   render(<NeoModelSettings />);
   expect(
-    screen.getByText('Claude worker permission: acceptEdits · Worker sandbox: always')
+    screen.getByText('Claude worker permission: Auto-approve file edits · Worker sandbox: Always')
   ).toBeTruthy();
   expect(screen.queryByRole('combobox')).toBeNull();
   expect(updateGlobalSettings).not.toHaveBeenCalled();
@@ -57,7 +60,7 @@ test('marks an unset worker permission and an unset sandbox by their effective v
   settle({});
   render(<NeoModelSettings />);
   expect(
-    screen.getByText('Claude worker permission: auto (not set) · Worker sandbox: off')
+    screen.getByText('Claude worker permission: Auto (default) · Worker sandbox: Off')
   ).toBeTruthy();
 });
 
@@ -65,7 +68,7 @@ test('links to Sessions & Clients and to Coding pack settings', () => {
   settle({});
   render(<NeoModelSettings />);
   fireEvent.click(screen.getByRole('button', { name: 'Sessions & Clients →' }));
-  expect(navigateToSettings).toHaveBeenLastCalledWith('harness');
+  expect(navigateToSettings).toHaveBeenLastCalledWith('sessions');
   fireEvent.click(screen.getByRole('button', { name: 'Coding pack settings →' }));
   expect(navigateToSettings).toHaveBeenLastCalledWith('coding-pack');
 });
@@ -73,6 +76,8 @@ test('links to Sessions & Clients and to Coding pack settings', () => {
 test('shows no inline merge controls in related settings', () => {
   settle({});
   render(<NeoModelSettings />);
-  const related = screen.getByText('Merge rules, review bot and human sign-off').closest('section');
+  const related = screen
+    .getByText('Watched repositories, merge rules, review reminders and GitHub checks')
+    .closest('section');
   expect(related?.querySelectorAll('input, select, textarea')).toHaveLength(0);
 });

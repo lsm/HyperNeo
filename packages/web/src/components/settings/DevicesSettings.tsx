@@ -110,6 +110,13 @@ async function loadView(): Promise<View> {
   };
 }
 
+const deviceKind = (device: Device) =>
+  device.id.startsWith('local-rpc:')
+    ? 'Command-line tools on this computer'
+    : device.id.startsWith('agent-read:')
+      ? 'Read-only access for agents on this computer'
+      : KIND_LABEL[device.kind];
+
 const seen = (at: number | null) => (at ? formatRelativeTime(new Date(at)) : 'Never');
 
 export function DevicesSettings() {
@@ -206,13 +213,11 @@ export function DevicesSettings() {
     <>
       {error && <div class="px-1 text-xs text-danger">{error}</div>}
       <PairPhoneFlow onPaired={() => void reload()} />
-      <SettingsSection
-        title="Waiting for Allow"
-        description="Codes made on the Mac's CLI pair only after a paired device allows them."
-      >
-        {view.pending.length === 0 ? (
-          <div class="px-1 text-xs text-fg-faint">No codes are waiting for Allow.</div>
-        ) : (
+      {view.pending.length > 0 && (
+        <SettingsSection
+          title="Waiting for Allow"
+          description="Codes made on the Mac's CLI pair only after a paired device allows them."
+        >
           <SettingsGroup>
             {view.pending.map((item) => (
               <div key={item.id} class="flex flex-wrap items-start gap-3 px-4 py-3">
@@ -254,32 +259,8 @@ export function DevicesSettings() {
               </div>
             ))}
           </SettingsGroup>
-        )}
-      </SettingsSection>
-      <SettingsSection
-        title="Terminal approval"
-        description="The terminal on this computer can allow a new device after you type the 8-letter code shown on the phone."
-      >
-        <SettingsGroup>
-          <SettingsRow
-            label="Allow from the terminal"
-            description={
-              view.terminalApproval || canEnableTerminal
-                ? 'Anyone on this computer can turn this off; only a paired phone or browser can turn it back on.'
-                : 'Turn this back on from a paired phone or browser.'
-            }
-          >
-            <SettingsToggle
-              aria-label="Allow from the terminal"
-              checked={view.terminalApproval}
-              disabled={!view.terminalApproval && !canEnableTerminal}
-              onChange={(enabled) =>
-                act(() => call('device.pair.terminal_approval.set', { enabled }))
-              }
-            />
-          </SettingsRow>
-        </SettingsGroup>
-      </SettingsSection>
+        </SettingsSection>
+      )}
       <SettingsSection
         title="Devices"
         description="Paired phones, browsers, relays and daemons. Revoking closes a device's connections at once."
@@ -305,7 +286,7 @@ export function DevicesSettings() {
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-medium text-fg-soft">{device.name}</div>
                 <div class="text-xs text-fg-faint">
-                  {KIND_LABEL[device.kind]} · seen {seen(device.lastSeenAt)}
+                  {deviceKind(device)} · seen {seen(device.lastSeenAt)}
                   {device.lastSeenHost && (
                     <>
                       {' '}
@@ -355,136 +336,178 @@ export function DevicesSettings() {
             </div>
           ))}
         </SettingsGroup>
-        <form
-          class="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-end"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act(() => makeCode(newKind, newName.trim()));
-          }}
-        >
-          <label class="block sm:w-44">
-            <span class="mb-1 block text-xs text-fg-muted">Kind</span>
-            <select
-              class={FORM_CONTROL_CLASS}
-              value={newKind}
-              onChange={(event) => setNewKind(event.currentTarget.value as Kind)}
+      </SettingsSection>
+      <details class="rounded-xl border border-line">
+        <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-fg">Advanced</summary>
+        <div class="px-4 pt-4">
+          {view.pending.length === 0 && (
+            <p class="mb-6 px-1 text-xs text-fg-faint">No codes are waiting for Allow.</p>
+          )}
+          <SettingsSection
+            title="Make a pairing code"
+            description="For a relay, another daemon or an agent reader, or to name a device before it pairs."
+          >
+            <form
+              class="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-end"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void act(() => makeCode(newKind, newName.trim()));
+              }}
             >
-              {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
-                <option key={kind} value={kind}>
-                  {KIND_LABEL[kind]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label class="block flex-1">
-            <span class="mb-1 block text-xs text-fg-muted">Name</span>
-            <input
-              class={FORM_CONTROL_CLASS}
-              value={newName}
-              maxLength={80}
-              onInput={(event) => setNewName(event.currentTarget.value)}
-            />
-          </label>
-          <Button type="submit" disabled={!newName.trim()}>
-            Make pairing code
-          </Button>
-        </form>
-      </SettingsSection>
-      <SettingsSection
-        title="Unpaired connections seen"
-        description="Clients that connected without a paired credential. Nothing is refused yet; pair them before pairing is required."
-      >
-        {view.unpaired.length === 0 ? (
-          <div class="px-1 text-xs text-fg-faint">None seen.</div>
-        ) : (
-          <SettingsGroup>
-            {view.unpaired.map((item) => (
-              <div
-                key={`${item.client}${item.origin}${item.host}${item.remoteAddress}${item.credentialRejected}`}
-                class="px-4 py-3"
-              >
-                <div class="truncate text-sm text-fg-soft">
-                  {item.origin ?? (item.client === 'browser' ? 'Browser' : 'Native client')}
-                </div>
-                <div class="text-xs text-fg-faint">
-                  {[item.host, item.remoteAddress, `seen ${seen(item.lastSeenAt)}`]
-                    .filter(Boolean)
-                    .join(' · ')}
-                </div>
-                <div class="text-xs text-fg-muted">
-                  {item.credentialRejected ? 'Unknown credential' : 'No credential'} · {item.count}{' '}
-                  {item.count === 1 ? 'time' : 'times'}
-                </div>
-              </div>
-            ))}
-          </SettingsGroup>
-        )}
-      </SettingsSection>
-      <SettingsSection
-        title="Allowed hosts"
-        description="Names this daemon answers to besides localhost, such as its Tailscale MagicDNS name. Requests to other hosts or from other sites are only logged until pairing is required."
-      >
-        <SettingsGroup>
-          {hosts.map((host) => (
-            <div key={host} class="flex items-center gap-3 px-4 py-2">
-              <span class="min-w-0 flex-1 truncate font-mono text-sm text-fg-soft">{host}</span>
-              <Button
-                size="sm"
-                variant="secondary"
-                aria-label={`Remove ${host}`}
-                onClick={() => saveHosts((current) => current.filter((item) => item !== host))}
-              >
-                Remove
+              <label class="block sm:w-44">
+                <span class="mb-1 block text-xs text-fg-muted">Kind</span>
+                <select
+                  class={FORM_CONTROL_CLASS}
+                  value={newKind}
+                  onChange={(event) => setNewKind(event.currentTarget.value as Kind)}
+                >
+                  {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
+                    <option key={kind} value={kind}>
+                      {KIND_LABEL[kind]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label class="block flex-1">
+                <span class="mb-1 block text-xs text-fg-muted">Name</span>
+                <input
+                  class={FORM_CONTROL_CLASS}
+                  value={newName}
+                  maxLength={80}
+                  onInput={(event) => setNewName(event.currentTarget.value)}
+                />
+              </label>
+              <Button type="submit" disabled={!newName.trim()}>
+                Make pairing code
               </Button>
-            </div>
-          ))}
-        </SettingsGroup>
-        <form
-          class="flex gap-2"
-          onSubmit={(event) => {
-            event.preventDefault();
-            const host = newHost.trim().toLowerCase();
-            setNewHost('');
-            if (host)
-              void saveHosts((current) => (current.includes(host) ? current : [...current, host]));
-          }}
-        >
-          <label class="block flex-1">
-            <span class="sr-only">Allowed host</span>
-            <input
-              class={FORM_CONTROL_CLASS}
-              placeholder="mac.tailnet.ts.net"
-              value={newHost}
-              onInput={(event) => setNewHost(event.currentTarget.value)}
-            />
-          </label>
-          <Button type="submit" disabled={!newHost.trim()}>
-            Add host
-          </Button>
-        </form>
-      </SettingsSection>
-      <SettingsSection
-        title="Would be refused"
-        description="Requests the Origin and Host checks will refuse once pairing is required. Add a host above if it is yours."
-      >
-        {view.wouldRefuse.length === 0 ? (
-          <div class="px-1 text-xs text-fg-faint">None seen.</div>
-        ) : (
-          <SettingsGroup>
-            {view.wouldRefuse.map((item) => (
-              <div key={`${item.reason}${item.kind}${item.host}${item.origin}`} class="px-4 py-3">
-                <div class="truncate text-sm text-fg-soft">
-                  {[item.host, item.origin].filter(Boolean).join(' · ')}
+            </form>
+          </SettingsSection>
+          <SettingsSection
+            title="Terminal approval"
+            description="The terminal on this computer can allow a new device after you type the 8-letter code shown on the phone."
+          >
+            <SettingsGroup>
+              <SettingsRow
+                label="Allow from the terminal"
+                description={
+                  view.terminalApproval || canEnableTerminal
+                    ? 'Anyone on this computer can turn this off; only a paired phone or browser can turn it back on.'
+                    : 'Turn this back on from a paired phone or browser.'
+                }
+              >
+                <SettingsToggle
+                  aria-label="Allow from the terminal"
+                  checked={view.terminalApproval}
+                  disabled={!view.terminalApproval && !canEnableTerminal}
+                  onChange={(enabled) =>
+                    act(() => call('device.pair.terminal_approval.set', { enabled }))
+                  }
+                />
+              </SettingsRow>
+            </SettingsGroup>
+          </SettingsSection>
+          <SettingsSection
+            title="Unpaired connections seen"
+            description="Clients that connected without a paired credential. Nothing is refused yet; pair them before pairing is required."
+          >
+            {view.unpaired.length === 0 ? (
+              <div class="px-1 text-xs text-fg-faint">None seen.</div>
+            ) : (
+              <SettingsGroup>
+                {view.unpaired.map((item) => (
+                  <div
+                    key={`${item.client}${item.origin}${item.host}${item.remoteAddress}${item.credentialRejected}`}
+                    class="px-4 py-3"
+                  >
+                    <div class="truncate text-sm text-fg-soft">
+                      {item.origin ?? (item.client === 'browser' ? 'Browser' : 'Native client')}
+                    </div>
+                    <div class="text-xs text-fg-faint">
+                      {[item.host, item.remoteAddress, `seen ${seen(item.lastSeenAt)}`]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </div>
+                    <div class="text-xs text-fg-muted">
+                      {item.credentialRejected ? 'Unknown credential' : 'No credential'} ·{' '}
+                      {item.count} {item.count === 1 ? 'time' : 'times'}
+                    </div>
+                  </div>
+                ))}
+              </SettingsGroup>
+            )}
+          </SettingsSection>
+          <SettingsSection
+            title="Allowed hosts"
+            description="Names this daemon answers to besides localhost, such as its Tailscale MagicDNS name. Requests to other hosts or from other sites are only logged until pairing is required."
+          >
+            <SettingsGroup>
+              {hosts.map((host) => (
+                <div key={host} class="flex items-center gap-3 px-4 py-2">
+                  <span class="min-w-0 flex-1 truncate font-mono text-sm text-fg-soft">{host}</span>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    aria-label={`Remove ${host}`}
+                    onClick={() => saveHosts((current) => current.filter((item) => item !== host))}
+                  >
+                    Remove
+                  </Button>
                 </div>
-                <div class="text-xs text-fg-muted">
-                  {REFUSAL_LABEL[item.reason]} · {REFUSAL_LABEL[item.kind]} · {item.count}{' '}
-                  {item.count === 1 ? 'time' : 'times'}
-                </div>
-              </div>
-            ))}
-          </SettingsGroup>
-        )}
-      </SettingsSection>
+              ))}
+            </SettingsGroup>
+            <form
+              class="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                const host = newHost.trim().toLowerCase();
+                setNewHost('');
+                if (host)
+                  void saveHosts((current) =>
+                    current.includes(host) ? current : [...current, host]
+                  );
+              }}
+            >
+              <label class="block flex-1">
+                <span class="sr-only">Allowed host</span>
+                <input
+                  class={FORM_CONTROL_CLASS}
+                  placeholder="mac.tailnet.ts.net"
+                  value={newHost}
+                  onInput={(event) => setNewHost(event.currentTarget.value)}
+                />
+              </label>
+              <Button type="submit" disabled={!newHost.trim()}>
+                Add host
+              </Button>
+            </form>
+          </SettingsSection>
+          <SettingsSection
+            title="Would be refused"
+            description="Requests the Origin and Host checks will refuse once pairing is required. Add a host above if it is yours."
+          >
+            {view.wouldRefuse.length === 0 ? (
+              <div class="px-1 text-xs text-fg-faint">None seen.</div>
+            ) : (
+              <SettingsGroup>
+                {view.wouldRefuse.map((item) => (
+                  <div
+                    key={`${item.reason}${item.kind}${item.host}${item.origin}`}
+                    class="px-4 py-3"
+                  >
+                    <div class="truncate text-sm text-fg-soft">
+                      {[item.host, item.origin].filter(Boolean).join(' · ')}
+                    </div>
+                    <div class="text-xs text-fg-muted">
+                      {REFUSAL_LABEL[item.reason]} · {REFUSAL_LABEL[item.kind]} · {item.count}{' '}
+                      {item.count === 1 ? 'time' : 'times'}
+                    </div>
+                  </div>
+                ))}
+              </SettingsGroup>
+            )}
+          </SettingsSection>
+        </div>
+      </details>
     </>
   );
 }

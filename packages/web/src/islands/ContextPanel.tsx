@@ -1,4 +1,3 @@
-import { t } from '../lib/i18n/index.ts';
 import {
   navSectionSignal,
   contextPanelOpenSignal,
@@ -8,47 +7,9 @@ import {
 import { navigateToSettings } from '../lib/router.ts';
 import { cn } from '../lib/utils.ts';
 import { SectionSwitcher } from '../components/SectionSwitcher.tsx';
-import { isConnectionsSection } from '../components/settings/ConnectionsServicesPage.tsx';
-import { isCapabilitiesSection } from '../components/settings/CapabilitiesPage.tsx';
+import { SETTINGS_PAGES, settingsPageLabel, settingsPageOf } from './settings-pages.ts';
 import { SessionsSidebar } from './SessionsSidebar.tsx';
 import { extensionNav, shellExtensions } from '../lib/web-extensions.ts';
-
-const SETTINGS_SECTIONS: Array<{
-  id: SettingsSection;
-  label: string;
-  icon: string;
-  accent: string;
-}> = [
-  {
-    id: 'preferences',
-    label: 'Preferences',
-    icon: 'palette',
-    accent: 'text-cat-purple bg-cat-purple/15',
-  },
-  { id: 'neo-model', label: 'Neo', icon: 'swap', accent: 'text-cat-cyan bg-cat-cyan/15' },
-  {
-    id: 'harness',
-    label: 'Sessions & Clients',
-    icon: 'swap',
-    accent: 'text-cat-cyan bg-cat-cyan/15',
-  },
-  {
-    id: 'providers',
-    label: 'Connections & Services',
-    icon: 'plug',
-    accent: 'text-accent-soft bg-accent/15',
-  },
-  {
-    id: 'skills',
-    label: 'Capabilities',
-    icon: 'skills',
-    accent: 'text-success-soft bg-success/15',
-  },
-  { id: 'voice', label: 'Voice', icon: 'mic', accent: 'text-cat-rose bg-rose-500/15' },
-  { id: 'usage', label: 'Usage', icon: 'chart', accent: 'text-warning bg-warning/15' },
-  { id: 'shortcuts', label: 'Shortcuts', icon: 'keyboard', accent: 'text-cat-pink bg-pink-500/15' },
-  { id: 'about', label: 'About', icon: 'info', accent: 'text-fg-soft bg-fill' },
-];
 
 function SectionIcon({ type }: { type: string }) {
   switch (type) {
@@ -107,14 +68,14 @@ function SectionIcon({ type }: { type: string }) {
           />
         </svg>
       );
-    case 'swap':
+    case 'sparkle':
       return (
         <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
           <path
             stroke-linecap="round"
             stroke-linejoin="round"
             stroke-width={2}
-            d="M8 7h12m0 0l-4-4m4 4l-4 4m0 6H4m0 0l4 4m-4-4l4-4"
+            d="M5 3v4M3 5h4M6 17v4m-2-2h4m5-16l2.286 6.857L21 12l-5.714 2.143L13 21l-2.286-6.857L5 12l5.714-2.143L13 3z"
           />
         </svg>
       );
@@ -219,11 +180,8 @@ export function ContextPanel() {
                 Settings
               </div>
               <nav class="space-y-1" aria-label="Settings sections">
-                {SETTINGS_SECTIONS.map((section) => {
-                  const isActive =
-                    activeSettingsSection === section.id ||
-                    (section.id === 'providers' && isConnectionsSection(activeSettingsSection)) ||
-                    (section.id === 'skills' && isCapabilitiesSection(activeSettingsSection));
+                {SETTINGS_PAGES.map((section) => {
+                  const isActive = settingsPageOf(activeSettingsSection) === section.id;
                   return (
                     <button
                       key={section.id}
@@ -245,7 +203,7 @@ export function ContextPanel() {
                         <SectionIcon type={section.icon} />
                       </span>
                       <span class="truncate text-sm font-medium">
-                        {section.id === 'providers' ? t('connections.page') : section.label}
+                        {settingsPageLabel(section.id)}
                       </span>
                     </button>
                   );

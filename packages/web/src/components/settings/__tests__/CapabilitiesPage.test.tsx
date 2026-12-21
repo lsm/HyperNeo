@@ -24,7 +24,7 @@ it('keeps the Capabilities tabs visible while a panel loads', async () => {
 
 it.each([
   ['skills', 'Skills'],
-  ['app-mcp-servers', 'MCP Servers'],
+  ['mcp-servers', 'MCP Servers'],
   ['coding-pack', 'Coding pack'],
 ] as const)('keeps %s reachable as the active Capabilities tab', (section, label) => {
   render(
@@ -41,5 +41,5 @@ it.each([
   expect(nav.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page');
   expect(screen.getByText('Existing panel')).toBeTruthy();
   fireEvent.click(nav.getByRole('button', { name: 'MCP Servers' }));
-  expect(navigateToSettings).toHaveBeenCalledWith('app-mcp-servers');
+  expect(navigateToSettings).toHaveBeenCalledWith('mcp-servers');
 });

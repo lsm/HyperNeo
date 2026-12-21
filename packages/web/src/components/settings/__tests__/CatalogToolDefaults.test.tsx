@@ -91,14 +91,15 @@ beforeEach(() => {
   mocks.saveServer.mockResolvedValue({ ok: true });
 });
 afterEach(cleanup);
-it('shows saved skill and backing-server defaults even when legacy flags are off', async () => {
+it('shows saved skill defaults even when legacy flags are off and leaves MCP wrappers to the MCP tab', async () => {
   render(<SkillsRegistry />);
   expect(toggle('Fixture Guide').getAttribute('aria-checked')).toBe('true');
-  expect(toggle('Fixture Browser').getAttribute('aria-checked')).toBe('true');
+  expect(screen.queryByText('Fixture Browser')).toBeNull();
   expect(screen.getByText(/Existing sessions keep their own choices/)).toBeTruthy();
   expect(screen.getByText(/Tools → Use here/)).toBeTruthy();
-  fireEvent.click(toggle('Fixture Browser'));
-  await waitFor(() => expect(mocks.saveServer).toHaveBeenCalledWith('browser', false));
+  fireEvent.click(toggle('Fixture Guide'));
+  await waitFor(() => expect(mocks.saveSkill).toHaveBeenCalledWith('guide', false));
+  expect(mocks.saveServer).not.toHaveBeenCalled();
 });
 it('shows a wrapper-free server default and saves the opposite canonical choice', async () => {
   skillsStore.skills.value = [];
@@ -121,33 +122,8 @@ it('waits for settings before allowing a default edit', () => {
   expect((toggle('Fixture Guide') as HTMLButtonElement).disabled).toBe(true);
 });
 
-it('changes the shared MCP default even when another wrapper remains legacy-enabled', async () => {
-  skillsStore.skills.value = [
-    wrapper,
-    { ...wrapper, id: 'sibling', displayName: 'Sibling', enabled: true },
-  ];
-  render(<SkillsRegistry />);
-  fireEvent.click(toggle('Fixture Browser'));
-  await waitFor(() => expect(mocks.saveServer).toHaveBeenCalledWith('browser', false));
-  expect(mocks.saveSkill).not.toHaveBeenCalled();
-});
 it('reflects newly delivered canonical defaults without remounting', async () => {
   render(<AppMcpServersSettings />);
   settings.value = { toolSelectionDefaults: { version: 1, choices: {} } } as GlobalSettings;
   await waitFor(() => expect(toggle('Fixture Server').getAttribute('aria-checked')).toBe('false'));
-});
-
-it('disables sibling wrapper switches until the shared default save finishes', async () => {
-  skillsStore.skills.value = [wrapper, { ...wrapper, id: 'sibling', displayName: 'Sibling' }];
-  let finish!: () => void;
-  mocks.saveServer.mockReturnValue(
-    new Promise<void>((resolve) => {
-      finish = resolve;
-    })
-  );
-  render(<SkillsRegistry />);
-  fireEvent.click(toggle('Fixture Browser'));
-  await waitFor(() => expect((toggle('Sibling') as HTMLButtonElement).disabled).toBe(true));
-  finish();
-  await waitFor(() => expect((toggle('Sibling') as HTMLButtonElement).disabled).toBe(false));
 });

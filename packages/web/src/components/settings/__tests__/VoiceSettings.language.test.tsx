@@ -22,9 +22,10 @@ describe('VoiceSettings endpoint fields', () => {
       success: true,
       settings: {} as GlobalSettings,
     });
+    globalSettings.value = { voice: { enabled: true, endpoint: '', model: '' } } as GlobalSettings;
     const view = render(<VoiceSettings />);
-    const batch = screen.getByLabelText('Batch endpoint') as HTMLInputElement;
-    const live = screen.getByLabelText('Live endpoint') as HTMLInputElement;
+    const batch = screen.getByLabelText('Transcription endpoint') as HTMLInputElement;
+    const live = screen.getByLabelText('Live transcription endpoint') as HTMLInputElement;
     fireEvent.input(batch, { target: { value: 'https://h/custom/transcribe?x=1' } });
     fireEvent.blur(batch);
     await waitFor(() =>
@@ -58,7 +59,7 @@ describe('VoiceSettings endpoint fields', () => {
       },
     } as GlobalSettings;
     render(<VoiceSettings />);
-    const savedLive = screen.getByLabelText('Live endpoint');
+    const savedLive = screen.getByLabelText('Live transcription endpoint');
     fireEvent.input(savedLive, { target: { value: '' } });
     fireEvent.blur(savedLive);
     await waitFor(() =>
@@ -75,6 +76,7 @@ describe('VoiceSettings mode', () => {
   beforeEach(() => vi.mocked(updateGlobalSettings).mockReset());
 
   it('exposes Auto in closed Advanced without writing, and refuses streaming without a route', () => {
+    globalSettings.value = { voice: { enabled: true, endpoint: '', model: '' } } as GlobalSettings;
     render(<VoiceSettings />);
     const advanced = screen.getByText('Advanced').closest('details');
     expect(advanced?.open).toBe(false);

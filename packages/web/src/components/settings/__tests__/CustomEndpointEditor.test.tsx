@@ -190,7 +190,7 @@ describe('EditorModal', () => {
     expect((screen.getByLabelText(/names none/) as HTMLSelectElement).value).toBe('model-a');
 
     fireEvent.click(button('Sessions & Clients'));
-    expect(navigateToSettings).toHaveBeenCalledWith('harness');
+    expect(navigateToSettings).toHaveBeenCalledWith('sessions');
   });
 });
 

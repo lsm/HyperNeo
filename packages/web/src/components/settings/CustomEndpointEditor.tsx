@@ -490,7 +490,7 @@ export function EditorModal({
                 <button
                   type="button"
                   class="text-accent hover:underline"
-                  onClick={() => navigateToSettings('harness')}
+                  onClick={() => navigateToSettings('sessions')}
                 >
                   Sessions &amp; Clients
                 </button>

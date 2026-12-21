@@ -42,7 +42,7 @@ try {
   await page.screenshot({ path: `${run}/evidence/model-discovery-browser.png`, animations: 'disabled' });
   assert(evidence.calls.some(call => !call.forceRefresh && call.elapsedMs > 10000 && call.modelIds?.includes('cold-model')), 'cold browser load exceeded old 10s budget and returned its model');
   assert(evidence.calls.some(call => call.forceRefresh && call.elapsedMs > 30000 && call.modelIds?.includes('cold-model')), 'forced browser refresh survived joining the prior discovery pass');
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo-model`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo`);
   await page.getByRole('region', { name: 'Neo models', exact: true }).waitFor();
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some(button => button.textContent.trim() === 'Refresh models' && !button.disabled));
   const priorCalls = evidence.calls.length;

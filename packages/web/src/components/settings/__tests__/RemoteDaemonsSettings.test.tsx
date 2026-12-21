@@ -58,8 +58,8 @@ function respondWith(listPages: Array<ReturnType<typeof attached>[]>) {
 }
 
 function typeForm(daemonId: string, url: string) {
-  fireEvent.input(screen.getByLabelText('Daemon id'), { target: { value: daemonId } });
-  fireEvent.input(screen.getByLabelText('MessageHub URL'), { target: { value: url } });
+  fireEvent.input(screen.getByLabelText('Name'), { target: { value: daemonId } });
+  fireEvent.input(screen.getByLabelText('Address'), { target: { value: url } });
 }
 
 describe('validateAttachForm', () => {
@@ -69,8 +69,8 @@ describe('validateAttachForm', () => {
   });
 
   it('rejects an empty id, a punctuation-led id and a non-websocket URL', () => {
-    expect(validateAttachForm('', 'ws://host/ws')).toBe('Daemon id is required');
-    expect(validateAttachForm('-nope', 'ws://host/ws')).toContain('Daemon id must start with');
+    expect(validateAttachForm('', 'ws://host/ws')).toBe('Name is required');
+    expect(validateAttachForm('-nope', 'ws://host/ws')).toContain('Name must start with');
     expect(validateAttachForm('ok', 'https://host/ws')).toContain('ws:// or wss://');
   });
 });
@@ -104,7 +104,7 @@ describe('RemoteDaemonsSettings', () => {
     render(<RemoteDaemonsSettings />);
 
     await waitFor(() => expect(screen.getByText('No remote daemons attached.')).toBeTruthy());
-    expect(document.body.textContent).toContain('restored when it restarts');
+    expect(document.body.textContent).toContain('Connections are kept after a restart.');
   });
 
   it('attaches what the form holds and shows the daemon in the refreshed list', async () => {
@@ -185,7 +185,7 @@ describe('RemoteDaemonsSettings', () => {
     fireEvent.click(screen.getByText('Attach'));
 
     await waitFor(() =>
-      expect(screen.getByText('URL must be a ws:// or wss:// MessageHub endpoint')).toBeTruthy()
+      expect(screen.getByText('Address must start with ws:// or wss://')).toBeTruthy()
     );
     expect(invocations().map(({ name }) => name)).toEqual(['daemon.list']);
   });

@@ -47,8 +47,8 @@ try {
     })).status(),
     200
   );
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=exa`);
-  await page.waitForFunction(() => document.body.innerText.includes('GitHub polling interval'));
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=web-search`);
+  await page.getByRole('heading', { name: 'Exa Web Search', exact: true }).waitFor();
   evidence.advancedHasThinking = (await page.locator('body').innerText()).includes('Thinking');
   assert.equal(evidence.advancedHasThinking, false);
   await page.goto(`http://127.0.0.1:${port}/settings?tab=models`);

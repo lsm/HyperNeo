@@ -113,7 +113,7 @@ try {
     await settle(page);
     await card.screenshot({ path: `${out}/after-start-1280.png` });
 
-    await page.goto(`${base}/settings?tab=neo-model`);
+    await page.goto(`${base}/settings?tab=neo`);
     const total = page.getByRole('spinbutton', { name: 'Running steps in total' });
     const perProject = page.getByRole('spinbutton', { name: 'Running steps per project' });
     await total.waitFor();
@@ -154,7 +154,7 @@ try {
     await page.screenshot({ path: `${out}/menu-390.png` });
     seen.overflow390 = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
     await page.keyboard.press('Escape');
-    await page.goto(`${base}/settings?tab=neo-model`);
+    await page.goto(`${base}/settings?tab=neo`);
     const section = page.locator('section', { hasText: 'Running limits' }).last();
     await section.waitFor();
     await section.scrollIntoViewIfNeeded();

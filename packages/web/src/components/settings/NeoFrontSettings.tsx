@@ -5,7 +5,23 @@ import { globalSettings } from '../../lib/state.ts';
 import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 
-export function NeoFrontSettings() {
+export async function setFastReplies(enabled: boolean) {
+  const hub = connectionManager.getHubIfConnected();
+  if (!hub) throw new Error(t('dual.reconnect'));
+  const result = await invokeOperation<{ ok: boolean; reason?: string }>(hub, 'neo.front.set', {
+    enabled,
+  });
+  if (!result.ok)
+    throw new Error(NEO_REFUSALS[result.reason ?? ''] ?? result.reason ?? t('dual.saveError'));
+}
+
+export function NeoFrontSettings({
+  embedded = false,
+  onNeedModel,
+}: {
+  embedded?: boolean;
+  onNeedModel?: () => void;
+}) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const neo = globalSettings.value?.neo;
@@ -13,13 +29,7 @@ export function NeoFrontSettings() {
     setSaving(true);
     setError('');
     try {
-      const hub = connectionManager.getHubIfConnected();
-      if (!hub) throw new Error(t('dual.reconnect'));
-      const result = await invokeOperation<{ ok: boolean; reason?: string }>(hub, 'neo.front.set', {
-        enabled,
-      });
-      if (!result.ok)
-        throw new Error(NEO_REFUSALS[result.reason ?? ''] ?? result.reason ?? t('dual.saveError'));
+      await setFastReplies(enabled);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : t('dual.saveError'));
     } finally {
@@ -28,7 +38,13 @@ export function NeoFrontSettings() {
   }
   return (
     <>
-      <label class="flex cursor-pointer items-center justify-between gap-5 rounded-xl border border-line bg-surface px-4 py-4 sm:px-5">
+      <label
+        class={
+          embedded
+            ? 'flex cursor-pointer items-center justify-between gap-5'
+            : 'flex cursor-pointer items-center justify-between gap-5 rounded-xl border border-line bg-surface px-4 py-4 sm:px-5'
+        }
+      >
         <span class="min-w-0">
           <span class="block text-sm font-medium text-fg">{t('dual.label')}</span>
           <span class="mt-1 block text-xs leading-relaxed text-fg-muted">
@@ -42,7 +58,15 @@ export function NeoFrontSettings() {
             type="checkbox"
             checked={neo?.front?.enabled === true}
             disabled={saving}
-            onChange={(event) => save(event.currentTarget.checked)}
+            onChange={(event) => {
+              const on = event.currentTarget.checked;
+              if (on && onNeedModel && !neo?.front?.model) {
+                event.currentTarget.checked = false;
+                onNeedModel();
+                return;
+              }
+              void save(on);
+            }}
           />
           <span
             aria-hidden="true"

@@ -57,7 +57,7 @@ describe('VoiceSettings compare-and-set save', () => {
       .mockResolvedValueOnce(refused as never)
       .mockResolvedValueOnce(saved({ ...preset, speech: { ...preset.speech!, voice: 'nova' } }));
     render(<VoiceSettings />);
-    const voice = screen.getByLabelText('Speech voice');
+    const voice = screen.getByLabelText('Spoken replies voice');
     fireEvent.input(voice, { target: { value: 'nova' } });
     fireEvent.blur(voice);
     await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(2));
@@ -97,7 +97,7 @@ describe('VoiceSettings compare-and-set save', () => {
       .mockResolvedValueOnce({ ...refused, settings: { voice: moved } } as never)
       .mockResolvedValueOnce(saved(moved));
     render(<VoiceSettings />);
-    const model = screen.getByLabelText('Recorded model');
+    const model = screen.getByLabelText('Transcription model');
     fireEvent.input(model, { target: { value: 'gpt-4o-transcribe' } });
     fireEvent.blur(model);
     await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(2));
@@ -118,7 +118,7 @@ describe('VoiceSettings compare-and-set save', () => {
       .mockResolvedValueOnce(saved(preset))
       .mockResolvedValueOnce(saved(preset));
     render(<VoiceSettings />);
-    const voice = screen.getByLabelText('Speech voice');
+    const voice = screen.getByLabelText('Spoken replies voice');
     fireEvent.input(voice, { target: { value: 'nova' } });
     fireEvent.blur(voice);
     fireEvent.click(screen.getAllByRole('switch')[1]);
