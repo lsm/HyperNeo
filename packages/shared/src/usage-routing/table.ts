@@ -71,7 +71,7 @@ export function pacedWindow(window: UsedWindow, now: number): UsageTableWindow {
   return {
     ...base,
     percentPerDay: round(perDay),
-    projectedPercentAtReset: round(perDay * length),
+    projectedPercentAtReset: round(window.percent + perDay * left),
     daysToExhaustion: toExhaustion === null ? null : round(toExhaustion, 2),
     runsOutBeforeReset: toExhaustion !== null && toExhaustion < left,
   };

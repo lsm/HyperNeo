@@ -179,10 +179,47 @@ function setup(routingEnabled = true, peers: string[] = [], catalog?: () => Prom
       })
     ).todo;
   const routingOf = (id: string) => store.getTodo(id)?.named?.routing;
-  return { db, store, sessions, ask, invoke, rank, add, routingOf };
+  return { db, store, sessions, ask, invoke, rank, add, routingOf, providers };
 }
 
 describe('named.routing on neo.todo.add', () => {
+  test('a fully named start keeps its identity and warns when the provider runs out before reset, naming where other work goes', async () => {
+    const { db, providers, invoke, ask, sessions } = setup();
+    try {
+      providers.anthropic = {
+        ...weekly(0),
+        getUsage: async () => ({
+          supported: true,
+          provider: 'x',
+          windows: [
+            {
+              label: '7 days',
+              used: 57,
+              limit: 100,
+              resetAt: new Date(NOW + 6 * 86400000).toISOString(),
+            },
+          ],
+        }),
+      } as unknown as Provider;
+      const result = await invoke('neo.todo.add', {
+        askId: ask.id,
+        title: 'Named',
+        check: pendingTodoCheck,
+        instruction: 'Do Named.',
+        plan: false,
+        after: [],
+        ...work,
+        target: startOn(tight),
+      });
+      expect(result.ok).toBe(true);
+      expect(sessions.get(result.todo.id)).toMatchObject({ provider: 'anthropic', model: 'opus' });
+      expect((result as { warning?: string }).warning).toContain('anthropic usage is low');
+      expect((result as { warning?: string }).warning).toContain('Other work is going to kimi');
+    } finally {
+      db.close();
+    }
+  });
+
   test('an unpinned start stores the line with more room and its ranking', async () => {
     const { db, add, sessions, routingOf } = setup();
     try {

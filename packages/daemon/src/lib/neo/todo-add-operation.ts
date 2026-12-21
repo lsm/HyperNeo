@@ -294,18 +294,13 @@ export function wireNeoTodoAdd(
     .pipe(
       async (input: AddInput, ask: NeoAsk) => {
         const { target } = input;
-        if (
-          input.desktopApps ||
-          target?.verb !== 'start' ||
-          (target.provider && target.model && target.effort)
-        )
-          return { value: input };
+        if (input.desktopApps || target?.verb !== 'start') return { value: input };
         const enabled = controls.enabledPacks?.() ?? [];
         const rankStart = enabled.find((pack) => pack.rankStart)?.rankStart;
         if (!rankStart) return { value: input };
         const fixed = (await controls.identity?.(target.adapter, target.place?.daemon))
           ?.fixedProvider;
-        if (fixed && target.model && target.effort) return { value: input };
+        const named = !!(target.model && target.effort && (target.provider ?? fixed));
         const selected = await rankStart({
           draft: input,
           target: { ...target, provider: target.provider ?? fixed },
@@ -313,7 +308,17 @@ export function wireNeoTodoAdd(
             repo: neoTodoRepository(input, enabled, { ask }) ?? undefined,
             projectId: ask.projectId ?? undefined,
           },
+        }).catch((error: unknown) => {
+          if (!named) throw error;
+          return { reason: String(error) };
         });
+        if (named)
+          return {
+            value:
+              'warning' in selected && selected.warning
+                ? { ...input, routingWarning: selected.warning }
+                : input,
+          };
         if ('reason' in selected) return { reason: { ok: false, reason: selected.reason } };
         const { rankingId, warning, ...identity } = selected;
         return {

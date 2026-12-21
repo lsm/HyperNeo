@@ -57,4 +57,10 @@ describe('usageTable', () => {
     const [row] = usageTable(['a'], { a: reading('7 days', 3, 7 * DAY - 60_000) }, NOW);
     expect(row.runsOutBeforeReset).toBe(false);
   });
+
+  test('early in a window the projection adds the remaining use to what is already used', () => {
+    const [row] = usageTable(['a'], { a: reading('7 days', 4.9, 6.99 * DAY) }, NOW);
+    expect(row.windows[0].projectedPercentAtReset).toBeGreaterThan(100);
+    expect(row.windows[0].runsOutBeforeReset).toBe(true);
+  });
 });
