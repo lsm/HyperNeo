@@ -251,6 +251,26 @@ describe('createCodexLiveRequests', () => {
     expect(second.take('thread/resume').threadId).toBe('open');
   });
 
+  test('reconnects back off while a resume never gets an answer, and reset once one does', async () => {
+    const h = harness([{ threadId: 'open', turnId: 'T9' }]);
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const delays: number[] = [];
+    for (let i = 0; i < 8; i++) {
+      h.server()
+        .take('thread/resume')
+        .reject(new Error('thread/resume got no answer from the Codex app-server.'));
+      await tick();
+      delays.push(await h.fire());
+    }
+    expect(delays).toEqual([1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]);
+    h.server().take('thread/resume').resolve(thread(idle));
+    await tick();
+    h.server().close();
+    expect(await h.fire()).toBe(1_000);
+    await live.close();
+  });
+
   test('an unsubscribe timeout reconnects', async () => {
     const h = harness();
     const live = createCodexLiveRequests(h.deps);
