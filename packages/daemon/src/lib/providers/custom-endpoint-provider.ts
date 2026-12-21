@@ -213,6 +213,10 @@ export class CustomEndpointProvider implements Provider {
     this.useExtraCredits = use;
   }
 
+  usesExtraCredits(): boolean {
+    return this.useExtraCredits;
+  }
+
   async getUsage(): Promise<ProviderUsageResult> {
     const { apiKey, baseUrl } = this.config;
     if (!apiKey || new URL(baseUrl).origin !== new URL(CommandCodeProvider.BASE_URL).origin) {

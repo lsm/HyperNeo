@@ -153,6 +153,10 @@ export class CommandCodeProvider implements Provider {
     this.useExtraCredits = use;
   }
 
+  usesExtraCredits(): boolean {
+    return this.useExtraCredits;
+  }
+
   setCredentials(credentials: ProviderCredentials): void {
     const signature = JSON.stringify(credentials);
     if (signature !== this.credentialSignature) {

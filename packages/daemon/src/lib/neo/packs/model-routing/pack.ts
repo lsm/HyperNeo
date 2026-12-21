@@ -297,10 +297,17 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       const seen = access[id];
       const known = owners.get(id);
       const account = seen?.account ?? known?.account;
-      if (known && known.owner === seen?.owner && known.account === account) continue;
+      const extraCredits = seen?.extraCredits ?? known?.extraCredits;
+      if (
+        known &&
+        known.owner === seen?.owner &&
+        known.account === account &&
+        known.extraCredits === extraCredits
+      )
+        continue;
       readings.delete(id);
       inflight.delete(id);
-      owners.set(id, { owner: seen?.owner, account });
+      owners.set(id, { owner: seen?.owner, account, extraCredits });
     }
     const stale = providers(candidates).filter((id) => !usageCurrent(readings.get(id), now()));
     await Promise.all(stale.map((id) => within(refresh(id), deadline, undefined)));

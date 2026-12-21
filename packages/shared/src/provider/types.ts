@@ -176,6 +176,8 @@ export interface Provider {
 
   setUseExtraCredits?(use: boolean): void;
 
+  usesExtraCredits?(): boolean;
+
   getModelThinkingMode?(
     modelId: string,
     sessionConfig?: ProviderSessionConfig
