@@ -4,8 +4,8 @@ import { mkdir, open, opendir, readFile, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { ImageContent } from '@hyperneo/shared';
 import {
-  VIDEO_MAX_BYTES,
   VIDEO_HEADER_BYTES,
+  VIDEO_MAX_BYTES,
   videoContainerType,
 } from '@hyperneo/shared/types/video-container';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -33,13 +33,13 @@ const response = (body: string | null, status: number) =>
   new Response(body, { status, headers: { 'Cache-Control': 'no-store' } });
 const missing = (error: unknown) => (error as NodeJS.ErrnoException).code === 'ENOENT';
 const MAX_UPLOAD_MESSAGE_IMAGES = 6;
-const VideoType = z.enum(['video/mp4', 'video/quicktime']);
+export const AttachmentVideoType = z.enum(['video/mp4', 'video/quicktime']);
 
 export const UploadVideoSchema = z.strictObject({
   type: z.literal('file'),
   source: z.strictObject({
     type: z.literal('upload'),
-    media_type: VideoType,
+    media_type: AttachmentVideoType,
     sha256: z.string().regex(/^[a-f0-9]{64}$/),
     name: z
       .string()
@@ -139,7 +139,7 @@ export function createAttachmentUpload(
   async function stage(req: Request, hash: string): Promise<Response> {
     if (!HASH.test(hash) || !req.body) return response('Invalid attachment', 400);
     const type = req.headers.get('content-type')?.toLowerCase() ?? '';
-    const video = VideoType.safeParse(type).success;
+    const video = AttachmentVideoType.safeParse(type).success;
     const signature = video
       ? (head: Buffer) => videoContainerType(head) === type
       : IMAGE_SIGNATURES.get(type);

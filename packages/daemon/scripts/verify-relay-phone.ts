@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { createDaemonApp } from '../src/app.ts';
 import { pairConfirmCode } from '../src/lib/pairing/pair-confirm-code.ts';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
@@ -12,12 +13,12 @@ import {
   TunnelReader,
 } from '../src/lib/relay/tunnel-frames.ts';
 import { MAX_IMAGE_BYTES } from '../src/lib/rpc-handlers/attachment-upload-route.ts';
-import { verifyRelayReply, type Wake } from './verify-relay-reply.ts';
 import {
   checkActivation,
   createProofPhone,
   verifyRelayRedemption,
 } from './verify-relay-redemption.ts';
+import { verifyRelayReply, type Wake } from './verify-relay-reply.ts';
 
 type Ticket = { requestId: string; ticket: string; relay: RelayQrFields };
 type App = Awaited<ReturnType<typeof createDaemonApp>>;
@@ -313,6 +314,52 @@ export async function verifyRelayPhone({
     assert.equal(downloaded.contentType, 'image/png');
     assert.equal(hash(downloaded.payload), sha);
 
+    const readMessage = crypto.randomUUID();
+    const toolId = 'toolu_relay_read';
+    await app.db.saveSDKMessage(sessionId, {
+      type: 'user',
+      uuid: readMessage,
+      session_id: sessionId,
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: toolId,
+            content: [
+              {
+                type: 'image',
+                source: { type: 'base64', media_type: 'image/png', data: photo.toString('base64') },
+              },
+            ],
+          },
+        ],
+      },
+    } as SDKMessage);
+    const readPath = `/api/sessions/${sessionId}/messages/${readMessage}/read-images/${toolId}`;
+    const readImage = await link.http('GET', `${readPath}/0`);
+    assert.equal(readImage.status, 200);
+    assert.equal(readImage.contentType, 'image/png');
+    assert.equal(hash(readImage.payload), sha);
+    assert.equal((await link.http('GET', `${readPath}/1`)).status, 404);
+
+    for (const [type, brand] of [
+      ['video/mp4', 'isom'],
+      ['video/quicktime', 'qt  '],
+    ]) {
+      const video = Buffer.alloc(8 * 1024 * 1024);
+      video.writeUInt32BE(16);
+      video.write('ftyp', 4);
+      video.write(brand, 8);
+      const videoSha = hash(video);
+      const upload = await link.http('PUT', `/api/attachments/${videoSha}`, video, type);
+      assert.equal(upload.status, 204, upload.payload.toString());
+      assert.equal(
+        hash(await readFile(join(run, 'data', 'staged-attachments', videoSha))),
+        videoSha
+      );
+    }
     const terminal = await door('device.pair.create', {
       kind: 'human',
       confirm: 'two-way',
@@ -333,6 +380,32 @@ export async function verifyRelayPhone({
     assert.equal(acceptedCode.status, 200);
     await terminalPhone.link.auth(acceptedCode.json().credential);
     await terminalPhone.link.refuse('GET', '/hello');
+
+    const overLimit = await terminalPhone.reopen();
+    await overLimit.auth(acceptedCode.json().credential);
+    const oversized = Buffer.alloc(8 * 1024 * 1024 + 1);
+    oversized.writeUInt32BE(16);
+    oversized.write('ftypisom', 4);
+    const oversizedSha = hash(oversized);
+    overLimit.send(
+      encodeTunnelMessage(
+        4,
+        JSON.stringify({
+          id: 'oversized-video',
+          method: 'PUT',
+          path: `/api/attachments/${oversizedSha}`,
+          contentType: 'video/mp4',
+          body: oversized.toString('base64'),
+        })
+      )
+    );
+    assert.equal((await overLimit.waitForClose()).length, 0);
+    await assert.rejects(readFile(join(run, 'data', 'staged-attachments', oversizedSha)), {
+      code: 'ENOENT',
+    });
+    process.stdout.write(
+      'Relay media: 1 Read image, 1 missing Read image, 2 staged videos and 1 oversized refusal.\n'
+    );
 
     suspendRevocation();
     assert((await door('device.revoke', { deviceId: device.deviceId })).value.ok);
