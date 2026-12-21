@@ -24,6 +24,8 @@ export const decideCodingSessionTarget = (superpipe({})('coding.session-target')
   .pipe(
     async (db: Database, todo: NeoTodo, target: NeoTodoTarget, lines: CodingLines | undefined) => {
       if (target.verb !== 'start') return { value: target };
+      if (todo.desktopApps?.length && todo.named?.desktopControl !== false)
+        return { value: target };
       const repo = await gatewayFor(db).call(codingSessionAssignmentReads, 'repo', todo.id);
       const saved =
         repo && rankedHere(target)
