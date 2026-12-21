@@ -128,7 +128,7 @@ interface NeoPublicationRuntime {
     listening: 'yes' | 'no';
     spokenDelivered: boolean;
   }>;
-  notify(): void;
+  notify(publication?: NeoPublication): void;
   artifact: ArtifactRefReader;
 }
 
@@ -401,7 +401,7 @@ const createNeoPublisher = (runtime: NeoPublicationRuntime) =>
           version,
           fresh ? draft.spoken : undefined
         );
-        runtime.notify();
+        runtime.notify(receipt.created && !draft.progress ? receipt.publication : undefined);
         return {
           ...saved,
           ...speech,

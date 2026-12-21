@@ -150,6 +150,12 @@ export async function verifyRelayRedemption(
         );
         return true;
       },
+      async registerApns(token: string) {
+        socket.send(
+          JSON.stringify({ type: 'register_apns', credential_id: qr.credential_id, token })
+        );
+        assert.deepEqual(await readControl(), { type: 'apns_registered' });
+      },
       close: () => socket.close(),
       waitForClose: () => once(socket, 'close', { signal }),
     };
