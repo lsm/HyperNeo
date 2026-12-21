@@ -105,11 +105,13 @@ try {
       body: '{}',
       signal,
     });
-  assert.equal(
-    (await request(base, {}, '/pair2/request?relayOnly=1')).status,
-    404,
-    'Relay-only QR stays unavailable before redemption is wired'
+  const loopbackQr = () => request(base, {}, '/pair2/request?relayOnly=1');
+  const untrustedQr = await request(
+    'http://lan.example',
+    { host: 'lan.example' },
+    '/pair2/request?relayOnly=1'
   );
+  assert.equal(untrustedQr.status, 404);
   const local = await (await request(base)).json();
   assert(local.ticket);
   assert.equal(local.relay, undefined);
@@ -145,10 +147,6 @@ try {
       })
     ).json();
   const relayOnly = { kind: 'human', confirm: 'two-way', qr: 'relay-only' };
-  const blocked = await door('device.pair.create', relayOnly);
-  assert.equal(blocked.kind, 'completed');
-  assert.equal(blocked.value.ok, false);
-  assert.match(blocked.value.reason, /HTTPS Tailscale address/);
   const combined = { ...relayOnly, qr: 'combined', address: secure };
   const rpc = await promisify(execFile)(
     process.execPath,
@@ -166,6 +164,11 @@ try {
   assert.match(terminal.value.code, /^[A-Z2-9]+$/);
   assert.equal(registrations, 1, 'Settings and the local terminal share relay registration');
   await writeFile(tokenFile, 'invalid-proof-token');
+  assert.equal((await loopbackQr()).status, 404);
+  const blocked = await door('device.pair.create', relayOnly);
+  assert.equal(blocked.kind, 'completed');
+  assert.equal(blocked.value.ok, false);
+  assert.match(blocked.value.reason, /No relay or HTTPS/);
   const addressOnly = await door('device.pair.create', combined);
   assert.equal(addressOnly.kind, 'completed');
   assert(addressOnly.value.ok);
@@ -175,7 +178,18 @@ try {
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
   if (tunnel) {
     const { verifyRelayPhone } = await import('./verify-relay-phone.ts');
-    await verifyRelayPhone(String(origin), first, secureRequest, door, app, run);
+    await verifyRelayPhone({
+      origin: String(origin),
+      ticket: first,
+      loopbackQr,
+      door,
+      app,
+      run,
+      base,
+      suspendRevocation: () => {
+        holdRevoke = () => {};
+      },
+    });
   }
   if (redeem) {
     const { verifyRelayRedemption, checkActivation, createProofPhone } = await import(

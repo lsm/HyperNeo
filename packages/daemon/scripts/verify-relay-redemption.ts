@@ -106,12 +106,15 @@ export async function verifyRelayRedemption(
         const send = (kind: number, body: Uint8Array) =>
           socket.send(relayEnvelope(local, endpoint, kind, body));
         const receive = async (kind: number) => {
-          const response = await read();
-          assert(response instanceof ArrayBuffer, String(response));
-          const frame = readRelayEnvelope(Buffer.from(response), local);
-          assert(frame?.peer.equals(endpoint));
-          assert.equal(frame.kind, kind);
-          return frame.body;
+          for (;;) {
+            const response = await read();
+            assert(response instanceof ArrayBuffer, String(response));
+            const frame = readRelayEnvelope(Buffer.from(response), local);
+            assert(frame?.peer.equals(endpoint));
+            if (kind === 3 && frame.kind === 2) continue;
+            assert.equal(frame.kind, kind);
+            return frame.body;
+          }
         };
         try {
           send(1, opening.message1);
@@ -122,10 +125,11 @@ export async function verifyRelayRedemption(
             },
             read: async () => session.open(await receive(2)),
             waitForClose: () => receive(3),
-            close: () => session.close(),
+            close: () => opening.close(),
           };
-        } finally {
+        } catch (error) {
           opening.close();
+          throw error;
         }
       },
       peerId: local.toString('hex'),

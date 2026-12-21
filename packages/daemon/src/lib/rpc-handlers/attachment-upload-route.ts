@@ -14,7 +14,7 @@ import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import { MAX_IMAGE_BASE64_SIZE } from '../session/message-persistence.ts';
 
 const PATH_PREFIX = '/api/attachments/';
-const MAX_IMAGE_BYTES = (MAX_IMAGE_BASE64_SIZE * 3) / 4;
+export const MAX_IMAGE_BYTES = (MAX_IMAGE_BASE64_SIZE * 3) / 4;
 const SWEEP_INTERVAL_MS = 60 * 60 * 1000;
 const RETENTION_MS = 7 * 24 * SWEEP_INTERVAL_MS;
 const HASH = /^[a-f0-9]{64}$/i;

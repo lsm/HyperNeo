@@ -37,6 +37,7 @@ import {
   acknowledgeRelayRevocation,
   commitRelayQrPin,
   readLiveRelayQr,
+  readRelayPin,
   readRelayRevocations,
   recordRelayQr,
 } from '../repositories/relay-qr-repository.ts';
@@ -606,6 +607,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     acknowledgeRelayRevocation,
     commitRelayQrPin,
     readLiveRelayQr,
+    readRelayPin,
     readRelayRevocations,
     recordRelayQr,
     renameDeviceWrite,

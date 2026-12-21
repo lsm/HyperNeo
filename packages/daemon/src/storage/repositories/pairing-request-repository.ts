@@ -278,7 +278,10 @@ export class PairingRequestRepository {
     })();
   }
 
-  pendingForApproval(now: number): {
+  pendingForApproval(
+    now: number,
+    after: string | null = null
+  ): {
     requestId: string;
     name: string | null;
     phoneKey: string;
@@ -293,9 +296,10 @@ export class PairingRequestRepository {
          WHERE granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL
            AND approved_at IS NULL AND bound_at IS NOT NULL AND expires_at > ?
            AND first_device = 0 AND browser_join = 0
-         ORDER BY created_at ASC`
+           AND (? IS NULL OR (created_at, id) > (SELECT created_at, id FROM pairing_requests WHERE id = ?))
+         ORDER BY created_at ASC, id ASC`
       )
-      .all(now) as {
+      .all(now, after, after) as {
       requestId: string;
       name: string | null;
       phoneKey: string;

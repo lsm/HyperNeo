@@ -113,15 +113,14 @@ export async function runPairQr(args: string[], deps: PairQrDeps): Promise<numbe
     await deps.tailscale(['serve', 'status', '--json']),
     flags['--address']
   );
-  if (!origin) {
+  if (!origin && flags['--address']) {
     deps.print('No HTTPS Tailscale address is available. Run hyperneo pair to use a typed code.');
     return 1;
   }
   const made = (await deps.call('device.pair.create', {
     kind: 'human',
     confirm: 'two-way',
-    qr: 'combined',
-    address: origin,
+    ...(origin ? { qr: 'combined', address: origin } : { qr: 'relay-only' }),
     ...(name ? { name } : {}),
   })) as Created | { ok: false; reason: string };
   if (!made.ok) {
@@ -129,8 +128,14 @@ export async function runPairQr(args: string[], deps: PairQrDeps): Promise<numbe
     return 1;
   }
   const content = made.relay
-    ? JSON.stringify({ v: 1, c: made.code, a: origin, ...made.relay })
-    : pairLink(made.code, origin);
+    ? JSON.stringify({ v: 1, c: made.code, ...(origin ? { a: origin } : {}), ...made.relay })
+    : origin && pairLink(made.code, origin);
+  if (!content) {
+    deps.print(
+      'No relay or HTTPS Tailscale address is available. Run hyperneo pair to use a typed code.'
+    );
+    return 1;
+  }
   const qr = qrcode(0, 'M');
   qr.addData(content);
   qr.make();
