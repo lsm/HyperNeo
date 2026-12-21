@@ -144,7 +144,9 @@ try {
   goals.update(goals.get(goal.id)!, { status: 'paused' }, clock);
   await refresh(); check('asks of a paused goal are not told', 0);
   goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
-  await refresh(); check('the idle ask of a completed goal joins the due round', 1, ['goal-empty'], 1);
+  await refresh();
+  await settleTurn();
+  check('the idle ask of a completed goal joins the due round', 1, ['goal-empty'], 1);
   evidence.askColumns = (app!.db.getDatabase().prepare('PRAGMA table_info(neo_matters)').all() as { name: string }[]).map((column) => column.name);
   assert(!(evidence.askColumns as string[]).includes('stalled_wake_at'));
   evidence.passed = true;
