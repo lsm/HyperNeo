@@ -12,7 +12,7 @@ describe('schedule owner projection', () => {
   const owner = 'neo:alpha';
   const other = 'neo:beta';
   const local = { adapter: 'hyperneo', id: owner };
-  const alias = { adapter: 'neo', id: 'alpha' };
+  const unregistered = { adapter: 'neo', id: 'alpha' };
   const worker = { adapter: 'codex-desktop', id: 'thread' };
   let db: Database;
   let gateway: DbGateway;
@@ -59,7 +59,7 @@ describe('schedule owner projection', () => {
   test('the creator keeps delegated reminders across destinations and lifecycle states', async () => {
     add('local', local);
     add('external', worker);
-    add('alias', alias);
+    add('alias', unregistered);
     const paused = add('paused', { ...worker, daemon: 'remote' });
     const done = add('done', { adapter: 'hyperneo', id: 'worker' });
     expect(schedules.setStatus(paused.id, 'active', 'paused', null, null)).toBe(true);
@@ -73,20 +73,29 @@ describe('schedule owner projection', () => {
 
   test('delegation to another conversation stays visible only to its creator', async () => {
     add('direct', local, other);
-    add('alias', alias, other);
+    add('alias', unregistered, other);
     expect(await list(other)).toEqual(['alias', 'direct']);
+    expect(await list()).toEqual([]);
+  });
+
+  test('an explicit null daemon is an invalid work reference, not proof of local ownership', async () => {
+    const row = add('invalid', local, null);
+    db.prepare('UPDATE session_schedules SET target = ? WHERE id = ?').run(
+      JSON.stringify({ ...local, daemon: null }),
+      row.id
+    );
     expect(await list()).toEqual([]);
   });
 
   test('only unambiguous local targets can recover missing creator information', async () => {
     add('direct', local, null);
-    add('alias', alias, null);
+    add('alias', unregistered, null);
     add('remote', { ...local, daemon: 'remote' }, null);
-    add('remote-alias', { ...alias, daemon: 'remote' }, null);
+    add('remote-alias', { ...unregistered, daemon: 'remote' }, null);
     add('collision', { ...worker, id: owner }, null);
     add('bare', { ...local, id: 'alpha' }, null);
     add('empty', local, '');
-    expect(await list()).toEqual(['alias', 'direct']);
+    expect(await list()).toEqual(['direct']);
     expect(await list(other)).toEqual([]);
     expect(await list('alpha')).toEqual([]);
     expect(await list('neo:')).toEqual([]);

@@ -239,13 +239,13 @@ export class SessionScheduleRepository {
       if (!/^neo:[^:\s]+$/.test(mode.owner)) return [];
       filters.push(`source_kind = 'reminder' AND (
         created_by_session = ? OR (
-          created_by_session IS NULL AND json_type(target, '$.daemon') IS NULL AND (
-            (json_extract(target, '$.adapter') = 'hyperneo' AND json_extract(target, '$.id') = ?) OR
-            (json_extract(target, '$.adapter') = 'neo' AND json_extract(target, '$.id') = ?)
-          )
+          created_by_session IS NULL
+          AND json_type(target, '$.daemon') IS NULL
+          AND json_extract(target, '$.adapter') = 'hyperneo'
+          AND json_extract(target, '$.id') = ?
         )
       )`);
-      params.push(mode.owner, mode.owner, mode.owner.slice(4));
+      params.push(mode.owner, mode.owner);
     }
     if (mode === 'self_wake') filters.push("source_kind = 'self_wake'");
     if (mode === 'progress')
