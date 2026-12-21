@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { NeoRepository } from './neo-repository.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
 class SessionScheduleProgress {
@@ -17,6 +18,13 @@ class SessionScheduleProgress {
 
   listOwned(sessionId: string): SessionSchedule[] {
     return new SessionScheduleRepository(this.db).list(undefined, { owner: sessionId });
+  }
+
+  listForConversation(sessionId: string) {
+    const neo = new NeoRepository(this.db);
+    const id = neo.readConversationId();
+    const current = id === null ? neo.defaultBinding()?.sessionId : `neo:${id}`;
+    return current === sessionId ? this.listOwned(sessionId) : null;
   }
 
   selfWakes(target: SessionSchedule['target']): SessionSchedule[] {
@@ -54,6 +62,16 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  ['digest', 'candidates', 'facts', 'list', 'listOwned', 'runs', 'selfWakes', 'get'],
+  [
+    'digest',
+    'candidates',
+    'facts',
+    'list',
+    'listOwned',
+    'listForConversation',
+    'runs',
+    'selfWakes',
+    'get',
+  ],
   ['digest', 'candidates', 'facts']
 );

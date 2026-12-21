@@ -7,6 +7,7 @@ import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry';
+import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -97,6 +98,53 @@ describe('session schedules', () => {
     expect(
       await call('schedule.session.list', { target: { adapter: 'hyperneo', id: 'other' } })
     ).toEqual({ ok: true, schedules: [] });
+  });
+
+  test('owner scope includes delegated reminders without changing target-only reads', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const root = { adapter: 'hyperneo', id: 'neo:root' };
+    const input = { scope: 'owner', target: root };
+    await call('schedule.session.create', { target, cadence: hourly, note: 'Delegated' });
+    await call(
+      'schedule.session.create',
+      { target: root, cadence: hourly, note: 'Incoming' },
+      { ...neo, sessionId: 'neo:other' }
+    );
+    for (const caller of [human, neo]) {
+      expect(await call('schedule.session.list', input, caller)).toMatchObject({
+        ok: true,
+        scope: 'owner',
+        schedules: [{ sourceLabel: 'Delegated', target }],
+      });
+    }
+    expect(await call('schedule.session.list', { target: root }, human)).toMatchObject({
+      ok: true,
+      schedules: [{ sourceLabel: 'Incoming' }],
+    });
+  });
+
+  test('owner scope requires a verified local conversation and authorized caller', async () => {
+    const root = { adapter: 'hyperneo', id: 'neo:root' };
+    const input = { scope: 'owner', target: root };
+    const list = (request: unknown, caller = human) =>
+      call('schedule.session.list', request, caller);
+    expect(await list(input)).toEqual({ ok: false, reason: 'No matching local Neo conversation.' });
+    reserveNeoConversation(db, 'root', 1);
+    expect(await list({ scope: 'owner' })).toMatchObject({ ok: false });
+    for (const destination of [
+      { ...root, id: 'neo:other' },
+      { ...root, adapter: 'codex-desktop' },
+      { ...root, daemon: 'remote' },
+    ]) {
+      expect(await list({ ...input, target: destination })).toMatchObject({ ok: false });
+    }
+    expect(await list(input, worker)).toMatchObject({ ok: false });
+    expect(await list(input, { ...neo, sessionId: 'neo:other' })).toMatchObject({ ok: false });
+    expect(await list(input, { ...neo, sessionId: undefined })).toMatchObject({ ok: false });
+    expect(await list(input, { ...neo, cloneSessionId: 'neo:clone:helper' })).toMatchObject({
+      ok: false,
+    });
+    expect(await list(input)).toEqual({ ok: true, scope: 'owner', schedules: [] });
   });
 
   test('labels use reminder text and leave an unavailable source unlabeled', async () => {

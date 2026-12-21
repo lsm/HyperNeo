@@ -30,4 +30,4 @@ export interface SessionSchedule {
 export type SessionScheduleView = SessionSchedule & { sourceLabel: string | null };
 
 export type SessionScheduleListResult =
-  { ok: false; reason: string } | { ok: true; schedules: SessionScheduleView[] };
+  { ok: false; reason: string } | { ok: true; scope?: 'owner'; schedules: SessionScheduleView[] };
