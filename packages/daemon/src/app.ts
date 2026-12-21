@@ -626,7 +626,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,
-      maxConcurrent: 1,
+      maxConcurrent: 2,
       staleThresholdMs: 5 * 60 * 1000,
     });
     const mailboxExpireProcessor = new JobQueueProcessor(jobQueue, {

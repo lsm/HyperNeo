@@ -18,6 +18,7 @@ import { selectSendOrigin } from '../messaging/message-send.ts';
 import { frontSessionId, isPublicationSpeaker, frontModeNote } from './front-mode.ts';
 import { frontSession } from './front-session.ts';
 import { createWorkerNameSource } from '../drivers/worker-names.ts';
+import { syncLocalSessions } from '../drivers/work-session-sync.ts';
 import type { NeoWorkerNameSource } from './worker-name.ts';
 import { sweepNeoTrackerMirrors } from './tracker-mirror.ts';
 import { createQuestionRetirement } from './question-retirement.ts';
@@ -274,6 +275,7 @@ export class NeoService {
   workAdapters?: () => readonly WorkAdapter[];
 
   readonly sessionWatcher: NeoSessionWatcher;
+  private sweeping = false;
   private watching: Promise<unknown> | null = null;
   private closingTabs: Promise<DesktopSweepReply> | null = null;
   private endingTodos: Promise<unknown> | null = null;
@@ -2180,7 +2182,22 @@ export class NeoService {
       });
   }
 
-  async refreshDriverWork(): Promise<void> {
+  async syncWorkSessions(): Promise<number> {
+    return syncLocalSessions(this.db.gateway, () => this.workAdapters?.() ?? []);
+  }
+
+  async refreshDriverWork(): Promise<boolean> {
+    if (this.sweeping) return false;
+    this.sweeping = true;
+    try {
+      await this.sweepWork();
+      return true;
+    } finally {
+      this.sweeping = false;
+    }
+  }
+
+  private async sweepWork(): Promise<void> {
     await sweepNeoWork({
       isAttached: (daemon) => remoteDaemons.has(daemon),
       readAttachedLinks: async () =>
