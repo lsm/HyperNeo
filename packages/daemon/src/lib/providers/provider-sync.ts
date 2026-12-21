@@ -121,6 +121,9 @@ export async function syncProviderToRegistry(
 
     try {
       await syncCustomEndpointProvider(registry, config);
+      registry
+        .get(providerId)
+        ?.setUseExtraCredits?.(parseProviderConfig(record.configJson).useExtraCredits === true);
       logger.info(`Registered custom endpoint provider ${providerId}`);
     } catch (err) {
       logger.warn(`Failed to register custom endpoint provider ${providerId}:`, err);

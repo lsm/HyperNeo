@@ -145,6 +145,7 @@ export class CustomEndpointProvider implements Provider {
   private readonly options: CustomEndpointProviderOptions;
   private bridges = new Map<string, CustomEndpointBridgeEntry>();
   private shutdownStarted = false;
+  private useExtraCredits = false;
 
   constructor(config: CustomEndpointConfig, options: CustomEndpointProviderOptions = {}) {
     validateConfig(config);
@@ -208,6 +209,10 @@ export class CustomEndpointProvider implements Provider {
     return Boolean(this.config.baseUrl);
   }
 
+  setUseExtraCredits(use: boolean): void {
+    this.useExtraCredits = use;
+  }
+
   async getUsage(): Promise<ProviderUsageResult> {
     const { apiKey, baseUrl } = this.config;
     if (!apiKey || new URL(baseUrl).origin !== new URL(CommandCodeProvider.BASE_URL).origin) {
@@ -215,6 +220,7 @@ export class CustomEndpointProvider implements Provider {
     }
     const commandCode = new CommandCodeProvider({}, this.options.bridgeFetchImpl);
     commandCode.setCredentials({ type: 'api_key', apiKey });
+    commandCode.setUseExtraCredits(this.useExtraCredits);
     return { ...(await commandCode.getUsage()), provider: this.id };
   }
 
