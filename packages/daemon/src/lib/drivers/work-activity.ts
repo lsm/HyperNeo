@@ -107,6 +107,7 @@ const MarkEventSchema = z.discriminatedUnion('kind', [
     kind: z.literal('schedule.changed'),
     at: z.number(),
     scheduleId: z.string(),
+    ownerSessionId: z.string().optional(),
     target: WorkRefSchema,
   }),
 ]);
@@ -185,19 +186,24 @@ function deliveryEvent(row: DeliveryRow): ActivityEvent {
   };
 }
 
+const ScheduleMarkOwner = WorkRefSchema.extend({ ownerSessionId: z.string().optional() });
+
 function markEvent({ kind, key, owner, at }: MarkRow): MarkEvent {
   switch (kind) {
     case 'desktop':
       return { kind: 'desktop.changed', at, worker: key };
     case 'goal':
       return { kind: 'goal.changed', at, goalId: key };
-    case 'schedule':
+    case 'schedule': {
+      const { ownerSessionId, ...target } = ScheduleMarkOwner.parse(JSON.parse(owner as string));
       return {
         kind: 'schedule.changed',
         at,
         scheduleId: key,
-        target: WorkRefSchema.parse(JSON.parse(owner as string)),
+        target,
+        ...(ownerSessionId && { ownerSessionId }),
       };
+    }
   }
 }
 

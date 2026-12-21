@@ -1109,6 +1109,9 @@
                     "const": "schedule.changed",
                     "type": "string"
                   },
+                  "ownerSessionId": {
+                    "type": "string"
+                  },
                   "scheduleId": {
                     "type": "string"
                   },
@@ -86257,6 +86260,9 @@
                     },
                     "kind": {
                       "const": "schedule.changed",
+                      "type": "string"
+                    },
+                    "ownerSessionId": {
                       "type": "string"
                     },
                     "scheduleId": {
