@@ -251,6 +251,50 @@ describe('createCodexLiveRequests', () => {
     expect(second.take('thread/resume').threadId).toBe('open');
   });
 
+  test('unanswered resumes retain exponential reconnect backoff up to its cap', async () => {
+    const h = harness([{ threadId: 'open', turnId: 'T9' }]);
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    try {
+      for (const delay of [1_000, 2_000, 4_000, 8_000, 16_000, 32_000, 60_000, 60_000]) {
+        h.server().take('thread/resume').reject(new Error('thread/resume got no answer'));
+        await tick();
+        expect(await h.fire()).toBe(delay);
+      }
+    } finally {
+      await live.close();
+    }
+  });
+
+  test('a recorded terminal turn is not resumed by repeated reconciliation', async () => {
+    const h = harness();
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    const server = h.server();
+    live.reconcile('t', 'T1');
+    server.take('thread/resume').resolve(thread(idle, [{ id: 'T1', status: 'completed' }]));
+    await tick();
+    server.take('thread/unsubscribe').resolve({});
+    await tick();
+    live.reconcile('t', 'T1');
+    expect(server.calls).toHaveLength(0);
+    expect(live.facts('t').reconciling).toBe(false);
+    await live.close();
+  });
+
+  test('a thread completed during a timeout is not resumed after reconnect', async () => {
+    const open = [{ threadId: 'open', turnId: 'T9' }];
+    const h = harness(open);
+    const live = createCodexLiveRequests(h.deps);
+    await tick();
+    h.server().take('thread/resume').reject(new Error('thread/resume got no answer'));
+    open.length = 0;
+    await tick();
+    await h.fire();
+    expect(h.server().calls).toHaveLength(0);
+    await live.close();
+  });
+
   test('an unsubscribe timeout reconnects', async () => {
     const h = harness();
     const live = createCodexLiveRequests(h.deps);
