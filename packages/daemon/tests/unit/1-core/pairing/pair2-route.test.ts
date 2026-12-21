@@ -7,6 +7,7 @@ import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createPair2Route, type Pair2Identity } from '../../../../src/lib/pairing/pair2-route';
 import { createPairingLimiter } from '../../../../src/lib/pairing/pairing-limiter';
+import type { RelayInvitationIssuer } from '../../../../src/lib/relay/relay-enrollment';
 
 function phoneKeypair() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -24,6 +25,7 @@ describe('pairing v2 one-time request route', () => {
   let gateway: DbGateway;
   let devices: DevicePairingRepository;
   let route: ReturnType<typeof createPair2Route>;
+  let issueRelayInvitation: RelayInvitationIssuer | undefined;
   let now = 1_000_000;
 
   const localIdentity: Pair2Identity = { deviceId: 'local-rpc:web', kind: 'human' };
@@ -42,6 +44,7 @@ describe('pairing v2 one-time request route', () => {
   beforeEach(() => {
     now = 1_000_000;
     approverId = null;
+    issueRelayInvitation = undefined;
     writer = new Database(':memory:');
     runMigrations(writer, () => {});
     createTables(writer);
@@ -52,6 +55,7 @@ describe('pairing v2 one-time request route', () => {
       limiter: createPairingLimiter(),
       now: () => now,
       authenticate: auth,
+      relayInvitation: () => issueRelayInvitation,
     });
   });
 
@@ -135,6 +139,38 @@ describe('pairing v2 one-time request route', () => {
     expect(made.ticket).toBeTruthy();
     expect(made.expiresAt - now).toBe(90_000);
     expect(await (await status(made.requestId)).json()).toMatchObject({ state: 'pending' });
+  });
+
+  test('an unconfigured relay-only request creates no ticket', async () => {
+    const res = await post('/pair2/request?relayOnly=1', {});
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'relay_unavailable' });
+    expect(writer.prepare('SELECT id FROM pairing_requests').all()).toEqual([]);
+  });
+
+  test('a relay-only issuance failure cancels the ticket committed before the relay call', async () => {
+    let pendingId: string | undefined;
+    issueRelayInvitation = async () => {
+      const row = writer
+        .prepare('SELECT id FROM pairing_requests WHERE cancelled_at IS NULL')
+        .get() as { id: string } | null;
+      pendingId = row?.id;
+      throw new Error('synthetic relay failure');
+    };
+    const res = await post('/pair2/request?relayOnly=1', {});
+    expect(res.status).toBe(404);
+    expect(await res.json()).toEqual({ error: 'relay_unavailable' });
+    expect(pendingId).toBeTruthy();
+    expect(await (await status(pendingId!)).json()).toMatchObject({ state: 'cancelled' });
+  });
+
+  test('a relay failure leaves the address pairing ticket usable', async () => {
+    issueRelayInvitation = async () => {
+      throw new Error('synthetic relay failure');
+    };
+    const made = await createRequest();
+    expect(made).not.toHaveProperty('relay');
+    expect((await bindRequest(made.ticket, phoneKeypair())).res.status).toBe(200);
   });
 
   test('a created request says whether it pairs the first phone or waits for an owner', async () => {

@@ -6,6 +6,7 @@ import {
   NO_HUMAN_DEVICE,
 } from '../../../../src/lib/pairing/pairing-operations';
 import { createPairingLimiter } from '../../../../src/lib/pairing/pairing-limiter';
+import type { RelayInvitationIssuer } from '../../../../src/lib/relay/relay-enrollment';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import {
   createOperationRegistry,
@@ -53,7 +54,11 @@ describe('pairing code creation writer admission', () => {
     writer.close();
   });
 
-  const create = (caller = local, input: unknown = { kind: 'human', name: 'Synthetic phone' }) =>
+  const create = (
+    caller = local,
+    input: unknown = { kind: 'human', name: 'Synthetic phone' },
+    relayInvitation?: RelayInvitationIssuer
+  ) =>
     invokeOperation(
       createOperationRegistry(
         createDevicePairingOperations({
@@ -62,6 +67,7 @@ describe('pairing code creation writer admission', () => {
           limiter: createPairingLimiter(),
           now: () => now,
           revoked: () => {},
+          relayInvitation,
         })
       ),
       'device.pair.create',
@@ -78,6 +84,7 @@ describe('pairing code creation writer admission', () => {
   });
   const count = () =>
     (writer.prepare('SELECT COUNT(*) AS n FROM pairing_codes').get() as { n: number }).n;
+  const relayOnly = { kind: 'human', confirm: 'two-way', qr: 'relay-only' };
 
   test('the first local code receipt follows committed approved code storage without main SQL', async () => {
     const outcome = await create();
@@ -156,12 +163,51 @@ describe('pairing code creation writer admission', () => {
     writer.exec(
       "CREATE TRIGGER reject_code BEFORE INSERT ON pairing_codes BEGIN SELECT RAISE(ABORT, 'synthetic code insert failure'); END"
     );
-    expect(await create()).toMatchObject({
+    let invitations = 0;
+    const issue = async () => {
+      invitations++;
+      throw new Error('synthetic relay failure');
+    };
+    expect(await create(door, relayOnly, issue)).toMatchObject({
       kind: 'failed',
       code: 'execution_failed',
       message: expect.stringContaining('synthetic code insert failure'),
     });
+    expect(invitations).toBe(0);
     expect(count()).toBe(0);
+    expect(mainSql).toBe(0);
+  });
+
+  test('a paired local RPC caller cannot request a relay QR', async () => {
+    const caller = paired(seedHuman());
+    const before = count();
+    let invitations = 0;
+    const issue = async () => {
+      invitations++;
+      throw new Error('synthetic relay failure');
+    };
+    expect(await create(caller, { ...relayOnly, qr: 'combined' }, issue)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: 'This action needs the user.' },
+    });
+    expect(invitations).toBe(0);
+    expect(count()).toBe(before);
+    expect(mainSql).toBe(0);
+  });
+
+  test('a relay-only failure discards the previously committed code through the writer', async () => {
+    const codes = () => writer.prepare('SELECT denied_at, expires_at FROM pairing_codes').all();
+    let atIssuance: unknown;
+    const issue = async () => {
+      atIssuance = codes();
+      throw new Error('synthetic relay failure');
+    };
+    expect(await create(door, relayOnly, issue)).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: expect.stringContaining('relay invitation is available') },
+    });
+    expect(atIssuance).toEqual([{ denied_at: null, expires_at: now + PAIRING_CODE_TTL_MS }]);
+    expect(codes()).toEqual([{ denied_at: now, expires_at: now }]);
     expect(mainSql).toBe(0);
   });
 

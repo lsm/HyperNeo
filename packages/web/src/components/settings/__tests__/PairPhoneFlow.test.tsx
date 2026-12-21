@@ -68,8 +68,16 @@ const approved = (code: string, expiresAt = Date.now() + 600_000) => ({
 describe('PairPhoneFlow', () => {
   beforeEach(() => {
     mockRequest.mockReset();
+    vi.stubGlobal('location', new URL('http://mac.example:8484/settings?tab=devices'));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => new Response('{}', { status: 404 }))
+    );
   });
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+  });
 
   it('shows the address and code after Start pairing, then confirms the paired phone by name', async () => {
     const devices = { current: [desk] };
@@ -81,7 +89,7 @@ describe('PairPhoneFlow', () => {
     expect(screen.getByText(location.origin)).toBeTruthy();
     expect(screen.getByText(/mac\.tailnet\.ts\.net/)).toBeTruthy();
     expect(screen.getByText(/same Wi-Fi or Tailscale/)).toBeTruthy();
-    expect(screen.getByText(/only works on this Mac/)).toBeTruthy();
+    expect(fetch).not.toHaveBeenCalled();
     expect(invoked('device.pair.create')).toEqual([
       { name: 'device.pair.create', input: { kind: 'human' } },
     ]);
@@ -256,6 +264,7 @@ describe('PairPhoneFlow with pairing v2', () => {
   let status: { state: string; expiresAt: number; name: string | null };
   let cancelReply: Response;
   let firstDevice: boolean;
+  let relay: { relay_host: string } | undefined;
   const posted: string[] = [];
 
   beforeEach(() => {
@@ -265,19 +274,21 @@ describe('PairPhoneFlow with pairing v2', () => {
     status = { state: 'pending', expiresAt: Date.now() + 90_000, name: null };
     cancelReply = new Response(JSON.stringify({ ok: true }), { status: 200 });
     firstDevice = true;
+    relay = undefined;
     vi.stubGlobal('location', new URL('https://mac.tailnet.ts.net:8443/settings?tab=devices'));
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: string, init?: RequestInit) => {
         const path = String(input);
         if (init?.method === 'POST') posted.push(path);
-        if (path === '/pair2/request')
+        if (path === '/pair2/request' || (path === '/pair2/request?relayOnly=1' && relay))
           return new Response(
             JSON.stringify({
               requestId: 'req-12345678',
               ticket: 'ticket-abcdefghijklmnop',
               expiresAt: status.expiresAt,
               firstDevice,
+              relay,
             }),
             { status: 200 }
           );
@@ -390,6 +401,33 @@ describe('PairPhoneFlow with pairing v2', () => {
     await screen.findByText('LEGACY2345');
     expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
     expect(posted).toEqual([]);
+  });
+
+  it('cancels the loopback relay QR before offering typed address pairing', async () => {
+    vi.stubGlobal('location', new URL('http://localhost:8484/settings?tab=devices'));
+    relay = { relay_host: 'relay.example' };
+    render(<PairPhoneFlow pollMs={5000} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    await screen.findByRole('img', { name: 'Pairing QR code' });
+    expect(screen.getByText('Relay: relay.example')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Copy link' })).toBeNull();
+    expect(invoked('device.pair.create')).toEqual([]);
+
+    status = { ...status, state: 'cancelled' };
+    fireEvent.click(screen.getByRole('button', { name: 'Pair by address' }));
+    await screen.findByText('LEGACY2345');
+    expect(screen.getByText(/only works on this Mac/)).toBeTruthy();
+    expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
+    expect(posted).toEqual(['/pair2/request?relayOnly=1', '/pair2/cancel']);
+  });
+
+  it('uses a typed code when the loopback relay invite is unavailable', async () => {
+    vi.stubGlobal('location', new URL('http://localhost:8484/settings?tab=devices'));
+    render(<PairPhoneFlow pollMs={5000} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    await screen.findByText('LEGACY2345');
+    expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
+    expect(posted).toEqual(['/pair2/request?relayOnly=1']);
   });
 
   it('keeps the code flow when the daemon has pairing v2 off', async () => {
