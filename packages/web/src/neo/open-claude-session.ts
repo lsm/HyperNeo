@@ -11,7 +11,7 @@ export function opensInClaudeDesktop(): boolean {
   return (
     hasNativeSessionLinkOpener() ||
     typeof window.matchMedia !== 'function' ||
-    !window.matchMedia('(any-pointer: coarse)').matches
+    !window.matchMedia('(pointer: coarse)').matches
   );
 }
 

@@ -175,7 +175,7 @@ describe('publication session Open', () => {
   beforeEach(() => {
     vi.stubGlobal(
       'matchMedia',
-      vi.fn((query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+      vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' }))
     );
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -1804,7 +1804,7 @@ describe('publication session Open from a computer browser', () => {
   afterEach(() => vi.unstubAllGlobals());
 
   it.each([
-    [true, null],
+    [true, 'Opened in Claude Desktop. Not there? Tap Open again to use Remote Control.'],
     [false, 'Claude Desktop did not open here. Tap Open again to use Remote Control.'],
   ])(
     'opens a Claude Desktop session in the Claude app from a computer browser (app %s)',
@@ -1830,7 +1830,9 @@ describe('publication session Open from a computer browser', () => {
         onEvent: () => () => {},
         onConnection: () => () => {},
       } as never);
-      const openTab = vi.spyOn(window, 'open');
+      const openTab = vi
+        .spyOn(window, 'open')
+        .mockReturnValue({ close: vi.fn(), location: { replace: vi.fn() } } as unknown as Window);
       try {
         render(
           <NeoPublicConversation
@@ -1847,13 +1849,22 @@ describe('publication session Open from a computer browser', () => {
         await vi.advanceTimersByTimeAsync(1500);
         vi.useRealTimers();
         expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
-        if (status) expect((await screen.findByRole('status')).textContent).toBe(status);
-        else expect(screen.queryByRole('status')).toBeNull();
+        expect((await screen.findByRole('status')).textContent).toBe(status);
         expect(openTab).not.toHaveBeenCalled();
-        expect(request).not.toHaveBeenCalledWith(
-          'operation.invoke',
-          expect.objectContaining({ name: 'neo.session.follow' })
+        expect(
+          request.mock.calls.some(
+            (call: unknown[]) => (call[1] as { name?: string })?.name === 'neo.session.follow'
+          )
+        ).toBe(false);
+        fireEvent.click(screen.getByRole('button', { name: 'Open session: Named worker' }));
+        await waitFor(() =>
+          expect(request).toHaveBeenCalledWith(
+            'operation.invoke',
+            expect.objectContaining({ name: 'neo.session.follow' }),
+            expect.anything()
+          )
         );
+        expect(assign).toHaveBeenCalledOnce();
       } finally {
         read.mockRestore();
         openTab.mockRestore();

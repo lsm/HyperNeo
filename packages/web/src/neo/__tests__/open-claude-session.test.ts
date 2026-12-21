@@ -102,7 +102,7 @@ describe('openCheckedClaudeSession', () => {
 function pointer(coarse: boolean) {
   vi.stubGlobal(
     'matchMedia',
-    vi.fn((query: string) => ({ matches: query === '(any-pointer: coarse)' && coarse }))
+    vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' && coarse }))
   );
 }
 
