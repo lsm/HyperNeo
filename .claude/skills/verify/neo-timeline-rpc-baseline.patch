@@ -92,26 +92,18 @@ index 805b33e591..8a0b7f4f75 100644
          AND failed.conversation_id = a.conversation_id AND failed.message_id = a.request_id
        LEFT JOIN neo_publications p ON k.kind = 'publication' AND p.sequence = k.stableId
 diff --git a/packages/daemon/src/storage/schema/migrations.ts b/packages/daemon/src/storage/schema/migrations.ts
-index 952cb35a23..f9ea186d36 100644
+index 28489e46e3..c0c42e9f19 100644
 --- a/packages/daemon/src/storage/schema/migrations.ts
 +++ b/packages/daemon/src/storage/schema/migrations.ts
-@@ -5,9 +5,6 @@ import { runMigration589 } from './m589-neo-todo-release-indexes.ts';
- import { runMigration588 } from './m588-neo-todo-live-since.ts';
- import { runMigration590 } from './m590-release-kept-index.ts';
+@@ -7,5 +7,2 @@ import { runMigration590 } from './m590-release-kept-index.ts';
  import { runMigration592 } from './m592-neo-ask-retry-index.ts';
 -import { runMigration593 } from './m593-neo-answer-scope.ts';
 -import { runMigration594 } from './m594-neo-ask-reply-state.ts';
 -import { runMigration595 } from './m595-neo-recent-answers-cover.ts';
- import { runMigration591 } from './m591-ledger-owner-indexes.ts';
- import { runMigration585 } from './m585-worker-catch-up-indexes.ts';
- import { runMigration586 } from './m586-neo-publication-answer-indexes.ts';
-@@ -1223,9 +1220,6 @@ export function runMigrations(
-   run(migrationMarkerKey(590), () => runMigration590(db));
-   run(migrationMarkerKey(591), () => runMigration591(db));
+ import { runMigration596 } from './m596-relay-qr-joins.ts';
+@@ -1226,5 +1223,2 @@ export function runMigrations(
    run(migrationMarkerKey(592), () => runMigration592(db));
 -  run(migrationMarkerKey(593), () => runMigration593(db));
 -  run(migrationMarkerKey(594), () => runMigration594(db));
 -  run(migrationMarkerKey(595), () => runMigration595(db));
-   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
- 
-   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
+   run(migrationMarkerKey(596), () => runMigration596(db));
