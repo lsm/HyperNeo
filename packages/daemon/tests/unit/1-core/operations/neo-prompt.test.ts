@@ -16,6 +16,17 @@ import { neoSettingsPackBriefs } from '../../../../src/lib/neo/packs/index.ts';
 import { neoPrompt } from '../../../../src/lib/neo/prompt.ts';
 
 describe('root Neo system prompt', () => {
+  test('tells Neo to do what it can instead of asking the human', () => {
+    const head = NEO_ROOT_PROMPT.slice(0, 1200);
+    expect(head).toContain('Do it yourself; never hand the human a step you or a worker can do.');
+    expect(head).toContain(
+      "use whatever works, such as a password manager or saved sign-in, within the human's delegation preferences"
+    );
+    expect(head).toContain('Come to the human only when truly stuck');
+    expect(head).not.toContain('Only these steps are theirs');
+    expect(head).toContain('May I?');
+    expect(head).toContain('anything the proposal rule below covers still needs its card');
+  });
   test('routes named machines through their paired daemons without saved preferences', () => {
     const guidance =
       'When the user names a machine with a paired daemon, use that daemon (work.find with daemon, work.start with place.daemon, neo.session.* or invoke with input.daemon) and use SSH only if no daemon operation can do the task.';
@@ -168,7 +179,7 @@ describe('root Neo system prompt', () => {
     expect(NEO_ROOT_TURN_END).toContain(
       'When you are waiting on something, end the turn; the event wakes you'
     );
-    expect(NEO_ROOT_PROMPT.split(/\s+/).length).toBeLessThan(420);
+    expect(NEO_ROOT_PROMPT.split(/\s+/).length).toBeLessThan(540);
     expect(NEO_ROOT_PROMPT).toContain('talking with the human, coordinating work');
     expect(NEO_ROOT_PROMPT).toContain('current across restarts');
     expect(NEO_ROOT_PROMPT).toContain('A `<session-message>` is not human');
