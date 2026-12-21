@@ -1,9 +1,24 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, stat } from 'node:fs/promises';
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { readRelayAccount, saveRelayAccount } from '../../../../src/lib/relay/relay-account.ts';
+
+it('gives the sign-in command when the saved account is missing or invalid', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'relay-account-'));
+  const origin = new URL('https://relay.example');
+  try {
+    const guidance = /^Sign in to Relay again with hyperneo remote login$/;
+    await expect(readRelayAccount(directory, origin)).rejects.toThrow(guidance);
+    for (const unusable of ['{', '{}']) {
+      await writeFile(join(directory, 'relay-account.json'), unusable, { mode: 0o600 });
+      await expect(readRelayAccount(directory, origin)).rejects.toThrow(guidance);
+    }
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
 
 it('uses only an unexpired account for the configured Relay origin', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'relay-account-'));
