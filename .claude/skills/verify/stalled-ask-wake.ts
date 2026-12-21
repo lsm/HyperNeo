@@ -65,6 +65,8 @@ const deliverRound = async () => {
     jobQueue.complete(job.id, (await deliver(job)) ?? undefined, job.claimToken);
 };
 const told = (queue: 'mailbox' | 'neo_notes') => (app!.db.getDatabase().prepare("SELECT payload FROM job_queue WHERE queue=? ORDER BY created_at, rowid").all(queue) as { payload: string }[]).map((row) => JSON.parse(row.payload) as { to: { sessionId: string }; messageUuid: string; message: { message: { content: string } } }).filter((input) => input.message.message.content.includes('Matter: '));
+const deliveredRounds = () => app!.db.getSDKMessageRepo().getUserMessagesByStatus(root, 'enqueued').messages
+  .filter((message) => JSON.stringify(message).includes('Matter: stalled (stalled)'));
 const check = (name: string, digests: number, idleAsks = ['stalled'], rounds = 0) => {
   const rows = { digests: told('neo_notes'), wakes: told('mailbox') };
   (evidence.checks as unknown[]).push({ name, clock, rows });
@@ -88,7 +90,9 @@ try {
   await refresh(); check('before threshold', 0);
   clock++;
   await Promise.all([refresh(), refresh()]); check('one held line at threshold', 1);
-  await deliverRound(); check('one round after settlement', 1, ['stalled'], 1);
+  await deliverRound();
+  assert.equal(deliveredRounds().length, 1, 'one idle-matter round in Neo’s inbox after settlement');
+  check('one round after settlement', 1, ['stalled'], 1);
   await close();
   await open();
   await refresh(); check('restart tells nothing again', 1, ['stalled'], 1);
@@ -101,7 +105,7 @@ try {
   await deliverRound(); check('second round after settlement', 2, ['stalled'], 2);
   clock = at + 72 * hour;
   await refresh(); check('no repeat after the last rung', 2, ['stalled'], 2);
-  const history = app!.db.getSDKMessageRepo().getUserMessagesByStatus(root, 'enqueued').messages.filter((message) => JSON.stringify(message).includes('Matter: stalled (stalled)'));
+  const history = deliveredRounds();
   assert.equal(history.length, 2);
   assert(history.every((message) => JSON.stringify(message).includes('## P3')));
   evidence.delivered = history;
