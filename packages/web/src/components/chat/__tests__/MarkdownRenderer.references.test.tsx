@@ -56,6 +56,23 @@ describe('MarkdownRenderer preview references', () => {
     expect(onReference.mock.calls.map((call) => call[0])).toEqual(references);
   });
 
+  it('leaves external PR links to the browser instead of opening a preview', async () => {
+    const onReference = vi.fn();
+    const url = 'https://github.com/acme/demo/pull/7';
+    render(
+      <MarkdownRenderer
+        content={`[View PR](${url})`}
+        references={[url]}
+        onReference={onReference}
+      />
+    );
+    const link = await screen.findByRole('link', { name: 'View PR' });
+    expect(link.getAttribute('href')).toBe(url);
+    expect(link.getAttribute('data-preview-reference')).toBeNull();
+    fireEvent.click(link);
+    expect(onReference).not.toHaveBeenCalled();
+  });
+
   it('shows a local file link it cannot preview as plain text', async () => {
     const text =
       '[the script](/owner/run-demo.sh), [the notes](/owner/notes.md), [the session](/session/abc) and [a page](https://example.com/run.sh)';
