@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdir } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { crc32 } from 'node:zlib';
+import type { SDKMessage } from '@anthropic-ai/claude-agent-sdk';
 import type { createDaemonApp } from '../src/app.ts';
 import { pairConfirmCode } from '../src/lib/pairing/pair-confirm-code.ts';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
@@ -12,12 +13,12 @@ import {
   TunnelReader,
 } from '../src/lib/relay/tunnel-frames.ts';
 import { MAX_IMAGE_BYTES } from '../src/lib/rpc-handlers/attachment-upload-route.ts';
-import { verifyRelayReply, type Wake } from './verify-relay-reply.ts';
 import {
   checkActivation,
   createProofPhone,
   verifyRelayRedemption,
 } from './verify-relay-redemption.ts';
+import { verifyRelayReply, type Wake } from './verify-relay-reply.ts';
 
 type Ticket = { requestId: string; ticket: string; relay: RelayQrFields };
 type App = Awaited<ReturnType<typeof createDaemonApp>>;
@@ -312,6 +313,56 @@ export async function verifyRelayPhone({
     assert.equal(downloaded.status, 200, downloaded.payload.toString());
     assert.equal(downloaded.contentType, 'image/png');
     assert.equal(hash(downloaded.payload), sha);
+
+    const readMessage = crypto.randomUUID();
+    const toolId = 'toolu_relay_read';
+    await app.db.saveSDKMessage(sessionId, {
+      type: 'user',
+      uuid: readMessage,
+      session_id: sessionId,
+      parent_tool_use_id: null,
+      message: {
+        role: 'user',
+        content: [
+          {
+            type: 'tool_result',
+            tool_use_id: toolId,
+            content: [
+              {
+                type: 'image',
+                source: { type: 'base64', media_type: 'image/png', data: photo.toString('base64') },
+              },
+            ],
+          },
+        ],
+      },
+    } as SDKMessage);
+    const readPath = `/api/sessions/${sessionId}/messages/${readMessage}/read-images/${toolId}`;
+    const readImage = await link.http('GET', `${readPath}/0`);
+    assert.equal(readImage.status, 200);
+    assert.equal(readImage.contentType, 'image/png');
+    assert.equal(hash(readImage.payload), sha);
+    assert.equal((await link.http('GET', `${readPath}/1`)).status, 404);
+
+    for (const [type, brand] of [
+      ['video/mp4', 'isom'],
+      ['video/quicktime', 'qt  '],
+    ]) {
+      const video = Buffer.alloc(8 * 1024 * 1024);
+      video.writeUInt32BE(16);
+      video.write('ftyp', 4);
+      video.write(brand, 8);
+      const videoSha = hash(video);
+      const upload = await link.http('PUT', `/api/attachments/${videoSha}`, video, type);
+      assert.equal(upload.status, 204, upload.payload.toString());
+      assert.equal(
+        hash(await readFile(join(run, 'data', 'staged-attachments', videoSha))),
+        videoSha
+      );
+    }
+    process.stdout.write(
+      'Relay media: 1 Read image, 1 missing Read image, and 2 video uploads verified.\n'
+    );
 
     const terminal = await door('device.pair.create', {
       kind: 'human',
