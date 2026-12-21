@@ -85,6 +85,25 @@ describe('CommandCodeProvider.getUsage', () => {
     }
   );
 
+  test('counts extra credits in the month, so it is used up only when they are too', async () => {
+    const { provider } = providerWith((url) =>
+      url.endsWith('/subscriptions')
+        ? new Response('', { status: 500 })
+        : Response.json({
+            credits: {
+              monthlyCredits: 0,
+              purchasedCredits: 20,
+              freeCredits: 5,
+              planId: 'individual-pro',
+            },
+          })
+    );
+
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [{ label: 'Monthly', used: 30, limit: 55 }],
+    });
+  });
+
   test.each(['enterprise-x', 'individual-goatmeal'])(
     'shows no month for a plan it does not know: %s',
     async (planId) => {
