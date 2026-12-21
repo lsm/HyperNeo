@@ -147,6 +147,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'schedules.due': '原定时间',
   'schedules.loading': '正在读取定时检查…',
   'schedules.failed': '无法读取定时检查',
+  'schedules.targetOnly': '当前服务器仅显示发给本会话的提醒。',
   'schedules.empty': '还没有定时任务',
   'schedules.emptyHint': '让 Neo 定期去做的事，会列在这里。',
   'schedules.refresh': '刷新定时检查',
