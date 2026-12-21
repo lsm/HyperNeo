@@ -4,7 +4,11 @@ import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promis
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { StructuredLogEvent } from '@hyperneo/shared';
-import { LagEventArchive, lagEventArchiveDirectory } from '../../../../src/lib/lag-event-archive';
+import {
+  LagEventArchive,
+  lagEventArchiveDirectory,
+  parseTopProcesses,
+} from '../../../../src/lib/lag-event-archive';
 import { StructuredLogFileSink } from '../../../../src/lib/structured-log-file-sink';
 import { readLagEvents, summarizeLag } from '../../../../../../scripts/daemon-lag-tally.ts';
 
@@ -101,6 +105,112 @@ describe('LagEventArchive', () => {
         runnable: expect.any(Number),
         cpus: expect.any(Number),
       });
+  });
+
+  it('samples the busiest processes only while load exceeds the CPU count, at most once a minute', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    let runnable = 20;
+    let now = START;
+    let samples = 0;
+    const archive = new LagEventArchive({
+      directory,
+      readLoad: () => ({ runnable, cpus: 12 }),
+      now: () => now,
+      sampleProcesses: async () => {
+        samples++;
+        return [{ name: 'builder', cpuPercent: 310 }];
+      },
+    });
+    const capture = async (offset: number) => {
+      archive.capture(
+        event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {})
+      );
+      await archive.close();
+    };
+    await capture(0);
+    now += 30_000;
+    await capture(1);
+    now += 31_000;
+    await capture(2);
+    runnable = 3;
+    now += 61_000;
+    await capture(3);
+
+    const records = (await readFile(join(directory, '2026-12-10.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { topProcesses?: unknown });
+    expect(samples).toBe(2);
+    expect(records.map((record) => record.topProcesses)).toEqual([
+      [{ name: 'builder', cpuPercent: 310 }],
+      undefined,
+      [{ name: 'builder', cpuPercent: 310 }],
+      undefined,
+    ]);
+  });
+
+  it('rate-limits where a sample starts and leaves a stale queued event without a sample', async () => {
+    const directory = join(await tempRoot(), 'lag-archive');
+    let now = START;
+    let samples = 0;
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const archive = new LagEventArchive({
+      directory,
+      readLoad: () => ({ runnable: 20, cpus: 12 }),
+      now: () => now,
+      sampleProcesses: async () => {
+        samples++;
+        if (samples === 1) await gate;
+        return [{ name: 'builder', cpuPercent: 310 }];
+      },
+    });
+    const capture = (offset: number) =>
+      archive.capture(
+        event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {})
+      );
+    capture(0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    now += 70_000;
+    capture(1);
+    now += 10_000;
+    release();
+    await archive.close();
+    capture(2);
+    capture(3);
+    await archive.close();
+
+    const records = (await readFile(join(directory, '2026-12-10.jsonl'), 'utf8'))
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line) as { topProcesses?: unknown });
+    expect(records.map((record) => record.topProcesses !== undefined)).toEqual([
+      true,
+      false,
+      true,
+      false,
+    ]);
+    expect(samples).toBe(2);
+  });
+
+  it('keeps only executable names of the five busiest processes from ps output', () => {
+    const output = [
+      '  1.5 /usr/sbin/cfprefsd',
+      ' 310.2 /Users/someone/tools/builder',
+      '  88.0 /Applications/Some App.app/Contents/MacOS/Some App',
+      '  not a row',
+      '  40.0 python3',
+      '  12.0 a',
+      '  11.0 b',
+      '  10.0 c',
+    ].join('\n');
+    expect(parseTopProcesses(output)).toEqual([
+      { name: 'builder', cpuPercent: 310.2 },
+      { name: 'Some App', cpuPercent: 88 },
+      { name: 'python3', cpuPercent: 40 },
+      { name: 'a', cpuPercent: 12 },
+      { name: 'b', cpuPercent: 11 },
+    ]);
   });
 
   it('keeps today plus seven earlier days and prunes older files as days start', async () => {

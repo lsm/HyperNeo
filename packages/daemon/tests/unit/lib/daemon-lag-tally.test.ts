@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import {
   attributeStalls,
   countSlowReplies,
+  summarizeTopProcesses,
   renderSlowReplies,
   readLagEvents,
   renderLagReport,
@@ -96,6 +97,30 @@ describe('daemon lag tally', () => {
     expect(replies).toMatchObject({ total: 3, unanswered: 1, worstMs: 31000 });
     expect(replies.methods.get('space.list')).toBe(2);
     expect(renderSlowReplies(replies)).toContain('3, never answered 1, worst 31000 ms');
+  });
+
+  test('ranks the processes that were busiest while the machine was overloaded', () => {
+    const line = (timestamp: number, top: { name: string; cpuPercent: number }[]) =>
+      JSON.stringify({ timestamp, message: 'sqlite.query.slow', metadata: {}, topProcesses: top });
+    const start = Date.parse('2026-12-19T12:00:00Z');
+    const text = [
+      line(start, [
+        { name: 'builder', cpuPercent: 300 },
+        { name: 'indexer', cpuPercent: 90 },
+      ]),
+      line(start + 1, [
+        { name: 'builder', cpuPercent: 200 },
+        { name: 'builder', cpuPercent: 500 },
+        { name: 'builder', cpuPercent: 100 },
+      ]),
+      line(start + 2, [{ name: 'indexer', cpuPercent: 120 }]),
+      line(start - 5, [{ name: 'old', cpuPercent: 999 }]),
+      JSON.stringify({ timestamp: start + 3, message: 'sqlite.query.slow', metadata: {} }),
+    ].join('\n');
+    expect(summarizeTopProcesses(text, { since: start })).toEqual([
+      { name: 'builder', samples: 2, peakPercent: 500 },
+      { name: 'indexer', samples: 2, peakPercent: 120 },
+    ]);
   });
 
   test('bounds a last-24-hours report by timestamp and includes a zero-SQL group', () => {
