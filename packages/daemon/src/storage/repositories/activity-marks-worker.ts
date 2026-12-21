@@ -6,22 +6,27 @@ import type { Database } from '../sqlite-compat.ts';
 
 export const ACTIVITY_MARK_KINDS = ['desktop', 'goal', 'schedule'] as const;
 
+type ScheduleIdentity = Pick<SessionSchedule, 'target' | 'sourceKind' | 'createdBySession'>;
+
 type Mark = { key: string; at: number } & (
   | { kind: 'desktop' | 'goal' }
   | {
       kind: 'schedule';
-      schedule: Pick<SessionSchedule, 'target' | 'sourceKind' | 'createdBySession'>;
+      schedule: ScheduleIdentity;
     }
 );
 
-function activityOwner(mark: Mark) {
-  if (mark.kind !== 'schedule') return null;
-  const { sourceKind, createdBySession, target } = mark.schedule;
+export function reminderOwner({ sourceKind, createdBySession, target }: ScheduleIdentity) {
   const local = target.adapter === 'hyperneo' && target.daemon === undefined;
   const session = createdBySession ?? (local ? target.id : undefined);
-  const ownerSessionId =
-    sourceKind === 'reminder' && session && /^neo:[^:\s]+$/.test(session) ? session : undefined;
-  return JSON.stringify({ ...target, ownerSessionId });
+  return sourceKind === 'reminder' && session && /^neo:[^:\s]+$/.test(session)
+    ? session
+    : undefined;
+}
+
+function activityOwner(mark: Mark) {
+  if (mark.kind !== 'schedule') return null;
+  return JSON.stringify({ ...mark.schedule.target, ownerSessionId: reminderOwner(mark.schedule) });
 }
 
 /** @public */
