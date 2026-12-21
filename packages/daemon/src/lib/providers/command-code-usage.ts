@@ -70,23 +70,16 @@ function planCredits(planId: string | null | undefined): number | undefined {
 }
 
 function monthlyWindow(
-  credits: z.infer<typeof BillingSchema>['credits'],
+  left: number | undefined,
+  planId: string | null | undefined,
   subscription: z.infer<typeof SubscriptionSchema>
 ): UsageWindow[] {
   const active = subscription?.status === 'active' ? subscription : null;
-  const total = planCredits(active?.planId ?? credits?.planId);
-  const left = credits?.monthlyCredits;
+  const total = planCredits(active?.planId ?? planId);
   if (left === undefined || total === undefined) return [];
-  const extra =
-    Math.max(0, credits?.purchasedCredits ?? 0) + Math.max(0, credits?.freeCredits ?? 0);
-  const plan = Math.max(total, left);
+  const limit = Math.max(total, left);
   return [
-    {
-      label: 'Monthly',
-      used: plan - left,
-      limit: plan + extra,
-      resetAt: resetTime(active?.currentPeriodEnd),
-    },
+    { label: 'Monthly', used: limit - left, limit, resetAt: resetTime(active?.currentPeriodEnd) },
   ];
 }
 
@@ -106,7 +99,11 @@ export function commandCodeUsage(
       if (!window) return [];
       return [{ label, used: window.used, limit: window.cap, resetAt: resetTime(window.resetAt) }];
     }),
-    ...monthlyWindow(credits, SubscriptionSchema.parse(subscriptionPayload)),
+    ...monthlyWindow(
+      credits?.monthlyCredits,
+      credits?.planId,
+      SubscriptionSchema.parse(subscriptionPayload)
+    ),
   ];
   const balances = [
     ...balance('Plan credits', [credits?.monthlyCredits]),

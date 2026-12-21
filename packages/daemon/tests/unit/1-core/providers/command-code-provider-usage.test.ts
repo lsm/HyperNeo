@@ -85,7 +85,7 @@ describe('CommandCodeProvider.getUsage', () => {
     }
   );
 
-  test('counts extra credits in the month, so it is used up only when they are too', async () => {
+  test('keeps extra credits out of the month and shows them as a balance', async () => {
     const { provider } = providerWith((url) =>
       url.endsWith('/subscriptions')
         ? new Response('', { status: 500 })
@@ -100,7 +100,11 @@ describe('CommandCodeProvider.getUsage', () => {
     );
 
     expect(await provider.getUsage()).toMatchObject({
-      windows: [{ label: 'Monthly', used: 30, limit: 55 }],
+      windows: [{ label: 'Monthly', used: 30, limit: 30 }],
+      balances: [
+        { label: 'Plan credits', amount: 0 },
+        { label: 'Extra credits', amount: 25 },
+      ],
     });
   });
 
