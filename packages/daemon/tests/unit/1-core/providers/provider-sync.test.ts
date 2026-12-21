@@ -128,6 +128,31 @@ describe('provider config sync', () => {
     expect(getProviderRegistry().getCuratedModels('glm')).toBeUndefined();
   });
 
+  it('tells the provider whether its extra credits count, off unless saved as true', async () => {
+    const setUseExtraCredits = mock((_use: boolean) => {});
+    getProviderRegistry().register(createMockProvider({ id: 'command-code', setUseExtraCredits }));
+    const sync = (configJson: string | undefined) =>
+      syncProviderToRegistry({
+        id: 'cc-record',
+        providerId: 'command-code',
+        displayName: 'Command Code',
+        kind: 'built_in',
+        authType: 'api_key',
+        isEnabled: true,
+        isDefault: false,
+        sortOrder: 0,
+        configJson,
+        healthStatus: 'unknown',
+        createdAt: 1,
+        updatedAt: 1,
+      });
+
+    await sync(JSON.stringify({ useExtraCredits: true }));
+    await sync(JSON.stringify({ useExtraCredits: 'yes' }));
+    await sync(undefined);
+    expect(setUseExtraCredits.mock.calls).toEqual([[true], [false], [false]]);
+  });
+
   it('re-fetches the catalog after sync brackets provider mutations with a fresh epoch', async () => {
     const staleModel: ModelInfo = {
       id: 'glm-old',

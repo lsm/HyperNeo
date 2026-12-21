@@ -6,6 +6,7 @@ export const UsageBalanceSchema: z.ZodType<UsageBalance> = z.object({
   label: z.string(),
   amount: z.number(),
   currency: z.string(),
+  extra: z.boolean().optional(),
 });
 
 export type Access = {

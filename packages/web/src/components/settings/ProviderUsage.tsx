@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'preact/hooks';
+import { toast } from '../../lib/toast.ts';
 import { cn } from '../../lib/utils.ts';
 import { Button } from '../ui/Button.tsx';
+import { readProviderConfig, saveProviderConfig } from './provider-config.ts';
 import type { EnrichedProvider } from './provider-status.ts';
 import { readProviderUsage, type UsageView } from './provider-usage.ts';
-import { SettingsGroup, SettingsRow, SettingsSection } from './SettingsSection.tsx';
+import { SettingsGroup, SettingsRow, SettingsSection, SettingsToggle } from './SettingsSection.tsx';
 
 const NEARLY_USED_PERCENT = 80;
 
@@ -11,6 +13,38 @@ interface Reading {
   source: string;
   view?: UsageView;
   error?: string;
+}
+
+function ExtraCreditsSwitch({ provider }: { provider: EnrichedProvider }) {
+  const [saving, setSaving] = useState(false);
+  const on = readProviderConfig(provider).useExtraCredits === true;
+  const save = async (useExtraCredits: boolean) => {
+    setSaving(true);
+    try {
+      await saveProviderConfig(provider.id, { useExtraCredits });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save. Try again.');
+    } finally {
+      setSaving(false);
+    }
+  };
+  return (
+    <SettingsRow
+      label="Use extra credits"
+      description={
+        on
+          ? 'Extra credits count as usable, so the limits fill up only when they are spent too.'
+          : 'Kept in reserve: shown here, but limits and model choice count only the plan.'
+      }
+    >
+      <SettingsToggle
+        checked={on}
+        onChange={save}
+        disabled={saving}
+        aria-label="Use extra credits"
+      />
+    </SettingsRow>
+  );
 }
 
 function UsageMeter({ label, percent, reset }: UsageView['limits'][number]) {
@@ -116,6 +150,9 @@ export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
               <span class="text-sm tabular-nums text-fg">{text}</span>
             </SettingsRow>
           ))}
+          {view.balances.some((balance) => balance.extra) && (
+            <ExtraCreditsSwitch provider={provider} />
+          )}
           {view.limits.length + view.balances.length === 0 && (
             <div class="st-empty">This account has no limit or balance to show.</div>
           )}
