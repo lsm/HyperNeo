@@ -33,6 +33,7 @@ For a site added by a todo the human asked for directly, check [the direct site]
 For the Whole task choice on a desktop proposal card, check [whole task](journeys/desktop-whole-task.md).
 
 For a turn stuck on a confirmation, check [stop then archive](journeys/stale-waiting-turn.md).
+For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-ask-wake.md).
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 
