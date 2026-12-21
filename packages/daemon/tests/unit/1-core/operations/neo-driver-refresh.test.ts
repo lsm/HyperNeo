@@ -39,7 +39,9 @@ describe('refreshNeoDriverWork', () => {
         throw new Error('laptop asleep');
       },
     } as unknown as NeoService;
-    await expect(refreshNeoDriverWork(mailbox.jobQueue, service)).rejects.toThrow('laptop asleep');
+    await expect(refreshNeoDriverWork(mailbox.jobQueue, service, [])).rejects.toThrow(
+      'laptop asleep'
+    );
     expect(calls).toBe(1);
   });
 
@@ -76,7 +78,9 @@ describe('refreshNeoDriverWork', () => {
       spyOn(service.todoRunner, 'refresh').mockImplementation(async () => {
         seen = statuses();
       });
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service, [])).toEqual({
+        refreshed: true,
+      });
       expect(seen).toEqual([{ id: 'a', status: 'running' }]);
     });
 
@@ -88,15 +92,19 @@ describe('refreshNeoDriverWork', () => {
         return slow.promise;
       });
       scan = async () => session('running');
-      const first = refreshNeoDriverWork(mailbox.jobQueue, service);
+      const first = refreshNeoDriverWork(mailbox.jobQueue, service, []);
       await started.promise;
       scan = async () => session('done');
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: false });
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service, [])).toEqual({
+        refreshed: false,
+      });
       expect(statuses()).toEqual([{ id: 'a', status: 'done' }]);
       expect(refresh).toHaveBeenCalledTimes(1);
       slow.resolve();
       expect(await first).toEqual({ refreshed: true });
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service, [])).toEqual({
+        refreshed: true,
+      });
       expect(refresh).toHaveBeenCalledTimes(2);
     });
 
@@ -105,8 +113,56 @@ describe('refreshNeoDriverWork', () => {
         throw new Error('adapters unavailable');
       };
       const refresh = spyOn(service.todoRunner, 'refresh').mockResolvedValue(undefined);
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service, [])).toEqual({
+        refreshed: true,
+      });
       expect(refresh).toHaveBeenCalledTimes(1);
+    });
+
+    test('starts the driver checks after the todo sweep', async () => {
+      scan = async () => [];
+      const order: string[] = [];
+      spyOn(service.todoRunner, 'refresh').mockImplementation(async () => {
+        order.push('todos');
+      });
+      const checks = ['first', 'second'].map((name) => ({ check: () => order.push(name) }));
+      await refreshNeoDriverWork(mailbox.jobQueue, service, checks);
+      expect(order).toEqual(['todos', 'first', 'second']);
+    });
+
+    test('a slow or failed todo sweep does not hold up the driver checks', async () => {
+      scan = async () => [];
+      const check = mock(() => {});
+      const slow = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const sweep = spyOn(service, 'refreshDriverWork');
+      spyOn(service.todoRunner, 'refresh').mockImplementation(() => {
+        started.resolve();
+        return slow.promise;
+      });
+      const first = refreshNeoDriverWork(mailbox.jobQueue, service, [{ check }]);
+      await started.promise;
+      expect(check).not.toHaveBeenCalled();
+      await refreshNeoDriverWork(mailbox.jobQueue, service, [{ check }]);
+      expect(check).toHaveBeenCalledTimes(1);
+      slow.resolve();
+      await first;
+      expect(check).toHaveBeenCalledTimes(2);
+      sweep.mockRejectedValueOnce(new Error('laptop asleep'));
+      await expect(refreshNeoDriverWork(mailbox.jobQueue, service, [{ check }])).rejects.toThrow(
+        'laptop asleep'
+      );
+      expect(check).toHaveBeenCalledTimes(3);
+    });
+
+    test('a driver check that never ends does not keep the job running', async () => {
+      scan = async () => [];
+      spyOn(service.todoRunner, 'refresh').mockResolvedValue(undefined);
+      const check = mock(() => new Promise<void>(() => {}));
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service, [{ check }])).toEqual({
+        refreshed: true,
+      });
+      expect(check).toHaveBeenCalledTimes(1);
     });
   });
 });
