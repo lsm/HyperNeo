@@ -650,6 +650,7 @@ export const TodoResult = z.union([
     ok: z.literal(true),
     todo: NeoTodoSchema.optional(),
     records: z.array(z.string()).optional(),
+    warning: z.string().optional(),
   }),
 ]);
 
