@@ -18,6 +18,7 @@ import {
   recordRelayQr,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
+import { readRelayAccount, relayOrigin } from './relay-account.ts';
 import type { RelayTunnelHandlers } from './relay-phone.ts';
 import { createRelayReplySender } from './relay-notice.ts';
 import { startRelayRedemption } from './relay-redemption.ts';
@@ -52,15 +53,6 @@ async function loadKeys(path: string): Promise<{ signing: string; encryption: st
     await unlink(staged);
   }
   return read();
-}
-
-function relayOrigin(value: string | undefined) {
-  if (!value || !URL.canParse(value)) return;
-  const url = new URL(value);
-  const testLoopback = process.env.NODE_ENV === 'test' && url.hostname === '127.0.0.1';
-  if (url.username || url.password || value.replace(/\/$/, '') !== url.origin) return;
-  if ((url.protocol === 'https:' && !url.port) || (testLoopback && url.protocol === 'http:'))
-    return url;
 }
 
 type Post = (path: string, body: object) => Promise<Record<string, unknown>>;
@@ -123,10 +115,9 @@ async function issueInvitation(
 function createRelayEnrollment(db: Database, directory: string) {
   const origin = relayOrigin(process.env.HYPERNEO_RELAY_ORIGIN);
   const tokenFile = process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE;
-  if (!origin || !tokenFile) return;
+  if (!origin) return;
   const post: Post = async (path, body) => {
-    const token = (await readFile(tokenFile, 'utf8')).trim();
-    if (!token) throw new Error('Relay account token is empty');
+    const token = await readRelayAccount(directory, origin, tokenFile);
     const response = await fetch(new URL(path, origin), {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
