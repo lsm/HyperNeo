@@ -287,6 +287,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
         thread?: { status?: WireStatus; turns?: unknown };
       } | null;
       if (current !== connection) return false;
+      connectDelay = FIRST_RETRY_MS;
       state.subscribed = true;
       applyResume(state, sentAt, response?.thread ?? {});
     } catch (error) {
@@ -446,11 +447,11 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
         async (server) => {
           if (abort.signal.aborted || current !== connection) return void server.close();
           connection.server = server;
-          connectDelay = FIRST_RETRY_MS;
           server.onNotification?.((message) => notify(connection, message));
           server.onRequest?.((request) => record(connection, request));
           try {
             await markLoaded(connection, server);
+            if (connection.threads.size === 0) connectDelay = FIRST_RETRY_MS;
           } catch (error) {
             if (!ambiguous(server, 'thread/loaded/list', '', error))
               log.warn('Could not list open Codex threads', error);
