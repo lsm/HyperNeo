@@ -1330,6 +1330,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         mcpImportService,
         mcpOAuthOperations: mcpOAuth.operations,
         oxapSettings,
+        fileIndex,
       },
       spaceModule && spaceManager && spaceExternalEvents
         ? (rpcDeps, host) =>
