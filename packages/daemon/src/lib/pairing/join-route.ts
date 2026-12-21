@@ -38,7 +38,7 @@ const answer = (status: number, body: unknown) =>
     headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
   });
 
-function judgeTransport(
+export function judgeJoinTransport(
   req: Request,
   peer: string | null,
   port: number,
@@ -98,7 +98,7 @@ export function createJoinRoute({ db, now, port, httpsHosts, authenticate }: Joi
   return async (req: Request, remoteAddress: string | null): Promise<Response | null> => {
     const path = new URL(req.url).pathname;
     if (req.method !== 'POST' || !paths.includes(path)) return null;
-    const transport = judgeTransport(req, remoteAddress, port(), httpsHosts());
+    const transport = judgeJoinTransport(req, remoteAddress, port(), httpsHosts());
     if (!transport) return answer(403, { error: 'transport_refused' });
 
     if (path === '/join/request') {

@@ -8,7 +8,13 @@ const POLL_MS = 1000;
 
 type Pending = { id: string; requestedName: string | null; phoneConfirmed: boolean };
 type PendingReply = { ok: true; pending: Pending[] } | { ok: false; reason: string };
-type Created = { ok: true; codeId: string; code: string; expiresAt: number };
+type Created = {
+  ok: true;
+  codeId: string;
+  code: string;
+  expiresAt: number;
+  relay?: { relay_host: string };
+};
 
 export type PairWatch =
   | { kind: 'waiting' }
@@ -42,7 +48,7 @@ const isTailnetHost = (host: string) =>
 export function pairOrigin(host: string | null, serve: unknown, override?: string): string | null {
   if (override) {
     const url = URL.canParse(override) ? new URL(override) : null;
-    return url && /^https?:$/.test(url.protocol) && isTailnetHost(url.hostname) ? url.origin : null;
+    return url && url.protocol === 'https:' && isTailnetHost(url.hostname) ? url.origin : null;
   }
   const { TCP, Web } = (serve ?? {}) as { TCP?: object; Web?: object };
   const https =
@@ -108,24 +114,28 @@ export async function runPairQr(args: string[], deps: PairQrDeps): Promise<numbe
     flags['--address']
   );
   if (!origin) {
-    deps.print(
-      'No HTTPS Tailscale address for the daemon. Publish it with tailscale serve, or pass --address https://<tailnet name>.'
-    );
+    deps.print('No HTTPS Tailscale address is available. Run hyperneo pair to use a typed code.');
     return 1;
   }
   const made = (await deps.call('device.pair.create', {
     kind: 'human',
     confirm: 'two-way',
+    qr: 'combined',
+    address: origin,
     ...(name ? { name } : {}),
   })) as Created | { ok: false; reason: string };
   if (!made.ok) {
     deps.print(made.reason);
     return 1;
   }
+  const content = made.relay
+    ? JSON.stringify({ v: 1, c: made.code, a: origin, ...made.relay })
+    : pairLink(made.code, origin);
   const qr = qrcode(0, 'M');
-  qr.addData(pairLink(made.code, origin));
+  qr.addData(content);
   qr.make();
   deps.print(renderQr((row, col) => qr.isDark(row, col), qr.getModuleCount()));
+  if (made.relay) deps.print(`Relay: ${made.relay.relay_host}`);
   deps.print(`Scan in the HyperNeo app. Expires ${new Date(made.expiresAt).toLocaleTimeString()}.`);
   for (;;) {
     const reply = (await deps.call('device.pair.pending', {})) as PendingReply;

@@ -17,7 +17,13 @@ type Refused = { ok: false; reason: string };
 type Created =
   { ok: true; code: string; expiresAt: number; approval: 'approved' | 'pending' } | Refused;
 type Listed = { ok: true; devices: Device[] } | Refused;
-type Made = { requestId: string; ticket: string; expiresAt: number; firstDevice: boolean };
+type Made = {
+  requestId: string;
+  ticket: string;
+  expiresAt: number;
+  firstDevice: boolean;
+  relay?: { relay_host: string };
+};
 type Seen = { state: string; name: string | null };
 
 type Flow =
@@ -29,6 +35,7 @@ type Flow =
       image: string;
       address: string;
       link: string;
+      relay: string | undefined;
       expiresAt: number;
       firstDevice: boolean;
     }
@@ -78,7 +85,6 @@ function Countdown({ until }: { until: number }) {
   );
 }
 
-const ON_LOOPBACK = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
 const UNREACHABLE =
   'Could not reach the daemon. Check that it is running and that this page can connect, then try again.';
 const EXPIRED = 'That code expired before the phone paired. Start pairing again for a new code.';
@@ -104,6 +110,7 @@ export function PairPhoneFlow({
   const [flow, setFlow] = useState<Flow>({ kind: 'idle' });
   const [copied, setCopied] = useState(false);
   const current = useRef<AbortController | null>(null);
+  const onLoopback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
   useEffect(() => () => current.current?.abort(), []);
 
   const settle = (requestId: string, status: Seen | null, firstDevice: boolean): boolean => {
@@ -124,13 +131,25 @@ export function PairPhoneFlow({
 
   const watchQr = async (made: Made, address: string, signal: AbortSignal) => {
     const link = `hyperneo://pair2?v=2&t=${encodeURIComponent(made.ticket)}&a=${encodeURIComponent(address)}`;
+    const content = made.relay
+      ? JSON.stringify({ v: 2, t: made.ticket, a: address, ...made.relay })
+      : link;
     const qr = qrcode(0, 'M');
-    qr.addData(link);
+    qr.addData(content);
     qr.make();
     const { requestId, expiresAt, firstDevice } = made;
     const image = qr.createDataURL(5, 4);
     setCopied(false);
-    setFlow({ kind: 'qr', requestId, image, address, link, expiresAt, firstDevice });
+    setFlow({
+      kind: 'qr',
+      requestId,
+      image,
+      address,
+      link,
+      relay: made.relay?.relay_host,
+      expiresAt,
+      firstDevice,
+    });
     let missed = 0;
     while (!signal.aborted) {
       await pause(pollMs, signal);
@@ -145,19 +164,21 @@ export function PairPhoneFlow({
   const cancelQr = async (requestId: string, firstDevice: boolean) => {
     current.current?.abort();
     await pair2('/pair2/cancel', { requestId });
-    if (!settle(requestId, await seen(requestId), firstDevice))
+    const status = await seen(requestId);
+    if (!settle(requestId, status, firstDevice))
       setFlow({ kind: 'failed', message: t('pair.cancelUnconfirmed') });
+    return status?.state === 'cancelled';
   };
 
-  const start = async () => {
+  const start = async (addressOnly = false) => {
     current.current?.abort();
     const controller = new AbortController();
     current.current = controller;
     setFlow({ kind: 'starting' });
     const address = location.protocol === 'https:' ? location.origin : null;
-    const made = address ? await pair2<Made>('/pair2/request', {}) : null;
+    const made = !addressOnly && address ? await pair2<Made>('/pair2/request', {}) : null;
     if (controller.signal.aborted) return;
-    if (address && made?.ticket) return watchQr(made, address, controller.signal);
+    if (made?.ticket && address) return watchQr(made, address, controller.signal);
     const created = await call<Created>('device.pair.create', { kind: 'human' }).catch(() => null);
     if (!created) {
       if (!controller.signal.aborted) setFlow({ kind: 'failed', message: UNREACHABLE });
@@ -235,7 +256,7 @@ export function PairPhoneFlow({
                   The phone must be on a network that can reach this daemon, such as the same Wi-Fi
                   or Tailscale.
                 </p>
-                {ON_LOOPBACK && (
+                {onLoopback && (
                   <p class="mt-1 text-xs text-fg-faint">
                     This address only works on this Mac. On the phone, use this Mac's LAN address
                     (System Settings › Wi-Fi) or Tailscale name with the same port.
@@ -266,12 +287,23 @@ export function PairPhoneFlow({
             <p class="text-fg">{t('pair.scanPrompt')}</p>
             <img src={flow.image} alt={t('pair.qrLabel')} class="h-48 w-48 rounded-lg" />
             <div class="font-mono break-all text-fg">{flow.address}</div>
+            {flow.relay && <div class="break-all text-fg">Relay: {flow.relay}</div>}
             <Button
               variant="secondary"
               onClick={async () => setCopied(await copyToClipboard(flow.link))}
             >
               {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
             </Button>
+            {flow.relay && (
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  if (await cancelQr(flow.requestId, flow.firstDevice)) await start(true);
+                }}
+              >
+                Pair by address
+              </Button>
+            )}
             <Countdown until={flow.expiresAt} />
           </>
         )}

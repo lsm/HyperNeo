@@ -9,6 +9,7 @@ import { defineOperation, type OperationCaller } from '../operations/registry.ts
 import type { PairWaits } from './pair-waits.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import { createDeviceRevoker } from './revoke-device.ts';
+import { RelayQrFieldsSchema, type RelayInvitationIssuer } from '../relay/relay-enrollment.ts';
 
 export const SESSION_DOOR_PRINCIPAL = 'session-door';
 
@@ -22,6 +23,7 @@ export interface PairingOperationDeps {
   readonly now: () => number;
   readonly revoked: (deviceId: string) => void;
   readonly waits: PairWaits;
+  readonly relayInvitation?: RelayInvitationIssuer;
 }
 
 export const ALLOW_NEEDS_PAIRED_HUMAN =
@@ -73,6 +75,34 @@ export function planPairingCode(
 type Refusal = z.infer<typeof Refused>;
 type Gate<T> = { value: T } | { reason: Refusal };
 type Run<Result> = (input: unknown, caller: OperationCaller) => Promise<Awaited<Result> | Refusal>;
+type CreateCodeInput = {
+  kind: DeviceKind;
+  name?: string;
+  confirm?: 'two-way';
+  qr?: 'combined' | 'relay-only';
+  address?: string;
+};
+
+const admitCodeQr = (input: CreateCodeInput, caller: OperationCaller): Gate<CreateCodeInput> =>
+  !input.qr || (input.kind === 'human' && input.confirm === 'two-way' && fromDoor(caller))
+    ? { value: input }
+    : { reason: refused };
+
+function requireQrAddress(input: CreateCodeInput): Gate<CreateCodeInput> {
+  if (!input.qr) return { value: input };
+  const address = input.address && URL.canParse(input.address) ? new URL(input.address) : null;
+  return input.qr === 'combined' &&
+    address?.protocol === 'https:' &&
+    address.origin === input.address
+    ? { value: input }
+    : {
+        reason: {
+          ok: false,
+          reason:
+            'An HTTPS Tailscale address is required for QR pairing. Run hyperneo pair to use a typed code.',
+        },
+      };
+}
 
 export function createDevicePairingOperations({
   repo: pairing,
@@ -80,6 +110,7 @@ export function createDevicePairingOperations({
   now,
   revoked,
   waits,
+  relayInvitation,
 }: PairingOperationDeps) {
   const revoke = createDeviceRevoker(pairing, now, revoked);
   const isPairedHuman = (caller: OperationCaller) =>
@@ -107,11 +138,9 @@ export function createDevicePairingOperations({
       return reason ? { ok: false, reason } : { ok: true };
     };
 
-  const createCode = (
-    input: { kind: DeviceKind; name?: string; confirm?: 'two-way' },
-    caller: OperationCaller
-  ) =>
-    pairing().createCodeAsync({
+  const createCode = async (input: CreateCodeInput, caller: OperationCaller) => {
+    const repo = pairing();
+    const created = await repo.createCodeAsync({
       kind: input.kind,
       name: input.name ?? null,
       caller: {
@@ -124,9 +153,15 @@ export function createDevicePairingOperations({
       now: now(),
       twoWay: input.confirm === 'two-way',
     });
+    if (!created.ok || !input.qr) return created;
+    const relay = await relayInvitation?.().catch(() => undefined);
+    return relay ? { ...created, relay } : created;
+  };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])
-    .pipe(createCode, ['input', 'caller'], 'created')
+    .pipe(admitCodeQr, ['input', 'caller'], 'result:created')
+    .pipe(requireQrAddress, 'created', 'result:created')
+    .pipe(createCode, ['created', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
   const listPending = async () => ({
@@ -274,6 +309,8 @@ export function createDevicePairingOperations({
           kind: Kind,
           name: z.string().trim().min(1).max(80).optional(),
           confirm: z.literal('two-way').optional(),
+          qr: z.enum(['combined', 'relay-only']).optional(),
+          address: z.string().max(2048).optional(),
         })
         .strict(),
       resultSchema: z.union([
@@ -283,6 +320,7 @@ export function createDevicePairingOperations({
           code: z.string(),
           expiresAt: z.number(),
           approval: z.enum(['approved', 'pending']),
+          relay: RelayQrFieldsSchema.optional(),
         }),
         Refused,
       ]),

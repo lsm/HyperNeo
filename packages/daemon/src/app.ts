@@ -45,7 +45,8 @@ import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/
 import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
 import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
-import { createJoinRoute } from './lib/pairing/join-route.ts';
+import { createJoinRoute, judgeJoinTransport } from './lib/pairing/join-route.ts';
+import { relayEnrollmentFor } from './lib/relay/relay-enrollment.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
@@ -1429,12 +1430,24 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       db: () => db.gateway,
       now: Date.now,
     });
+    const issueRelayInvitation = relayEnrollmentFor(db);
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
           limiter: daemonPairingLimiter,
           now: Date.now,
           authenticate: (req, remoteAddress) => authenticateUpgrade(req, remoteAddress),
+          relayInvitation: (req, peer) =>
+            issueRelayInvitation &&
+            req.headers.get('x-forwarded-proto') === 'https' &&
+            judgeJoinTransport(
+              req,
+              peer,
+              server?.port ?? config.port,
+              settingsManager.getGlobalSettings().allowedHosts ?? []
+            )
+              ? issueRelayInvitation
+              : undefined,
         })
       : null;
     const handleJoin = createJoinRoute({
