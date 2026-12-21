@@ -26,6 +26,10 @@ try {
   for (const name of legacyQueues) {
     for (const status of ['pending', 'processing', 'completed']) seed.run(`${name}-${status}`, name, status);
   }
+  const interrupted = 'interrupted-transcript-pass';
+  seed.run(interrupted, 'work.transcripts.refresh', 'processing');
+  before.prepare('UPDATE job_queue SET started_at = ?, heartbeat_at = ? WHERE id = ?')
+    .run(Date.now(), Date.now(), interrupted);
 } finally {
   before.close();
 }
@@ -97,7 +101,7 @@ try {
   for (const name of legacyQueues)
     assert.deepEqual(app.jobQueue.listJobs({ queue: name }).map((job) => job.status), ['completed'], name);
   for (const pass of [1, 2]) {
-    const deadline = Date.now() + 75_000;
+    const deadline = Date.now() + (pass === 1 ? 15_000 : 75_000);
     while (app.jobQueue.listJobs({ queue, status: 'completed' }).length < pass) {
       const old = legacyQueues.flatMap((name) => app.jobQueue.listJobs({ queue: name, status: 'pending' }));
       assert.deepEqual(old.map(({ queue }) => queue), [], 'no legacy queue may schedule a successor');
