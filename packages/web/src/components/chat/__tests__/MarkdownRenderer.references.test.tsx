@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/pr
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import MarkdownRenderer from '../MarkdownRenderer';
 import { previewReferenceCandidates } from '@hyperneo/shared/types/artifact-reference';
+import { installDesktopExternalLinks } from '../../../lib/external-links.ts';
 
 afterEach(cleanup);
 
@@ -67,6 +68,45 @@ describe('MarkdownRenderer preview references', () => {
     expect(link.getAttribute('data-preview-reference')).toBeNull();
     fireEvent.click(link);
     expect(onReference).not.toHaveBeenCalled();
+  });
+
+  it('hands external links to the desktop system handler without opening an in-app tab', async () => {
+    const url = 'https://github.com/acme/demo/pull/7';
+    const invoke = vi.fn().mockResolvedValue(undefined);
+    const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
+    const addListener = vi.spyOn(document, 'addEventListener');
+    Object.defineProperty(window, '__TAURI_INTERNALS__', { configurable: true, value: { invoke } });
+    installDesktopExternalLinks();
+    const listeners = addListener.mock.calls.filter(
+      ([type]) => type === 'click' || type === 'auxclick'
+    );
+    addListener.mockRestore();
+    try {
+      const onReference = vi.fn();
+      render(
+        <MarkdownRenderer
+          content={`Before 🐕 [PR](${url}) and \`${url}\` after.`}
+          references={[url]}
+          onReference={onReference}
+        />
+      );
+      const linked = await screen.findByRole('link', { name: 'PR' });
+      const inline = screen.getByRole('link', { name: url });
+      expect(linked.parentElement?.textContent).toBe(`Before 🐕 PR and ${url} after.`);
+      expect(linked.parentElement?.querySelectorAll('span')).toHaveLength(0);
+      fireEvent.click(linked);
+      fireEvent.click(inline);
+      expect(invoke).toHaveBeenCalledTimes(2);
+      expect(invoke).toHaveBeenCalledWith('plugin:shell|open', { path: url });
+      expect(openWindow).not.toHaveBeenCalled();
+      expect(onReference).not.toHaveBeenCalled();
+    } finally {
+      for (const [type, listener, options] of listeners) {
+        if (listener) document.removeEventListener(type, listener, options);
+      }
+      Reflect.deleteProperty(window, '__TAURI_INTERNALS__');
+      openWindow.mockRestore();
+    }
   });
 
   it('shows a local file link it cannot preview as plain text', async () => {
