@@ -42138,6 +42138,95 @@
                 },
                 "readOnly": true,
                 "type": "array"
+              },
+              "usage": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "known": {
+                      "type": "boolean"
+                    },
+                    "login": {
+                      "type": "string"
+                    },
+                    "projectedPercentAtReset": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "runsOutBeforeReset": {
+                      "type": [
+                        "boolean",
+                        "null"
+                      ]
+                    },
+                    "windows": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "daysToExhaustion": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "daysToReset": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "label": {
+                            "type": "string"
+                          },
+                          "percentPerDay": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "percentUsed": {
+                            "type": "number"
+                          },
+                          "projectedPercentAtReset": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "runsOutBeforeReset": {
+                            "type": [
+                              "boolean",
+                              "null"
+                            ]
+                          }
+                        },
+                        "required": [
+                          "label",
+                          "percentUsed",
+                          "daysToReset",
+                          "percentPerDay",
+                          "projectedPercentAtReset",
+                          "daysToExhaustion",
+                          "runsOutBeforeReset"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "login",
+                    "known",
+                    "windows",
+                    "runsOutBeforeReset",
+                    "projectedPercentAtReset"
+                  ],
+                  "type": "object"
+                },
+                "readOnly": true,
+                "type": "array"
               }
             },
             "required": [
@@ -68284,6 +68373,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -68936,6 +69028,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -69588,6 +69683,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -70602,6 +70700,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -71269,6 +71370,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -72630,6 +72734,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -73300,6 +73407,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [
@@ -73986,6 +74096,9 @@
                   "finishedAt"
                 ],
                 "type": "object"
+              },
+              "warning": {
+                "type": "string"
               }
             },
             "required": [

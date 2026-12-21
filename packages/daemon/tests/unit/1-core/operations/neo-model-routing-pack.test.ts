@@ -39,7 +39,11 @@ describe('rankLines', () => {
     };
     expect(
       rankLines(input({ candidates: [C], usage: { kimi: { result: notSupported, readAt: NOW } } }))
-    ).toEqual({ ranked: [{ line: C, reason: 'usage unknown' }], skipped: [], exhausted: false });
+    ).toMatchObject({
+      ranked: [{ line: C, reason: 'usage unknown' }],
+      skipped: [],
+      exhausted: false,
+    });
   });
 
   test.each<[string, Partial<RankInput>, string]>([
@@ -107,7 +111,7 @@ describe('rankLines', () => {
 
   test('treats a reading older than 15 minutes as usage unknown', () => {
     const stale = usage(100, NOW - USAGE_STALE_MS - 1);
-    expect(rankLines(input({ candidates: [A], usage: { anthropic: stale } }))).toEqual({
+    expect(rankLines(input({ candidates: [A], usage: { anthropic: stale } }))).toMatchObject({
       ranked: [{ line: A, reason: 'usage unknown' }],
       skipped: [],
       exhausted: false,
@@ -238,7 +242,7 @@ describe('createModelRoutingPack', () => {
     const gone = { provider: 'not-installed', model: 'x' };
     const ranking = await pack.rankLines!('coding.write', [A, B, C, gone], {});
 
-    expect(ranking).toEqual({
+    expect(ranking).toMatchObject({
       ranked: [],
       skipped: [
         { line: C, reason: 'not signed in' },
@@ -268,7 +272,7 @@ describe('createModelRoutingPack', () => {
       now: () => NOW,
       readDeadlineMs: 20,
     });
-    expect(await pack.rankLines!('coding.write', [A, B, C], {})).toEqual({
+    expect(await pack.rankLines!('coding.write', [A, B, C], {})).toMatchObject({
       ranked: [
         {
           line: B,
@@ -438,7 +442,7 @@ describe('createModelRoutingPack', () => {
       provider: () => provider(true, null),
       now: () => NOW,
     });
-    expect(await pack.rankLines!('coding.write', lines, {})).toEqual({
+    expect(await pack.rankLines!('coding.write', lines, {})).toMatchObject({
       ranked: [{ line: lines[2], reason: 'usage unknown' }],
       skipped: [
         { line: lines[0], reason: 'held (limit) until the session is retried' },
@@ -541,7 +545,7 @@ describe('createModelRoutingPack', () => {
       now: () => NOW,
     });
 
-    expect(await pack.rankLines!('coding.write', [A], {})).toEqual({
+    expect(await pack.rankLines!('coding.write', [A], {})).toMatchObject({
       ranked: [{ line: A, reason: '5 hours unknown, week 10% used (reset unknown)' }],
       skipped: [],
       exhausted: false,

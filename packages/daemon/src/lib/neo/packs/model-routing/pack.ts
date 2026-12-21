@@ -150,15 +150,36 @@ const Places = z
     })
   )
   .readonly();
+const UsageRow = z.object({
+  login: z.string(),
+  known: z.boolean(),
+  windows: z.array(
+    z.object({
+      label: z.string(),
+      percentUsed: z.number(),
+      daysToReset: z.number().nullable(),
+      percentPerDay: z.number().nullable(),
+      projectedPercentAtReset: z.number().nullable(),
+      daysToExhaustion: z.number().nullable(),
+      runsOutBeforeReset: z.boolean().nullable(),
+    })
+  ),
+  runsOutBeforeReset: z.boolean().nullable(),
+  projectedPercentAtReset: z.number().nullable(),
+});
 const RankLinesResult = z.union([
   z.object({
     ranked: Places,
     skipped: Places,
     exhausted: z.boolean(),
+    usage: z.array(UsageRow).readonly().optional(),
     rankingId: z.string().optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);
+
+type StartInput = Parameters<NonNullable<NeoPack['rankStart']>>[0];
+type StartOutput = Awaited<ReturnType<NonNullable<NeoPack['rankStart']>>>;
 
 type Adapters = Extract<z.infer<typeof WorkAdaptersResultSchema>, { ok: true }>['value'];
 
@@ -396,6 +417,31 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     return { ...ranking, rankingId };
   };
 
+  const namedProviderWarning = async (
+    input: StartInput,
+    ranking: NeoLineRanking,
+    provider: string
+  ) => {
+    const first = ranking.ranked[0]?.line;
+    const row = first && ranking.usage?.find((entry) => entry.login === loginOf(first));
+    if (!row?.runsOutBeforeReset) return undefined;
+    const alternative = await startRank(
+      {
+        ...input,
+        target: { ...input.target, provider: undefined, model: undefined, effort: undefined },
+      },
+      false
+    );
+    const others =
+      'rankingId' in alternative
+        ? (rankings.get(alternative.rankingId)?.ranking.ranked ?? []).map(
+            (entry) => entry.line.provider
+          )
+        : [];
+    const going = [...new Set(others.filter((id) => id !== provider))].slice(0, 3);
+    return `${provider} usage is low: at this pace it runs out before its reset (${Math.round(row.projectedPercentAtReset ?? 0)}% of the window by then). Used as named. Other work is going to ${going.length ? going.join(', ') : 'no other provider'}.`;
+  };
+
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
     .input(['kind', 'candidates', 'scope', 'byRoom', 'task'])
     .pipe(() => readPrefs(deps.database()), 'kind', 'prefs')
@@ -529,6 +575,231 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       event.since
     );
 
+  const startRank = async (
+    { draft, target, scope: placement }: StartInput,
+    withJudge: boolean
+  ): Promise<StartOutput> => {
+    const repo =
+      placement.repo ??
+      (typeof draft.named?.repository === 'string' ? draft.named.repository : undefined);
+    const scope = { ...placement, repo: repo?.replace(/^github\.com\//i, '') };
+    const { named } = draft;
+    const kind = typeof named?.workKind === 'string' ? named.workKind : 'general';
+    const effort = 'medium';
+    const { adapter: harness, provider, model, place } = target;
+    const automatic = !model && !target.effort;
+    const ids = place?.daemon
+      ? [place.daemon]
+      : !place && !scope.repo && !model && !target.effort
+        ? [...new Set(deps.daemons?.())].filter((id) => id !== THIS_MACHINE)
+        : [];
+    const pending = Promise.all(
+      ids.map(async (id) => [id, await readAdapters(id, true, harness)] as const)
+    );
+    const lookup = !place?.daemon && provider ? deps.startModels?.(harness) : undefined;
+    const native = lookup
+      ? await within(
+          lookup.catch(() => undefined),
+          deadline,
+          undefined
+        )
+      : undefined;
+    const unread = !!lookup && !native;
+    const selectedModel =
+      native && model ? workStartConfiguration.select({ model }, native) : { model };
+    if ('ok' in selectedModel) return { reason: selectedModel.detail };
+    const models =
+      place?.daemon || native || (!provider && harness !== 'hyperneo')
+        ? []
+        : usableModels(deps.models?.() ?? [], provider);
+    const local: Choice['models'] = native
+      ? [...native]
+          .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
+          .map((row) => ({
+            provider: provider!,
+            id: row.id,
+            codexReasoning: { levels: [...row.efforts], defaultLevel: '' },
+          }))
+      : models;
+    const routes = routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [];
+    const candidates: NeoLine[] = [];
+    const peers = new Map<string, Adapters>();
+    const catalog = [...local];
+    for (const [id, adapters] of await pending) {
+      const adapter = adapters?.find((entry) => entry.id === harness);
+      if (!adapters || !adapter?.identity || !adapter.capabilities.includes('start')) continue;
+      if (harness === 'hyperneo' && !adapter.providers && !place) continue;
+      const fixed = adapter.identity.fixedProvider;
+      if (fixed && provider && fixed !== provider) continue;
+      peers.set(id, adapters);
+      const remote = adapter.startModels
+        ?.filter((row) => !(provider ?? fixed) || row.provider === (provider ?? fixed))
+        .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
+        .map((row) => ({
+          provider: row.provider,
+          id: row.id,
+          tier: row.tier,
+          codexReasoning: { levels: row.efforts, defaultLevel: '' },
+        }));
+      for (const row of remote ?? []) catalog.push({ ...row, daemon: id });
+    }
+    for (const row of catalog) {
+      const daemon = row.daemon;
+      const line = { harness, daemon, provider: row.provider, model: row.id };
+      const resolve = (name: string) =>
+        findInModels(
+          models.filter((m) => m.provider === row.provider),
+          name
+        )?.id ?? name;
+      if (selectedModel.model && resolve(selectedModel.model) !== row.id) continue;
+      const saved = routes.find((entry) =>
+        names({ ...entry, model: resolve(entry.model), effort: undefined }, line)
+      );
+      const levels = row.effortLevels ?? row.codexReasoning?.levels;
+      const requested =
+        target.effort ??
+        (saved?.effort && (!levels?.length || levels.includes(saved.effort))
+          ? saved.effort
+          : undefined);
+      const published = THINKING.filter((value) => levels?.includes(value));
+      const efforts = requested
+        ? [requested]
+        : !levels?.length
+          ? [effort]
+          : automatic
+            ? published
+            : [fitThinking(effort, published, 'up')];
+      const pairs = efforts.flatMap((selected) =>
+        selected && (!levels?.length || levels.includes(selected))
+          ? [{ ...line, effort: selected }]
+          : []
+      );
+      const preferred =
+        !daemon && !native && deps.provider(row.provider)?.getModelForTier?.('default');
+      const at =
+        preferred && resolve(preferred) === row.id
+          ? candidates.findIndex(
+              (entry) => entry.provider === row.provider && entry.daemon === daemon
+            )
+          : -1;
+      if (at < 0) candidates.push(...pairs);
+      else candidates.splice(at, 0, ...pairs);
+    }
+    if (automatic && harness === 'codex-desktop' && (native || unread))
+      for (const entry of readPreference(deps.database(), 'modelTiers') as ModelTier[]) {
+        const line = { harness, provider: entry.provider, model: entry.model, effort };
+        if (
+          entry.provider === provider &&
+          !catalog.some((row) => row.id === entry.model) &&
+          (await deps.check?.(line).catch(() => false))
+        )
+          candidates.push(line);
+      }
+    const daemon = place?.daemon;
+    const pinnedPeer = daemon
+      ? peers.get(daemon)?.find((entry) => entry.id === harness)
+      : undefined;
+    if (
+      pinnedPeer
+        ? !pinnedPeer.startModels
+        : !daemon && !local.length && harness !== 'hyperneo' && !native
+    ) {
+      const required = provider ?? pinnedPeer?.identity?.fixedProvider;
+      for (const entry of routes) {
+        const line = {
+          harness,
+          daemon,
+          provider: entry.provider,
+          model: entry.model,
+          effort: target.effort ?? entry.effort ?? effort,
+        };
+        if (
+          (required && required !== line.provider) ||
+          (model && model !== line.model) ||
+          !names(entry, line)
+        )
+          continue;
+        candidates.push(line);
+      }
+    }
+    const ranked = await rank(kind, candidates, scope, true, {
+      catalog,
+      peers,
+      pinned: target.effort ? 'effort' : model ? 'model' : undefined,
+    });
+    let ranking = ranked;
+    let judgeTokens;
+    if (withJudge && automatic && ranked.ranked.length) {
+      const harder = draft.named?.routing as
+        | { line?: unknown; harder?: { report?: string } }
+        | undefined;
+      const pick = await deps
+        .judge({
+          task: {
+            kind,
+            title: draft.title ?? '',
+            instruction: draft.instruction ?? '',
+            doneWhen: draft.doneWhen,
+            estimate: draft.estimate,
+            plan: draft.plan,
+            producesFollowUp: draft.producesFollowUp,
+            repo: scope.repo,
+            ...(harder?.harder
+              ? { harder: { line: harder.line, report: harder.harder.report } }
+              : {}),
+          },
+          ranking: ranked,
+          routes: readPrefs(deps.database()).routes,
+          scope,
+          catalog: [...(deps.models?.() ?? []), ...catalog] as ModelInfo[],
+          tiers: readPreference(deps.database(), 'modelTiers') as ModelTier[],
+        })
+        .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
+      if (pick instanceof Error) return { reason: pick.message };
+      const chosen = ranked.ranked[pick.line - 1]!;
+      ranking = {
+        ...ranked,
+        ranked: [
+          { line: chosen.line, reason: pick.reason },
+          ...ranked.ranked.filter((entry) => entry !== chosen),
+        ],
+      };
+      const before = (draft.named?.routing as Automatic | undefined)?.judgeTokens;
+      judgeTokens = {
+        input: (before?.input ?? 0) + pick.usage.input,
+        output: (before?.output ?? 0) + pick.usage.output,
+      };
+    }
+    const first = ranking.ranked[0]?.line;
+    if (!first?.effort)
+      return {
+        reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? (unread ? 'the model list could not be read, so no model was offered; retry once the app server answers or save a route or tier' : 'no matching models')}).`,
+      };
+    const warning =
+      withJudge && provider
+        ? await namedProviderWarning({ draft, target, scope: placement }, ranking, provider)
+        : undefined;
+    return {
+      ...(warning ? { warning } : {}),
+      ...(first.daemon && !place
+        ? { place: { machine: first.daemon, daemon: first.daemon, name: 'Home' } }
+        : {}),
+      provider: first.provider,
+      model: selectedModel.model ?? first.model,
+      effort: first.effort,
+      rankingId: remember(
+        ranking,
+        automatic
+          ? {
+              automatic: true,
+              ...(provider ? { providerPinned: true } : {}),
+              judgeTokens,
+            }
+          : undefined
+      ).rankingId,
+    };
+  };
+
   return {
     ...MODEL_ROUTING_PACK_BRIEF,
     preferences,
@@ -540,222 +811,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         ? rank(kind, candidates, scope, true)
         : { ranked: candidates.map((line) => ({ line })), skipped: [], exhausted: false };
     },
-    rankStart: async ({ draft, target, scope: placement }) => {
-      const repo =
-        placement.repo ??
-        (typeof draft.named?.repository === 'string' ? draft.named.repository : undefined);
-      const scope = { ...placement, repo: repo?.replace(/^github\.com\//i, '') };
-      const { named } = draft;
-      const kind = typeof named?.workKind === 'string' ? named.workKind : 'general';
-      const effort = 'medium';
-      const { adapter: harness, provider, model, place } = target;
-      const automatic = !model && !target.effort;
-      const ids = place?.daemon
-        ? [place.daemon]
-        : !place && !scope.repo && !model && !target.effort
-          ? [...new Set(deps.daemons?.())].filter((id) => id !== THIS_MACHINE)
-          : [];
-      const pending = Promise.all(
-        ids.map(async (id) => [id, await readAdapters(id, true, harness)] as const)
-      );
-      const lookup = !place?.daemon && provider ? deps.startModels?.(harness) : undefined;
-      const native = lookup
-        ? await within(
-            lookup.catch(() => undefined),
-            deadline,
-            undefined
-          )
-        : undefined;
-      const unread = !!lookup && !native;
-      const selectedModel =
-        native && model ? workStartConfiguration.select({ model }, native) : { model };
-      if ('ok' in selectedModel) return { reason: selectedModel.detail };
-      const models =
-        place?.daemon || native || (!provider && harness !== 'hyperneo')
-          ? []
-          : usableModels(deps.models?.() ?? [], provider);
-      const local: Choice['models'] = native
-        ? [...native]
-            .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
-            .map((row) => ({
-              provider: provider!,
-              id: row.id,
-              codexReasoning: { levels: [...row.efforts], defaultLevel: '' },
-            }))
-        : models;
-      const routes = routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [];
-      const candidates: NeoLine[] = [];
-      const peers = new Map<string, Adapters>();
-      const catalog = [...local];
-      for (const [id, adapters] of await pending) {
-        const adapter = adapters?.find((entry) => entry.id === harness);
-        if (!adapters || !adapter?.identity || !adapter.capabilities.includes('start')) continue;
-        if (harness === 'hyperneo' && !adapter.providers && !place) continue;
-        const fixed = adapter.identity.fixedProvider;
-        if (fixed && provider && fixed !== provider) continue;
-        peers.set(id, adapters);
-        const remote = adapter.startModels
-          ?.filter((row) => !(provider ?? fixed) || row.provider === (provider ?? fixed))
-          .sort((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault))
-          .map((row) => ({
-            provider: row.provider,
-            id: row.id,
-            tier: row.tier,
-            codexReasoning: { levels: row.efforts, defaultLevel: '' },
-          }));
-        for (const row of remote ?? []) catalog.push({ ...row, daemon: id });
-      }
-      for (const row of catalog) {
-        const daemon = row.daemon;
-        const line = { harness, daemon, provider: row.provider, model: row.id };
-        const resolve = (name: string) =>
-          findInModels(
-            models.filter((m) => m.provider === row.provider),
-            name
-          )?.id ?? name;
-        if (selectedModel.model && resolve(selectedModel.model) !== row.id) continue;
-        const saved = routes.find((entry) =>
-          names({ ...entry, model: resolve(entry.model), effort: undefined }, line)
-        );
-        const levels = row.effortLevels ?? row.codexReasoning?.levels;
-        const requested =
-          target.effort ??
-          (saved?.effort && (!levels?.length || levels.includes(saved.effort))
-            ? saved.effort
-            : undefined);
-        const published = THINKING.filter((value) => levels?.includes(value));
-        const efforts = requested
-          ? [requested]
-          : !levels?.length
-            ? [effort]
-            : automatic
-              ? published
-              : [fitThinking(effort, published, 'up')];
-        const pairs = efforts.flatMap((selected) =>
-          selected && (!levels?.length || levels.includes(selected))
-            ? [{ ...line, effort: selected }]
-            : []
-        );
-        const preferred =
-          !daemon && !native && deps.provider(row.provider)?.getModelForTier?.('default');
-        const at =
-          preferred && resolve(preferred) === row.id
-            ? candidates.findIndex(
-                (entry) => entry.provider === row.provider && entry.daemon === daemon
-              )
-            : -1;
-        if (at < 0) candidates.push(...pairs);
-        else candidates.splice(at, 0, ...pairs);
-      }
-      if (automatic && harness === 'codex-desktop' && (native || unread))
-        for (const entry of readPreference(deps.database(), 'modelTiers') as ModelTier[]) {
-          const line = { harness, provider: entry.provider, model: entry.model, effort };
-          if (
-            entry.provider === provider &&
-            !catalog.some((row) => row.id === entry.model) &&
-            (await deps.check?.(line).catch(() => false))
-          )
-            candidates.push(line);
-        }
-      const daemon = place?.daemon;
-      const pinnedPeer = daemon
-        ? peers.get(daemon)?.find((entry) => entry.id === harness)
-        : undefined;
-      if (
-        pinnedPeer
-          ? !pinnedPeer.startModels
-          : !daemon && !local.length && harness !== 'hyperneo' && !native
-      ) {
-        const required = provider ?? pinnedPeer?.identity?.fixedProvider;
-        for (const entry of routes) {
-          const line = {
-            harness,
-            daemon,
-            provider: entry.provider,
-            model: entry.model,
-            effort: target.effort ?? entry.effort ?? effort,
-          };
-          if (
-            (required && required !== line.provider) ||
-            (model && model !== line.model) ||
-            !names(entry, line)
-          )
-            continue;
-          candidates.push(line);
-        }
-      }
-      const ranked = await rank(kind, candidates, scope, true, {
-        catalog,
-        peers,
-        pinned: target.effort ? 'effort' : model ? 'model' : undefined,
-      });
-      let ranking = ranked;
-      let judgeTokens;
-      if (automatic && ranked.ranked.length) {
-        const harder = draft.named?.routing as
-          | { line?: unknown; harder?: { report?: string } }
-          | undefined;
-        const pick = await deps
-          .judge({
-            task: {
-              kind,
-              title: draft.title ?? '',
-              instruction: draft.instruction ?? '',
-              doneWhen: draft.doneWhen,
-              estimate: draft.estimate,
-              plan: draft.plan,
-              producesFollowUp: draft.producesFollowUp,
-              repo: scope.repo,
-              ...(harder?.harder
-                ? { harder: { line: harder.line, report: harder.harder.report } }
-                : {}),
-            },
-            ranking: ranked,
-            routes: readPrefs(deps.database()).routes,
-            scope,
-            catalog: [...(deps.models?.() ?? []), ...catalog] as ModelInfo[],
-            tiers: readPreference(deps.database(), 'modelTiers') as ModelTier[],
-          })
-          .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
-        if (pick instanceof Error) return { reason: pick.message };
-        const chosen = ranked.ranked[pick.line - 1]!;
-        ranking = {
-          ...ranked,
-          ranked: [
-            { line: chosen.line, reason: pick.reason },
-            ...ranked.ranked.filter((entry) => entry !== chosen),
-          ],
-        };
-        const before = (draft.named?.routing as Automatic | undefined)?.judgeTokens;
-        judgeTokens = {
-          input: (before?.input ?? 0) + pick.usage.input,
-          output: (before?.output ?? 0) + pick.usage.output,
-        };
-      }
-      const first = ranking.ranked[0]?.line;
-      if (!first?.effort)
-        return {
-          reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? (unread ? 'the model list could not be read, so no model was offered; retry once the app server answers or save a route or tier' : 'no matching models')}).`,
-        };
-      return {
-        ...(first.daemon && !place
-          ? { place: { machine: first.daemon, daemon: first.daemon, name: 'Home' } }
-          : {}),
-        provider: first.provider,
-        model: selectedModel.model ?? first.model,
-        effort: first.effort,
-        rankingId: remember(
-          ranking,
-          automatic
-            ? {
-                automatic: true,
-                ...(provider ? { providerPinned: true } : {}),
-                judgeTokens,
-              }
-            : undefined
-        ).rankingId,
-      };
-    },
+    rankStart: (input) => startRank(input, true),
     routingFor: ({ rankingId, draft, target }) => {
       const kept = rankingId ? rankings.get(rankingId) : undefined;
       const current = kept && now() - kept.at <= USAGE_STALE_MS ? kept.ranking : null;

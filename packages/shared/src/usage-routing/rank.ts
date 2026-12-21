@@ -1,5 +1,16 @@
 import { fitThinking, parseThinking, THINKING, thinkingRank, type Thinking } from '../thinking.ts';
 import type { ProviderUsageResult } from '../provider/index.ts';
+import {
+  isFiveHour,
+  isWeekly,
+  paceOverrun,
+  USAGE_STALE_MS,
+  usageTable,
+  usedWindows,
+  windowCurrent,
+  type UsageTableRow,
+  type UsedWindow,
+} from './table.ts';
 
 export const THIS_MACHINE = 'local';
 export type NeoLine = {
@@ -15,6 +26,7 @@ export type NeoLineRanking = {
   ranked: readonly { line: RankedLine; reason?: string }[];
   skipped: readonly { line: RankedLine; reason: string }[];
   exhausted: boolean;
+  usage?: readonly UsageTableRow[];
 };
 
 type LineFilter = { kinds?: string[]; repos?: string[]; projects?: string[] };
@@ -39,7 +51,6 @@ export type UsageReading = { result: ProviderUsageResult; readAt: number; note?:
 export type Availability =
   'ready' | 'not configured' | 'not signed in' | 'availability unknown' | `driver ${string}`;
 
-export const USAGE_STALE_MS = 15 * 60 * 1000;
 const FIVE_HOUR_FULL_PERCENT = 90;
 const WEEKLY_FULL_PERCENT = 95;
 const RESET_SOON_MS = 30 * 60 * 1000;
@@ -134,33 +145,19 @@ function allowed(line: NeoLine, input: RankInput): boolean {
   return only.length === 0 || only.some((filter) => matches(filter, input.kind, input.scope));
 }
 
-const current = (window: { resetAt: string | null }, now: number) =>
-  !window.resetAt || !(Date.parse(window.resetAt) <= now);
-
 export function usageCurrent(reading: UsageReading | undefined, now: number): boolean {
   return (
     !!reading &&
     now - reading.readAt <= USAGE_STALE_MS &&
-    (!reading.result.supported || reading.result.windows.every((window) => current(window, now)))
+    (!reading.result.supported ||
+      reading.result.windows.every((window) => windowCurrent(window, now)))
   );
 }
-
-function usedWindows(reading: UsageReading | undefined, now: number) {
-  if (!reading?.result.supported || now - reading.readAt > USAGE_STALE_MS) return [];
-  return reading.result.windows
-    .filter((window) => window.limit > 0 && current(window, now))
-    .map((window) => ({ ...window, percent: (window.used / window.limit) * 100 }));
-}
-
-type UsedWindow = ReturnType<typeof usedWindows>[number];
 
 function usedPercent(reading: UsageReading | undefined, now: number): number | null {
   const windows = usedWindows(reading, now);
   return windows.length ? Math.max(...windows.map((window) => window.percent)) : null;
 }
-
-const isFiveHour = (window: UsedWindow) => /(^|\D)5[ -]?h(ours?)?\b/i.test(window.label);
-const isWeekly = (window: UsedWindow) => /\bweek|(^|\D)(7[ -]?d(ays?)?|168h)\b/i.test(window.label);
 
 function daysLeft(window: UsedWindow, now: number): number | null {
   const days = (Date.parse(window.resetAt ?? '') - now) / DAY_MS;
@@ -176,13 +173,15 @@ function pace(window: UsedWindow, now: number): number {
   return (100 - window.percent) / (hours > 0 ? Math.max(hours, 0.5) : 5) / (100 / 5);
 }
 
-function roomOf(reading: UsageReading | undefined, now: number) {
+function roomOf(reading: UsageReading | undefined, now: number, row: UsageTableRow) {
   const windows = usedWindows(reading, now);
   if (!windows.length)
     return {
       known: false,
       score: null,
       behind: null,
+      overrun: 0,
+      row,
       figures: reading?.note ? `usage unknown: ${reading.note}` : 'usage unknown',
     };
   const resetsSoon = (window: UsedWindow) =>
@@ -213,7 +212,7 @@ function roomOf(reading: UsageReading | undefined, now: number) {
   ].join(', ');
   const paced = windows.filter((window) => isWeekly(window) || isFiveHour(window));
   const score = paced.length ? Math.min(...paced.map((window) => pace(window, now))) : null;
-  return { known: true, score, behind, figures };
+  return { known: true, score, behind, figures, overrun: paceOverrun(row), row };
 }
 
 function skipReason(line: NeoLine, stopAt: number | undefined, input: RankInput): string | null {
@@ -252,12 +251,16 @@ export function routeFor(
   );
 }
 
-type Place = { position: number; room: ReturnType<typeof roomOf> };
+type Place = { position: number; rank: number; room: ReturnType<typeof roomOf> };
 
-function roomReason({ room, position }: Place, next: Place | undefined): string {
+function roomReason({ room, rank, position }: Place, next: Place | undefined): string {
   if (room.behind) return `behind, ${room.behind}: ${room.figures}`;
-  if (!next) return room.figures;
+  const pacing = `runs out before reset at this pace (${Math.round(room.row.projectedPercentAtReset ?? 0)}% by then): ${room.figures}`;
+  const slowed = room.overrun > 0 && Number.isFinite(position);
+  if (!next) return slowed ? pacing : room.figures;
   if (next.room.behind) return `leads, the only line not behind: ${room.figures}`;
+  if (rank < next.rank && position > next.position)
+    return `leads, the line the saved route puts first runs out before reset at this pace: ${room.figures}`;
   if (position < next.position) return `leads by the saved route order: ${room.figures}`;
   return room.score === null ? room.figures : `leads, most room until reset: ${room.figures}`;
 }
@@ -266,8 +269,11 @@ export function rankLines(input: RankInput): NeoLineRanking {
   const route = routeFor(input.prefs.routes, input.kind, input.scope);
   const position = (line: NeoLine, saved?: number) => {
     const index = saved ?? route?.lines.findIndex((entry) => names(entry, line)) ?? -1;
-    return index === -1 ? Number.POSITIVE_INFINITY : index;
+    return index === -1 ? (route ? route.lines.length : Number.POSITIVE_INFINITY) : index;
   };
+  const rows = new Map(
+    usageTable(input.candidates.map(loginOf), input.usage, input.now).map((row) => [row.login, row])
+  );
   const placed = input.candidates.map(({ position: saved, catalogId, ...line }, index) => {
     const at = position(line, saved);
     const skip = skipReason(
@@ -275,7 +281,10 @@ export function rankLines(input: RankInput): NeoLineRanking {
       route?.lines[at]?.stopAtPercent,
       catalogId && input.catalogPrefs ? { ...input, prefs: input.catalogPrefs } : input
     );
-    return { line, index, position: at, skip, room: roomOf(input.usage[loginOf(line)], input.now) };
+    const login = loginOf(line);
+    const room = roomOf(input.usage[login], input.now, rows.get(login)!);
+    const rank = input.byRoom ? at + room.overrun : at;
+    return { line, index, position: at, rank, skip, room };
   });
   const score = ({ position, room }: Place) => {
     const known = placed.flatMap((peer) =>
@@ -286,7 +295,7 @@ export function rankLines(input: RankInput): NeoLineRanking {
   placed.sort(
     (a, b) =>
       (input.byRoom ? Number(!!a.room.behind) - Number(!!b.room.behind) : 0) ||
-      (a.position === b.position ? 0 : a.position - b.position) ||
+      (a.rank === b.rank ? 0 : a.rank - b.rank) ||
       (input.byRoom
         ? score(b) - score(a) || Number(a.room.score === null) - Number(b.room.score === null)
         : 0) ||
@@ -299,5 +308,10 @@ export function rankLines(input: RankInput): NeoLineRanking {
     return room.known ? { line } : { line, reason: 'usage unknown' };
   });
   const skipped = placed.flatMap(({ line, skip }) => (skip ? [{ line, reason: skip }] : []));
-  return { ranked, skipped, exhausted: input.candidates.length > 0 && ranked.length === 0 };
+  return {
+    ranked,
+    skipped,
+    exhausted: input.candidates.length > 0 && ranked.length === 0,
+    usage: [...rows.values()],
+  };
 }

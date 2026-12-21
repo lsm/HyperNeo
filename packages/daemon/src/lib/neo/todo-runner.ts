@@ -1034,8 +1034,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         },
       });
       if ('reason' in selected) return fail(selected.reason);
-      const { rankingId, ...identity } = selected;
-      target = { ...target, ...identity };
+      const { rankingId, provider, model, effort, place } = selected;
+      target = { ...target, provider, model, effort, ...(place ? { place } : {}) };
       promotion = {
         target,
         routing: { ...ranker.routingFor?.({ rankingId, draft, target }), automatic: true },
