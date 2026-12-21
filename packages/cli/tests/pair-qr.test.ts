@@ -224,13 +224,13 @@ describe('runPairQr', () => {
     }
   );
 
-  test('offers typed pairing without creating a QR code when HTTPS is unavailable', async () => {
-    const calls: string[] = [];
+  test('offers typed pairing when the relay-only request is refused', async () => {
+    const calls: unknown[] = [];
     const out: string[] = [];
     const code = await runPairQr(['--qr'], {
-      call: async (name) => {
-        calls.push(name);
-        throw new Error('unexpected pairing operation');
+      call: async (name, input) => {
+        calls.push({ name, input });
+        return { ok: false, reason: 'No relay. Run hyperneo pair to use a typed code.' };
       },
       tailscale: async () => null,
       ask: async () => '',
@@ -239,7 +239,12 @@ describe('runPairQr', () => {
       sleep: async () => {},
     });
     expect(code).toBe(1);
-    expect(calls).toEqual([]);
+    expect(calls).toEqual([
+      {
+        name: 'device.pair.create',
+        input: { kind: 'human', confirm: 'two-way', qr: 'relay-only' },
+      },
+    ]);
     expect(out.join('\n')).toContain('Run hyperneo pair to use a typed code.');
   });
 

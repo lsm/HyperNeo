@@ -1,3 +1,4 @@
+import { admitTunnelRequest } from '../../../../src/lib/relay/relay-routes.ts';
 import { describe, expect, it } from 'vitest';
 import {
   decideTunnelHeader,
@@ -104,4 +105,46 @@ it('dispatches an empty body followed by a coalesced message', async () => {
   );
   await reader.read(Buffer.concat([encodeTunnelMessage(1, ''), encodeTunnelMessage(1, '{}')]));
   expect(messages).toEqual(['', '{}']);
+});
+
+describe('admitTunnelRequest', () => {
+  it.each([
+    [false, 'code', 1, 'POST', '/pair', 'code'],
+    [false, 'ticket', 1, 'POST', '/pair2/cancel', 'ticket'],
+    [false, 'ticket', 1, 'GET', '/pair2/status?requestId=phone', 'ticket'],
+    [false, 'ticket', 1, 'GET', '/pair2/status?requestId=phone&requestId=other', undefined],
+    [false, 'code', 1, 'POST', '/pair2/bind', undefined],
+    [false, null, 1, 'POST', '/pair', undefined],
+    [false, 'ticket', 1, 'GET', '/pair2/pending', undefined],
+    [true, null, 1, 'POST', '/pair2/approve', 'ticket'],
+    [true, null, 1, 'POST', '/pair2/deny', 'ticket'],
+    [true, null, 1, 'GET', '/pair2/pending?after=phone', 'pending'],
+    [true, null, 1, 'POST', '/pair2/request', undefined],
+    [true, null, 1, 'GET', '/api/sessions/work/messages/photo/images/0', 'image'],
+    [true, null, 4, 'GET', '/api/sessions/work/messages/photo/images/0', undefined],
+    [true, null, 1, 'GET', '/api/sessions/work/messages/photo/read-images/tool/0', undefined],
+    [true, null, 1, 'GET', '/hello', undefined],
+    [true, null, 1, 'GET', '//[', undefined],
+  ] as const)(
+    'admits %s %s %s %s %s only in its route class',
+    (auth, target, type, method, path, route) => {
+      expect(admitTunnelRequest(auth, target, type, { id: 'test', method, path })).toBe(route);
+    }
+  );
+
+  it('accepts only photo uploads in media frames', () => {
+    const request = {
+      id: 'test',
+      method: 'PUT' as const,
+      path: `/api/attachments/${'a'.repeat(64)}`,
+      contentType: 'image/png',
+      body: 'YQ==',
+    };
+    expect(admitTunnelRequest(true, null, 4, request)).toBe('upload');
+    expect(admitTunnelRequest(false, 'ticket', 4, request)).toBeUndefined();
+    expect(admitTunnelRequest(true, null, 1, request)).toBeUndefined();
+    expect(
+      admitTunnelRequest(true, null, 4, { ...request, contentType: 'video/mp4' })
+    ).toBeUndefined();
+  });
 });

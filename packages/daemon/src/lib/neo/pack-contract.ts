@@ -282,6 +282,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
     draft: RoutingDraft;
     target: Extract<NeoTodoTarget, { verb: 'start' }>;
     scope: NeoLineScope;
+    providerNamed?: boolean;
   }): Promise<
     | {
         provider: string;

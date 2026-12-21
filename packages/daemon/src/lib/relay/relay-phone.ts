@@ -1,22 +1,23 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RuntimeSocket, RuntimeWebSocketHandler } from '../runtime-server/types.ts';
-import { startRelayLink } from './relay-link.ts';
+import { type RelayPin, startRelayLink } from './relay-link.ts';
 import { decideTunnelHeader, encodeTunnelMessage, TunnelReader } from './tunnel-frames.ts';
 
 type Link = Parameters<typeof startRelayLink>[0];
 type Auth<T> = { value: T } | { reason: 'refused' | 'retry' };
 type Type = 1 | 2 | 3 | 4;
 type Check<T> = (token: unknown) => Promise<Auth<T>>;
-type Options<T> = Omit<Link, 'attach'> & {
-  authenticate(peer: string, credential: string): Promise<Auth<T>>;
+export type RelayTunnelHandlers<T> = {
+  authenticate(credential: string, pin: RelayPin): Promise<Auth<T>>;
   handlers: Pick<RuntimeWebSocketHandler<T>, 'open' | 'close'> & {
     message(socket: RuntimeSocket<T>, body: string): void | Promise<void>;
   };
   http(
     peer: string,
-    authenticated: boolean,
+    credential: string | undefined,
     type: 1 | 4,
-    body: string
+    body: string,
+    pin: RelayPin
   ): Promise<{ type: 1 | 4; body: string } | undefined>;
 };
 const openSession = (superpipe({})('relay.session.open') as PipelineAPI)
@@ -35,7 +36,7 @@ const openSession = (superpipe({})('relay.session.open') as PipelineAPI)
 ) => Promise<unknown>;
 const budget = 92 * 1024 * 1024 - 65_535 - 72;
 type Peer = { bytes: number; canWrite(): boolean; flush(): boolean; close(): void };
-export function startRelayTunnel<T>(options: Options<T>) {
+export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelHandlers<T>) {
   const peers = new Set<Peer>();
   const waiting = new Set<Peer>();
   let retained = 0;
@@ -63,6 +64,7 @@ export function startRelayTunnel<T>(options: Options<T>) {
       let offset = 0;
       let refused = false;
       let socket: RuntimeSocket<T> | undefined;
+      let credential: string | undefined;
       let partial: ReturnType<typeof setTimeout> | undefined;
       let stalled: ReturnType<typeof setTimeout> | undefined;
       const peer: Peer = {
@@ -120,17 +122,19 @@ export function startRelayTunnel<T>(options: Options<T>) {
         return bytes;
       }
       async function dispatch(type: Type, body: string) {
-        if (!peers.has(peer) || !flow.current()) throw new Error('session closed');
+        const pin = await flow.current();
+        if (!peers.has(peer) || !pin) throw new Error('session closed');
         if (type === 3 && socket) return options.handlers.message(socket, body);
         if (type === 1 || type === 4) {
-          const reply = await options.http(id, !!socket, type, body);
+          const reply = await options.http(id, credential, type, body, pin);
           return reply ? void queue(reply.type, reply.body) : flow.close();
         }
         await openSession(
           body,
-          async (credential) => {
-            if (typeof credential !== 'string') throw new Error('Invalid relay credential');
-            const auth = await options.authenticate(id, credential);
+          async (token) => {
+            if (typeof token !== 'string') throw new Error('Invalid relay credential');
+            const auth = await options.authenticate(token, pin);
+            if ('value' in auth) credential = token;
             if ('reason' in auth) {
               if (auth.reason === 'refused') {
                 queue(2, '{"refused":true}');
@@ -140,7 +144,9 @@ export function startRelayTunnel<T>(options: Options<T>) {
             return auth;
           },
           async (data) => {
-            if (!peers.has(peer) || !flow.current()) return flow.close();
+            const current = await flow.current();
+            if (!peers.has(peer) || !current || current.deviceId !== pin.deviceId)
+              return flow.close();
             queue(2, '{"ok":true}');
             if (!peers.has(peer)) return;
             socket = {

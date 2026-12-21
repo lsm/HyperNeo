@@ -148,7 +148,7 @@ describe('pairing v2 one-time request route', () => {
     expect(writer.prepare('SELECT id FROM pairing_requests').all()).toEqual([]);
   });
 
-  test('a configured relay cannot issue a relay-only request', async () => {
+  test('a relay-only issuance failure cancels the unused ticket', async () => {
     let invitations = 0;
     issueRelayInvitation = async () => {
       invitations++;
@@ -157,8 +157,9 @@ describe('pairing v2 one-time request route', () => {
     const res = await post('/pair2/request?relayOnly=1', {});
     expect(res.status).toBe(404);
     expect(await res.json()).toEqual({ error: 'relay_unavailable' });
-    expect(invitations).toBe(0);
-    expect(writer.prepare('SELECT id FROM pairing_requests').all()).toEqual([]);
+    expect(invitations).toBe(1);
+    const rows = writer.prepare('SELECT cancelled_at AS cancelledAt FROM pairing_requests').all();
+    expect(rows).toEqual([{ cancelledAt: now }]);
   });
 
   test('a relay failure leaves the address pairing ticket usable', async () => {

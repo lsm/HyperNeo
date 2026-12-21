@@ -79,7 +79,11 @@ export function createUpgradeAuthenticator({ db, now, agentRead = false }: Upgra
     loggedFailureAt = at;
     log.warn('could not record an unpaired connection:', error);
   };
-  return async (req: Request, remoteAddress: string | null): Promise<UpgradeIdentity | null> => {
+  return async (
+    req: Request,
+    remoteAddress: string | null,
+    propagateFailure = false
+  ): Promise<UpgradeIdentity | null> => {
     try {
       const credential = presentedDeviceCredential(req);
       const host = req.headers.get('host');
@@ -107,7 +111,8 @@ export function createUpgradeAuthenticator({ db, now, agentRead = false }: Upgra
         })
         .catch(noteFailure);
       return null;
-    } catch {
+    } catch (error) {
+      if (propagateFailure) throw error;
       return null;
     }
   };

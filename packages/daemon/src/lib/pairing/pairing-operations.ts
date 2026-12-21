@@ -88,8 +88,16 @@ const admitCodeQr = (input: CreateCodeInput, caller: OperationCaller): Gate<Crea
     ? { value: input }
     : { reason: refused };
 
-function requireQrAddress(input: CreateCodeInput): Gate<CreateCodeInput> {
+const relayUnavailable = {
+  ok: false as const,
+  reason:
+    'No relay or HTTPS Tailscale address is available. Run hyperneo pair to use a typed code.',
+};
+
+function requireQrAddress(input: CreateCodeInput, relayAvailable: boolean): Gate<CreateCodeInput> {
   if (!input.qr) return { value: input };
+  if (input.qr === 'relay-only')
+    return relayAvailable ? { value: input } : { reason: relayUnavailable };
   const address = input.address && URL.canParse(input.address) ? new URL(input.address) : null;
   return input.qr === 'combined' &&
     address?.protocol === 'https:' &&
@@ -155,12 +163,17 @@ export function createDevicePairingOperations({
     });
     if (!created.ok || !input.qr) return created;
     const relay = await relayInvitation?.({ codeId: created.codeId }).catch(() => undefined);
+    if (input.qr === 'relay-only' && !relay) return relayUnavailable;
     return relay ? { ...created, relay } : created;
   };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitCodeQr, ['input', 'caller'], 'result:created')
-    .pipe(requireQrAddress, 'created', 'result:created')
+    .pipe(
+      (input: CreateCodeInput) => requireQrAddress(input, !!relayInvitation),
+      'created',
+      'result:created'
+    )
     .pipe(createCode, ['created', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
