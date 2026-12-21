@@ -9,9 +9,9 @@ import { SettingsGroup, SettingsSection, SettingsToggle } from './SettingsSectio
 import { ConfirmModal } from '../ui/ConfirmModal';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
-import { AddSkillDialog } from './AddSkillDialog';
-import { EditSkillDialog } from './EditSkillDialog';
-import { InstallSkillFromGitDialog } from './InstallSkillFromGitDialog';
+import { AddSkillForm } from './AddSkillForm';
+import { EditSkillForm } from './EditSkillForm';
+import { InstallSkillFromGitForm } from './InstallSkillFromGitForm';
 
 const SOURCE_TYPE_STYLES: Record<string, string> = {
   builtin: 'bg-success/20 text-success',
@@ -28,6 +28,8 @@ const isListedSkill = (skill: AppSkill) =>
 
 const choiceKey = (skill: AppSkill) => `skill:${skill.id}` as const;
 
+type SkillEditor = { kind: 'add' } | { kind: 'git' } | { kind: 'edit'; skillId: string };
+
 export function SkillsRegistry() {
   const { skills: allSkills, isLoading: isLoadingVal, error: errorVal } = useSkills();
   const skillsList = allSkills.filter(isListedSkill);
@@ -38,9 +40,8 @@ export function SkillsRegistry() {
     globalStore.refresh().catch(() => toast.error('Could not refresh new-session defaults'));
   }, [allSkills]);
 
-  const [showAddDialog, setShowAddDialog] = useState(false);
-  const [showInstallFromGitDialog, setShowInstallFromGitDialog] = useState(false);
-  const [editingSkill, setEditingSkill] = useState<AppSkill | null>(null);
+  const [editor, setEditor] = useState<SkillEditor | null>(null);
+  const closeEditor = () => setEditor(null);
   const [deletingSkill, setDeletingSkill] = useState<AppSkill | null>(null);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
@@ -99,104 +100,104 @@ export function SkillsRegistry() {
         description="Defaults for new sessions. Existing sessions keep their own choices; change a session in Tools → Use here. Built-in skills ship with HyperNeo; plugin skills can be added from external sources. MCP servers are switched on the MCP Servers tab."
         actions={
           <>
-            <Button variant="secondary" size="sm" onClick={() => setShowInstallFromGitDialog(true)}>
+            <Button variant="secondary" size="sm" onClick={() => setEditor({ kind: 'git' })}>
               Install from Git
             </Button>
-            <Button variant="primary" size="sm" onClick={() => setShowAddDialog(true)}>
+            <Button variant="primary" size="sm" onClick={() => setEditor({ kind: 'add' })}>
               Add Skill
             </Button>
           </>
         }
       >
+        {editor?.kind === 'add' && <AddSkillForm onClose={closeEditor} />}
+        {editor?.kind === 'git' && <InstallSkillFromGitForm onClose={closeEditor} />}
         {skillsList.length === 0 ? (
           <div class="text-sm text-fg-faint py-4">No skills added yet. Add your first skill.</div>
         ) : (
           <SettingsGroup>
             {skillsList.map((skill) => (
-              <div key={skill.id} class="flex items-center justify-between gap-3 px-4 py-3">
-                <div class="flex-1 min-w-0">
-                  <div class="flex items-center gap-2 flex-wrap">
-                    <div class="text-sm text-fg-soft font-medium truncate">{skill.displayName}</div>
-                    <span
-                      class={cn(
-                        'px-1.5 py-0.5 rounded text-[10px] uppercase font-medium',
-                        SOURCE_TYPE_STYLES[skill.sourceType] ?? 'bg-fg-faint/20 text-fg-muted'
-                      )}
-                    >
-                      {SOURCE_TYPE_LABELS[skill.sourceType] ?? skill.sourceType}
-                    </span>
-                    {skill.builtIn && (
-                      <span class="px-1.5 py-0.5 rounded text-[10px] bg-warning/20 text-warning uppercase font-medium">
-                        system
+              <div key={skill.id}>
+                <div class="flex items-center justify-between gap-3 px-4 py-3">
+                  <div class="flex-1 min-w-0">
+                    <div class="flex items-center gap-2 flex-wrap">
+                      <div class="text-sm text-fg-soft font-medium truncate">
+                        {skill.displayName}
+                      </div>
+                      <span
+                        class={cn(
+                          'px-1.5 py-0.5 rounded text-[10px] uppercase font-medium',
+                          SOURCE_TYPE_STYLES[skill.sourceType] ?? 'bg-fg-faint/20 text-fg-muted'
+                        )}
+                      >
+                        {SOURCE_TYPE_LABELS[skill.sourceType] ?? skill.sourceType}
                       </span>
+                      {skill.builtIn && (
+                        <span class="px-1.5 py-0.5 rounded text-[10px] bg-warning/20 text-warning uppercase font-medium">
+                          system
+                        </span>
+                      )}
+                    </div>
+                    {skill.description && (
+                      <div class="text-xs text-fg-faint mt-1 truncate">{skill.description}</div>
                     )}
                   </div>
-                  {skill.description && (
-                    <div class="text-xs text-fg-faint mt-1 truncate">{skill.description}</div>
-                  )}
-                </div>
 
-                <div class="flex items-center gap-2 flex-shrink-0">
-                  {!skill.builtIn && (
-                    <button
-                      onClick={() => setEditingSkill(skill)}
-                      class="p-1.5 text-fg-muted hover:text-fg-soft hover:bg-fill-strong rounded transition-colors"
-                      title="Edit"
-                    >
-                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width={2}
-                          d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                        />
-                      </svg>
-                    </button>
-                  )}
-                  {!skill.builtIn && (
-                    <button
-                      onClick={() => {
-                        setDeletingSkill(skill);
-                        setShowDeleteConfirm(true);
-                      }}
-                      class="p-1.5 text-fg-muted hover:text-danger hover:bg-fill-strong rounded transition-colors"
-                      title="Delete"
-                    >
-                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width={2}
-                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                        />
-                      </svg>
-                    </button>
-                  )}
-                  <SettingsToggle
-                    aria-label={`New-session default: ${skill.displayName}`}
-                    checked={defaults?.choices[choiceKey(skill)]?.selected ?? false}
-                    onChange={(enabled) => handleToggle(skill, enabled)}
-                    disabled={
-                      !settings || defaults?.version !== 1 || togglingId === choiceKey(skill)
-                    }
-                  />
+                  <div class="flex items-center gap-2 flex-shrink-0">
+                    {!skill.builtIn && (
+                      <button
+                        onClick={() => setEditor({ kind: 'edit', skillId: skill.id })}
+                        class="p-1.5 text-fg-muted hover:text-fg-soft hover:bg-fill-strong rounded transition-colors"
+                        title="Edit"
+                      >
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width={2}
+                            d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                          />
+                        </svg>
+                      </button>
+                    )}
+                    {!skill.builtIn && (
+                      <button
+                        onClick={() => {
+                          setDeletingSkill(skill);
+                          setShowDeleteConfirm(true);
+                        }}
+                        class="p-1.5 text-fg-muted hover:text-danger hover:bg-fill-strong rounded transition-colors"
+                        title="Delete"
+                      >
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width={2}
+                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                          />
+                        </svg>
+                      </button>
+                    )}
+                    <SettingsToggle
+                      aria-label={`New-session default: ${skill.displayName}`}
+                      checked={defaults?.choices[choiceKey(skill)]?.selected ?? false}
+                      onChange={(enabled) => handleToggle(skill, enabled)}
+                      disabled={
+                        !settings || defaults?.version !== 1 || togglingId === choiceKey(skill)
+                      }
+                    />
+                  </div>
                 </div>
+                {editor?.kind === 'edit' && editor.skillId === skill.id && (
+                  <div class="px-4 pb-3">
+                    <EditSkillForm skill={skill} onClose={closeEditor} />
+                  </div>
+                )}
               </div>
             ))}
           </SettingsGroup>
         )}
       </SettingsSection>
-
-      <AddSkillDialog isOpen={showAddDialog} onClose={() => setShowAddDialog(false)} />
-
-      <InstallSkillFromGitDialog
-        isOpen={showInstallFromGitDialog}
-        onClose={() => setShowInstallFromGitDialog(false)}
-      />
-
-      {editingSkill && (
-        <EditSkillDialog skill={editingSkill} isOpen onClose={() => setEditingSkill(null)} />
-      )}
 
       <ConfirmModal
         isOpen={showDeleteConfirm}

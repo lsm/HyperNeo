@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { useState } from 'preact/hooks';
 import {
-  EditorModal,
+  EndpointEditor,
   type EditorState,
   editorToConfig,
   existingToEditor,
@@ -15,11 +15,16 @@ const { probe, navigateToSettings } = vi.hoisted(() => ({
   navigateToSettings: vi.fn(),
 }));
 vi.mock('../../../lib/router.ts', () => ({ navigateToSettings }));
-vi.mock('../../../lib/api-helpers.ts', () => ({ testCustomEndpointConnection: probe }));
+vi.mock('../../../lib/api-helpers.ts', () => ({
+  testCustomEndpointConnection: probe,
+}));
 
 describe('custom endpoint editor connection test', () => {
   beforeEach(() => {
-    probe.mockReset().mockResolvedValue({ success: true, message: 'Reached daemon-only fixture' });
+    probe.mockReset().mockResolvedValue({
+      success: true,
+      message: 'Reached daemon-only fixture',
+    });
     vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch (CORS)')));
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -73,10 +78,10 @@ describe('custom endpoint editor connection test', () => {
 function Editor({
   initial,
   ...props
-}: { initial: EditorState } & Partial<Parameters<typeof EditorModal>[0]>) {
+}: { initial: EditorState } & Partial<Parameters<typeof EndpointEditor>[0]>) {
   const [state, setState] = useState(initial);
   return (
-    <EditorModal
+    <EndpointEditor
       state={state}
       existingIds={[]}
       onChange={setState}
@@ -96,7 +101,7 @@ function Editor({
 
 const button = (name: string | RegExp) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
-describe('EditorModal', () => {
+describe('EndpointEditor', () => {
   afterEach(() => {
     cleanup();
     vi.clearAllMocks();
@@ -112,6 +117,21 @@ describe('EditorModal', () => {
     mode: 'create',
   });
 
+  it('opens inline in the page and collapses with Cancel, the close button or Escape', () => {
+    const onClose = vi.fn();
+    render(<Editor initial={blank()} onClose={onClose} />);
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const panel = screen.getByRole('region', { name: 'Add LM Studio' });
+    expect(panel.contains(document.activeElement)).toBe(true);
+    fireEvent.click(button('Cancel'));
+    fireEvent.click(button('Close'));
+    fireEvent.keyDown(screen.getByLabelText('Server address'), {
+      key: 'Escape',
+    });
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+
   it('can test the connection before any model is chosen', () => {
     const onTest = vi.fn();
     render(<Editor initial={blank()} onTest={onTest} />);
@@ -121,7 +141,9 @@ describe('EditorModal', () => {
     fireEvent.click(button('Test connection'));
     expect(onTest).toHaveBeenCalled();
 
-    fireEvent.input(screen.getByLabelText('Server address'), { target: { value: 'localhost' } });
+    fireEvent.input(screen.getByLabelText('Server address'), {
+      target: { value: 'localhost' },
+    });
     expect(button('Test connection').disabled).toBe(true);
   });
 
@@ -152,12 +174,19 @@ describe('EditorModal', () => {
 
   it('opens a model added by hand and keeps its options closed for found ones', () => {
     render(
-      <Editor initial={{ ...blank(), models: [makeModelDraft('openai-chat', { id: 'a' })] }} />
+      <Editor
+        initial={{
+          ...blank(),
+          models: [makeModelDraft('openai-chat', { id: 'a' })],
+        }}
+      />
     );
     expect(screen.queryByLabelText('Model id')).toBeNull();
 
     fireEvent.click(button('Add by hand'));
-    fireEvent.input(screen.getByLabelText('Model id'), { target: { value: 'b' } });
+    fireEvent.input(screen.getByLabelText('Model id'), {
+      target: { value: 'b' },
+    });
 
     expect(button('Remove b')).toBeTruthy();
     expect(button('Add').disabled).toBe(false);
@@ -168,7 +197,10 @@ describe('EditorModal', () => {
   it('opens Advanced when the internal id is taken', () => {
     render(
       <Editor
-        initial={{ ...blank(), models: [makeModelDraft('openai-chat', { id: 'a' })] }}
+        initial={{
+          ...blank(),
+          models: [makeModelDraft('openai-chat', { id: 'a' })],
+        }}
         existingIds={['lmstudio']}
       />
     );

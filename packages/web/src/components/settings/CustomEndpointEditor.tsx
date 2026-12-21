@@ -20,9 +20,9 @@ import {
   FormField,
   formControlClass,
 } from '../ui/FormField.tsx';
-import { Modal } from '../ui/Modal.tsx';
 import { CustomEndpointModelRow } from './CustomEndpointModelRow.tsx';
 import { ModelChecklist } from './ModelChecklist.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import type { CustomEndpointPreset } from './customEndpointPresets.ts';
 
 const TYPE_OPTIONS: Array<{ value: CustomEndpointType; label: string }> = [
@@ -251,7 +251,7 @@ export function validateEditor(state: EditorState): string | null {
   return null;
 }
 
-export interface EditorModalProps {
+export interface EndpointEditorProps {
   state: EditorState;
   existingIds: string[];
   onChange: (next: EditorState) => void;
@@ -266,7 +266,7 @@ export interface EditorModalProps {
   fetchModelsError: string | null;
 }
 
-export function EditorModal({
+export function EndpointEditor({
   state,
   existingIds,
   onChange,
@@ -279,22 +279,29 @@ export function EditorModal({
   fetchingModels,
   fetchedModels,
   fetchModelsError,
-}: EditorModalProps) {
+}: EndpointEditorProps) {
   const update = (patch: Partial<EditorState>) => onChange({ ...state, ...patch });
   const updateModel = (index: number, next: ModelDraft) =>
-    update({ models: state.models.map((model, i) => (i === index ? next : model)) });
+    update({
+      models: state.models.map((model, i) => (i === index ? next : model)),
+    });
   const addModels = (models: Array<{ id?: string; name?: string }>) =>
     update({
       models: [
         ...state.models,
         ...models.map((model) =>
-          makeModelDraft(state.type, { ...model, capabilities: state.presetCapabilities })
+          makeModelDraft(state.type, {
+            ...model,
+            capabilities: state.presetCapabilities,
+          })
         ),
       ],
     });
   const chooseModels = (ids: string[], chosen: boolean) => {
     if (!chosen) {
-      update({ models: state.models.filter((model) => !ids.includes(model.id.trim())) });
+      update({
+        models: state.models.filter((model) => !ids.includes(model.id.trim())),
+      });
       return;
     }
     addModels((fetchedModels ?? []).filter(({ id }) => ids.includes(id) && !chosenIds.has(id)));
@@ -309,11 +316,9 @@ export function EditorModal({
   const title = `${state.mode === 'edit' ? 'Edit' : 'Add'} ${state.name.trim() || 'server'}`;
 
   return (
-    <Modal
-      isOpen
-      onClose={onClose}
+    <SettingsPanel
       title={title}
-      size="lg"
+      onClose={onClose}
       footer={
         <div class="flex flex-wrap items-center gap-2">
           <Button
@@ -408,7 +413,11 @@ export function EditorModal({
                   key={model.key}
                   model={model}
                   onChange={(next) => updateModel(index, next)}
-                  onRemove={() => update({ models: state.models.filter((_, i) => i !== index) })}
+                  onRemove={() =>
+                    update({
+                      models: state.models.filter((_, i) => i !== index),
+                    })
+                  }
                 />
               ))}
             </div>
@@ -511,6 +520,6 @@ export function EditorModal({
           </div>
         </details>
       </div>
-    </Modal>
+    </SettingsPanel>
   );
 }

@@ -16,10 +16,10 @@ import { ConnectionNotReadyError, ConnectionTimeoutError } from '../../lib/error
 import { connectionState, credentialStoreStatus } from '../../lib/state.ts';
 import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 import { Button } from '../ui/Button.tsx';
-import { AddProviderModal } from './AddProviderModal.tsx';
-import { OAuthModal, type OAuthFlowState } from './OAuthModal.tsx';
+import { AddProviderPanel } from './AddProviderPanel.tsx';
+import { OAuthSignIn, type OAuthFlowState } from './OAuthSignIn.tsx';
 import {
-  EditorModal,
+  EndpointEditor,
   existingToEditor,
   editorToConfig,
   validateEditor,
@@ -27,6 +27,7 @@ import {
   type EditorState,
 } from './CustomEndpointEditor.tsx';
 import { ProviderPage } from './ProviderPage.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { ProviderRow } from './ProviderRow.tsx';
 import { type EnrichedProvider, orderProviders } from './provider-status.ts';
 import { useFetchModels } from './useFetchModels.ts';
@@ -48,7 +49,7 @@ export function ProvidersSettings() {
   const reconnectPendingRef = useRef(false);
   const autoRetriedRef = useRef(false);
   const autoRetryShowsLoadingRef = useRef(true);
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [oauthFlow, setOauthFlow] = useState<OAuthFlowState | null>(null);
   const [customEditor, setCustomEditor] = useState<EditorState | null>(null);
@@ -155,6 +156,13 @@ export function ProvidersSettings() {
     loadProviders(autoRetryShowsLoadingRef.current);
   }, [connectionState.value, loadError]);
 
+  const closePanels = () => {
+    setAdding(false);
+    setOauthFlow(null);
+    setCustomEditor(null);
+    setEditingCustomId(null);
+  };
+
   const handleRetry = () => {
     if (!connectionManager.isConnected()) {
       connectionManager.reconnect();
@@ -203,6 +211,7 @@ export function ProvidersSettings() {
         toast.error(response.error || 'Failed to start OAuth flow');
         return;
       }
+      closePanels();
       setOauthFlow({
         providerId: provider.providerId,
         providerName: provider.displayName,
@@ -226,6 +235,7 @@ export function ProvidersSettings() {
       const config = JSON.parse(
         provider.customEndpointConfigJson
       ) as import('@hyperneo/shared').CustomEndpointConfig;
+      closePanels();
       setCustomEditor(existingToEditor(config));
       setEditingCustomId(provider.id);
     } catch {
@@ -288,7 +298,57 @@ export function ProvidersSettings() {
     );
   }
 
+  const signInPanel = oauthFlow && (
+    <SettingsPanel
+      title={`Sign in to ${oauthFlow.providerName}`}
+      onClose={() => {
+        setOauthFlow(null);
+        loadProviders();
+      }}
+    >
+      <OAuthSignIn
+        authUrl={oauthFlow.authUrl}
+        userCode={oauthFlow.userCode}
+        verificationUri={oauthFlow.verificationUri}
+        onCancel={() => {
+          setOauthFlow(null);
+          loadProviders();
+        }}
+        onComplete={() => {
+          setOauthFlow(null);
+          toast.success(`${oauthFlow.providerName} authenticated successfully`);
+          loadProviders();
+        }}
+        onSubmitCallback={
+          oauthFlow.providerId === 'anthropic'
+            ? (input) => submitProviderCallback(oauthFlow.providerId, input)
+            : undefined
+        }
+      />
+    </SettingsPanel>
+  );
+
   const opened = providers.find(({ providerId }) => providerId === settingsProviderSignal.value);
+
+  const serverEditor = customEditor && editingCustomId === opened?.id && (
+    <EndpointEditor
+      state={customEditor}
+      existingIds={[]}
+      onChange={setCustomEditor}
+      onSave={handleSaveCustom}
+      onClose={() => {
+        setCustomEditor(null);
+        setEditingCustomId(null);
+      }}
+      saving={savingCustom}
+      onTest={handleTestCustom}
+      testing={testingCustom}
+      onFetchModels={handleFetchModels}
+      fetchingModels={fetchingModels}
+      fetchedModels={fetchedModels}
+      fetchModelsError={fetchModelsError}
+    />
+  );
 
   return (
     <>
@@ -299,7 +359,11 @@ export function ProvidersSettings() {
           busy={pendingId === opened.id}
           modelsDraft={modelDrafts[opened.id]}
           onModelsDraft={(draft) => setModelDrafts((drafts) => ({ ...drafts, [opened.id]: draft }))}
-          onBack={() => navigateBack(() => navigateToSettings('providers', true))}
+          panel={signInPanel || serverEditor}
+          onBack={() => {
+            closePanels();
+            navigateBack(() => navigateToSettings('providers', true));
+          }}
           onToggleEnabled={() => handleToggleEnabled(opened)}
           onSignIn={() => handleOAuthLogin(opened)}
           onEditServer={() => handleEditCustom(opened)}
@@ -310,12 +374,32 @@ export function ProvidersSettings() {
           title="Providers"
           description="The services HyperNeo can use to run models."
           actions={
-            <Button size="sm" variant="primary" onClick={() => setShowAddModal(true)}>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                closePanels();
+                setAdding(true);
+              }}
+            >
               Add provider
             </Button>
           }
         >
           <div class="space-y-4">
+            {adding && (
+              <AddProviderPanel
+                existingProviderIds={providers.map((p) => p.providerId)}
+                onClose={() => setAdding(false)}
+                onProviderAdded={() => loadProviders(false)}
+                onSignInStarted={(flow) => {
+                  setAdding(false);
+                  setOauthFlow(flow);
+                  void loadProviders(false);
+                }}
+              />
+            )}
+            {signInPanel}
             {(credentialStore?.backend === 'keychain-unavailable' ||
               credentialStore?.backend === 'keychain-fallback') && (
               <div
@@ -420,62 +504,6 @@ export function ProvidersSettings() {
             </p>
           </div>
         </SettingsSection>
-      )}
-
-      {showAddModal && (
-        <AddProviderModal
-          existingProviderIds={providers.map((p) => p.providerId)}
-          onClose={() => setShowAddModal(false)}
-          onProviderAdded={() => loadProviders(false)}
-          onSignInStarted={(flow) => {
-            setShowAddModal(false);
-            setOauthFlow(flow);
-            void loadProviders(false);
-          }}
-        />
-      )}
-
-      {oauthFlow && (
-        <OAuthModal
-          providerName={oauthFlow.providerName}
-          authUrl={oauthFlow.authUrl}
-          userCode={oauthFlow.userCode}
-          verificationUri={oauthFlow.verificationUri}
-          onCancel={() => {
-            setOauthFlow(null);
-            loadProviders();
-          }}
-          onComplete={() => {
-            setOauthFlow(null);
-            toast.success(`${oauthFlow.providerName} authenticated successfully`);
-            loadProviders();
-          }}
-          onSubmitCallback={
-            oauthFlow.providerId === 'anthropic'
-              ? (input) => submitProviderCallback(oauthFlow.providerId, input)
-              : undefined
-          }
-        />
-      )}
-
-      {customEditor && editingCustomId && (
-        <EditorModal
-          state={customEditor}
-          existingIds={[]}
-          onChange={setCustomEditor}
-          onSave={handleSaveCustom}
-          onClose={() => {
-            setCustomEditor(null);
-            setEditingCustomId(null);
-          }}
-          saving={savingCustom}
-          onTest={handleTestCustom}
-          testing={testingCustom}
-          onFetchModels={handleFetchModels}
-          fetchingModels={fetchingModels}
-          fetchedModels={fetchedModels}
-          fetchModelsError={fetchModelsError}
-        />
       )}
     </>
   );

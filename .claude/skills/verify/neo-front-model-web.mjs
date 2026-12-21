@@ -15,17 +15,22 @@ try {
   page = await context.newPage();
   page.on('pageerror', (error) => console.error('Browser error', error.message));
   await page.goto(fixture.url);
-  const region = page.getByRole('region', { name: 'Front model', exact: true });
-  await region.getByText(/^front-fixture ·/).waitFor();
-  const toggle = page.getByRole('checkbox', { name: 'Fast replies for text and voice' });
+  const region = page.getByRole('region', { name: 'Fast replies', exact: true });
+  const toggle = region.getByRole('checkbox', { name: 'Fast replies' });
   assert.equal(await toggle.isChecked(), false);
-  await region.getByRole('button', { name: 'Choose front model' }).click();
-  await page.getByRole('button', { name: 'coordinator-fixture', exact: true }).click();
-  await region.getByText(/^coordinator-fixture ·/).waitFor();
-  assert.equal(await toggle.isChecked(), false);
+  await toggle.click();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await region.getByText('front-fixture', { exact: true }).waitFor();
+  assert.equal(await toggle.isChecked(), true);
+  await region.getByRole('button', { name: 'Choose fast reply model', exact: true }).click();
+  const picker = region.getByRole('group', { name: 'Choose fast reply model', exact: true });
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await picker.getByRole('button', { name: 'coordinator-fixture', exact: true }).click();
+  await picker.waitFor({ state: 'detached' });
+  await region.getByText('coordinator-fixture', { exact: true }).waitFor();
   await page.reload();
-  await region.getByText(/^coordinator-fixture ·/).waitFor();
-  assert.equal(await toggle.isChecked(), false);
+  await region.getByText('coordinator-fixture', { exact: true }).waitFor();
+  assert.equal(await toggle.isChecked(), true);
   await page.evaluate(async () => {
     await Promise.all(
       document
@@ -37,7 +42,7 @@ try {
   await page.screenshot({ path: `${fixture.evidence}/front-model.png`, fullPage: true });
   writeFileSync(
     `${fixture.evidence}/browser.json`,
-    JSON.stringify({ passed: true, persistedAfterReload: true, switchOff: true })
+    JSON.stringify({ passed: true, persistedAfterReload: true, inlinePicker: true })
   );
   await context.close();
 } catch (error) {

@@ -10,6 +10,7 @@ import type { NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { connectionState } from '../lib/state.ts';
+import { navigateToSettings } from '../lib/router.ts';
 import { providerLogoColor, shortenModelName } from '../lib/provider-brand.ts';
 import type { SessionStore } from '../lib/session-store.ts';
 import { NeoModelMenu } from './NeoModelMenu.tsx';
@@ -79,10 +80,13 @@ export function NeoPreferences({
   const models = [
     ...new Map(available.map((item) => [JSON.stringify([item.provider, item.id]), item])).values(),
   ];
-  const current = models.find(
-    (item) =>
-      (item.id === currentId || item.alias === currentId) && item.provider === info?.provider
-  );
+  const chain = forSession ? null : neoChain(neo, info, model.availableModels, models);
+  const current = chain
+    ? chain.models[0]
+    : models.find(
+        (item) =>
+          (item.id === currentId || item.alias === currentId) && item.provider === info?.provider
+      );
   const name = pending
     ? shortenModelName(pendingInfo?.name || pending.model)
     : shortenModelName(info?.name || currentId || 'Model');
@@ -200,7 +204,8 @@ export function NeoPreferences({
       {open && (
         <NeoModelMenu
           id={forSession ? 'neo-preferences-session' : 'neo-preferences'}
-          models={models}
+          models={chain?.models ?? models}
+          roles={chain?.roles}
           current={current}
           level={level}
           busy={busy}
@@ -218,7 +223,22 @@ export function NeoPreferences({
             setOpen(false);
             trigger.current?.focus();
           }}
-        />
+        >
+          {chain && (
+            <div class="shrink-0 px-3 pb-3">
+              <button
+                type="button"
+                class="w-full rounded-xl px-3 py-2 text-left text-sm text-accent hover:bg-fill-soft"
+                onClick={() => {
+                  setOpen(false);
+                  navigateToSettings('neo');
+                }}
+              >
+                {t('neo.models.manage')}
+              </button>
+            </div>
+          )}
+        </NeoModelMenu>
       )}
     </div>
   );
@@ -232,4 +252,48 @@ function neoThinkingTarget(
   if (pending) return pending;
   if (preference && limits?.[`${preference.provider}/${preference.model}`]) return preference;
   return null;
+}
+
+function neoChain(
+  neo: (NeoModelPreference & { saved?: boolean }) | null | undefined,
+  live: ModelInfo | null,
+  listed: ModelInfo[],
+  runnable: ModelInfo[]
+): { models: ModelInfo[]; roles: string[] } {
+  if (!neo) return { models: live ? [live] : [], roles: [t('neo.models.default')] };
+  const entries = [neo, ...(neo.fallbacks ?? [])].filter(
+    (entry, index, all) =>
+      all.findIndex((other) => other.model === entry.model && other.provider === entry.provider) ===
+      index
+  );
+  const find = (from: ModelInfo[], entry: { model: string; provider: string }) =>
+    from.find(
+      (item) =>
+        (item.id === entry.model || item.alias === entry.model) && item.provider === entry.provider
+    );
+  return {
+    models: entries.map((entry) => {
+      const known = find(runnable, entry);
+      if (known) return known;
+      const blocked = find(listed, entry);
+      return blocked
+        ? { ...blocked, available: false }
+        : {
+            id: entry.model,
+            name: entry.model,
+            alias: entry.model,
+            family: entry.model,
+            provider: entry.provider,
+            contextWindow: 0,
+            description: '',
+            releaseDate: '',
+            available: false,
+          };
+    }),
+    roles: entries.map((_, index) =>
+      index === 0
+        ? t(neo.saved === false ? 'neo.models.default' : 'neo.models.primary')
+        : t('neo.models.fallback', { n: index })
+    ),
+  };
 }

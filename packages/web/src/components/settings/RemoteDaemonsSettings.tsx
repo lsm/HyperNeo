@@ -6,7 +6,7 @@ import { FORM_CONTROL_CLASS, FormField } from '../ui/FormField.tsx';
 import { cn } from '../../lib/utils.ts';
 import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 import { Button } from '../ui/Button.tsx';
-import { Modal } from '../ui/Modal.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 
 export interface AttachedDaemon {
   daemonId: string;
@@ -274,106 +274,113 @@ export function RemoteDaemonsSettings() {
       ) : (
         <SettingsGroup>
           {daemons.map((daemon) => (
-            <div
-              key={daemon.daemonId}
-              class="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center"
-            >
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-medium text-fg-soft">
-                  {daemon.displayName ?? daemon.daemonId}
-                </div>
-                <div class="truncate font-mono text-xs text-fg-faint">{daemon.url}</div>
-                <div class="truncate font-mono text-xs text-fg-muted">{daemon.addressExample}</div>
-                {!daemon.paired && (
-                  <div class="mt-1 text-xs text-fg-muted">
-                    Attach with a pairing code to enable editing.
+            <div key={daemon.daemonId}>
+              <div class="flex flex-col gap-3 px-4 py-3 lg:flex-row lg:items-center">
+                <div class="min-w-0 flex-1">
+                  <div class="truncate text-sm font-medium text-fg-soft">
+                    {daemon.displayName ?? daemon.daemonId}
                   </div>
-                )}
-              </div>
-              <div class="flex justify-end gap-2">
-                <Button
-                  size="xs"
-                  variant="secondary"
-                  loading={probingUrl === daemon.url}
-                  disabled={probingUrl !== null || detachingId === daemon.daemonId}
-                  onClick={() => void handleProbe(daemon.url)}
-                >
-                  Test
-                </Button>
-                {daemon.paired && (
+                  <div class="truncate font-mono text-xs text-fg-faint">{daemon.url}</div>
+                  <div class="truncate font-mono text-xs text-fg-muted">
+                    {daemon.addressExample}
+                  </div>
+                  {!daemon.paired && (
+                    <div class="mt-1 text-xs text-fg-muted">
+                      Attach with a pairing code to enable editing.
+                    </div>
+                  )}
+                </div>
+                <div class="flex justify-end gap-2">
                   <Button
                     size="xs"
                     variant="secondary"
-                    disabled={detachingId === daemon.daemonId}
-                    onClick={() => {
-                      setEditError(null);
-                      setEdit({
-                        daemonId: daemon.daemonId,
-                        displayName: daemon.displayName ?? daemon.daemonId,
-                        url: daemon.url,
-                      });
-                    }}
+                    loading={probingUrl === daemon.url}
+                    disabled={probingUrl !== null || detachingId === daemon.daemonId}
+                    onClick={() => void handleProbe(daemon.url)}
                   >
-                    Edit
+                    Test
                   </Button>
-                )}
-                <Button
-                  size="xs"
-                  variant="danger"
-                  loading={detachingId === daemon.daemonId}
-                  disabled={detachingId === daemon.daemonId}
-                  onClick={() => void handleDetach(daemon)}
-                >
-                  Detach
-                </Button>
+                  {daemon.paired && (
+                    <Button
+                      size="xs"
+                      variant="secondary"
+                      disabled={detachingId === daemon.daemonId}
+                      onClick={() => {
+                        setEditError(null);
+                        setEdit({
+                          daemonId: daemon.daemonId,
+                          displayName: daemon.displayName ?? daemon.daemonId,
+                          url: daemon.url,
+                        });
+                      }}
+                    >
+                      Edit
+                    </Button>
+                  )}
+                  <Button
+                    size="xs"
+                    variant="danger"
+                    loading={detachingId === daemon.daemonId}
+                    disabled={detachingId === daemon.daemonId}
+                    onClick={() => void handleDetach(daemon)}
+                  >
+                    Detach
+                  </Button>
+                </div>
               </div>
+              {edit?.daemonId === daemon.daemonId && (
+                <div class="px-4 pb-3">
+                  <SettingsPanel title="Edit remote daemon" onClose={closeEdit}>
+                    <form
+                      class="space-y-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleEdit();
+                      }}
+                    >
+                      <FormField label="Name">
+                        <input
+                          class={FORM_CONTROL_CLASS}
+                          maxLength={80}
+                          value={edit.displayName}
+                          disabled={savingEdit}
+                          onInput={(e) => setEdit({ ...edit, displayName: e.currentTarget.value })}
+                        />
+                      </FormField>
+                      <FormField label="Address">
+                        <input
+                          class={cn(FORM_CONTROL_CLASS, 'font-mono')}
+                          value={edit.url}
+                          disabled={savingEdit}
+                          onInput={(e) => setEdit({ ...edit, url: e.currentTarget.value })}
+                        />
+                      </FormField>
+                      {editError && (
+                        <div role="alert" class="text-xs text-danger">
+                          {editError}
+                        </div>
+                      )}
+                      <div class="flex justify-end gap-2">
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          disabled={savingEdit}
+                          onClick={closeEdit}
+                        >
+                          Cancel
+                        </Button>
+                        <Button size="sm" type="submit" loading={savingEdit} disabled={savingEdit}>
+                          Save
+                        </Button>
+                      </div>
+                    </form>
+                  </SettingsPanel>
+                </div>
+              )}
             </div>
           ))}
         </SettingsGroup>
       )}
-
-      <Modal isOpen={edit !== null} title="Edit remote daemon" onClose={closeEdit} size="sm">
-        {edit && (
-          <form
-            class="space-y-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void handleEdit();
-            }}
-          >
-            <FormField label="Name">
-              <input
-                class={FORM_CONTROL_CLASS}
-                maxLength={80}
-                value={edit.displayName}
-                disabled={savingEdit}
-                onInput={(e) => setEdit({ ...edit, displayName: e.currentTarget.value })}
-              />
-            </FormField>
-            <FormField label="Address">
-              <input
-                class={cn(FORM_CONTROL_CLASS, 'font-mono')}
-                value={edit.url}
-                disabled={savingEdit}
-                onInput={(e) => setEdit({ ...edit, url: e.currentTarget.value })}
-              />
-            </FormField>
-            {editError && (
-              <div role="alert" class="text-xs text-danger">
-                {editError}
-              </div>
-            )}
-            <div class="flex justify-end gap-2">
-              <Button size="sm" variant="secondary" disabled={savingEdit} onClick={closeEdit}>
-                Cancel
-              </Button>
-              <Button size="sm" type="submit" loading={savingEdit} disabled={savingEdit}>
-                Save
-              </Button>
-            </div>
-          </form>
-        )}
-      </Modal>
     </SettingsSection>
   );
 }

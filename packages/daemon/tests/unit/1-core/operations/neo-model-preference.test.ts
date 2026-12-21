@@ -1,7 +1,7 @@
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { globalSettingsWrites } from '../../../../src/storage/repositories/global-settings-writes.ts';
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
-import type { MessageHub, ModelInfo, Session } from '@hyperneo/shared';
+import type { MessageHub, ModelInfo, Session, Thinking } from '@hyperneo/shared';
 import { setModelsCache } from '../../../../src/lib/model-service.ts';
 import {
   effectiveNeoPreference,
@@ -10,6 +10,7 @@ import {
   requireNeoPreferenceModel,
 } from '../../../../src/lib/neo/model-preference.ts';
 import { neoSessionHardLimit } from '../../../../src/lib/neo/session-policy.ts';
+import { planNeoModelChain } from '../../../../src/lib/neo/model-chain.ts';
 import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
 import { createNeoOperations } from '../../helpers/neo-service.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
@@ -41,6 +42,7 @@ const opus = {
   effortLevels: ['low', 'medium', 'high'],
   available: true,
 } as ModelInfo;
+const haiku = { ...opus, id: 'claude-haiku' } as ModelInfo;
 
 describe('requireNeoPreferenceModel', () => {
   test('refuses a model the catalog does not offer and keeps the chosen thinking', () => {
@@ -85,6 +87,41 @@ describe('requireNeoPreferenceModel', () => {
       )
     ).toEqual({
       value: { model: 'claude-opus-5-5', provider: 'anthropic', thinkingLevel: 'off' },
+    });
+  });
+});
+
+describe('planNeoModelChain', () => {
+  const at = (model: string, thinkingLevel: Thinking = 'off') => ({
+    model,
+    provider: 'anthropic' as string,
+    thinkingLevel,
+  });
+
+  test('keeps the saved fallbacks when the write changes only the model', () => {
+    expect(planNeoModelChain({ ...at('a'), fallbacks: [at('b')] }, at('c'))).toEqual({
+      ...at('c'),
+      fallbacks: [at('b')],
+    });
+    expect(planNeoModelChain(undefined, at('c'))).toEqual(at('c'));
+  });
+
+  test('puts the old model in the slot of the fallback it promotes', () => {
+    const saved = { ...at('a', 'high'), fallbacks: [at('b'), at('c'), at('d')] };
+    expect(planNeoModelChain(saved, at('c', 'low'))).toEqual({
+      ...at('c', 'low'),
+      fallbacks: [at('b'), at('a', 'high'), at('d')],
+    });
+  });
+
+  test('drops given fallbacks equal to the model and repeats, first wins', () => {
+    const write = {
+      ...at('a'),
+      fallbacks: [at('a', 'low'), at('b', 'low'), at('b', 'high'), { ...at('b'), provider: 'glm' }],
+    };
+    expect(planNeoModelChain({ ...at('x'), fallbacks: [at('y')] }, write)).toEqual({
+      ...at('a'),
+      fallbacks: [at('b', 'low'), { ...at('b'), provider: 'glm' }],
     });
   });
 });
@@ -189,6 +226,7 @@ describe('neo.preferences.set', () => {
   let limits: Record<string, number>;
   let forgotten: unknown[];
   let beforeControl: (() => Promise<void>) | undefined;
+  let loaded: boolean;
 
   beforeEach(async () => {
     db = await createTestDb();
@@ -197,7 +235,7 @@ describe('neo.preferences.set', () => {
       ...root,
       config: { ...root.config, model: 'claude-opus', provider: 'anthropic' },
     });
-    setModelsCache(new Map([['global', [flash, opus]]]));
+    setModelsCache(new Map([['global', [flash, opus, haiku]]]));
     switched = [];
     updated = [];
     restarted = [];
@@ -208,9 +246,11 @@ describe('neo.preferences.set', () => {
     limits = {};
     forgotten = [];
     beforeControl = undefined;
+    loaded = true;
     const sessions = {
       getSessionForControl: async (sessionId: string) => {
         await beforeControl?.();
+        if (!loaded) return null;
         return {
           isLimitRecoveryPending: () => false,
           restartQuery: async () => {
@@ -491,6 +531,61 @@ describe('neo.preferences.set', () => {
     expect(switched).toEqual([['neo:root', 'deepseek-v4-flash', 'deepseek']]);
   });
 
+  test('says when the live Neo conversation takes the saved model', async () => {
+    const pick = (model: string, provider: string) =>
+      invoke('neo.preferences.set', { model, provider, thinkingLevel: 'off' });
+    expect(await pick('deepseek-v4-flash', 'deepseek')).toMatchObject({
+      value: { ok: true, liveSwitch: 'now' },
+    });
+    busy = true;
+    expect(await pick('claude-opus', 'anthropic')).toMatchObject({
+      value: { ok: true, liveSwitch: 'next-turn' },
+    });
+    busy = false;
+    recovering = true;
+    expect(await pick('claude-haiku', 'anthropic')).toMatchObject({
+      value: { ok: true, liveSwitch: 'deferred' },
+    });
+    recovering = false;
+    switchFailure = 'refused';
+    expect(await pick('claude-haiku', 'anthropic')).toMatchObject({
+      value: { ok: true, liveSwitch: 'failed' },
+    });
+    switchFailure = undefined;
+    loaded = false;
+    expect(await pick('claude-opus', 'anthropic')).toMatchObject({
+      value: { ok: true, liveSwitch: 'not-running' },
+    });
+  });
+
+  test('picking a saved fallback as the model swaps it with the old model', async () => {
+    const entry = (model: ModelInfo) => ({
+      model: model.id,
+      provider: model.provider,
+      thinkingLevel: 'off',
+    });
+    await invoke('neo.preferences.set', {
+      ...entry(opus),
+      fallbacks: [entry(flash), entry(haiku)],
+    });
+    await service.adoptSessionPick('neo:root', { model: haiku.id, provider: haiku.provider });
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: haiku.id,
+      fallbacks: [entry(flash), entry(opus)],
+    });
+    await invoke('neo.preferences.set', entry(flash));
+    expect(db.getGlobalSettings().neo?.preferences).toMatchObject({
+      model: flash.id,
+      fallbacks: [entry(haiku), entry(opus)],
+    });
+    await invoke('neo.front.model.set', { ...entry(opus), fallbacks: [entry(flash)] });
+    await invoke('neo.front.model.set', entry(flash));
+    expect(db.getGlobalSettings().neo?.front?.model).toMatchObject({
+      model: flash.id,
+      fallbacks: [entry(opus)],
+    });
+  });
+
   test('a model and thinking change while Neo replies keeps both for the next turn', async () => {
     busy = true;
     await invoke('neo.preferences.set', {
@@ -669,7 +764,7 @@ describe('neo.preferences.set', () => {
       { model: 'deepseek-v4-flash', provider: 'deepseek', thinkingLevel: 'medium' },
     ];
     const first = await invoke('neo.preferences.set', {
-      model: 'claude-opus',
+      model: 'claude-haiku',
       provider: 'anthropic',
       thinkingLevel: 'off',
       fallbacks,
@@ -681,14 +776,14 @@ describe('neo.preferences.set', () => {
     });
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({ fallbacks: expected });
     await invoke('neo.preferences.set', {
-      model: 'claude-opus',
+      model: 'claude-haiku',
       provider: 'anthropic',
       thinkingLevel: 'low',
     });
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({ fallbacks: expected });
     expect(
       await invoke('neo.preferences.set', {
-        model: 'claude-opus',
+        model: 'claude-haiku',
         provider: 'anthropic',
         thinkingLevel: 'off',
         fallbacks: [{ model: 'gone', provider: 'anthropic', thinkingLevel: 'off' }],
@@ -696,7 +791,7 @@ describe('neo.preferences.set', () => {
     ).toMatchObject({ value: { ok: false, reason: expect.stringContaining('invalid_model') } });
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({ fallbacks: expected });
     await invoke('neo.preferences.set', {
-      model: 'claude-opus',
+      model: 'claude-haiku',
       provider: 'anthropic',
       thinkingLevel: 'off',
       fallbacks: [],

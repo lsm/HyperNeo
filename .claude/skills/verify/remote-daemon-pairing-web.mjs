@@ -67,7 +67,7 @@ try {
 
   const attachedUrl = `ws://127.0.0.1:${remotePort}/ws`;
   const updatedUrl = `${attachedUrl}?address=updated`;
-  const dialog = page.getByRole('dialog', { name: 'Edit remote daemon' });
+  const editor = page.getByRole('region', { name: 'Edit remote daemon' });
   const remoteDevices = () => JSON.parse(rpc(remotePort, 'remote', 'device.list', {}))
     .reply.devices.filter(({ kind }) => kind === 'daemon');
   const pairedDevices = remoteDevices();
@@ -78,20 +78,21 @@ try {
     await edit.scrollIntoViewIfNeeded();
     await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', `remote-daemon-list-${width}.png`) });
     await edit.click();
-    await dialog.waitFor();
-    assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), 'synthetic');
-    assert.equal(await dialog.getByLabel('Address', { exact: true }).inputValue(), attachedUrl);
-    assert.equal(await dialog.getByRole('textbox').count(), 2);
+    await editor.waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0, 'Editing stays inline in the Settings page');
+    assert.equal(await editor.getByLabel('Name', { exact: true }).inputValue(), 'synthetic');
+    assert.equal(await editor.getByLabel('Address', { exact: true }).inputValue(), attachedUrl);
+    assert.equal(await editor.getByRole('textbox').count(), 2);
     await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', `remote-daemon-edit-${width}.png`) });
     if (width !== 1280) {
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      await editor.getByRole('button', { name: 'Cancel' }).click();
+      await editor.waitFor({ state: 'hidden' });
     }
   }
-  await dialog.getByLabel('Name', { exact: true }).fill('Renamed daemon');
-  await dialog.getByLabel('Address', { exact: true }).fill(updatedUrl);
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await dialog.waitFor({ state: 'hidden' });
+  await editor.getByLabel('Name', { exact: true }).fill('Renamed daemon');
+  await editor.getByLabel('Address', { exact: true }).fill(updatedUrl);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await editor.waitFor({ state: 'hidden' });
   await page.getByText('Renamed daemon', { exact: true }).waitFor();
   await page.reload();
   await page.getByText('Renamed daemon', { exact: true }).waitFor();

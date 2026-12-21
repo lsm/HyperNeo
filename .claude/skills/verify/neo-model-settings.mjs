@@ -50,8 +50,10 @@ try {
     await section.getByLabel('Neo model 1 thinking', { exact: true }).waitFor();
     await page.waitForFunction(() => !!document.querySelector('[aria-label=\"Neo model 1 thinking\"]:not(:disabled)'));
   };
+  const inlinePicker = (name) => section.getByRole('group', { name, exact: true });
   await section.getByRole('button', { name: 'Choose Neo model', exact: true }).click();
-  await page.getByRole('button', { name: first.display_name, exact: true }).click();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await inlinePicker('Choose Neo model').getByRole('button', { name: first.display_name, exact: true }).click();
   await ready();
   assert.equal(rpc('neo.snapshot').preferences.model, first.id);
   assert.equal(await page.getByLabel(/auto-compact/i).count(), 0);
@@ -63,12 +65,13 @@ try {
   evidence.percentNotSaved = true;
   await page.reload();
   await section.getByRole('button', { name: 'Change Neo primary', exact: true }).click();
-  await page.getByRole('button', { name: primary.display_name, exact: true }).click();
+  assert.equal(await page.getByRole('dialog').count(), 0);
+  await inlinePicker('Change Neo primary').getByRole('button', { name: primary.display_name, exact: true }).click();
   await page.getByText(`Switch Neo to ${primary.display_name}?`, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   assert.equal(rpc('neo.snapshot').preferences.model, first.id);
   await section.getByRole('button', { name: 'Change Neo primary', exact: true }).click();
-  await page.getByRole('button', { name: primary.display_name, exact: true }).click();
+  await inlinePicker('Change Neo primary').getByRole('button', { name: primary.display_name, exact: true }).click();
   await page.getByText(`Switch Neo to ${primary.display_name}?`, { exact: true }).waitFor();
   await page.getByRole('button', { name: 'Confirm', exact: true }).click();
   await ready();
@@ -80,7 +83,8 @@ try {
   assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
   for (const model of [first, second]) {
     await section.getByRole('button', { name: 'Add fallback model', exact: true }).click();
-    await page.getByRole('button', { name: model.display_name, exact: true }).click();
+    assert.equal(await page.getByRole('dialog').count(), 0);
+    await inlinePicker('Add fallback model').getByRole('button', { name: model.display_name, exact: true }).click();
     await ready();
   }
   await section.getByLabel('Neo model 2 thinking', { exact: true }).selectOption('low');

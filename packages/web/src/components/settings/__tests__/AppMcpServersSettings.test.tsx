@@ -77,32 +77,6 @@ vi.mock('../../../lib/toast.ts', () => ({
   },
 }));
 
-vi.mock('../../ui/Modal.tsx', () => ({
-  Modal: ({
-    isOpen,
-    onClose,
-    title,
-    children,
-    footer,
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    children: import('preact').ComponentChildren;
-    footer?: import('preact').ComponentChildren;
-  }) =>
-    isOpen ? (
-      <div data-testid="modal">
-        <h2 data-testid="modal-title">{title}</h2>
-        <div data-testid="modal-content">{children}</div>
-        {footer && <div data-testid="modal-footer">{footer}</div>}
-        <button data-testid="modal-close" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    ) : null,
-}));
-
 vi.mock('../../ui/ConfirmModal.tsx', () => ({
   ConfirmModal: ({
     isOpen,
@@ -373,14 +347,26 @@ describe('AppMcpServersSettings', () => {
   });
 
   describe('Add Server Form', () => {
-    it('should open add form modal when Add MCP Server button is clicked', () => {
-      appMcpStore.appMcpServers.value = [];
+    it('expands the add form inside the section when Add MCP Server is clicked', () => {
+      appMcpStore.appMcpServers.value = [makeServer('1')];
       render(<AppMcpServersSettings />);
 
       fireEvent.click(screen.getByText('Add MCP Server'));
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Add MCP Server');
+      const panel = screen.getByRole('region', { name: 'Add MCP Server' });
+      expect(screen.getByTestId('settings-section').contains(panel)).toBe(true);
+      expect(screen.getByTestId('settings-group').contains(panel)).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('collapses the add form on Escape', () => {
+      appMcpStore.appMcpServers.value = [];
+      render(<AppMcpServersSettings />);
+
+      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.keyDown(screen.getByPlaceholderText('e.g., my-mcp-server'), { key: 'Escape' });
+
+      expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
     });
 
     it('should close form when Cancel button is clicked', () => {
@@ -388,10 +374,10 @@ describe('AppMcpServersSettings', () => {
       render(<AppMcpServersSettings />);
 
       fireEvent.click(screen.getByText('Add MCP Server'));
-      expect(screen.getByTestId('modal')).toBeTruthy();
+      expect(screen.getByTestId('settings-inline-editor')).toBeTruthy();
 
       fireEvent.click(screen.getByText('Cancel'));
-      expect(screen.queryByTestId('modal')).toBeNull();
+      expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
     });
 
     it('should call createAppMcpServer with correct data when form is submitted', async () => {
@@ -467,7 +453,7 @@ describe('AppMcpServersSettings', () => {
       });
     });
 
-    it('should close modal after successful add', async () => {
+    it('should collapse the form after successful add', async () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
@@ -480,7 +466,7 @@ describe('AppMcpServersSettings', () => {
       fireEvent.click(screen.getByText('Add Server'));
 
       await waitFor(() => {
-        expect(screen.queryByTestId('modal')).toBeNull();
+        expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
       });
     });
 
@@ -504,6 +490,22 @@ describe('AppMcpServersSettings', () => {
   });
 
   describe('Edit Server', () => {
+    it('expands the edit form inside the edited server row only', () => {
+      appMcpStore.appMcpServers.value = [
+        makeServer('1', { name: 'first' }),
+        makeServer('2', { name: 'second' }),
+      ];
+      render(<AppMcpServersSettings />);
+
+      fireEvent.click(screen.getAllByTitle('Edit')[1]);
+
+      const panel = screen.getByRole('region', { name: 'Edit MCP Server' });
+      const rows = screen.getByTestId('settings-group').children;
+      expect(rows[1].contains(panel)).toBe(true);
+      expect(rows[0].contains(panel)).toBe(false);
+      expect((screen.getByDisplayValue('second') as HTMLInputElement).value).toBe('second');
+    });
+
     it('should open edit form with pre-populated data when Edit button is clicked', () => {
       const servers = [
         makeServer('1', { name: 'test-server', command: 'npx', description: 'Test desc' }),
@@ -513,8 +515,9 @@ describe('AppMcpServersSettings', () => {
 
       fireEvent.click(screen.getByTitle('Edit'));
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Edit MCP Server');
+      const panel = screen.getByRole('region', { name: 'Edit MCP Server' });
+      expect(screen.getByTestId('settings-group').contains(panel)).toBe(true);
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect((screen.getByDisplayValue('test-server') as HTMLInputElement).value).toBe(
         'test-server'
       );

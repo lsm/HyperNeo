@@ -3,6 +3,7 @@ import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
 import { neoStandingRules, type NeoModelPreference } from '@hyperneo/shared/types/settings';
 import { canonicalJson } from '../../lib/agent/prompt-comparison.ts';
 import { keepNeoOwnedSettings } from '../../lib/global-settings-patch.ts';
+import { planNeoModelChain } from '../../lib/neo/model-chain.ts';
 import { neoModelCompaction } from '../../lib/neo/session-policy.ts';
 import { planNeoRuleEdit, planNeoRuleSources } from '../../lib/neo/saved-rules.ts';
 import { planNeoSessionMutes } from '../../lib/neo/session-watch.ts';
@@ -44,9 +45,9 @@ class GlobalSettingsWriter extends SettingsRepository {
     super.updateGlobalSettings({ driverHealth: { ...this.readDriverHealth(), ...health } });
   }
 
-  neoPreferences(preferences: NeoModelPreference): GlobalSettings {
+  neoPreferences(write: NeoModelPreference): GlobalSettings {
     const neo = this.getGlobalSettings().neo;
-    const fallbacks = preferences.fallbacks ?? neo?.preferences?.fallbacks;
+    const { fallbacks, ...preferences } = planNeoModelChain(neo?.preferences, write);
     const keepCompaction = <T extends NonNullable<NeoModelPreference['fallbacks']>[number]>(
       entry: T
     ): T => {
@@ -73,9 +74,9 @@ class GlobalSettingsWriter extends SettingsRepository {
     });
   }
 
-  neoFrontModel(model: NeoModelPreference): GlobalSettings {
+  neoFrontModel(write: NeoModelPreference): GlobalSettings {
     const neo = this.getGlobalSettings().neo;
-    const fallbacks = model.fallbacks ?? neo?.front?.model?.fallbacks;
+    const { fallbacks, ...model } = planNeoModelChain(neo?.front?.model, write);
     return super.updateGlobalSettings({
       neo: {
         ...neo,

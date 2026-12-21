@@ -3,7 +3,7 @@ import type { AppSkillConfig } from '@hyperneo/shared';
 import { skillsStore } from '../../lib/skills-store';
 import { toast } from '../../lib/toast';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS } from '../ui/FormField';
-import { Modal } from '../ui/Modal';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 
@@ -43,12 +43,11 @@ const EMPTY_FORM: FormState = {
   pluginPath: '',
 };
 
-interface AddSkillDialogProps {
-  isOpen: boolean;
+interface AddSkillFormProps {
   onClose: () => void;
 }
 
-export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
+export function AddSkillForm({ onClose }: AddSkillFormProps) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -101,7 +100,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
         validationStatus: 'pending',
       });
       toast.success(`Added "${form.displayName.trim()}"`);
-      handleClose();
+      onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to add skill');
     } finally {
@@ -110,13 +109,14 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
   };
 
   const handleClose = () => {
+    if (isSubmitting) return;
     setForm(EMPTY_FORM);
     setErrors({});
     onClose();
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Add Skill" size="md">
+    <SettingsPanel title="Add Skill" onClose={handleClose}>
       <form onSubmit={handleSubmit} class="space-y-4">
         <div>
           <label class={FORM_LABEL_CLASS}>
@@ -132,7 +132,6 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
               errors.displayName ? 'border-danger' : 'border-line'
             )}
             placeholder="e.g., Web Search"
-            autoFocus
           />
           {errors.displayName && <p class="text-xs text-danger mt-1">{errors.displayName}</p>}
         </div>
@@ -266,6 +265,6 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
           </Button>
         </div>
       </form>
-    </Modal>
+    </SettingsPanel>
   );
 }

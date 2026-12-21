@@ -172,9 +172,14 @@ function mergeWithFallbackModels(
 ): ModelInfo[] {
   const modelMap = new Map<string, ModelInfo>();
   const registry = getProviderRegistry();
+  const listed = new Set(providerModels.map((model) => model.provider));
 
   for (const model of FALLBACK_MODELS) {
-    if (registry.has(model.provider) && !unavailableProviders?.has(model.provider)) {
+    if (
+      registry.has(model.provider) &&
+      !listed.has(model.provider) &&
+      !unavailableProviders?.has(model.provider)
+    ) {
       modelMap.set(`${model.provider}:${model.id}`, model);
     }
   }

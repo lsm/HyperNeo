@@ -119,8 +119,9 @@ try {
   await shot('desktop-models-empty-1280');
 
   await card.getByRole('button', { name: 'Add Desktop Control Model' }).click();
-  const picker = page.locator('h3', { hasText: 'Add Desktop Control Model' }).locator('xpath=../..');
+  const picker = card.getByRole('group', { name: 'Add Desktop Control Model', exact: true });
   await picker.waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0, 'the picker opens inside the card');
   assert.equal(await picker.getByText('eyes-off', { exact: true }).count(), 0);
   const node = picker.getByRole('button', { name: /desk-node/ });
   assert.equal(await node.isDisabled(), true, 'eligible but unavailable stays visible and disabled');

@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { deleteProvider } from '../../lib/api-helpers.ts';
 import { providerLogoColor } from '../../lib/provider-brand.ts';
@@ -26,6 +27,7 @@ export function ProviderPage({
   onSignIn,
   onEditServer,
   onChanged,
+  panel,
 }: {
   provider: EnrichedProvider;
   busy: boolean;
@@ -36,6 +38,7 @@ export function ProviderPage({
   onSignIn: () => void;
   onEditServer: () => void;
   onChanged: () => Promise<void>;
+  panel?: ComponentChildren;
 }) {
   const top = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState(false);
@@ -106,6 +109,7 @@ export function ProviderPage({
         onSignIn={onSignIn}
         signingIn={busy}
         onEditServer={onEditServer}
+        panel={panel}
       />
       <ProviderUsage provider={provider} />
       {custom ? (

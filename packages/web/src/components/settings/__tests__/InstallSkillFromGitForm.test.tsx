@@ -23,32 +23,6 @@ vi.mock('../../../lib/toast.ts', () => ({
   },
 }));
 
-vi.mock('../../ui/Modal.tsx', () => ({
-  Modal: ({
-    isOpen,
-    onClose,
-    title,
-    children,
-    footer,
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    children: import('preact').ComponentChildren;
-    footer?: import('preact').ComponentChildren;
-  }) =>
-    isOpen ? (
-      <div data-testid="modal">
-        <h2 data-testid="modal-title">{title}</h2>
-        <div data-testid="modal-content">{children}</div>
-        {footer && <div data-testid="modal-footer">{footer}</div>}
-        <button data-testid="modal-close" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    ) : null,
-}));
-
 vi.mock('../../ui/Button.tsx', () => ({
   Button: ({
     children,
@@ -80,7 +54,7 @@ vi.mock('../../ui/Button.tsx', () => ({
   ),
 }));
 
-import { InstallSkillFromGitDialog } from '../InstallSkillFromGitDialog.tsx';
+import { InstallSkillFromGitForm } from '../InstallSkillFromGitForm.tsx';
 
 function makeSkill(overrides: Partial<AppSkill> = {}): AppSkill {
   return {
@@ -98,7 +72,7 @@ function makeSkill(overrides: Partial<AppSkill> = {}): AppSkill {
   };
 }
 
-describe('InstallSkillFromGitDialog', () => {
+describe('InstallSkillFromGitForm', () => {
   const onClose = vi.fn();
 
   beforeEach(() => {
@@ -112,19 +86,21 @@ describe('InstallSkillFromGitDialog', () => {
     vi.clearAllMocks();
   });
 
-  it('should render modal when open', () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
-    expect(screen.getByTestId('modal')).toBeTruthy();
-    expect(screen.getByTestId('modal-title').textContent).toBe('Install Skill from Git');
+  it('renders an inline panel with its actions, not a dialog', () => {
+    render(<InstallSkillFromGitForm onClose={onClose} />);
+    const panel = screen.getByRole('region', { name: 'Install Skill from Git' });
+    expect(panel.contains(screen.getByRole('button', { name: 'Install' }))).toBe(true);
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('should not render when closed', () => {
-    render(<InstallSkillFromGitDialog isOpen={false} onClose={onClose} />);
-    expect(screen.queryByTestId('modal')).toBeNull();
+  it('calls onClose on Escape', () => {
+    render(<InstallSkillFromGitForm onClose={onClose} />);
+    fireEvent.keyDown(screen.getByPlaceholderText('e.g., playwright'), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
   });
 
   it('should auto-derive skill name from the URL last path segment', () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -138,7 +114,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should not override skill name once it has been manually edited', () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const nameInput = screen.getByPlaceholderText('e.g., playwright');
     fireEvent.input(nameInput, { target: { value: 'my-custom-name' } });
@@ -154,7 +130,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should show error when URL is empty on submit', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     fireEvent.click(screen.getByTestId('button-primary'));
 
@@ -165,7 +141,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should show error when URL does not start with https:// (git protocol)', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -181,7 +157,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should show error when URL uses http:// (not https://)', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -199,7 +175,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should show error when skill name is empty', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -218,7 +194,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should show error when skill name contains invalid characters', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -237,7 +213,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should call installSkillFromGit with trimmed URL and name on valid submit', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -262,7 +238,7 @@ describe('InstallSkillFromGitDialog', () => {
   });
 
   it('should show success toast and close after successful install', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -281,7 +257,7 @@ describe('InstallSkillFromGitDialog', () => {
 
   it('should use skill.name as fallback when displayName is empty', async () => {
     mockInstallSkillFromGit.mockResolvedValueOnce(makeSkill({ displayName: '' }));
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -299,7 +275,7 @@ describe('InstallSkillFromGitDialog', () => {
 
   it('should show error toast when install fails', async () => {
     mockInstallSkillFromGit.mockRejectedValueOnce(new Error('Network error'));
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -318,7 +294,7 @@ describe('InstallSkillFromGitDialog', () => {
 
   it('should NOT close on error — so the user can fix the URL', async () => {
     mockInstallSkillFromGit.mockRejectedValueOnce(new Error('Invalid URL'));
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -336,17 +312,17 @@ describe('InstallSkillFromGitDialog', () => {
       expect(mockToastError).toHaveBeenCalled();
     });
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByTestId('modal')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Install Skill from Git' })).toBeTruthy();
   });
 
   it('should close when Cancel is clicked', () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(onClose).toHaveBeenCalled();
   });
 
   it('should reset form on close', async () => {
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const urlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'
@@ -356,7 +332,7 @@ describe('InstallSkillFromGitDialog', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     cleanup();
-    render(<InstallSkillFromGitDialog isOpen onClose={onClose} />);
+    render(<InstallSkillFromGitForm onClose={onClose} />);
 
     const freshUrlInput = screen.getByPlaceholderText(
       'https://github.com/owner/repo/tree/main/skills/my-skill'

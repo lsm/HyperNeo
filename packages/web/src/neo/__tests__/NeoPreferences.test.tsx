@@ -14,12 +14,15 @@ vi.mock('../../lib/connection-manager.ts', () => ({
   connectionManager: { getHubIfConnected: () => ({ request: api.request }) },
 }));
 vi.mock('../../lib/state.ts', () => ({ connectionState: { value: 'connected' } }));
+const router = vi.hoisted(() => ({ navigateToSettings: vi.fn() }));
+vi.mock('../../lib/router.ts', () => router);
 vi.mock('../../hooks/useModelSwitcher.ts', async (original) => {
   const actual = await original<typeof import('../../hooks/useModelSwitcher.ts')>();
   const models = [
     { id: 'sonnet', name: 'Sonnet', alias: 'sonnet', provider: 'anthropic' },
     { id: 'haiku', name: 'Haiku', alias: 'haiku', provider: 'anthropic' },
     { id: 'sonnet', name: 'Sonnet', alias: 'sonnet', provider: 'anthropic' },
+    { id: 'gpt', name: 'GPT', alias: 'gpt', provider: 'openai' },
   ] as ModelInfo[];
   return {
     ...actual,
@@ -114,16 +117,54 @@ describe('Neo preferences', () => {
     }
   });
 
-  it('lists models and thinking on /neo, with no settings link or restart', () => {
-    render(<NeoPreferences sessionId="neo:root" store={makeStore()} onError={vi.fn()} />);
+  it('lists only Neo’s primary then fallbacks on /neo, with a Settings link', () => {
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={makeStore()}
+        onError={vi.fn()}
+        preference={{
+          model: 'gpt',
+          provider: 'openai',
+          thinkingLevel: 'off',
+          saved: true,
+          fallbacks: [{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' }],
+        }}
+      />
+    );
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
-    const menu = screen.getByRole('group', { name: 'Model and thinking settings' });
-    expect(screen.getByRole('button', { name: 'Haiku · Anthropic' })).toBeTruthy();
+    const rows = [...screen.getByRole('group', { name: 'Models' }).querySelectorAll('button')];
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual([
+      'GPT · openai',
+      'Sonnet · Anthropic',
+    ]);
+    expect(rows.map((row) => row.querySelector('[data-neo-model-role]')?.textContent)).toEqual([
+      'Primary',
+      'Fallback 1',
+    ]);
+    expect(rows[0].getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByRole('button', { name: 'Haiku · Anthropic' })).toBeNull();
+    expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('slider', { name: 'Thinking' })).toBeTruthy();
     expect(screen.getByText('For Neo and all its projects')).toBeTruthy();
-    expect(menu.querySelector('a')).toBeNull();
-    expect(screen.queryByText('Neo model settings')).toBeNull();
-    expect(screen.queryByText(/Restart Neo/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Manage models in Settings' }));
+    expect(router.navigateToSettings).toHaveBeenCalledWith('neo');
+    expect(screen.queryByRole('group', { name: 'Models' })).toBeNull();
+  });
+  it('shows the default model and the Settings link when Neo follows the default', () => {
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={makeStore()}
+        onError={vi.fn()}
+        preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off', saved: false }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
+    const rows = [...screen.getByRole('group', { name: 'Models' }).querySelectorAll('button')];
+    expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(['Sonnet · Anthropic']);
+    expect(rows[0].textContent).toContain('Default');
+    expect(screen.getByRole('button', { name: 'Manage models in Settings' })).toBeTruthy();
   });
   it('saves a model or thinking pick on /neo as Neo’s preference', async () => {
     const store = makeStore();
@@ -135,7 +176,13 @@ describe('Neo preferences', () => {
         store={store}
         onError={vi.fn()}
         onSaved={onSaved}
-        preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off', saved: true }}
+        preference={{
+          model: 'sonnet',
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          saved: true,
+          fallbacks: [{ model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' }],
+        }}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
@@ -165,7 +212,13 @@ describe('Neo preferences', () => {
         sessionId="neo:root"
         store={store}
         onError={vi.fn()}
-        preference={{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off', saved: true }}
+        preference={{
+          model: 'sonnet',
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          saved: true,
+          fallbacks: [{ model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' }],
+        }}
       />
     );
     fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
@@ -228,10 +281,10 @@ describe('Neo preferences', () => {
     render(<NeoPreferences sessionId="neo:root" store={makeStore()} onError={vi.fn()} />);
     const trigger = screen.getByRole('button', { name: 'Model and thinking' });
     fireEvent.click(trigger);
-    fireEvent.keyDown(screen.getByRole('searchbox', { name: 'Search models' }), {
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Sonnet · Anthropic' }), {
       key: 'Escape',
     });
-    expect(screen.queryByRole('searchbox')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Models' })).toBeNull();
     expect(document.activeElement).toBe(trigger);
   });
   it('changes one session’s own model and thinking, ignoring Neo’s preference', async () => {

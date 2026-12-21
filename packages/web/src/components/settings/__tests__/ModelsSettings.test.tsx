@@ -460,7 +460,11 @@ describe('ModelsSettings — default model', () => {
     render(<ModelsSettings />);
     await screen.findByText(/^Claude Opus · /);
     fireEvent.click(defaultModelChange());
-    fireEvent.click(await screen.findByRole('button', { name: 'Kimi K3' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const card = screen.getByRole('heading', { name: 'Default Model' }).parentElement
+      ?.parentElement as HTMLElement;
+    const picker = within(card).getByRole('group', { name: 'Default Model' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Kimi K3' }));
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenCalledWith({ model: 'kimi-k3', modelProvider: 'kimi' })
     );
@@ -884,6 +888,34 @@ describe('ModelsSettings — override fallback thinking', () => {
     expect(saved?.[key]?.[0]).toEqual({ model: 'claude-sonnet-5', provider: 'anthropic' });
   });
 
+  it('adds an override inline, picking source and fallback without a dialog', async () => {
+    await edit();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByRole('button', { name: /Add Override/ }));
+    const editor = screen.getByRole('group', { name: 'Add Model-Specific Override' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const source = within(editor).getByRole('group', { name: 'Select Source Model' });
+    expect(within(source).queryByRole('button', { name: 'Sonnet' })).toBeNull();
+    fireEvent.click(within(source).getByRole('button', { name: 'MiniMax M3' }));
+    fireEvent.click(within(editor).getByRole('button', { name: /Add Fallback Model/ }));
+    fireEvent.click(
+      within(within(editor).getByRole('group', { name: 'Add Fallback Model' })).getByRole(
+        'button',
+        { name: 'Sonnet' }
+      )
+    );
+    save();
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenCalledWith({
+        modelFallbackMap: {
+          [key]: chain,
+          ...other,
+          'minimax/minimax-m3': [{ model: 'claude-sonnet-5', provider: 'anthropic' }],
+        },
+      })
+    );
+  });
+
   it('keeps an unsupported saved level with a warning', async () => {
     await edit([{ model: 'minimax-m3', provider: 'minimax', thinkingLevel: 'xhigh' }]);
 
@@ -943,8 +975,9 @@ describe('ModelsSettings — desktop control models', () => {
   }
 
   const picker = () =>
-    screen.getByText('Add Desktop Control Model', { selector: 'h3' }).parentElement
-      ?.parentElement as HTMLElement;
+    within(screen.getByRole('group', { name: 'Desktop Control Models' })).getByRole('group', {
+      name: 'Add Desktop Control Model',
+    });
 
   beforeEach(() => {
     cleanup();
@@ -1000,6 +1033,8 @@ describe('ModelsSettings — desktop control models', () => {
     const card = await open([sonnet]);
 
     fireEvent.click(within(card).getByRole('button', { name: /Add Desktop Control Model/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(card.contains(picker())).toBe(true);
     expect(within(picker()).queryByText('Sonnet')).toBeNull();
     expect(within(picker()).queryByText('Eyes Off')).toBeNull();
     expect(within(picker()).getByText('Bonsai').closest('button')?.disabled).toBe(true);
@@ -1009,7 +1044,7 @@ describe('ModelsSettings — desktop control models', () => {
       expect(updateGlobalSettings).toHaveBeenCalledWith({ desktopControlModels: [sonnet, opus] })
     );
     await waitFor(() =>
-      expect(screen.queryByText('Add Desktop Control Model', { selector: 'h3' })).toBeNull()
+      expect(screen.queryByRole('group', { name: 'Add Desktop Control Model' })).toBeNull()
     );
   });
 

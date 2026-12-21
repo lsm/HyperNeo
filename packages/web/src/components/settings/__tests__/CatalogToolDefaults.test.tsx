@@ -35,9 +35,9 @@ vi.mock('../../../lib/app-mcp-store.ts', () => ({
   },
 }));
 vi.mock('../../../lib/api-helpers.ts', () => ({ setAppMcpServerEnabled: mocks.saveServer }));
-vi.mock('../AddSkillDialog.tsx', () => ({ AddSkillDialog: () => null }));
-vi.mock('../EditSkillDialog.tsx', () => ({ EditSkillDialog: () => null }));
-vi.mock('../InstallSkillFromGitDialog.tsx', () => ({ InstallSkillFromGitDialog: () => null }));
+vi.mock('../AddSkillForm.tsx', () => ({ AddSkillForm: () => null }));
+vi.mock('../EditSkillForm.tsx', () => ({ EditSkillForm: () => null }));
+vi.mock('../InstallSkillFromGitForm.tsx', () => ({ InstallSkillFromGitForm: () => null }));
 import { globalStore } from '../../../lib/global-store.ts';
 import { skillsStore } from '../../../lib/skills-store.ts';
 import { appMcpStore } from '../../../lib/app-mcp-store.ts';

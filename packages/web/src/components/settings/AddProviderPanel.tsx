@@ -7,9 +7,8 @@ import { cn } from '../../lib/utils.ts';
 import { ChevronRightGlyph } from '../icons/common-glyphs.tsx';
 import { ProviderLogo } from '../ProviderLogo.tsx';
 import { FORM_CONTROL_CLASS } from '../ui/FormField.tsx';
-import { Modal } from '../ui/Modal.tsx';
 import {
-  EditorModal,
+  EndpointEditor,
   presetToEditor,
   editorToConfig,
   validateEditor,
@@ -17,8 +16,9 @@ import {
   type EditorState,
 } from './CustomEndpointEditor.tsx';
 import { CUSTOM_ENDPOINT_PRESETS, type CustomEndpointPreset } from './customEndpointPresets.ts';
-import type { OAuthFlowState } from './OAuthModal.tsx';
+import type { OAuthFlowState } from './OAuthSignIn.tsx';
 import { ProviderConnectForm } from './ProviderConnectForm.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import {
   BUILT_IN_PROVIDERS,
   type BuiltInProviderPreset,
@@ -27,7 +27,7 @@ import {
 } from './provider-catalog.ts';
 import { useFetchModels } from './useFetchModels.ts';
 
-interface AddProviderModalProps {
+interface AddProviderPanelProps {
   existingProviderIds: string[];
   onClose: () => void;
   onProviderAdded: () => void;
@@ -74,12 +74,12 @@ function ChoiceGroup({ title, children }: { title: string; children: ComponentCh
   );
 }
 
-export function AddProviderModal({
+export function AddProviderPanel({
   existingProviderIds,
   onClose,
   onProviderAdded,
   onSignInStarted,
-}: AddProviderModalProps) {
+}: AddProviderPanelProps) {
   const [query, setQuery] = useState('');
   const [picked, setPicked] = useState<BuiltInProviderPreset | null>(null);
   const [busy, setBusy] = useState<'key' | 'sign-in' | null>(null);
@@ -227,7 +227,7 @@ export function AddProviderModal({
 
   if (customEditor) {
     return (
-      <EditorModal
+      <EndpointEditor
         state={customEditor}
         existingIds={existingProviderIds
           .filter((id) => id.startsWith('custom:'))
@@ -248,12 +248,10 @@ export function AddProviderModal({
 
   if (picked) {
     return (
-      <Modal
+      <SettingsPanel
         key={picked.providerId}
-        isOpen
         onClose={onClose}
         title={`Connect ${picked.displayName}`}
-        size="sm"
       >
         <ProviderConnectForm
           key={picked.providerId}
@@ -277,12 +275,12 @@ export function AddProviderModal({
           />
           All providers
         </button>
-      </Modal>
+      </SettingsPanel>
     );
   }
 
   return (
-    <Modal key="list" isOpen onClose={onClose} title="Add provider" size="lg">
+    <SettingsPanel key="list" onClose={onClose} title="Add provider">
       <div class="space-y-5">
         <input
           type="search"
@@ -329,6 +327,6 @@ export function AddProviderModal({
           </p>
         )}
       </div>
-    </Modal>
+    </SettingsPanel>
   );
 }

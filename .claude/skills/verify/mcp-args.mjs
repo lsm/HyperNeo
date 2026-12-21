@@ -40,6 +40,8 @@ function saved() {
 try {
   await page.goto(`http://127.0.0.1:${port}/settings?tab=mcp-servers`);
   await page.getByRole('button', { name: 'Add MCP Server', exact: true }).click();
+  await page.getByRole('region', { name: 'Add MCP Server' }).waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0, 'Adding stays inline in the Settings page');
   await page.getByPlaceholder('e.g., my-mcp-server').fill('argv-recorder');
   await page.getByPlaceholder('e.g., npx', { exact: true }).fill(process.execPath);
   const args = page.getByPlaceholder('e.g., -y @tokenizin/mcp-npx-fetch');
@@ -51,6 +53,7 @@ try {
   assert.deepEqual(evidence.created, expected.slice(1));
   await page.reload();
   await edit.click();
+  await page.getByRole('region', { name: 'Edit MCP Server' }).waitFor();
   await page.getByRole('button', { name: 'Save Changes', exact: true }).click();
   await page.getByText('Updated "argv-recorder"', { exact: true }).waitFor();
   evidence.unchangedEdit = received(saved());

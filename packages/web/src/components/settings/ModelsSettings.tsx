@@ -31,7 +31,6 @@ import { connectionManager } from '../../lib/connection-manager';
 import {
   groupModelsByProvider,
   filterModelsForPicker,
-  filterModelsBySearch,
   mapRawModelsToModelInfos,
   PROVIDER_LABELS,
   getProviderLabel,
@@ -43,6 +42,11 @@ import { Button } from '../ui/Button';
 import { ConfirmModal } from '../ui/ConfirmModal.tsx';
 import { listProviderAuthStatus } from '../../lib/api-helpers.ts';
 import { ProviderLogo } from '../ProviderLogo.tsx';
+import {
+  InlineModelPicker,
+  useInlinePicker,
+  type InlineModelPickerProps,
+} from './InlineModelPicker.tsx';
 
 interface RawModelEntry {
   id: string;
@@ -50,113 +54,6 @@ interface RawModelEntry {
   description: string;
   alias?: string;
   provider?: string;
-}
-
-interface ModelPickerModalProps {
-  title: string;
-  groupedModels: Map<string, ModelInfo[]>;
-  providerAuthStatuses: Map<string, ProviderAuthStatus>;
-  excludeModels: FallbackModelEntry[];
-  selectionDisabled?: boolean;
-  emptyMessage?: string;
-  onSelect: (model: ModelInfo) => void;
-  onClose: () => void;
-}
-
-function ModelPickerModal({
-  title,
-  groupedModels,
-  providerAuthStatuses,
-  excludeModels,
-  selectionDisabled = false,
-  emptyMessage = 'All available models are already selected',
-  onSelect,
-  onClose,
-}: ModelPickerModalProps) {
-  const [searchQuery, setSearchQuery] = useState('');
-  const allModels = Array.from(groupedModels.values()).flat();
-  const searchFilteredModels = filterModelsBySearch(allModels, searchQuery);
-  const remaining = searchFilteredModels.filter(
-    (m) => !excludeModels.some((e) => e.model === m.id && e.provider === m.provider)
-  );
-  const hasUnselectedModels = allModels.some(
-    (m) => !excludeModels.some((e) => e.model === m.id && e.provider === m.provider)
-  );
-  const visibleGroupedModels = groupModelsByProvider(remaining);
-
-  return (
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div class="bg-surface-overlay border border-line-strong rounded-lg shadow-xl w-80 max-h-[80vh] overflow-hidden flex flex-col">
-        <div class="flex items-center justify-between px-4 py-3 border-b border-line">
-          <h3 class="text-sm font-medium text-fg">{title}</h3>
-          <button class="p-1 rounded hover:bg-fill-strong" onClick={onClose}>
-            <XIcon />
-          </button>
-        </div>
-
-        <div class="px-3 py-3 border-b border-line">
-          <input
-            type="search"
-            value={searchQuery}
-            onInput={(e) => setSearchQuery(e.currentTarget.value)}
-            placeholder="Search models..."
-            aria-label="Search models"
-            class="w-full bg-surface border border-line-strong rounded px-2 py-1.5 text-sm text-fg placeholder:text-fg-faint focus:outline-none focus:border-accent"
-          />
-        </div>
-
-        <div class="flex-1 overflow-y-auto py-2">
-          {selectionDisabled && (
-            <p class="px-4 py-2 text-xs text-fg-faint">
-              Wait or reconnect before selecting a model.
-            </p>
-          )}
-          {Array.from(visibleGroupedModels.entries()).map(([provider, models]) => {
-            const authStatus = providerAuthStatuses.get(provider);
-            const isAuthenticated = authStatus?.isAuthenticated ?? false;
-
-            return (
-              <div key={provider}>
-                <div class="px-4 py-1.5 text-xs font-semibold text-fg-muted">
-                  {PROVIDER_LABELS[provider] || getProviderLabel(provider)}
-                  {!isAuthenticated && <span class="text-fg-faint ml-1">(not authenticated)</span>}
-                </div>
-                {models.map((model) => {
-                  const unavailable = model.available === false;
-                  return (
-                    <button
-                      key={`${model.provider}:${model.id}`}
-                      class={`w-full text-left px-4 py-2 text-sm flex items-center gap-2 transition-colors ${
-                        unavailable || selectionDisabled
-                          ? 'cursor-not-allowed opacity-50'
-                          : 'hover:bg-fill-strong'
-                      }`}
-                      disabled={unavailable || selectionDisabled}
-                      onClick={() => onSelect(model)}
-                    >
-                      <ProviderLogo provider={model.provider} class="h-4 w-4" />
-                      <span class="flex-1 text-fg-soft truncate">{model.name}</span>
-                      {unavailable && (
-                        <span class="text-xs text-fg-faint" title="Not runnable on this account">
-                          unavailable
-                        </span>
-                      )}
-                    </button>
-                  );
-                })}
-              </div>
-            );
-          })}
-
-          {remaining.length === 0 && (
-            <div class="px-4 py-4 text-sm text-fg-faint text-center">
-              {searchQuery.trim() && hasUnselectedModels ? 'No matching models' : emptyMessage}
-            </div>
-          )}
-        </div>
-      </div>
-    </div>
-  );
 }
 
 interface FallbackChainEditorProps {
@@ -240,7 +137,7 @@ function FallbackChainEditor({
   );
 }
 
-interface OverrideEditorModalProps {
+interface OverrideEditorProps {
   editingKey: string | null;
   availableModels: ModelInfo[];
   groupedModels: Map<string, ModelInfo[]>;
@@ -251,7 +148,7 @@ interface OverrideEditorModalProps {
   onClose: () => void;
 }
 
-function OverrideEditorModal({
+function OverrideEditor({
   editingKey,
   availableModels,
   groupedModels,
@@ -260,11 +157,14 @@ function OverrideEditorModal({
   initialChain,
   onSave,
   onClose,
-}: OverrideEditorModalProps) {
+}: OverrideEditorProps) {
   const [sourceKey, setSourceKey] = useState<string>(editingKey ?? '');
   const [chain, setChain] = useState<FallbackModelEntry[]>(initialChain);
-  const [showSourcePicker, setShowSourcePicker] = useState(editingKey === null);
-  const [showAddFallbackPicker, setShowAddFallbackPicker] = useState(false);
+  const [picker, setPicker] = useInlinePicker<'source' | 'fallback'>();
+  useEffect(() => {
+    if (editingKey === null) setPicker('source');
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const getDisplayInfo = (key: string) => {
     const [provider, ...rest] = key.split('/');
@@ -278,13 +178,13 @@ function OverrideEditorModal({
   const handleSelectSource = (model: ModelInfo) => {
     const key = `${model.provider}/${model.id}`;
     setSourceKey(key);
-    setShowSourcePicker(false);
+    setPicker(null);
   };
 
   const handleAddFallback = (model: ModelInfo) => {
     if (chain.some((e) => e.model === model.id && e.provider === model.provider)) return;
     setChain((prev) => [...prev, { model: model.id, provider: model.provider ?? 'anthropic' }]);
-    setShowAddFallbackPicker(false);
+    setPicker(null);
   };
 
   const handleMoveChain = (index: number, direction: 'up' | 'down') => {
@@ -317,124 +217,117 @@ function OverrideEditorModal({
   const sourceInfo = sourceKey ? getDisplayInfo(sourceKey) : null;
 
   return (
-    <div class="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-      <div class="bg-surface-overlay border border-line-strong rounded-lg shadow-xl w-96 max-h-[85vh] overflow-hidden flex flex-col">
-        <div class="flex items-center justify-between px-4 py-3 border-b border-line">
-          <h3 class="text-sm font-medium text-fg">
-            {editingKey ? 'Edit Override' : 'Add Model-Specific Override'}
-          </h3>
-          <button class="p-1 rounded hover:bg-fill-strong" onClick={onClose}>
-            <XIcon />
-          </button>
-        </div>
-
-        <div class="flex-1 overflow-y-auto p-4 space-y-4">
-          <div>
-            <label class="block text-xs font-medium text-fg-muted mb-1">Source model</label>
-            {sourceInfo ? (
-              <div class="flex items-center gap-2 bg-surface-raised border border-line rounded-lg px-3 py-2">
-                <ProviderLogo provider={sourceInfo.provider} class="h-4 w-4" />
-                <div class="flex-1 min-w-0">
-                  <div class="text-sm text-fg-soft truncate">{sourceInfo.name}</div>
-                  <div class="text-xs text-fg-faint">
-                    {PROVIDER_LABELS[sourceInfo.provider] || getProviderLabel(sourceInfo.provider)}
-                  </div>
-                </div>
-                {editingKey === null && (
-                  <button
-                    class="p-1 rounded hover:bg-fill-strong"
-                    onClick={() => setShowSourcePicker(true)}
-                    title="Change"
-                  >
-                    <PencilIcon />
-                  </button>
-                )}
+    <div
+      role="group"
+      aria-label={editingKey ? 'Edit Override' : 'Add Model-Specific Override'}
+      class="space-y-4 rounded-lg border border-line-strong bg-surface-raised p-4"
+    >
+      <h5 class="text-sm font-medium text-fg">
+        {editingKey ? 'Edit Override' : 'Add Model-Specific Override'}
+      </h5>
+      <div class="space-y-2">
+        <label class="block text-xs font-medium text-fg-muted">Source model</label>
+        {sourceInfo ? (
+          <div class="flex items-center gap-2 bg-surface border border-line rounded-lg px-3 py-2">
+            <ProviderLogo provider={sourceInfo.provider} class="h-4 w-4" />
+            <div class="flex-1 min-w-0">
+              <div class="text-sm text-fg-soft truncate">{sourceInfo.name}</div>
+              <div class="text-xs text-fg-faint">
+                {PROVIDER_LABELS[sourceInfo.provider] || getProviderLabel(sourceInfo.provider)}
               </div>
-            ) : (
+            </div>
+            {editingKey === null && (
               <button
-                class="w-full flex items-center gap-2 px-3 py-2 text-sm text-accent hover:text-accent-soft hover:bg-surface-raised rounded-lg border border-dashed border-line-strong hover:border-line-strong transition-colors"
-                onClick={() => setShowSourcePicker(true)}
+                class="p-1 rounded hover:bg-fill-strong"
+                onClick={() => setPicker('source')}
+                title="Change"
               >
-                <PlusIcon />
-                Select source model
+                <PencilIcon />
               </button>
             )}
           </div>
-
-          <div>
-            <label class="block text-xs font-medium text-fg-muted mb-1">Fallback chain</label>
-            {chain.length === 0 ? (
-              <p class="text-xs text-fg-faint italic mb-2">No fallback models in this chain</p>
-            ) : (
-              <FallbackChainEditor
-                models={chain}
-                availableModels={availableModels}
-                isUpdating={false}
-                onMove={handleMoveChain}
-                onRemove={handleRemoveChain}
-                controls={(entry, index) => (
-                  <FallbackThinkingSelect
-                    saved={entry.thinkingLevel}
-                    label={`Override fallback ${index + 1} thinking`}
-                    capability={findSameModel(availableModels, entry) ?? entry}
-                    disabled={false}
-                    onChange={(level) =>
-                      setChain(
-                        chain.map((item, i) => (i === index ? withThinking(item, level) : item))
-                      )
-                    }
-                  />
-                )}
-              />
-            )}
+        ) : (
+          picker !== 'source' && (
             <button
-              class="mt-2 flex items-center gap-2 px-3 py-2 text-sm text-accent hover:text-accent-soft hover:bg-surface-raised rounded-lg border border-dashed border-line-strong hover:border-line-strong transition-colors"
-              onClick={() => setShowAddFallbackPicker(true)}
+              class="w-full flex items-center gap-2 px-3 py-2 text-sm text-accent hover:text-accent-soft hover:bg-surface rounded-lg border border-dashed border-line-strong hover:border-line-strong transition-colors"
+              onClick={() => setPicker('source')}
             >
               <PlusIcon />
-              Add Fallback Model
+              Select source model
             </button>
-          </div>
-        </div>
-
-        <div class="px-4 py-3 border-t border-line flex justify-end gap-2">
-          <button
-            class="px-3 py-1.5 text-sm text-fg-muted hover:text-fg-soft rounded-lg hover:bg-fill-strong transition-colors"
-            onClick={onClose}
-          >
-            Cancel
-          </button>
-          <button
-            class="px-3 py-1.5 text-sm bg-accent-hover hover:bg-accent text-accent-fg rounded-lg transition-colors disabled:opacity-50"
-            onClick={handleSave}
-            disabled={!sourceKey}
-          >
-            Save
-          </button>
-        </div>
+          )
+        )}
+        {picker === 'source' && (
+          <InlineModelPicker
+            title="Select Source Model"
+            groupedModels={groupedModels}
+            providerAuthStatuses={providerAuthStatuses}
+            excludeModels={excludeFromSourcePicker}
+            onSelect={handleSelectSource}
+            onClose={() => setPicker(null)}
+          />
+        )}
       </div>
 
-      {showSourcePicker && (
-        <ModelPickerModal
-          title="Select Source Model"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={excludeFromSourcePicker}
-          onSelect={handleSelectSource}
-          onClose={() => setShowSourcePicker(false)}
-        />
-      )}
+      <div class="space-y-2">
+        <label class="block text-xs font-medium text-fg-muted">Fallback chain</label>
+        {chain.length === 0 ? (
+          <p class="text-xs text-fg-faint italic">No fallback models in this chain</p>
+        ) : (
+          <FallbackChainEditor
+            models={chain}
+            availableModels={availableModels}
+            isUpdating={false}
+            onMove={handleMoveChain}
+            onRemove={handleRemoveChain}
+            controls={(entry, index) => (
+              <FallbackThinkingSelect
+                saved={entry.thinkingLevel}
+                label={`Override fallback ${index + 1} thinking`}
+                capability={findSameModel(availableModels, entry) ?? entry}
+                disabled={false}
+                onChange={(level) =>
+                  setChain(chain.map((item, i) => (i === index ? withThinking(item, level) : item)))
+                }
+              />
+            )}
+          />
+        )}
+        {picker === 'fallback' ? (
+          <InlineModelPicker
+            title="Add Fallback Model"
+            groupedModels={groupedModels}
+            providerAuthStatuses={providerAuthStatuses}
+            excludeModels={chain}
+            onSelect={handleAddFallback}
+            onClose={() => setPicker(null)}
+          />
+        ) : (
+          <button
+            class="flex items-center gap-2 px-3 py-2 text-sm text-accent hover:text-accent-soft hover:bg-surface rounded-lg border border-dashed border-line-strong hover:border-line-strong transition-colors"
+            onClick={() => setPicker('fallback')}
+          >
+            <PlusIcon />
+            Add Fallback Model
+          </button>
+        )}
+      </div>
 
-      {showAddFallbackPicker && (
-        <ModelPickerModal
-          title="Add Fallback Model"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={chain}
-          onSelect={handleAddFallback}
-          onClose={() => setShowAddFallbackPicker(false)}
-        />
-      )}
+      <div class="flex justify-end gap-2 border-t border-line pt-3">
+        <button
+          class="px-3 py-1.5 text-sm text-fg-muted hover:text-fg-soft rounded-lg hover:bg-fill-strong transition-colors"
+          onClick={onClose}
+        >
+          Cancel
+        </button>
+        <button
+          class="px-3 py-1.5 text-sm bg-accent-hover hover:bg-accent text-accent-fg rounded-lg transition-colors disabled:opacity-50"
+          onClick={handleSave}
+          disabled={!sourceKey}
+        >
+          Save
+        </button>
+      </div>
     </div>
   );
 }
@@ -510,15 +403,13 @@ function FrontModelSettings({
   providerAuthStatuses,
   loading,
   enabled,
-}: Pick<ModelPickerModalProps, 'groupedModels' | 'providerAuthStatuses'> & {
+}: Pick<InlineModelPickerProps, 'groupedModels' | 'providerAuthStatuses'> & {
   loading: boolean;
   enabled: boolean;
 }) {
   const preference = globalSettings.value?.neo?.front?.model;
   const fallbacks: NeoModelEntry[] = preference?.fallbacks ?? [];
-  const [picker, setPicker] = useState(false);
-  const [addFallback, setAddFallback] = useState(false);
-  const [turnOnAfterPick, setTurnOnAfterPick] = useState(false);
+  const [picker, setPicker] = useInlinePicker<'enable' | 'model' | 'fallback'>();
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -530,10 +421,10 @@ function FrontModelSettings({
     nextFallbacks = preference?.fallbacks
   ) {
     if (busy || savingRef.current) return;
+    const turnOnAfterPick = picker === 'enable';
     savingRef.current = true;
     setSaving(true);
-    setPicker(false);
-    setAddFallback(false);
+    setPicker(null);
     setError('');
     try {
       const hub = connectionManager.getHubIfConnected();
@@ -554,7 +445,6 @@ function FrontModelSettings({
       setError(cause instanceof Error ? cause.message : 'Could not save the fast reply model.');
     } finally {
       savingRef.current = false;
-      setTurnOnAfterPick(false);
       setSaving(false);
     }
   }
@@ -571,29 +461,26 @@ function FrontModelSettings({
       {error}
     </p>
   );
-  const modelPicker = picker && (
-    <ModelPickerModal
-      title="Choose fast reply model"
+  const modelPicker = (title: string) => (
+    <InlineModelPicker
+      title={title}
       groupedModels={groupedModels}
       providerAuthStatuses={providerAuthStatuses}
       excludeModels={[]}
       selectionDisabled={busy}
-      onClose={() => {
-        setPicker(false);
-        setTurnOnAfterPick(false);
-      }}
+      onClose={() => setPicker(null)}
       onSelect={save}
     />
   );
   return (
     <div class="space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
-      <NeoFrontSettings
-        embedded
-        onNeedModel={() => {
-          setTurnOnAfterPick(true);
-          setPicker(true);
-        }}
-      />
+      <NeoFrontSettings embedded onNeedModel={() => setPicker('enable')} />
+      {!enabled && picker === 'enable' && (
+        <div class="space-y-3 border-t border-line pt-4">
+          <p class="text-xs text-fg-muted">Choose a model to turn on Fast replies</p>
+          {modelPicker('Choose a model to turn on Fast replies')}
+        </div>
+      )}
       {enabled && (
         <div class="space-y-4 border-t border-line pt-4">
           {preference ? (
@@ -603,7 +490,7 @@ function FrontModelSettings({
               provider={getProviderLabel(preference.provider)}
               pickLabel="Choose fast reply model"
               disabled={busy}
-              onPick={() => setPicker(true)}
+              onPick={() => setPicker('model')}
               thinking={{
                 saved: preference.thinkingLevel,
                 label: 'fast reply model thinking',
@@ -614,10 +501,18 @@ function FrontModelSettings({
               }}
             />
           ) : (
-            <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPicker(true)}>
-              Choose fast reply model
-            </Button>
+            picker !== 'model' && (
+              <Button
+                variant="secondary"
+                size="sm"
+                disabled={busy}
+                onClick={() => setPicker('model')}
+              >
+                Choose fast reply model
+              </Button>
+            )
           )}
+          {picker === 'model' && modelPicker('Choose fast reply model')}
           {preference && (
             <div class="space-y-3 border-t border-line pt-4">
               {fallbacks.length > 0 && (
@@ -656,41 +551,51 @@ function FrontModelSettings({
                   </label>
                 )}
               />
-              <Button
-                variant="secondary"
-                size="xs"
-                disabled={busy || fallbacks.length >= 10}
-                onClick={() => setAddFallback(true)}
-              >
-                Add fast reply fallback
-              </Button>
+              {picker === 'fallback' ? (
+                <InlineModelPicker
+                  title="Add fast reply fallback"
+                  groupedModels={groupedModels}
+                  providerAuthStatuses={providerAuthStatuses}
+                  excludeModels={[preference, ...fallbacks]}
+                  selectionDisabled={busy}
+                  onClose={() => setPicker(null)}
+                  onSelect={(model) =>
+                    saveFallbacks([
+                      ...fallbacks,
+                      { model: model.id, provider: model.provider, thinkingLevel: 'off' },
+                    ])
+                  }
+                />
+              ) : (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  disabled={busy || fallbacks.length >= 10}
+                  onClick={() => setPicker('fallback')}
+                >
+                  Add fast reply fallback
+                </Button>
+              )}
             </div>
           )}
         </div>
       )}
       {errorText}
-      {modelPicker}
-      {addFallback && preference && (
-        <ModelPickerModal
-          title="Add fast reply fallback"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={[preference, ...fallbacks]}
-          selectionDisabled={busy}
-          onClose={() => setAddFallback(false)}
-          onSelect={(model) =>
-            saveFallbacks([
-              ...fallbacks,
-              { model: model.id, provider: model.provider, thinkingLevel: 'off' },
-            ])
-          }
-        />
-      )}
     </div>
   );
 }
 
 type SettingsModel = ModelInfo;
+
+function neoSwitchLine(liveSwitch: string | undefined, name: string): string {
+  if (liveSwitch === 'now') return `Neo’s current conversation switched to ${name}.`;
+  if (liveSwitch === 'next-turn') return 'Neo switches after its current reply.';
+  if (liveSwitch === 'not-running') return 'Applies to Neo’s next conversation.';
+  if (liveSwitch === 'deferred') return `Neo will switch when ${name} is available again.`;
+  if (liveSwitch === 'failed')
+    return 'Saved, but Neo could not switch its current conversation. It keeps its current model.';
+  return '';
+}
 type NeoModelEntry = NonNullable<NeoModelPreference['fallbacks']>[number];
 
 function NeoModelSettings({
@@ -698,17 +603,18 @@ function NeoModelSettings({
   groupedModels,
   providerAuthStatuses,
   loading,
-}: Pick<ModelPickerModalProps, 'groupedModels' | 'providerAuthStatuses'> & {
+}: Pick<InlineModelPickerProps, 'groupedModels' | 'providerAuthStatuses'> & {
   availableModels: SettingsModel[];
   loading: boolean;
 }) {
   const preference = globalSettings.value?.neo?.preferences;
   const [draft, setDraft] = useState<NeoModelPreference | null>(preference ?? null);
-  const [picker, setPicker] = useState<'add' | 'primary' | null>(null);
+  const [picker, setPicker] = useInlinePicker<'add' | 'primary'>();
   const [pendingPrimary, setPendingPrimary] = useState<NeoModelPreference | null>(null);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
+  const [switchLine, setSwitchLine] = useState('');
   useEffect(() => {
     setDraft(preference ?? null);
   }, [preference]);
@@ -738,15 +644,26 @@ function NeoModelSettings({
     savingRef.current = true;
     setSaving(true);
     setError('');
+    setSwitchLine('');
     setDraft(next);
     try {
       const hub = connectionManager.getHubIfConnected();
       if (!hub) throw new Error('Reconnect before changing Neo models.');
       const result = await invokeOperation<
-        { ok: true; preferences: NeoModelPreference } | { ok: false; reason: string }
+        | { ok: true; preferences: NeoModelPreference; liveSwitch?: string }
+        | { ok: false; reason: string }
       >(hub, 'neo.preferences.set', next);
       if (!result.ok) throw new Error(result.reason);
       setDraft(result.preferences);
+      if (previous?.model !== next.model || previous?.provider !== next.provider) {
+        const saved = result.preferences;
+        setSwitchLine(
+          neoSwitchLine(
+            result.liveSwitch,
+            findSameModel(availableModels, saved)?.name ?? saved.model
+          )
+        );
+      }
     } catch (cause) {
       const currentPreference = globalSettings.value?.neo?.preferences;
       const rollback = currentPreference === preference ? previous : (currentPreference ?? null);
@@ -765,6 +682,36 @@ function NeoModelSettings({
       ...(draft?.fallbacks === undefined && !rest.length ? {} : { fallbacks: rest }),
     });
   }
+  const neoPicker = picker && (
+    <InlineModelPicker
+      title={
+        picker === 'primary'
+          ? 'Change Neo primary'
+          : draft
+            ? 'Add fallback model'
+            : 'Choose Neo model'
+      }
+      groupedModels={groupedModels}
+      providerAuthStatuses={providerAuthStatuses}
+      excludeModels={list}
+      selectionDisabled={busy}
+      onClose={() => setPicker(null)}
+      onSelect={(model) => {
+        if (busy || savingRef.current || connectionState.value !== 'connected') return;
+        if (picker === 'primary' && draft) {
+          void save({
+            ...draft,
+            model: model.id,
+            provider: model.provider,
+            compaction: undefined,
+          });
+        } else {
+          setList([...list, { model: model.id, provider: model.provider, thinkingLevel: 'off' }]);
+        }
+        setPicker(null);
+      }}
+    />
+  );
   const compactionFields = (entry: NeoModelEntry, index: number) => (
     <NeoCompactionFields
       key={`${entry.provider}/${entry.model}`}
@@ -828,7 +775,9 @@ function NeoModelSettings({
         >
           {compactionFields(list[0], 0)}
         </ModelRow>
-      ) : (
+      ) : null}
+      {draft && picker === 'primary' && neoPicker}
+      {!draft && (
         <div class="space-y-2">
           <p class="text-xs text-fg-faint">
             Follows default (current: {globalSettings.value?.model ?? 'none'})
@@ -836,9 +785,13 @@ function NeoModelSettings({
           <p class="text-xs text-fg-faint">
             Add a model to save a Neo preference. The first one is the primary.
           </p>
-          <Button variant="secondary" size="xs" disabled={busy} onClick={() => setPicker('add')}>
-            Choose Neo model
-          </Button>
+          {picker === 'add' ? (
+            neoPicker
+          ) : (
+            <Button variant="secondary" size="xs" disabled={busy} onClick={() => setPicker('add')}>
+              Choose Neo model
+            </Button>
+          )}
         </div>
       )}
       {draft && (
@@ -900,15 +853,18 @@ function NeoModelSettings({
                 </div>
               )}
             />
+            {picker === 'add' && neoPicker}
             <div class="flex flex-wrap gap-2">
-              <Button
-                variant="secondary"
-                size="xs"
-                disabled={busy || list.length > 10}
-                onClick={() => setPicker('add')}
-              >
-                Add fallback model
-              </Button>
+              {picker !== 'add' && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  disabled={busy || list.length > 10}
+                  onClick={() => setPicker('add')}
+                >
+                  Add fallback model
+                </Button>
+              )}
               {list.length > 1 && (
                 <Button
                   variant="secondary"
@@ -933,38 +889,10 @@ function NeoModelSettings({
           {error}
         </p>
       )}
-      {picker && (
-        <ModelPickerModal
-          title={
-            picker === 'primary'
-              ? 'Change Neo primary'
-              : draft
-                ? 'Add fallback model'
-                : 'Choose Neo model'
-          }
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={list}
-          selectionDisabled={busy}
-          onClose={() => setPicker(null)}
-          onSelect={(model) => {
-            if (busy || savingRef.current || connectionState.value !== 'connected') return;
-            if (picker === 'primary' && draft) {
-              void save({
-                ...draft,
-                model: model.id,
-                provider: model.provider,
-                compaction: undefined,
-              });
-            } else {
-              setList([
-                ...list,
-                { model: model.id, provider: model.provider, thinkingLevel: 'off' },
-              ]);
-            }
-            setPicker(null);
-          }}
-        />
+      {switchLine && !saving && (
+        <p role="status" data-neo-live-switch class="text-xs text-fg-muted">
+          {switchLine}
+        </p>
       )}
     </section>
   );
@@ -1102,7 +1030,6 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     settings?.desktopControlModels ?? []
   );
   const [desktopUpdating, setDesktopUpdating] = useState(false);
-  const [showDesktopModal, setShowDesktopModal] = useState(false);
   const [availableModels, setAvailableModels] = useState<SettingsModel[]>([]);
   const [providerAuthStatuses, setProviderAuthStatuses] = useState<Map<string, ProviderAuthStatus>>(
     new Map()
@@ -1117,14 +1044,8 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
   const fetchInFlightRef = useRef(false);
   const pendingForceRefreshRef = useRef(false);
 
-  const [showAddModal, setShowAddModal] = useState(false);
-  const [showDefaultModal, setShowDefaultModal] = useState(false);
-  const [showJudgeModal, setShowJudgeModal] = useState(false);
-
-  const [overrideModal, setOverrideModal] = useState<{
-    open: boolean;
-    editingKey: string | null;
-  }>({ open: false, editingKey: null });
+  const [picker, setPicker] = useInlinePicker<'default' | 'judge' | 'fallback' | 'desktop'>();
+  const [overrideEditor, setOverrideEditor] = useState<{ editingKey: string | null } | null>(null);
 
   useEffect(() => {
     if (settings) {
@@ -1255,7 +1176,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     try {
       await updateGlobalSettings({ desktopControlModels: models });
       setDesktopModels(models);
-      setShowDesktopModal(false);
+      setPicker(null);
       toast.success('Desktop control models updated');
     } catch {
       toast.error('Failed to update desktop control models');
@@ -1276,7 +1197,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
     setIsUpdating(true);
     try {
       await updateGlobalSettings({ model: model.id, modelProvider: model.provider });
-      setShowDefaultModal(false);
+      setPicker(null);
     } catch {
       toast.error('Failed to update the default model');
     } finally {
@@ -1290,7 +1211,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
       await updateGlobalSettings({
         judgeModel: model ? { model: model.id, provider: model.provider } : (null as never),
       });
-      setShowJudgeModal(false);
+      setPicker(null);
     } catch {
       toast.error('Failed to update the judge model');
     } finally {
@@ -1309,7 +1230,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
       { model: model.id, provider: model.provider ?? 'anthropic' },
     ];
     await saveFallbackModels(newModels);
-    setShowAddModal(false);
+    setPicker(null);
   };
 
   const saveModelFallbackMap = async (map: Record<string, FallbackModelEntry[]>) => {
@@ -1328,7 +1249,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
   const handleSaveOverride = async (sourceKey: string, chain: FallbackModelEntry[]) => {
     const newMap = { ...modelFallbackMap, [sourceKey]: chain };
     await saveModelFallbackMap(newMap);
-    setOverrideModal({ open: false, editingKey: null });
+    setOverrideEditor(null);
   };
 
   const handleDeleteOverride = async (key: string) => {
@@ -1450,12 +1371,24 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
             <Button
               variant="secondary"
               size="xs"
-              onClick={() => setShowDefaultModal(true)}
+              onClick={() => setPicker('default')}
               disabled={loading || isUpdating}
             >
               Change
             </Button>
           </div>
+          {picker === 'default' && (
+            <InlineModelPicker
+              title="Default Model"
+              groupedModels={groupedModels}
+              providerAuthStatuses={providerAuthStatuses}
+              excludeModels={
+                defaultModel ? [{ model: defaultModel.id, provider: defaultModel.provider }] : []
+              }
+              onSelect={handleDefaultModel}
+              onClose={() => setPicker(null)}
+            />
+          )}
           <DefaultThinkingSelect model={defaultModel} />
         </div>
 
@@ -1487,11 +1420,21 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
               variant="secondary"
               size="xs"
               disabled={loading || isUpdating}
-              onClick={() => setShowJudgeModal(true)}
+              onClick={() => setPicker('judge')}
             >
               Change
             </Button>
           </div>
+          {picker === 'judge' && (
+            <InlineModelPicker
+              title="Judge model"
+              groupedModels={groupedModels}
+              providerAuthStatuses={providerAuthStatuses}
+              excludeModels={judgeModel ? [judgeModel] : []}
+              onSelect={(model) => void saveJudgeModel(model)}
+              onClose={() => setPicker(null)}
+            />
+          )}
         </div>
 
         <details class="space-y-3">
@@ -1530,14 +1473,25 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
               />
             )}
 
-            <button
-              class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
-              onClick={() => setShowAddModal(true)}
-              disabled={loading}
-            >
-              <PlusIcon />
-              Add Fallback Model
-            </button>
+            {picker === 'fallback' ? (
+              <InlineModelPicker
+                title="Add Fallback Model"
+                groupedModels={groupedModels}
+                providerAuthStatuses={providerAuthStatuses}
+                excludeModels={fallbackModels}
+                onSelect={handleAdd}
+                onClose={() => setPicker(null)}
+              />
+            ) : (
+              <button
+                class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
+                onClick={() => setPicker('fallback')}
+                disabled={loading}
+              >
+                <PlusIcon />
+                Add Fallback Model
+              </button>
+            )}
           </div>
 
           <div
@@ -1592,14 +1546,34 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
               />
             )}
 
-            <button
-              class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
-              onClick={() => setShowDesktopModal(true)}
-              disabled={loading || desktopUpdating}
-            >
-              <PlusIcon />
-              Add Desktop Control Model
-            </button>
+            {picker === 'desktop' ? (
+              <InlineModelPicker
+                title="Add Desktop Control Model"
+                groupedModels={groupModelsByProvider(
+                  filteredModels.filter((model) => model.desktopControlEligible)
+                )}
+                providerAuthStatuses={providerAuthStatuses}
+                excludeModels={desktopModels}
+                selectionDisabled={desktopUpdating}
+                emptyMessage="No compatible models available"
+                onSelect={(model) =>
+                  saveDesktopModels([
+                    ...desktopModels,
+                    { model: model.id, provider: model.provider },
+                  ])
+                }
+                onClose={() => setPicker(null)}
+              />
+            ) : (
+              <button
+                class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
+                onClick={() => setPicker('desktop')}
+                disabled={loading || desktopUpdating}
+              >
+                <PlusIcon />
+                Add Desktop Control Model
+              </button>
+            )}
           </div>
 
           <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
@@ -1641,7 +1615,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
                         </div>
                         <button
                           class="p-1 rounded hover:bg-fill-strong disabled:opacity-30"
-                          onClick={() => setOverrideModal({ open: true, editingKey: key })}
+                          onClick={() => setOverrideEditor({ editingKey: key })}
                           disabled={isUpdating}
                           title="Edit"
                         >
@@ -1683,84 +1657,35 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
               </div>
             )}
 
-            <button
-              class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
-              onClick={() => setOverrideModal({ open: true, editingKey: null })}
-              disabled={loading}
-            >
-              <PlusIcon />
-              Add Override
-            </button>
+            {overrideEditor ? (
+              <OverrideEditor
+                key={overrideEditor.editingKey ?? ''}
+                editingKey={overrideEditor.editingKey}
+                availableModels={availableModels}
+                groupedModels={groupedModels}
+                providerAuthStatuses={providerAuthStatuses}
+                existingMapKeys={Object.keys(modelFallbackMap)}
+                initialChain={
+                  overrideEditor.editingKey
+                    ? (modelFallbackMap[overrideEditor.editingKey] ?? [])
+                    : []
+                }
+                onSave={handleSaveOverride}
+                onClose={() => setOverrideEditor(null)}
+              />
+            ) : (
+              <button
+                class="flex items-center gap-2 rounded-lg border border-dashed border-line px-3 py-1.5 text-xs text-fg-muted transition-colors hover:border-line-strong hover:text-fg-soft disabled:opacity-50"
+                onClick={() => setOverrideEditor({ editingKey: null })}
+                disabled={loading}
+              >
+                <PlusIcon />
+                Add Override
+              </button>
+            )}
           </div>
         </details>
       </div>
-
-      {showDefaultModal && (
-        <ModelPickerModal
-          title="Default Model"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={
-            defaultModel ? [{ model: defaultModel.id, provider: defaultModel.provider }] : []
-          }
-          onSelect={handleDefaultModel}
-          onClose={() => setShowDefaultModal(false)}
-        />
-      )}
-
-      {showJudgeModal && (
-        <ModelPickerModal
-          title="Judge model"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={judgeModel ? [judgeModel] : []}
-          onSelect={(model) => void saveJudgeModel(model)}
-          onClose={() => setShowJudgeModal(false)}
-        />
-      )}
-
-      {showAddModal && (
-        <ModelPickerModal
-          title="Add Fallback Model"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={fallbackModels}
-          onSelect={handleAdd}
-          onClose={() => setShowAddModal(false)}
-        />
-      )}
-
-      {showDesktopModal && (
-        <ModelPickerModal
-          title="Add Desktop Control Model"
-          groupedModels={groupModelsByProvider(
-            filteredModels.filter((model) => model.desktopControlEligible)
-          )}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={desktopModels}
-          selectionDisabled={desktopUpdating}
-          emptyMessage="No compatible models available"
-          onSelect={(model) =>
-            saveDesktopModels([...desktopModels, { model: model.id, provider: model.provider }])
-          }
-          onClose={() => setShowDesktopModal(false)}
-        />
-      )}
-
-      {overrideModal.open && (
-        <OverrideEditorModal
-          editingKey={overrideModal.editingKey}
-          availableModels={availableModels}
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          existingMapKeys={Object.keys(modelFallbackMap)}
-          initialChain={
-            overrideModal.editingKey ? (modelFallbackMap[overrideModal.editingKey] ?? []) : []
-          }
-          onSave={handleSaveOverride}
-          onClose={() => setOverrideModal({ open: false, editingKey: null })}
-        />
-      )}
     </SettingsSection>
   );
 }

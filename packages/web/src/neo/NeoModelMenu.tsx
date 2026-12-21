@@ -29,6 +29,7 @@ export function NeoModelMenu({
   align = 'left',
   children,
   summary,
+  roles,
 }: {
   id?: string;
   models: ModelInfo[];
@@ -48,6 +49,7 @@ export function NeoModelMenu({
   align?: 'left' | 'right' | 'trigger';
   children?: ComponentChildren;
   summary?: { model: string; client: string };
+  roles?: string[];
 }) {
   const position = { left: '-left-10 sm:left-0', right: 'right-0', trigger: 'left-0' }[align];
   const [query, setQuery] = useState('');
@@ -57,7 +59,8 @@ export function NeoModelMenu({
   const search = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!summary) search.current?.focus();
+    if (roles) list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+    else if (!summary) search.current?.focus();
     else if (section === 'Settings') modelRow.current?.focus();
     else back.current?.focus();
   }, [!!summary, section]);
@@ -73,8 +76,8 @@ export function NeoModelMenu({
       { name: 'Client', label: 'Client', value: summary.client, available: !!children },
     ] as const);
   const showModels = !summary || section === 'Model';
-  const visible = filterModelsBySearch(models, query);
-  const groups = groupModelsByProvider(visible);
+  const visible = roles ? models : filterModelsBySearch(models, query);
+  const groups = roles ? new Map([['', visible]]) : groupModelsByProvider(visible);
   return (
     <div
       id={id}
@@ -145,27 +148,29 @@ export function NeoModelMenu({
           ))}
         </div>
       )}
-      <div class={`relative mx-3 mb-2 shrink-0 ${showModels ? '' : 'hidden'}`}>
-        <NeoIcon
-          name="search"
-          class="pointer-events-none absolute left-3 top-2.5 !h-4 !w-4 text-fg-faint"
-        />
-        <input
-          ref={search}
-          type="search"
-          aria-label="Search models"
-          placeholder="Find a model or provider…"
-          value={query}
-          onInput={(event) => setQuery(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            if (event.key === 'ArrowDown') {
-              event.preventDefault();
-              list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
-            }
-          }}
-          class="w-full rounded-xl border border-line bg-surface py-2 pl-9 pr-3 text-sm text-fg placeholder:text-fg-faint focus:border-accent/50 focus:outline-none"
-        />
-      </div>
+      {!roles && (
+        <div class={`relative mx-3 mb-2 shrink-0 ${showModels ? '' : 'hidden'}`}>
+          <NeoIcon
+            name="search"
+            class="pointer-events-none absolute left-3 top-2.5 !h-4 !w-4 text-fg-faint"
+          />
+          <input
+            ref={search}
+            type="search"
+            aria-label="Search models"
+            placeholder="Find a model or provider…"
+            value={query}
+            onInput={(event) => setQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                list.current?.querySelector<HTMLButtonElement>('button:not(:disabled)')?.focus();
+              }
+            }}
+            class="w-full rounded-xl border border-line bg-surface py-2 pl-9 pr-3 text-sm text-fg placeholder:text-fg-faint focus:border-accent/50 focus:outline-none"
+          />
+        </div>
+      )}
       <div
         ref={list}
         role="group"
@@ -191,27 +196,35 @@ export function NeoModelMenu({
         }}
       >
         {[...groups].map(([provider, entries]) => (
-          <section key={provider} aria-label={getProviderLabel(provider)}>
-            <h3 class="flex items-center gap-2 px-3 pb-1 pt-2 text-[11px] font-medium text-fg-faint">
-              <ProviderLogo provider={provider} class="h-3.5 w-3.5" />
-              {getProviderLabel(provider)}
-            </h3>
-            {entries.map((item) => {
+          <section key={provider} aria-label={roles ? 'Neo models' : getProviderLabel(provider)}>
+            {!roles && (
+              <h3 class="flex items-center gap-2 px-3 pb-1 pt-2 text-[11px] font-medium text-fg-faint">
+                <ProviderLogo provider={provider} class="h-3.5 w-3.5" />
+                {getProviderLabel(provider)}
+              </h3>
+            )}
+            {entries.map((item, index) => {
               const selected = item.id === current?.id && item.provider === current.provider;
               return (
                 <button
-                  key={`${provider}:${item.id}`}
+                  key={`${item.provider}:${item.id}`}
                   type="button"
-                  aria-label={`${item.name} · ${getProviderLabel(provider)}`}
+                  aria-label={`${item.name} · ${getProviderLabel(item.provider)}`}
                   aria-pressed={selected}
                   disabled={busy || item.available === false}
                   title={item.available === false ? 'Not runnable on this account' : undefined}
                   onClick={() => onModel(item)}
                   class={`flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left transition-colors focus-visible:outline-accent disabled:opacity-50 ${selected ? 'bg-accent/10 text-accent' : 'text-fg-soft hover:bg-fill-soft'}`}
                 >
+                  {roles && <ProviderLogo provider={item.provider} class="h-3.5 w-3.5 shrink-0" />}
                   <span class="min-w-0 flex-1">
                     <span class="block text-sm font-medium">{item.name}</span>
                   </span>
+                  {roles?.[index] && (
+                    <span data-neo-model-role class="shrink-0 text-[11px] text-fg-faint">
+                      {roles[index]}
+                    </span>
+                  )}
                   {selected && <NeoIcon name="check" class="!h-4 !w-4" />}
                 </button>
               );
