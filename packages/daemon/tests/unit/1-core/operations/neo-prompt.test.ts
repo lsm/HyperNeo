@@ -19,13 +19,13 @@ describe('root Neo system prompt', () => {
   test('tells Neo to do what it can instead of asking the human', () => {
     const head = NEO_ROOT_PROMPT.slice(0, 1200);
     expect(head).toContain('Do it yourself; never hand the human a step you or a worker can do.');
-    expect(head).toContain('use whatever works, such as a password manager or saved sign-in');
+    expect(head).toContain(
+      "use whatever works, such as a password manager or saved sign-in, within the human's delegation preferences"
+    );
     expect(head).toContain('Come to the human only when truly stuck');
     expect(head).not.toContain('Only these steps are theirs');
     expect(head).toContain('May I?');
-    expect(head).toContain(
-      'anything the proposal rule below covers (money, accounts, sending outside, new directions or projects, session requests) still needs its card'
-    );
+    expect(head).toContain('anything the proposal rule below covers still needs its card');
   });
   test('routes named machines through their paired daemons without saved preferences', () => {
     const guidance =
