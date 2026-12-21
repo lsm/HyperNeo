@@ -51,7 +51,7 @@ import { createNeoService, neoPacksExtension } from '../neo/packs/runtime.ts';
 import type { OperationDefinition, OperationRegistry } from '../operations/registry.ts';
 import { createDaemonExtensionsOperation, type DaemonExtensions } from '../extensions/contract.ts';
 import type { DriverCheck } from '../drivers/types.ts';
-import { refreshNeoDriverWork, scheduleDriverRefresh } from '../neo/driver-refresh.ts';
+import { refreshNeoDriverWork, startDriverRefresh } from '../neo/driver-refresh.ts';
 import { NEO_PACK_SWEEP, schedulePackSweep, sweepNeoPacks } from '../neo/pack-sweep.ts';
 import { NEO_REQUEST_REPLY } from '../neo/request-todo.ts';
 import {
@@ -701,7 +701,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
       .catch((error) => log.warn('Neo default session not opened', error));
   }
   void neoService.recover();
-  await scheduleDriverRefresh(deps.jobQueue);
   deps.jobProcessor.register(NEO_PACK_SWEEP, () => sweepNeoPacks(deps.jobQueue, neoService));
   deps.jobProcessor.register(NEO_REQUEST_REPLY, (job) => neoService.deliverRequestReply(job));
   deps.jobProcessor.register(NEO_GOAL_STEP_REPORT, (job) =>
@@ -766,9 +765,11 @@ export async function setupRPCHandlers<SpaceServices = never>(
     await scheduleClaudeFeed(deps.jobQueue);
   }
 
+  const stopDriverRefresh = startDriverRefresh(deps.jobQueue, driverChecks);
   return {
     drainTodoStarts: neoService.todoRunner.drainStarts,
     cleanup: async () => {
+      stopDriverRefresh();
       try {
         try {
           try {
@@ -809,7 +810,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     },
     handlePeerMessage: createPeerMessageRoute(neoService),
     frontInference: createNeoFrontHandler(neoService),
-    driverRefresh: () => refreshNeoDriverWork(deps.jobQueue, neoService, driverChecks),
+    driverRefresh: () => refreshNeoDriverWork(neoService),
     prepareNeoInput: neoService.speech.prepareInput.bind(neoService.speech),
   };
 }

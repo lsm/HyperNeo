@@ -10,44 +10,44 @@ const log = new Logger('neo-driver-refresh');
 
 export const NEO_DRIVER_REFRESH = 'neo.work.driver.refresh';
 
-export async function scheduleDriverRefresh(queue: JobQueueRepository): Promise<void> {
-  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
-    queue: NEO_DRIVER_REFRESH,
-    payload: { scope: 'neo' },
-    matchPayload: { scope: 'neo' },
-    activeStatuses: ['pending'],
-    runAt: Date.now() + 60_000,
-  });
-}
+const DRIVER_REFRESH_MS = 60_000;
+const TODO_SWEEP_LEAD_MS = 5_000;
 
-function startDriverChecks(checks: readonly DriverCheck[]): void {
-  for (const driver of checks) void driver.check();
+export function startDriverRefresh(
+  queue: JobQueueRepository,
+  checks: readonly DriverCheck[]
+): () => void {
+  const scheduleSweep = () =>
+    void gatewayFor(queue.db)
+      .call(jobEnqueueWrites, 'enqueueOrAdvancePending', {
+        queue: NEO_DRIVER_REFRESH,
+        payload: { scope: 'neo' },
+        matchPayload: { scope: 'neo' },
+        runAt: Date.now() + DRIVER_REFRESH_MS - TODO_SWEEP_LEAD_MS,
+      })
+      .catch((error) => log.warn('Driver refresh not queued', error));
+
+  const interval = setInterval(() => {
+    scheduleSweep();
+    for (const driver of checks)
+      void Promise.resolve()
+        .then(() => driver.check())
+        .catch((error) => log.warn('Driver check failed', error));
+  }, DRIVER_REFRESH_MS);
+  scheduleSweep();
+  return () => clearInterval(interval);
 }
 
 export const refreshNeoDriverWork = (superpipe({})('neo-driver-refresh') as PipelineAPI)
-  .input(['queue', 'service', 'checks'])
-  .pipe(scheduleDriverRefresh, 'queue')
+  .input(['service'])
   .pipe(
     (service: NeoService) =>
       service.syncWorkSessions().catch((error) => log.warn('Work session sync pending', error)),
     'service'
   )
   .pipe(
-    async (service: NeoService) => (await Promise.allSettled([service.refreshDriverWork()]))[0],
+    async (service: NeoService) => ({ refreshed: await service.refreshDriverWork() }),
     'service',
-    'todos'
-  )
-  .pipe(startDriverChecks, 'checks')
-  .pipe(
-    (todos: PromiseSettledResult<boolean>) => {
-      if (todos.status === 'rejected') throw todos.reason;
-      return { refreshed: todos.value };
-    },
-    'todos',
     'result'
   )
-  .endAsync('result') as (
-  queue: JobQueueRepository,
-  service: NeoService,
-  checks: readonly DriverCheck[]
-) => Promise<{ refreshed: boolean }>;
+  .endAsync('result') as (service: NeoService) => Promise<{ refreshed: boolean }>;

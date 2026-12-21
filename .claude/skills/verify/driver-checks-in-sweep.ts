@@ -64,8 +64,8 @@ const until = async (what: string, met: () => boolean | Promise<boolean>, timeou
     await new Promise((done) => setTimeout(done, 50));
   }
 };
-const jobs = (queue: string, status?: string) =>
-  app.jobQueue.listJobs({ queue, ...(status ? { status: status as 'pending' } : {}) });
+const jobs = (queue: string, status?: 'pending' | 'processing') =>
+  app.jobQueue.listJobs({ queue, status });
 const listed = async () => {
   const reply = await hub.request<{ events: { ref?: { id: string }; status?: string }[] }>(
     'operation.invoke',
@@ -102,6 +102,7 @@ try {
   ].sort();
   evidence.blockedScans = blockedScans;
   evidence.occupiedSlots = jobs(SWEEP, 'processing').length;
+  evidence.queuedSweeps = jobs(SWEEP, 'pending').length;
   assert.deepEqual(evidence, {
     statusAtStartup: 'running',
     syncsBeforeAnyCheck: 0,
@@ -109,6 +110,7 @@ try {
     adapters: ['claude-code', 'claude-desktop'],
     blockedScans: 2,
     occupiedSlots: 2,
+    queuedSweeps: 1,
   });
   console.log('driver checks in the todo sweep: PASS');
 } finally {
