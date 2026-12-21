@@ -31,19 +31,31 @@ env -i HOME="$H" PATH="$(dirname "$(command -v bun)"):/usr/bin:/bin:/usr/sbin" \
   < /dev/null > "$RUN/daemon.log" 2>&1 &
 PID=$!
 trap 'kill $PID 2>/dev/null || true; wait $PID 2>/dev/null || true' EXIT
-for _ in $(seq 1 120); do curl -fs -o /dev/null "http://127.0.0.1:$PORT/" && break; sleep 1; done
 DB="$RUN/data/daemon.db"
 rpc() { HOME="$H" HYPERNEO_DATA_DIR="$RUN/data" VERIFY_PORT="$PORT" bun .claude/skills/verify/rpc.ts "$@"; }
+for _ in $(seq 1 120); do
+  if [ -f "$RUN/data/local-rpc.credential" ] && rpc rpc:system.health '{}' >/dev/null 2>&1; then
+    break
+  fi
+  sleep 1
+done
 feed() {
-  for queue in work.feed.claude work.feed.codex; do
+  local job
+  job=$(sqlite3 "$DB" "SELECT id FROM job_queue
+    WHERE queue = 'work.transcripts.refresh' AND status = 'pending' LIMIT 1")
+  if [ -n "$job" ]; then
+    sqlite3 "$DB" "UPDATE job_queue SET run_at = 0 WHERE id = '$job'"
+  else
+    job="$1-refresh"
     sqlite3 "$DB" "INSERT INTO job_queue (id, queue, payload, run_at, created_at)
-      VALUES ('$1-$queue', '$queue', '{}', 0, 0)"
-  done
+      VALUES ('$job', 'work.transcripts.refresh', '{}', 0, 0)"
+  fi
   for _ in $(seq 1 30); do
-    [ "$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM job_queue WHERE id LIKE '$1-%' AND status IN ('completed','failed','dead')")" = 2 ] && break
+    [ "$(sqlite3 -readonly "$DB" "SELECT status FROM job_queue WHERE id = '$job'")" = completed ] && break
     sleep 1
   done
-  sqlite3 -readonly "$DB" "SELECT id, status, coalesce(error, '') FROM job_queue WHERE id LIKE '$1-%' ORDER BY id"
+  [ "$(sqlite3 -readonly "$DB" "SELECT status FROM job_queue WHERE id = '$job'")" = completed ]
+  sqlite3 -readonly "$DB" "SELECT id, status, coalesce(error, '') FROM job_queue WHERE id = '$job'"
   echo "$1 feed sessions: $(sqlite3 -readonly "$DB" "SELECT group_concat(kind || ':' || session_id, ' ') FROM (SELECT DISTINCT kind, session_id FROM message_search_content WHERE kind IN ('claude','codex') ORDER BY kind, session_id)")"
 }
 sqlite3 "$DB" "INSERT INTO work_started_sessions (adapter, id, started_at, kind) VALUES ('claude-code', 'cli-mine', 1, 'worker'), ('codex-desktop', '$MINE_T', 1, 'worker')"

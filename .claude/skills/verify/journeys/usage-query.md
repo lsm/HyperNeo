@@ -11,7 +11,7 @@ call per Claude transcript under the fresh HOME (a HyperNeo session, a Claude
 Desktop session, a Claude Code session, Neo, and one nobody claims), a Codex
 rollout, and a Claude Desktop record whose `local_` id maps to its transcript.
 It starts a real daemon with `HYPERNEO_TEST_USAGE_INGEST=1`, waits for the
-startup `usage.ingest` pass, seeds the matching `sessions` and
+startup `work.transcripts.refresh` pass, seeds the matching `sessions` and
 `work_started_sessions` rows, and calls `usage.query` and `work.adapters` over
 the local WebSocket `operation.invoke` door.
 

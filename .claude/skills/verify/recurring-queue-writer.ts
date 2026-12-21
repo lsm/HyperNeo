@@ -7,7 +7,7 @@ import { scheduleTurnEmbedding } from '../../../packages/daemon/src/lib/drivers/
 import { schedulePackSweep } from '../../../packages/daemon/src/lib/neo/pack-sweep.ts';
 import { scheduleNeoNightlyReorganize } from '../../../packages/daemon/src/lib/neo/reorganize-nightly.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { scheduleUsageIngest } from '../../../packages/daemon/src/lib/usage/ingest.ts';
+import { scheduleTranscriptRefresh } from '../../../packages/daemon/src/lib/drivers/transcript-refresh.ts';
 import { requestWorkCleanupSweep } from '../../../packages/daemon/src/lib/work-cleanup/disk-guard.ts';
 import { JobQueueProcessor } from '../../../packages/daemon/src/storage/job-queue-processor.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -52,7 +52,7 @@ try {
     ['neo.pack.sweep', { scope: 'neo' }],
     ['neo.projects.reorganize.nightly', { scope: 'neo', lastRunAt: Date.now() }],
     ['work.turns.embed', { scope: 'turns' }],
-    ['usage.ingest', {}],
+    ['work.transcripts.refresh', {}],
     ['work.cleanup.sweep', {}],
     ['work.driver.health', { scope: 'local' }],
   ] as const;
@@ -104,7 +104,7 @@ try {
       schedulePackSweep(repo),
       scheduleNeoNightlyReorganize(repo, Date.now() + 86_400_000, null),
       scheduleTurnEmbedding(repo),
-      scheduleUsageIngest(repo),
+      scheduleTranscriptRefresh(repo),
       requestWorkCleanupSweep(repo),
     ]));
     const diskJobs = repo.listJobs({ queue: 'work.cleanup.sweep', status: 'pending' });

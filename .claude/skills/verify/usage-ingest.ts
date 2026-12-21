@@ -58,14 +58,14 @@ async function pass(label: string) {
   try {
     assert.notEqual(app.server.port, 8399);
     const db = app.db.getDatabase();
-    const done = () => db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'usage.ingest' AND status = 'completed' AND completed_at >= ?").get(since) as { n: number };
+    const done = () => db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'work.transcripts.refresh' AND status = 'completed' AND completed_at >= ?").get(since) as { n: number };
     for (let i = 0; i < 180 && done().n === 0; i++) await Bun.sleep(500);
-    assert.ok(done().n > 0, `${label}: usage.ingest did not complete`);
+    assert.ok(done().n > 0, `${label}: work.transcripts.refresh did not complete`);
     const snapshot = {
       calls: db.prepare('SELECT key, source, session_id, model, uncached_input, cache_read, output FROM usage_calls ORDER BY key').all() as { key: string }[],
       compactions: db.prepare('SELECT source, session_id, at, pre_tokens FROM usage_compactions ORDER BY at').all(),
       cursors: db.prepare('SELECT source, path, offset, state FROM usage_cursors ORDER BY path').all(),
-      nextRun: db.prepare("SELECT status, run_at FROM job_queue WHERE queue = 'usage.ingest' AND status = 'pending'").all(),
+      nextRun: db.prepare("SELECT status, run_at FROM job_queue WHERE queue = 'work.transcripts.refresh' AND status = 'pending'").all(),
     };
     writeFileSync(join(evidence, `${label}.json`), JSON.stringify(snapshot, null, 2));
     return snapshot;

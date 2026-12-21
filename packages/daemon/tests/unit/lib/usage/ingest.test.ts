@@ -2,8 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { ingestUsage, runUsageIngest, usageRoots } from '../../../../src/lib/usage/ingest.ts';
-import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { ingestUsage, usageRoots } from '../../../../src/lib/usage/ingest.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -134,15 +133,6 @@ describe('usage.ingest', () => {
       expect.arrayContaining([expect.stringContaining('msg_3'), expect.stringContaining('msg_4')])
     );
     expect(ids).toHaveLength(4);
-  });
-
-  test('a failed pass still schedules the next one', async () => {
-    db.exec('DROP TABLE usage_cursors');
-    const queue = new JobQueueRepository(db);
-
-    await expect(runUsageIngest(queue, roots(), new AbortController().signal)).rejects.toThrow();
-
-    expect(queue.listJobs({ queue: 'usage.ingest', status: 'pending', limit: 5 })).toHaveLength(1);
   });
 
   test('a stopped pass leaves the rest for the next pass', async () => {

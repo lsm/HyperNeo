@@ -1,10 +1,8 @@
 import { homedir, tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionNativeIdReads } from '../../storage/repositories/session-native-ids-worker.ts';
-import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { measureLagSync, runLagPhase } from '../event-loop-activity.ts';
 import {
@@ -26,8 +24,6 @@ import {
   withKnownFeedFiles,
 } from './work-feed.ts';
 
-export const WORK_FEED_CLAUDE = 'work.feed.claude';
-const FEED_INTERVAL_MS = 60_000;
 const FEED_WINDOW_MS = 90 * 24 * 60 * 60_000;
 const TRANSCRIPT_DEPTH = 2;
 const INJECTED_PREFIXES = [
@@ -172,19 +168,8 @@ export function claudeFeedSource(hyperneo: ReadonlySet<string>): FeedSource<Feed
   };
 }
 
-export async function scheduleClaudeFeed(queue: JobQueueRepository): Promise<void> {
-  await gatewayFor(queue.db).call(nativeFeedEnqueueWrites, 'enqueueUniquePending', {
-    queue: WORK_FEED_CLAUDE,
-    payload: { scope: 'claude' },
-    matchPayload: { scope: 'claude' },
-    activeStatuses: ['pending'],
-    runAt: Date.now() + FEED_INTERVAL_MS,
-  });
-}
-
 export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
-  .input(['queue', 'db', 'root', 'now', 'own'])
-  .pipe(scheduleClaudeFeed, 'queue')
+  .input(['db', 'root', 'now', 'own'])
   .pipe((db: BunDatabase) => gatewayFor(db).call(sessionNativeIdReads, 'claude'), 'db', 'hyperneo')
   .pipe(
     (db: BunDatabase, hyperneo: ReadonlySet<string>) =>
@@ -240,7 +225,6 @@ export const runClaudeFeed = (superpipe({})('work-feed-claude') as PipelineAPI)
     'result'
   )
   .endAsync('result') as (
-  queue: JobQueueRepository,
   db: BunDatabase,
   root: string,
   now: number,

@@ -7,7 +7,6 @@ import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-ga
 import { sessionNativeIdReads } from '../../../../src/storage/repositories/session-native-ids-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
-import { attachNativeFeedWriter } from '../../../helpers/native-feed-enqueue-writer';
 
 let dir: string;
 let db: Database;
@@ -57,7 +56,6 @@ function transcripts(...ids: string[]) {
   return root;
 }
 
-const queue = () => attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
 const indexed = () =>
   db.prepare("SELECT session_id AS id FROM message_search_content WHERE kind = 'claude'").all();
 
@@ -65,7 +63,7 @@ describe('runClaudeFeed', () => {
   test('skips own sessions without listing them on the calling connection', async () => {
     const root = transcripts('sdk-own', 'cli');
     const prepare = spyOn(db, 'prepare');
-    await runClaudeFeed(queue(), db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     const listed = prepare.mock.calls.filter(([sql]) => String(sql).includes('sdk_session_id'));
     prepare.mockRestore();
     expect(listed).toEqual([]);
@@ -75,7 +73,7 @@ describe('runClaudeFeed', () => {
   test('stops instead of indexing own sessions when they cannot be listed', async () => {
     const root = transcripts('sdk-own', 'cli');
     db.exec('ALTER TABLE sessions RENAME COLUMN sdk_session_id TO moved_session_id');
-    await expect(runClaudeFeed(queue(), db, root, Date.now())).rejects.toThrow('sdk_session_id');
+    await expect(runClaudeFeed(db, root, Date.now())).rejects.toThrow('sdk_session_id');
     expect(indexed()).toEqual([]);
   });
 });

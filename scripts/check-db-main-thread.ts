@@ -59,6 +59,7 @@ const workers = new Set([
   'storage/repositories/work-activity-read.ts',
   'storage/repositories/hyperneo-work-detail-read.ts',
   'storage/repositories/activity-marks-worker.ts',
+  'storage/repositories/job-enqueue-writes.ts',
   'storage/repositories/worker-input-worker.ts',
   'storage/repositories/worker-ownership-read-worker.ts',
   'storage/repositories/worker-ownership-write-worker.ts',

@@ -1,4 +1,3 @@
-import { attachNativeFeedWriter } from '../../../helpers/native-feed-enqueue-writer';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -109,8 +108,6 @@ const feedSessions = (kind: string) =>
       .all(kind) as Array<{ id: string }>
   ).map((row) => row.id);
 
-const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-
 describe('work feed scope', () => {
   function writeCodexRollout(threadId: string) {
     const day = join(root, '2026', '10', '24');
@@ -150,7 +147,7 @@ describe('work feed scope', () => {
     startedForTodo('todo-1', 'codex-desktop', TODO_THREAD);
     for (const thread of [STARTED_THREAD, TODO_THREAD, FOREIGN_THREAD]) writeCodexRollout(thread);
 
-    await runCodexFeed(queue, db, root, Date.now(), ownCodexSessions(readStartedWork(db)));
+    await runCodexFeed(db, root, Date.now(), ownCodexSessions(readStartedWork(db)));
 
     expect(feedSessions('codex')).toEqual([STARTED_THREAD, TODO_THREAD]);
   });
@@ -158,7 +155,7 @@ describe('work feed scope', () => {
   test("'all' Codex feed still shows every thread on the machine", async () => {
     for (const thread of [STARTED_THREAD, TODO_THREAD, FOREIGN_THREAD]) writeCodexRollout(thread);
 
-    await runCodexFeed(queue, db, root, Date.now(), null);
+    await runCodexFeed(db, root, Date.now(), null);
 
     expect(feedSessions('codex')).toEqual([STARTED_THREAD, TODO_THREAD, FOREIGN_THREAD]);
   });
@@ -166,24 +163,24 @@ describe('work feed scope', () => {
   test("switching to 'own' hides already-indexed foreign threads; 'all' brings them back", async () => {
     await startThroughWorkStart('codex-desktop', STARTED_THREAD);
     for (const thread of [STARTED_THREAD, FOREIGN_THREAD]) writeCodexRollout(thread);
-    await runCodexFeed(queue, db, root, Date.now(), null);
+    await runCodexFeed(db, root, Date.now(), null);
     expect(feedSessions('codex')).toEqual([STARTED_THREAD, FOREIGN_THREAD]);
 
-    await runCodexFeed(queue, db, root, Date.now(), ownCodexSessions(readStartedWork(db)));
+    await runCodexFeed(db, root, Date.now(), ownCodexSessions(readStartedWork(db)));
     expect(feedSessions('codex')).toEqual([STARTED_THREAD]);
 
-    await runCodexFeed(queue, db, root, Date.now(), null);
+    await runCodexFeed(db, root, Date.now(), null);
     expect(feedSessions('codex')).toEqual([STARTED_THREAD, FOREIGN_THREAD]);
   });
 
   test("switching to 'own' hides already-indexed foreign Claude sessions", async () => {
     await startThroughWorkStart('claude-code', 'cli-started');
     for (const session of ['cli-started', 'cli-foreign']) writeClaudeTranscript(root, session);
-    await runClaudeFeed(queue, db, root, Date.now(), null);
+    await runClaudeFeed(db, root, Date.now(), null);
     expect(feedSessions('claude')).toEqual(['cli-foreign', 'cli-started']);
 
     const own = await ownClaudeSessions(readStartedWork(db), join(root, 'desktop'));
-    await runClaudeFeed(queue, db, root, Date.now(), own);
+    await runClaudeFeed(db, root, Date.now(), own);
     expect(feedSessions('claude')).toEqual(['cli-started']);
   });
 
@@ -201,7 +198,7 @@ describe('work feed scope', () => {
       writeClaudeTranscript(transcripts, session);
 
     const own = await ownClaudeSessions(readStartedWork(db), join(root, 'desktop'));
-    await runClaudeFeed(queue, db, transcripts, Date.now(), own);
+    await runClaudeFeed(db, transcripts, Date.now(), own);
 
     expect(feedSessions('claude')).toEqual(['cli-desk', 'cli-started']);
   });
@@ -210,7 +207,7 @@ describe('work feed scope', () => {
     for (const session of ['cli-started', 'cli-desk', 'cli-foreign'])
       writeClaudeTranscript(root, session);
 
-    await runClaudeFeed(queue, db, root, Date.now(), null);
+    await runClaudeFeed(db, root, Date.now(), null);
 
     expect(feedSessions('claude')).toEqual(['cli-desk', 'cli-foreign', 'cli-started']);
   });

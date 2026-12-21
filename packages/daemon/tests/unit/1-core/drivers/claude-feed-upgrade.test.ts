@@ -2,7 +2,6 @@ import { test, expect } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { attachNativeFeedWriter } from '../../../helpers/native-feed-enqueue-writer';
 import { claudeFeedSource, runClaudeFeed } from '../../../../src/lib/drivers/claude-feed';
 import { feedWorkFiles, listFeedFilesAsync } from '../../../../src/lib/drivers/work-feed';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -51,8 +50,7 @@ test('upgrade recovers an accepted peer answer from an unchanged already-indexed
     db = new Database(path);
     runMigrations(db, () => {});
     createTables(db);
-    const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     expect(readWorkInputTurn(db, 'worker', 'claude', marker)).toMatchObject({
       messageId: 'accepted',
       role: 'user',
@@ -62,7 +60,7 @@ test('upgrade recovers an accepted peer answer from an unchanged already-indexed
     db = new Database(path);
     runMigrations(db, () => {});
     createTables(db);
-    expect(await runClaudeFeed(queue, db, root, Date.now())).toEqual({ files: 0, turns: 0 });
+    expect(await runClaudeFeed(db, root, Date.now())).toEqual({ files: 0, turns: 0 });
     expect(readWorkInputTurn(db, 'worker', 'claude', marker)?.messageId).toBe('accepted');
   } finally {
     db.close();

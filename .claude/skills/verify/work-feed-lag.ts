@@ -56,7 +56,7 @@ const deadline = Date.now() + 180_000;
 try {
   while (indexed().n < expected && Date.now() < deadline) {
     const started = performance.now();
-    const job = app.jobQueue.enqueue({ queue: 'work.feed.claude', payload: { scope: 'claude' }, runAt: Date.now() });
+    const job = app.jobQueue.enqueue({ queue: 'work.transcripts.refresh', payload: {}, runAt: Date.now() });
     while (!['completed', 'dead', 'failed'].includes(app.jobQueue.getJob(job.id)!.status)) await pause(20);
     jobs.push({ status: app.jobQueue.getJob(job.id)!.status, ms: Math.round(performance.now() - started) });
   }
@@ -64,7 +64,7 @@ try {
   clearInterval(lag);
 }
 const report = {
-  surface: 'in-process daemon running its real work.feed.claude job over one synthetic Claude transcript, event loop sampled every 10 ms',
+  surface: 'in-process daemon running its real work.transcripts.refresh job over one synthetic Claude transcript, event loop sampled every 10 ms',
   transcriptMegabytes: Math.round(bytes / 1048576),
   lines: lines.length,
   expectedTurns: expected,

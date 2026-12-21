@@ -12,7 +12,7 @@ env -i PATH="$PATH" HOME="$RUN/home" HYPERNEO_DATA_DIR="$RUN/data" NODE_ENV=test
 Use a free non-8399 port and a new directory. The helper creates 30,000 synthetic
 stored tool results and duplicate Claude search rows, each with an 8-KiB body,
 plus 3,000 Codex search rows and the actual FTS5/vector cleanup triggers. It queues
-`work.feed.claude` through the real job queue, samples the event loop every 10 ms
+`work.transcripts.refresh` through the real job queue, samples the event loop every 10 ms
 and reads `session.get` during cleanup. No provider, transcript discovery outside
 the temporary HOME, real database, credentials or browser is used.
 

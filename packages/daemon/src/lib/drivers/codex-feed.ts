@@ -1,9 +1,6 @@
 import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
-import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import { nativeFeedEnqueueWrites } from '../../storage/repositories/native-feed-enqueue-write.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import {
@@ -23,8 +20,6 @@ import {
 } from './work-feed.ts';
 import type { StartedWork } from '../../storage/repositories/work-started-sessions-worker.ts';
 
-export const WORK_FEED_CODEX = 'work.feed.codex';
-const FEED_INTERVAL_MS = 60_000;
 const FEED_WINDOW_MS = 90 * 24 * 60 * 60_000;
 const ROLLOUT_ID_CHARS = 36;
 
@@ -103,16 +98,6 @@ export function codexRolloutTurns(lines: readonly string[], threadId: string): W
   });
 }
 
-export async function scheduleCodexFeed(queue: JobQueueRepository): Promise<void> {
-  await gatewayFor(queue.db).call(nativeFeedEnqueueWrites, 'enqueueUniquePending', {
-    queue: WORK_FEED_CODEX,
-    payload: { scope: 'codex' },
-    matchPayload: { scope: 'codex' },
-    activeStatuses: ['pending'],
-    runAt: Date.now() + FEED_INTERVAL_MS,
-  });
-}
-
 export const codexFeedSource: FeedSource<CodexRolloutMeta & FeedFileMeta> = {
   kind: 'codex',
   sessionOf: (path) => basename(path, '.jsonl').slice(-ROLLOUT_ID_CHARS),
@@ -138,8 +123,7 @@ export function feedCodexFiles(
 }
 
 export const runCodexFeed = (superpipe({})('work-feed-codex') as PipelineAPI)
-  .input(['queue', 'db', 'root', 'now', 'own'])
-  .pipe(scheduleCodexFeed, 'queue')
+  .input(['db', 'root', 'now', 'own'])
   .pipe(readWorkFeedOffsets, ['db', 'root'], 'offsets')
   .pipe(
     (
@@ -171,7 +155,6 @@ export const runCodexFeed = (superpipe({})('work-feed-codex') as PipelineAPI)
   )
   .pipe(feedCodexFiles, ['db', 'owned', 'offsets'], 'result')
   .endAsync('result') as (
-  queue: JobQueueRepository,
   db: BunDatabase,
   root: string,
   now: number,

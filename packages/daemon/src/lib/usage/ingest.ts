@@ -1,10 +1,7 @@
-import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { open, readdir, stat } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import {
   readUsageCursors,
   type UsageChunk,
@@ -16,7 +13,6 @@ import { Logger } from '../logger.ts';
 import { callKey, type UsageEvent, type UsageSourceId } from './calls.ts';
 import { type CodexParseState, parseClaudeUsage, parseCodexUsage } from './parse.ts';
 
-export const USAGE_INGEST = 'usage.ingest';
 export type UsageRoots = Record<UsageSourceId, string[]>;
 
 const CHUNK_BYTES = 4 * 1024 * 1024;
@@ -138,32 +134,3 @@ export async function ingestUsage(
   }
   return read;
 }
-
-export async function scheduleUsageIngest(queue: JobQueueRepository, runAt = Date.now() + 60_000) {
-  await gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
-    queue: USAGE_INGEST,
-    payload: {},
-    matchPayload: {},
-    activeStatuses: ['pending'],
-    runAt,
-  });
-}
-
-export const runUsageIngest = (superpipe({})('usage-ingest') as PipelineAPI)
-  .input(['queue', 'roots', 'signal'])
-  .pipe(
-    async (queue: JobQueueRepository, roots: UsageRoots, signal: AbortSignal) => {
-      try {
-        return await ingestUsage(queue.db, roots, signal);
-      } finally {
-        await scheduleUsageIngest(queue);
-      }
-    },
-    ['queue', 'roots', 'signal'],
-    'result'
-  )
-  .endAsync('result') as (
-  queue: JobQueueRepository,
-  roots: UsageRoots,
-  signal: AbortSignal
-) => Promise<Record<UsageSourceId, number>>;

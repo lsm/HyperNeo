@@ -4,11 +4,10 @@ import type { NeoAttentionEvent } from './lib/neo/attention/decide.ts';
 import { NEO_FRONT_INFERENCE } from './lib/job-queue-constants.ts';
 import { NEO_DRIVER_REFRESH } from './lib/neo/driver-refresh.ts';
 import {
-  runUsageIngest,
-  scheduleUsageIngest,
-  USAGE_INGEST,
-  usageRoots,
-} from './lib/usage/ingest.ts';
+  WORK_TRANSCRIPT_REFRESH,
+  createTranscriptRefreshHandler,
+  scheduleTranscriptRefresh,
+} from './lib/drivers/transcript-refresh.ts';
 import { createPeerPairRoute } from './routes/neo-peer.ts';
 import { collectDaemonScratch } from './lib/drivers/daemon-scratch.ts';
 import {
@@ -623,7 +622,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       maxConcurrent: jobQueueMaxConcurrent,
       staleThresholdMs: 5 * 60 * 1000,
     });
-    const usageIngestStop = new AbortController();
+    const transcriptRefreshStop = new AbortController();
     const driverRefreshProcessor = new JobQueueProcessor(jobQueue, {
       db: db.gateway,
       pollIntervalMs: 1000,
@@ -1348,13 +1347,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     );
     jobProcessor.register(NEO_FRONT_INFERENCE, rpcHandlers.frontInference);
     driverRefreshProcessor.register(NEO_DRIVER_REFRESH, rpcHandlers.driverRefresh);
-    jobProcessor.register(USAGE_INGEST, (_job, context) =>
-      runUsageIngest(
-        jobQueue,
-        usageRoots(),
-        AbortSignal.any([usageIngestStop.signal, ...(context ? [context.signal] : [])])
-      )
-    );
     for (const id of desktopHandoffs)
       void sessionManager
         .getSessionAsync(id)
@@ -1508,7 +1500,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => clientEventBridge.stop(),
         () => processWatchdog.stop(),
         () => jobProcessor.stopPolling(),
-        () => usageIngestStop.abort(),
+        () => transcriptRefreshStop.abort(),
         () => driverRefreshProcessor.stopPolling(),
         () => mailboxExpireProcessor.stopPolling(),
         () => messageDeliveryProcessor.stopPolling(),
@@ -1882,8 +1874,16 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     }
     await enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
+    jobProcessor.register(
+      WORK_TRANSCRIPT_REFRESH,
+      createTranscriptRefreshHandler(
+        jobQueue,
+        () => settingsManager.getGlobalSettings().workFeedScope === 'own',
+        transcriptRefreshStop.signal
+      )
+    );
     if (process.env.NODE_ENV !== 'test' || process.env.HYPERNEO_TEST_USAGE_INGEST === '1')
-      await scheduleUsageIngest(jobQueue, Date.now());
+      await scheduleTranscriptRefresh(jobQueue, true);
     await extensions.start();
     jobProcessor.start();
     logInfo('[Daemon] Job queue processor started');
@@ -1983,7 +1983,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         mailboxExpireProcessor.stopPolling();
         logInfo('[Daemon] Mailbox expiration job polling stopped');
         jobProcessor.stopPolling();
-        usageIngestStop.abort();
+        transcriptRefreshStop.abort();
         logInfo('[Daemon] Job queue polling stopped');
         driverRefreshProcessor.stopPolling();
         logInfo('[Daemon] Driver refresh job polling stopped');

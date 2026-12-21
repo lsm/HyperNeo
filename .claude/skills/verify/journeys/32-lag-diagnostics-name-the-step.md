@@ -36,5 +36,5 @@ env -i PATH="$PATH" HOME="$RUN/home" HYPERNEO_DATA_DIR="$RUN/data" NODE_ENV=test
   bun .claude/skills/verify/work-feed-lag.ts 9350 "$RUN" 24
 ```
 
-It writes a 24 MB transcript (text turns plus tool results), runs `work.feed.claude` until every
+It writes a 24 MB transcript (text turns plus tool results), runs `work.transcripts.refresh` until every
 turn is indexed and samples the event loop. Baseline on dev: one 1.2 s job, max lag 67 ms.
