@@ -5,6 +5,7 @@ import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 import { locale } from '../../lib/i18n/index.ts';
 import { CodingPackSettings } from './CodingPackSettings.tsx';
+import { GitHubPollingSettings } from './GitHubPollingSettings.tsx';
 import { useNeoLanguageSetting } from '../../neo/useNeoLanguageSetting.ts';
 
 type Label = readonly [string, string];
@@ -82,8 +83,8 @@ function EnumPackSettings({ pack, title }: { pack: string; title: Label }) {
       <h4 class="text-[13px] font-semibold text-fg">{text(title)}</h4>
       <p class="text-xs text-fg-faint">
         {text([
-          'Shared by Neo and every worker. Only you can change these.',
-          'Neo 和所有工作会话共同遵循，仅由你修改。',
+          'Neo and every worker follow these when they sign in, fill forms, pay or commit on your behalf. Only you can change them.',
+          'Neo 和所有工作会话在替你登录、填表、付款或作出承诺时都遵循这些设置，仅由你修改。',
         ])}
       </p>
       {error && (
@@ -100,7 +101,7 @@ function EnumPackSettings({ pack, title }: { pack: string; title: Label }) {
               {field.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
             </span>
             <span class="block text-xs text-fg-faint">
-              {text(values[key] === undefined ? ['Unanswered', '未设置'] : ['Saved', '已保存'])}
+              {text(values[key] === undefined ? ['Default', '默认'] : ['Saved', '已保存'])}
             </span>
             <select
               aria-label={field.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
@@ -110,9 +111,9 @@ function EnumPackSettings({ pack, title }: { pack: string; title: Label }) {
               onChange={(event) => void save(key, event.currentTarget.value)}
             >
               <option value="" disabled>
-                {text(['Unanswered', '未设置'])}
-                {Object.values(field.valueLabels)[0] &&
-                  ` — ${Object.values(field.valueLabels)[0][locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}`}
+                {Object.values(field.valueLabels)[0]
+                  ? `${text(['Default', '默认'])}: ${Object.values(field.valueLabels)[0][locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}`
+                  : text(['Not set', '未设置'])}
               </option>
               {Object.entries(field.valueLabels).map(([value, label]) => (
                 <option key={value} value={value}>
@@ -127,12 +128,19 @@ function EnumPackSettings({ pack, title }: { pack: string; title: Label }) {
   );
 }
 
+export function DelegationSettings() {
+  useNeoLanguageSetting();
+  return (
+    <EnumPackSettings pack="delegation" title={['What Neo may do for you', 'Neo 可以替你做什么']} />
+  );
+}
+
 export function PackSettings() {
   useNeoLanguageSetting();
   return (
     <div class="space-y-4">
       <CodingPackSettings />
-      <EnumPackSettings pack="delegation" title={['Delegation preferences', '委托偏好']} />
+      <GitHubPollingSettings />
     </div>
   );
 }

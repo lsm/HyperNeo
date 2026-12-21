@@ -27,7 +27,7 @@ try {
   }
   page.on('websocket', (socket) => assert.equal(new URL(socket.url()).port, port));
   page.setDefaultTimeout(10000);
-  const open = () => page.goto(`http://127.0.0.1:${port}/settings?tab=connections`);
+  const open = () => page.goto(`http://127.0.0.1:${port}/settings?tab=accounts`);
   const shot = async (name) => {
     await page.screenshot({ path: `${run}/evidence/google-settings-${phase}-${name}.png`, fullPage: true, animations: 'disabled' });
     const text = await page.locator('main').count() ? await page.locator('main').innerText() : await page.locator('body').innerText();

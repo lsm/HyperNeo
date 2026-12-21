@@ -1,4 +1,4 @@
-import { ComponentChildren } from 'preact';
+import { ComponentChildren, isValidElement } from 'preact';
 import { cn } from '../../lib/utils.ts';
 
 export interface SettingsSectionProps {
@@ -48,13 +48,21 @@ export interface SettingsRowProps {
 }
 
 export function SettingsRow({ label, description, children, layout = 'inline' }: SettingsRowProps) {
+  const stackOnPhone =
+    layout === 'inline' && !(isValidElement(children) && children.type === SettingsToggle);
   return (
-    <div class={cn('st-row', layout === 'stacked' && 'st-row-stacked')}>
-      <div class="st-row-label">
+    <div
+      class={cn(
+        'st-row',
+        layout === 'stacked' && 'st-row-stacked',
+        stackOnPhone && 'max-sm:block!'
+      )}
+    >
+      <div class={cn('st-row-label', stackOnPhone && 'max-sm:mb-2')}>
         {label}
         {description && <div class="st-row-desc">{description}</div>}
       </div>
-      <div class="st-row-ctl">{children}</div>
+      <div class={cn('st-row-ctl', stackOnPhone && 'max-sm:w-full')}>{children}</div>
     </div>
   );
 }

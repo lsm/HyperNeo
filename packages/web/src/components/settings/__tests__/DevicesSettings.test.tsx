@@ -380,6 +380,48 @@ describe('DevicesSettings', () => {
     );
   });
 
+  it('keeps the everyday view short and folds the rest under a closed Advanced', async () => {
+    daemon({ paired: true });
+    render(<DevicesSettings />);
+    await screen.findByText('Relay on iMac');
+    expect(screen.queryByText('Waiting for Allow')).toBeNull();
+    const advanced = screen.getByText('Advanced').closest('details')!;
+    expect(advanced.open).toBe(false);
+    for (const inside of [
+      screen.getByText('No codes are waiting for Allow.'),
+      screen.getByRole('button', { name: 'Make pairing code' }),
+      screen.getByRole('switch', { name: 'Allow from the terminal' }),
+      screen.getByText('Unpaired connections seen'),
+      screen.getByText('Allowed hosts'),
+      screen.getByText('Would be refused'),
+    ])
+      expect(advanced.contains(inside)).toBe(true);
+    expect(advanced.contains(screen.getByText('Relay on iMac'))).toBe(false);
+  });
+
+  it('says in plain words what the local tools and agent reader devices are', async () => {
+    daemon({ paired: true });
+    const list = mockRequest.getMockImplementation()!;
+    mockRequest.mockImplementation(async (method: string, params?: Invocation) => {
+      if (params?.name !== 'device.list') return list(method, params);
+      const local = { ...phone, lastSeenHost: null, lastSeenAt: null };
+      return {
+        ok: true,
+        devices: [
+          { ...local, id: 'local-rpc:1', name: 'Local tools' },
+          { ...local, id: 'agent-read:1', name: 'Local agent reader', kind: 'agent' },
+        ],
+      };
+    });
+    render(<DevicesSettings />);
+    expect(
+      await screen.findByText('Command-line tools on this computer · seen Never')
+    ).toBeTruthy();
+    expect(
+      screen.getByText('Read-only access for agents on this computer · seen Never')
+    ).toBeTruthy();
+  });
+
   it('marks this browser and offers no way to revoke or re-pair it from itself', async () => {
     daemon({ paired: true });
     render(<DevicesSettings />);

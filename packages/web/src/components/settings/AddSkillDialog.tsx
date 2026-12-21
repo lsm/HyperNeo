@@ -1,13 +1,13 @@
-import { useState, useEffect } from 'preact/hooks';
-import type { SkillSourceType, AppSkillConfig } from '@hyperneo/shared';
-import type { AppMcpServer } from '@hyperneo/shared';
+import { useState } from 'preact/hooks';
+import type { AppSkillConfig } from '@hyperneo/shared';
 import { skillsStore } from '../../lib/skills-store';
 import { toast } from '../../lib/toast';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS } from '../ui/FormField';
 import { Modal } from '../ui/Modal';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
-import { connectionManager } from '../../lib/connection-manager';
+
+type AddableSourceType = 'builtin' | 'plugin';
 
 function toSlug(s: string): string {
   return s
@@ -21,10 +21,9 @@ interface FormState {
   name: string;
   nameTouched: boolean;
   description: string;
-  sourceType: SkillSourceType;
+  sourceType: AddableSourceType;
   commandName: string;
   pluginPath: string;
-  appMcpServerId: string;
 }
 
 interface FormErrors {
@@ -32,7 +31,6 @@ interface FormErrors {
   name?: string;
   commandName?: string;
   pluginPath?: string;
-  appMcpServerId?: string;
 }
 
 const EMPTY_FORM: FormState = {
@@ -43,7 +41,6 @@ const EMPTY_FORM: FormState = {
   sourceType: 'builtin',
   commandName: '',
   pluginPath: '',
-  appMcpServerId: '',
 };
 
 interface AddSkillDialogProps {
@@ -55,17 +52,6 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [mcpServers, setMcpServers] = useState<AppMcpServer[]>([]);
-
-  useEffect(() => {
-    if (!isOpen || form.sourceType !== 'mcp_server') return;
-    const hub = connectionManager.getHubIfConnected();
-    if (!hub) return;
-    hub
-      .request<{ servers: AppMcpServer[] }>('mcp.registry.list', {})
-      .then((res) => setMcpServers(res.servers ?? []))
-      .catch(() => setMcpServers([]));
-  }, [isOpen, form.sourceType]);
 
   const handleDisplayNameChange = (value: string) => {
     setForm((f) => ({
@@ -91,23 +77,14 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
     if (form.sourceType === 'plugin' && !form.pluginPath.trim()) {
       errs.pluginPath = 'Plugin directory path is required';
     }
-    if (form.sourceType === 'mcp_server' && !form.appMcpServerId) {
-      errs.appMcpServerId = 'Please select an MCP server';
-    }
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
-  const buildConfig = (): AppSkillConfig => {
-    switch (form.sourceType) {
-      case 'builtin':
-        return { type: 'builtin', commandName: form.commandName.trim() };
-      case 'plugin':
-        return { type: 'plugin', pluginPath: form.pluginPath.trim() };
-      case 'mcp_server':
-        return { type: 'mcp_server', appMcpServerId: form.appMcpServerId };
-    }
-  };
+  const buildConfig = (): AppSkillConfig =>
+    form.sourceType === 'builtin'
+      ? { type: 'builtin', commandName: form.commandName.trim() }
+      : { type: 'plugin', pluginPath: form.pluginPath.trim() };
 
   const handleSubmit = async (e: Event) => {
     e.preventDefault();
@@ -208,7 +185,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
             Source Type <span class="text-danger">*</span>
           </label>
           <div class="flex gap-6">
-            {(['builtin', 'plugin', 'mcp_server'] as SkillSourceType[]).map((type) => (
+            {(['builtin', 'plugin'] as const).map((type) => (
               <label key={type} class="flex items-center gap-2 cursor-pointer">
                 <input
                   type="radio"
@@ -219,7 +196,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
                   class="accent-blue-500"
                 />
                 <span class="text-sm text-fg-soft">
-                  {type === 'builtin' ? 'Built-in' : type === 'plugin' ? 'Plugin' : 'MCP Server'}
+                  {type === 'builtin' ? 'Built-in' : 'Plugin'}
                 </span>
               </label>
             ))}
@@ -277,45 +254,6 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
             />
             {errors.pluginPath && <p class="text-xs text-danger mt-1">{errors.pluginPath}</p>}
             <p class="text-xs text-fg-faint mt-1">Absolute path to the plugin directory on disk</p>
-          </div>
-        )}
-
-        {form.sourceType === 'mcp_server' && (
-          <div>
-            <label class={FORM_LABEL_CLASS}>
-              MCP Server <span class="text-danger">*</span>
-            </label>
-            {mcpServers.length === 0 ? (
-              <p class="text-xs text-fg-faint py-2">
-                No application MCP servers configured. Add one in the{' '}
-                <span class="text-fg-muted">MCP Servers</span> settings panel first.
-              </p>
-            ) : (
-              <select
-                value={form.appMcpServerId}
-                onChange={(e) =>
-                  setForm((f) => ({
-                    ...f,
-                    appMcpServerId: (e.target as HTMLSelectElement).value,
-                  }))
-                }
-                class={cn(
-                  'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft',
-                  'focus:outline-none focus:ring-1 focus:ring-accent',
-                  errors.appMcpServerId ? 'border-danger' : 'border-line'
-                )}
-              >
-                <option value="">Select an MCP server…</option>
-                {mcpServers.map((s) => (
-                  <option key={s.id} value={s.id}>
-                    {s.name}
-                  </option>
-                ))}
-              </select>
-            )}
-            {errors.appMcpServerId && (
-              <p class="text-xs text-danger mt-1">{errors.appMcpServerId}</p>
-            )}
           </div>
         )}
 

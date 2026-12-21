@@ -16,6 +16,7 @@ try {
   await page.getByRole('button', { name: 'Pair this browser' }).click();
   await page.getByText('This browser is paired.').waitFor({ timeout: 10000 });
   await page.goto(`${base}/settings?tab=devices`);
+  await page.locator('summary', { hasText: /^Advanced$/ }).click();
   const refused = page.getByText('Host not allowed', { exact: false }).first();
   await refused.waitFor({ timeout: 30000 });
   await page.getByLabel('Allowed host').fill('mac.tailnet.example');

@@ -308,6 +308,26 @@ describe('SkillsRegistry', () => {
       expect(screen.queryByTitle('Delete')).toBeNull();
     });
 
+    it('lists neither MCP server wrappers nor Space-only internal skills', () => {
+      mockSkillsSignal.value = [
+        makeSkill('1', { displayName: 'Playwright' }),
+        makeSkill('2', {
+          displayName: 'Fetch MCP',
+          sourceType: 'mcp_server',
+          config: { type: 'mcp_server', appMcpServerId: 'fetch' },
+        }),
+        makeSkill('3', {
+          displayName: 'Space Coordination (POC)',
+          config: { type: 'builtin', commandName: 'space-coordination', spaceOnly: true },
+        }),
+      ];
+      render(<SkillsRegistry />);
+      expect(screen.getByText('Playwright')).toBeTruthy();
+      expect(screen.queryByText('Fetch MCP')).toBeNull();
+      expect(screen.queryByText('Space Coordination (POC)')).toBeNull();
+      expect(screen.getAllByTestId('settings-toggle')).toHaveLength(1);
+    });
+
     it('should show toggle for each skill', () => {
       mockSkillsSignal.value = [makeSkill('1')];
       render(<SkillsRegistry />);
@@ -658,60 +678,11 @@ describe('AddSkillDialog', () => {
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('should show "no MCP servers" message when mcp_server type selected and no hub', () => {
-    mockGetHubIfConnected.mockReturnValue(null);
+  it('offers only skill sources, since MCP servers are added on the MCP Servers tab', () => {
     render(<AddSkillDialog isOpen onClose={onClose} />);
-
-    const mcpRadio = screen.getByDisplayValue('mcp_server');
-    fireEvent.click(mcpRadio);
-
-    expect(screen.getByText(/No application MCP servers configured/)).toBeTruthy();
-  });
-
-  it('should populate MCP server dropdown when hub returns servers', async () => {
-    const mockHub = {
-      request: vi.fn().mockResolvedValue({
-        servers: [{ id: 'srv-1', name: 'Fetch MCP', sourceType: 'stdio', enabled: true }],
-      }),
-    };
-    mockGetHubIfConnected.mockReturnValue(mockHub);
-
-    render(<AddSkillDialog isOpen onClose={onClose} />);
-
-    const mcpRadio = screen.getByDisplayValue('mcp_server');
-    fireEvent.click(mcpRadio);
-
-    await waitFor(() => {
-      expect(screen.getByText('Fetch MCP')).toBeTruthy();
-    });
-  });
-
-  it('should require MCP server selection for mcp_server type', async () => {
-    const mockHub = {
-      request: vi.fn().mockResolvedValue({
-        servers: [{ id: 'srv-1', name: 'Fetch MCP', sourceType: 'stdio', enabled: true }],
-      }),
-    };
-    mockGetHubIfConnected.mockReturnValue(mockHub);
-
-    render(<AddSkillDialog isOpen onClose={onClose} />);
-
-    const mcpRadio = screen.getByDisplayValue('mcp_server');
-    fireEvent.click(mcpRadio);
-
-    await waitFor(() => {
-      expect(screen.getByText('Fetch MCP')).toBeTruthy();
-    });
-
-    fireEvent.change(screen.getByPlaceholderText('e.g., Web Search'), {
-      target: { value: 'My MCP Skill' },
-    });
-
-    fireEvent.click(screen.getByTestId('button-primary'));
-
-    await waitFor(() => {
-      expect(screen.getByText('Please select an MCP server')).toBeTruthy();
-    });
+    expect(screen.getByDisplayValue('builtin')).toBeTruthy();
+    expect(screen.getByDisplayValue('plugin')).toBeTruthy();
+    expect(screen.queryByDisplayValue('mcp_server')).toBeNull();
   });
 });
 

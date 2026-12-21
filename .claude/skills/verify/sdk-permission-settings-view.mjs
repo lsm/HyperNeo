@@ -25,7 +25,7 @@ try {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   const select = page.locator('select').filter({ has: page.locator('option[value="acceptEdits"]') }).first();
   const open = async () => {
-    await page.goto(`http://127.0.0.1:${port}/settings?tab=harness`);
+    await page.goto(`http://127.0.0.1:${port}/settings?tab=sessions`);
     await select.waitFor({ timeout: 30000 });
     await page.waitForTimeout(800);
   };
@@ -42,7 +42,7 @@ try {
     result.cases.push({ saved: mode ?? 'unset', ...shown, unchangedByOpen: before === after });
     await page.screenshot({ path: `${run}/evidence/permission-${mode ?? 'unset'}.png` });
   }
-  result.description = await page.getByText('Default or unset runs new HyperNeo SDK sessions').innerText();
+  result.description = await page.getByText('How much new HyperNeo sessions may do without asking you').innerText();
   const language = page.locator('select').filter({ has: page.locator('option[value="zh-Hans"]') });
   await language.selectOption('en');
   await page.waitForTimeout(1000);

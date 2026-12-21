@@ -59,7 +59,7 @@ try {
       }
       results.push({ name, theme, expectedPath: route, ...measurement });
     }
-    await page.goto(`${base}/settings?tab=neo-model`);
+    await page.goto(`${base}/settings?tab=neo`);
     const limit = page.getByRole('spinbutton', { name: 'Running steps in total' });
     await limit.fill('0');
     await limit.press('Tab');

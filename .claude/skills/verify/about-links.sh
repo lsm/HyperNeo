@@ -1,5 +1,5 @@
 #!/bin/bash
-# Settings > About links to the HyperNeo repository and labels the Anthropic docs as upstream.
+# Settings > About links to the HyperNeo repository and the Claude Agent SDK docs.
 # Usage: about-links.sh <port> (never 8399). Needs the web build and Playwright
 # (PLAYWRIGHT_NODE_PATH, default: the Homebrew @playwright/cli install).
 set -euo pipefail

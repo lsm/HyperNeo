@@ -54,7 +54,7 @@ try {
     }
     return web.fetch(request);
   }, websocket: createWebSocketHandlers(owned.transport, owned.sessionManager) });
-  console.log(`CATALOG: http://127.0.0.1:${preview.port}/settings?tab=app-mcp-servers PID=${process.pid}`);
+  console.log(`CATALOG: http://127.0.0.1:${preview.port}/settings?tab=mcp-servers PID=${process.pid}`);
   await new Promise<void>(done => process.once('SIGUSR1', done));
   const saved = app.db.getGlobalSettings().toolSelectionDefaults;
   const after = (await hub.request<{ session: Session }>('session.get', { sessionId })).session.config.toolSelection;

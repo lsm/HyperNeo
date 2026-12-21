@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { NeoPackSetting } from '@hyperneo/shared/types/neo-snapshot';
 
@@ -64,13 +64,18 @@ async function page(repoName = '') {
 const state = (ui: Awaited<ReturnType<typeof page>>, label: string) =>
   ui.getByRole('group', { name: label }).querySelector('[data-state]')?.textContent;
 
-test('an empty pack shows every setting as unanswered and opening it writes nothing', async () => {
+test('an empty pack shows every setting as not set, has no save buttons and focusing fields writes nothing', async () => {
   const ui = await page();
-  expect(state(ui, 'Merge policy')).toBe('Unanswered');
-  expect(state(ui, 'Human sign-off paths or labels')).toBe('Unanswered');
+  expect(state(ui, 'Merge policy')).toBe('Not set (default)');
+  expect(state(ui, 'Human sign-off paths or labels')).toBe('Not set (default)');
+  expect(ui.queryByText(/Unanswered/)).toBeNull();
   expect((ui.getByRole('combobox', { name: 'Merge policy' }) as HTMLSelectElement).value).toBe('');
   expect(ui.queryByRole('group', { name: 'Review bot' })).toBeNull();
-  expect(ui.queryByRole('button', { name: /reset|delete|inherit/i })).toBeNull();
+  expect(ui.queryByRole('button')).toBeNull();
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Human sign-off paths or labels' }));
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Watched repositories' }));
+  fireEvent.blur(ui.getByRole('spinbutton', { name: 'Waiting for CI (minutes)' }));
+  await act(async () => {});
   expect(sets()).toHaveLength(0);
 });
 
@@ -99,6 +104,9 @@ test('saving for a repository writes that scope, reads it back and leaves pack g
     target: { value: 'ci_only' },
   });
   await waitFor(() => expect(state(ui, 'Merge policy')).toBe('Saved for acme/app'));
+  expect(
+    ui.getByRole('group', { name: 'Merge policy' }).querySelector('[data-save-status]')?.textContent
+  ).toBe('Saved');
   expect(sets().map(([, call]) => call.input)).toEqual([
     { pack: 'coding', scope: repo, key: 'mergePolicy', value: 'ci_only' },
   ]);
@@ -109,9 +117,11 @@ test('saving for a repository writes that scope, reads it back and leaves pack g
   expect(rows.find((row) => same(row.scope, global))?.value).toBe('human');
 });
 
-test('saving no sign-off paths stores an explicit empty list, not unanswered', async () => {
+test('clearing the sign-off paths saves an explicit empty list on blur, not unset', async () => {
   const ui = await page();
-  fireEvent.click(ui.getByRole('button', { name: 'Save sign-off paths' }));
+  const box = ui.getByRole('textbox', { name: 'Human sign-off paths or labels' });
+  fireEvent.input(box, { target: { value: '  ' } });
+  fireEvent.blur(box);
   await waitFor(() =>
     expect(state(ui, 'Human sign-off paths or labels')).toBe('Saved for pack global')
   );
@@ -122,6 +132,31 @@ test('saving no sign-off paths stores an explicit empty list, not unanswered', a
     value: [],
   });
   expect(ui.getByText('No extra human sign-off paths or labels')).toBeTruthy();
+  fireEvent.input(box, { target: { value: '' } });
+  fireEvent.blur(box);
+  await act(async () => {});
+  expect(sets()).toHaveLength(1);
+});
+
+test('the review bot saves on Enter only when the login changed', async () => {
+  seed('mergePolicy', global, 'review_bot');
+  seed('reviewBot', global, 'old-bot');
+  const ui = await page();
+  const box = ui.getByRole('textbox', { name: 'Review bot' }) as HTMLInputElement;
+  box.focus();
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await act(async () => {});
+  expect(sets()).toHaveLength(0);
+  fireEvent.input(box, { target: { value: ' new-bot ' } });
+  box.focus();
+  fireEvent.keyDown(box, { key: 'Enter' });
+  await waitFor(() => expect(sets()).toHaveLength(1));
+  expect(sets()[0][1].input).toEqual({
+    pack: 'coding',
+    scope: global,
+    key: 'reviewBot',
+    value: 'new-bot',
+  });
 });
 
 test.each([
@@ -137,7 +172,7 @@ test.each([
     },
     'Operation pack.preferences.set is not available to this caller',
   ],
-])('%s shows the refusal and keeps the setting unanswered', async (_case, refuse, message) => {
+])('%s shows the refusal and keeps the setting not set', async (_case, refuse, message) => {
   const ui = await page();
   const answer = request.getMockImplementation()!;
   request.mockImplementation((method, call) =>
@@ -147,7 +182,10 @@ test.each([
     target: { value: 'human' },
   });
   expect((await ui.findByRole('alert')).textContent).toBe(message);
-  expect(state(ui, 'Merge policy')).toBe('Unanswered');
+  expect(state(ui, 'Merge policy')).toBe('Not set (default)');
+  expect(
+    ui.getByRole('group', { name: 'Merge policy' }).querySelector('[data-save-status]')?.textContent
+  ).toBe('Not saved');
 });
 
 test('switching repository drops an unsaved draft instead of saving it to the new scope', async () => {
@@ -178,7 +216,7 @@ test('editing the watch list saves the instance scope even while editing a repos
   fireEvent.input(ui.getByRole('textbox', { name: 'Watched repositories' }), {
     target: { value: 'ACME/APP\nother/repo\nacme/app' },
   });
-  fireEvent.click(ui.getByRole('button', { name: 'Save watched repositories' }));
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Watched repositories' }));
   await waitFor(() =>
     expect(
       (ui.getByRole('textbox', { name: 'Watched repositories' }) as HTMLTextAreaElement).value
@@ -200,7 +238,7 @@ test('clearing the watch list stores an empty list and survives reopening the pa
   fireEvent.input(ui.getByRole('textbox', { name: 'Watched repositories' }), {
     target: { value: '' },
   });
-  fireEvent.click(ui.getByRole('button', { name: 'Save watched repositories' }));
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Watched repositories' }));
   await waitFor(() => expect(sets()).toHaveLength(1));
   await waitFor(() => expect(rows.find((row) => row.key === 'watchedRepos')?.value).toEqual([]));
   cleanup();
@@ -221,7 +259,7 @@ test('a refused watch-list edit shows the reason and preserves the saved list', 
   fireEvent.input(ui.getByRole('textbox', { name: 'Watched repositories' }), {
     target: { value: 'not a repository' },
   });
-  fireEvent.click(ui.getByRole('button', { name: 'Save watched repositories' }));
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Watched repositories' }));
   expect((await ui.findByRole('alert')).textContent).toBe(
     'Unknown setting, invalid scope or invalid value.'
   );
@@ -235,7 +273,7 @@ test('a stale watch-list save refreshes and warns instead of restoring a forgott
     target: { value: 'acme/app\nother/repo' },
   });
   rows.find((row) => row.key === 'watchedRepos')!.value = [];
-  fireEvent.click(ui.getByRole('button', { name: 'Save watched repositories' }));
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Watched repositories' }));
   expect((await ui.findByRole('alert')).textContent).toBe(
     'Watched repositories changed elsewhere. Review the refreshed list and save again.'
   );
@@ -247,7 +285,7 @@ test('a stale watch-list save refreshes and warns instead of restoring a forgott
   fireEvent.input(ui.getByRole('textbox', { name: 'Watched repositories' }), {
     target: { value: 'other/repo' },
   });
-  fireEvent.click(ui.getByRole('button', { name: 'Save watched repositories' }));
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Watched repositories' }));
   await waitFor(() => expect(sets()).toHaveLength(1));
   expect(sets()[0][1].input).toEqual({
     pack: 'coding',
@@ -261,16 +299,17 @@ test('a wait limit shows its default, saves a repository override and refuses nu
   const label = 'Waiting for CI (minutes)';
   const ui = await page('acme/app');
   const box = () => ui.getByRole('spinbutton', { name: label }) as HTMLInputElement;
-  const button = () => ui.getByRole('button', { name: `Save ${label}` }) as HTMLButtonElement;
   expect(state(ui, label)).toBe('Default');
   expect(box().value).toBe('45');
   for (const refused of ['', '0', '1.5', '721']) {
     fireEvent.input(box(), { target: { value: refused } });
-    expect(button().disabled).toBe(true);
+    fireEvent.blur(box());
     expect(state(ui, label)).toBe('Enter a whole number from 1 to 720');
   }
+  await act(async () => {});
+  expect(sets()).toHaveLength(0);
   fireEvent.input(box(), { target: { value: '90' } });
-  fireEvent.click(button());
+  fireEvent.blur(box());
   await waitFor(() => expect(state(ui, label)).toBe('Saved for acme/app'));
   expect(sets().map(([, call]) => call.input)).toEqual([
     { pack: 'coding', scope: repo, key: 'wait.ci', value: 90 },
@@ -290,7 +329,6 @@ test('a repository follows the pack global wait limit, in Chinese too', async ()
   })) as HTMLInputElement;
   expect(box.value).toBe('60');
   expect(state(ui, '等待 CI（分钟）')).toBe('沿用全局设置');
-  expect(ui.getByRole('button', { name: '保存等待 CI（分钟）' }).textContent).toBe('保存');
 });
 
 test('an older daemon that sends no range keeps the card usable without the wait limits', async () => {
@@ -304,4 +342,92 @@ test('an older daemon that sends no range keeps the card usable without the wait
   expect(ui.getByRole('combobox', { name: 'Merge policy' })).toBeTruthy();
   expect(ui.queryByText('Pull request time limits')).toBeNull();
   expect(ui.queryByRole('spinbutton')).toBeNull();
+});
+
+test('a save that finishes after switching repository marks only the scope it wrote', async () => {
+  const ui = await page('acme/app');
+  const normal = request.getMockImplementation()!;
+  let release = () => {};
+  request.mockImplementation((method, call) =>
+    call.name === 'pack.preferences.set'
+      ? new Promise((resolve) => {
+          release = () => resolve(normal(method, call));
+        })
+      : normal(method, call)
+  );
+  fireEvent.change(ui.getByRole('combobox', { name: 'Merge policy' }), {
+    target: { value: 'ci_only' },
+  });
+  fireEvent.input(ui.getByLabelText('Repository'), { target: { value: 'other/repo' } });
+  await act(async () => release());
+  await waitFor(() => expect(sets()).toHaveLength(1));
+  const mark = () =>
+    ui.getByRole('group', { name: 'Merge policy' }).querySelector('[data-save-status]')
+      ?.textContent ?? '';
+  await waitFor(() => expect(state(ui, 'Merge policy')).toBe('Not set (default)'));
+  expect(mark()).not.toContain('Saved');
+  fireEvent.input(ui.getByLabelText('Repository'), { target: { value: 'acme/app' } });
+  await waitFor(() => expect(mark()).toBe('Saved'));
+});
+
+test('editing only the review bot leaves an untouched sign-off field unsaved on blur', async () => {
+  seed('mergePolicy', global, 'review_bot');
+  const ui = await page();
+  fireEvent.input(ui.getByRole('textbox', { name: 'Review bot' }), {
+    target: { value: 'new-bot' },
+  });
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Human sign-off paths or labels' }));
+  await act(async () => {});
+  expect(sets().filter(([, call]) => call.input.key === 'humanSignoff')).toHaveLength(0);
+});
+
+test('a select being saved is disabled until its save finishes', async () => {
+  const ui = await page();
+  const normal = request.getMockImplementation()!;
+  let release = () => {};
+  request.mockImplementation((method, call) =>
+    call.name === 'pack.preferences.set'
+      ? new Promise((resolve) => {
+          release = () => resolve(normal(method, call));
+        })
+      : normal(method, call)
+  );
+  const select = ui.getByRole('combobox', { name: 'Merge policy' }) as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: 'ci_only' } });
+  await waitFor(() => expect(select.disabled).toBe(true));
+  await act(async () => release());
+  await waitFor(() =>
+    expect((ui.getByRole('combobox', { name: 'Merge policy' }) as HTMLSelectElement).disabled).toBe(
+      false
+    )
+  );
+});
+
+test('a repository can pin values equal to what it inherits from pack global', async () => {
+  seed('humanSignoff', global, ['docs/**']);
+  seed('wait.ci', global, 30);
+  const ui = await page('acme/app');
+  const box = ui.getByRole('textbox', { name: 'Human sign-off paths or labels' });
+  fireEvent.input(box, { target: { value: 'docs/**' } });
+  fireEvent.blur(box);
+  await waitFor(() =>
+    expect(state(ui, 'Human sign-off paths or labels')).toBe('Saved for acme/app')
+  );
+  const wait = ui.getByRole('spinbutton', { name: 'Waiting for CI (minutes)' });
+  fireEvent.input(wait, { target: { value: '30' } });
+  fireEvent.blur(wait);
+  await waitFor(() =>
+    expect(sets().map(([, call]) => call.input)).toEqual([
+      { pack: 'coding', scope: repo, key: 'humanSignoff', value: ['docs/**'] },
+      { pack: 'coding', scope: repo, key: 'wait.ci', value: 30 },
+    ])
+  );
+});
+
+test('an untouched repository field that inherits a value saves nothing on blur', async () => {
+  seed('wait.ci', global, 30);
+  const ui = await page('acme/app');
+  fireEvent.blur(ui.getByRole('spinbutton', { name: 'Waiting for CI (minutes)' }));
+  await act(async () => {});
+  expect(sets()).toHaveLength(0);
 });

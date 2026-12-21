@@ -36,7 +36,15 @@ const DRIVERS: Record<string, string> = {
   'claude-code': 'Claude Code',
   'copilot-cli': 'Copilot',
   antigravity: 'Antigravity',
+  space: 'Spaces',
 };
+
+function uncountedNote(ids: string[]) {
+  const names = new Intl.ListFormat('en', { type: 'conjunction' }).format(
+    ids.map((id) => DRIVERS[id] ?? id)
+  );
+  return `${names} ${ids.length === 1 ? "doesn't" : "don't"} report model usage, so ${ids.length === 1 ? 'its' : 'their'} calls are not counted here.`;
+}
 
 const reported = (values: (number | null)[]) =>
   values.some((value) => value !== null)
@@ -208,9 +216,7 @@ export function UsageLedger() {
         </div>
       )}
       {data?.unavailable.length ? (
-        <p class="text-xs text-fg-faint">
-          {data.unavailable.map((id) => `${DRIVERS[id] ?? id}: usage unavailable`).join(' · ')}
-        </p>
+        <p class="text-xs text-fg-faint">{uncountedNote(data.unavailable)}</p>
       ) : null}
     </SettingsSection>
   );

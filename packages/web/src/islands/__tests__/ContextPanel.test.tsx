@@ -37,11 +37,11 @@ let mockCurrentSpaceViewModeSignal!: Signal<'overview' | 'goals' | 'tasks' | 'co
 let mockSettingsSectionSignal!: Signal<
   | 'preferences'
   | 'providers'
-  | 'connections'
+  | 'accounts'
   | 'devices'
   | 'remote-daemons'
-  | 'exa'
-  | 'app-mcp-servers'
+  | 'web-search'
+  | 'mcp-servers'
   | 'skills'
   | 'coding-pack'
   | 'models'
@@ -324,7 +324,7 @@ describe('ContextPanel', () => {
     expect(mockNavigateToSettings).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['providers', 'connections', 'devices', 'remote-daemons', 'exa'] as const)(
+  it.each(['providers', 'accounts', 'devices', 'remote-daemons', 'web-search'] as const)(
     'lists one Connections & Services entry, active on %s',
     (section) => {
       mockNavSectionSignal.value = 'settings';
@@ -342,7 +342,7 @@ describe('ContextPanel', () => {
     }
   );
 
-  it.each(['skills', 'app-mcp-servers', 'coding-pack'] as const)(
+  it.each(['skills', 'mcp-servers', 'coding-pack'] as const)(
     'shows the six main entries and highlights Capabilities for %s',
     (section) => {
       mockNavSectionSignal.value = 'settings';
