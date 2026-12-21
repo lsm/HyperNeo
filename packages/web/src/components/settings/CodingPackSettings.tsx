@@ -182,8 +182,13 @@ export function CodingPackSettings() {
   const globsDraft = `${scopeName}\nhumanSignoff\n${savedGlobs}`;
   const bot = drafts[botDraft] ?? savedBot;
   const globs = drafts[globsDraft] ?? savedGlobs;
-  const setBot = (text: string) => setDrafts({ [botDraft]: text, [globsDraft]: globs });
-  const setGlobs = (text: string) => setDrafts({ [botDraft]: bot, [globsDraft]: text });
+  const editDraft = (edited: string, sibling: string, text: string) =>
+    setDrafts((current) => ({
+      ...(current[sibling] === undefined ? {} : { [sibling]: current[sibling] }),
+      [edited]: text,
+    }));
+  const setBot = (text: string) => editDraft(botDraft, globsDraft, text);
+  const setGlobs = (text: string) => editDraft(globsDraft, botDraft, text);
 
   const statusKey = (key: Key, at: Scope) => `${at.kind}\n${at.key}\n${key}`;
   const statusOf = (key: Key) => status[statusKey(key, key === 'watchedRepos' ? GLOBAL : scope)];
@@ -308,7 +313,7 @@ export function CodingPackSettings() {
                 class={input}
                 placeholder="owner/repository"
                 value={watchText}
-                disabled={status.watchedRepos === 'saving'}
+                disabled={statusOf('watchedRepos') === 'saving'}
                 onInput={(event) => setWatchDraft(event.currentTarget.value)}
                 onBlur={async () => {
                   if (watchDraft === null) return;
@@ -362,7 +367,7 @@ export function CodingPackSettings() {
             <select
               aria-label="Merge policy"
               class="st-select"
-              disabled={status.mergePolicy === 'saving'}
+              disabled={statusOf('mergePolicy') === 'saving'}
               value={typeof merge.value === 'string' ? merge.value : ''}
               onChange={(event) => void save('mergePolicy', event.currentTarget.value)}
             >
@@ -388,7 +393,7 @@ export function CodingPackSettings() {
                   class={input}
                   placeholder="GitHub login"
                   value={bot}
-                  disabled={status.reviewBot === 'saving'}
+                  disabled={statusOf('reviewBot') === 'saving'}
                   onInput={(event) => setBot(event.currentTarget.value)}
                   onKeyDown={commitOnEnter}
                   onBlur={() => {
@@ -411,7 +416,7 @@ export function CodingPackSettings() {
                 class={input}
                 placeholder="One path glob or label per line"
                 value={globs}
-                disabled={status.humanSignoff === 'saving'}
+                disabled={statusOf('humanSignoff') === 'saving'}
                 onInput={(event) => setGlobs(event.currentTarget.value)}
                 onBlur={() => {
                   if (drafts[globsDraft] === undefined) return;

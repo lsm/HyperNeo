@@ -369,3 +369,36 @@ test('a save that finishes after switching repository marks only the scope it wr
   fireEvent.input(ui.getByLabelText('Repository'), { target: { value: 'acme/app' } });
   await waitFor(() => expect(mark()).toBe('Saved'));
 });
+
+test('editing only the review bot leaves an untouched sign-off field unsaved on blur', async () => {
+  seed('mergePolicy', global, 'review_bot');
+  const ui = await page();
+  fireEvent.input(ui.getByRole('textbox', { name: 'Review bot' }), {
+    target: { value: 'new-bot' },
+  });
+  fireEvent.blur(ui.getByRole('textbox', { name: 'Human sign-off paths or labels' }));
+  await act(async () => {});
+  expect(sets().filter(([, call]) => call.input.key === 'humanSignoff')).toHaveLength(0);
+});
+
+test('a select being saved is disabled until its save finishes', async () => {
+  const ui = await page();
+  const normal = request.getMockImplementation()!;
+  let release = () => {};
+  request.mockImplementation((method, call) =>
+    call.name === 'pack.preferences.set'
+      ? new Promise((resolve) => {
+          release = () => resolve(normal(method, call));
+        })
+      : normal(method, call)
+  );
+  const select = ui.getByRole('combobox', { name: 'Merge policy' }) as HTMLSelectElement;
+  fireEvent.change(select, { target: { value: 'ci_only' } });
+  await waitFor(() => expect(select.disabled).toBe(true));
+  await act(async () => release());
+  await waitFor(() =>
+    expect((ui.getByRole('combobox', { name: 'Merge policy' }) as HTMLSelectElement).disabled).toBe(
+      false
+    )
+  );
+});
