@@ -47,7 +47,7 @@ const Create = z.object({
     .describe('Legacy compatibility only; never forces a turn when facts are unchanged.'),
 });
 const SelfCreate = Create.pick({ cadence: true, note: true });
-const List = z.object({ target: WorkRefSchema.optional() });
+const List = z.object({ target: WorkRefSchema.optional(), scope: z.literal('owner').optional() });
 const ById = z.object({ scheduleId: z.string().min(1) });
 const Runs = ById.extend({ limit: z.number().int().min(1).max(500).default(100) });
 
@@ -60,6 +60,7 @@ const ListResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({
     ok: z.literal(true),
+    scope: z.literal('owner').optional(),
     schedules: z.array(ScheduleShape.extend({ sourceLabel: z.string().nullable() })),
   }),
 ]);
@@ -174,21 +175,43 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      async (
-        _caller: OperationCaller,
-        input: z.infer<typeof List>
-      ): Promise<SessionScheduleListResult> => ({
-        ok: true as const,
-        schedules: (
-          await gatewayFor(scheduler.db).call(sessionScheduleProgressReads, 'list', input.target)
-        ).map((schedule) => ({
-          ...schedule,
-          sourceLabel:
-            scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
-            null,
-        })),
-      }),
+      (caller: OperationCaller, { target, scope }: z.infer<typeof List>) => {
+        if (scope !== 'owner') return { value: { target } };
+        if (target?.adapter !== 'hyperneo' || target.daemon || !target.id.startsWith('neo:'))
+          return fail('Owner scope requires a local Neo conversation target.');
+        if (!isLocalUser(caller) && (caller.sessionId !== target.id || caller.cloneSessionId))
+          return fail('Owner scope belongs to the current conversation.');
+        return { value: { owner: target.id } };
+      },
       ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      async (query: { owner: string } | { target?: SessionSchedule['target'] }) => {
+        const gateway = gatewayFor(scheduler.db);
+        return 'owner' in query
+          ? gateway.call(sessionScheduleProgressReads, 'listForConversation', query.owner)
+          : gateway.call(sessionScheduleProgressReads, 'list', query.target);
+      },
+      'outcome',
+      'rows'
+    )
+    .pipe(
+      (rows: SessionSchedule[] | null, input: z.infer<typeof List>): SessionScheduleListResult =>
+        rows === null
+          ? { ok: false, reason: 'No matching local Neo conversation.' }
+          : {
+              ok: true,
+              ...(input.scope && { scope: input.scope }),
+              schedules: rows.map((schedule) => ({
+                ...schedule,
+                sourceLabel:
+                  scheduler
+                    .source(schedule.sourceKind)
+                    ?.label?.(schedule.sourceId, schedule.note) ?? null,
+              })),
+            },
+      ['rows', 'input'],
       'outcome'
     )
     .endAsync('outcome');
@@ -405,7 +428,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.session.list',
       description:
-        "List session schedules, or only a target session's, with cadence, next run, last run and last outcome.",
+        "List session schedules, or only a target session's, with cadence and last outcome. Use scope owner with the current local Neo target to include delegated reminders.",
       inputSchema: List,
       resultSchema: ListResult,
       policy: policy('read'),
