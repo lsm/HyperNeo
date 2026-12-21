@@ -147,6 +147,32 @@ describe('session schedules', () => {
     expect(await list(input)).toEqual({ ok: true, scope: 'owner', schedules: [] });
   });
 
+  test('owner reads use the legacy binding only until a conversation is reserved', async () => {
+    db.exec("INSERT INTO neo_session_bindings(session_id, kind) VALUES ('neo:root', 'neo')");
+    const list = (id: string) =>
+      call('schedule.session.list', { scope: 'owner', target: { adapter: 'hyperneo', id } }, human);
+    await call('schedule.session.create', { target, cadence: hourly, note: 'Original' });
+    await call(
+      'schedule.session.create',
+      { target, cadence: hourly, note: 'Replacement' },
+      { ...neo, sessionId: 'neo:next' }
+    );
+    expect(await list('neo:root')).toMatchObject({
+      ok: true,
+      schedules: [{ sourceLabel: 'Original' }],
+    });
+    expect(await list('neo:next')).toMatchObject({ ok: false });
+    reserveNeoConversation(db, 'next', 1);
+    expect(await list('neo:root')).toEqual({
+      ok: false,
+      reason: 'No matching local Neo conversation.',
+    });
+    expect(await list('neo:next')).toMatchObject({
+      ok: true,
+      schedules: [{ sourceLabel: 'Replacement' }],
+    });
+  });
+
   test('labels use reminder text and leave an unavailable source unlabeled', async () => {
     await call('schedule.session.create', { target, cadence: hourly, note: 'Check the release.' });
     scheduler.create({
