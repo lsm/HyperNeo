@@ -24,6 +24,7 @@ const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
 const redeem = options.includes('--redeem');
 const grants = options.includes('--grants');
+const tunnel = options.includes('--tunnel');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -172,6 +173,10 @@ try {
   assert.match(addressOnly.value.code, /^[A-Z2-9]+$/);
   await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
+  if (tunnel) {
+    const { verifyRelayPhone } = await import('./verify-relay-phone.ts');
+    await verifyRelayPhone(String(origin), first, secureRequest, door, app, run);
+  }
   if (redeem) {
     const { verifyRelayRedemption, checkActivation, createProofPhone } = await import(
       './verify-relay-redemption.ts'
