@@ -1,5 +1,6 @@
 import { lazy, Suspense } from 'preact/compat';
 import { useEffect } from 'preact/hooks';
+import { settingsPageLabel } from './settings-pages.ts';
 import { currentSessionIdSignal, navSectionSignal, settingsSectionSignal } from '../lib/signals.ts';
 import { navigateToSessions } from '../lib/router.ts';
 import { webExtension, extensionNav } from '../lib/web-extensions.ts';
@@ -39,11 +40,6 @@ const ConnectionsSettings = lazy(() =>
 );
 const VoiceSettings = lazy(() =>
   import('../components/settings/VoiceSettings.tsx').then((m) => ({ default: m.VoiceSettings }))
-);
-const GitHubPollingSettings = lazy(() =>
-  import('../components/settings/GitHubPollingSettings.tsx').then((m) => ({
-    default: m.GitHubPollingSettings,
-  }))
 );
 const ExaSettings = lazy(() =>
   import('../components/settings/ExaSettings.tsx').then((m) => ({ default: m.ExaSettings }))
@@ -164,7 +160,11 @@ export default function MainContent() {
             <div class="flex min-w-0 flex-1 items-center gap-3" data-tauri-drag-region>
               <MobileMenuButton />
               <h2 class="min-w-0 truncate text-sm font-semibold text-fg" data-tauri-drag-region>
-                Global Settings
+                <span class="text-fg-muted">Settings</span>
+                <span class="px-1.5 text-fg-faint" aria-hidden="true">
+                  /
+                </span>
+                {settingsPageLabel(settingsSection)}
               </h2>
             </div>
           </div>
@@ -175,27 +175,22 @@ export default function MainContent() {
                 {isConnectionsSection(settingsSection) && (
                   <ConnectionsServicesPage section={settingsSection} fallback={lazyFallback}>
                     {settingsSection === 'providers' && <ProvidersSettings />}
-                    {settingsSection === 'connections' && <ConnectionsSettings />}
+                    {settingsSection === 'accounts' && <ConnectionsSettings />}
                     {settingsSection === 'devices' && <DevicesSettings />}
                     {settingsSection === 'remote-daemons' && <RemoteDaemonsSettings />}
-                    {settingsSection === 'exa' && (
-                      <>
-                        <ExaSettings />
-                        <GitHubPollingSettings />
-                      </>
-                    )}
+                    {settingsSection === 'web-search' && <ExaSettings />}
                   </ConnectionsServicesPage>
                 )}
                 {settingsSection === 'voice' && <VoiceSettings />}
                 {isCapabilitiesSection(settingsSection) && (
                   <CapabilitiesPage section={settingsSection} fallback={lazyFallback}>
-                    {settingsSection === 'app-mcp-servers' && <AppMcpServersSettings />}
+                    {settingsSection === 'mcp-servers' && <AppMcpServersSettings />}
                     {settingsSection === 'skills' && <SkillsRegistry />}
                     {settingsSection === 'coding-pack' && <PackSettings />}
                   </CapabilitiesPage>
                 )}
-                {settingsSection === 'neo-model' && <NeoModelSettings />}
-                {settingsSection === 'harness' && <SessionsHarnessSettings />}
+                {settingsSection === 'neo' && <NeoModelSettings />}
+                {settingsSection === 'sessions' && <SessionsHarnessSettings />}
                 {settingsSection === 'usage' && <UsageLedger />}
                 {settingsSection === 'shortcuts' && <ShortcutsSettings />}
                 {settingsSection === 'about' && <AboutSection />}

@@ -6,7 +6,7 @@ import { cn } from '../../lib/utils.ts';
 
 const TABS: Array<{ section: SettingsSection; label: string }> = [
   { section: 'skills', label: 'Skills' },
-  { section: 'app-mcp-servers', label: 'MCP Servers' },
+  { section: 'mcp-servers', label: 'MCP Servers' },
   { section: 'coding-pack', label: 'Coding pack' },
 ];
 

@@ -708,7 +708,7 @@ describe('ProvidersSettings', () => {
   it('links the provider default explanation to Sessions & Clients', async () => {
     render(<ProvidersSettings />);
     fireEvent.click(await screen.findByRole('button', { name: 'Sessions & Clients' }));
-    expect(mockNavigateToSettings).toHaveBeenCalledWith('harness');
+    expect(mockNavigateToSettings).toHaveBeenCalledWith('sessions');
   });
 
   it("shows how much of the plan is used on a provider's page", async () => {

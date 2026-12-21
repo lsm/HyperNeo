@@ -94,8 +94,8 @@ export const DEFAULT_COMMANDS: readonly CommandDescriptor[] = [
     run: () => {
       closePalette();
       navSectionSignal.value = 'settings';
-      settingsSectionSignal.value = 'harness';
-      navigateToSettings('harness');
+      settingsSectionSignal.value = 'sessions';
+      navigateToSettings('sessions');
     },
   },
   {

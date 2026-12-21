@@ -1,15 +1,8 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { AppSkill } from '@hyperneo/shared';
 import type { SessionToolChoiceKey } from '@hyperneo/shared/types/session-tool-choice';
 import { globalStore } from './global-store';
 import { skillsStore } from './skills-store';
 import { setAppMcpServerEnabled } from './api-helpers';
-
-export function catalogSkillChoiceKey(skill: AppSkill): SessionToolChoiceKey {
-  return skill.config.type === 'mcp_server'
-    ? `mcp:${skill.config.appMcpServerId}`
-    : `skill:${skill.id}`;
-}
 
 export const saveCatalogToolDefault = (superpipe({})('save-catalog-tool-default') as PipelineAPI)
   .input(['key', 'selected'])

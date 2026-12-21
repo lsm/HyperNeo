@@ -509,7 +509,11 @@ function FrontModelSettings({
   groupedModels,
   providerAuthStatuses,
   loading,
-}: Pick<ModelPickerModalProps, 'groupedModels' | 'providerAuthStatuses'> & { loading: boolean }) {
+  enabled,
+}: Pick<ModelPickerModalProps, 'groupedModels' | 'providerAuthStatuses'> & {
+  loading: boolean;
+  enabled: boolean;
+}) {
   const preference = globalSettings.value?.neo?.front?.model;
   const fallbacks: NeoModelEntry[] = preference?.fallbacks ?? [];
   const [picker, setPicker] = useState(false);
@@ -559,6 +563,48 @@ function FrontModelSettings({
       next
     );
   }
+  const errorText = error && (
+    <p role="alert" class="text-xs text-danger">
+      {error}
+    </p>
+  );
+  const modelPicker = picker && (
+    <ModelPickerModal
+      title="Choose fast reply model"
+      groupedModels={groupedModels}
+      providerAuthStatuses={providerAuthStatuses}
+      excludeModels={[]}
+      selectionDisabled={busy}
+      onClose={() => setPicker(false)}
+      onSelect={save}
+    />
+  );
+  if (!enabled)
+    return (
+      <div class="space-y-2 rounded-xl border border-line bg-surface px-4 py-3 sm:px-5">
+        <div class="flex min-w-0 items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h4 class="text-sm font-semibold text-fg">Fast reply model</h4>
+            <p class="mt-1 truncate text-xs text-fg-muted">
+              {preference
+                ? `${findSameModel(allModels, preference)?.name ?? preference.model} · ${getProviderLabel(preference.provider)} · used when Fast replies is on`
+                : 'Choose one before turning on Fast replies.'}
+            </p>
+          </div>
+          <Button
+            aria-label="Choose fast reply model"
+            variant="secondary"
+            size="sm"
+            disabled={busy}
+            onClick={() => setPicker(true)}
+          >
+            {preference ? 'Change model' : 'Choose model'}
+          </Button>
+        </div>
+        {errorText}
+        {modelPicker}
+      </div>
+    );
   return (
     <div class="space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
       <div class="border-b border-line pb-4">
@@ -635,22 +681,8 @@ function FrontModelSettings({
           </Button>
         </div>
       )}
-      {error && (
-        <p role="alert" class="text-xs text-danger">
-          {error}
-        </p>
-      )}
-      {picker && (
-        <ModelPickerModal
-          title="Choose fast reply model"
-          groupedModels={groupedModels}
-          providerAuthStatuses={providerAuthStatuses}
-          excludeModels={[]}
-          selectionDisabled={busy}
-          onClose={() => setPicker(false)}
-          onSelect={save}
-        />
-      )}
+      {errorText}
+      {modelPicker}
       {addFallback && preference && (
         <ModelPickerModal
           title="Add fast reply fallback"
@@ -787,9 +819,9 @@ function NeoModelSettings({
       <div class="border-b border-line pb-4">
         <h4 class="text-sm font-semibold text-fg">Neo</h4>
         <p class="mt-1 text-xs leading-relaxed text-fg-muted">
-          Handles work and investigations, and answers you directly. Compaction limits are in
-          thousands of tokens; an empty field uses the default, and a smaller model window lowers
-          it.
+          Handles work and investigations, and answers you directly.
+          {draft &&
+            ' Compaction limits are in thousands of tokens; an empty field uses the default, and a smaller model window lowers it.'}
         </p>
       </div>
       {draft ? (
@@ -822,82 +854,88 @@ function NeoModelSettings({
           </Button>
         </div>
       )}
-      <div class="border-t border-line pt-4">
-        <div class="space-y-3">
-          {list.length > 1 && (
-            <div class="text-xs font-medium text-fg-muted">Fallback models · tried in order</div>
-          )}
-          <FallbackChainEditor
-            models={list.slice(1)}
-            indexOffset={1}
-            availableModels={availableModels}
-            isUpdating={busy}
-            canRemove={() => list.length > 1}
-            onRemove={(index) => setList(list.filter((_, i) => i !== index))}
-            onMove={(index, direction) => {
-              const next = [...list];
-              const other = index + (direction === 'up' ? -1 : 1);
-              [next[index], next[other]] = [next[other], next[index]];
-              setList(next);
-            }}
-            controls={(entry, index) => (
-              <div class="flex flex-wrap items-center justify-end gap-2">
-                {index === 0 ? (
-                  <span class="text-xs font-medium text-accent">Primary</span>
-                ) : (
-                  <Button
-                    variant="secondary"
-                    size="xs"
-                    disabled={busy}
-                    aria-label={`Make Neo model ${index + 1} primary`}
-                    onClick={() => setList([list[index], ...list.filter((_, i) => i !== index)])}
-                  >
-                    Use as primary
-                  </Button>
-                )}
-                {index > 0 && (
-                  <label class="flex items-center gap-2 text-xs text-fg-muted">
-                    <span>Thinking</span>
-                    <FallbackThinkingSelect
-                      saved={entry.thinkingLevel ?? 'off'}
-                      label={`Neo model ${index + 1} thinking`}
-                      capability={loading ? null : (findSameModel(availableModels, entry) ?? entry)}
-                      disabled={busy}
-                      inherits={false}
-                      onChange={(level = 'off') =>
-                        setList(
-                          list.map((item, i) =>
-                            i === index ? { ...item, thinkingLevel: level } : item
-                          )
-                        )
-                      }
-                    />
-                  </label>
-                )}
-                {index > 0 && compactionFields(list[index], index)}
-              </div>
+      {draft && (
+        <div class="border-t border-line pt-4">
+          <div class="space-y-3">
+            {list.length > 1 && (
+              <div class="text-xs font-medium text-fg-muted">Fallback models · tried in order</div>
             )}
-          />
-          <div class="flex flex-wrap gap-2">
-            <Button
-              variant="secondary"
-              size="xs"
-              disabled={busy || list.length > 10}
-              onClick={() => setPicker('add')}
-            >
-              Add Neo model
-            </Button>
-            <Button
-              variant="secondary"
-              size="xs"
-              disabled={busy || !draft}
-              onClick={() => draft && void save({ ...draft, fallbacks: [] })}
-            >
-              Clear saved fallbacks
-            </Button>
+            <FallbackChainEditor
+              models={list.slice(1)}
+              indexOffset={1}
+              availableModels={availableModels}
+              isUpdating={busy}
+              canRemove={() => list.length > 1}
+              onRemove={(index) => setList(list.filter((_, i) => i !== index))}
+              onMove={(index, direction) => {
+                const next = [...list];
+                const other = index + (direction === 'up' ? -1 : 1);
+                [next[index], next[other]] = [next[other], next[index]];
+                setList(next);
+              }}
+              controls={(entry, index) => (
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                  {index === 0 ? (
+                    <span class="text-xs font-medium text-accent">Primary</span>
+                  ) : (
+                    <Button
+                      variant="secondary"
+                      size="xs"
+                      disabled={busy}
+                      aria-label={`Make Neo model ${index + 1} primary`}
+                      onClick={() => setList([list[index], ...list.filter((_, i) => i !== index)])}
+                    >
+                      Use as primary
+                    </Button>
+                  )}
+                  {index > 0 && (
+                    <label class="flex items-center gap-2 text-xs text-fg-muted">
+                      <span>Thinking</span>
+                      <FallbackThinkingSelect
+                        saved={entry.thinkingLevel ?? 'off'}
+                        label={`Neo model ${index + 1} thinking`}
+                        capability={
+                          loading ? null : (findSameModel(availableModels, entry) ?? entry)
+                        }
+                        disabled={busy}
+                        inherits={false}
+                        onChange={(level = 'off') =>
+                          setList(
+                            list.map((item, i) =>
+                              i === index ? { ...item, thinkingLevel: level } : item
+                            )
+                          )
+                        }
+                      />
+                    </label>
+                  )}
+                  {index > 0 && compactionFields(list[index], index)}
+                </div>
+              )}
+            />
+            <div class="flex flex-wrap gap-2">
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={busy || list.length > 10}
+                onClick={() => setPicker('add')}
+              >
+                Add fallback model
+              </Button>
+              {list.length > 1 && (
+                <Button
+                  variant="secondary"
+                  size="xs"
+                  disabled={busy}
+                  onClick={() => void save({ ...draft, fallbacks: [] })}
+                >
+                  Clear saved fallbacks
+                </Button>
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      )}
       {saving && (
         <p role="status" class="text-xs text-fg-faint">
           Saving changes. Wait until complete, then retry any other action.
@@ -910,7 +948,13 @@ function NeoModelSettings({
       )}
       {picker && (
         <ModelPickerModal
-          title={picker === 'primary' ? 'Change Neo primary' : 'Add Neo model'}
+          title={
+            picker === 'primary'
+              ? 'Change Neo primary'
+              : draft
+                ? 'Add fallback model'
+                : 'Choose Neo model'
+          }
           groupedModels={groupedModels}
           providerAuthStatuses={providerAuthStatuses}
           excludeModels={list}
@@ -1355,6 +1399,7 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
               groupedModels={groupedModels}
               providerAuthStatuses={providerAuthStatuses}
               loading={loading}
+              enabled={settings?.neo?.front?.enabled === true}
             />
           </section>
           <NeoModelSettings
@@ -1431,7 +1476,10 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
         <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
           <div>
             <h4 class="text-[13px] font-semibold text-fg">Judge model</h4>
-            <p class="text-xs text-fg-faint mt-0.5">Model used to judge worker model choices.</p>
+            <p class="text-xs text-fg-faint mt-0.5">
+              When Neo picks a model for a worker task on its own, this model compares the options
+              and chooses one. Default uses a model from Neo&apos;s own provider.
+            </p>
           </div>
           <div class="flex items-center gap-2">
             <span class="flex-1 truncate text-sm text-fg-soft">

@@ -107,7 +107,7 @@ try {
   assert.equal(settingsHash(), before, 'opening and moving between tabs wrote settings');
   result.zeroWrites = true;
 
-  await page.goto(`${base}/settings?tab=exa`);
+  await page.goto(`${base}/settings?tab=web-search`);
   await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
   assert(!(await page.locator('body').innerText()).includes('Thinking'), 'Advanced shows a thinking control');
   const saved = () => execFileSync('sqlite3', ['-readonly', db, 'SELECT * FROM global_settings'], { encoding: 'utf8' });
@@ -136,7 +136,7 @@ try {
   assert(/"exa":\{[^}]*"enabled":true/.test(saved()), 'Exa switch not saved');
   result.exaEnabledSaved = true;
 
-  await page.goto(`${base}/settings?tab=connections`);
+  await page.goto(`${base}/settings?tab=accounts`);
   await page.getByRole('button', { name: 'Connect Google' }).waitFor();
   await page.getByText('No accounts connected.').waitFor();
 

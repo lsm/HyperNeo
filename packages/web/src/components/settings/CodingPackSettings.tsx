@@ -4,10 +4,11 @@ import type { NeoPackSetting } from '@hyperneo/shared/types/neo-snapshot';
 import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 import { locale } from '../../lib/i18n/index.ts';
-import { Button } from '../ui/Button';
+import { cn } from '../../lib/utils.ts';
 
 type Scope = { kind: 'global' | 'repo'; key: string };
 type Key = 'mergePolicy' | 'reviewBot' | 'humanSignoff' | 'watchedRepos' | `wait.${string}`;
+type SaveStatus = 'saving' | 'saved' | 'error';
 type Declaration = {
   label: { en: string; 'zh-Hans': string };
   type?: { min?: number; max?: number };
@@ -22,6 +23,37 @@ const MERGE_POLICIES = [
   ['human', 'Human approval'],
 ] as const;
 const GLOBAL: Scope = { kind: 'global', key: '' };
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+const lines = (value: string) =>
+  value
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
+const commitOnEnter = (event: KeyboardEvent) => {
+  if (event.key === 'Enter') (event.currentTarget as HTMLInputElement).blur();
+};
+
+function StatusMark({ status }: { status?: SaveStatus }) {
+  if (!status) return null;
+  return (
+    <span
+      data-save-status={status}
+      class={cn(
+        'text-xs',
+        status === 'saved' && 'text-success',
+        status === 'error' && 'text-danger',
+        status === 'saving' && 'text-fg-faint'
+      )}
+    >
+      {status === 'saving'
+        ? text('Saving…', '保存中…')
+        : status === 'saved'
+          ? text('Saved', '已保存')
+          : text('Not saved', '未保存')}
+    </span>
+  );
+}
+
 const sameScope = (a: NeoPackSetting['scope'], b: Scope) =>
   a.kind === b.kind && a.key.toLowerCase() === b.key.toLowerCase();
 
@@ -36,14 +68,14 @@ function WaitField({
   state,
   saved,
   range: { min = 1, max = Infinity },
-  disabled,
+  status,
   save,
 }: {
   label: string;
   state: string;
   saved: string;
   range: NonNullable<Declaration['type']>;
-  disabled: boolean;
+  status?: SaveStatus;
   save: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(saved);
@@ -52,7 +84,10 @@ function WaitField({
   return (
     <div role="group" aria-label={label} class="flex items-center justify-between gap-3">
       <div class="min-w-0">
-        <div class="text-sm text-fg">{label}</div>
+        <div class="flex items-baseline gap-2">
+          <span class="text-sm text-fg">{label}</span>
+          <StatusMark status={status} />
+        </div>
         <div data-state class="break-words text-xs text-fg-faint">
           {valid
             ? state
@@ -70,17 +105,13 @@ function WaitField({
           aria-invalid={!valid}
           class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-sm text-fg"
           value={draft}
-          disabled={disabled}
+          disabled={status === 'saving'}
           onInput={(event) => setDraft(event.currentTarget.value)}
+          onKeyDown={commitOnEnter}
+          onBlur={() => {
+            if (valid && draft !== saved) save(value);
+          }}
         />
-        <Button
-          size="sm"
-          aria-label={text(`Save ${label}`, `保存${label}`)}
-          disabled={disabled || !valid}
-          onClick={() => save(value)}
-        >
-          {text('Save', '保存')}
-        </Button>
       </div>
     </div>
   );
@@ -91,7 +122,7 @@ export function CodingPackSettings() {
   const [declarations, setDeclarations] = useState<Record<string, Declaration>>({});
   const [repo, setRepo] = useState('');
   const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState<Partial<Record<Key, SaveStatus>>>({});
   const [watchDraft, setWatchDraft] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
 
@@ -128,7 +159,8 @@ export function CodingPackSettings() {
       }
     : GLOBAL;
   const scopeName = scope.kind === 'repo' ? scope.key : text('pack global', '全局设置');
-  const read = (key: Key, unset = text('Unanswered', '未设置')) => {
+  const notSet = text('Not set (default)', '未设置（默认）');
+  const read = (key: Key, unset = notSet) => {
     const own = rows?.find((row) => row.key === key && sameScope(row.scope, scope));
     const inherited = rows?.find((row) => row.key === key && sameScope(row.scope, GLOBAL));
     const saved = own ?? inherited;
@@ -153,8 +185,11 @@ export function CodingPackSettings() {
   const setBot = (text: string) => setDrafts({ [botDraft]: text, [globsDraft]: globs });
   const setGlobs = (text: string) => setDrafts({ [botDraft]: bot, [globsDraft]: text });
 
+  const mark = (key: Key, next: SaveStatus) =>
+    setStatus((current) => ({ ...current, [key]: next }));
+
   async function save(key: Key, value: unknown, targetScope: Scope = scope) {
-    setSaving(true);
+    mark(key, 'saving');
     setError('');
     try {
       const address = { pack: 'coding', scope: targetScope, key };
@@ -190,20 +225,23 @@ export function CodingPackSettings() {
           `The saved ${key} did not read back for ${targetScope.kind === 'repo' ? targetScope.key : 'pack global'}.`
         );
       await load();
+      mark(key, 'saved');
       return true;
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the Coding pack setting.');
+      mark(key, 'error');
       return false;
-    } finally {
-      setSaving(false);
     }
   }
 
-  function field(label: string, state: string, control: ComponentChildren) {
+  function field(key: Key, label: string, state: string, control: ComponentChildren) {
     return (
       <div role="group" aria-label={label} class="space-y-1.5">
         <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <span class="text-sm font-medium text-fg">{label}</span>
+          <span class="flex items-baseline gap-2">
+            <span class="text-sm font-medium text-fg">{label}</span>
+            <StatusMark status={status[key]} />
+          </span>
           <span data-state class="text-xs text-fg-faint">
             {state}
           </span>
@@ -227,7 +265,7 @@ export function CodingPackSettings() {
         state={state}
         saved={saved}
         range={range}
-        disabled={saving}
+        status={status[key]}
         save={(next) => void save(key, next)}
       />
     );
@@ -245,13 +283,14 @@ export function CodingPackSettings() {
       <div>
         <h4 class="text-[13px] font-semibold text-fg">Coding pack</h4>
         <p class="text-xs text-fg-faint mt-0.5">
-          Repositories this instance watches and how Neo merges pull requests. Answers for a
-          repository override pack global; a repository without its own answer uses pack global.
-          Only you can change these.
+          Repositories this instance watches and how Neo merges pull requests. Settings for a
+          repository override pack global; a repository without its own setting uses pack global.
+          Changes save when you leave a field. Only you can change these.
         </p>
       </div>
       {rows !== null
         ? field(
+            'watchedRepos',
             'Watched repositories',
             'For this instance',
             <div class="space-y-1.5">
@@ -267,29 +306,18 @@ export function CodingPackSettings() {
                 class={input}
                 placeholder="owner/repository"
                 value={watchText}
-                disabled={saving}
+                disabled={status.watchedRepos === 'saving'}
                 onInput={(event) => setWatchDraft(event.currentTarget.value)}
+                onBlur={async () => {
+                  if (watchDraft === null) return;
+                  const values = [...new Set(lines(watchDraft.toLowerCase()))];
+                  if (
+                    (watched && sameJson(values, savedWatches)) ||
+                    (await save('watchedRepos', values, GLOBAL))
+                  )
+                    setWatchDraft(null);
+                }}
               />
-              <div class="flex justify-end">
-                <Button
-                  size="sm"
-                  aria-label="Save watched repositories"
-                  disabled={saving}
-                  onClick={async () => {
-                    const values = [
-                      ...new Set(
-                        watchText
-                          .split('\n')
-                          .map((line) => line.trim().toLowerCase())
-                          .filter(Boolean)
-                      ),
-                    ];
-                    if (await save('watchedRepos', values, GLOBAL)) setWatchDraft(null);
-                  }}
-                >
-                  Save
-                </Button>
-              </div>
             </div>
           )
         : null}
@@ -307,6 +335,7 @@ export function CodingPackSettings() {
           onInput={(event) => {
             setRepo(event.currentTarget.value);
             setDrafts({});
+            setStatus({});
           }}
         />
         <datalist id="coding-pack-repos">
@@ -326,18 +355,19 @@ export function CodingPackSettings() {
       ) : (
         <div class="space-y-4">
           {field(
+            'mergePolicy',
             'Merge policy',
             merge.state,
             <select
               aria-label="Merge policy"
               class="st-select"
-              disabled={saving}
+              disabled={status.mergePolicy === 'saving'}
               value={typeof merge.value === 'string' ? merge.value : ''}
               onChange={(event) => void save('mergePolicy', event.currentTarget.value)}
             >
               {merge.value === undefined ? (
                 <option value="" disabled>
-                  Unanswered
+                  {notSet}
                 </option>
               ) : null}
               {MERGE_POLICIES.map(([value, label]) => (
@@ -349,28 +379,25 @@ export function CodingPackSettings() {
           )}
           {merge.value === 'review_bot'
             ? field(
+                'reviewBot',
                 'Review bot',
                 reviewBot.state,
-                <div class="flex gap-2">
-                  <input
-                    aria-label="Review bot"
-                    class={input}
-                    placeholder="GitHub login"
-                    value={bot}
-                    disabled={saving}
-                    onInput={(event) => setBot(event.currentTarget.value)}
-                  />
-                  <Button
-                    size="sm"
-                    disabled={saving || !bot.trim()}
-                    onClick={() => void save('reviewBot', bot.trim())}
-                  >
-                    Save
-                  </Button>
-                </div>
+                <input
+                  aria-label="Review bot"
+                  class={input}
+                  placeholder="GitHub login"
+                  value={bot}
+                  disabled={status.reviewBot === 'saving'}
+                  onInput={(event) => setBot(event.currentTarget.value)}
+                  onKeyDown={commitOnEnter}
+                  onBlur={() => {
+                    if (bot.trim() && bot.trim() !== savedBot) void save('reviewBot', bot.trim());
+                  }}
+                />
               )
             : null}
           {field(
+            'humanSignoff',
             'Human sign-off paths or labels',
             signoff.state,
             <div class="space-y-1.5">
@@ -383,27 +410,15 @@ export function CodingPackSettings() {
                 class={input}
                 placeholder="One path glob or label per line"
                 value={globs}
-                disabled={saving}
+                disabled={status.humanSignoff === 'saving'}
                 onInput={(event) => setGlobs(event.currentTarget.value)}
+                onBlur={() => {
+                  if (drafts[globsDraft] === undefined) return;
+                  const next = lines(globs);
+                  if (!Array.isArray(signoff.value) || !sameJson(next, signoff.value))
+                    void save('humanSignoff', next);
+                }}
               />
-              <div class="flex justify-end">
-                <Button
-                  size="sm"
-                  aria-label="Save sign-off paths"
-                  disabled={saving}
-                  onClick={() =>
-                    void save(
-                      'humanSignoff',
-                      globs
-                        .split('\n')
-                        .map((line) => line.trim())
-                        .filter(Boolean)
-                    )
-                  }
-                >
-                  Save
-                </Button>
-              </div>
             </div>
           )}
           {waits.length > 0 ? (

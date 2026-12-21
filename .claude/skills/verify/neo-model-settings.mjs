@@ -41,7 +41,7 @@ try {
     200
   );
   const beforeOpen = rpc('neo.snapshot').preferences;
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo-model`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo`);
   const section = page.getByRole('region', { name: 'Neo models', exact: true });
   await section.getByText('Follows default', { exact: false }).waitFor();
   assert.deepEqual(rpc('neo.snapshot').preferences, beforeOpen);

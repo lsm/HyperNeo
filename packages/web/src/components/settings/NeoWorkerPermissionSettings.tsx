@@ -6,6 +6,10 @@ import {
   WORKER_SANDBOX_MODES,
   type WorkerSandboxMode,
 } from '@hyperneo/shared/types/settings';
+import {
+  PERMISSION_MODE_LABELS,
+  WORKER_SANDBOX_LABELS,
+} from '@hyperneo/shared/types/permission-labels';
 import { globalSettings } from '../../lib/state.ts';
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { toast } from '../../lib/toast.ts';
@@ -54,7 +58,9 @@ export function NeoWorkerPermissionSettings() {
             >
               {NEO_WORKER_PERMISSION_MODES.map((mode) => (
                 <option key={mode} value={mode}>
-                  {mode === effective && !neo?.workerPermissionMode ? `${mode} (not set)` : mode}
+                  {mode === effective && !neo?.workerPermissionMode
+                    ? `${PERMISSION_MODE_LABELS[mode]} (default)`
+                    : PERMISSION_MODE_LABELS[mode]}
                 </option>
               ))}
             </select>
@@ -63,22 +69,22 @@ export function NeoWorkerPermissionSettings() {
       </SettingsSection>
       <SettingsSection
         title="Codex"
-        description="Shown for reference. Saved Codex defaults come in step two."
+        description="Codex workers Neo starts use these rules. They cannot be changed here."
       >
         <SettingsGroup>
-          <SettingsRow label="approvalPolicy" description="Fixed today for Codex workers.">
-            <span class="font-mono text-xs text-fg-soft">never</span>
+          <SettingsRow label="Codex approvals" description="Codex never stops to ask you.">
+            <span class="text-sm text-fg-muted">Never ask</span>
           </SettingsRow>
           <SettingsRow
-            label="sandbox"
+            label="Codex file access"
             description={
               sandboxMode === 'off'
-                ? 'Fixed today unless the worker sandbox below is on.'
+                ? 'Full access unless the worker sandbox below is on.'
                 : 'Worker sandbox is on, so eligible workers get write limits instead.'
             }
           >
-            <span class="font-mono text-xs text-fg-soft">
-              {sandboxMode === 'off' ? 'danger-full-access' : 'worker sandbox'}
+            <span class="text-sm text-fg-muted">
+              {sandboxMode === 'off' ? 'Full' : 'Limited by worker sandbox'}
             </span>
           </SettingsRow>
         </SettingsGroup>
@@ -100,14 +106,14 @@ export function NeoWorkerPermissionSettings() {
             >
               {WORKER_SANDBOX_MODES.map((mode) => (
                 <option key={mode} value={mode}>
-                  {mode}
+                  {WORKER_SANDBOX_LABELS[mode]}
                 </option>
               ))}
             </select>
           </SettingsRow>
           <SettingsRow
             label="Collapse older desktop observations"
-            description="Desktop workers on custom endpoints send the newest observation and the latest failure in full; older ones shrink to one line. Applies from the next model request. Off until the recorded desktop replay passes."
+            description="Keeps long desktop tasks on custom endpoints smaller: the newest screen observation and the latest failure stay in full, and older ones shrink to one line. Applies from the next model request."
           >
             <SettingsToggle
               aria-label="Collapse older desktop observations"

@@ -29,15 +29,20 @@ describe('HyperNeoSessionSettings', () => {
   });
 
   it.each([
-    ['unset', undefined, 'default', 'bypassPermissions (Default)'],
-    ['default', 'default', 'default', 'bypassPermissions (Default)'],
-    ['bypassPermissions', 'bypassPermissions', 'bypassPermissions', 'bypassPermissions'],
-    ['acceptEdits', 'acceptEdits', 'acceptEdits', 'acceptEdits'],
-    ['plan', 'plan', 'plan', 'plan'],
-    ['legacy delegate', 'delegate', 'delegate', 'delegate (legacy, compatibility unconfirmed)'],
-    ['other legacy value', 'dontAsk', 'dontAsk', 'dontAsk (legacy, compatibility unconfirmed)'],
+    ['unset', undefined, 'default', 'Allow everything (no prompts) (default)'],
+    ['default', 'default', 'default', 'Allow everything (no prompts) (default)'],
+    [
+      'bypassPermissions',
+      'bypassPermissions',
+      'bypassPermissions',
+      'Allow everything (no prompts) (saved)',
+    ],
+    ['acceptEdits', 'acceptEdits', 'acceptEdits', 'Auto-approve file edits'],
+    ['plan', 'plan', 'plan', 'Plan only'],
+    ['legacy delegate', 'delegate', 'delegate', 'delegate (older setting)'],
+    ['other legacy value', 'dontAsk', 'dontAsk', 'Deny unless pre-approved (older setting)'],
   ])(
-    'shows a saved %s value by its real name and writes nothing on open',
+    'shows a saved %s value by a plain label and writes nothing on open',
     (_name, saved, value, label) => {
       globalStore.settings.value = { permissionMode: saved } as unknown as GlobalSettings;
       const { container } = render(<HyperNeoSessionSettings />);
@@ -52,17 +57,18 @@ describe('HyperNeoSessionSettings', () => {
     globalStore.settings.value = {} as GlobalSettings;
     const { container } = render(<HyperNeoSessionSettings />);
     expect([...permissionSelect(container).options].map((option) => option.textContent)).toEqual([
-      'bypassPermissions (Default)',
-      'acceptEdits',
-      'plan',
+      'Allow everything (no prompts) (default)',
+      'Auto-approve file edits',
+      'Plan only',
     ]);
   });
 
-  it('says Default runs as bypassPermissions and applies to HyperNeo SDK sessions', () => {
+  it('describes the choice without SDK mode names', () => {
     const { container } = render(<HyperNeoSessionSettings />);
     expect(container.textContent).toContain(
-      'Default or unset runs new HyperNeo SDK sessions with bypassPermissions.'
+      'How much new HyperNeo sessions may do without asking you.'
     );
+    expect(container.textContent).not.toMatch(/bypassPermissions|acceptEdits/);
   });
 
   it('an unrelated save leaves a legacy permission value untouched', () => {

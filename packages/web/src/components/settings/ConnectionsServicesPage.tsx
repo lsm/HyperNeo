@@ -7,10 +7,10 @@ import { cn } from '../../lib/utils.ts';
 
 const TABS: Array<{ section: SettingsSection; label: MessageKey }> = [
   { section: 'providers', label: 'connections.tabProviders' },
-  { section: 'connections', label: 'connections.tabAccounts' },
+  { section: 'accounts', label: 'connections.tabAccounts' },
   { section: 'devices', label: 'connections.tabDevices' },
   { section: 'remote-daemons', label: 'connections.tabRemoteDaemons' },
-  { section: 'exa', label: 'connections.tabAdvanced' },
+  { section: 'web-search', label: 'connections.tabAdvanced' },
 ];
 
 export const isConnectionsSection = (section: SettingsSection) =>

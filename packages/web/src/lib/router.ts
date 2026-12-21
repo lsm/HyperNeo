@@ -13,16 +13,16 @@ const SETTINGS_ROUTE_PATTERN = /^\/settings$/;
 const SETTINGS_SECTIONS = new Set<SettingsSection>([
   'preferences',
   'providers',
-  'connections',
+  'accounts',
   'voice',
-  'exa',
-  'app-mcp-servers',
+  'web-search',
+  'mcp-servers',
   'devices',
   'remote-daemons',
   'skills',
   'coding-pack',
-  'neo-model',
-  'harness',
+  'neo',
+  'sessions',
   'usage',
   'shortcuts',
   'about',
@@ -72,11 +72,20 @@ function getCurrentPathWithSearch(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+const RENAMED_SETTINGS_SECTIONS: Record<string, SettingsSection> = {
+  'custom-endpoints': 'providers',
+  appearance: 'preferences',
+  models: 'sessions',
+  harness: 'sessions',
+  'neo-model': 'neo',
+  connections: 'accounts',
+  exa: 'web-search',
+  'app-mcp-servers': 'mcp-servers',
+};
+
 export function getSettingsSectionFromSearch(search: string): SettingsSection {
-  const section = new URLSearchParams(search).get('tab');
-  if (section === 'custom-endpoints') return 'providers';
-  if (section === 'appearance') return 'preferences';
-  if (section === 'models') return 'harness';
+  const tab = new URLSearchParams(search).get('tab');
+  const section = (tab && RENAMED_SETTINGS_SECTIONS[tab]) ?? tab;
   return section && SETTINGS_SECTIONS.has(section as SettingsSection)
     ? (section as SettingsSection)
     : 'preferences';

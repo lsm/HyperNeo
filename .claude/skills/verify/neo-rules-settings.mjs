@@ -24,7 +24,7 @@ const browser = await chromium.launch({ headless: true, ...(process.env.VERIFY_B
 const evidence = { seeded, observations: [] };
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 1000 }, locale: 'en-US' });
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo-model`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo`);
   const section = page.getByRole('region', { name: 'Neo standing rules', exact: true });
   await section.getByText('19 rules', { exact: true }).waitFor();
   assert.equal(await section.getByRole('listitem').count(), 19);

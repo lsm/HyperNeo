@@ -92,7 +92,7 @@ test('totals per group add every bucket, and unreported cache reads as not repor
         cacheInput: 6000,
       }),
     ],
-    unavailable: ['copilot-cli'],
+    unavailable: ['space', 'copilot-cli'],
   });
   render(<UsageLedger />);
   await act(async () => {});
@@ -107,7 +107,12 @@ test('totals per group add every bucket, and unreported cache reads as not repor
   const buckets = screen.getByRole('table', { name: 'By bucket' });
   expect(within(buckets).getAllByRole('row')).toHaveLength(5);
   expect(within(buckets).getAllByText('73%').length).toBe(2);
-  expect(screen.getByText(/Copilot: usage unavailable/)).toBeTruthy();
+  expect(
+    screen.getByText(
+      "Spaces and Copilot don't report model usage, so their calls are not counted here."
+    )
+  ).toBeTruthy();
+  expect(screen.queryByText(/usage unavailable|\bspace\b/)).toBeNull();
 });
 
 test('a failed query shows its reason', async () => {

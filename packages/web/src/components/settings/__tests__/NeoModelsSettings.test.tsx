@@ -6,6 +6,9 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import type { GlobalSettings } from '@hyperneo/shared';
 
 const { request, auth } = vi.hoisted(() => ({ request: vi.fn(), auth: vi.fn() }));
+vi.mock('../PackSettings.tsx', () => ({
+  DelegationSettings: () => <h2>What Neo may do for you</h2>,
+}));
 vi.mock('../../../lib/state.ts', () => ({
   globalSettings: signal(null),
   connectionState: signal('connected'),
@@ -79,12 +82,12 @@ test('edits each effort, reorders provider fallbacks and saves through the human
       input: { ...primary, fallbacks: [copilot, { ...glm, thinkingLevel: 'off' }] },
     })
   );
-  expect(ui.getByRole('button', { name: 'Add Neo model' })).toBeTruthy();
+  expect(ui.getByRole('button', { name: 'Add fallback model' })).toBeTruthy();
 });
 
 test('adds a different-provider model with supported thinking and can remove all fallbacks', async () => {
   const ui = await editor();
-  fireEvent.click(ui.getByRole('button', { name: 'Add Neo model' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Add fallback model' }));
   fireEvent.click(await screen.findByRole('button', { name: 'router/test' }));
   expect((ui.getByLabelText('Neo model 4 thinking') as HTMLSelectElement).value).toBe('off');
   for (let n = 0; n < 3; n++) {
@@ -206,10 +209,12 @@ test('lists only runnable providers and offers each model its thinking levels', 
     })),
   });
   const ui = await editor();
-  fireEvent.click(ui.getByRole('button', { name: 'Add Neo model' }));
+  fireEvent.click(ui.getByRole('button', { name: 'Add fallback model' }));
   expect(screen.queryByRole('button', { name: 'router/test' })).toBeNull();
   fireEvent.click(
-    screen.getByText('Add Neo model', { selector: 'h3' }).parentElement!.querySelector('button')!
+    screen
+      .getByText('Add fallback model', { selector: 'h3' })
+      .parentElement!.querySelector('button')!
   );
   const values = (index: number) =>
     [...ui.getByLabelText(`Neo model ${index} thinking`).querySelectorAll('option')].map(
@@ -223,7 +228,8 @@ test('the first model added to an empty list becomes the primary', async () => {
   (globalSettings as { value: GlobalSettings | null }).value = { settingSources: [] };
   render(<NeoModelSettings />);
   const ui = within(await screen.findByRole('region', { name: 'Neo models' }));
-  const change = ui.getByRole('button', { name: 'Add Neo model' });
+  expect(ui.queryByRole('button', { name: 'Add fallback model' })).toBeNull();
+  const change = ui.getByRole('button', { name: 'Choose Neo model' });
   await waitFor(() => expect(change.hasAttribute('disabled')).toBe(false));
   fireEvent.click(change);
   fireEvent.click(await screen.findByRole('button', { name: 'opus', exact: true }));
@@ -260,7 +266,10 @@ test('an unsaved Neo preference shows that it follows the current default', asyn
   } as GlobalSettings;
   render(<NeoModelSettings />);
   expect(await screen.findByText('Follows default (current: opus)')).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Clear saved fallbacks' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Choose Neo model' })).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Add fallback model' })).toBeNull();
+  expect(screen.queryByRole('button', { name: 'Clear saved fallbacks' })).toBeNull();
+  expect(screen.queryByText(/Compaction limits/)).toBeNull();
   expect(screen.queryByRole('button', { name: 'Disable Neo fallbacks' })).toBeNull();
 });
 
@@ -424,6 +433,49 @@ test('disables controls during an outstanding save and rolls back a rejected cha
   );
 });
 
+test('the Neo card offers one add action and clears fallbacks only when some are saved', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: { preferences: primary },
+  } as GlobalSettings;
+  const ui = await editor();
+  expect(ui.getByRole('button', { name: 'Add fallback model' })).toBeTruthy();
+  expect(ui.queryByRole('button', { name: 'Choose Neo model' })).toBeNull();
+  expect(ui.queryByRole('button', { name: 'Clear saved fallbacks' })).toBeNull();
+  expect(ui.getByText(/Compaction limits are in thousands of tokens/)).toBeTruthy();
+});
+
+test('with Fast replies off the fast reply card is one line with no thinking or fallbacks', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: {
+      preferences: primary,
+      front: { enabled: false, model: { ...primary, fallbacks: [glm] } },
+    },
+  } as GlobalSettings;
+  await editor();
+  const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
+  expect(front.getByText(/used when Fast replies is on/)).toBeTruthy();
+  expect(front.getByRole('button', { name: 'Choose fast reply model' })).toBeTruthy();
+  expect(front.queryByLabelText('fast reply model thinking')).toBeNull();
+  expect(front.queryByRole('button', { name: 'Add fast reply fallback' })).toBeNull();
+});
+
+test('with Fast replies off and no model the card asks for one before turning them on', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: { preferences: primary },
+  } as GlobalSettings;
+  await editor();
+  const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
+  expect(front.getByText('Choose one before turning on Fast replies.')).toBeTruthy();
+  fireEvent.click(front.getByRole('button', { name: 'Choose fast reply model' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.front.model.set',
+      input: { model: 'glm-5', provider: 'glm', thinkingLevel: 'off' },
+    })
+  );
+});
+
 test('clearing fallbacks saves immediately and leaves primary untouched', async () => {
   const ui = await editor();
   fireEvent.click(ui.getByRole('button', { name: 'Clear saved fallbacks' }));
@@ -499,7 +551,7 @@ test('keeps a pending confirmation when the connection drops and saves after rec
   );
 });
 
-test.each(['Change Neo primary', 'Add Neo model'])(
+test.each(['Change Neo primary', 'Add fallback model'])(
   'keeps %s picker open and prevents selection while disconnected',
   async (action) => {
     const ui = await editor();
@@ -623,7 +675,7 @@ async function frontEditor() {
   if (!settings.neo?.front?.model)
     (globalSettings as { value: GlobalSettings }).value = {
       ...settings,
-      neo: { ...settings.neo, front: { enabled: false, model: primary } },
+      neo: { ...settings.neo, front: { enabled: true, model: primary } },
     };
   render(<NeoModelSettings />);
   const section = await screen.findByRole('region', { name: 'Neo models' });
@@ -657,7 +709,7 @@ test('chooses a separate provider/model through the targeted front operation', a
     })
   );
   expect(globalSettings.value?.neo?.preferences?.model).toBe('opus');
-  expect(globalSettings.value?.neo?.front?.enabled).toBe(false);
+  expect(globalSettings.value?.neo?.front?.enabled).toBe(true);
 });
 
 test.each(['refused', 'failed'])(
@@ -674,7 +726,7 @@ test.each(['refused', 'failed'])(
     fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
     expect((await convo.findByRole('alert')).textContent).toBeTruthy();
     expect(convo.getByText('opus')).toBeTruthy();
-    expect(globalSettings.value?.neo?.front?.enabled).toBe(false);
+    expect(globalSettings.value?.neo?.front?.enabled).toBe(true);
   }
 );
 

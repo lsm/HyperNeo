@@ -3,7 +3,7 @@ import type { AppSkill } from '@hyperneo/shared';
 import { useSkills } from '../../hooks/useSkills';
 import { skillsStore } from '../../lib/skills-store';
 import { globalStore } from '../../lib/global-store';
-import { catalogSkillChoiceKey, saveCatalogToolDefault } from '../../lib/catalog-tool-defaults';
+import { saveCatalogToolDefault } from '../../lib/catalog-tool-defaults';
 import { toast } from '../../lib/toast';
 import { SettingsGroup, SettingsSection, SettingsToggle } from './SettingsSection';
 import { ConfirmModal } from '../ui/ConfirmModal';
@@ -16,23 +16,27 @@ import { InstallSkillFromGitDialog } from './InstallSkillFromGitDialog';
 const SOURCE_TYPE_STYLES: Record<string, string> = {
   builtin: 'bg-success/20 text-success',
   plugin: 'bg-accent/20 text-accent',
-  mcp_server: 'bg-cat-purple/20 text-cat-purple',
 };
 
 const SOURCE_TYPE_LABELS: Record<string, string> = {
   builtin: 'built-in',
   plugin: 'plugin',
-  mcp_server: 'mcp',
 };
 
+const isListedSkill = (skill: AppSkill) =>
+  skill.config.type === 'plugin' || (skill.config.type === 'builtin' && !skill.config.spaceOnly);
+
+const choiceKey = (skill: AppSkill) => `skill:${skill.id}` as const;
+
 export function SkillsRegistry() {
-  const { skills: skillsList, isLoading: isLoadingVal, error: errorVal } = useSkills();
+  const { skills: allSkills, isLoading: isLoadingVal, error: errorVal } = useSkills();
+  const skillsList = allSkills.filter(isListedSkill);
 
   const settings = globalStore.settings.value;
   const defaults = settings?.toolSelectionDefaults;
   useEffect(() => {
     globalStore.refresh().catch(() => toast.error('Could not refresh new-session defaults'));
-  }, [skillsList]);
+  }, [allSkills]);
 
   const [showAddDialog, setShowAddDialog] = useState(false);
   const [showInstallFromGitDialog, setShowInstallFromGitDialog] = useState(false);
@@ -58,9 +62,9 @@ export function SkillsRegistry() {
   };
 
   const handleToggle = async (skill: AppSkill, enabled: boolean) => {
-    setTogglingId(catalogSkillChoiceKey(skill));
+    setTogglingId(choiceKey(skill));
     try {
-      await saveCatalogToolDefault(catalogSkillChoiceKey(skill), enabled);
+      await saveCatalogToolDefault(choiceKey(skill), enabled);
       toast.success(`New-session default ${enabled ? 'on' : 'off'}: ${skill.displayName}`);
     } catch (err) {
       toast.error(
@@ -71,7 +75,7 @@ export function SkillsRegistry() {
     }
   };
 
-  if (isLoadingVal && skillsList.length === 0) {
+  if (isLoadingVal && allSkills.length === 0) {
     return (
       <SettingsSection title="Skills">
         <div class="text-sm text-fg-faint py-2">Loading skills...</div>
@@ -92,7 +96,7 @@ export function SkillsRegistry() {
       <SettingsSection
         class="max-sm:[&>.st-sec-head]:flex-col max-sm:[&>.st-sec-head]:items-start"
         title="Skills"
-        description="Defaults for new sessions. Existing sessions keep their own choices; change a session in Tools → Use here. Built-in skills ship with HyperNeo; plugin and MCP server skills can be added from external sources."
+        description="Defaults for new sessions. Existing sessions keep their own choices; change a session in Tools → Use here. Built-in skills ship with HyperNeo; plugin skills can be added from external sources. MCP servers are switched on the MCP Servers tab."
         actions={
           <>
             <Button variant="secondary" size="sm" onClick={() => setShowInstallFromGitDialog(true)}>
@@ -170,12 +174,10 @@ export function SkillsRegistry() {
                   )}
                   <SettingsToggle
                     aria-label={`New-session default: ${skill.displayName}`}
-                    checked={defaults?.choices[catalogSkillChoiceKey(skill)]?.selected ?? false}
+                    checked={defaults?.choices[choiceKey(skill)]?.selected ?? false}
                     onChange={(enabled) => handleToggle(skill, enabled)}
                     disabled={
-                      !settings ||
-                      defaults?.version !== 1 ||
-                      togglingId === catalogSkillChoiceKey(skill)
+                      !settings || defaults?.version !== 1 || togglingId === choiceKey(skill)
                     }
                   />
                 </div>

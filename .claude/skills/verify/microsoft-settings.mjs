@@ -90,7 +90,7 @@ try {
     await popup.close();
     await page.getByRole('status').waitFor({ state: 'hidden' });
   };
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=connections`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=accounts`);
   await page.getByRole('button', { name: 'Connect Google', exact: true }).waitFor();
   await page.getByText('No accounts connected.', { exact: true }).waitFor();
   await shot('empty');

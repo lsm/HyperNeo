@@ -73,7 +73,7 @@ beforeEach(() => {
     throw new Error(`Unexpected operation ${name}`);
   });
   navSectionSignal.value = 'settings';
-  settingsSectionSignal.value = 'connections' as SettingsSection;
+  settingsSectionSignal.value = 'accounts' as SettingsSection;
   currentSessionIdSignal.value = null;
   currentSpaceIdSignal.value = null;
   currentSpaceCanonicalIdSignal.value = null;

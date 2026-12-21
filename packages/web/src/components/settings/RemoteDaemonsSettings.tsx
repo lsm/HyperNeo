@@ -32,19 +32,19 @@ type ProbeResult =
 const DAEMON_ID_PATTERN = /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/;
 
 export function validateAttachForm(daemonId: string, url: string): string | null {
-  if (!daemonId) return 'Daemon id is required';
+  if (!daemonId) return 'Name is required';
   if (!DAEMON_ID_PATTERN.test(daemonId)) {
-    return 'Daemon id must start with a letter or digit and use only letters, digits, . _ or -';
+    return 'Name must start with a letter or digit and use only letters, digits, . _ or -';
   }
   if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
-    return 'URL must be a ws:// or wss:// MessageHub endpoint';
+    return 'Address must start with ws:// or wss://';
   }
   return null;
 }
 
 function validateProbeUrl(url: string): string | null {
   if (!url.startsWith('ws://') && !url.startsWith('wss://')) {
-    return 'URL must be a ws:// or wss:// MessageHub endpoint';
+    return 'Address must start with ws:// or wss://';
   }
   return null;
 }
@@ -145,7 +145,7 @@ export function RemoteDaemonsSettings() {
     if (!edit || savingEdit) return;
     const displayName = edit.displayName.trim();
     const endpoint = edit.url.trim();
-    const problem = displayName ? validateProbeUrl(endpoint) : 'Display name is required';
+    const problem = displayName ? validateProbeUrl(endpoint) : 'Name is required';
     setEditError(problem);
     if (problem) return;
     try {
@@ -198,17 +198,15 @@ export function RemoteDaemonsSettings() {
   return (
     <SettingsSection title="Remote Daemons">
       <div class="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-fg-soft">
-        Attachments are saved in this daemon's settings and restored when it restarts. Enter a
-        pairing code when the remote daemon requires authentication. Without a code, the connection
-        is not authenticated and is opened only when first used. Attach only daemons on a private
-        network such as Tailscale.
+        Connect another HyperNeo on a private network such as Tailscale. Add its pairing code so the
+        connection is signed in. Connections are kept after a restart.
       </div>
 
       <div class="space-y-3 rounded-xl border border-line bg-surface p-4">
         <div class="flex flex-col gap-3 sm:flex-row">
           <div class="sm:w-48">
             <label class="mb-1 block text-xs text-fg-muted" for="remote-daemon-id">
-              Daemon id
+              Name
             </label>
             <input
               id="remote-daemon-id"
@@ -220,7 +218,7 @@ export function RemoteDaemonsSettings() {
           </div>
           <div class="flex-1 min-w-0">
             <label class="mb-1 block text-xs text-fg-muted" for="remote-daemon-url">
-              MessageHub URL
+              Address
             </label>
             <input
               id="remote-daemon-url"
@@ -343,7 +341,7 @@ export function RemoteDaemonsSettings() {
               void handleEdit();
             }}
           >
-            <FormField label="Display name">
+            <FormField label="Name">
               <input
                 class={FORM_CONTROL_CLASS}
                 maxLength={80}
@@ -352,7 +350,7 @@ export function RemoteDaemonsSettings() {
                 onInput={(e) => setEdit({ ...edit, displayName: e.currentTarget.value })}
               />
             </FormField>
-            <FormField label="MessageHub URL">
+            <FormField label="Address">
               <input
                 class={cn(FORM_CONTROL_CLASS, 'font-mono')}
                 value={edit.url}

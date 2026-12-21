@@ -28,7 +28,7 @@ try {
   assert.equal(paired.status(), 200);
   const toggle = page.getByRole('switch', { name: 'Collapse older desktop observations' });
   const open = async () => {
-    await page.goto(`http://127.0.0.1:${port}/settings?tab=harness`);
+    await page.goto(`http://127.0.0.1:${port}/settings?tab=sessions`);
     await toggle.waitFor({ timeout: 30000 });
     await page.waitForTimeout(800);
   };
