@@ -68,35 +68,43 @@ try {
   const base = `http://127.0.0.1:${app.server.port}`;
   const credential = readLocalCredential(join(data, 'local-rpc.credential'));
   assert(credential);
-  const request = (originHeader: string, headers: Record<string, string> = {}) =>
-    fetch(`${base}/pair2/request`, {
+  const request = (
+    originHeader: string,
+    headers: Record<string, string> = {},
+    path = '/pair2/request'
+  ) =>
+    fetch(`${base}${path}`, {
       method: 'POST',
       headers: { origin: originHeader, authorization: `Bearer ${credential}`, ...headers },
       body: '{}',
       signal,
     });
-  const local = await request(base);
-  assert.equal(local.status, 200);
-  const first = await local.json();
-  assert(first.relay, 'A paired loopback request should receive relay QR fields');
+  assert.equal(
+    (await request(base, {}, '/pair2/request?relayOnly=1')).status,
+    404,
+    'Relay-only QR stays unavailable before redemption is wired'
+  );
+  const local = await (await request(base)).json();
+  assert(local.ticket);
+  assert.equal(local.relay, undefined);
+  const secure = 'https://proof.example';
+  app.settingsManager.updateGlobalSettings({ allowedHosts: ['proof.example'] });
+  const secureRequest = () =>
+    request(secure, {
+      host: 'proof.example',
+      'x-forwarded-proto': 'https',
+    });
+  const first = await (await secureRequest()).json();
+  assert(first.relay, 'A paired HTTPS request should receive relay QR fields');
   assert.equal(first.relay.version, 0);
   assert.equal(first.relay.relay_host, new URL(origin).host);
   for (const name of ['e_id', 'e_signing_key', 'e_encryption_key', 'credential_id', 'r', 'p'])
     assert.match(first.relay[name], /^[a-f0-9]{64}$/);
   assert(!JSON.stringify(first).includes(token));
-  const next = await (await request(base)).json();
+  const next = await (await secureRequest()).json();
   assert.equal(next.relay.e_id, first.relay.e_id);
   for (const name of ['credential_id', 'r', 'p'])
     assert.notEqual(next.relay[name], first.relay[name]);
-  const secure = 'https://proof.example';
-  app.settingsManager.updateGlobalSettings({ allowedHosts: ['proof.example'] });
-  const onHttps = await (
-    await request(secure, {
-      host: 'proof.example',
-      'x-forwarded-proto': 'https',
-    })
-  ).json();
-  assert.equal(onHttps.relay.e_id, first.relay.e_id);
   const insecure = await (await request('http://lan.example', { host: 'lan.example' })).json();
   assert(insecure.ticket);
   assert.equal(insecure.relay, undefined);
@@ -111,22 +119,23 @@ try {
       })
     ).json();
   const relayOnly = { kind: 'human', confirm: 'two-way', qr: 'relay-only' };
-  const terminal = await door('device.pair.create', relayOnly);
+  const blocked = await door('device.pair.create', relayOnly);
+  assert.equal(blocked.kind, 'completed');
+  assert.equal(blocked.value.ok, false);
+  assert.match(blocked.value.reason, /HTTPS Tailscale address/);
+  const combined = { ...relayOnly, qr: 'combined', address: secure };
+  const terminal = await door('device.pair.create', combined);
   assert.equal(terminal.kind, 'completed');
   assert(terminal.value.ok);
   assert.equal(terminal.value.relay.e_id, first.relay.e_id);
   assert.match(terminal.value.code, /^[A-Z2-9]+$/);
   assert.equal(registrations, 1, 'Settings and the local terminal share relay registration');
-  const beforeOutage = await door('device.pair.pending', {});
-  assert.equal(beforeOutage.kind, 'completed');
-  assert(beforeOutage.value.ok);
   await writeFile(tokenFile, 'invalid-proof-token');
-  const unavailable = await door('device.pair.create', relayOnly);
-  assert.equal(unavailable.kind, 'completed');
-  assert.equal(unavailable.value.ok, false);
-  assert.match(unavailable.value.reason, /relay invitation is available/);
-  const afterOutage = await door('device.pair.pending', {});
-  assert.deepEqual(afterOutage, beforeOutage, 'Relay failure leaves no live terminal pairing code');
+  const addressOnly = await door('device.pair.create', combined);
+  assert.equal(addressOnly.kind, 'completed');
+  assert(addressOnly.value.ok);
+  assert.equal(addressOnly.value.relay, undefined);
+  assert.match(addressOnly.value.code, /^[A-Z2-9]+$/);
   await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
   if (process.env.VERIFY_BROWSER) {
@@ -138,7 +147,7 @@ try {
     await verifyRelayEnrollmentPage(run, credential, first.relay.e_id);
   }
   process.stdout.write(
-    `Verified relay QR fields on loopback, trusted HTTPS and the local terminal, plus plain HTTP fallback. Registrations: ${registrations}. Pending codes after unavailable relay: ${afterOutage.value.pending.length}.\n`
+    `Verified combined QR fields on trusted HTTPS and the local terminal, plus address pairing on plain HTTP and during a relay outage. Registrations: ${registrations}.\n`
   );
 } finally {
   globalThis.fetch = originalFetch;
