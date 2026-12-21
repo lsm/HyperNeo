@@ -7,6 +7,10 @@ import { relayEnrollmentFor } from '../../../../src/lib/relay/relay-enrollment.t
 import { Database } from '../../../../src/storage/database.ts';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
 import { PairingRequestRepository } from '../../../../src/storage/repositories/pairing-request-repository.ts';
+import {
+  commitRelayQrPin,
+  readLiveRelayQr,
+} from '../../../../src/storage/repositories/relay-qr-repository.ts';
 
 describe('relayEnrollmentFor', () => {
   let data: string;
@@ -34,7 +38,8 @@ describe('relayEnrollmentFor', () => {
     const db = new Database(':memory:');
     databases.push(db);
     await db.initialize(createReactiveDatabase(db));
-    const draft = () => new PairingRequestRepository(db.getDatabase()).createRequest(Date.now());
+    const draft = (now = Date.now()) =>
+      new PairingRequestRepository(db.getDatabase()).createRequest(now);
     return { db, draft };
   }
 
@@ -112,5 +117,38 @@ describe('relayEnrollmentFor', () => {
     const target = draft();
     new PairingRequestRepository(db.getDatabase()).cancelRequest(target.requestId, Date.now());
     expect(await relayEnrollmentFor(db)!.issue(target)).toBeUndefined();
+  });
+
+  it('allows a replacement phone invitation at the previous ticket expiry', async () => {
+    observeRelay();
+    const { db, draft } = await createStore();
+    const now = Date.now();
+    const target = draft(now - 1000);
+    const enrollment = relayEnrollmentFor(db)!;
+    const first = (await enrollment.issue(target))!;
+    const replacement = (await enrollment.issue(draft(now)))!;
+    const peer = {
+      host: first.relay_host,
+      peerId: 'ab'.repeat(32),
+      peerKey: 'cd'.repeat(32),
+      signature: 'ef'.repeat(64),
+    };
+    expect(
+      await db.gateway.run(commitRelayQrPin, { ...peer, credential: first.credential_id, now })
+    ).toBe(true);
+    const confirmReplacement = (now: number) =>
+      db.gateway.run(commitRelayQrPin, { ...peer, credential: replacement.credential_id, now });
+    expect(await confirmReplacement(target.expiresAt - 1)).toBe(false);
+    expect(await confirmReplacement(target.expiresAt)).toBe(true);
+    expect(
+      await db.gateway.run(readLiveRelayQr, { host: peer.host, now: target.expiresAt })
+    ).toEqual([
+      {
+        credential_id: replacement.credential_id,
+        peer_id: peer.peerId,
+        psk: null,
+        signature: peer.signature,
+      },
+    ]);
   });
 });
