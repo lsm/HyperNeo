@@ -70,3 +70,16 @@ test('Settings shows the affected client, its version, and the concrete failure'
   expect(screen.getByText(/2.0.0/)).toBeTruthy();
   expect(screen.getByText('Unverified version')).toBeTruthy();
 });
+
+test('with no results yet it offers Check now instead of a stuck starting message', async () => {
+  (globalSettings as { value: unknown }).value = null;
+  let finish: (value: unknown) => void = () => {};
+  request.mockImplementation(() => new Promise((resolve) => (finish = resolve)));
+  render(<DriverHealthSettings />);
+  expect(screen.getByText('No results yet. Select Check now to check them.')).toBeTruthy();
+  expect(screen.queryByText('Health checks are starting.')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+  expect(await screen.findByText('Checking worker clients…')).toBeTruthy();
+  await act(async () => finish({ ok: true, health: {} }));
+  expect(screen.getByText('No results yet. Select Check now to check them.')).toBeTruthy();
+});

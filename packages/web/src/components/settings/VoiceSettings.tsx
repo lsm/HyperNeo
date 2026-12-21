@@ -177,8 +177,12 @@ export function VoiceSettings() {
   const hosts = [
     ...new Set(
       [
-        draft.recorded?.endpoint ?? draft.endpoint,
-        draft.live?.endpoint ?? draft.streamEndpoint,
+        ...(draft.enabled
+          ? [
+              draft.recorded?.endpoint ?? draft.endpoint,
+              draft.live?.endpoint ?? draft.streamEndpoint,
+            ]
+          : []),
         draft.speech?.endpoint,
       ].flatMap((endpoint) => {
         try {
@@ -273,323 +277,355 @@ export function VoiceSettings() {
   };
 
   return (
-    <SettingsSection title="Voice Input">
-      <SettingsGroup>
-        <SettingsRow
-          label="Enable voice input"
-          description="Show a mic button in the composer and transcribe recorded WAV audio."
-        >
-          <SettingsToggle
-            checked={draft.enabled}
-            onChange={(enabled) => patch({ enabled })}
-            disabled={saving}
-          />
-        </SettingsRow>
-
-        <SettingsRow label="Preset" description="Prefill endpoint and model for common backends.">
-          <div class="flex gap-2">
-            <button
-              type="button"
-              onClick={() => applyPreset('openai')}
-              disabled={saving}
-              class="rounded-md border border-line px-2.5 py-1 text-xs text-fg-soft transition-colors hover:bg-fill-soft hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              OpenAI
-            </button>
-            <button
-              type="button"
-              onClick={() => applyPreset('local')}
-              disabled={saving}
-              class="rounded-md border border-line px-2.5 py-1 text-xs text-fg-soft transition-colors hover:bg-fill-soft hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Local / custom
-            </button>
-          </div>
-        </SettingsRow>
-
-        <SettingsRow label="Recorded provider" layout="stacked">
-          <select
-            aria-label="Recorded provider"
-            value={recorded.provider}
-            disabled={saving}
-            onChange={(event) =>
-              void save(patchPart('recorded', 'provider', event.currentTarget.value))
-            }
-            class={FORM_CONTROL_CLASS}
-          >
-            <option value="openai">OpenAI compatible</option>
-            <option value="deepgram">Deepgram</option>
-          </select>
-        </SettingsRow>
-
-        <SettingsRow
-          label="Batch endpoint"
-          description="Full HTTP or HTTPS URL for batch transcription. Used exactly as entered."
-          layout="stacked"
-        >
-          <input
-            type="url"
-            aria-label="Batch endpoint"
-            value={recorded.endpoint}
-            disabled={saving}
-            onInput={(event) => patchPart('recorded', 'endpoint', event.currentTarget.value)}
-            onBlur={(event) => savePartOnBlur('recorded', 'endpoint', event.currentTarget.value)}
-            placeholder="https://api.openai.com/v1/audio/transcriptions"
-            class={FORM_CONTROL_CLASS}
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Recorded model"
-          description="Model names vary by backend."
-          layout="stacked"
-        >
-          <input
-            type="text"
-            aria-label="Recorded model"
-            value={recorded.model}
-            disabled={saving}
-            onInput={(event) => patchPart('recorded', 'model', event.currentTarget.value)}
-            onBlur={(event) => savePartOnBlur('recorded', 'model', event.currentTarget.value)}
-            placeholder="whisper-1"
-            class={FORM_CONTROL_CLASS}
-          />
-        </SettingsRow>
-
-        <SettingsRow label="Live provider" layout="stacked">
-          <select
-            aria-label="Live provider"
-            value={live.provider}
-            disabled={saving}
-            onChange={(event) =>
-              void save(patchPart('live', 'provider', event.currentTarget.value))
-            }
-            class={FORM_CONTROL_CLASS}
-          >
-            <option value="deepgram">Deepgram</option>
-            <option value="openai-realtime">OpenAI Realtime</option>
-          </select>
-        </SettingsRow>
-
-        <SettingsRow
-          label="Live endpoint"
-          description="Full WebSocket URL for live transcription. Leave empty for batch only."
-          layout="stacked"
-        >
-          <input
-            type="url"
-            aria-label="Live endpoint"
-            value={live.endpoint}
-            disabled={saving}
-            onInput={(event) => patchPart('live', 'endpoint', event.currentTarget.value)}
-            onBlur={(event) => savePartOnBlur('live', 'endpoint', event.currentTarget.value)}
-            placeholder="wss://asr.example.com/v1/listen"
-            class={FORM_CONTROL_CLASS}
-          />
-        </SettingsRow>
-
-        <SettingsRow label="Speech provider" layout="stacked">
-          <select
-            aria-label="Speech provider"
-            value={speech.provider}
-            disabled={saving}
-            onChange={(event) =>
-              void save(patchPart('speech', 'provider', event.currentTarget.value))
-            }
-            class={FORM_CONTROL_CLASS}
-          >
-            <option value="openai">OpenAI compatible</option>
-            <option value="deepgram">Deepgram</option>
-          </select>
-        </SettingsRow>
-        {(['endpoint', 'model', 'voice'] as const).map((field) => (
-          <SettingsRow key={field} label={`Speech ${field}`} layout="stacked">
-            <input
-              {...(field === 'endpoint' ? { type: 'url' as const } : { type: 'text' as const })}
-              aria-label={`Speech ${field}`}
-              value={speech[field] ?? ''}
-              disabled={saving}
-              onInput={(event) => patchPart('speech', field, event.currentTarget.value)}
-              onBlur={(event) => savePartOnBlur('speech', field, event.currentTarget.value)}
-              class={FORM_CONTROL_CLASS}
-            />
-          </SettingsRow>
-        ))}
-        {hosts.map((host) => (
-          <SettingsRow
-            key={host}
-            label={`API key for ${host}`}
-            layout="stacked"
-            description="Optional. Saved securely for this host."
-          >
-            <div class="space-y-2">
-              <input
-                type="password"
-                aria-label={`API key for ${host}`}
-                value={hostKeys[host] ?? ''}
-                disabled={saving}
-                autoComplete="new-password"
-                class={FORM_CONTROL_CLASS}
-                onInput={(event) => {
-                  const value = event.currentTarget.value;
-                  setHostKeys((keys) => ({ ...keys, [host]: value }));
-                }}
-                onBlur={(event) => {
-                  if (
-                    event.relatedTarget instanceof HTMLElement &&
-                    event.relatedTarget.getAttribute('aria-label') === `Remove API key for ${host}`
-                  )
-                    return;
-                  const key = event.currentTarget.value.trim();
-                  if (key) saveHostKey(host, key);
-                }}
-              />
-              <button
-                type="button"
-                aria-label={`Remove API key for ${host}`}
-                onPointerDown={(event) => event.preventDefault()}
-                disabled={saving}
-                onClick={() => saveHostKey(host)}
-                class="rounded-md border border-danger/40 px-2 py-1 text-xs text-danger-soft transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                Remove key
-              </button>
-            </div>
-          </SettingsRow>
-        ))}
-
-        {draft.hasApiKey && (
-          <SettingsRow
-            label="Legacy API key"
-            description="Key saved for the batch endpoint using the previous settings. You can replace or remove it here."
-            layout="stacked"
-          >
-            <div class="space-y-2">
-              <input
-                type="password"
-                value={draft.apiKey ?? ''}
-                disabled={saving}
-                onInput={(event) => setDraft({ ...draft, apiKey: event.currentTarget.value })}
-                onBlur={() => {
-                  const apiKey = draft.apiKey?.trim();
-                  if (apiKey) void save({ ...draft, apiKey }, { silent: true });
-                }}
-                placeholder="sk-..."
-                class={FORM_CONTROL_CLASS}
-              />
-              {draft.hasApiKey &&
-                !draft.apiKey &&
-                (() => {
-                  const hostOf = (url: string) => {
-                    try {
-                      return new URL(url.trim()).host;
-                    } catch {
-                      return url.trim();
-                    }
-                  };
-                  const keyScopedElsewhere =
-                    draft.apiKeyEndpoint &&
-                    draft.endpoint.trim() &&
-                    hostOf(draft.apiKeyEndpoint) !== hostOf(draft.endpoint);
-                  return (
-                    <div class="flex items-center justify-between gap-3">
-                      <div
-                        class={keyScopedElsewhere ? 'text-xs text-warning' : 'text-xs text-success'}
-                      >
-                        {keyScopedElsewhere
-                          ? 'Saved key is scoped to a different host. Re-enter it for this endpoint.'
-                          : 'Key saved. Enter a new key to replace it.'}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          void removeKey();
-                        }}
-                        disabled={saving}
-                        class="rounded-md border border-danger/40 px-2 py-1 text-xs text-danger-soft transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
-                      >
-                        Remove key
-                      </button>
-                    </div>
-                  );
-                })()}
-            </div>
-          </SettingsRow>
-        )}
-        <SettingsRow
-          label="Allow insecure TLS"
-          description="Only enable for trusted self-signed local gateways."
-        >
-          <SettingsToggle
-            checked={draft.allowInsecureTls ?? false}
-            onChange={(allowInsecureTls) => patch({ allowInsecureTls })}
-            disabled={saving}
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Allow private/LAN endpoints"
-          description="Only enable for trusted local ASR servers on private networks."
-        >
-          <SettingsToggle
-            checked={draft.allowPrivateNetwork ?? false}
-            onChange={(allowPrivateNetwork) => patch({ allowPrivateNetwork })}
-            disabled={saving}
-          />
-        </SettingsRow>
-
-        <SettingsRow label="Test connection" description="Sends a short silent WAV to the backend.">
-          <button
-            type="button"
-            onClick={() => {
-              void testConnection();
-            }}
-            disabled={testing || saving || !draft.enabled}
-            class="rounded-md bg-accent-hover px-2.5 py-1 text-xs font-medium text-accent-fg transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {testing ? 'Testing…' : 'Test connection'}
-          </button>
-        </SettingsRow>
-      </SettingsGroup>
-      <details class="mt-4 rounded-xl border border-line">
-        <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-fg">Advanced</summary>
+    <>
+      <SettingsSection title="Voice Input">
         <SettingsGroup>
           <SettingsRow
-            label="Mode"
-            description="Auto uses live transcription when a route exists and falls back to batch without a route. Batch always uses batch. Streaming can only be chosen once a live endpoint route exists."
-            layout="stacked"
+            label="Enable voice input"
+            description="Show a mic button in the composer and transcribe recorded WAV audio."
           >
-            <select
-              aria-label="Voice mode"
-              value={draft.mode ?? 'auto'}
+            <SettingsToggle
+              checked={draft.enabled}
+              onChange={(enabled) => patch({ enabled })}
               disabled={saving}
-              onChange={(event) => {
-                const mode = event.currentTarget.value as VoiceMode;
-                if (mode === 'streaming' && !liveRoute) {
-                  event.currentTarget.value = draft.mode ?? 'auto';
-                  toast.error('Set a supported live endpoint route before choosing streaming.');
-                  return;
-                }
-                patch({ mode });
-              }}
+            />
+          </SettingsRow>
+          {draft.enabled && (
+            <>
+              <SettingsRow
+                label="Preset"
+                description="Prefill endpoint and model for common backends."
+              >
+                <div class="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => applyPreset('openai')}
+                    disabled={saving}
+                    class="rounded-md border border-line px-2.5 py-1 text-xs text-fg-soft transition-colors hover:bg-fill-soft hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    OpenAI
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => applyPreset('local')}
+                    disabled={saving}
+                    class="rounded-md border border-line px-2.5 py-1 text-xs text-fg-soft transition-colors hover:bg-fill-soft hover:text-fg disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Local / custom
+                  </button>
+                </div>
+              </SettingsRow>
+
+              <SettingsRow label="Transcription service" layout="stacked">
+                <select
+                  aria-label="Transcription service"
+                  value={recorded.provider}
+                  disabled={saving}
+                  onChange={(event) =>
+                    void save(patchPart('recorded', 'provider', event.currentTarget.value))
+                  }
+                  class={FORM_CONTROL_CLASS}
+                >
+                  <option value="openai">OpenAI compatible</option>
+                  <option value="deepgram">Deepgram</option>
+                </select>
+              </SettingsRow>
+
+              <SettingsRow
+                label="Transcription endpoint"
+                description="Full HTTP or HTTPS URL for batch transcription. Used exactly as entered."
+                layout="stacked"
+              >
+                <input
+                  type="url"
+                  aria-label="Transcription endpoint"
+                  value={recorded.endpoint}
+                  disabled={saving}
+                  onInput={(event) => patchPart('recorded', 'endpoint', event.currentTarget.value)}
+                  onBlur={(event) =>
+                    savePartOnBlur('recorded', 'endpoint', event.currentTarget.value)
+                  }
+                  placeholder="https://api.openai.com/v1/audio/transcriptions"
+                  class={FORM_CONTROL_CLASS}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Transcription model"
+                description="Model names vary by backend."
+                layout="stacked"
+              >
+                <input
+                  type="text"
+                  aria-label="Transcription model"
+                  value={recorded.model}
+                  disabled={saving}
+                  onInput={(event) => patchPart('recorded', 'model', event.currentTarget.value)}
+                  onBlur={(event) => savePartOnBlur('recorded', 'model', event.currentTarget.value)}
+                  placeholder="whisper-1"
+                  class={FORM_CONTROL_CLASS}
+                />
+              </SettingsRow>
+
+              <SettingsRow label="Live transcription service" layout="stacked">
+                <select
+                  aria-label="Live transcription service"
+                  value={live.provider}
+                  disabled={saving}
+                  onChange={(event) =>
+                    void save(patchPart('live', 'provider', event.currentTarget.value))
+                  }
+                  class={FORM_CONTROL_CLASS}
+                >
+                  <option value="deepgram">Deepgram</option>
+                  <option value="openai-realtime">OpenAI Realtime</option>
+                </select>
+              </SettingsRow>
+
+              <SettingsRow
+                label="Live transcription endpoint"
+                description="Full WebSocket URL for live transcription. Leave empty for batch only."
+                layout="stacked"
+              >
+                <input
+                  type="url"
+                  aria-label="Live transcription endpoint"
+                  value={live.endpoint}
+                  disabled={saving}
+                  onInput={(event) => patchPart('live', 'endpoint', event.currentTarget.value)}
+                  onBlur={(event) => savePartOnBlur('live', 'endpoint', event.currentTarget.value)}
+                  placeholder="wss://asr.example.com/v1/listen"
+                  class={FORM_CONTROL_CLASS}
+                />
+              </SettingsRow>
+
+              {draft.hasApiKey && (
+                <SettingsRow
+                  label="Legacy API key"
+                  description="Key saved for the batch endpoint using the previous settings. You can replace or remove it here."
+                  layout="stacked"
+                >
+                  <div class="space-y-2">
+                    <input
+                      type="password"
+                      value={draft.apiKey ?? ''}
+                      disabled={saving}
+                      onInput={(event) => setDraft({ ...draft, apiKey: event.currentTarget.value })}
+                      onBlur={() => {
+                        const apiKey = draft.apiKey?.trim();
+                        if (apiKey) void save({ ...draft, apiKey }, { silent: true });
+                      }}
+                      placeholder="sk-..."
+                      class={FORM_CONTROL_CLASS}
+                    />
+                    {draft.hasApiKey &&
+                      !draft.apiKey &&
+                      (() => {
+                        const hostOf = (url: string) => {
+                          try {
+                            return new URL(url.trim()).host;
+                          } catch {
+                            return url.trim();
+                          }
+                        };
+                        const keyScopedElsewhere =
+                          draft.apiKeyEndpoint &&
+                          draft.endpoint.trim() &&
+                          hostOf(draft.apiKeyEndpoint) !== hostOf(draft.endpoint);
+                        return (
+                          <div class="flex items-center justify-between gap-3">
+                            <div
+                              class={
+                                keyScopedElsewhere ? 'text-xs text-warning' : 'text-xs text-success'
+                              }
+                            >
+                              {keyScopedElsewhere
+                                ? 'Saved key is scoped to a different host. Re-enter it for this endpoint.'
+                                : 'Key saved. Enter a new key to replace it.'}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void removeKey();
+                              }}
+                              disabled={saving}
+                              class="rounded-md border border-danger/40 px-2 py-1 text-xs text-danger-soft transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+                              Remove key
+                            </button>
+                          </div>
+                        );
+                      })()}
+                  </div>
+                </SettingsRow>
+              )}
+              <SettingsRow
+                label="Test connection"
+                description="Sends a short silent WAV to the backend."
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    void testConnection();
+                  }}
+                  disabled={testing || saving || !draft.enabled}
+                  class="rounded-md bg-accent-hover px-2.5 py-1 text-xs font-medium text-accent-fg transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {testing ? 'Testing…' : 'Test connection'}
+                </button>
+              </SettingsRow>
+            </>
+          )}
+        </SettingsGroup>
+        {draft.enabled && (
+          <details class="mt-4 rounded-xl border border-line">
+            <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-fg">Advanced</summary>
+            <SettingsGroup>
+              <SettingsRow
+                label="Mode"
+                description="Auto uses live transcription when a route exists and falls back to batch without a route. Batch always uses batch. Streaming can only be chosen once a live endpoint route exists."
+                layout="stacked"
+              >
+                <select
+                  aria-label="Voice mode"
+                  value={draft.mode ?? 'auto'}
+                  disabled={saving}
+                  onChange={(event) => {
+                    const mode = event.currentTarget.value as VoiceMode;
+                    if (mode === 'streaming' && !liveRoute) {
+                      event.currentTarget.value = draft.mode ?? 'auto';
+                      toast.error('Set a supported live endpoint route before choosing streaming.');
+                      return;
+                    }
+                    patch({ mode });
+                  }}
+                  class={FORM_CONTROL_CLASS}
+                >
+                  <option value="auto">Auto</option>
+                  <option value="batch">Batch</option>
+                  <option value="streaming" disabled={!liveRoute && draft.mode !== 'streaming'}>
+                    Streaming{!liveRoute ? ' (needs a live endpoint route)' : ''}
+                  </option>
+                </select>
+                {draft.mode === 'streaming' && !liveRoute && (
+                  <p class="text-xs text-warning mt-2">
+                    {settings.streamEndpoint?.trim()
+                      ? 'The saved streaming mode has no supported live route; streaming will be refused.'
+                      : 'The saved streaming mode has no live endpoint; voice falls back to batch.'}
+                  </p>
+                )}
+              </SettingsRow>
+              <SettingsRow
+                label="Allow insecure TLS"
+                description="Only enable for trusted self-signed local gateways."
+              >
+                <SettingsToggle
+                  checked={draft.allowInsecureTls ?? false}
+                  onChange={(allowInsecureTls) => patch({ allowInsecureTls })}
+                  disabled={saving}
+                />
+              </SettingsRow>
+
+              <SettingsRow
+                label="Allow private/LAN endpoints"
+                description="Only enable for trusted local ASR servers on private networks."
+              >
+                <SettingsToggle
+                  checked={draft.allowPrivateNetwork ?? false}
+                  onChange={(allowPrivateNetwork) => patch({ allowPrivateNetwork })}
+                  disabled={saving}
+                />
+              </SettingsRow>
+            </SettingsGroup>
+          </details>
+        )}
+      </SettingsSection>
+      <SettingsSection
+        title="Spoken replies"
+        description="Where Neo sends its replies to be read aloud. Works even when voice input is off."
+      >
+        <SettingsGroup>
+          <SettingsRow label="Spoken replies service" layout="stacked">
+            <select
+              aria-label="Spoken replies service"
+              value={speech.provider}
+              disabled={saving}
+              onChange={(event) =>
+                void save(patchPart('speech', 'provider', event.currentTarget.value))
+              }
               class={FORM_CONTROL_CLASS}
             >
-              <option value="auto">Auto</option>
-              <option value="batch">Batch</option>
-              <option value="streaming" disabled={!liveRoute && draft.mode !== 'streaming'}>
-                Streaming{!liveRoute ? ' (needs a live endpoint route)' : ''}
-              </option>
+              <option value="openai">OpenAI compatible</option>
+              <option value="deepgram">Deepgram</option>
             </select>
-            {draft.mode === 'streaming' && !liveRoute && (
-              <p class="text-xs text-warning mt-2">
-                {settings.streamEndpoint?.trim()
-                  ? 'The saved streaming mode has no supported live route; streaming will be refused.'
-                  : 'The saved streaming mode has no live endpoint; voice falls back to batch.'}
-              </p>
-            )}
           </SettingsRow>
+          {(['endpoint', 'model', 'voice'] as const).map((field) => (
+            <SettingsRow key={field} label={`Spoken replies ${field}`} layout="stacked">
+              <input
+                {...(field === 'endpoint' ? { type: 'url' as const } : { type: 'text' as const })}
+                aria-label={`Spoken replies ${field}`}
+                value={speech[field] ?? ''}
+                disabled={saving}
+                onInput={(event) => patchPart('speech', field, event.currentTarget.value)}
+                onBlur={(event) => savePartOnBlur('speech', field, event.currentTarget.value)}
+                class={FORM_CONTROL_CLASS}
+              />
+            </SettingsRow>
+          ))}
         </SettingsGroup>
-      </details>
-    </SettingsSection>
+      </SettingsSection>
+      {hosts.length > 0 && (
+        <SettingsSection
+          title="API keys"
+          description="Saved per host and shared by every service on that host."
+        >
+          <SettingsGroup>
+            {hosts.map((host) => (
+              <SettingsRow
+                key={host}
+                label={`API key for ${host}`}
+                layout="stacked"
+                description="Optional. Saved securely for this host."
+              >
+                <div class="space-y-2">
+                  <input
+                    type="password"
+                    aria-label={`API key for ${host}`}
+                    value={hostKeys[host] ?? ''}
+                    disabled={saving}
+                    autoComplete="new-password"
+                    class={FORM_CONTROL_CLASS}
+                    onInput={(event) => {
+                      const value = event.currentTarget.value;
+                      setHostKeys((keys) => ({ ...keys, [host]: value }));
+                    }}
+                    onBlur={(event) => {
+                      if (
+                        event.relatedTarget instanceof HTMLElement &&
+                        event.relatedTarget.getAttribute('aria-label') ===
+                          `Remove API key for ${host}`
+                      )
+                        return;
+                      const key = event.currentTarget.value.trim();
+                      if (key) saveHostKey(host, key);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    aria-label={`Remove API key for ${host}`}
+                    onPointerDown={(event) => event.preventDefault()}
+                    disabled={saving}
+                    onClick={() => saveHostKey(host)}
+                    class="rounded-md border border-danger/40 px-2 py-1 text-xs text-danger-soft transition-colors hover:bg-danger/10 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Remove key
+                  </button>
+                </div>
+              </SettingsRow>
+            ))}
+          </SettingsGroup>
+        </SettingsSection>
+      )}
+    </>
   );
 }

@@ -41,7 +41,7 @@ try {
     200
   );
   const beforeOpen = rpc('neo.snapshot').preferences;
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo-model`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=neo`);
   const section = page.getByRole('region', { name: 'Neo models', exact: true });
   await section.getByText('Follows default', { exact: false }).waitFor();
   assert.deepEqual(rpc('neo.snapshot').preferences, beforeOpen);
@@ -79,7 +79,7 @@ try {
   await page.reload();
   assert.equal(await section.getByLabel('Neo model 1 thinking', { exact: true }).inputValue(), 'high');
   for (const model of [first, second]) {
-    await section.getByRole('button', { name: 'Add Neo model', exact: true }).click();
+    await section.getByRole('button', { name: 'Add fallback model', exact: true }).click();
     await page.getByRole('button', { name: model.display_name, exact: true }).click();
     await ready();
   }

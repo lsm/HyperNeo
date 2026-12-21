@@ -38,7 +38,7 @@ function saved() {
   return server;
 }
 try {
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=app-mcp-servers`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=mcp-servers`);
   await page.getByRole('button', { name: 'Add MCP Server', exact: true }).click();
   await page.getByPlaceholder('e.g., my-mcp-server').fill('argv-recorder');
   await page.getByPlaceholder('e.g., npx', { exact: true }).fill(process.execPath);

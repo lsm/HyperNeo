@@ -121,7 +121,7 @@ try {
     writeFileSync(
       fixture,
       JSON.stringify({
-        url: `http://127.0.0.1:${preview.port}/settings?tab=neo-model`,
+        url: `http://127.0.0.1:${preview.port}/settings?tab=neo`,
         pairBase: `http://127.0.0.1:${app.server.port}`,
         pairCode: pair.code,
         evidence: join(run, 'evidence'),

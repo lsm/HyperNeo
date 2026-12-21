@@ -40,7 +40,7 @@ try {
   const health = (label) =>
     row().getByText(label, { exact: true }).waitFor({ timeout: 15000 });
   const open = async () => {
-    await page.goto(`${base}/settings?tab=app-mcp-servers`);
+    await page.goto(`${base}/settings?tab=mcp-servers`);
     await row().waitFor({ timeout: 30000 });
   };
   const shot = async (name) => {

@@ -22,6 +22,7 @@ try {
   const relayCode = JSON.parse(execFileSync('bash', ['-c', pendingCommand], { encoding: 'utf8' })).code;
   await page.goto(`${base}/settings?tab=devices`);
   await page.getByRole('button', { name: 'Allow Push relay' }).waitFor({ timeout: 30000 });
+  await page.locator('summary', { hasText: /^Advanced$/ }).click();
   result.unpairedRow = await page.getByText('https://evil.example').first().innerText();
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${run}/evidence/devices-1280.png`, fullPage: true });

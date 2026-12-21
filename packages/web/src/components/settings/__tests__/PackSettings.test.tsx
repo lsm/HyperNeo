@@ -14,7 +14,10 @@ vi.mock('../../../lib/connection-manager', () => ({
 vi.mock('../CodingPackSettings.tsx', () => ({
   CodingPackSettings: () => <section aria-label="Coding pack settings">Coding controls</section>,
 }));
-import { PackSettings } from '../PackSettings.tsx';
+vi.mock('../GitHubPollingSettings.tsx', () => ({
+  GitHubPollingSettings: () => <section aria-label="GitHub checks">Polling controls</section>,
+}));
+import { DelegationSettings, PackSettings } from '../PackSettings.tsx';
 
 const field = (
   label: readonly [string, string],
@@ -79,19 +82,26 @@ afterEach(() => {
 });
 
 async function page() {
-  render(<PackSettings />);
-  const ui = within(await screen.findByRole('region', { name: 'Delegation preferences' }));
+  render(<DelegationSettings />);
+  const ui = within(await screen.findByRole('region', { name: 'What Neo may do for you' }));
   await waitFor(() => expect(ui.queryByText('Loading…')).toBeNull());
   return ui;
 }
 
-test('shows delegation beside existing coding settings with conservative unsaved defaults', async () => {
-  const ui = await page();
+test('the coding pack page holds coding and GitHub settings, not delegation', () => {
+  render(<PackSettings />);
   expect(screen.getByRole('region', { name: 'Coding pack settings' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'GitHub checks' })).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'What Neo may do for you' })).toBeNull();
+});
+
+test('shows delegation with conservative unsaved defaults named as defaults', async () => {
+  const ui = await page();
   expect(ui.getAllByRole('combobox')).toHaveLength(6);
   expect(ui.getByRole('option', { name: 'I sign in' })).toBeTruthy();
+  expect(ui.getByRole('option', { name: 'Default: I sign in' })).toBeTruthy();
   expect(ui.getByRole('option', { name: 'Fill it, I press the last button' })).toBeTruthy();
-  expect(ui.getAllByText('Unanswered', { exact: true })).toHaveLength(6);
+  expect(ui.getAllByText('Default', { exact: true })).toHaveLength(6);
   expect(writes()).toHaveLength(0);
 });
 
@@ -146,8 +156,8 @@ test('does not claim a save when the exact global value fails readback', async (
 
 test('shows Chinese field names and choices', async () => {
   applyLanguage('zh-Hans');
-  render(<PackSettings />);
-  const ui = within(await screen.findByRole('region', { name: '委托偏好' }));
+  render(<DelegationSettings />);
+  const ui = within(await screen.findByRole('region', { name: 'Neo 可以替你做什么' }));
   await waitFor(() => expect(ui.getAllByRole('combobox')).toHaveLength(6));
   expect(ui.getByRole('combobox', { name: '需要我操作时用什么设备？' })).toBeTruthy();
   expect(ui.getByRole('option', { name: '只发到我的手机' })).toBeTruthy();
@@ -156,7 +166,7 @@ test('shows Chinese field names and choices', async () => {
 
 test('a disconnected page shows a reconnect error without writing settings', async () => {
   connection.ready = false;
-  render(<PackSettings />);
+  render(<DelegationSettings />);
   expect((await screen.findByRole('alert')).textContent).toContain('Reconnect');
   expect(writes()).toHaveLength(0);
 });
@@ -180,7 +190,7 @@ test('renders field and choice labels supplied by the pack preferences response'
   expect(ui.getByRole('option', { name: 'Pack-provided choice' })).toBeTruthy();
 });
 
-test('shows an unanswered field when its declaration has no choice labels', async () => {
+test('shows a not-set field when its declaration has no choice labels', async () => {
   request.mockResolvedValue({
     preferences: [],
     declarations: {
@@ -189,12 +199,11 @@ test('shows an unanswered field when its declaration has no choice labels', asyn
   });
   const ui = await page();
   expect(ui.getByRole('combobox', { name: 'Empty choices' })).toBeTruthy();
-  expect(ui.getByRole('option', { name: 'Unanswered' })).toBeTruthy();
+  expect(ui.getByRole('option', { name: 'Not set' })).toBeTruthy();
 });
 
 test('keeps settings usable when an older daemon returns no declarations', async () => {
   request.mockResolvedValue({ preferences: [] });
   const ui = await page();
   expect(ui.queryAllByRole('combobox')).toHaveLength(0);
-  expect(screen.getByRole('region', { name: 'Coding pack settings' })).toBeTruthy();
 });

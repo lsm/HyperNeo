@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'preact/hooks';
 import type { PermissionMode, SettingSource } from '@hyperneo/shared';
+import { PERMISSION_MODE_LABELS } from '@hyperneo/shared/types/permission-labels';
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { globalSettings } from '../../lib/state.ts';
 import { toast } from '../../lib/toast.ts';
@@ -7,16 +8,16 @@ import { FORM_CHECKBOX_CLASS } from '../ui/FormField.tsx';
 import { SettingsGroup, SettingsRow, SettingsSection, SettingsSelect } from './SettingsSection.tsx';
 
 const PERMISSION_MODE_OPTIONS = [
-  { value: 'default', label: 'bypassPermissions (Default)' },
-  { value: 'acceptEdits', label: 'acceptEdits' },
-  { value: 'plan', label: 'plan' },
+  { value: 'default', label: `${PERMISSION_MODE_LABELS.bypassPermissions} (default)` },
+  { value: 'acceptEdits', label: PERMISSION_MODE_LABELS.acceptEdits },
+  { value: 'plan', label: PERMISSION_MODE_LABELS.plan },
 ];
 
 function permissionModeOptions(saved: string) {
   if (PERMISSION_MODE_OPTIONS.some((option) => option.value === saved))
     return PERMISSION_MODE_OPTIONS;
-  const label =
-    saved === 'bypassPermissions' ? saved : `${saved} (legacy, compatibility unconfirmed)`;
+  const name = PERMISSION_MODE_LABELS[saved as PermissionMode] ?? saved;
+  const label = saved === 'bypassPermissions' ? `${name} (saved)` : `${name} (older setting)`;
   return [...PERMISSION_MODE_OPTIONS, { value: saved, label }];
 }
 
@@ -72,7 +73,7 @@ export function HyperNeoSessionSettings() {
       <SettingsGroup>
         <SettingsRow
           label="Permission Mode"
-          description="Default or unset runs new HyperNeo SDK sessions with bypassPermissions."
+          description="How much new HyperNeo sessions may do without asking you. Running sessions keep theirs."
         >
           <SettingsSelect
             value={localPermissionMode}

@@ -19,10 +19,10 @@ afterEach(cleanup);
 describe('ConnectionsServicesPage', () => {
   it.each([
     ['providers', 'Providers'],
-    ['connections', 'Accounts'],
+    ['accounts', 'Accounts'],
     ['devices', 'Devices'],
     ['remote-daemons', 'Remote Daemons'],
-    ['exa', 'Advanced'],
+    ['web-search', 'Web search'],
   ] as const)('marks %s as the open tab and shows its panel', (section, label) => {
     render(
       <ConnectionsServicesPage section={section}>
@@ -35,7 +35,7 @@ describe('ConnectionsServicesPage', () => {
       'Accounts',
       'Devices',
       'Remote Daemons',
-      'Advanced',
+      'Web search',
     ]);
     expect(tabs.getByRole('button', { name: label }).getAttribute('aria-current')).toBe('page');
     expect(
@@ -68,7 +68,7 @@ describe('ConnectionsServicesPage', () => {
   it('labels the tabs in Chinese', () => {
     locale.value = 'zh-Hans';
     render(
-      <ConnectionsServicesPage section="connections">
+      <ConnectionsServicesPage section="accounts">
         <p>Panel</p>
       </ConnectionsServicesPage>
     );
@@ -80,11 +80,11 @@ describe('ConnectionsServicesPage', () => {
 describe('isConnectionsSection', () => {
   it.each<[SettingsSection, boolean]>([
     ['providers', true],
-    ['connections', true],
+    ['accounts', true],
     ['devices', true],
     ['remote-daemons', true],
-    ['exa', true],
-    ['harness', false],
+    ['web-search', true],
+    ['sessions', false],
   ])('%s is %s', (section, expected) => {
     expect(isConnectionsSection(section)).toBe(expected);
   });
