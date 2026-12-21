@@ -115,6 +115,26 @@ describe('the coding merge sign-off card', () => {
     expect(await ask(`Review ${url}. Reference: ${external}`)).toContain('ui_screenshots_required');
   });
 
+  test('opens a decision with a review option and a watched pull request reference', async () => {
+    let reads = 0;
+    const result = await checkUiCard(
+      {
+        kind: 'choice',
+        text: 'When should we decide?',
+        document: `Context: the review for ${url} is complete.`,
+        options: ['Decide now', 'Review after release'],
+        retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+      },
+      async () => {
+        reads++;
+        return { ok: true, data: { files: [{ path: 'Panel.tsx' }] } };
+      },
+      async () => ['o/r']
+    );
+    expect(result).toBeNull();
+    expect(reads).toBe(0);
+  });
+
   test('ignores discarded wording on daemon-rendered scope choices', async () => {
     expect(await checkUiCard({ kind: 'choice', designScope: true, text: 'UI review' })).toBeNull();
   });

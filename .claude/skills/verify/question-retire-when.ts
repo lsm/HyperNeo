@@ -238,6 +238,40 @@ exit 1
     assert.match((await rpc('neo.question.answer', { ...answer, questionId: conflict.question.id })).reason ?? '', /plan_signoff_is_daemon_owned/);
     await checkRetired(conflict.question.id);
     console.log('PASS: standalone approval scoped to its Neo, current head verified, stale card retired, unreadable head refused, and discard records no answer.');
+  } else if (process.argv.includes('--ui-card-admission')) {
+    const url = 'https://github.com/example/project/pull/77';
+    const retireWhen = { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } };
+    const todo = store.addTodo('ui-card-pr', 'ask', {
+      title: 'Track the linked PR', doneWhen: 'Merged', check: retireWhen, instruction: null, named: null,
+    }, at);
+    const screenshot = join(run, 'screen.png');
+    writeFileSync(join(run, 'bin/gh'), `#!/bin/sh
+if [ "$*" = "pr view ${url} --json body,files,labels,changedFiles,headRefOid,baseRefOid" ]; then
+  echo '{"files":[{"path":"Panel.tsx"}],"changedFiles":1}'
+  exit 0
+fi
+exit 1
+`, { mode: 0o700 });
+    const input = { askId: 'ask', kind: 'choice', todoId: todo.id, options: ['Yes', 'Later'] };
+    const review = { ...input, text: 'Please review the changes', nonApprovalPurpose: 'UI review' };
+    const rejected = await rpc('neo.question.ask', review);
+    assert.match(rejected.reason ?? '', /ui_screenshots_required/);
+    assert.equal((await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.length, 0);
+    const decision = await rpc('neo.question.ask', {
+      ...input,
+      text: 'When should we decide?',
+      document: `Context: the review for ${url} is complete.`,
+      nonApprovalPurpose: 'Release timing',
+      options: ['Decide now', 'Review after release'],
+    });
+    assert(decision.ok && decision.question, JSON.stringify(decision));
+    const shown = await rpc('neo.question.get', { questionId: decision.question.id });
+    assert.equal(shown.question?.state, 'open');
+    assert((await rpc('neo.question.answer', { questionId: decision.question.id, answer: 'Decide now' })).ok);
+    writeFileSync(screenshot, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/lQAAAABJRU5ErkJggg==', 'base64'));
+    const accepted = await rpc('neo.question.ask', { ...review, text: `Please review the changes: ${screenshot}` });
+    assert.equal(accepted.question?.state, 'open');
+    console.log('PASS: 1 decision opened and was answered, 1 UI review refused, 1 UI review opened with a screenshot.');
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);
