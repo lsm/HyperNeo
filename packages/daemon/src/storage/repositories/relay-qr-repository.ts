@@ -65,11 +65,18 @@ const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
   .input(['db', 'pin'])
   .pipe(
     (db: Database, { host, credential, peerId, peerKey, signature, now }: Pin) =>
-      db
-        .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, signature = ?
+      db.transaction(() => {
+        db.prepare(`DELETE FROM relay_qr_joins WHERE peer_id = ? AND NOT EXISTS (
+      SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = relay_qr_joins.credential_id
+      AND l.expires_at > ?)`).run(peerId, now);
+        return (
+          db
+            .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, signature = ?
       WHERE credential_id = (SELECT credential_id FROM relay_live_qr_joins
         WHERE relay_host = ? AND credential_id = ? AND expires_at > ? AND psk IS NOT NULL)`)
-        .run(peerId, peerKey, signature, host, credential, now).changes === 1,
+            .run(peerId, peerKey, signature, host, credential, now).changes === 1
+        );
+      })(),
     ['db', 'pin'],
     'saved'
   )
