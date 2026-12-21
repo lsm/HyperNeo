@@ -77481,6 +77481,9 @@
                     "outcome": {
                       "type": "string"
                     },
+                    "periodAt": {
+                      "type": "number"
+                    },
                     "skipReason": {
                       "type": [
                         "string",

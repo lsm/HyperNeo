@@ -152,6 +152,32 @@ describe('schedule.session.runs', () => {
     });
   });
 
+  test('a one-shot retry exposes its original period even when the first attempt is off the page', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = now + 60_000;
+    const { id } = scheduler.create({
+      target: { adapter: 'hyperneo', id: 'recipient' },
+      sourceKind: 'reminder',
+      sourceId: 'once',
+      note: 'Check the report',
+      cadence: { kind: 'once', at },
+      nudgeEvery: 1,
+      createdBySession: 'neo:root',
+    });
+    status = 'running';
+    await fire(id);
+    status = 'done';
+    const retry = await fire(id);
+
+    expect(retry).toBeGreaterThan(at);
+    const delivered = { periodAt: at, dueAt: retry, outcome: 'fired' };
+    expect(await runs(id, 1)).toMatchObject({ ok: true, runs: [delivered] });
+    expect(await runs(id)).toMatchObject({
+      ok: true,
+      runs: [delivered, { periodAt: at, dueAt: at, outcome: 'skipped_busy' }],
+    });
+  });
+
   test('a limit returns only the newest runs', async () => {
     const row = create('limited');
     await fire(row.id);
