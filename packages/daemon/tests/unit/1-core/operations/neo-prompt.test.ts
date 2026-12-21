@@ -24,7 +24,7 @@ describe('root Neo system prompt', () => {
     );
     expect(head).toContain('May I?');
     expect(head).toContain(
-      'money, account changes and sending or publishing outside still need a proposal card'
+      'anything the proposal rule below covers (money, accounts, sending outside, new directions or projects, session requests) still needs its card'
     );
   });
   test('routes named machines through their paired daemons without saved preferences', () => {
