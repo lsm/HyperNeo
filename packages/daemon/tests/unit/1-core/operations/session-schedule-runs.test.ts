@@ -71,6 +71,49 @@ describe('schedule.session.runs', () => {
     return outcome.kind === 'completed' ? outcome.value : outcome;
   };
 
+  test('reminders with the same target and note keep separate delivery histories', async () => {
+    const reminder = (sourceId: string) =>
+      scheduler.create({
+        target: { adapter: 'hyperneo', id: 'recipient' },
+        sourceKind: 'reminder',
+        sourceId,
+        note: 'Check the report',
+        cadence: { kind: 'every', everyMs: 60000 },
+        nudgeEvery: 1,
+        createdBySession: 'neo:root',
+      });
+    const first = reminder('first');
+    const second = reminder('second');
+    const dueAt = await fire(first.id);
+    status = 'running';
+    const busyAt = await fire(second.id);
+
+    expect(await runs(first.id)).toEqual({
+      ok: true,
+      runs: [
+        {
+          dueAt,
+          firedAt: dueAt,
+          outcome: 'fired',
+          skipReason: null,
+          messageId: `schedule:${first.id}:${dueAt}`,
+        },
+      ],
+    });
+    expect(await runs(second.id)).toEqual({
+      ok: true,
+      runs: [
+        {
+          dueAt: busyAt,
+          firedAt: busyAt,
+          outcome: 'skipped_busy',
+          skipReason: 'busy',
+          messageId: null,
+        },
+      ],
+    });
+  });
+
   test('a limit returns only the newest runs', async () => {
     const row = create('limited');
     await fire(row.id);

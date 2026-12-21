@@ -45,6 +45,36 @@ describe('session schedules', () => {
       runAt: job.runAt,
     }));
 
+  test('target views distinguish adapters and include reminders from other creators', async () => {
+    const external = { adapter: 'codex-desktop', id: target.id };
+    const other = { ...neo, sessionId: 'neo:other' };
+    for (const [destination, caller, note] of [
+      [target, neo, 'Local'],
+      [external, neo, 'Delegated'],
+      [external, other, 'Second creator'],
+    ] as const) {
+      await call('schedule.session.create', { target: destination, cadence: hourly, note }, caller);
+    }
+
+    expect(await call('schedule.session.list', { target }, human)).toMatchObject({
+      ok: true,
+      schedules: [{ sourceLabel: 'Local', createdBySession: neo.sessionId }],
+    });
+    const result = (await call('schedule.session.list', { target: external }, human)) as {
+      schedules: unknown[];
+    };
+    expect(result.schedules).toHaveLength(2);
+    expect(result.schedules).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ sourceLabel: 'Delegated', createdBySession: neo.sessionId }),
+        expect.objectContaining({
+          sourceLabel: 'Second creator',
+          createdBySession: other.sessionId,
+        }),
+      ])
+    );
+  });
+
   test('Neo schedules an hourly reminder for a session, and one wake is queued for the next hour', async () => {
     const before = Date.now();
     const created = (await call('schedule.session.create', {
