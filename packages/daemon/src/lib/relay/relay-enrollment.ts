@@ -18,6 +18,7 @@ import {
   recordRelayQr,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
+import type { RelayTunnelHandlers } from './relay-phone.ts';
 import { startRelayRedemption } from './relay-redemption.ts';
 
 const keyBytes = (privateKey: KeyObject) =>
@@ -150,7 +151,8 @@ function createRelayEnrollment(db: Database, directory: string) {
     .endAsync('revoked') as (peerId: string) => Promise<boolean>;
   let enabled = false;
   let stopLink: (() => void) | undefined;
-  const connect = async () => {
+  let connect: (() => Promise<void>) | undefined;
+  const openLink = async <T>(handlers: RelayTunnelHandlers<T>) => {
     if (!enabled || stopLink) return;
     const text = await readFile(path, 'utf8');
     if (!enabled || stopLink) return;
@@ -165,7 +167,8 @@ function createRelayEnrollment(db: Database, directory: string) {
         signingKey,
         staticSeed: staticSeed.subarray(-32),
       },
-      revoke
+      revoke,
+      handlers
     );
   };
   let endpoint: Promise<Endpoint> | undefined;
@@ -187,7 +190,7 @@ function createRelayEnrollment(db: Database, directory: string) {
           psk: invitation.p,
           now: Date.now(),
         });
-        if (saved) await connect();
+        if (saved) await connect?.();
         return saved ? invitation : undefined;
       },
       ['endpoint', 'target'],
@@ -196,12 +199,14 @@ function createRelayEnrollment(db: Database, directory: string) {
     .endAsync('invitation') as RelayInvitationIssuer;
   return {
     issue,
-    start() {
+    start<T>(handlers: RelayTunnelHandlers<T>) {
       enabled = true;
+      connect = () => openLink(handlers);
       void connect().catch(() => {});
     },
     stop() {
       enabled = false;
+      connect = undefined;
       stopLink?.();
       stopLink = undefined;
     },
