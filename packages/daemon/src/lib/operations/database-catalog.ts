@@ -115,7 +115,7 @@ export function createDatabaseOperationCatalog(
         now: Date.now,
         revoked: announceDeviceRevoked,
         waits: daemonPairWaits,
-        relayInvitation: relayEnrollmentFor(db),
+        relayInvitation: relayEnrollmentFor(db)?.issue,
       }),
       createDeviceRenameOperation(pairingDb),
       createHumanDeviceResetOperation(() => db.getDatabase()),

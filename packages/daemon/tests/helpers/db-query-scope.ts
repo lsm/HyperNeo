@@ -49,6 +49,7 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'pairing_codes',
   'pairing_policy',
   'pairing_requests',
+  'relay_qr_joins',
   'goal_journal',
   'goal_events',
   'goal_questions',

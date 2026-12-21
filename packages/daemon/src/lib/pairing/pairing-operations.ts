@@ -154,7 +154,7 @@ export function createDevicePairingOperations({
       twoWay: input.confirm === 'two-way',
     });
     if (!created.ok || !input.qr) return created;
-    const relay = await relayInvitation?.().catch(() => undefined);
+    const relay = await relayInvitation?.({ codeId: created.codeId }).catch(() => undefined);
     return relay ? { ...created, relay } : created;
   };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)

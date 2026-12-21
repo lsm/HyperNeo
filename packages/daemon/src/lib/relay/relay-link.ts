@@ -7,10 +7,17 @@ type Pin = { peer: Uint8Array; credential: Uint8Array };
 type Session = Awaited<ReturnType<typeof replySession>>['session'];
 type Phone = { receive(frame: Buffer): void; close(): void };
 type Peer = { phone: Phone; close(notify?: boolean): void };
+type Outbound = string | ReturnType<typeof relayEnvelope>;
 export type RelayFlow = {
   current(): boolean;
   canWrite(): boolean;
   send(frame: Uint8Array): void;
+  close(): void;
+};
+type Pairing = {
+  ready(): void;
+  control(message: unknown): void;
+  frame(frame: NonNullable<ReturnType<typeof readRelayEnvelope>>): boolean;
   close(): void;
 };
 type Options = {
@@ -18,8 +25,9 @@ type Options = {
   endpoint: Buffer;
   signingKey: KeyObject;
   staticSeed: Uint8Array;
-  pin(id: string): Pin | undefined;
-  attach(id: string, session: Session, flow: RelayFlow): Phone;
+  pin?(id: string): Pin | undefined;
+  attach?(id: string, session: Session, flow: RelayFlow): Phone;
+  pairing?(send: (data: Outbound) => void): Pairing;
 };
 
 export function startRelayLink(options: Options) {
@@ -49,21 +57,24 @@ export function startRelayLink(options: Options) {
     let ready = false;
     const canWrite = () =>
       connection.readyState === WebSocket.OPEN && connection.bufferedAmount <= socketCap;
-    function send(peer: Buffer, kind: number, body: Uint8Array) {
-      if (canWrite()) connection.send(relayEnvelope(endpoint, peer, kind, body));
+    function write(data: Outbound) {
+      if (canWrite()) connection.send(data);
       else connection.close();
     }
+    const pairing = options.pairing?.(write);
+    const send = (peer: Buffer, kind: number, body: Uint8Array) =>
+      write(relayEnvelope(endpoint, peer, kind, body));
 
     async function open(peer: Buffer, id: string, body: Buffer) {
-      if (pending.has(id)) return;
+      if (pending.has(id) || !options.attach) return;
       const opening = Symbol();
       pending.set(id, opening);
       let unattached: Session | undefined;
       try {
-        const pin = options.pin(id);
+        const pin = options.pin?.(id);
         if (!pin) return;
         const current = () => {
-          const latest = options.pin(id);
+          const latest = options.pin?.(id);
           return (
             !!latest &&
             Buffer.from(pin.credential).equals(latest.credential) &&
@@ -116,7 +127,7 @@ export function startRelayLink(options: Options) {
         if (typeof data === 'string') {
           const message = JSON.parse(data);
           if (message.type === 'error' && message.code === 'revoked') stopped = true;
-          if (ready && !stopped) return;
+          if (ready && !stopped) return pairing?.control(message);
           if (!challenged && message.type === 'challenge') {
             challenged = true;
             connection.send(challengeResponse(endpoint, signingKey, message.challenge));
@@ -124,6 +135,7 @@ export function startRelayLink(options: Options) {
             ready = true;
             attempt = 0;
             clearTimeout(deadline);
+            pairing?.ready();
           } else {
             stopped ||= ['authentication_failed', 'pair_not_allowed'].includes(message.code);
             connection.close();
@@ -131,6 +143,7 @@ export function startRelayLink(options: Options) {
         } else if (ready && data instanceof ArrayBuffer) {
           const frame = readRelayEnvelope(Buffer.from(data), endpoint);
           if (!frame) return;
+          if (pairing?.frame(frame)) return;
           const id = frame.peer.toString('hex');
           active = peers.get(id);
           if (frame.kind === 1) void open(frame.peer, id, frame.body);
@@ -147,6 +160,7 @@ export function startRelayLink(options: Options) {
     };
     connection.onclose = () => {
       clearTimeout(deadline);
+      pairing?.close();
       socket = undefined;
       for (const peer of peers.values()) peer.close(false);
       reconnect();

@@ -1430,7 +1430,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       db: () => db.gateway,
       now: Date.now,
     });
-    const issueRelayInvitation = relayEnrollmentFor(db);
+    const relayEnrollment = relayEnrollmentFor(db);
+    const issueRelayInvitation = relayEnrollment?.issue;
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
@@ -1491,6 +1492,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       const extensionsStopped = extensions.stop();
       await releaseFailedStartup([
         stopAttachmentSweep,
+        () => relayEnrollment?.stop(),
         () => server?.stop(true),
         () => removeRuntimeDescriptorFile(),
         () => sessionDoor?.close(),
@@ -1535,6 +1537,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       ]);
       await releaseFailedStartup([() => stopProjectMirror(db.getDbPath()), () => db.close()]);
     };
+    relayEnrollment?.start();
     const codexBridge = settingsManager.getGlobalSettings().codexAppServerBridge;
     if (codexHost && codexBridge?.enabled === true) {
       await (codexSetup?.login() ?? codexHost.startBridge(codexBridge.port)).catch(
@@ -1901,6 +1904,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         return;
       }
       isCleanedUp = true;
+      relayEnrollment?.stop();
       await rpcHandlers.drainTodoStarts();
       await stopAttachmentSweep();
       db.stopSdkMessageColumnsBackfill();

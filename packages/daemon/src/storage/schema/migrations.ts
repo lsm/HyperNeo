@@ -8,6 +8,7 @@ import { runMigration592 } from './m592-neo-ask-retry-index.ts';
 import { runMigration593 } from './m593-neo-answer-scope.ts';
 import { runMigration594 } from './m594-neo-ask-reply-state.ts';
 import { runMigration595 } from './m595-neo-recent-answers-cover.ts';
+import { runMigration596 } from './m596-relay-qr-joins.ts';
 import { runMigration591 } from './m591-ledger-owner-indexes.ts';
 import { runMigration585 } from './m585-worker-catch-up-indexes.ts';
 import { runMigration586 } from './m586-neo-publication-answer-indexes.ts';
@@ -1226,6 +1227,7 @@ export function runMigrations(
   run(migrationMarkerKey(593), () => runMigration593(db));
   run(migrationMarkerKey(594), () => runMigration594(db));
   run(migrationMarkerKey(595), () => runMigration595(db));
+  run(migrationMarkerKey(596), () => runMigration596(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
