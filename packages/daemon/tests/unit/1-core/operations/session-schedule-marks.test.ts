@@ -48,6 +48,25 @@ describe('createSessionScheduleOperations', () => {
     )) as Page;
   };
 
+  test('a remote reminder retains the full delivery target on its activity mark', async () => {
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const remote = { ...target, daemon: 'remote' };
+    const { cursor } = await read({});
+    const { schedule } = await call(registry, 'schedule.session.create', {
+      target: remote,
+      cadence: { kind: 'every', everyMs: 3_600_000 },
+      note: 'Check the remote report.',
+    });
+
+    const page = await read({ cursor });
+    expect(page.marks).toContainEqual({
+      kind: 'schedule.changed',
+      at: expect.any(Number),
+      scheduleId: schedule.id,
+      target: remote,
+    });
+  });
+
   test('creating, pausing, resuming and deleting a schedule each mark it on the activity stream', async () => {
     const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     let page = await read({});
