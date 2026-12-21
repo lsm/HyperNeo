@@ -16,5 +16,5 @@ export function neoSyncedWorkers(
 }
 
 export function neoWorkerStatusDue(synced: string | undefined, seen: string | undefined): boolean {
-  return synced === undefined || synced !== seen;
+  return synced === undefined || synced !== seen || synced.startsWith('needs_you:');
 }

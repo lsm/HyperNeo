@@ -31,7 +31,6 @@ import {
   neoMatterSettlementWrites,
   neoMatterTurnedSettleReads,
   neoMatterTurnedSettleWrites,
-  neoMatterTodosVersion,
 } from '../../storage/repositories/neo-matter-settlement.ts';
 import { createNeoQuestionAnswerDelivery } from './question-answer-delivery.ts';
 import {
@@ -78,6 +77,7 @@ import {
 } from '../messaging/message-send.ts';
 import { publishDroppedWork } from './dropped-work.ts';
 import { wakeStalledAsks } from './stalled-asks.ts';
+import { sweepNeoWork, watchNeoAsks } from './work-sweep.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { NEO_REQUEST_REPLY, type NeoRequestReply } from './request-todo.ts';
 import { decideRequestReplyOutcome } from './request-reply-outcome.ts';
@@ -198,12 +198,7 @@ import { driverHealthEvents } from '../drivers/driver-health.ts';
 import { holdNeoWorkerReport } from './attention/hold-report.ts';
 import { createNeoAttention, neoAttentionDelivery } from './attention/tell.ts';
 import { recordNeoWorkerReport } from '../../storage/repositories/neo-worker-report-write.ts';
-import {
-  decidePlanCheck,
-  neoAskPlanGap,
-  type PlanCheckRefusal,
-  type PlanCheckScope,
-} from './todo-follow-up.ts';
+import { decidePlanCheck, type PlanCheckRefusal, type PlanCheckScope } from './todo-follow-up.ts';
 import { planNeoRemainingRecord, type NeoRemainingReport } from './todo-remaining.ts';
 import { neoPromptTools, planNeoSessionConfig } from './session-config.ts';
 import { changeSessionToolChoice } from '../tools/change-session-tool-choice.ts';
@@ -1027,39 +1022,6 @@ export class NeoService {
 
   async readQuestionSource(ref: WorkRef): Promise<NeoQuestionSource | null> {
     return (await this.resolveSessionSource(ref)).source;
-  }
-
-  private async renewAttachedClaudeLinkHolds() {
-    if (!remoteDaemons.list().length) return;
-    const rows = await this.db.gateway.call(
-      workStartedSessionReads,
-      'attachedClaudeLinks',
-      Date.now()
-    );
-    const holds = new Map<string, { daemon: string; id: string; until: number }>();
-    for (const row of rows) {
-      const ref = row.ref ?? sessionWorkerRef(row.publication, false);
-      if (ref.adapter !== 'claude-desktop' || !ref.daemon || !remoteDaemons.has(ref.daemon))
-        continue;
-      const key = JSON.stringify([ref.daemon, ref.id]);
-      if (row.until > (holds.get(key)?.until ?? 0))
-        holds.set(key, { daemon: ref.daemon, id: ref.id, until: row.until });
-    }
-    await Promise.all(
-      [...holds.values()].map(({ daemon, id, until }) =>
-        remoteDaemons
-          .invoke(
-            daemon,
-            'work.remoteControl.hold',
-            {
-              ref: { adapter: 'claude-desktop', id },
-              until,
-            },
-            { timeoutMs: 4_000 }
-          )
-          .catch((error) => this.log.warn('Could not renew an attached Desktop link hold', error))
-      )
-    );
   }
 
   presentPublications(items: NeoPublication[]) {
@@ -2219,39 +2181,76 @@ export class NeoService {
   }
 
   async refreshDriverWork(): Promise<void> {
-    await this.renewAttachedClaudeLinkHolds().catch((error) =>
-      this.log.warn('Could not read attached Desktop links', error)
-    );
-    await this.deliverQuestionAnswers();
-    await runLagPhase('neo:driver:todo_refresh', () =>
-      this.todoRunner.refresh((message, error) => this.log.warn(message, error))
-    );
-    void this.sweepDesktopTabs();
-    this.endDesktopTodos();
+    await sweepNeoWork({
+      isAttached: (daemon) => remoteDaemons.has(daemon),
+      readAttachedLinks: async () =>
+        remoteDaemons.list().length
+          ? this.db.gateway
+              .call(workStartedSessionReads, 'attachedClaudeLinks', Date.now())
+              .catch((error) => {
+                this.log.warn('Could not read attached Desktop links', error);
+                return [];
+              })
+          : [],
+      renewLinkHolds: async (holds) => {
+        await Promise.all(
+          holds.map(({ daemon, id, until }) =>
+            remoteDaemons
+              .invoke(
+                daemon,
+                'work.remoteControl.hold',
+                { ref: { adapter: 'claude-desktop', id }, until },
+                { timeoutMs: 4_000 }
+              )
+              .catch((error) =>
+                this.log.warn('Could not renew an attached Desktop link hold', error)
+              )
+          )
+        );
+      },
+      deliverAnswers: () => this.deliverQuestionAnswers(),
+      refreshTodos: () =>
+        runLagPhase('neo:driver:todo_refresh', () =>
+          this.todoRunner.refresh((message, error) => this.log.warn(message, error))
+        ),
+      closeDesktopWork: () => {
+        void this.sweepDesktopTabs();
+        this.endDesktopTodos();
+      },
+      watchAsks: () => this.watchAsks(),
+    });
+  }
+
+  private async watchAsks(): Promise<void> {
     if (this.watching || this.disposed) return;
     this.watching = runLagPhase('neo:driver:session_watch', async () => {
-      const settleReady = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {
-        this.log.warn('Ask auto-settle pending', error);
-        return null;
+      await watchNeoAsks({
+        readTurnedAsks: async () => {
+          const ids = await this.runDbOp(neoMatterTurnedSettleReads, {}).catch((error) => {
+            this.log.warn('Ask auto-settle pending', error);
+            return [];
+          });
+          const asks = [];
+          for (const id of ids ?? [])
+            asks.push({ id, family: await this.todos.read('listFamilyTodos', id) });
+          return asks;
+        },
+        implementationKinds: () => neoImplementationKinds(this.installedPacks()),
+        settleAsks: async (versions) => {
+          const ids = Object.keys(versions);
+          if (ids.length)
+            await this.runDbOp(neoMatterTurnedSettleWrites, {
+              now: Date.now(),
+              ids,
+              versions,
+            }).catch((error) => this.log.warn('Ask auto-settle pending', error));
+        },
+        wakeStalledAsks: () =>
+          wakeStalledAsks(this.todos, this.attention, Date.now()).catch((error) =>
+            this.log.warn('Stalled ask wake pending', error)
+          ),
+        watchSessions: () => this.sessionWatcher.watchSessions(Date.now()),
       });
-      const versions: Record<string, string> = {};
-      const implementationKinds = neoImplementationKinds(this.installedPacks());
-      for (const id of settleReady ?? []) {
-        const family = await this.todos.read('listFamilyTodos', id);
-        if (!neoAskPlanGap(id, family, { implementationKinds }))
-          versions[id] = neoMatterTodosVersion(family);
-      }
-      const settleIds = Object.keys(versions);
-      if (settleIds.length)
-        await this.runDbOp(neoMatterTurnedSettleWrites, {
-          now: Date.now(),
-          ids: settleIds,
-          versions,
-        }).catch((error) => this.log.warn('Ask auto-settle pending', error));
-      await wakeStalledAsks(this.todos, this.attention, Date.now()).catch((error) =>
-        this.log.warn('Stalled ask wake pending', error)
-      );
-      await this.sessionWatcher.watchSessions(Date.now());
     })
       .catch((error) => this.log.warn('Neo refresh pending', error))
       .finally(() => {

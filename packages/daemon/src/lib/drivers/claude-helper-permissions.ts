@@ -134,13 +134,28 @@ export function ensureClaudeHelperRules(
 }
 
 const ToolBlock = z.union([
-  z.object({ type: z.literal('tool_use'), id: z.string(), name: z.string() }),
+  z.object({
+    type: z.literal('tool_use'),
+    id: z.string(),
+    name: z.string(),
+    input: z.unknown().optional(),
+  }),
   z.object({ type: z.literal('tool_result'), tool_use_id: z.string() }),
 ]);
 const ToolRow = z.object({ message: z.object({ content: z.array(z.unknown()) }) });
 
+export type ClaudePendingTools = Map<string, { name: string; input?: unknown }>;
+
+export function trackClaudeTools(open: ClaudePendingTools, row: unknown): void {
+  for (const part of ToolRow.safeParse(row).data?.message.content ?? []) {
+    const block = ToolBlock.safeParse(part).data;
+    if (block?.type === 'tool_use') open.set(block.id, { name: block.name, input: block.input });
+    else if (block) open.delete(block.tool_use_id);
+  }
+}
+
 export function claudePendingTool(lines: readonly string[]): string | undefined {
-  const open = new Map<string, string>();
+  const open: ClaudePendingTools = new Map();
   for (const line of lines) {
     let row: unknown;
     try {
@@ -148,11 +163,7 @@ export function claudePendingTool(lines: readonly string[]): string | undefined 
     } catch {
       continue;
     }
-    for (const part of ToolRow.safeParse(row).data?.message.content ?? []) {
-      const block = ToolBlock.safeParse(part).data;
-      if (block?.type === 'tool_use') open.set(block.id, block.name);
-      else if (block) open.delete(block.tool_use_id);
-    }
+    trackClaudeTools(open, row);
   }
-  return [...open.values()].at(-1);
+  return [...open.values()].at(-1)?.name;
 }

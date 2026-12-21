@@ -1,6 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
+import type { ClaudeDesktopPrompt } from '../../storage/claude-desktop-prompts.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import type { Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -13,12 +14,15 @@ export interface ClaudeSessionIdentity {
 }
 
 export interface ClaudeRegisteredPrompt {
+  id?: string;
   since?: number;
+  tool?: string;
 }
 
 const RegistrationSchema = z.object({
   pid: z.number().int().positive(),
   sessionId: z.string().min(1),
+  hostSessionId: z.string().optional().catch(undefined),
   procStart: z.union([z.number().positive(), z.string().min(1)]),
   entrypoint: z.string(),
   version: z.string(),
@@ -53,6 +57,7 @@ export async function readClaudeSessionOwner(
   sessionsDir: string
 ): Promise<{
   owner: ClaudeSessionOwner;
+  hostSessionId?: string;
   spare?: true;
   prompt?: ClaudeRegisteredPrompt;
   waitingFor?: string;
@@ -70,6 +75,9 @@ export async function readClaudeSessionOwner(
       owner,
       ...(spare ? { spare } : {}),
       ...(record?.startedAt ? { startedAt: record.startedAt } : {}),
+      ...(owner === 'desktop' && record?.hostSessionId
+        ? { hostSessionId: record.hostSessionId }
+        : {}),
       ...(record?.status === 'waiting'
         ? {
             prompt: { since: record.statusUpdatedAt },
@@ -80,6 +88,35 @@ export async function readClaudeSessionOwner(
   } catch {
     return { owner: 'unknown' };
   }
+}
+
+const LOG_TIME_STEP_MS = 1_000;
+
+export function raiseClaudeAppPrompts<
+  T extends {
+    hostSessionId?: string;
+    status: string;
+    startedAt?: number;
+    prompt?: ClaudeRegisteredPrompt;
+    waitingFor?: string;
+  },
+>(sessions: readonly T[], prompts: readonly ClaudeDesktopPrompt[]): T[] {
+  return sessions.map((session) => {
+    const asked = prompts.find(
+      (prompt) =>
+        prompt.sessionId === session.hostSessionId &&
+        prompt.at + LOG_TIME_STEP_MS > (session.startedAt ?? 0)
+    );
+    if (!asked) return session;
+    if (session.prompt) return { ...session, prompt: { ...session.prompt, tool: asked.tool } };
+    if (session.status !== 'busy') return session;
+    return {
+      ...session,
+      status: 'waiting',
+      prompt: { id: asked.id, since: asked.at, tool: asked.tool },
+      waitingFor: `permission to use ${asked.tool}`.slice(0, 200),
+    };
+  });
 }
 
 const oneSpaced = (text: string) => text.trim().replace(/\s+/g, ' ');

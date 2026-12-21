@@ -3,6 +3,10 @@ import {
   ClaudeDesktopRecordSchema,
   type ClaudeDesktopRecord,
 } from '../../storage/claude-desktop-read.ts';
+import {
+  createClaudeDesktopPromptReader,
+  type ClaudeDesktopPrompt,
+} from '../../storage/claude-desktop-prompts.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { createHash } from 'node:crypto';
@@ -90,6 +94,7 @@ import {
   readTailLines,
   transcriptHumanInputSince,
 } from './transcript-tail.ts';
+import { trackClaudeTools, type ClaudePendingTools } from './claude-helper-permissions.ts';
 import {
   claudeNativePrompt,
   claudePromptUnconfirmed,
@@ -101,6 +106,7 @@ import { usageLimitReset, type DriverLimitRecorder, type DriverLimitText } from 
 import {
   claudeDeliverySessions,
   idleDesktopSpare,
+  raiseClaudeAppPrompts,
   readClaudeSessionOwner,
   readDesktopSpares,
   requireClaudePeerOwner,
@@ -148,6 +154,7 @@ export interface ClaudeLiveSession {
   sessionId: string;
   pid?: number;
   owner?: ClaudeSessionOwner;
+  hostSessionId?: string;
   spare?: true;
   status: string;
   name?: string;
@@ -291,10 +298,7 @@ export function withStartedRecords(
   return [...records, ...started];
 }
 
-export async function readLiveClaudeSessions(
-  spawn: SpawnFn,
-  registrationsDir = join(homedir(), '.claude', 'sessions')
-): Promise<ClaudeLiveSession[]> {
+async function listClaudeAgents(spawn: SpawnFn): Promise<unknown[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const proc = spawn(['claude', 'agents', '--json'], { stdout: 'pipe', stderr: 'ignore' });
@@ -303,32 +307,71 @@ export async function readLiveClaudeSessions(
         proc.kill('SIGKILL');
       } catch {}
     }, LIVE_TIMEOUT_MS);
-    const [output, code, spares] = await Promise.all([
-      new Response(proc.stdout).text(),
-      proc.exited,
-      readDesktopSpares(spawn, registrationsDir),
-    ]);
+    const [output, code] = await Promise.all([new Response(proc.stdout).text(), proc.exited]);
     if (code !== 0) throw new Error(`claude agents --json exited with ${code}.`);
     const listed = z.array(z.unknown()).safeParse(JSON.parse(output));
     if (!listed.success) throw new Error('claude agents --json answered in an unknown shape.');
-    const parse = (entries: unknown[]) =>
-      entries.flatMap((entry) => {
-        const live = LiveSessionSchema.safeParse(entry);
-        return live.success ? [live.data] : [];
-      });
-    const sessions = parse(listed.data);
-    const pids = new Set(sessions.map((session) => session.pid));
-    const unlisted = parse(spares).filter((session) => !pids.has(session.pid));
-    return Promise.all(
-      [...unlisted, ...sessions].map(async (live) => ({
-        ...live,
-        ...(await readClaudeSessionOwner(live, registrationsDir)),
-      }))
-    );
+    return listed.data;
   } finally {
     clearTimeout(timer);
   }
 }
+
+type ClaudePromptReader = () => Promise<readonly ClaudeDesktopPrompt[]>;
+
+async function readClaudeFacts(
+  spawn: SpawnFn,
+  registrationsDir: string,
+  readPrompts: ClaudePromptReader
+) {
+  const [listed, spares, prompts] = await Promise.all([
+    listClaudeAgents(spawn),
+    readDesktopSpares(spawn, registrationsDir),
+    readPrompts(),
+  ]);
+  return { listed, spares, prompts };
+}
+
+function joinClaudeSpares(listed: unknown[], spares: unknown[]): ClaudeLiveSession[] {
+  const parse = (entries: unknown[]) =>
+    entries.flatMap((entry) => {
+      const live = LiveSessionSchema.safeParse(entry);
+      return live.success ? [live.data] : [];
+    });
+  const sessions = parse(listed);
+  const pids = new Set(sessions.map((session) => session.pid));
+  return [...parse(spares).filter((session) => !pids.has(session.pid)), ...sessions];
+}
+
+const readClaudeOwners = (sessions: ClaudeLiveSession[], registrationsDir: string) =>
+  Promise.all(
+    sessions.map(async (live) => ({
+      ...live,
+      ...(await readClaudeSessionOwner(live, registrationsDir)),
+    }))
+  );
+
+const checkLiveClaudeSessions = (superpipe({})('claude-live-sessions') as PipelineAPI)
+  .input(['spawn', 'registrationsDir', 'readPrompts'])
+  .pipe(
+    readClaudeFacts,
+    ['spawn', 'registrationsDir', 'readPrompts'],
+    ['listed', 'spares', 'prompts']
+  )
+  .pipe(joinClaudeSpares, ['listed', 'spares'], 'found')
+  .pipe(readClaudeOwners, ['found', 'registrationsDir'], 'owned')
+  .pipe(raiseClaudeAppPrompts, ['owned', 'prompts'], 'sessions')
+  .endAsync('sessions') as (
+  spawn: SpawnFn,
+  registrationsDir: string,
+  readPrompts: ClaudePromptReader
+) => Promise<ClaudeLiveSession[]>;
+
+export const readLiveClaudeSessions = (
+  spawn: SpawnFn,
+  registrationsDir = join(homedir(), '.claude', 'sessions'),
+  readPrompts: ClaudePromptReader = async () => []
+) => checkLiveClaudeSessions(spawn, registrationsDir, readPrompts);
 
 export function claudeDesktopWorkStatus(
   record: ClaudeDesktopRecord,
@@ -535,7 +578,13 @@ const sharedLiveReads = new WeakMap<SpawnFn, LiveSessionReaders>();
 export function sharedLiveSessions(spawn: SpawnFn): LiveSessionReaders {
   let shared = sharedLiveReads.get(spawn);
   if (!shared) {
-    shared = reuseLiveSessions(() => readLiveClaudeSessions(spawn), Date.now);
+    const readPrompts = createClaudeDesktopPromptReader(
+      join(homedir(), 'Library', 'Logs', 'Claude')
+    );
+    shared = reuseLiveSessions(
+      () => readLiveClaudeSessions(spawn, undefined, readPrompts),
+      Date.now
+    );
     sharedLiveReads.set(spawn, shared);
   }
   return shared;
@@ -588,6 +637,7 @@ export interface ClaudeTranscriptState extends ClaudeRuntimeIdentity {
   question?: WorkTurnQuestion;
   limit?: DriverLimitText;
   turn?: ClaudeLastTurn;
+  pendingTools?: { name: string; input?: unknown }[];
 }
 
 type ClaudeLastTurn = { startedAt: number; unfinishedAt?: number; app?: true };
@@ -705,6 +755,7 @@ export function claudeTranscriptState(
   let identity: ClaudeRuntimeIdentity = {};
   let limit: DriverLimitText | undefined;
   let lastTurn: ClaudeLastTurn | undefined;
+  const tools: ClaudePendingTools = new Map();
   for (const line of lines) {
     let entry: ClaudeTranscriptEntry | null;
     try {
@@ -713,6 +764,7 @@ export function claudeTranscriptState(
       continue;
     }
     if (!entry) continue;
+    trackClaudeTools(tools, entry);
     const at = workEntryTime(entry.timestamp);
     identity = observeClaudeIdentity(entry, at) ?? identity;
     if (at !== undefined) lastAt = Math.max(lastAt, at);
@@ -783,6 +835,7 @@ export function claudeTranscriptState(
     ...(question ? { question } : {}),
     ...(limit ? { limit } : {}),
     ...(lastTurn ? { turn: lastTurn } : {}),
+    ...(tools.size ? { pendingTools: [...tools.values()] } : {}),
     reply,
     ...(reply !== null && replyAt !== undefined ? { replyAt } : {}),
     inputs: recentWorkInputs(inputs, since),
@@ -863,9 +916,13 @@ export function describeClaudeSession(
 ): Result<WorkDetail> {
   const live = new Map(liveSessions.map((session) => [session.sessionId, session.status]));
   const session = liveSessions.findLast((row) => row.sessionId === record.cliSessionId);
-  const waitingFor = session?.status === 'waiting' ? session.waitingFor : undefined;
   const summary = toClaudeWork(record, live, deps.machine);
-  const prompt = summary.status === 'needs_you' && session ? claudeNativePrompt(session) : null;
+  const prompt =
+    summary.status === 'needs_you' && session
+      ? claudeNativePrompt(session, transcript?.pendingTools)
+      : null;
+  const toolText = session?.prompt?.tool ? prompt?.text.slice(0, 200) : undefined;
+  const waitingFor = session?.status === 'waiting' ? (toolText ?? session.waitingFor) : undefined;
   const work = {
     ...summary,
     ...workExecutionLocation(record.cwd, deps.machine),

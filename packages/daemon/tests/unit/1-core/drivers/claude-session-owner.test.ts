@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { readLiveClaudeSessions } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import {
   claudeSessionOwner,
+  raiseClaudeAppPrompts,
   readClaudeSessionOwner,
   requireClaudeCliOwner,
   requireClaudePeerOwner,
@@ -286,5 +287,35 @@ describe('Claude session ownership discovery', () => {
       expect(sessions.map((session) => session.sessionId).sort()).toEqual(['opened', 'second']);
       expect(commands.sort()).toEqual(['/bin/ps', 'claude']);
     });
+  });
+});
+
+describe('raiseClaudeAppPrompts', () => {
+  const asked = { id: 'p1', sessionId: 'local_w', tool: 'Bash', at: 10_000 };
+  const session = { hostSessionId: 'local_w', status: 'busy', startedAt: 5_000 };
+  const raised = {
+    status: 'waiting',
+    prompt: { id: 'p1', since: 10_000, tool: 'Bash' },
+    waitingFor: 'permission to use Bash',
+  };
+
+  test.each([
+    ['raises a prompt on a busy session', session, raised],
+    [
+      'counts a prompt in the second the process started',
+      { ...session, startedAt: 10_900 },
+      raised,
+    ],
+    [
+      'only names the tool of a prompt Claude Code already reports',
+      { ...session, status: 'waiting', prompt: { since: 9_000 } },
+      { prompt: { since: 9_000, tool: 'Bash' } },
+    ],
+    ['leaves an idle session', { ...session, status: 'idle' }, {}],
+    ['leaves a prompt from before the process started', { ...session, startedAt: 11_000 }, {}],
+    ['leaves another session', { ...session, hostSessionId: 'local_other' }, {}],
+    ['leaves a session with no Desktop id', { ...session, hostSessionId: undefined }, {}],
+  ])('%s', (_name, before, change) => {
+    expect(raiseClaudeAppPrompts([before], [asked])).toEqual([{ ...before, ...change }]);
   });
 });

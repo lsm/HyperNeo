@@ -932,6 +932,104 @@ try {
     return { bare: bare.reason, unread: unread.reason, relay: relay.reason, stop: stop.reason };
   });
 
+  await check('17 a prompt only the Claude app knows about reaches Neo', async () => {
+    const logs = join(run, 'home/Library/Logs/Claude');
+    mkdirSync(logs, { recursive: true });
+    const log = (line: string, at = Date.now()) => {
+      const local = new Date(at - new Date(at).getTimezoneOffset() * 60_000).toISOString();
+      appendFileSync(
+        join(logs, 'main.log'),
+        `${local.slice(0, 10)} ${local.slice(11, 19)} [info] ${line}\n`
+      );
+    };
+    const sweep = async () => {
+      const job = app.jobQueue.enqueue({
+        queue: 'work.sessions.sync.adapter',
+        payload: { adapter: 'claude-desktop' },
+        runAt: 0,
+      });
+      const state = () => app.jobQueue.getJob(job.id)?.status;
+      app.jobProcessor.start();
+      for (let attempt = 0; attempt < 150 && state() !== 'completed'; attempt++) await delay(100);
+      const ended = state();
+      await app.jobProcessor.stop();
+      assert.equal(ended, 'completed', 'the session sync ran');
+      await refresh();
+    };
+    const item = await worker('case-17');
+    const todoId = await onTodo(item, 'Case 17');
+    item.status = 'busy';
+    saveState();
+    register(item, {
+      hostSessionId: item.ref.id,
+      status: 'busy',
+      statusUpdatedAt: Date.now(),
+      startedAt: Date.now() - 60_000,
+    });
+    write(item, {
+      type: 'assistant',
+      uuid: crypto.randomUUID(),
+      message: {
+        stop_reason: 'tool_use',
+        content: [
+          {
+            type: 'tool_use',
+            id: 'toolu_access',
+            name: 'mcp__computer-use__request_access',
+            input: { apps: ['com.example.notes'], reason: 'Check the build.' },
+          },
+        ],
+      },
+    });
+    await sweep();
+    assert.equal((await status(item)).status, 'running');
+    const text = 'Claude wants to use com.example.notes on your computer. Reason: Check the build.';
+    const request = crypto.randomUUID();
+    log(
+      `Emitted tool permission request ${request} for computer:request_access in session ${item.ref.id}`
+    );
+    const asked = await status(item);
+    assert.equal(asked.status, 'needs_you');
+    assert.equal(asked.waitingFor, text);
+    await sweep();
+    await sweep();
+    assert.equal(heard(text).length, 1, 'Neo is told once');
+    assert.match(heard(text)[0].text, /Case 17.*Options: Allow; Deny/);
+    const relayed = await op<{ ok: boolean; question: { id: string } }>('neo.question.ask', {
+      kind: 'relay',
+      todoId,
+      text,
+      options: ['Allow', 'Deny'],
+    });
+    assert(relayed.ok, JSON.stringify(relayed));
+    const shown = await card(relayed.question.id);
+    assert.equal(shown.text, `${text} Answer in the app.`);
+    assert.equal(shown.state, 'open');
+    await sweep();
+    assert.equal((await card(relayed.question.id)).state, 'open');
+    log(`Received permission response for ${request}: once (tool: computer:request_access)`);
+    await sweep();
+    assert.equal((await status(item)).status, 'running');
+    assert.equal((await card(relayed.question.id)).state, 'retired');
+    assert.notEqual(store.getTodo(todoId)?.blockedBy, 'waiting');
+    assert.equal(heard(text).length, 1, 'no second notice');
+    const next = crypto.randomUUID();
+    const raisedAt = Date.now() + 1_000;
+    const raise = (id: string) =>
+      log(
+        `Emitted tool permission request ${id} for computer:request_access in session ${item.ref.id}`,
+        raisedAt
+      );
+    raise(next);
+    await sweep();
+    assert.equal(heard(text).length, 2, 'the next prompt is a new notice');
+    log(`Received permission response for ${next}: once (tool: computer:request_access)`);
+    raise(crypto.randomUUID());
+    await sweep();
+    assert.equal(heard(text).length, 3, 'a prompt raised in the same second is a new notice');
+    return { note: heard(text)[0].text, card: shown.text, options: shown.options };
+  });
+
   writeFileSync(
     join(evidence, 'observed.json'),
     JSON.stringify({ results, told: told().map((note) => note.id) }, null, 2)
