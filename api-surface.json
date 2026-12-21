@@ -77176,6 +77176,10 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "scope": {
+            "const": "owner",
+            "type": "string"
+          },
           "target": {
             "properties": {
               "adapter": {
@@ -77253,6 +77257,10 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "scope": {
+                "const": "owner",
+                "type": "string"
               }
             },
             "required": [

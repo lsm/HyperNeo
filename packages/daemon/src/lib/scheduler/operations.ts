@@ -56,14 +56,13 @@ const ScheduleResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({ ok: z.literal(true), schedule: ScheduleShape }),
 ]);
-const ListResult = z.union([
-  z.object({ ok: z.literal(false), reason: z.string() }),
-  z.object({
-    ok: z.literal(true),
-    scope: z.literal('owner').optional(),
-    schedules: z.array(ScheduleShape.extend({ sourceLabel: z.string().nullable() })),
-  }),
-]);
+const ListFailure = z.object({ ok: z.literal(false), reason: z.string() });
+const Listed = z.object({
+  ok: z.literal(true),
+  schedules: z.array(ScheduleShape.extend({ sourceLabel: z.string().nullable() })),
+});
+const SelfListResult = z.union([ListFailure, Listed]);
+const ListResult = z.union([ListFailure, Listed.extend({ scope: z.literal('owner').optional() })]);
 
 const RunsResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -405,10 +404,10 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       name: 'schedule.self.list',
       description: "List your session's self-wake schedule.",
       inputSchema: z.object({}),
-      resultSchema: ListResult,
+      resultSchema: SelfListResult,
       policy: selfPolicy('read'),
       execute: async (input, caller) =>
-        (selfList as Run)(input, caller) as z.infer<typeof ListResult>,
+        (selfList as Run)(input, caller) as z.infer<typeof SelfListResult>,
     }),
     defineOperation({
       name: 'schedule.self.delete',
