@@ -40,15 +40,22 @@ class SessionScheduleProgress {
     return new SessionScheduleRepository(this.db).get(id);
   }
 
-  runs(id: string, limit: number) {
-    const schedules = new SessionScheduleRepository(this.db);
-    const schedule = schedules.get(id);
+  access(id: string) {
+    const schedule = this.get(id);
     const owner = schedule ? reminderOwner(schedule) : undefined;
     return {
       reminder: schedule?.sourceKind === 'reminder',
       owner,
       current: owner ? this.currentSession() : undefined,
-      history: schedule ? schedules.listRuns(id, limit) : null,
+      schedule,
+    };
+  }
+
+  runs(id: string, limit: number) {
+    const { schedule, ...access } = this.access(id);
+    return {
+      ...access,
+      history: schedule ? new SessionScheduleRepository(this.db).listRuns(id, limit) : null,
     };
   }
 
@@ -81,6 +88,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'list',
     'listOwned',
     'currentReminders',
+    'access',
     'runs',
     'selfWakes',
     'get',

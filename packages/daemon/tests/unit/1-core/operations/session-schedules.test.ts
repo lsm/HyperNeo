@@ -220,7 +220,59 @@ describe('session schedules', () => {
     ).toMatchObject({ ok: true });
   });
 
+  test('reminder controls reject a different conversation before checking status or changing jobs', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const { schedule } = (await call('schedule.session.create', {
+      target,
+      cadence: hourly,
+      note: 'Delegated',
+    })) as { schedule: { id: string } };
+    const input = { scheduleId: schedule.id };
+    const missing = { ok: false, reason: 'not_found: no such schedule.' };
+    const refused = async () => {
+      const before = scheduler.repo.get(schedule.id);
+      const jobsBefore = pending();
+      const helper = { ...neo, cloneSessionId: 'neo:clone:helper' };
+      for (const action of ['pause', 'resume', 'delete']) {
+        const name = `schedule.session.${action}`;
+        expect(await call(name, input, helper)).toMatchObject({
+          kind: 'failed',
+          code: 'forbidden',
+        });
+        expect(await call(name, input, { ...neo, sessionId: 'neo:other' })).toEqual(missing);
+        expect(await call(name, input, { ...neo, sessionId: undefined })).toEqual(missing);
+      }
+      expect(scheduler.repo.get(schedule.id)).toEqual(before);
+      expect(pending()).toEqual(jobsBefore);
+    };
+    await refused();
+    expect(await call('schedule.session.pause', input, human)).toMatchObject({ ok: true });
+    await refused();
+    expect(await call('schedule.session.resume', input, human)).toMatchObject({ ok: true });
+    expect(pending()).toHaveLength(1);
+  });
+
+  test('even a matching creator cannot change reminders outside the current conversation', async () => {
+    reserveNeoConversation(db, 'other', 1);
+    const { schedule } = (await call('schedule.session.create', {
+      target,
+      cadence: hourly,
+      note: 'Previous conversation',
+    })) as { schedule: { id: string } };
+    const before = pending();
+    for (const caller of [neo, human]) {
+      for (const action of ['pause', 'resume', 'delete']) {
+        expect(
+          await call(`schedule.session.${action}`, { scheduleId: schedule.id }, caller)
+        ).toEqual({ ok: false, reason: 'not_found: no such schedule.' });
+      }
+    }
+    expect(pending()).toEqual(before);
+    expect(scheduler.repo.get(schedule.id)?.status).toBe('active');
+  });
+
   test('pause drops the queued wake, resume queues one from now, delete removes both', async () => {
+    reserveNeoConversation(db, 'root', 1);
     const { schedule } = (await call('schedule.session.create', {
       target,
       cadence: hourly,

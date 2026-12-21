@@ -90,6 +90,14 @@ function canReadOwner(caller: OperationCaller, owner: string): boolean {
   return isLocalUser(caller) || (caller.sessionId === owner && !caller.cloneSessionId);
 }
 
+type ScheduleAccess = { reminder: boolean; owner?: string; current?: string };
+
+function canAccessSchedule(caller: OperationCaller, { reminder, owner, current }: ScheduleAccess) {
+  return owner
+    ? owner === current && canReadOwner(caller, owner)
+    : !reminder || isLocalUser(caller);
+}
+
 export function requireSelfWakeCadence(
   cadence: SessionSchedule['cadence']
 ): Gate<SessionSchedule['cadence']> {
@@ -140,8 +148,20 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       .pipe(admitScheduleCaller, 'caller', 'result:outcome')
       .pipe(
         (input: z.infer<typeof ById>) =>
-          requireScheduleStatus(scheduler.repo.get(input.scheduleId), status),
+          gatewayFor(scheduler.db).call(sessionScheduleProgressReads, 'access', input.scheduleId),
         'input',
+        'snapshot'
+      )
+      .pipe(
+        (
+          caller: OperationCaller,
+          snapshot: ScheduleAccess & { schedule: SessionSchedule | null }
+        ) =>
+          requireScheduleStatus(
+            canAccessSchedule(caller, snapshot) ? snapshot.schedule : null,
+            status
+          ),
+        ['outcome', 'snapshot'],
         'result:outcome'
       );
 
@@ -239,7 +259,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         'outcome',
         'outcome'
       )
-      .end('outcome');
+      .endAsync('outcome');
 
   const pause = changed(superpipe({})('schedule.session.pause'), 'active', (s) =>
     scheduler.pause(s)
@@ -247,24 +267,8 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const resume = changed(superpipe({})('schedule.session.resume'), 'paused', (s) =>
     scheduler.resume(s)
   );
-  const deleteSchedule = (
-    pipeline: PipelineAPI,
-    admit: (schedule: SessionSchedule | null, caller: OperationCaller) => Gate<SessionSchedule>
-  ) =>
+  const deleteSchedule = (pipeline: PipelineAPI) =>
     pipeline
-      .pipe(
-        async (input: z.infer<typeof ById>, caller: OperationCaller) =>
-          admit(
-            await gatewayFor(scheduler.db).call(
-              sessionScheduleProgressReads,
-              'get',
-              input.scheduleId
-            ),
-            caller
-          ),
-        ['input', 'caller'],
-        'result:outcome'
-      )
       .pipe(
         async (schedule: SessionSchedule) =>
           (await gatewayFor(scheduler.db).call(
@@ -280,12 +284,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       )
       .endAsync('outcome');
 
-  const remove = deleteSchedule(
-    (superpipe({})('schedule.session.delete') as PipelineAPI)
-      .input(['input', 'caller'])
-      .pipe(admitScheduleCaller, 'caller', 'result:outcome'),
-    (schedule) => requireScheduleStatus(schedule, null)
-  );
+  const remove = deleteSchedule(byId(superpipe({})('schedule.session.delete'), null));
 
   const runs = (superpipe({})('schedule.session.runs') as PipelineAPI)
     .input(['input', 'caller'])
@@ -304,25 +303,11 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .pipe(
       (
         caller: OperationCaller,
-        {
-          reminder,
-          owner,
-          current,
-          history,
-        }: {
-          reminder: boolean;
-          owner?: string;
-          current?: string;
-          history: SessionScheduleRun[] | null;
-        }
-      ) => {
-        const denied = owner
-          ? owner !== current || !canReadOwner(caller, owner)
-          : reminder && !isLocalUser(caller);
-        return history === null || denied
+        snapshot: ScheduleAccess & { history: SessionScheduleRun[] | null }
+      ) =>
+        snapshot.history === null || !canAccessSchedule(caller, snapshot)
           ? fail('not_found: no such schedule.').reason
-          : { ok: true as const, runs: history };
-      },
+          : { ok: true as const, runs: snapshot.history },
       ['outcome', 'snapshot'],
       'outcome'
     )
@@ -397,8 +382,19 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .endAsync('outcome');
 
   const selfDelete = deleteSchedule(
-    self(superpipe({})('schedule.self.delete')),
-    requireOwnSelfWake
+    self(superpipe({})('schedule.self.delete')).pipe(
+      async (input: z.infer<typeof ById>, caller: OperationCaller) =>
+        requireOwnSelfWake(
+          await gatewayFor(scheduler.db).call(
+            sessionScheduleProgressReads,
+            'get',
+            input.scheduleId
+          ),
+          caller
+        ),
+      ['input', 'caller'],
+      'result:outcome'
+    )
   );
 
   type Run = (input: unknown, caller: OperationCaller) => unknown;
