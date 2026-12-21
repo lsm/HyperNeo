@@ -120,7 +120,7 @@ describe('the coding merge sign-off card', () => {
     const result = await checkUiCard(
       {
         kind: 'choice',
-        text: 'When should we decide?',
+        text: 'When should we ask someone to review the UI?',
         document: `Context: the review for ${url} is complete.`,
         options: ['Decide now', 'Review after release'],
         retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
@@ -170,6 +170,16 @@ describe('the coding merge sign-off card', () => {
     expect(await checkUiCard({ kind: 'choice', text: 'UI approval' })).toContain(
       'ui_screenshots_required'
     );
+  });
+
+  test('requires evidence when a review uses conversational wording or separate UI context', async () => {
+    for (const draft of [
+      { text: 'Could you take a look at the UI?' },
+      { text: 'When you have a moment, could you please have a look at the UI?' },
+      { text: 'Please review the changes', document: 'The UI is updated.' },
+    ]) {
+      expect(await checkUiCard({ kind: 'choice', ...draft })).toContain('ui_screenshots_required');
+    }
   });
 
   test('offers local evidence when an untracked PR cannot be read', async () => {

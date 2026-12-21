@@ -257,10 +257,21 @@ exit 1
     const review = { ...input, text: 'Please review the changes', nonApprovalPurpose: 'Change review' };
     const rejected = await rpc('neo.question.ask', review);
     assert.match(rejected.reason ?? '', /ui_screenshots_required/);
+    const directReview = {
+      askId: 'ask', kind: 'choice', options: input.options, retireWhen: check, nonApprovalPurpose: 'Visual feedback',
+    };
+    const natural = await rpc('neo.question.ask', {
+      ...directReview, text: 'Could you take a look at the UI?',
+    });
+    const context = await rpc('neo.question.ask', {
+      ...directReview, text: 'Please review the changes', document: 'The UI is updated.',
+    });
+    assert.match(natural.reason ?? '', /ui_screenshots_required/);
+    assert.match(context.reason ?? '', /ui_screenshots_required/);
     assert.equal((await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.length, 0);
     const decision = await rpc('neo.question.ask', {
       ...input,
-      text: 'When should we decide?',
+      text: 'When should we ask someone to review the UI?',
       document: `Context: the review for ${url} is complete.`,
       nonApprovalPurpose: 'Release timing',
       options: ['Decide now', 'Review after release'],
@@ -272,7 +283,7 @@ exit 1
     writeFileSync(pr, JSON.stringify({ files, changedFiles: 1, body: '![View](https://example.org/view.png)' }));
     const accepted = await rpc('neo.question.ask', review);
     assert.equal(accepted.question?.state, 'open', JSON.stringify(accepted));
-    console.log('PASS: 1 decision opened and was answered, 1 UI review refused, 1 UI review opened with a screenshot.');
+    console.log('PASS: 1 decision opened and was answered, 3 UI reviews refused, 1 UI review opened with a screenshot.');
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);
