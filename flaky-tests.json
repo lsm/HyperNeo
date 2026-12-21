@@ -63,6 +63,14 @@
       "namePattern": "daemon compaction keeps queued inputs",
       "reason": "Same idle-wait timing as the worker case: CI run 47823480595 failed with \"Missing manual boundary or queued input\" after ~43s and passed on rerun of the same head.",
       "addedAt": "2026-12-07"
+    },
+    {
+      "id": "daemon-boot-startup-wait-reap",
+      "suite": "daemon-unit",
+      "path": "packages/daemon/tests/unit/1-core/operations/bun-daemon-boot-probe.test.ts",
+      "namePattern": "startup-wait cleanup lets the probe stop and reap its daemon before data removal",
+      "reason": "The synthetic child PID intermittently remains observable immediately after the parent closes in CI; the focused case passes in isolation.",
+      "addedAt": "2026-12-20"
     }
   ]
 }

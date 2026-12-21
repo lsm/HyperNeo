@@ -75,6 +75,8 @@ interface ThreadState {
 }
 
 interface Connection {
+  listed: boolean;
+  pendingResumes: number;
   server?: CodexAppServer;
   threads: Map<string, ThreadState>;
 }
@@ -276,12 +278,18 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     wait.lastSettledWaiting = live.waiting;
   };
 
+  const resetConnectDelay = (connection: Connection) => {
+    if (current === connection && connection.listed && connection.pendingResumes === 0)
+      connectDelay = FIRST_RETRY_MS;
+  };
+
   const attach = async (connection: Connection, server: CodexAppServer, threadId: string) => {
     const state = thread(connection, threadId);
     const sentAt = state.edges;
     state.prompts.clear();
     state.drainedPromptTurn = undefined;
     state.recording = true;
+    connection.pendingResumes += 1;
     try {
       const response = (await server.call('thread/resume', { threadId })) as {
         thread?: { status?: WireStatus; turns?: unknown };
@@ -292,6 +300,8 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
     } catch (error) {
       if (ambiguous(server, 'thread/resume', threadId, error)) return false;
     }
+    connection.pendingResumes -= 1;
+    resetConnectDelay(connection);
     if (reconciled(state)) {
       state.marked = false;
       if (state.edges === sentAt) settle(state, threadId);
@@ -438,7 +448,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
   function start() {
     cancelConnect = undefined;
     if (abort.signal.aborted) return;
-    const connection: Connection = { threads: new Map() };
+    const connection: Connection = { threads: new Map(), listed: false, pendingResumes: 0 };
     current = connection;
     deps
       .connect(abort.signal, () => drop(connection))
@@ -446,11 +456,12 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
         async (server) => {
           if (abort.signal.aborted || current !== connection) return void server.close();
           connection.server = server;
-          connectDelay = FIRST_RETRY_MS;
           server.onNotification?.((message) => notify(connection, message));
           server.onRequest?.((request) => record(connection, request));
           try {
             await markLoaded(connection, server);
+            connection.listed = true;
+            resetConnectDelay(connection);
           } catch (error) {
             if (!ambiguous(server, 'thread/loaded/list', '', error))
               log.warn('Could not list open Codex threads', error);
