@@ -23,6 +23,9 @@ describe('root Neo system prompt', () => {
       'password or fingerprint, text-message codes, CAPTCHAs, physical actions'
     );
     expect(head).toContain('May I?');
+    expect(head).toContain(
+      'money, account changes and sending or publishing outside still need a proposal card'
+    );
   });
   test('routes named machines through their paired daemons without saved preferences', () => {
     const guidance =
