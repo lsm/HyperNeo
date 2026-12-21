@@ -1,48 +1,18 @@
-import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, mock, spyOn, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import type { WorkAdapter, WorkSessionFact } from '../../../../src/lib/drivers/types.ts';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb } from '../../../helpers/database.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
-import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
+import { createMailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import {
   NEO_DRIVER_REFRESH,
   refreshNeoDriverWork,
-  scheduleDriverRefresh,
+  startDriverRefresh,
 } from '../../../../src/lib/neo/driver-refresh.ts';
-import type { NeoService } from '../../../../src/lib/neo/service.ts';
 
 describe('refreshNeoDriverWork', () => {
-  let mailbox: MailboxTestDb;
-  beforeEach(() => {
-    mailbox = createMailboxTestDb();
-  });
-  afterEach(() => mailbox.close());
-
-  test('keeps one next run scheduled and refreshes even when a refresh fails', async () => {
-    const before = Date.now();
-    await scheduleDriverRefresh(mailbox.jobQueue);
-    await scheduleDriverRefresh(mailbox.jobQueue);
-    expect(mailbox.rowCount()).toBe(1);
-    expect(mailbox.rows()[0].run_at).toBeGreaterThanOrEqual(before + 60_000);
-    mailbox.db.prepare('UPDATE job_queue SET run_at = 0').run();
-    mailbox.jobQueue.dequeue(NEO_DRIVER_REFRESH);
-    let calls = 0;
-    const service = {
-      syncWorkSessions: async () => 0,
-      refreshDriverWork: async () => {
-        calls++;
-        expect(
-          mailbox.jobQueue.listJobs({ queue: NEO_DRIVER_REFRESH, status: 'pending' })
-        ).toHaveLength(1);
-        throw new Error('laptop asleep');
-      },
-    } as unknown as NeoService;
-    await expect(refreshNeoDriverWork(mailbox.jobQueue, service)).rejects.toThrow('laptop asleep');
-    expect(calls).toBe(1);
-  });
-
   describe('with saved sessions', () => {
     let db: Awaited<ReturnType<typeof createTestDb>>;
     let service: ReturnType<typeof createNeoService>;
@@ -76,7 +46,9 @@ describe('refreshNeoDriverWork', () => {
       spyOn(service.todoRunner, 'refresh').mockImplementation(async () => {
         seen = statuses();
       });
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(service)).toEqual({
+        refreshed: true,
+      });
       expect(seen).toEqual([{ id: 'a', status: 'running' }]);
     });
 
@@ -88,15 +60,19 @@ describe('refreshNeoDriverWork', () => {
         return slow.promise;
       });
       scan = async () => session('running');
-      const first = refreshNeoDriverWork(mailbox.jobQueue, service);
+      const first = refreshNeoDriverWork(service);
       await started.promise;
       scan = async () => session('done');
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: false });
+      expect(await refreshNeoDriverWork(service)).toEqual({
+        refreshed: false,
+      });
       expect(statuses()).toEqual([{ id: 'a', status: 'done' }]);
       expect(refresh).toHaveBeenCalledTimes(1);
       slow.resolve();
       expect(await first).toEqual({ refreshed: true });
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(service)).toEqual({
+        refreshed: true,
+      });
       expect(refresh).toHaveBeenCalledTimes(2);
     });
 
@@ -105,8 +81,42 @@ describe('refreshNeoDriverWork', () => {
         throw new Error('adapters unavailable');
       };
       const refresh = spyOn(service.todoRunner, 'refresh').mockResolvedValue(undefined);
-      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(service)).toEqual({
+        refreshed: true,
+      });
       expect(refresh).toHaveBeenCalledTimes(1);
     });
+  });
+});
+
+describe('startDriverRefresh', () => {
+  test('gives the todo sweep a lead while keeping the checks on a fixed cadence', async () => {
+    const mailbox = createMailboxTestDb();
+    jest.useFakeTimers();
+    const now = Date.now();
+    const check = mock(() => {});
+    const stop = startDriverRefresh(mailbox.jobQueue, [{ check }]);
+    try {
+      jest.advanceTimersByTime(55_000);
+      await Promise.resolve();
+      const [sweep] = mailbox.jobQueue.dequeue(NEO_DRIVER_REFRESH);
+      expect(sweep?.runAt).toBe(now + 55_000);
+      expect(check).not.toHaveBeenCalled();
+
+      jest.advanceTimersByTime(5_000);
+      await Promise.resolve();
+      expect(check).toHaveBeenCalledTimes(1);
+
+      jest.advanceTimersByTime(60_000);
+      await Promise.resolve();
+      expect(check).toHaveBeenCalledTimes(2);
+      expect(
+        mailbox.jobQueue.listJobs({ queue: NEO_DRIVER_REFRESH, status: 'pending' })
+      ).toHaveLength(1);
+    } finally {
+      stop();
+      jest.useRealTimers();
+      mailbox.close();
+    }
   });
 });

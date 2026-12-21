@@ -40,7 +40,7 @@ const open = async () => {
   service = createNeoService(app.db, app.sessionManager, app.messageHub, new InternalEventBus<DaemonInternalEventMap>());
 };
 const close = async () => { await service?.dispose(); service = undefined; await app?.cleanup(); app = undefined; };
-const refresh = () => refreshNeoDriverWork(app!.jobQueue, service!);
+const refresh = () => refreshNeoDriverWork(service!);
 const root = 'neo:00000000-0000-4000-8000-000000008419';
 const idle = 'This matter has nothing in progress. Add the next todo, or settle it.';
 const legacyIdleUuid = (step: number) => neoDerivedId(JSON.stringify([

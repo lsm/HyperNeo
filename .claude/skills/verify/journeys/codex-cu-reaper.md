@@ -5,12 +5,10 @@ PID/birth after the conservative leak predicate and final recheck pass. No
 setting is needed to enable it. Explicit `codexCuAutoReap: false` through the
 existing settings.global.update RPC opts out into an OS notification and log
 with the single-PID action `kill -TERM <pid>`. Omitted or true means automatic.
-It checks every 60 seconds, unrefs timer handles that support it, and closes with
-the driver's cleanup. No live-daemon restart is part of this journey.
-Driver startup with NODE_ENV=test must create no checker or OS-command timer.
-Production driver registration without driverCleanup must also create no checker
-timer or OS commands. The optional call short-circuits argument evaluation when
-the cleanup owner is absent; retain the before/after counters in observed.json.
+It has no timer of its own: the one-minute todo sweep starts it after the todo
+work ([driver checks](driver-checks-in-sweep.md)), and it closes with the
+daemon's cleanup. No live-daemon restart is part of this journey.
+Driver registration with NODE_ENV=test must add no Computer Use checker.
 
 Deduplication is local to each checker. Same-user daemons observing the same
 helper can each notify once or race SIGTERM attempts after their final rechecks.
@@ -25,13 +23,13 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence-directory .claude/skills/verify/codex-cu-reaper.ts
 ```
 
-The helper replaces child_process.execFile, process.kill and timer effects
+The helper replaces child_process.execFile and process.kill
 before importing the real module. Every unexpected command is refused; it
 cannot call the host pmset, ps, osascript or send a real signal. It drives the
-test-mode setup first and requires zero timers. Only after installing every
+test-mode setup first and requires no checker. Only after installing every
 OS-effect replacement does it select production mode inside the isolated
 helper to exercise the enabled path, restoring test mode in finally. It drives the
-real 60-second callback, parses pmset and ps fixtures, and captures the actual
+real check, parses pmset and ps fixtures, and captures the actual
 notification arguments a human would receive. Register the actual driver
 operations with omitted, false and true settings: the default must send one
 SIGTERM; only false must alert with the exact action and zero signals. Repeat
@@ -40,9 +38,9 @@ process birth may receive a new alert. Automatic mode requires a fresh second ob
 and issues only SIGTERM to the exact
 synthetic service PID. Young assertions, recent Created records and command
 failures must issue no signal; a failed signal is attempted once, without
-escalation. Concurrent ticks share one check, close clears the timer, and
-non-macOS setup creates no timer. Keep observed.json and proof.log.
-Close must return while an OS observation is held, with its timer cleared.
+escalation. Concurrent ticks share one check, no check
+starts a timer, and non-macOS setup adds no checker. Keep observed.json and proof.log.
+Close must return while an OS observation is held.
 Release the held observation afterward and require zero new notifications or
 signals. Closing from an action-log subscriber must also suppress the following
 notification or signal. Close does not await already-running OS commands;
@@ -50,22 +48,6 @@ those retain their existing individual timeouts, and their later results cannot
 cause a notification or signal after close.
 Two independent checker fixtures must each notify once. A young assertion on
 the final read must produce neither a signal nor an automatic kill-action log.
-Register the actual driver with a numeric timer handle too: startup, the check
-and cleanup must succeed without requiring an unref method.
-
-Run the native timer lifecycle helper in both supported runtimes, with the
-pinned Deno available on PATH for the second invocation:
-
-```sh
-bash .claude/skills/verify/proof-run.sh /absolute/fresh/bun-timer-evidence \
-  .claude/skills/verify/codex-cu-reaper-runtime.ts
-VERIFY_PROOF_RUNTIME=deno bash .claude/skills/verify/proof-run.sh \
-  /absolute/fresh/deno-timer-evidence .claude/skills/verify/codex-cu-reaper-runtime.ts
-```
-
-This uses each runtime's real timer, observes a synthetic empty assertion set
-and closes the checker. No OS commands or signals run. Record the actual
-runtime version and outcome instead of assuming its native timer handle shape.
 
 Run the focused codex-cu-reaper unit suite too: five-minute boundary, ordinary
 0–60-second interactions, 11–20-hour leaks, multiple assertions, recent

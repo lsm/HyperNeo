@@ -148,7 +148,7 @@ try {
       ).map((row) => [row.id, row])
     );
   (evidence.checks as unknown[]).push({ name: 'before refresh', rows: asks() });
-  await refreshNeoDriverWork(app.jobQueue, service);
+  await refreshNeoDriverWork(service);
   (evidence.checks as unknown[]).push({ name: 'after refresh', rows: asks() });
   const rows = asks() as Record<string, { status: string; outcome: string | null }>;
   assert.equal(rows['finished-ask']!.status, 'done');

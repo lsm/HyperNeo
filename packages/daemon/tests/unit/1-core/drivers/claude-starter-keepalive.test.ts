@@ -1,4 +1,4 @@
-import { describe, expect, spyOn, test } from 'bun:test';
+import { describe, expect, test } from 'bun:test';
 import type {
   ClaudeDesktopRecord,
   ClaudeLiveSession,
@@ -12,7 +12,7 @@ import {
   createStarterKeepalive,
   decideStarterKeepalive,
   readStarterKeepaliveFacts,
-  startStarterKeepalive,
+  starterKeepaliveChecks,
   type StarterKeepaliveFacts,
 } from '../../../../src/lib/drivers/claude-starter-keepalive';
 import { isStarterRecord } from '../../../../src/lib/drivers/claude-session-starter';
@@ -204,25 +204,6 @@ describe('createStarterKeepalive', () => {
     }
   });
 
-  test('arms a one-minute timer and clears it on close', async () => {
-    const timer = 42 as unknown as ReturnType<typeof setInterval>;
-    const interval = spyOn(globalThis, 'setInterval').mockReturnValue(timer);
-    const clear = spyOn(globalThis, 'clearInterval').mockImplementation(() => {});
-    const keepalive = createStarterKeepalive({
-      read: async () => facts({ live: [], starters: [] }),
-      send: async () => true,
-    });
-    try {
-      await keepalive.check();
-      expect(interval).toHaveBeenCalledWith(expect.any(Function), 60_000);
-    } finally {
-      await keepalive.close();
-      expect(clear).toHaveBeenCalledWith(timer);
-      interval.mockRestore();
-      clear.mockRestore();
-    }
-  });
-
   test('close returns while a read is pending and suppresses the send', async () => {
     let release!: (value: StarterKeepaliveFacts) => void;
     const pending = new Promise<StarterKeepaliveFacts>((resolve) => {
@@ -283,11 +264,10 @@ describe('readStarterKeepaliveFacts', () => {
   });
 });
 
-describe('startStarterKeepalive', () => {
-  test('test-mode driver setup never arms the keep-alive', async () => {
+describe('starterKeepaliveChecks', () => {
+  test('test-mode driver setup never adds the keep-alive', () => {
     expect(process.env.NODE_ENV).toBe('test');
-    const interval = spyOn(globalThis, 'setInterval');
-    const close = startStarterKeepalive({
+    const checks = starterKeepaliveChecks({
       sessionsDir: '/synthetic',
       projectsDir: '/synthetic',
       machine: 'synthetic',
@@ -304,11 +284,6 @@ describe('startStarterKeepalive', () => {
         throw new Error('no spawn in tests');
       },
     });
-    try {
-      expect(interval).not.toHaveBeenCalled();
-    } finally {
-      await close();
-      interval.mockRestore();
-    }
+    expect(checks).toEqual([]);
   });
 });

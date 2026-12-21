@@ -4,7 +4,6 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { scheduleTurnEmbedding } from '../../../packages/daemon/src/lib/drivers/turn-embedding.ts';
-import { scheduleDriverRefresh } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 import { schedulePackSweep } from '../../../packages/daemon/src/lib/neo/pack-sweep.ts';
 import { scheduleNeoNightlyReorganize } from '../../../packages/daemon/src/lib/neo/reorganize-nightly.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
@@ -50,7 +49,6 @@ try {
   assert.equal(raw, repo.db);
   raw.prepare("DELETE FROM job_queue WHERE status = 'pending'").run();
   const fixtures = [
-    ['neo.work.driver.refresh', { scope: 'neo' }],
     ['neo.pack.sweep', { scope: 'neo' }],
     ['neo.projects.reorganize.nightly', { scope: 'neo', lastRunAt: Date.now() }],
     ['work.turns.embed', { scope: 'turns' }],
@@ -103,7 +101,6 @@ try {
     assert(nextHealth && nextHealth.runAt < health.runAt);
     evidence.healthRescheduled = nextHealth.id === health.id;
     await Promise.all([0, 1].flatMap(() => [
-      scheduleDriverRefresh(repo),
       schedulePackSweep(repo),
       scheduleNeoNightlyReorganize(repo, Date.now() + 86_400_000, null),
       scheduleTurnEmbedding(repo),
@@ -131,4 +128,4 @@ try {
   await app?.cleanup();
   writeFileSync(join(run, 'evidence/recurring-queue-writer.json'), JSON.stringify(evidence, null, 2));
 }
-console.log('7 completed jobs, 7 recurring successors, 1 disk successor, 2 health RPCs, 0 main queue statements');
+console.log('6 completed jobs, 6 recurring successors, 1 disk successor, 2 health RPCs, 0 main queue statements');

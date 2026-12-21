@@ -339,7 +339,7 @@ describe('syncClaudeOnChange', () => {
     const dir = mkdtempSync(join(tmpdir(), 'claude-registrations-'));
     const synced: string[] = [];
     let exchange = () => {};
-    const stop = syncClaudeOnChange((adapter) => synced.push(adapter), dir, {
+    const claude = syncClaudeOnChange((adapter) => synced.push(adapter), dir, {
       subscribe: (listener) => {
         exchange = listener;
         return () => {
@@ -353,7 +353,7 @@ describe('syncClaudeOnChange', () => {
     synced.length = 0;
     exchange();
     expect(synced).toEqual(['claude-code', 'claude-desktop']);
-    stop();
+    await claude.close?.();
     synced.length = 0;
     exchange();
     writeFileSync(join(dir, '456.json'), '{}');
@@ -361,29 +361,25 @@ describe('syncClaudeOnChange', () => {
     expect(synced).toEqual([]);
   });
 
-  test('a registrations folder created after start is watched once it appears', async () => {
+  test('a registrations folder created after start is watched from the next check', async () => {
     const dir = join(mkdtempSync(join(tmpdir(), 'claude-home-')), 'sessions');
     const synced: string[] = [];
     let exchange = () => {};
-    const stop = syncClaudeOnChange(
-      (adapter) => synced.push(adapter),
-      dir,
-      {
-        subscribe: (listener) => {
-          exchange = listener;
-          return () => {};
-        },
+    const claude = syncClaudeOnChange((adapter) => synced.push(adapter), dir, {
+      subscribe: (listener) => {
+        exchange = listener;
+        return () => {};
       },
-      20
-    );
+    });
     exchange();
     expect(synced).toEqual(['claude-code', 'claude-desktop']);
     synced.length = 0;
     mkdirSync(dir);
-    await sleep(100);
+    claude.check();
+    claude.check();
     writeFileSync(join(dir, '789.json'), '{}');
     for (let i = 0; i < 50 && !synced.length; i++) await sleep(20);
-    stop();
+    await claude.close?.();
     expect(new Set(synced)).toEqual(new Set(['claude-code', 'claude-desktop']));
   });
 });

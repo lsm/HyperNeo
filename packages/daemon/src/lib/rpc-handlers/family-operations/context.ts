@@ -7,7 +7,7 @@ import type { WorkExecutionPreparation } from '../../drivers/start-preparation.t
 import type { RPCHandlerDependencies } from '../index.ts';
 import type { SessionScheduler } from '../../scheduler/session-schedules.ts';
 import type { NeoPack } from '../../neo/pack-contract.ts';
-import type { WorkAdapter, WorkRef } from '../../drivers/types.ts';
+import type { DriverCheck, WorkAdapter, WorkRef } from '../../drivers/types.ts';
 import type { DaemonAdapterHost } from '../../extensions/contract.ts';
 import type { Session, Space } from '@hyperneo/shared';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
@@ -30,6 +30,7 @@ export interface FamilyOperationContext {
   readonly workerNameSource?: (read: NeoWorkerNameSource) => void;
   readonly workAdapters?: (read: () => readonly WorkAdapter[]) => void;
   readonly driverCleanup?: (() => Promise<void>)[];
+  readonly driverChecks?: DriverCheck[];
   readonly sessionScheduler: SessionScheduler;
   readonly startupTasks?: Promise<void>[];
   readonly defaultNeoSession?: () => string | undefined;

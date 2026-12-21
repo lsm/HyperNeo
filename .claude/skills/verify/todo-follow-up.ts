@@ -189,7 +189,7 @@ try {
         )
         .all(root) as { key: string; text: string }[]
     ).map((row) => ({ key: row.key, text: String(row.text) }));
-  await refreshNeoDriverWork(app.jobQueue, service);
+  await refreshNeoDriverWork(service);
   const settled = asks();
   (evidence.checks as unknown[]).push({ name: 'auto-settle after one refresh', rows: settled });
   assert.equal(settled['plain-ask'], 'done', 'an ordinary finished ask still settles itself');

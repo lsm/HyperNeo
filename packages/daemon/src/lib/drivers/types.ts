@@ -416,6 +416,11 @@ export interface StartRequest {
   copilotClient?: z.infer<typeof CopilotStartClientSchema>;
 }
 
+export interface DriverCheck {
+  check(): unknown;
+  close?(): Promise<void>;
+}
+
 export interface WorkCallContext {
   withoutHelper?: boolean;
   from: string;
