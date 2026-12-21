@@ -1494,6 +1494,7 @@ export function withCheckedClaudeRemoteControl(
     signal.throwIfAborted();
     if ('ok' in value) {
       const { [approvalPending]: waiting, ...failure } = value;
+      if (context?.withoutHelper && pending.has(target.sessionId)) return failure;
       states.set(target.sessionId, {
         state: isRetryableRemoteControlFailure(failure.reason) ? 'connecting' : 'refused',
         detail: failure.detail,

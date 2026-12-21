@@ -1,4 +1,4 @@
-# Open starts stopped workers in the background and switches running ones through the helper
+# Phone Open and explicit Remote Control recovery
 
 Run from the worktree root using the pinned Bun and the isolated setup in
 `SKILL.md`. This journey starts a daemon on an ephemeral port and uses a
@@ -14,7 +14,8 @@ combined helper, and a current helper that accepts requests without forwarding.
 Invoke `neo.session.follow` on a stopped worker. Expect one `claude --bg
 --resume` start with Remote Control, the background process's link and no
 helper request. Then make the worker a Desktop process with Remote Control off
-and follow again: expect the same helper, one switch request and an `on` result
+and follow again. Expect guidance without a helper request. Explicitly invoke
+`work.remoteControl` and expect one switch through the existing helper and an `on` result
 with the bridge link. `work.status` reports `on` without a bridge URL. A
 second worker that runs a turn outside Desktop returns the ownership reason and
 the healthy helper remains available. With the helper stopped and no starter,
@@ -23,7 +24,8 @@ worker in the background.
 
 Disconnect the original worker's Remote Control while retaining its Desktop
 process and old bridge ID. Expect `work.status` to report the last `on` state
-without a URL. Follow again and expect two native reads, one switch and only
+without a URL. Follow again and expect no stale link. Request Remote Control explicitly
+and expect two native reads, one switch and only
 the newly appended bridge URL.
 
 Archive a worker and send it a message. Expect "is archived." and the worker
@@ -49,14 +51,15 @@ during archive. Record any separately authorized starter setup before the check.
 
 Put the current helper in a waiting state with a named approval. A
 standalone archive refusal triggers no background helper probe. A Remote
-Control request and a Follow both report the approval. Neo receives one
+Control request reports the approval. Follow reports no verified link and
+leaves the pending request intact. Neo receives one
 blocked report and the helper receives no request while waiting. Return the
 helper to idle and expect one native enable request and `work.status` to show
 `on` without another Follow. A second queued worker is archived during the
 wait. Its link refresh reports the archive reason once replay finishes.
 A linked worker starts an outside turn during the approval. Replay reports
-that reason with state `connecting`. Restore Desktop ownership and expect the
-normal linked retry to turn Remote Control on without another Follow.
+that reason with state `connecting`. Restore Desktop ownership with a verified link and expect the
+normal linked retry to reuse it without a helper request.
 
 With the helper idle, set an archive approval rule in the synthetic home.
 Request archive as the todo release runner. Expect the rule in the refusal,
