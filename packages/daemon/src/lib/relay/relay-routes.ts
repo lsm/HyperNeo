@@ -1,11 +1,12 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { createPair2Route } from '../pairing/pair2-route.ts';
 import type { createPairRoute } from '../pairing/pair-route.ts';
-import { MAX_IMAGE_BYTES } from '../rpc-handlers/attachment-upload-route.ts';
+import type { createPair2Route } from '../pairing/pair2-route.ts';
+import { AttachmentVideoType, MAX_IMAGE_BYTES } from '../rpc-handlers/attachment-upload-route.ts';
 import { SERVED_MEDIA_TYPES } from '../rpc-handlers/message-image-link.ts';
+import { MESSAGE_IMAGE_PATH } from '../rpc-handlers/message-image-route.ts';
 import type { RelayPin } from './relay-link.ts';
-import { decideTunnelHeader } from './tunnel-frames.ts';
+import { decideTunnelHeader, MAX_RELAY_VIDEO_BYTES } from './tunnel-frames.ts';
 
 const envelope = z.strictObject({
   id: z.string().min(1).max(128),
@@ -28,8 +29,13 @@ type Reply = { type: 1 | 4; body: string };
 
 const host = 'relay';
 const origin = `http://${host}`;
-const image = /^\/api\/sessions\/[^/]+\/messages\/[^/]+\/images\/\d+$/;
 const upload = /^\/api\/attachments\/[a-f0-9]{64}$/i;
+
+function uploadLimit(contentType: string | undefined) {
+  if (SERVED_MEDIA_TYPES.includes(contentType ?? '')) return MAX_IMAGE_BYTES;
+  if (AttachmentVideoType.safeParse(contentType).success) return MAX_RELAY_VIDEO_BYTES;
+  return 0;
+}
 
 export function admitTunnelRequest(
   authenticated: boolean,
@@ -59,7 +65,7 @@ export function admitTunnelRequest(
     path === pathname &&
     upload.test(path) &&
     body &&
-    SERVED_MEDIA_TYPES.includes(contentType ?? '')
+    uploadLimit(contentType)
   )
     return 'upload';
   if (type !== 1) return;
@@ -70,7 +76,7 @@ export function admitTunnelRequest(
   )
     return 'pending';
   if (method === 'POST' && ['/pair2/approve', '/pair2/deny'].includes(path)) return 'ticket';
-  if (method === 'GET' && path === pathname && image.test(path)) return 'image';
+  if (method === 'GET' && path === pathname && MESSAGE_IMAGE_PATH.test(path)) return 'image';
 }
 
 function decodeRequest(scope: Scope) {
@@ -81,13 +87,14 @@ function decodeRequest(scope: Scope) {
     const headers = new Headers({ host });
     if (scope.credential) headers.set('authorization', `Bearer ${scope.credential}`);
     if (incoming.contentType) headers.set('content-type', incoming.contentType);
-    const bytes = incoming.body === undefined ? undefined : Buffer.from(incoming.body, 'base64');
     if (
-      bytes &&
-      (bytes.toString('base64') !== incoming.body ||
-        (route === 'upload' && bytes.length > MAX_IMAGE_BYTES))
+      route === 'upload' &&
+      incoming.body &&
+      Buffer.byteLength(incoming.body, 'base64') > uploadLimit(incoming.contentType)
     )
       return { reason: false as const };
+    const bytes = incoming.body === undefined ? undefined : Buffer.from(incoming.body, 'base64');
+    if (bytes && bytes.toString('base64') !== incoming.body) return { reason: false as const };
     return {
       value: {
         route,
@@ -144,12 +151,12 @@ export function createRelayHttp(
   pair: ReturnType<typeof createPairRoute>,
   pair2: ReturnType<typeof createPair2Route> | null,
   readImage: Media,
-  stageImage: Media
+  stageAttachment: Media
 ) {
   type Decoded = NonNullable<ReturnType<typeof decodeRequest>['value']>;
   const handle = ({ route, request, peer }: Decoded) => {
     if (route === 'code') return pair(request, peer);
-    if (route === 'upload') return stageImage(request, null);
+    if (route === 'upload') return stageAttachment(request, null);
     if (route === 'image') return readImage(request, null);
     return pair2?.(request, null, peer);
   };

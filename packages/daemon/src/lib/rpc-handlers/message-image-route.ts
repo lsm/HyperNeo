@@ -3,7 +3,7 @@ import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { singleMessageReads } from '../../storage/repositories/sdk-single-message-read.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 
-const IMAGE_PATH =
+export const MESSAGE_IMAGE_PATH =
   /^\/api\/sessions\/([^/]+)\/messages\/([^/]+)\/(?:images\/(\d+)|read-images\/([^/]+)\/(\d+))$/;
 
 type Target = { sessionId: string; uuid: string; index: number; toolUseId: string | null };
@@ -72,7 +72,7 @@ export function createMessageImageHandler(
     path: RegExpExecArray
   ) => Promise<Response>;
   return async (req, remoteAddress) => {
-    const path = IMAGE_PATH.exec(new URL(req.url).pathname);
+    const path = MESSAGE_IMAGE_PATH.exec(new URL(req.url).pathname);
     return req.method === 'GET' && path ? read(req, remoteAddress, path) : null;
   };
 }

@@ -360,10 +360,6 @@ export async function verifyRelayPhone({
         videoSha
       );
     }
-    process.stdout.write(
-      'Relay media: 1 Read image, 1 missing Read image, and 2 video uploads verified.\n'
-    );
-
     const terminal = await door('device.pair.create', {
       kind: 'human',
       confirm: 'two-way',
@@ -384,6 +380,32 @@ export async function verifyRelayPhone({
     assert.equal(acceptedCode.status, 200);
     await terminalPhone.link.auth(acceptedCode.json().credential);
     await terminalPhone.link.refuse('GET', '/hello');
+
+    const overLimit = await terminalPhone.reopen();
+    await overLimit.auth(acceptedCode.json().credential);
+    const oversized = Buffer.alloc(8 * 1024 * 1024 + 1);
+    oversized.writeUInt32BE(16);
+    oversized.write('ftypisom', 4);
+    const oversizedSha = hash(oversized);
+    overLimit.send(
+      encodeTunnelMessage(
+        4,
+        JSON.stringify({
+          id: 'oversized-video',
+          method: 'PUT',
+          path: `/api/attachments/${oversizedSha}`,
+          contentType: 'video/mp4',
+          body: oversized.toString('base64'),
+        })
+      )
+    );
+    assert.equal((await overLimit.waitForClose()).length, 0);
+    await assert.rejects(readFile(join(run, 'data', 'staged-attachments', oversizedSha)), {
+      code: 'ENOENT',
+    });
+    process.stdout.write(
+      'Relay media: 1 Read image, 1 missing Read image, 2 staged videos and 1 oversized refusal.\n'
+    );
 
     suspendRevocation();
     assert((await door('device.revoke', { deviceId: device.deviceId })).value.ok);

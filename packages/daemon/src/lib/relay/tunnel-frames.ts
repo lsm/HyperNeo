@@ -1,5 +1,7 @@
 const MiB = 1024 * 1024;
 const headerBytes = 5;
+export const MAX_RELAY_VIDEO_BYTES = 8 * MiB;
+const mediaEnvelopeBytes = 4096;
 
 export type TunnelPhase = 'unauthenticated' | 'authenticated';
 export type TunnelDirection = 'toDaemon' | 'toPhone';
@@ -19,7 +21,8 @@ export function decideTunnelHeader(
     16 * 1024,
     direction === 'toDaemon' ? 4096 : 64,
     (direction === 'toDaemon' ? 32 : 40) * MiB,
-    5 * MiB + 4096,
+    (direction === 'toDaemon' ? 4 * Math.ceil(MAX_RELAY_VIDEO_BYTES / 3) : 5 * MiB) +
+      mediaEnvelopeBytes,
   ];
   return length <= caps[type] ? { value: type } : { reason: 'length' };
 }
