@@ -28,6 +28,7 @@ export type PlanFacts = {
   todo: NeoTodo;
   plan: boolean;
   managed?: boolean;
+  merged?: boolean;
   steps: readonly NeoTodo[];
   cards: readonly NeoQuestion[];
   subject?: NeoPlanSubject | null;
@@ -566,6 +567,7 @@ export function neoPlanAttention(
 }
 
 export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJudgement) {
+  if (facts?.merged && facts.steps.length && facts.subject?.scope === 'implementation') return {};
   if (
     facts?.plan &&
     !facts.managed &&

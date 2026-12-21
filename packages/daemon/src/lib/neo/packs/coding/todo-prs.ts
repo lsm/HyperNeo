@@ -408,22 +408,30 @@ export class CodingTodoPrRepository {
     return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
   }
 
-  planFacts(todo: NeoTodo) {
-    const urls = this.planUrls(todo);
+  planFacts(todo: NeoTodo, urls = this.planUrls(todo)) {
     const url = urls.length === 1 ? codingPrKey(urls[0]) : null;
     const pr = url && parsePrUrl(url);
     if (!url || !pr) return null;
     const ledger = new CodingPrLedgerRepository(this.db);
     const repo = ledger.canonicalRepo(`${pr.owner}/${pr.repo}`);
     const { health, policy } = ledger.pollContext(repo);
+    const row = ledger
+      .list()
+      .find(
+        (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
+      );
+    const recorded = this.prs(todo.id);
+    const recordedMerge = recorded.find(
+      (entry) => codingPrKey(entry.url) === url && entry.state === 'MERGED'
+    );
+    const merged =
+      ledger.mergedHead(url) ?? recordedMerge?.head ?? (row?.state === 'merged' ? row.head : null);
     return {
       url,
-      merged: ledger.mergedHead(url),
-      row: ledger
-        .list()
-        .find(
-          (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
-        ),
+      merged: recorded.some((entry) => entry.state === 'OPEN' && codingPrKey(entry.url) !== url)
+        ? null
+        : (merged ?? null),
+      row,
       health,
       policy,
     };
@@ -495,19 +503,25 @@ export class CodingTodoPrRepository {
   }
 
   readPlanRevision(todo: NeoTodo) {
-    return gatewayFor(this.db).call(codingTodoPrReads, 'planRevision', todo);
+    return gatewayFor(this.db)
+      .call(codingTodoPrReads, 'planRevision', todo)
+      .then(({ revision }) => revision);
   }
 
-  planRevision(todo: NeoTodo): string | null {
-    if (todo.check?.kind !== 'pr_merged') return '';
+  planRevision(todo: NeoTodo): { revision: string | null; merged: boolean } {
+    if (todo.check?.kind !== 'pr_merged') return { revision: '', merged: false };
     const urls = this.planUrls(todo).toSorted();
+    const merged = this.planFacts(todo, urls)?.merged;
+    if (merged) return { revision: merged, merged: true };
     const ledger = new CodingPrLedgerRepository(this.db);
     const heads = urls.map((url) => ledger.mergedHead(url) ?? this.stageFacts.readHead(url)?.head);
-    return !heads.length || heads.some((head) => !head)
-      ? null
-      : heads.length === 1
-        ? heads[0]!
-        : JSON.stringify(heads);
+    const revision =
+      !heads.length || heads.some((head) => !head)
+        ? null
+        : heads.length === 1
+          ? heads[0]!
+          : JSON.stringify(heads);
+    return { revision, merged: false };
   }
 
   readOpenPr(todoId: string): Promise<string | null> {
@@ -839,7 +853,7 @@ export function createCodingTodoPolicy(
   return {
     writerAdd: true,
     planConsentNeeded: (todo) => repo.planConsentNeeded?.(todo) ?? false,
-    planRevision: (todo) => (repo.planRevision ? repo.planRevision(todo) : null),
+    planRevision: (todo) => repo.planRevision?.(todo) ?? { revision: null, merged: false },
     repository,
     doneWhen: codingTodoDoneWhen,
     addUrls: (todo, urls) =>

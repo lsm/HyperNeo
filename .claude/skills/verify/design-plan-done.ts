@@ -1,6 +1,6 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
@@ -21,7 +21,7 @@ fs.appendFileSync(root+'/evidence/gh.log', JSON.stringify(args)+'\\n');
 const url = args.find(x => x.startsWith('https://github.com/synthetic/design/pull/'));
 if (args[0] !== 'pr' || args[1] !== 'view' || !url) process.exit(2);
 if (url.endsWith('/4')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
-const merged = !url.endsWith('/3');
+const merged = !url.endsWith('/3') && !url.endsWith('/5');
 process.stdout.write(JSON.stringify({ url, state: merged ? 'MERGED' : 'OPEN', headRefOid: 'a'.repeat(40),
   mergeCommit: merged ? { oid: 'b'.repeat(40) } : null, reviews: [], statusCheckRollup: [],
   createdAt: '2026-12-05T00:00:00Z', closedAt: merged ? '2026-12-05T01:00:00Z' : null, mergedAt: merged ? '2026-12-05T01:00:00Z' : null }));
@@ -77,12 +77,20 @@ try {
   const early = await call('neo.todo.done', { todoId: open });
   assert(!early.ok && early.reason?.startsWith('plan_steps_missing'), `open design stays gated: ${JSON.stringify(early)}`);
 
-  const stepped = design('stepped', 2);
+  const stepped = design('stepped', 5);
   assert((await build('stepped', [stepped])).ok);
   const unchecked = await call('neo.todo.done', { todoId: stepped });
   assert(!unchecked.ok && unchecked.reason?.startsWith('plan_check_missing'), `steps still need the plan check: ${JSON.stringify(unchecked)}`);
   assert.match(unchecked.reason ?? '', /^plan_check_missing: Wait for the daemon to check the current steps\./);
-  assert(!readFileSync(join(run, 'evidence/gh.log'), 'utf8').includes('/pull/2'), 'a plan with steps reads no PR facts');
+  const mergedEarly = design('merged-early', 2);
+  const dependent = await build('merged-early', [mergedEarly]);
+  assert(dependent.ok);
+  db.prepare(`UPDATE neo_todos SET state='todo', started_at=NULL, remaining_json=NULL, blocked_by=NULL, blocked_reason=NULL,
+    check_json='{"pack":"coding","kind":"pr_merged","params":{}}' WHERE id=?`).run(mergedEarly);
+  const pinned = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/2'] });
+  assert(pinned.ok, `the unstarted plan can pin its merged PR: ${JSON.stringify(pinned)}`);
+  const recovered = await call('neo.todo.done', { todoId: mergedEarly });
+  assert(recovered.ok && recovered.todo?.state === 'done', `early-merged plan closes: ${JSON.stringify(recovered)}`);
   const raced = design('raced', 4);
   const racing = call('neo.todo.done', { todoId: raced });
   await new Promise((done) => setTimeout(done, 500));
@@ -92,7 +100,7 @@ try {
   const stale = await racing;
   assert(!stale.ok && stale.reason?.startsWith('todo_changed'), `a check edited while judging refuses: ${JSON.stringify(stale)}`);
   assert.notEqual(store.getTodo(raced)?.state, 'done');
-  console.log('PASS: merged design closed by neo.todo.done and its build follow-up added; open design, stepped plan and a check edited mid-judgement stay gated; exit_code=0');
+  console.log('PASS: 2 merged designs closed and 3 unsafe completions refused; exit_code=0');
 } catch (error) {
   observed.error = String(error);
   throw error;

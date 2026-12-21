@@ -110,12 +110,7 @@ export function createNeoPlanChecker(
         const { todo } = facts;
         const policy = breakdownPolicy(todo, packs());
         const ready = facts.steps.length && (await policy?.ready(todo));
-        if (
-          !ready ||
-          !('ready' in ready) ||
-          (ready.merged && facts.managed) ||
-          ready.revision !== facts.subject?.revision
-        )
+        if (!ready || !('ready' in ready) || ready.revision !== facts.subject?.revision)
           return { reason: unavailable };
         return { value: facts };
       },

@@ -14,8 +14,9 @@ Neo operations, `neo.todo.done` must close the design whose PR merged before
 one-card sign-off was enabled, and a
 build todo added with `after` that design must be accepted as an unstarted todo.
 A design whose PR is still open stays refused with `plan_steps_missing`, and a
-plan that already has steps still needs its plan check. The refusal tells Neo
-to wait for the daemon, with no PR read in `gh.log`. When a design’s check is
+stepped plan whose design PR is still open still needs its plan check. An
+unstarted stepped plan can pin its early-merged design PR with `neo.todo.edit`
+and complete with `neo.todo.done`. When a design’s check is
 edited to an open PR while
 its merged PR is still being read is refused with `todo_changed` and stays
 open. The baseline refuses the merged design with

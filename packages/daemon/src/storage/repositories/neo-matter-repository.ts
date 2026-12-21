@@ -1723,12 +1723,12 @@ export class NeoMatterRepository {
     const policy = facts.plan
       ? neoTodoPolicies(this.db).find(({ id }) => id === todo.check?.pack)?.todos
       : undefined;
+    const { revision, merged } = policy?.planRevision?.(todo) ?? { revision: '', merged: false };
     return {
       ...facts,
+      merged,
       managed: policy?.planConsentNeeded?.(todo),
-      subject: facts.plan
-        ? neoPlanSubject(todo, facts.steps, policy?.planRevision ? policy.planRevision(todo) : '')
-        : null,
+      subject: facts.plan ? neoPlanSubject(todo, facts.steps, revision) : null,
     };
   }
 
