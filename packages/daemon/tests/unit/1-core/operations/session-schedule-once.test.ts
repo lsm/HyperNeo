@@ -96,6 +96,40 @@ describe('one-shot reminder cadence', () => {
     expect(scheduler.repo.get(id)?.status).toBe('done');
   });
 
+  test('a busy retry keeps the original delivery key and rejects replay after scheduler reconstruction', async () => {
+    const at = now + 60_000;
+    const created = await create(at);
+    const id: string = created.schedule.id;
+    const original = jobs.getJob(scheduler.repo.get(id)!.pendingJobId!)!;
+    status = 'running';
+    expect(await fire(id)).toEqual({ outcome: 'skipped_busy' });
+
+    scheduler = new SessionScheduler(db, jobs);
+    const retry = jobs.getJob(scheduler.repo.get(id)!.pendingJobId!)!;
+    expect(retry.id).not.toBe(original.id);
+    expect(retry.runAt).toBeGreaterThan(at);
+    now = retry.runAt;
+    const deliveries: string[] = [];
+    const dispatch = createSessionScheduleFire({
+      scheduler,
+      status: async () => 'done',
+      deliver: async (_schedule, messageId) => {
+        deliveries.push(messageId);
+      },
+    });
+
+    expect(await dispatch(original)).toEqual({ outcome: 'superseded' });
+    expect(deliveries).toEqual([]);
+    expect(await dispatch(retry)).toEqual({ outcome: 'fired' });
+    expect(await dispatch(retry)).toEqual({ outcome: 'superseded' });
+    const key = `schedule:${id}:${at}`;
+    expect(deliveries).toEqual([key]);
+    expect(scheduler.repo.listRuns(id, 10)).toMatchObject([
+      { dueAt: retry.runAt, outcome: 'fired', messageId: key },
+      { dueAt: at, outcome: 'skipped_busy', messageId: null },
+    ]);
+  });
+
   test('a time in the past is refused', async () => {
     expect(await create(now - 1)).toEqual({
       ok: false,
