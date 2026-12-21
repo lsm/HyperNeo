@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
+import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createTestSession } from '../../../helpers/database';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
@@ -6,7 +7,10 @@ import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import { NEO_RARE_OPERATION_NAMES } from '../../../../src/lib/operations/neo-discovery';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { createOperationRegistry } from '../../../../src/lib/operations/registry';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry';
 import type { WorkStatus } from '../../../../src/lib/drivers/types';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
@@ -61,15 +65,48 @@ describe('schedule.session.runs', () => {
     })(jobs.getJob(row.pendingJobId!)!);
     return row.nextRunAt!;
   };
-  const runs = async (scheduleId: string, limit?: number) => {
+  const coordinator: OperationCaller = { source: 'mcp', role: 'neo', sessionId: 'neo:root' };
+  const runs = async (scheduleId: string, limit?: number, caller = coordinator) => {
     const outcome = await invokeOperation(
       createOperationRegistry(createSessionScheduleOperations(scheduler)),
       'schedule.session.runs',
       limit === undefined ? { scheduleId } : { scheduleId, limit },
-      { source: 'internal', role: 'neo' }
+      caller
     );
     return outcome.kind === 'completed' ? outcome.value : outcome;
   };
+
+  test('owned history requires both the current conversation and its caller', async () => {
+    const reminder = (sourceId: string, createdBySession: string | null) =>
+      scheduler.create({
+        target: { adapter: 'hyperneo', id: 'neo:root' },
+        sourceKind: 'reminder',
+        sourceId,
+        note: 'Read the report',
+        cadence: { kind: 'every', everyMs: 60000 },
+        nudgeEvery: 1,
+        createdBySession,
+      });
+    const human: OperationCaller = { source: 'rpc', principal: 'local' };
+    const legacy = reminder('local', null);
+    const incoming = reminder('incoming', 'neo:other');
+    const unowned = reminder('unowned', 'worker');
+    const missing = { ok: false, reason: 'not_found: no such schedule.' };
+    expect(await runs(legacy.id, 1, human)).toEqual(missing);
+    reserveNeoConversation(db, 'root', 1);
+    expect(await runs(legacy.id, 1, human)).toEqual({ ok: true, runs: [] });
+    expect(await runs(incoming.id, 1, human)).toEqual(missing);
+    expect(await runs(unowned.id)).toEqual(missing);
+    expect(await runs(unowned.id, 1, human)).toEqual({ ok: true, runs: [] });
+    for (const caller of [
+      { ...coordinator, sessionId: 'neo:other' },
+      { ...coordinator, sessionId: undefined },
+      { ...coordinator, cloneSessionId: 'neo:clone:helper' },
+    ]) {
+      expect(await runs(legacy.id, 1, caller)).toEqual(missing);
+    }
+    expect(await runs(incoming.id, 1, { ...coordinator, sessionId: 'neo:other' })).toEqual(missing);
+  });
 
   test('reminders with the same target and note keep separate delivery histories', async () => {
     const reminder = (sourceId: string) =>
@@ -82,6 +119,7 @@ describe('schedule.session.runs', () => {
         nudgeEvery: 1,
         createdBySession: 'neo:root',
       });
+    reserveNeoConversation(db, 'root', 1);
     const first = reminder('first');
     const second = reminder('second');
     const dueAt = await fire(first.id);

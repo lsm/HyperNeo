@@ -86,6 +86,10 @@ export function admitScheduleCaller(caller: OperationCaller): Gate<OperationCall
     : fail('This action belongs to Neo or the user.');
 }
 
+function canReadOwner(caller: OperationCaller, owner: string): boolean {
+  return isLocalUser(caller) || (caller.sessionId === owner && !caller.cloneSessionId);
+}
+
 export function requireSelfWakeCadence(
   cadence: SessionSchedule['cadence']
 ): Gate<SessionSchedule['cadence']> {
@@ -178,7 +182,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         if (scope !== 'owner') return { value: { target } };
         if (target?.adapter !== 'hyperneo' || target.daemon || !target.id.startsWith('neo:'))
           return fail('Owner scope requires a local Neo conversation target.');
-        if (!isLocalUser(caller) && (caller.sessionId !== target.id || caller.cloneSessionId))
+        if (!canReadOwner(caller, target.id))
           return fail('Owner scope belongs to the current conversation.');
         return { value: { owner: target.id } };
       },
@@ -287,23 +291,39 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      async (_caller: OperationCaller, input: z.infer<typeof Runs>) => ({
-        history: await gatewayFor(scheduler.db).call(
+      (input: z.infer<typeof Runs>) =>
+        gatewayFor(scheduler.db).call(
           sessionScheduleProgressReads,
           'runs',
           input.scheduleId,
           input.limit
         ),
-      }),
-      ['outcome', 'input'],
-      'history'
+      'input',
+      'snapshot'
     )
     .pipe(
-      ({ history }: { history: SessionScheduleRun[] | null }) =>
-        history === null
+      (
+        caller: OperationCaller,
+        {
+          reminder,
+          owner,
+          current,
+          history,
+        }: {
+          reminder: boolean;
+          owner?: string;
+          current?: string;
+          history: SessionScheduleRun[] | null;
+        }
+      ) => {
+        const denied = owner
+          ? owner !== current || !canReadOwner(caller, owner)
+          : reminder && !isLocalUser(caller);
+        return history === null || denied
           ? fail('not_found: no such schedule.').reason
-          : { ok: true as const, runs: history },
-      'history',
+          : { ok: true as const, runs: history };
+      },
+      ['outcome', 'snapshot'],
       'outcome'
     )
     .endAsync('outcome');

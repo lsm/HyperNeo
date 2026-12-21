@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { reminderOwner } from './activity-marks-worker.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
@@ -20,10 +21,14 @@ class SessionScheduleProgress {
     return new SessionScheduleRepository(this.db).list(undefined, { owner: sessionId });
   }
 
-  currentReminders() {
+  private currentSession() {
     const neo = new NeoRepository(this.db);
     const id = neo.readConversationId();
-    const current = id === null ? neo.defaultBinding()?.sessionId : `neo:${id}`;
+    return id === null ? neo.defaultBinding()?.sessionId : `neo:${id}`;
+  }
+
+  currentReminders() {
+    const current = this.currentSession();
     return { current, rows: current ? this.listOwned(current) : [] };
   }
 
@@ -37,7 +42,14 @@ class SessionScheduleProgress {
 
   runs(id: string, limit: number) {
     const schedules = new SessionScheduleRepository(this.db);
-    return schedules.get(id) ? schedules.listRuns(id, limit) : null;
+    const schedule = schedules.get(id);
+    const owner = schedule ? reminderOwner(schedule) : undefined;
+    return {
+      reminder: schedule?.sourceKind === 'reminder',
+      owner,
+      current: owner ? this.currentSession() : undefined,
+      history: schedule ? schedules.listRuns(id, limit) : null,
+    };
   }
 
   candidates(sessionId?: string): SessionSchedule[] {
