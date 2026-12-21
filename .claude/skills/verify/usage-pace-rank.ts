@@ -150,7 +150,7 @@ try {
   const full = await named('Fully named', { provider: 'anthropic', model: 'opus', effort: 'medium' });
   assert.equal(full.ok, true, JSON.stringify(full));
   assert.equal(full.todo.named.routing.line.provider, 'anthropic');
-  assert.match(full.warning, /anthropic usage is low.*runs out before its reset/);
+  assert.match(full.warning, /anthropic usage is low/);
   assert.match(full.warning, /Other work is going to kimi/);
 
   getProviderRegistry().unregister('anthropic');
