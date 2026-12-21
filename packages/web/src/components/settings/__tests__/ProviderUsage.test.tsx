@@ -2,7 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/pr
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { providerFixture } from './provider-fixture.ts';
 
-const { usage } = vi.hoisted(() => ({ usage: vi.fn() }));
+const { usage, save } = vi.hoisted(() => ({ usage: vi.fn(), save: vi.fn() }));
+vi.mock('../provider-config.ts', async (original) => ({
+  ...(await original<typeof import('../provider-config.ts')>()),
+  saveProviderConfig: save,
+}));
 vi.mock('../../../lib/operations.ts', () => ({ invokeOperation: usage }));
 vi.mock('../../../lib/connection-manager.ts', () => ({
   connectionManager: { getHubIfConnected: () => 'hub' },
@@ -35,6 +39,7 @@ const meter = (name: string) => screen.getByRole('meter', { name }).getAttribute
 describe('ProviderUsage', () => {
   beforeEach(() => {
     usage.mockReset();
+    save.mockReset();
   });
   afterEach(cleanup);
 
@@ -70,6 +75,23 @@ describe('ProviderUsage', () => {
     expect(screen.getAllByText(/^Resets/)).toHaveLength(1);
     expect(screen.getByText(/110\.50/)).toBeTruthy();
     expect(screen.getByText('7 credits')).toBeTruthy();
+    expect(screen.queryByRole('switch')).toBeNull();
+  });
+
+  it('offers to count extra credits, off until saved', async () => {
+    const extra = [{ label: 'Extra credits', amount: 25, currency: 'USD', extra: true }];
+    usage.mockResolvedValue(reply([window('Monthly', 30, 30)], extra));
+    save.mockResolvedValue(undefined);
+    const { rerender } = render(<ProviderUsage provider={glm()} />);
+
+    const toggle = await screen.findByRole('switch', { name: 'Use extra credits' });
+    expect(toggle.getAttribute('aria-checked')).toBe('false');
+    fireEvent.click(toggle);
+    expect(save).toHaveBeenCalledWith('p1', { useExtraCredits: true });
+
+    rerender(<ProviderUsage provider={glm({ configJson: '{"useExtraCredits":true}' })} />);
+    const on = await screen.findByRole('switch', { name: 'Use extra credits' });
+    expect(on.getAttribute('aria-checked')).toBe('true');
   });
 
   it('shows nothing for a provider that reports no usage', async () => {

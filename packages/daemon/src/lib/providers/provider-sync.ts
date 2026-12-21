@@ -17,10 +17,11 @@ const logger = new Logger('providers:sync');
 
 export function parseProviderConfig(configJson: string | undefined): {
   models?: CuratedModel[];
+  useExtraCredits?: boolean;
 } {
   if (!configJson) return {};
   try {
-    const parsed = JSON.parse(configJson) as { models?: unknown };
+    const parsed = JSON.parse(configJson) as { models?: unknown; useExtraCredits?: unknown };
     let models: CuratedModel[] | undefined;
     if (Array.isArray(parsed.models)) {
       if (parsed.models.length === 0) {
@@ -38,7 +39,7 @@ export function parseProviderConfig(configJson: string | undefined): {
         models = valid.length > 0 ? valid : undefined;
       }
     }
-    return { models };
+    return { models, ...(parsed.useExtraCredits === true ? { useExtraCredits: true } : {}) };
   } catch {
     return {};
   }
@@ -73,8 +74,9 @@ export async function syncProviderToRegistry(
       (provider as { setDefaultRegion: (r: 'china' | 'global') => void }).setDefaultRegion(region);
       logger.info(`Kimi provider region set to '${region}'`);
     }
-    const { models } = parseProviderConfig(record.configJson);
+    const { models, useExtraCredits = false } = parseProviderConfig(record.configJson);
     provider?.setCuratedModels?.(models);
+    provider?.setUseExtraCredits?.(useExtraCredits);
     registry.setCuratedModels(record.providerId, models);
     if (models !== undefined) {
       logger.info(
@@ -119,6 +121,9 @@ export async function syncProviderToRegistry(
 
     try {
       await syncCustomEndpointProvider(registry, config);
+      registry
+        .get(providerId)
+        ?.setUseExtraCredits?.(parseProviderConfig(record.configJson).useExtraCredits === true);
       logger.info(`Registered custom endpoint provider ${providerId}`);
     } catch (err) {
       logger.warn(`Failed to register custom endpoint provider ${providerId}:`, err);

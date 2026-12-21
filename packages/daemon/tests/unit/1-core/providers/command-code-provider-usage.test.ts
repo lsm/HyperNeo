@@ -33,7 +33,7 @@ describe('CommandCodeProvider.getUsage', () => {
       ],
       balances: [
         { label: 'Plan credits', amount: 12.5, currency: 'USD' },
-        { label: 'Extra credits', amount: 6, currency: 'USD' },
+        { label: 'Extra credits', amount: 6, currency: 'USD', extra: true },
       ],
     });
     expect(requests).toEqual([
@@ -105,6 +105,26 @@ describe('CommandCodeProvider.getUsage', () => {
         { label: 'Plan credits', amount: 0 },
         { label: 'Extra credits', amount: 25 },
       ],
+    });
+  });
+
+  test('counts extra credits in the month once the owner allows it', async () => {
+    const { provider } = providerWith((url) =>
+      url.endsWith('/subscriptions')
+        ? new Response('', { status: 500 })
+        : Response.json({
+            credits: {
+              monthlyCredits: 0,
+              purchasedCredits: 20,
+              freeCredits: 5,
+              planId: 'individual-pro',
+            },
+          })
+    );
+    provider.setUseExtraCredits(true);
+
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [{ label: 'Monthly', used: 30, limit: 55 }],
     });
   });
 

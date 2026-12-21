@@ -79847,6 +79847,9 @@
                         "currency": {
                           "type": "string"
                         },
+                        "extra": {
+                          "type": "boolean"
+                        },
                         "label": {
                           "type": "string"
                         }
@@ -86490,6 +86493,9 @@
                                 },
                                 "currency": {
                                   "type": "string"
+                                },
+                                "extra": {
+                                  "type": "boolean"
                                 },
                                 "label": {
                                   "type": "string"

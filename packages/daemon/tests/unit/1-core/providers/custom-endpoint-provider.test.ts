@@ -1086,6 +1086,31 @@ describe('CustomEndpointProvider.getUsage', () => {
   });
 
   it.each([
+    [false, 30],
+    [true, 55],
+  ])('counts extra credits in the month only when allowed: %s', async (use, limit) => {
+    const bridgeFetchImpl = (async (url: string) =>
+      url.endsWith('/subscriptions')
+        ? new Response('', { status: 500 })
+        : Response.json({
+            credits: {
+              monthlyCredits: 0,
+              purchasedCredits: 20,
+              freeCredits: 5,
+              planId: 'individual-pro',
+            },
+          })) as unknown as typeof fetch;
+    const provider = new CustomEndpointProvider(
+      { ...baseConfig, id: 'cc', baseUrl: 'https://api.commandcode.ai/provider/v1', apiKey: 'k' },
+      { bridgeFetchImpl }
+    );
+    provider.setUseExtraCredits(use);
+    expect(await provider.getUsage()).toMatchObject({
+      windows: [{ label: 'Monthly', used: 30, limit }],
+    });
+  });
+
+  it.each([
     ['another server', 'https://api.commandcode.ai.example.com/v1', 'synthetic-key'],
     ['the same host without encryption', 'http://api.commandcode.ai/provider/v1', 'synthetic-key'],
     ['no key', 'https://api.commandcode.ai/provider/v1', undefined],
