@@ -10,9 +10,18 @@ daemon data directory from the Verify skill. Run the shipping command with
    no account file. Run the command again and check that it offers a new code.
 3. With a real identity provider configured on the isolated core, finish
    approval in the browser. Expect the command to exit zero. Confirm that
-   `relay-account.json` has mode 0600 without printing its contents and run
-   the [relay QR journey](relay-enrollment-qr.md) using that account. Without a
-   configured provider, record the pending and cancellation results only.
+   `relay-account.json` has mode 0600 without printing its contents. Start the
+   isolated daemon with the same data directory and Relay origin. Unset
+   `HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE` in both the daemon and CLI environments.
+   Run `hyperneo pair --qr` against that daemon's session door and confirm the QR
+   has a Relay join invitation. Scan it and complete pairing to exit zero.
+4. In a fresh unsigned-in directory with the Relay origin set and no HTTPS
+   Tailscale address, run `hyperneo pair --qr`. Expect sign-in and typed-code
+   guidance with exit 1. Repeat with a malformed saved account file. With an
+   available HTTPS address, confirm QR pairing still offers that address.
+
+Without a configured provider, record the code and cancellation results and
+the unsigned-in recovery checks.
 
 Start from a clean directory. Record the number of code prompts, OAuth
 requests, account files and QR results plus the exit statuses. Do not record

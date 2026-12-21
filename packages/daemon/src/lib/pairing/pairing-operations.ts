@@ -6,6 +6,7 @@ import type {
 } from '../../storage/repositories/device-pairing-repository.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { RelaySignInRequired } from '../relay/relay-account.ts';
 import type { PairWaits } from './pair-waits.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import { createDeviceRevoker } from './revoke-device.ts';
@@ -162,9 +163,18 @@ export function createDevicePairingOperations({
       twoWay: input.confirm === 'two-way',
     });
     if (!created.ok || !input.qr) return created;
-    const relay = await relayInvitation?.({ codeId: created.codeId }).catch(() => undefined);
-    if (input.qr === 'relay-only' && !relay) return relayUnavailable;
-    return relay ? { ...created, relay } : created;
+    try {
+      const relay = await relayInvitation?.({ codeId: created.codeId });
+      if (relay) return { ...created, relay };
+    } catch (error) {
+      if (input.qr === 'relay-only' && error instanceof RelaySignInRequired) {
+        return {
+          ok: false as const,
+          reason: `${error.message}. Run hyperneo pair to use a typed code.`,
+        };
+      }
+    }
+    return input.qr === 'relay-only' ? relayUnavailable : created;
   };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])

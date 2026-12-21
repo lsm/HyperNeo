@@ -20,15 +20,36 @@ export function relayOrigin(value: string | undefined, test = process.env.NODE_E
 
 const accountPath = (directory: string) => join(directory, 'relay-account.json');
 
+export class RelaySignInRequired extends Error {
+  constructor() {
+    super('Sign in to Relay again with hyperneo remote login');
+  }
+}
+
+async function readSavedAccount(directory: string) {
+  try {
+    return account.parse(JSON.parse(await readFile(accountPath(directory), 'utf8')));
+  } catch (error) {
+    if (
+      error instanceof SyntaxError ||
+      error instanceof z.ZodError ||
+      (error as NodeJS.ErrnoException).code === 'ENOENT'
+    ) {
+      throw new RelaySignInRequired();
+    }
+    throw error;
+  }
+}
+
 export async function readRelayAccount(directory: string, origin: URL, tokenFile?: string) {
   if (tokenFile) {
     const token = (await readFile(tokenFile, 'utf8')).trim();
     if (!token) throw new Error('Relay account token is empty');
     return token;
   }
-  const stored = account.parse(JSON.parse(await readFile(accountPath(directory), 'utf8')));
+  const stored = await readSavedAccount(directory);
   if (stored.origin !== origin.origin || stored.expiresAt <= Date.now()) {
-    throw new Error('Sign in to Relay again with hyperneo remote login');
+    throw new RelaySignInRequired();
   }
   return stored.accessToken;
 }
