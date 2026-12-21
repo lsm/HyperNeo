@@ -17,5 +17,11 @@ The stored pairing secrets must be cleared after confirmation.
 
 Cancel a second Settings ticket after the phone receives the daemon's handshake
 response. Sending confirmation must leave the relay record pending and create
-zero pins for that ticket. The proof prints two activations and one cancellation,
-stops both isolated servers, and exits nonzero if an assertion fails.
+zero pins for that ticket.
+
+Seed a stale daemon pin for a phone that can register again. The relay fixture
+only accepts new endpoint registrations, so seed this pin on the daemon side.
+Scan a replacement Settings QR with that phone and cancel the pinned ticket
+after the handshake response. The replacement must activate, and the cancelled
+ticket's pin must be gone. The proof prints the activation and cancellation
+counts, stops both isolated servers, and exits nonzero if an assertion fails.

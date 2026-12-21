@@ -10,6 +10,7 @@ import { promisify } from 'node:util';
 import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
+import { commitRelayQrPin } from '../src/storage/repositories/relay-qr-repository.ts';
 import { Database } from '../src/storage/sqlite-compat.ts';
 
 const [entry, ...options] = process.argv.slice(2);
@@ -154,7 +155,9 @@ try {
   await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
   if (redeem) {
-    const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
+    const { verifyRelayRedemption, checkActivation, createProofPhone } = await import(
+      './verify-relay-redemption.ts'
+    );
     const phone = await verifyRelayRedemption(String(origin), first.relay);
     const firstPin = {
       request_id: first.requestId,
@@ -185,15 +188,18 @@ try {
     } finally {
       fromTerminal.close();
     }
-    const cancelled = await verifyRelayRedemption(String(origin), next.relay, async () => {
+    const cancel = async (requestId: string) => {
       const response = await fetch(`${base}/pair2/cancel`, {
         method: 'POST',
         headers: { origin: base, authorization: `Bearer ${credential}` },
-        body: JSON.stringify({ requestId: next.requestId }),
+        body: JSON.stringify({ requestId }),
         signal,
       });
-      assert.equal(response.status, 200, 'the desktop cancels the ticket during the handshake');
-    });
+      assert.equal(response.status, 200, 'the desktop cancels the pairing ticket');
+    };
+    const cancelled = await verifyRelayRedemption(String(origin), next.relay, () =>
+      cancel(next.requestId)
+    );
     try {
       for (let attempt = 0; attempt < 6; attempt++) {
         assert(!(await cancelled.readPair()), 'the cancelled target must never activate');
@@ -202,6 +208,33 @@ try {
     } finally {
       cancelled.close();
     }
+    const stale = await (await secureRequest()).json();
+    const replacement = await (await secureRequest()).json();
+    const returningPhone = createProofPhone();
+    const peerId = returningPhone.local.toString('hex');
+    const peerKey = returningPhone.encryptionKey.toString('hex');
+    assert(
+      await app.db.gateway.run(commitRelayQrPin, {
+        host: stale.relay.relay_host,
+        credential: stale.relay.credential_id,
+        peerId,
+        peerKey,
+        signature: '00'.repeat(64),
+        now: Date.now(),
+      }),
+      'seed a daemon pin for a peer that can register with the relay again'
+    );
+    const replaced = await verifyRelayRedemption(
+      String(origin),
+      replacement.relay,
+      () => cancel(stale.requestId),
+      returningPhone
+    );
+    try {
+      await checkActivation(replaced);
+    } finally {
+      replaced.close();
+    }
     const persisted = new Database(dbPath, { readonly: true });
     try {
       const readPin = persisted.prepare(`SELECT request_id, code_id, peer_id, peer_key, psk
@@ -209,11 +242,19 @@ try {
       assert.deepEqual(readPin.get(first.relay.credential_id), firstPin);
       assert.deepEqual(readPin.get(terminal.value.relay.credential_id), secondPin);
       assert.equal(readPin.get(next.relay.credential_id), null);
+      assert.equal(readPin.get(stale.relay.credential_id), null, 'retire the cancelled pin');
+      assert.deepEqual(readPin.get(replacement.relay.credential_id), {
+        request_id: replacement.requestId,
+        code_id: null,
+        peer_id: peerId,
+        peer_key: peerKey,
+        psk: null,
+      });
     } finally {
       persisted.close();
     }
     process.stdout.write(
-      'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0.\n'
+      'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0. Replacement pins: 1.\n'
     );
   }
   if (process.env.VERIFY_BROWSER) {

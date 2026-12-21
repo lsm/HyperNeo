@@ -10,17 +10,22 @@ import {
   relayEnvelope,
 } from '../src/lib/relay/relay-wire.ts';
 
-export async function verifyRelayRedemption(
-  origin: string,
-  qr: RelayQrFields,
-  beforeConfirm?: () => Promise<void>
-) {
-  const bytes = (hex: string) => Buffer.from(hex, 'hex');
+export function createProofPhone() {
   const signing = generateKeyPairSync('ed25519');
   const encryption = generateKeyPairSync('x25519');
   const signingKey = signing.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32);
   const encryptionKey = encryption.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32);
   const local = createHash('sha256').update(signingKey).digest();
+  return { signing, encryption, signingKey, encryptionKey, local };
+}
+
+export async function verifyRelayRedemption(
+  origin: string,
+  qr: RelayQrFields,
+  beforeConfirm?: () => Promise<void>,
+  { signing, encryption, signingKey, encryptionKey, local } = createProofPhone()
+) {
+  const bytes = (hex: string) => Buffer.from(hex, 'hex');
   const endpoint = bytes(qr.e_id);
   const pair = [bytes(qr.credential_id), endpoint, local] as const;
   const record = Buffer.concat([Buffer.from('relay-v0/pair\0'), ...pair]);
