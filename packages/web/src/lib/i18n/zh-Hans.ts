@@ -611,6 +611,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'link.openFailed': '无法打开链接。你可以复制链接并在浏览器中打开。',
   'session.loadFailed': '这个会话没能打开。',
   'session.followReady': '远程控制已开启，再点一次打开。',
+  'session.claudeAppOpened': '已在 Claude 桌面版打开。没看到？再点一次打开，改用远程控制。',
+  'session.claudeAppMissing': 'Claude 桌面版没有在这里打开。再点一次打开，改用远程控制。',
   'session.remoteControlOff': '打开 · 远程控制已关闭',
   'session.remoteControlConnecting': '打开 · 正在连接',
   'session.remoteControlRefused':

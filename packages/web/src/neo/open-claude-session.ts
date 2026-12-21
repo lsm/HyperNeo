@@ -5,20 +5,38 @@ import {
 } from '@hyperneo/shared/types/remote-control';
 import { hasNativeSessionLinkOpener, openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 
+const CLAUDE_APP_HANDOFF_MS = 1500;
+
 export function opensInClaudeDesktop(): boolean {
-  const host = window.location.hostname;
   return (
     hasNativeSessionLinkOpener() ||
-    ['localhost', '127.0.0.1', '[::1]'].includes(host) ||
-    host.endsWith('.localhost')
+    typeof window.matchMedia !== 'function' ||
+    !window.matchMedia('(pointer: coarse)').matches
   );
 }
 
-export function openInClaudeDesktop(sessionId: string): Promise<unknown> | undefined {
+export async function openInClaudeDesktop(sessionId: string): Promise<boolean> {
   const link = `claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`;
-  if (hasNativeSessionLinkOpener()) return openNativeSessionLink(link);
-  window.location.assign(link);
-  return undefined;
+  if (hasNativeSessionLinkOpener())
+    return (
+      (await openNativeSessionLink(link)?.then(
+        () => true,
+        () => false
+      )) ?? false
+    );
+  return new Promise((resolve) => {
+    const done = (handled: boolean) => {
+      clearTimeout(timer);
+      window.removeEventListener('blur', left);
+      document.removeEventListener('visibilitychange', left);
+      resolve(handled);
+    };
+    const left = () => done(true);
+    const timer = setTimeout(() => done(false), CLAUDE_APP_HANDOFF_MS);
+    window.addEventListener('blur', left);
+    document.addEventListener('visibilitychange', left);
+    window.location.assign(link);
+  });
 }
 
 type FollowedSession =

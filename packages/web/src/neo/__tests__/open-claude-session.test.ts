@@ -99,39 +99,63 @@ describe('openCheckedClaudeSession', () => {
   });
 });
 
+function pointer(coarse: boolean) {
+  vi.stubGlobal(
+    'matchMedia',
+    vi.fn((query: string) => ({ matches: query === '(pointer: coarse)' && coarse }))
+  );
+}
+
 describe('openInClaudeDesktop', () => {
   test('hands the session to the desktop app opener when there is one', async () => {
     const invoke = vi.fn(async () => undefined);
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
-    await openInClaudeDesktop('local_abc');
+    expect(await openInClaudeDesktop('local_abc')).toBe(true);
     expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', {
       url: 'claude://claude.ai/epitaxy/local_abc',
     });
   });
 
-  test('opens the Claude app link from the browser', () => {
-    const assign = vi.fn();
+  test('reports no Claude app when the desktop app opener fails', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {
+      invoke: vi.fn(async () => {
+        throw new Error('no handler');
+      }),
+    });
+    expect(await openInClaudeDesktop('local_abc')).toBe(false);
+  });
+
+  test('reports the Claude app took the link when the page loses focus', async () => {
+    const assign = vi.fn(() => window.dispatchEvent(new Event('blur')));
     vi.stubGlobal('location', { ...window.location, assign });
-    expect(openInClaudeDesktop('local_abc')).toBeUndefined();
+    expect(await openInClaudeDesktop('local_abc')).toBe(true);
     expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
+  });
+
+  test('reports no Claude app when the page keeps focus', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('location', { ...window.location, assign: vi.fn() });
+      const opened = openInClaudeDesktop('local_abc');
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await opened).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
 describe('opensInClaudeDesktop', () => {
   test.each([
-    ['localhost', true],
-    ['127.0.0.1', true],
-    ['[::1]', true],
-    ['hyperneo.localhost', true],
-    ['laptop.example.test', false],
-    ['192.168.1.20', false],
-  ])('a browser on %s → %s', (hostname, expected) => {
-    vi.stubGlobal('location', { ...window.location, hostname });
+    [false, true],
+    [true, false],
+  ])('a browser with a coarse pointer %s → %s', (coarse, expected) => {
+    pointer(coarse);
     expect(opensInClaudeDesktop()).toBe(expected);
   });
 
-  test('is true inside the desktop app whatever the host', () => {
-    vi.stubGlobal('location', { ...window.location, hostname: 'laptop.example.test' });
+  test('is true inside the desktop app on a touch screen', () => {
+    pointer(true);
     vi.stubGlobal('__TAURI_INTERNALS__', { invoke: vi.fn() });
     expect(opensInClaudeDesktop()).toBe(true);
   });
