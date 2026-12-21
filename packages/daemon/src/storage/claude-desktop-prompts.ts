@@ -7,6 +7,7 @@ const EVENTS =
   /^(\d{4}-\d\d-\d\d) (\d\d:\d\d:\d\d) \[info\] (?:Emitted tool permission request (?<raised>\S+) for (?<tool>.+) in session (?<session>local_\S+)$|Received permission response for (?<answered>[^\s:]+):|Permission request (?<aborted>\S+) for .* aborted$|(?<started>Starting app ))/gm;
 
 export interface ClaudeDesktopPrompt {
+  id: string;
   sessionId: string;
   tool: string;
   at: number;
@@ -20,6 +21,7 @@ function applyEvents(text: string, prompts: OpenPrompts): void {
     if (started) prompts.clear();
     else if (raised)
       prompts.set(raised, {
+        id: raised,
         sessionId: session,
         tool,
         at: new Date(`${match[1]}T${match[2]}`).getTime(),

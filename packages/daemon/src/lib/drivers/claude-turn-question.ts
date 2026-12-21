@@ -87,7 +87,7 @@ export function claudeNativePrompt(
   const since = session.prompt?.since;
   if (session.status !== 'waiting' || since === undefined) return null;
   return {
-    id: `claude-wait:${since}`,
+    id: `claude-wait:${session.prompt?.id ?? since}`,
     at: since,
     wait: since,
     ...(session.prompt?.tool

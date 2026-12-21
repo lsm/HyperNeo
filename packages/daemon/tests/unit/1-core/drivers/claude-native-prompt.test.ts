@@ -282,7 +282,7 @@ describe('a prompt only the Claude app knows about', () => {
         status: 'needs_you',
         waitingFor: text,
         turnQuestion: {
-          id: `claude-wait:${SINCE}`,
+          id: `claude-wait:${REQUEST}`,
           at: SINCE,
           wait: SINCE,
           text,
@@ -325,18 +325,37 @@ describe('a prompt only the Claude app knows about', () => {
   test('asks the next prompt after the first is answered', async () => {
     raise();
     raise('second', SINCE + 2_000, 'Bash');
-    expect(await read()).toHaveProperty('value.turnQuestion.id', `claude-wait:${SINCE}`);
+    expect(await read()).toHaveProperty('value.turnQuestion.id', `claude-wait:${REQUEST}`);
     log(`Received permission response for ${REQUEST}: once (tool: computer:request_access)`);
     call('Bash', { command: 'make deploy' });
     expect(await read()).toMatchObject({
       value: {
         turnQuestion: {
-          id: `claude-wait:${SINCE + 2_000}`,
+          id: 'claude-wait:second',
           text: 'Claude wants permission to use Bash: {"command":"make deploy"}',
           actions: [],
         },
       },
     });
+  });
+
+  test('is a new question when the next prompt is raised in the same second', async () => {
+    raise('first');
+    const first = await read();
+    log('Received permission response for first: once (tool: computer:request_access)');
+    raise('second');
+    const second = await read();
+    expect(first).toHaveProperty('value.turnQuestion.id', 'claude-wait:first');
+    expect(second).toHaveProperty('value.turnQuestion.id', 'claude-wait:second');
+  });
+
+  test('moves the synced session on, so the todo sweep reads it again', async () => {
+    const synced = async () => (await adapter().sessions!())[0];
+    raise('first');
+    expect(await synced()).toMatchObject({ status: 'needs_you', lastActivityAt: SINCE });
+    log('Received permission response for first: once (tool: computer:request_access)');
+    raise('second', SINCE + 2_000);
+    expect(await synced()).toMatchObject({ status: 'needs_you', lastActivityAt: SINCE + 2_000 });
   });
 
   test('is still found after the log rotates or the daemon restarts', async () => {

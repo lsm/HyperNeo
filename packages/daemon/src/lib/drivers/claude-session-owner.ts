@@ -14,6 +14,7 @@ export interface ClaudeSessionIdentity {
 }
 
 export interface ClaudeRegisteredPrompt {
+  id?: string;
   since?: number;
   tool?: string;
 }
@@ -70,7 +71,7 @@ function registeredPrompt(
   return asked && record.status === 'busy'
     ? {
         status: 'waiting',
-        prompt: { since: asked.at, tool: asked.tool },
+        prompt: { id: asked.id, since: asked.at, tool: asked.tool },
         waitingFor: `permission to use ${asked.tool}`.slice(0, 200),
       }
     : {};

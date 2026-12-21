@@ -942,6 +942,20 @@ try {
         `${local.slice(0, 10)} ${local.slice(11, 19)} [info] ${line}\n`
       );
     };
+    const sweep = async () => {
+      const job = app.jobQueue.enqueue({
+        queue: 'work.sessions.sync.adapter',
+        payload: { adapter: 'claude-desktop' },
+        runAt: 0,
+      });
+      const state = () => app.jobQueue.getJob(job.id)?.status;
+      app.jobProcessor.start();
+      for (let attempt = 0; attempt < 150 && state() !== 'completed'; attempt++) await delay(100);
+      const ended = state();
+      await app.jobProcessor.stop();
+      assert.equal(ended, 'completed', 'the session sync ran');
+      await refresh();
+    };
     const item = await worker('case-17');
     const todoId = await onTodo(item, 'Case 17');
     item.status = 'busy';
@@ -967,6 +981,7 @@ try {
         ],
       },
     });
+    await sweep();
     assert.equal((await status(item)).status, 'running');
     const text = 'Claude wants to use com.example.notes on your computer. Reason: Check the build.';
     const request = crypto.randomUUID();
@@ -976,8 +991,8 @@ try {
     const asked = await status(item);
     assert.equal(asked.status, 'needs_you');
     assert.equal(asked.waitingFor, text);
-    await refresh();
-    await refresh();
+    await sweep();
+    await sweep();
     assert.equal(heard(text).length, 1, 'Neo is told once');
     assert.match(heard(text)[0].text, /Case 17.*Options: Allow; Deny/);
     const relayed = await op<{ ok: boolean; question: { id: string } }>('neo.question.ask', {
@@ -990,14 +1005,20 @@ try {
     const shown = await card(relayed.question.id);
     assert.equal(shown.text, `${text} Answer in the app.`);
     assert.equal(shown.state, 'open');
-    await refresh();
+    await sweep();
     assert.equal((await card(relayed.question.id)).state, 'open');
     log(`Received permission response for ${request}: once (tool: computer:request_access)`);
-    await refresh();
+    await sweep();
     assert.equal((await status(item)).status, 'running');
     assert.equal((await card(relayed.question.id)).state, 'retired');
     assert.notEqual(store.getTodo(todoId)?.blockedBy, 'waiting');
     assert.equal(heard(text).length, 1, 'no second notice');
+    log(
+      `Emitted tool permission request ${crypto.randomUUID()} for computer:request_access in session ${item.ref.id}`,
+      Date.now() + 1_000
+    );
+    await sweep();
+    assert.equal(heard(text).length, 2, 'the next prompt is a new notice');
     return { note: heard(text)[0].text, card: shown.text, options: shown.options };
   });
 

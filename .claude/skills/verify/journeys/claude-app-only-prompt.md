@@ -12,9 +12,12 @@ The case writes a synthetic app log beside a busy Desktop registration and check
 
 - `work.status` turns from `running` to `needs_you`, and the text names the app
   and the reason from the pending tool call.
+- The existing session sync job and todo sweep find the prompt. There is no timer
+  for this check.
 - Neo is told once, however often the daemon looks.
 - The relayed card stays open while the prompt is open. It retires when the log
   records the answer, and the worker is `running` again.
+- A second prompt is a new notice.
 
 To check a prompt in the real app, read the log only. Never answer the prompt
 for the human:
