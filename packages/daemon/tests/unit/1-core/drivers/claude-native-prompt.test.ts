@@ -331,6 +331,14 @@ describe('a prompt only the Claude app knows about', () => {
     expect(await read()).not.toHaveProperty('value.turnQuestion');
   });
 
+  test('keeps the reason Claude Code gives when it does not say since when', async () => {
+    register({ ...waiting, statusUpdatedAt: undefined });
+    raise();
+    expect(await read()).toMatchObject({
+      value: { status: 'needs_you', waitingFor: 'permission prompt' },
+    });
+  });
+
   test('asks the next prompt after the first is answered', async () => {
     raise();
     raise('second', SINCE + 2_000, 'Bash');

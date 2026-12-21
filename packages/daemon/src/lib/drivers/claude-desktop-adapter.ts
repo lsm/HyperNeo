@@ -921,11 +921,8 @@ export function describeClaudeSession(
     summary.status === 'needs_you' && session
       ? claudeNativePrompt(session, transcript?.pendingTools)
       : null;
-  const waitingFor = session?.prompt?.tool
-    ? prompt?.text.slice(0, 200)
-    : session?.status === 'waiting'
-      ? session.waitingFor
-      : undefined;
+  const toolText = session?.prompt?.tool ? prompt?.text.slice(0, 200) : undefined;
+  const waitingFor = session?.status === 'waiting' ? (toolText ?? session.waitingFor) : undefined;
   const work = {
     ...summary,
     ...workExecutionLocation(record.cwd, deps.machine),
