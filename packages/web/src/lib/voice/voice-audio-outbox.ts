@@ -3,6 +3,11 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { effect, signal } from '@preact/signals';
 import { connectionManager } from '../connection-manager';
 import { NEO_UNCONFIRMED_RECEIPT, submitNeoDraft } from '../../neo/neo-intake.ts';
+import {
+  keepNeoVoiceSends,
+  markNeoVoiceSend,
+  showNeoVoiceSend,
+} from '../../neo/neo-voice-sends.ts';
 import { connectionState } from '../state';
 import { invokeOperation } from '../operations.ts';
 import { t } from '../i18n/index.ts';
@@ -177,6 +182,23 @@ export async function submitVoiceSendIntent(
   record: VoiceRecordEntry,
   text: string
 ): Promise<VoiceSendOutcome> {
+  showNeoVoiceSend(record, record.sendText ?? text, 'transcribed');
+  const outcome = await deliverVoiceSendIntent(hub, record, text);
+  if (outcome.kind === 'accepted') markNeoVoiceSend(record.id, 'accepted');
+  else
+    markNeoVoiceSend(
+      record.id,
+      'failed',
+      outcome.kind === 'refused' ? outcome.reason : NEO_UNCONFIRMED_RECEIPT
+    );
+  return outcome;
+}
+
+async function deliverVoiceSendIntent(
+  hub: MessageHub,
+  record: VoiceRecordEntry,
+  text: string
+): Promise<VoiceSendOutcome> {
   record = {
     ...record,
     ...(record.previewContext ? { previewContext: { ...record.previewContext } } : {}),
@@ -288,7 +310,13 @@ function hasInteractiveVoiceActivity(): boolean {
 }
 
 export async function refreshPendingVoiceAudio(): Promise<void> {
-  pendingVoiceAudioRecords.value = await listVoiceRecords();
+  const records = await listVoiceRecords();
+  pendingVoiceAudioRecords.value = records;
+  const recorded = new Set(records.map((record) => record.id));
+  keepNeoVoiceSends(
+    (ask) =>
+      ask.state === 'accepted' || busyRecords.has(ask.requestId) || recorded.has(ask.requestId)
+  );
 }
 
 export async function finalizeUnmountedRecording(
@@ -565,4 +593,5 @@ export function resetVoiceAudioOutbox(): void {
   busyRecords.clear();
   interactiveSubmits = 0;
   pendingVoiceAudioRecords.value = [];
+  keepNeoVoiceSends(() => false);
 }

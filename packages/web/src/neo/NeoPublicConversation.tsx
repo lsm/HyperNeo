@@ -1112,6 +1112,7 @@ export function PendingAsk({
   const sent = neoSplitSentMessage(ask.text);
   const words = neoSentWords(sent.words, photos.length > 0);
   const failed = ask.state === 'failed';
+  const transcribing = ask.voice === 'transcribing';
   const [showReason, setShowReason] = useState(false);
   const time = messageTime(ask.createdAt);
   const notSent = ask.reason ? t('chat.notSentReason', { reason: ask.reason }) : t('chat.notSent');
@@ -1165,7 +1166,7 @@ export function PendingAsk({
           <NeoFileChip name={video.name} size={video.size} />
         </div>
       ))}
-      {(words || ask.quote || ask.previewContext) && (
+      {(words || ask.quote || ask.previewContext || transcribing) && (
         <div
           class={`neo-message-bubble rounded-2xl rounded-tr-sm border px-4 py-3 ${failed ? '!border-danger' : ''}`}
         >
@@ -1184,6 +1185,11 @@ export function PendingAsk({
           <NeoClampedText text={words}>
             <p class="whitespace-pre-wrap text-base leading-[1.7]">{words}</p>
           </NeoClampedText>
+          {transcribing && (
+            <p role="status" class="text-sm text-fg-muted">
+              {t('composer.transcribing')}
+            </p>
+          )}
         </div>
       )}
       {failed && (
@@ -1197,7 +1203,7 @@ export function PendingAsk({
         </div>
       )}
       {!failed && <div aria-hidden="true" class="neo-pending-actions mt-1 h-7" />}
-      {failed && (
+      {failed && !ask.voice && (
         <div class="mt-1 flex items-center justify-end gap-1">
           <button
             type="button"

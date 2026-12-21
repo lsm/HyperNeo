@@ -53,6 +53,8 @@ vi.mock('../../lib/voice/voice-audio-outbox.ts', () => {
     refreshPendingVoiceAudio: vi.fn(),
     beginInteractiveVoiceSubmit: vi.fn(),
     cancelVoiceTranscription: vi.fn(async () => null),
+    combineVoiceSubmission: (draft: string, words: string) =>
+      [draft, words].filter(Boolean).join('\n'),
     endInteractiveVoiceSubmit: vi.fn(),
     markVoiceAudioBusy: vi.fn(),
     unmarkVoiceAudioBusy: vi.fn(),

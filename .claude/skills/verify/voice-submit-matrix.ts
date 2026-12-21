@@ -13,7 +13,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 const run = resolve(process.argv.at(-1)!);
 const phase = process.argv[2];
 assert(
-  ['before', 'after', 'track-ended', 'capture-readiness', 'capture-reload', 'chunk-pipeline', 'live-resume'].includes(
+  ['before', 'after', 'track-ended', 'capture-readiness', 'capture-reload', 'chunk-pipeline', 'live-resume', 'send-row'].includes(
     phase
   )
 );
@@ -189,6 +189,8 @@ try {
           : {
               ...operation,
               execute: async (input, caller) => {
+                if (phase === 'send-row' && JSON.stringify(input).includes('Refused by the fixture'))
+                  return { ok: false, reason: 'Synthetic refusal' };
                 const result = await operation.execute(input, caller);
                 receipts.push({ input, result });
                 return result;
@@ -277,7 +279,7 @@ try {
     })
   );
   const browserScript =
-    ['track-ended', 'capture-readiness', 'capture-reload', 'chunk-pipeline', 'live-resume'].includes(phase)
+    ['track-ended', 'capture-readiness', 'capture-reload', 'chunk-pipeline', 'live-resume', 'send-row'].includes(phase)
       ? `voice-${phase}.mjs`
       : 'voice-submit-matrix.mjs';
   const child = spawn('node', [`.claude/skills/verify/${browserScript}`, run], {
