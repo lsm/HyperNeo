@@ -52,12 +52,17 @@ describe('transcript refresh admission', () => {
     expect(pending()[0].id).not.toBe(predecessor.id);
   });
 
-  test('startup leaves a processing pass to queue recovery', async () => {
+  test('startup retires an interrupted pass and advances its existing successor', async () => {
     const job = fixture.jobQueue.enqueue({ queue: WORK_TRANSCRIPT_REFRESH, payload: {} });
     fixture.jobQueue.dequeue(WORK_TRANSCRIPT_REFRESH);
+    await scheduleTranscriptRefresh(fixture.jobQueue);
+    const [successor] = pending();
     await scheduleTranscriptRefresh(fixture.jobQueue, true);
-    expect(fixture.jobQueue.getJob(job.id)?.status).toBe('processing');
-    expect(pending()).toEqual([]);
+    expect(fixture.jobQueue.getJob(job.id)?.status).toBe('dead');
+    expect(pending()).toHaveLength(1);
+    expect(pending()[0].id).toBe(successor.id);
+    expect(pending()[0].runAt).toBeLessThan(successor.runAt);
+    expect(pending()[0].runAt).toBeLessThanOrEqual(Date.now());
   });
 
   test('an unexpected failure still schedules the next pass', async () => {

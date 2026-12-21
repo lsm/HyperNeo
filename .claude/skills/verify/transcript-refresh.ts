@@ -15,6 +15,8 @@ assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 process.env.HYPERNEO_TEST_USAGE_INGEST = '1';
 
 const dbPath = join(run, 'data/daemon.db');
+const queue = 'work.transcripts.refresh';
+const interrupted = 'interrupted-transcript-pass';
 const legacyQueues = ['work.feed.claude', 'work.feed.codex', 'usage.ingest'];
 mkdirSync(dirname(dbPath), { recursive: true });
 const before = new Database(dbPath);
@@ -26,8 +28,7 @@ try {
   for (const name of legacyQueues) {
     for (const status of ['pending', 'processing', 'completed']) seed.run(`${name}-${status}`, name, status);
   }
-  const interrupted = 'interrupted-transcript-pass';
-  seed.run(interrupted, 'work.transcripts.refresh', 'processing');
+  seed.run(interrupted, queue, 'processing');
   before.prepare('UPDATE job_queue SET started_at = ?, heartbeat_at = ? WHERE id = ?')
     .run(Date.now(), Date.now(), interrupted);
 } finally {
@@ -93,13 +94,13 @@ const transport = new WebSocketClientTransport({
   url: `ws://127.0.0.1:${app.server.port}/ws`,
   autoReconnect: false,
 });
-const queue = 'work.transcripts.refresh';
 const evidence: unknown[] = [];
 try {
   hub.registerTransport(transport);
   await transport.initialize();
   for (const name of legacyQueues)
     assert.deepEqual(app.jobQueue.listJobs({ queue: name }).map((job) => job.status), ['completed'], name);
+  assert.equal(app.jobQueue.getJob(interrupted)?.status, 'dead', 'abandoned claim retired at startup');
   for (const pass of [1, 2]) {
     const deadline = Date.now() + (pass === 1 ? 15_000 : 75_000);
     while (app.jobQueue.listJobs({ queue, status: 'completed' }).length < pass) {

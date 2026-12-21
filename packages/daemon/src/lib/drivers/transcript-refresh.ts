@@ -22,12 +22,16 @@ export const WORK_TRANSCRIPT_REFRESH = 'work.transcripts.refresh';
 const log = new Logger('transcript-refresh');
 
 export function scheduleTranscriptRefresh(queue: JobQueueRepository, startup = false) {
-  return gatewayFor(queue.db).call(jobEnqueueWrites, 'enqueueUniquePending', {
+  const writer = gatewayFor(queue.db);
+  const now = Date.now();
+  if (startup)
+    return writer.call(jobEnqueueWrites, 'enqueueSingletonOnStartup', WORK_TRANSCRIPT_REFRESH, now);
+  return writer.call(jobEnqueueWrites, 'enqueueUniquePending', {
     queue: WORK_TRANSCRIPT_REFRESH,
     payload: {},
     matchPayload: {},
-    activeStatuses: startup ? ['pending', 'processing'] : ['pending'],
-    runAt: Date.now() + (startup ? 0 : 60_000),
+    activeStatuses: ['pending'],
+    runAt: now + 60_000,
   });
 }
 
