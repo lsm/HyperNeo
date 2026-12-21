@@ -108,9 +108,16 @@ export class SessionScheduleRepository {
   ): void {
     this.db
       .prepare(`INSERT OR IGNORE INTO session_schedule_runs
-      (schedule_id, source_kind, source_id, due_at, fired_at, outcome, message_id)
-      SELECT id, source_kind, source_id, ?, ?, ?, ? FROM session_schedules WHERE id = ?`)
-      .run(schedule.nextRunAt, firedAt, outcome, messageId, schedule.id);
+      (schedule_id, source_kind, source_id, period_at, due_at, fired_at, outcome, message_id)
+      SELECT id, source_kind, source_id, ?, ?, ?, ?, ? FROM session_schedules WHERE id = ?`)
+      .run(
+        schedule.cadence.kind === 'once' ? schedule.cadence.at : null,
+        schedule.nextRunAt,
+        firedAt,
+        outcome,
+        messageId,
+        schedule.id
+      );
   }
 
   budgetRuns(sourceKind: string, sourceId: string, since: number) {
