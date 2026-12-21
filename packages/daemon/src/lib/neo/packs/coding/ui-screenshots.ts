@@ -16,7 +16,7 @@ const reviewRequest =
   /\b(?:review(?:s|ed|ing)?|look(?:ing)?|check(?:ing)?|test(?:s|ing)?|approv(?:e[ds]?|als?|ing)|design|merg(?:e|ing)|inspect(?:ion)?|preview|sign[ -]?off)\b|看|审|審|测|測|验|驗|批准/iu;
 
 const cardReviewRequest =
-  /(?:^\s*|[,.;!?]\s+(?=(?:can|could|would|will) you\b))(?:(?:please|(?:can|could|would|will) you)\s+)*(?:(?:review|look at|(?:take|have) a look|check|test|approve|merge|inspect|preview|sign[ -]?off|phone[ -](?:test(?:ing)?|qa)|ui (?:review|test|qa|approval))\b|(?:请|請)?(?:看|审阅|審閱|检查|檢查|测试|測試|验收|驗收|批准|手机测试|手機測試))/imu;
+  /(?:^\s*|[,.;!?]\s+|[，。；！？]\s*)(?:(?:please|(?:can|could|would|will) you|i(?:['\u2019]d| would) like you to)\s+)*(?:(?:review|look at|(?:take|have) a look|check|test|approve|merge|inspect|preview|sign[ -]?off|phone[ -](?:test(?:ing)?|qa)|ui (?:review|test|qa|approval))\b|(?:请|請)?(?:看|审阅|審閱|检查|檢查|测试|測試|验收|驗收|批准|手机测试|手機測試))/imu;
 
 export function missingScreenshots({
   card = '',
