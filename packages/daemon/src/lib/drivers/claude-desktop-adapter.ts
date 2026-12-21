@@ -3,6 +3,10 @@ import {
   ClaudeDesktopRecordSchema,
   type ClaudeDesktopRecord,
 } from '../../storage/claude-desktop-read.ts';
+import {
+  createClaudeDesktopPromptReader,
+  type ClaudeDesktopPrompt,
+} from '../../storage/claude-desktop-prompts.ts';
 import { workerWorkEnvironment, workerWorkLocationsBrief } from '../work-locations.ts';
 import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { createHash } from 'node:crypto';
@@ -293,7 +297,8 @@ export function withStartedRecords(
 
 export async function readLiveClaudeSessions(
   spawn: SpawnFn,
-  registrationsDir = join(homedir(), '.claude', 'sessions')
+  registrationsDir = join(homedir(), '.claude', 'sessions'),
+  _readPrompts?: () => Promise<readonly ClaudeDesktopPrompt[]>
 ): Promise<ClaudeLiveSession[]> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -535,7 +540,13 @@ const sharedLiveReads = new WeakMap<SpawnFn, LiveSessionReaders>();
 export function sharedLiveSessions(spawn: SpawnFn): LiveSessionReaders {
   let shared = sharedLiveReads.get(spawn);
   if (!shared) {
-    shared = reuseLiveSessions(() => readLiveClaudeSessions(spawn), Date.now);
+    const readPrompts = createClaudeDesktopPromptReader(
+      join(homedir(), 'Library', 'Logs', 'Claude')
+    );
+    shared = reuseLiveSessions(
+      () => readLiveClaudeSessions(spawn, undefined, readPrompts),
+      Date.now
+    );
     sharedLiveReads.set(spawn, shared);
   }
   return shared;
