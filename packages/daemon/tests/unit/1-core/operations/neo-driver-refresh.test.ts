@@ -99,7 +99,8 @@ describe('startDriverRefresh', () => {
     try {
       jest.advanceTimersByTime(55_000);
       await Promise.resolve();
-      expect(mailbox.jobQueue.dequeue(NEO_DRIVER_REFRESH)?.runAt).toBe(now + 55_000);
+      const [sweep] = mailbox.jobQueue.dequeue(NEO_DRIVER_REFRESH);
+      expect(sweep?.runAt).toBe(now + 55_000);
       expect(check).not.toHaveBeenCalled();
 
       jest.advanceTimersByTime(5_000);
