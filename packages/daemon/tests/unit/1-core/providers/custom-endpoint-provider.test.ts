@@ -1081,6 +1081,7 @@ describe('CustomEndpointProvider.getUsage', () => {
     });
     expect(requests).toEqual([
       { url: 'https://api.commandcode.ai/v1/billing/credits', key: 'Bearer synthetic-key' },
+      { url: 'https://api.commandcode.ai/v1/billing/subscriptions', key: 'Bearer synthetic-key' },
     ]);
   });
 
