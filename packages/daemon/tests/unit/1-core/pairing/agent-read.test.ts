@@ -52,12 +52,19 @@ describe('agent migration registry', () => {
     try {
       runMigrations(db, () => {});
       db.exec(`DROP VIEW relay_live_qr_joins;
+        DROP TRIGGER paired_device_retires_relay;
+        DROP TRIGGER cancelled_ticket_retires_relay;
+        DROP TRIGGER address_ticket_retires_relay;
+        DROP TRIGGER invalid_code_retires_relay;
+        DROP TRIGGER address_code_retires_relay;
+        DROP TABLE relay_revocations;
         DROP TABLE relay_qr_joins;
         DROP TABLE paired_devices;
         DROP TABLE pairing_codes;
         DELETE FROM migration_markers WHERE key IN (
           'migration_481', 'migration_485', 'migration_487', 'migration_488',
-          'migration_489', 'migration_491', 'migration_500', 'migration_501', 'migration_596'
+          'migration_489', 'migration_491', 'migration_500', 'migration_501', 'migration_596',
+          'migration_597'
         );
         INSERT INTO work_sessions (adapter, id, name, status, updated_at, last_activity_at)
         VALUES ('synthetic', 'worker', 'Worker', 'idle', 1, 7);`);

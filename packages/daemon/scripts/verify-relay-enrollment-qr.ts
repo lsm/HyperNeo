@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -10,12 +10,20 @@ import { promisify } from 'node:util';
 import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
+import { pairConfirmCode } from '../src/lib/pairing/pair-confirm-code.ts';
+import { createPairRoute } from '../src/lib/pairing/pair-route.ts';
+import { createPairWaits } from '../src/lib/pairing/pair-waits.ts';
+import { createPair2Route } from '../src/lib/pairing/pair2-route.ts';
+import { createPairingLimiter } from '../src/lib/pairing/pairing-limiter.ts';
+import { createUpgradeAuthenticator } from '../src/lib/pairing/upgrade-auth.ts';
+import { DevicePairingRepository } from '../src/storage/repositories/device-pairing-repository.ts';
 import { commitRelayQrPin } from '../src/storage/repositories/relay-qr-repository.ts';
 import { Database } from '../src/storage/sqlite-compat.ts';
 
 const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
 const redeem = options.includes('--redeem');
+const grants = options.includes('--grants');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -43,6 +51,7 @@ const lines = createInterface({ input: relay.stdout });
 const signal = AbortSignal.timeout(30_000);
 const originalFetch = globalThis.fetch;
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+let holdRevoke: ((peerId: string) => void) | undefined;
 try {
   const [origin] = await Promise.race([once(lines, 'line', { signal }), relayExit.then(() => [])]);
   assert.match(String(origin), /^http:\/\/127\.0\.0\.1:\d+$/);
@@ -52,6 +61,15 @@ try {
       const [url] = args;
       if (url instanceof URL && url.origin === origin && url.pathname === '/v1/endpoints')
         registrations++;
+      if (
+        url instanceof URL &&
+        url.origin === origin &&
+        url.pathname === '/v1/endpoints/revoke' &&
+        holdRevoke
+      ) {
+        holdRevoke(JSON.parse(String(args[1]?.body)).endpoint_id);
+        return Promise.resolve(Response.json({ error: 'fixture_unavailable' }, { status: 503 }));
+      }
       return Reflect.apply(target, receiver, args);
     },
   });
@@ -256,6 +274,215 @@ try {
     process.stdout.write(
       'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0. Replacement pins: 1.\n'
     );
+  }
+  if (grants) {
+    const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
+    const phone = await verifyRelayRedemption(String(origin), first.relay);
+    try {
+      await checkActivation(phone);
+      const pair = (path: string, body: object) =>
+        fetch(`${base}/pair2/${path}`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+          signal,
+        });
+      const key = generateKeyPairSync('ed25519');
+      const phoneKey = key.publicKey
+        .export({ type: 'spki', format: 'der' })
+        .subarray(-32)
+        .toString('base64url');
+      const bound = await pair('bind', { ticket: first.ticket, phoneKey });
+      assert.equal(bound.status, 200);
+      const { bindNonce, requestId } = await bound.json();
+      const signature = sign(
+        null,
+        Buffer.from(`${requestId}:${bindNonce}`),
+        key.privateKey
+      ).toString('base64url');
+      const completed = await pair('complete', { requestId, phoneKey, signature });
+      assert.equal(completed.status, 200);
+      const persisted = new Database(dbPath, { readonly: true });
+      try {
+        assert.equal(
+          persisted
+            .prepare('SELECT 1 FROM relay_qr_joins WHERE credential_id = ?')
+            .get(first.relay.credential_id),
+          null,
+          'a successful address grant must retire the QR and its activated relay pin'
+        );
+      } finally {
+        persisted.close();
+      }
+      process.stdout.write('Address grants: 1. Remaining pins for the granted ticket: 0.\n');
+      const owner = await completed.json();
+      const read = (sql: string, value: string) => {
+        const db = new Database(dbPath, { readonly: true });
+        try {
+          return db.prepare(sql).get(value);
+        } finally {
+          db.close();
+        }
+      };
+      const pin = (credential: string) =>
+        read('SELECT 1 FROM relay_qr_joins WHERE credential_id = ?', credential);
+      const outbox = (peerId: string) =>
+        read('SELECT 1 FROM relay_revocations WHERE peer_id = ?', peerId);
+      const device = (id: string) =>
+        read('SELECT revoked_at, relay_credential_id FROM paired_devices WHERE id = ?', id);
+      const post = (url: string, body: object, token?: string) =>
+        new Request(url, {
+          method: 'POST',
+          body: JSON.stringify(body),
+          headers: token ? { authorization: `Bearer ${token}` } : {},
+          signal,
+        });
+      assert.deepEqual(device(owner.deviceId), { revoked_at: null, relay_credential_id: null });
+      const ticket = await (await secureRequest()).json();
+      const relayPhone = await verifyRelayRedemption(String(origin), ticket.relay);
+      const codePhone = await verifyRelayRedemption(String(origin), terminal.value.relay);
+      try {
+        await checkActivation(relayPhone);
+        await checkActivation(codePhone);
+        const peer = (qr: typeof first.relay, peerId: string) => ({
+          host: qr.relay_host,
+          credential: qr.credential_id,
+          peerId,
+        });
+        const relayPeer = peer(ticket.relay, relayPhone.peerId);
+        const codePeer = peer(terminal.value.relay, codePhone.peerId);
+        const db = app.db.gateway;
+        const v2 = createPair2Route({
+          db,
+          limiter: createPairingLimiter(),
+          now: Date.now,
+          authenticate: createUpgradeAuthenticator({ db: () => db, now: Date.now }),
+        });
+        const relayBound = await v2(
+          post('http://relay/pair2/bind', {
+            ticket: ticket.ticket,
+            phoneKey,
+          }),
+          null,
+          relayPeer
+        );
+        assert.equal(relayBound.status, 200);
+        const boundRequest = await relayBound.json();
+        const approved = await fetch(
+          post(
+            `${base}/pair2/approve`,
+            {
+              requestId: boundRequest.requestId,
+            },
+            owner.credential
+          )
+        );
+        assert.equal(approved.status, 200);
+        const relayClaim = {
+          requestId: boundRequest.requestId,
+          phoneKey,
+          signature: sign(
+            null,
+            Buffer.from(`${boundRequest.requestId}:${boundRequest.bindNonce}`),
+            key.privateKey
+          ).toString('base64url'),
+        };
+        const complete = () => post('http://relay/pair2/complete', relayClaim);
+        assert.equal((await v2(complete(), null, codePeer)).status, 403);
+        const relayGrant = await v2(complete(), null, relayPeer);
+        assert.equal(relayGrant.status, 200);
+        const relayDevice = (await relayGrant.json()).deviceId;
+        assert.deepEqual(device(relayDevice), {
+          revoked_at: null,
+          relay_credential_id: relayPeer.credential,
+        });
+
+        const v1 = createPairRoute({
+          repo: new DevicePairingRepository(app.db.getDatabase()),
+          limiter: createPairingLimiter(),
+          now: Date.now,
+          waits: createPairWaits(),
+        });
+        const pairingCode = terminal.value;
+        const codeClaim = {
+          code: pairingCode.code,
+          name: 'Proof phone',
+          requestId: randomBytes(16).toString('hex'),
+        };
+        const redeemCode = () => post('http://relay/pair', codeClaim);
+        assert.equal((await v1(redeemCode(), relayPeer)).status, 401);
+        assert.equal((await v1(redeemCode(), codePeer)).status, 403);
+        const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+        const confirmCode = pairConfirmCode(hash(codeClaim.code), hash(codeClaim.requestId));
+        const codeApproval = await door('device.pair.approve', {
+          codeId: pairingCode.codeId,
+          confirmCode,
+        });
+        assert.deepEqual(codeApproval.value, { ok: true });
+        const codeGrant = await v1(redeemCode(), codePeer);
+        assert.equal(codeGrant.status, 200);
+        const codeDevice = (await codeGrant.json()).deviceId;
+        assert.deepEqual(device(codeDevice), {
+          revoked_at: null,
+          relay_credential_id: codePeer.credential,
+        });
+
+        const attempted = Promise.withResolvers<string>();
+        holdRevoke = attempted.resolve;
+        assert.deepEqual((await door('device.revoke', { deviceId: relayDevice })).value, {
+          ok: true,
+        });
+        assert.equal(
+          await Promise.race([attempted.promise, delay(5000, 'timeout', { signal })]),
+          relayPeer.peerId
+        );
+        assert.equal(pin(relayPeer.credential), null);
+        assert(outbox(relayPeer.peerId), 'failed revocation remains queued');
+        const revoked = device(relayDevice) as { revoked_at: number; relay_credential_id: null };
+        assert(revoked.revoked_at);
+        assert.equal(revoked.relay_credential_id, null);
+        const relayClosed = relayPhone.waitForClose();
+        holdRevoke = undefined;
+        assert.equal(
+          await Promise.race([
+            relayClosed.then(() => 'closed'),
+            delay(8000, 'timeout', { signal }),
+          ]),
+          'closed',
+          'the relay must disconnect the revoked phone without a daemon restart'
+        );
+        while (outbox(relayPeer.peerId)) await delay(30, undefined, { signal });
+
+        const resetAttempt = Promise.withResolvers<string>();
+        holdRevoke = resetAttempt.resolve;
+        assert((await door('device.reset_human', {})).value.ok);
+        assert.equal(
+          await Promise.race([resetAttempt.promise, delay(5000, 'timeout', { signal })]),
+          codePeer.peerId
+        );
+        assert.equal(pin(codePeer.credential), null);
+        const reset = device(codeDevice) as { revoked_at: number; relay_credential_id: null };
+        assert(reset.revoked_at);
+        assert.equal(reset.relay_credential_id, null);
+        assert(outbox(codePeer.peerId), 'failed reset revocation remains queued');
+        await app.cleanup();
+        app = undefined;
+        assert(outbox(codePeer.peerId), 'reset revocation survives shutdown');
+        holdRevoke = undefined;
+        const codeClosed = codePhone.waitForClose();
+        app = await launch();
+        base = `http://127.0.0.1:${app.server.port}`;
+        await codeClosed;
+        while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
+        process.stdout.write(
+          'Relay-bound grants: 2. Wrong-peer refusals: 2. Relay revocations acknowledged: 2 (one on the same link, one after restart).\n'
+        );
+      } finally {
+        relayPhone.close();
+        codePhone.close();
+      }
+    } finally {
+      phone.close();
+    }
   }
   if (process.env.VERIFY_BROWSER) {
     await app.cleanup();

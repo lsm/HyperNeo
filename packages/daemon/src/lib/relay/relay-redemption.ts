@@ -4,11 +4,14 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
-  RELAY_QR_LIMIT,
+  acknowledgeRelayRevocation,
   commitRelayQrPin,
+  RELAY_QR_LIMIT,
   readLiveRelayQr,
+  readRelayRevocations,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { Logger } from '../logger.ts';
+import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { startRelayLink } from './relay-link.ts';
 import { relayEnvelope } from './relay-wire.ts';
 
@@ -26,6 +29,7 @@ const pendingRecord = z.object({
   record: z.string().regex(/^[0-9a-f]{320}$/),
 });
 const log = new Logger('relay-redemption');
+const REVOCATION_RETRY_MS = 5_000;
 
 function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
   try {
@@ -43,13 +47,51 @@ function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
   }
 }
 
-export function startRelayRedemption(db: DbGateway, origin: URL, material: Material) {
+export function startRelayRedemption(
+  db: DbGateway,
+  origin: URL,
+  material: Material,
+  revoke: (peerId: string) => Promise<boolean>
+) {
   const { endpoint, signingKey, staticSeed } = material;
   const host = origin.host;
   const socketUrl = new URL('/v1/connect', origin);
   socketUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
   let activateOnLink: ((credential: string, peer: string, signature: string) => void) | undefined;
-  return startRelayLink({
+  let draining = false;
+  let dirty = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
+  function flushRevocations() {
+    dirty = true;
+    if (draining || !activateOnLink) return;
+    clearTimeout(retryTimer);
+    draining = true;
+    dirty = false;
+    void (async () => {
+      let retry = false;
+      for (const { peerId } of await db.run(readRelayRevocations, host)) {
+        if (!activateOnLink) break;
+        if (await revoke(peerId).catch(() => false)) {
+          await db.run(acknowledgeRelayRevocation, { host, peerId });
+        } else {
+          retry = true;
+        }
+      }
+      return retry;
+    })()
+      .catch(() => {
+        log.warn('Could not drain relay revocations');
+        return true;
+      })
+      .then((retry) => {
+        draining = false;
+        if (!activateOnLink) return;
+        if (dirty) flushRevocations();
+        else if (retry) retryTimer = setTimeout(flushRevocations, REVOCATION_RETRY_MS);
+      });
+  }
+  const unsubscribe = onDeviceRevoked(flushRevocations);
+  const stop = startRelayLink({
     ...material,
     dial: () => new WebSocket(socketUrl),
     pairing(send) {
@@ -154,6 +196,7 @@ export function startRelayRedemption(db: DbGateway, origin: URL, material: Mater
       return {
         ready() {
           activateOnLink = activate;
+          flushRevocations();
           lookUp(true);
         },
         control(message) {
@@ -183,11 +226,20 @@ export function startRelayRedemption(db: DbGateway, origin: URL, material: Mater
         },
         close() {
           closed = true;
-          if (activateOnLink === activate) activateOnLink = undefined;
+          if (activateOnLink === activate) {
+            activateOnLink = undefined;
+            clearTimeout(retryTimer);
+          }
           for (const id of attempts.keys()) discard(id);
           invitations.clear();
         },
       };
     },
   });
+  return () => {
+    activateOnLink = undefined;
+    clearTimeout(retryTimer);
+    unsubscribe();
+    stop();
+  };
 }

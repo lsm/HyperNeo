@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
-import { on } from 'node:events';
+import { on, once } from 'node:events';
 import { setTimeout as delay } from 'node:timers/promises';
 import { beginPair } from 'hyperneo-relay';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
@@ -116,6 +116,7 @@ export async function verifyRelayRedemption(
         return true;
       },
       close: () => socket.close(),
+      waitForClose: () => once(socket, 'close', { signal }),
     };
   } catch (error) {
     socket.close();

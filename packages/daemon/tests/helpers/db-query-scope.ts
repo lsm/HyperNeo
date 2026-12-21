@@ -50,6 +50,7 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'pairing_policy',
   'pairing_requests',
   'relay_qr_joins',
+  'relay_revocations',
   'goal_journal',
   'goal_events',
   'goal_questions',

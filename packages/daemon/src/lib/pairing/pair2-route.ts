@@ -8,6 +8,7 @@ import {
 import { pairingStateReads } from '../../storage/repositories/pairing-state-read.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import type { RelayInvitationIssuer } from '../relay/relay-enrollment.ts';
+import type { RelayQrPeer } from '../../storage/repositories/relay-qr-repository.ts';
 
 export interface Pair2Identity {
   deviceId: string;
@@ -82,7 +83,11 @@ export function createPair2Route({
     return active ? identity : null;
   };
 
-  return async (req: Request, remoteAddress: string | null = null): Promise<Response> => {
+  return async (
+    req: Request,
+    remoteAddress: string | null = null,
+    peer?: RelayQrPeer
+  ): Promise<Response> => {
     const url = new URL(req.url);
     const admitted = limiter.admit(now());
     if (!admitted.ok) {
@@ -94,7 +99,8 @@ export function createPair2Route({
         pairingRequestReads,
         'requestStatus',
         url.searchParams.get('requestId') ?? '',
-        now()
+        now(),
+        peer
       );
       return status ? answer(200, status) : answer(404, { error: 'not_found' });
     }
@@ -129,7 +135,8 @@ export function createPair2Route({
         parsed.data.ticket,
         parsed.data.phoneKey,
         parsed.data.name ?? null,
-        now()
+        now(),
+        peer
       );
       if (!bound.ok) {
         limiter.fail(now());
@@ -191,7 +198,8 @@ export function createPair2Route({
           'cancelBoundRequest',
           join.data.requestId,
           join.data.signature,
-          now()
+          now(),
+          peer
         );
         if (outcome === 'cancelled') return answer(200, { ok: true });
         return outcome === 'granted'
@@ -218,7 +226,8 @@ export function createPair2Route({
         body.requestId,
         body.phoneKey,
         body.signature,
-        now()
+        now(),
+        peer
       );
       if (outcome.ok) return answer(200, outcome);
       if (outcome.reason === 'used') return answer(409, { error: outcome.reason });

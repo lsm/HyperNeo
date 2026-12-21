@@ -137,6 +137,17 @@ function createRelayEnrollment(db: Database, directory: string) {
   };
   const path = join(directory, 'relay-endpoint.json');
   const host = origin.host;
+  const revoke = (superpipe({})('relay.endpoint.revoke') as PipelineAPI)
+    .input('peerId')
+    .pipe((peerId: string) => ({ endpoint_id: peerId }), 'peerId', 'body')
+    .pipe((body: object) => post('/v1/endpoints/revoke', body), 'body', 'ack')
+    .pipe(
+      (ack: Record<string, unknown>, peerId: string) =>
+        ack.type === 'revoked' && ack.endpoint_id === peerId,
+      ['ack', 'peerId'],
+      'revoked'
+    )
+    .endAsync('revoked') as (peerId: string) => Promise<boolean>;
   let enabled = false;
   let stopLink: (() => void) | undefined;
   const connect = async () => {
@@ -146,11 +157,16 @@ function createRelayEnrollment(db: Database, directory: string) {
     const stored = JSON.parse(text);
     const signingKey = createPrivateKey(stored.signing);
     const staticSeed = createPrivateKey(stored.encryption).export({ type: 'pkcs8', format: 'der' });
-    stopLink = startRelayRedemption(db.gateway, origin, {
-      endpoint: Buffer.from(hash(keyBytes(signingKey)), 'hex'),
-      signingKey,
-      staticSeed: staticSeed.subarray(-32),
-    });
+    stopLink = startRelayRedemption(
+      db.gateway,
+      origin,
+      {
+        endpoint: Buffer.from(hash(keyBytes(signingKey)), 'hex'),
+        signingKey,
+        staticSeed: staticSeed.subarray(-32),
+      },
+      revoke
+    );
   };
   let endpoint: Promise<Endpoint> | undefined;
   const register = () =>

@@ -18,6 +18,7 @@ import {
   type PairingRequestState,
 } from '../../lib/pairing/pair-request-v2.ts';
 import { laterLinkGeneration } from '../../lib/pairing/later-device-link.ts';
+import { readRelayQrTarget, type RelayQrPeer } from './relay-qr-repository.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -175,20 +176,26 @@ export class PairingRequestRepository {
     ticket: string,
     phoneKey: string,
     name: string | null,
-    now: number
+    now: number,
+    peer?: RelayQrPeer
   ): { ok: true; requestId: string; bindNonce: string; expiresAt: number } | { ok: false } {
     const bindNonce = newBindNonce();
-    const bound = this.db
-      .prepare(
-        `UPDATE pairing_requests SET bound_at = ?, phone_key = ?, bind_nonce = ?, name = ?
+    const bound = this.db.transaction(() => {
+      const target = peer ? readRelayQrTarget(this.db, peer, now)?.requestId : null;
+      if (peer && !target) return null;
+      return this.db
+        .prepare(
+          `UPDATE pairing_requests SET bound_at = ?, phone_key = ?, bind_nonce = ?, name = ?
          WHERE ticket_hash = ? AND browser_join = 0 AND bound_at IS NULL AND granted_at IS NULL
            AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
+           AND (? IS NULL OR id = ?)
          RETURNING id, expires_at`
-      )
-      .get(now, phoneKey, bindNonce, name, ticketHash(ticket), now) as {
-      id: string;
-      expires_at: number;
-    } | null;
+        )
+        .get(now, phoneKey, bindNonce, name, ticketHash(ticket), now, target, target) as {
+        id: string;
+        expires_at: number;
+      } | null;
+    })();
     return bound
       ? { ok: true, requestId: bound.id, bindNonce, expiresAt: bound.expires_at }
       : { ok: false };
@@ -246,9 +253,12 @@ export class PairingRequestRepository {
   cancelBoundRequest(
     requestId: string,
     signature: string,
-    now: number
+    now: number,
+    peer?: RelayQrPeer
   ): 'cancelled' | 'granted' | 'not_pending' {
     return this.db.transaction(() => {
+      if (peer && readRelayQrTarget(this.db, peer, now)?.requestId !== requestId)
+        return 'not_pending';
       const row = this.rowById(requestId);
       if (!row || row.bindNonce === null || row.phoneKey === null) return 'not_pending';
       if (row.grantedAt !== null) return 'granted';
@@ -315,13 +325,15 @@ export class PairingRequestRepository {
 
   requestStatus(
     requestId: string,
-    now: number
+    now: number,
+    peer?: RelayQrPeer
   ): {
     state: PairingRequestState;
     expiresAt: number;
     phoneKey: string | null;
     name: string | null;
   } | null {
+    if (peer && readRelayQrTarget(this.db, peer, now)?.requestId !== requestId) return null;
     const row = this.rowById(requestId);
     return (
       row && {
@@ -337,11 +349,14 @@ export class PairingRequestRepository {
     requestId: string,
     phoneKey: string,
     signature: string,
-    now: number
+    now: number,
+    peer?: RelayQrPeer
   ): PairingCompleteResult {
     const credential = randomBytes(32).toString('base64url');
     const deviceId = randomUUID();
     return this.db.transaction(() => {
+      if (peer && readRelayQrTarget(this.db, peer, now)?.requestId !== requestId)
+        return { ok: false as const, reason: 'not_found' as const };
       const row = this.rowById(requestId);
       if (!row) return { ok: false as const, reason: 'not_found' as const };
       if (row.grantedAt !== null) return { ok: false as const, reason: 'used' as const };
@@ -377,10 +392,21 @@ export class PairingRequestRepository {
       devices.closeHumanRecovery(now);
       this.db
         .prepare(
-          `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner)
-           VALUES (?, ?, 'human', ?, ?, ?)`
+          `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner, relay_credential_id)
+           VALUES (?, ?, 'human', ?, ?, ?, ?)`
         )
-        .run(deviceId, row.name ?? 'Paired phone', hash(credential), now, step.owner ? 1 : 0);
+        .run(
+          deviceId,
+          row.name ?? 'Paired phone',
+          hash(credential),
+          now,
+          step.owner ? 1 : 0,
+          peer?.credential ?? null
+        );
+      this.db
+        .prepare(`UPDATE pairing_requests SET device_id = ? WHERE id = ?
+        AND EXISTS (SELECT 1 FROM relay_qr_joins WHERE request_id = ?)`)
+        .run(deviceId, requestId, requestId);
       return { ok: true as const, deviceId, credential, owner: step.owner };
     })();
   }
