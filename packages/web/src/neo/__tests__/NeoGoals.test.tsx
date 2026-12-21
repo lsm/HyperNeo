@@ -243,6 +243,38 @@ describe('NeoGoals list', () => {
     expect(screen.getByText('Completed')).toBeTruthy();
     expect(screen.getByText('Stopped')).toBeTruthy();
   });
+  it('shows the waiting step and its reason when no step is running', async () => {
+    states.users.steps = [
+      step('reply', 'u4', 'Confirm the order', { working: false, note: 'Awaiting a signature' }),
+    ];
+    render(<NeoGoals sessionId="root" />);
+    expect(
+      await screen.findByText('Waiting on Confirm the order: Awaiting a signature')
+    ).toBeTruthy();
+  });
+  it('counts only active work when several steps run together', async () => {
+    states.users.steps.push(step('demo', 'u4', 'Prepare a demo'));
+    render(<NeoGoals sessionId="root" />);
+    expect(await screen.findByText('2 steps running · Email 20 cafés in Lisbon')).toBeTruthy();
+  });
+  it('keeps a decision visible while another step runs', async () => {
+    states.offsite.steps.push(step('budget', 'o3', 'Check the budget'));
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Book the June offsite')).closest('article')!;
+    expect(within(row).getByText('Needs your answer')).toBeTruthy();
+    expect(within(row).queryByText(/step running/)).toBeNull();
+  });
+  it('keeps paused and ended rows out of Needs you while questions are still visible to the server', async () => {
+    goals = goals.filter((goal) => goal.status !== 'active');
+    for (const goal of goals) states[goal.id].questions = states.offsite.questions;
+    render(<NeoGoals sessionId="root" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Finished (2)' }));
+    expect(screen.getByText('Paused by you')).toBeTruthy();
+    expect(screen.getByText('Completed')).toBeTruthy();
+    expect(screen.getByText('Stopped')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+    expect(screen.queryByText('Needs your answer')).toBeNull();
+  });
   it('shows one status line and one meta line per row', async () => {
     render(<NeoGoals sessionId="root" />);
     await screen.findByText('Ten paying users');
