@@ -18,6 +18,8 @@ Use Node 24 for focused Vitest contracts, matching CI. Keep the pinned Bun on
 PATH for daemon proof subprocesses. Builtin-module spies and matcher semantics
 require this Vitest entry point when running the home operation contracts.
 
+For the usage table on model ranking, check [the usage table result](journeys/usage-table-rank.md).
+
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
 
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).

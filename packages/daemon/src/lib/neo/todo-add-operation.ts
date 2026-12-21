@@ -304,6 +304,7 @@ export function wireNeoTodoAdd(
         const selected = await rankStart({
           draft: input,
           target: { ...target, provider: target.provider ?? fixed },
+          providerNamed: !!target.provider,
           scope: {
             repo: neoTodoRepository(input, enabled, { ask }) ?? undefined,
             projectId: ask.projectId ?? undefined,

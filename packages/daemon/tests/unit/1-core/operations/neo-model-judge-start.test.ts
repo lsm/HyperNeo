@@ -130,6 +130,26 @@ describe('rankStart with the model judge', () => {
     ]);
   });
 
+  test('records providerNamed only when the caller named the provider', async () => {
+    const routing = pack(() => createJudge(1));
+    const recordFor = async (providerNamed: boolean) => {
+      const selected = await routing.rankStart!({
+        draft,
+        target: { ...target, provider: 'anthropic' },
+        providerNamed,
+        scope: {},
+      });
+      if ('reason' in selected) throw new Error(selected.reason);
+      return routing.routingFor!({
+        rankingId: selected.rankingId,
+        draft,
+        target: { ...target, ...selected },
+      });
+    };
+    expect(await recordFor(true)).toMatchObject({ providerPinned: true, providerNamed: true });
+    expect(await recordFor(false)).not.toHaveProperty('providerNamed');
+  });
+
   test('a named model keeps the pinned path and never calls the judge', async () => {
     const selected = await pack(() => createJudge(1)).rankStart!({
       draft,
@@ -216,15 +236,32 @@ describe('rankStart with the model judge', () => {
     const selected = await routing.rankStart!({
       draft,
       target: { ...target, provider: 'anthropic' },
+      providerNamed: true,
       scope: {},
     });
     expect(selected).toMatchObject({ provider: 'anthropic' });
     const warning = 'warning' in selected ? selected.warning : undefined;
     expect(warning).toContain('anthropic usage is low');
     expect(warning).toContain('Other work is going to anthropic-codex');
+    providers.anthropic = withUsage(100, 6);
+    const spent = await routing.rankStart!({
+      draft,
+      target: { ...target, provider: 'anthropic' },
+      providerNamed: true,
+      scope: {},
+    });
+    expect(spent).toMatchObject({ provider: 'anthropic' });
+    expect('warning' in spent ? spent.warning : '').toContain('a window is used up');
+    const adapterDefault = await routing.rankStart!({
+      draft,
+      target: { ...target, provider: 'anthropic' },
+      scope: {},
+    });
+    expect(adapterDefault).toMatchObject({ reason: expect.stringContaining('usage exhausted') });
     const quiet = await routing.rankStart!({
       draft,
       target: { ...target, provider: 'anthropic-codex' },
+      providerNamed: true,
       scope: {},
     });
     expect('warning' in quiet).toBe(false);

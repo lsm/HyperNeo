@@ -173,6 +173,19 @@ describe('rankLines by room', () => {
     expect(order(rank({ a: used(95, 10, 31), b: used(30, 30) }))).toEqual(['b', 'c', 'a']);
   });
 
+  test('keepSpent keeps a line at 100 percent or over its stop point in the ranking', () => {
+    const prefs = {
+      routes: [{ kind: 'general', lines: [{ ...A, stopAtPercent: 50 }] }],
+      rules: [],
+    };
+    const spent = rank({ a: used(100, 100, 180, 3) }, { candidates: [A], prefs, keepSpent: true });
+    expect(order(spent)).toEqual(['a']);
+    expect(spent.skipped).toEqual([]);
+    const over = rank({ a: used(60, 60, 180, 3) }, { candidates: [A], prefs, keepSpent: true });
+    expect(order(over)).toEqual(['a']);
+    expect(rank({ a: used(100, 100, 180, 3) }, { candidates: [A], prefs }).skipped).toHaveLength(1);
+  });
+
   test('skips a line at 100 percent even when it resets soon', () => {
     expect(rank({ a: used(100, 10, 5) }, { candidates: [A] }).skipped).toEqual([
       { line: A, reason: 'usage exhausted' },
