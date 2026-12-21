@@ -85,11 +85,14 @@ describe('CommandCodeProvider.getUsage', () => {
     }
   );
 
-  test('shows no month for a plan it does not know', async () => {
-    const { provider } = providerWith(billing(new Response('', { status: 404 }), 'enterprise-x'));
+  test.each(['enterprise-x', 'individual-goatmeal'])(
+    'shows no month for a plan it does not know: %s',
+    async (planId) => {
+      const { provider } = providerWith(billing(new Response('', { status: 404 }), planId));
 
-    expect(await provider.getUsage()).toMatchObject({ windows: [] });
-  });
+      expect(await provider.getUsage()).toMatchObject({ windows: [] });
+    }
+  );
 
   test('refuses usage read with a key that has been replaced since', async () => {
     const { provider } = providerWith(() => {

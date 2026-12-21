@@ -65,7 +65,7 @@ function balance(label: string, amounts: readonly (number | undefined)[]): Usage
 
 function planCredits(planId: string | null | undefined): number | undefined {
   const plan = planId?.toLowerCase().replace(/_/g, '-');
-  const known = plan && PLANS.find((name) => plan.startsWith(name));
+  const known = plan && PLANS.find((name) => plan === name || plan.startsWith(`${name}-`));
   return known ? PLAN_CREDITS[known] : undefined;
 }
 
