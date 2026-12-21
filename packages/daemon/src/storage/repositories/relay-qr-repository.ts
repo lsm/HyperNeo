@@ -4,6 +4,7 @@ import type { Database } from '../sqlite-compat.ts';
 
 export const RELAY_QR_LIMIT = 32;
 export type RelayQrTarget = { requestId: string } | { codeId: string };
+export type RelayQrPeer = { host: string; credential: string; peerId: string };
 type Scope = { host: string; now: number };
 type Join = {
   credential_id: string;
@@ -13,6 +14,44 @@ type Join = {
 };
 type Draft = Scope & { target: RelayQrTarget; credential: string; psk: string };
 type Pin = Scope & { credential: string; peerId: string; peerKey: string; signature: string };
+type Revocation = Pick<RelayQrPeer, 'host' | 'peerId'>;
+
+export function readRelayQrTarget(db: Database, peer: RelayQrPeer, now: number) {
+  return db
+    .prepare(`SELECT request_id AS requestId, code_id AS codeId FROM relay_live_qr_joins
+    WHERE relay_host = ? AND credential_id = ? AND peer_id = ? AND expires_at > ?`)
+    .get(peer.host, peer.credential, peer.peerId, now) as {
+    requestId: string | null;
+    codeId: string | null;
+  } | null;
+}
+
+export const readRelayRevocations = defineDbOp({
+  name: 'relay.revoke.read',
+  mode: 'read',
+  run: (db, host: string) =>
+    db
+      .prepare('SELECT peer_id AS peerId FROM relay_revocations WHERE relay_host = ?')
+      .all(host) as { peerId: string }[],
+});
+
+const acknowledge = (superpipe({})('relay.revoke.acknowledge') as PipelineAPI)
+  .input(['db', 'revocation'])
+  .pipe(
+    (db: Database, { host, peerId }: Revocation) =>
+      db
+        .prepare('DELETE FROM relay_revocations WHERE relay_host = ? AND peer_id = ?')
+        .run(host, peerId).changes,
+    ['db', 'revocation'],
+    'deleted'
+  )
+  .end('deleted') as (db: Database, revocation: Revocation) => number;
+
+export const acknowledgeRelayRevocation = defineDbOp({
+  name: 'relay.revoke.acknowledge',
+  mode: 'write',
+  run: acknowledge,
+});
 
 export const readLiveRelayQr = defineDbOp({
   name: 'relay.qr.read',
@@ -67,14 +106,17 @@ const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
     (db: Database, { host, credential, peerId, peerKey, signature, now }: Pin) =>
       db.transaction(() => {
         db.prepare(`DELETE FROM relay_qr_joins WHERE peer_id = ? AND NOT EXISTS (
+      SELECT 1 FROM paired_devices WHERE relay_credential_id = relay_qr_joins.credential_id
+      ) AND NOT EXISTS (
       SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = relay_qr_joins.credential_id
       AND l.expires_at > ?)`).run(peerId, now);
         return (
           db
             .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, signature = ?
       WHERE credential_id = (SELECT credential_id FROM relay_live_qr_joins
-        WHERE relay_host = ? AND credential_id = ? AND expires_at > ? AND psk IS NOT NULL)`)
-            .run(peerId, peerKey, signature, host, credential, now).changes === 1
+        WHERE relay_host = ? AND credential_id = ? AND expires_at > ? AND psk IS NOT NULL)
+        AND NOT EXISTS (SELECT 1 FROM relay_revocations WHERE relay_host = ? AND peer_id = ?)`)
+            .run(peerId, peerKey, signature, host, credential, now, host, peerId).changes === 1
         );
       })(),
     ['db', 'pin'],

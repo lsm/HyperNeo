@@ -5,10 +5,13 @@ import { z } from 'zod';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
   RELAY_QR_LIMIT,
+  acknowledgeRelayRevocation,
   commitRelayQrPin,
   readLiveRelayQr,
+  readRelayRevocations,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { Logger } from '../logger.ts';
+import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { startRelayLink } from './relay-link.ts';
 import { relayEnvelope } from './relay-wire.ts';
 
@@ -43,13 +46,38 @@ function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
   }
 }
 
-export function startRelayRedemption(db: DbGateway, origin: URL, material: Material) {
+export function startRelayRedemption(
+  db: DbGateway,
+  origin: URL,
+  material: Material,
+  revoke: (peerId: string) => Promise<boolean>
+) {
   const { endpoint, signingKey, staticSeed } = material;
   const host = origin.host;
   const socketUrl = new URL('/v1/connect', origin);
   socketUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
   let activateOnLink: ((credential: string, peer: string, signature: string) => void) | undefined;
-  return startRelayLink({
+  let drain: Promise<void> | undefined;
+  let dirty = false;
+  function flushRevocations() {
+    dirty = true;
+    drain ??= (async () => {
+      while (dirty && activateOnLink) {
+        dirty = false;
+        for (const { peerId } of await db.run(readRelayRevocations, host)) {
+          if (!activateOnLink) return;
+          if (await revoke(peerId).catch(() => false))
+            await db.run(acknowledgeRelayRevocation, { host, peerId });
+        }
+      }
+    })()
+      .catch(() => log.warn('Could not drain relay revocations'))
+      .finally(() => {
+        drain = undefined;
+      });
+  }
+  const unsubscribe = onDeviceRevoked(flushRevocations);
+  const stop = startRelayLink({
     ...material,
     dial: () => new WebSocket(socketUrl),
     pairing(send) {
@@ -154,6 +182,7 @@ export function startRelayRedemption(db: DbGateway, origin: URL, material: Mater
       return {
         ready() {
           activateOnLink = activate;
+          flushRevocations();
           lookUp(true);
         },
         control(message) {
@@ -190,4 +219,9 @@ export function startRelayRedemption(db: DbGateway, origin: URL, material: Mater
       };
     },
   });
+  return () => {
+    activateOnLink = undefined;
+    unsubscribe();
+    stop();
+  };
 }

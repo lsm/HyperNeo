@@ -2,6 +2,7 @@ import { DEVICE_COOKIE } from './upgrade-auth.ts';
 import { z } from 'zod';
 import type { DevicePairingRepository } from '../../storage/repositories/device-pairing-repository.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
+import type { RelayQrPeer } from '../../storage/repositories/relay-qr-repository.ts';
 import { PAIR_HOLD_MS, type PairWaits } from './pair-waits.ts';
 
 const PairRequest = z.object({
@@ -98,7 +99,7 @@ export function answerPaired(
 }
 
 export function createPairRoute({ repo, limiter, now, waits, daemonId }: PairRouteDeps) {
-  return async (req: Request): Promise<Response> => {
+  return async (req: Request, peer?: RelayQrPeer): Promise<Response> => {
     if (req.method !== 'POST') return answer(405, { error: 'method_not_allowed' });
     const admitted = limiter.admit(now());
     if (!admitted.ok)
@@ -115,14 +116,14 @@ export function createPairRoute({ repo, limiter, now, waits, daemonId }: PairRou
     }
     const request = { ...parsed.data, browser: !!req.headers.get('origin') };
     let at = now();
-    let outcome = await repo.redeemAsync(request, at);
+    let outcome = await repo.redeemAsync(request, at, peer);
     const { hold } = outcome;
     if (
       hold &&
       (await waits.hold(hold.codeId, Math.min(PAIR_HOLD_MS, hold.expiresAt - at), req.signal))
     ) {
       at = now();
-      outcome = await repo.redeemAsync(request, at);
+      outcome = await repo.redeemAsync(request, at, peer);
     }
     const { paired, pendingExpiresAt, usedElsewhere, refusal, browserCodeKind } = outcome;
     if (paired) return answerPaired(req, paired, daemonId);

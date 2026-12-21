@@ -34,8 +34,10 @@ import {
 } from '../repositories/github-watched-repo-read.ts';
 import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
+  acknowledgeRelayRevocation,
   commitRelayQrPin,
   readLiveRelayQr,
+  readRelayRevocations,
   recordRelayQr,
 } from '../repositories/relay-qr-repository.ts';
 import {
@@ -601,8 +603,10 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     peerWrites,
     pairingRequestReads,
     pairingRequestWrites,
+    acknowledgeRelayRevocation,
     commitRelayQrPin,
     readLiveRelayQr,
+    readRelayRevocations,
     recordRelayQr,
     renameDeviceWrite,
     googleConnectionReads,

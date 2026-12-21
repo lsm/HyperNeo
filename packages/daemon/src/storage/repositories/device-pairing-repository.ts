@@ -15,6 +15,7 @@ import { pairingCodeCreateWrites, type PairingCodeDraft } from './pairing-code-c
 import type { PairingCodeCaller } from './pairing-code-create-write.ts';
 import { pairingRevokeWrites } from './pairing-revoke-write.ts';
 import { pairingStateReads } from './pairing-state-read.ts';
+import type { RelayQrPeer } from './relay-qr-repository.ts';
 
 export type DeviceKind = 'human' | 'relay' | 'daemon' | 'agent';
 
@@ -36,16 +37,23 @@ type SqlRow<T> = { [K in keyof T]: T[K] extends boolean ? number : T[K] } | null
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
-function insertDevice(db: Database, device: PairedDevice, credential: string, reuse = false): void {
+function insertDevice(
+  db: Database,
+  device: PairedDevice,
+  credential: string,
+  reuse = false,
+  relayCredential: string | null = null
+): void {
   db.prepare(
-    `INSERT ${reuse ? 'OR IGNORE ' : ''}INTO paired_devices (id, name, kind, secret_hash, created_at, owner) VALUES (?, ?, ?, ?, ?, ?)`
+    `INSERT ${reuse ? 'OR IGNORE ' : ''}INTO paired_devices (id, name, kind, secret_hash, created_at, owner, relay_credential_id) VALUES (?, ?, ?, ?, ?, ?, ?)`
   ).run(
     device.id,
     device.name,
     device.kind,
     hash(credential),
     device.createdAt,
-    device.owner ? 1 : 0
+    device.owner ? 1 : 0,
+    relayCredential
   );
 }
 
@@ -516,14 +524,15 @@ export class DevicePairingRepository {
     this.unapproveHumanCodes();
   }
 
-  redeemAsync(request: PairRequest, now: number) {
-    return gatewayFor(this.db).call(pairingRedeemWrite, 'redeem', request, now);
+  redeemAsync(request: PairRequest, now: number, peer?: RelayQrPeer) {
+    return gatewayFor(this.db).call(pairingRedeemWrite, 'redeem', request, now, peer);
   }
 
   redeem(
     code: string,
     name: string,
-    now: number
+    now: number,
+    relayCredential?: string
   ): { device: PairedDevice; credential: string } | null {
     const credential = randomBytes(32).toString('base64url');
     const device = { id: randomUUID(), name, createdAt: now };
@@ -551,7 +560,13 @@ export class DevicePairingRepository {
         this.unapproveHumanCodes();
       }
       if (claimed.kind === 'human') this.closeHumanRecovery(now);
-      insertDevice(this.db, { ...device, kind: claimed.kind, owner: firstDevice }, credential);
+      insertDevice(
+        this.db,
+        { ...device, kind: claimed.kind, owner: firstDevice },
+        credential,
+        false,
+        relayCredential
+      );
       return { device: { ...device, kind: claimed.kind }, credential };
     })();
   }
