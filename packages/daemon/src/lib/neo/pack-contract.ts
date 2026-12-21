@@ -288,6 +288,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
         model: string;
         effort: string;
         rankingId: string;
+        warning?: string;
         place?: Extract<NeoTodoTarget, { verb: 'start' }>['place'];
       }
     | { reason: string }

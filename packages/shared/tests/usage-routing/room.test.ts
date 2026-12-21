@@ -112,9 +112,9 @@ describe('rankLines by room', () => {
       { prefs }
     );
     expect(order(one)).toEqual(['b', 'c', 'a']);
-    expect(one.ranked[2].reason).toStartWith('ahead of pace, ');
+    expect(one.ranked[2].reason).toStartWith('runs out before reset at this pace');
     const slight = rank(
-      { a: weeklyUsed(30, 6), b: weeklyUsed(10, 6), c: weeklyUsed(10, 6) },
+      { a: weeklyUsed(12, 6), b: weeklyUsed(10, 6), c: weeklyUsed(10, 6) },
       { prefs }
     );
     expect(order(slight)).toEqual(['a', 'b', 'c']);

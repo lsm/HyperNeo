@@ -3,6 +3,7 @@ import type { UsageReading } from './rank.ts';
 export * from './rank.ts';
 export * from './record.ts';
 export * from './size.ts';
+export * from './table.ts';
 
 type PlanWindow = 'unknown' | { usedPercent: number; resetAt: string | null };
 

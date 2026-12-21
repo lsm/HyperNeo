@@ -62,6 +62,20 @@ describe('judgePrompt', () => {
       },
     ]);
   });
+  it('hands the judge the usage table so it can pick provider, then model, then effort', () => {
+    const row = {
+      login: 'anthropic',
+      known: true,
+      windows: [],
+      runsOutBeforeReset: true,
+      projectedPercentAtReset: 399,
+    };
+    const result = JSON.parse(
+      judgePrompt({ ...input, ranking: { ...input.ranking, usage: [row] } })
+    );
+    expect(result.usage).toEqual([row]);
+    expect(JSON.parse(judgePrompt(input)).usage).toEqual([]);
+  });
   it('includes only eligible numbered lines and limits instructions', () => {
     const result = JSON.parse(judgePrompt(input));
     expect(result.task.instruction).toHaveLength(4000);

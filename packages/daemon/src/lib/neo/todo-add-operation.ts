@@ -36,6 +36,7 @@ type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   sourcePlan?: string | null;
   desktopApps?: string[];
   rankingId?: string;
+  routingWarning?: string;
 };
 type Result = { ok: false; reason: string } | { ok: true; todo?: NeoTodo; records?: string[] };
 
@@ -314,8 +315,15 @@ export function wireNeoTodoAdd(
           },
         });
         if ('reason' in selected) return { reason: { ok: false, reason: selected.reason } };
-        const { rankingId, ...identity } = selected;
-        return { value: { ...input, rankingId, target: { ...target, ...identity } } };
+        const { rankingId, warning, ...identity } = selected;
+        return {
+          value: {
+            ...input,
+            rankingId,
+            routingWarning: warning,
+            target: { ...target, ...identity },
+          },
+        };
       },
       ['outcome', 'ask'],
       'result:outcome'
@@ -381,12 +389,16 @@ export function wireNeoTodoAdd(
       'outcome'
     )
     .pipe(
-      async (result: Result) => {
+      async (result: Result, input: AddInput) => {
         if (!result.ok || !result.todo) return result;
         const [todo] = await project([result.todo]);
-        return { ...result, todo };
+        return {
+          ...result,
+          todo,
+          ...(input.routingWarning ? { warning: input.routingWarning } : {}),
+        };
       },
-      'outcome',
+      ['outcome', 'selected'],
       'outcome'
     )
     .endAsync('outcome') as (input: AddInput, caller: OperationCaller) => Promise<unknown>;

@@ -150,11 +150,29 @@ const Places = z
     })
   )
   .readonly();
+const UsageRow = z.object({
+  login: z.string(),
+  known: z.boolean(),
+  windows: z.array(
+    z.object({
+      label: z.string(),
+      percentUsed: z.number(),
+      daysToReset: z.number().nullable(),
+      percentPerDay: z.number().nullable(),
+      projectedPercentAtReset: z.number().nullable(),
+      daysToExhaustion: z.number().nullable(),
+      runsOutBeforeReset: z.boolean().nullable(),
+    })
+  ),
+  runsOutBeforeReset: z.boolean().nullable(),
+  projectedPercentAtReset: z.number().nullable(),
+});
 const RankLinesResult = z.union([
   z.object({
     ranked: Places,
     skipped: Places,
     exhausted: z.boolean(),
+    usage: z.array(UsageRow).readonly().optional(),
     rankingId: z.string().optional(),
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
@@ -394,6 +412,29 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     for (const [id, kept] of rankings) if (now() - kept.at > USAGE_STALE_MS) rankings.delete(id);
     rankings.set(rankingId, { ranking, at: now(), automatic });
     return { ...ranking, rankingId };
+  };
+
+  const namedProviderWarning = async (
+    kind: string,
+    scope: NeoLineScope,
+    ranking: NeoLineRanking,
+    provider: string
+  ) => {
+    const first = ranking.ranked[0]?.line;
+    const row = first && ranking.usage?.find((entry) => entry.login === loginOf(first));
+    if (!row?.runsOutBeforeReset) return undefined;
+    const routes = routeFor(readPrefs(deps.database()).routes, kind, scope)?.lines ?? [];
+    const others = (
+      await rank(
+        kind,
+        routes.filter((line) => line.provider !== provider).map(placedLine),
+        scope,
+        true,
+        {}
+      )
+    ).ranked.map((entry) => entry.line.provider);
+    const going = [...new Set(others)].slice(0, 3);
+    return `${provider} usage is low: at this pace it runs out before its reset (${Math.round(row.projectedPercentAtReset ?? 0)}% of the window by then). Used as named. Other work is going to ${going.length ? going.join(', ') : 'no other provider'}.`;
   };
 
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
@@ -737,7 +778,11 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         return {
           reason: `identity_required: no eligible start line for ${harness} (${ranking.skipped[0]?.reason ?? (unread ? 'the model list could not be read, so no model was offered; retry once the app server answers or save a route or tier' : 'no matching models')}).`,
         };
+      const warning = provider
+        ? await namedProviderWarning(kind, scope, ranking, provider)
+        : undefined;
       return {
+        ...(warning ? { warning } : {}),
         ...(first.daemon && !place
           ? { place: { machine: first.daemon, daemon: first.daemon, name: 'Home' } }
           : {}),

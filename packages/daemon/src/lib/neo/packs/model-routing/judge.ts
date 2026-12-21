@@ -108,6 +108,7 @@ export function judgePrompt(input: JudgeInput): string {
   });
   return JSON.stringify({
     task: { ...input.task, instruction: input.task.instruction.slice(0, 4000) },
+    usage: input.ranking.usage ?? [],
     candidates,
   });
 }

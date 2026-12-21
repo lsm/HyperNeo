@@ -165,4 +165,68 @@ describe('rankStart with the model judge', () => {
     expect(result.skipped).toEqual([{ line, reason: 'excluded by a rule' }]);
     expect(seen).toEqual([]);
   });
+
+  test('a provider the human names is used even when it runs out before its reset, with a warning naming where other work goes', async () => {
+    const NOW = Date.parse('2026-12-20T12:00:00Z');
+    const withUsage = (used: number, days: number) =>
+      ({
+        isAvailable: async () => true,
+        getAuthStatus: async () => ({ isAuthenticated: true }),
+        getUsage: async () => ({
+          supported: true,
+          provider: 'x',
+          windows: [
+            {
+              label: '7 days',
+              used,
+              limit: 100,
+              resetAt: new Date(NOW + days * 86_400_000).toISOString(),
+            },
+          ],
+        }),
+      }) as unknown as Provider;
+    const providers: Record<string, Provider> = {
+      anthropic: withUsage(57, 6),
+      'anthropic-codex': withUsage(10, 6),
+    };
+    db.prepare(
+      `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+       VALUES ('model-routing', 'global', '', 'routes', ?, 'human', 1)`
+    ).run(
+      JSON.stringify([
+        {
+          kind: 'operate',
+          lines: [
+            { provider: 'anthropic', model: 'opus', effort: 'medium' },
+            { provider: 'anthropic-codex', model: 'gpt', effort: 'medium' },
+          ],
+        },
+      ])
+    );
+    const routing = createModelRoutingPack({
+      database: () => db,
+      provider: (id) => providers[id],
+      models: () => [
+        { ...model('opus'), alias: 'opus' },
+        { ...model('gpt', 'anthropic-codex'), alias: 'gpt' },
+      ],
+      judge: async () => createJudge(1),
+      now: () => NOW,
+    });
+    const selected = await routing.rankStart!({
+      draft,
+      target: { ...target, provider: 'anthropic' },
+      scope: {},
+    });
+    expect(selected).toMatchObject({ provider: 'anthropic' });
+    const warning = 'warning' in selected ? selected.warning : undefined;
+    expect(warning).toContain('anthropic usage is low');
+    expect(warning).toContain('Other work is going to anthropic-codex');
+    const quiet = await routing.rankStart!({
+      draft,
+      target: { ...target, provider: 'anthropic-codex' },
+      scope: {},
+    });
+    expect('warning' in quiet).toBe(false);
+  });
 });
