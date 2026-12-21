@@ -11,6 +11,7 @@ import { saveNeoPackPreference } from '../../../packages/daemon/src/lib/neo/pref
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import type { Provider } from '../../../packages/shared/src/provider/index.ts';
 
@@ -150,6 +151,11 @@ try {
   const full = await named('Fully named', { provider: 'anthropic', model: 'opus', effort: 'medium' });
   assert.equal(full.ok, true, JSON.stringify(full));
   assert.equal(full.todo.named.routing.line.provider, 'anthropic');
+  const sessions = new NeoTodoSessionRepository(db);
+  assert.deepEqual(
+    { provider: sessions.get(full.todo.id)?.provider, model: sessions.get(full.todo.id)?.model, effort: sessions.get(full.todo.id)?.effort },
+    { provider: 'anthropic', model: 'opus', effort: 'medium' }
+  );
   assert.match(full.warning, /anthropic usage is low/);
   assert.match(full.warning, /Other work is going to kimi/);
 
@@ -158,6 +164,7 @@ try {
   const spent = await named('Spent provider', { provider: 'anthropic' });
   assert.equal(spent.ok, true, JSON.stringify(spent));
   assert.equal(spent.todo.named.routing.line.provider, 'anthropic');
+  assert.equal(sessions.get(spent.todo.id)?.provider, 'anthropic');
   assert.match(spent.warning, /a window is used up/);
   assert.match(spent.warning, /kimi/);
   evidence.push({ rows, fullWarning: full.warning, spentWarning: spent.warning });
