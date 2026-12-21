@@ -472,6 +472,7 @@ export interface WorkAdapter {
   readonly identity?: AdapterIdentity;
   readonly usageSource?: WorkUsageSource;
   readonly supportsStartPreparation?: boolean;
+  readonly supportsOpenWithoutHelper?: boolean;
   readonly permissionModes?: readonly NeoWorkerPermissionMode[];
   find(query: FindQuery): PlaceGroup[] | Promise<PlaceGroup[]>;
   readonly sessions?: () => Promise<readonly WorkSessionFact[]>;

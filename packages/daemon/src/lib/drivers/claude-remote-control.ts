@@ -1121,10 +1121,8 @@ export const ensureRemoteControl = (superpipe({})('claude-remote-control-ensure'
   )
   .endAsync('outcome') as typeof runClaudeRemoteControlEnsure;
 
-const pendingEnsures = new WeakMap<
-  ClaudeDesktopAdapterDeps,
-  Map<string, Promise<EnsuredRemoteControl>>
->();
+type PendingEnsure = { withoutHelper: boolean; outcome: Promise<EnsuredRemoteControl> };
+const pendingEnsures = new WeakMap<ClaudeDesktopAdapterDeps, Map<string, PendingEnsure>>();
 
 export function runClaudeRemoteControlEnsure(
   target: RemoteControlTarget,
@@ -1132,16 +1130,21 @@ export function runClaudeRemoteControlEnsure(
   cache: ClaudeRecordCache,
   context?: WorkCallContext
 ): Promise<EnsuredRemoteControl> {
-  const pending = pendingEnsures.get(deps) ?? new Map<string, Promise<EnsuredRemoteControl>>();
+  const pending = pendingEnsures.get(deps) ?? new Map<string, PendingEnsure>();
   const existing = pending.get(target.sessionId);
-  if (existing) return existing;
-  const outcome = ensureRemoteControl(
-    { ...target, language: deps.language?.() },
-    deps,
-    cache,
-    context
-  ).finally(() => pending.delete(target.sessionId));
-  pendingEnsures.set(deps, pending.set(target.sessionId, outcome));
+  const withoutHelper = context?.withoutHelper === true;
+  if (existing?.withoutHelper === withoutHelper) return existing.outcome;
+  const run = () =>
+    ensureRemoteControl(
+      { ...target, language: deps.language?.() },
+      deps,
+      existing ? new Map() : cache,
+      context
+    );
+  const outcome = (existing ? existing.outcome.then(run, run) : run()).finally(() => {
+    if (pending.get(target.sessionId)?.outcome === outcome) pending.delete(target.sessionId);
+  });
+  pendingEnsures.set(deps, pending.set(target.sessionId, { withoutHelper, outcome }));
   return outcome;
 }
 
@@ -1568,6 +1571,7 @@ export function withCheckedClaudeRemoteControl(
   return withClaudeRemoteControl(
     {
       ...adapter,
+      supportsOpenWithoutHelper: true,
       find: async (query) =>
         (await adapter.find(query)).map((group) => ({ ...group, work: group.work.map(project) })),
       status: status && (async (...args) => projectResult(await status(...args))),

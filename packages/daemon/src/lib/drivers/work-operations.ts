@@ -425,6 +425,7 @@ export const WorkAdaptersResultSchema = workResultSchema(
       displayName: z.string().optional(),
       copilotClients: z.array(CopilotClientSchema).optional(),
       supportsStartPreparation: z.boolean().optional(),
+      supportsOpenWithoutHelper: z.boolean().optional(),
       capabilities: z.array(RoutedCapabilitySchema),
       steerBehavior: z.literal('best_effort').optional(),
       identity: AdapterIdentitySchema.optional(),
@@ -1738,6 +1739,26 @@ async function remoteControlWork(
       caller,
       withoutHelper: input.withoutHelper,
     });
+  if (input.withoutHelper) {
+    const peer = await forwardWork(
+      route.daemon,
+      'work.adapters',
+      {},
+      WorkAdaptersResultSchema,
+      deps.remote
+    );
+    if (!peer.ok) return peer;
+    if (
+      !peer.value.some(
+        (adapter) => adapter.id === input.ref.adapter && adapter.supportsOpenWithoutHelper
+      )
+    )
+      return reject(
+        'unsupported',
+        'Update the owning daemon to open this session without a Desktop helper.',
+        true
+      );
+  }
   return forwardWork(
     route.daemon,
     'work.remoteControl',
@@ -2314,6 +2335,7 @@ async function listWorkAdapters(
           : {}),
         ...(adapter?.identity ? { identity: adapter.identity } : {}),
         ...(adapter?.supportsStartPreparation && { supportsStartPreparation: true }),
+        ...(adapter?.supportsOpenWithoutHelper && { supportsOpenWithoutHelper: true }),
         ...(health?.[id] ? { health: health[id] } : {}),
         ...(usage?.[id] ? { usage: usage[id] } : {}),
         ...(id === startFor && startModels ? { startModels } : {}),

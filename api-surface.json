@@ -86573,6 +86573,9 @@
                       "const": "best_effort",
                       "type": "string"
                     },
+                    "supportsOpenWithoutHelper": {
+                      "type": "boolean"
+                    },
                     "supportsStartPreparation": {
                       "type": "boolean"
                     },
