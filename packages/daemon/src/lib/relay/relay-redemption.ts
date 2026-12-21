@@ -4,9 +4,9 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
-  RELAY_QR_LIMIT,
   acknowledgeRelayRevocation,
   commitRelayQrPin,
+  RELAY_QR_LIMIT,
   readLiveRelayQr,
   readRelayRevocations,
 } from '../../storage/repositories/relay-qr-repository.ts';
@@ -29,6 +29,7 @@ const pendingRecord = z.object({
   record: z.string().regex(/^[0-9a-f]{320}$/),
 });
 const log = new Logger('relay-redemption');
+const REVOCATION_RETRY_MS = 5_000;
 
 function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
   try {
@@ -57,23 +58,36 @@ export function startRelayRedemption(
   const socketUrl = new URL('/v1/connect', origin);
   socketUrl.protocol = origin.protocol === 'https:' ? 'wss:' : 'ws:';
   let activateOnLink: ((credential: string, peer: string, signature: string) => void) | undefined;
-  let drain: Promise<void> | undefined;
+  let draining = false;
   let dirty = false;
+  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   function flushRevocations() {
     dirty = true;
-    drain ??= (async () => {
-      while (dirty && activateOnLink) {
-        dirty = false;
-        for (const { peerId } of await db.run(readRelayRevocations, host)) {
-          if (!activateOnLink) return;
-          if (await revoke(peerId).catch(() => false))
-            await db.run(acknowledgeRelayRevocation, { host, peerId });
+    if (draining || !activateOnLink) return;
+    clearTimeout(retryTimer);
+    draining = true;
+    dirty = false;
+    void (async () => {
+      let retry = false;
+      for (const { peerId } of await db.run(readRelayRevocations, host)) {
+        if (!activateOnLink) break;
+        if (await revoke(peerId).catch(() => false)) {
+          await db.run(acknowledgeRelayRevocation, { host, peerId });
+        } else {
+          retry = true;
         }
       }
+      return retry;
     })()
-      .catch(() => log.warn('Could not drain relay revocations'))
-      .finally(() => {
-        drain = undefined;
+      .catch(() => {
+        log.warn('Could not drain relay revocations');
+        return true;
+      })
+      .then((retry) => {
+        draining = false;
+        if (!activateOnLink) return;
+        if (dirty) flushRevocations();
+        else if (retry) retryTimer = setTimeout(flushRevocations, REVOCATION_RETRY_MS);
       });
   }
   const unsubscribe = onDeviceRevoked(flushRevocations);
@@ -212,7 +226,10 @@ export function startRelayRedemption(
         },
         close() {
           closed = true;
-          if (activateOnLink === activate) activateOnLink = undefined;
+          if (activateOnLink === activate) {
+            activateOnLink = undefined;
+            clearTimeout(retryTimer);
+          }
           for (const id of attempts.keys()) discard(id);
           invitations.clear();
         },
@@ -221,6 +238,7 @@ export function startRelayRedemption(
   });
   return () => {
     activateOnLink = undefined;
+    clearTimeout(retryTimer);
     unsubscribe();
     stop();
   };
