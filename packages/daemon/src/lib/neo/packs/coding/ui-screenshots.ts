@@ -16,7 +16,7 @@ const reviewRequest =
   /\b(?:review(?:s|ed|ing)?|look(?:ing)?|check(?:ing)?|test(?:s|ing)?|approv(?:e[ds]?|als?|ing)|design|merg(?:e|ing)|inspect(?:ion)?|preview|sign[ -]?off)\b|看|审|審|测|測|验|驗|批准/iu;
 
 const cardReviewRequest =
-  /^\s*(?:(?:please|(?:can|could|would|will) you)\s+)*(?:(?:review|look at|check|test|approve|merge|inspect|preview|sign[ -]?off|phone[ -](?:test(?:ing)?|qa)|ui (?:review|test|qa|approval)|test on)\b|(?:请|請)?(?:看|审阅|審閱|检查|檢查|测试|測試|验收|驗收|批准|手机测试|手機測試))/imu;
+  /(?:^\s*|[,.;!?]\s+(?=(?:can|could|would|will) you\b))(?:(?:please|(?:can|could|would|will) you)\s+)*(?:(?:review|look at|(?:take|have) a look|check|test|approve|merge|inspect|preview|sign[ -]?off|phone[ -](?:test(?:ing)?|qa)|ui (?:review|test|qa|approval))\b|(?:请|請)?(?:看|审阅|審閱|检查|檢查|测试|測試|验收|驗收|批准|手机测试|手機測試))/imu;
 
 export function missingScreenshots({
   card = '',
@@ -59,18 +59,19 @@ export async function checkUiCard(
   watchedRepos: () => Promise<readonly string[]> = async () => []
 ) {
   if (proposal.archive || proposal.confirm || proposal.designScope) return null;
+  const purpose = proposal.nonApprovalPurpose;
+  const approval = proposal.intent?.pack === 'coding' && proposal.intent.kind === 'merge_approval';
+  const requestsReview = [proposal.text, proposal.document, purpose].some((part) =>
+    cardReviewRequest.test(part ?? '')
+  );
+  if (!approval && !requestsReview) return null;
   const card = [
     proposal.text,
     proposal.document,
     ...Object.values(proposal.details ?? {}),
     ...(proposal.options ?? []),
   ].join('\n');
-  const requests = [proposal.text, proposal.document, proposal.nonApprovalPurpose].flatMap((part) =>
-    (part ?? '').split('\n').filter((line) => cardReviewRequest.test(line))
-  );
-  const required = missingScreenshots({ card: requests.join('\n') });
-  const approval = proposal.intent?.pack === 'coding' && proposal.intent.kind === 'merge_approval';
-  if (!approval && requests.length === 0) return null;
+  const required = missingScreenshots({ card, purpose });
   for (const match of card.matchAll(
     /(?:^|[\s(`"'<>:])(\/(?!\/)(?:(?!\s\/)[^\r\n`"<>])*?\.(?:png|jpe?g))(?=$|[\s)`"',.>])/gi
   )) {
