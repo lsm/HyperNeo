@@ -15,6 +15,7 @@ export const LAG_EVENT_ARCHIVE_RETAIN_DAYS = 14;
 const TOP_PROCESS_COUNT = 5;
 const TOP_PROCESS_INTERVAL_MS = 60_000;
 const TOP_PROCESS_TIMEOUT_MS = 5_000;
+const TOP_PROCESS_STALE_MS = 5_000;
 
 export interface TopProcess {
   name: string;
@@ -152,13 +153,17 @@ export class LagEventArchive {
   capture(event: StructuredLogEvent): void {
     if (!isLagEvent(event)) return;
     const machineLoad = this.readLoad();
-    const at = this.now();
-    const overloaded =
-      machineLoad.runnable > machineLoad.cpus && at - this.lastSampleAt >= TOP_PROCESS_INTERVAL_MS;
-    if (overloaded) this.lastSampleAt = at;
+    const queuedAt = this.now();
+    const overloaded = machineLoad.runnable > machineLoad.cpus;
     this.tail = this.tail
       .then(async () => {
-        const topProcesses = overloaded
+        const startedAt = this.now();
+        const sampling =
+          overloaded &&
+          startedAt - queuedAt <= TOP_PROCESS_STALE_MS &&
+          startedAt - this.lastSampleAt >= TOP_PROCESS_INTERVAL_MS;
+        if (sampling) this.lastSampleAt = startedAt;
+        const topProcesses = sampling
           ? await this.sampleProcesses().catch(() => undefined)
           : undefined;
         this.day = await archiveLagEvent(

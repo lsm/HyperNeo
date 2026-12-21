@@ -284,12 +284,16 @@ export function summarizeTopProcesses(text: string, window: Window = {}): TopPro
     const at = timestampOf(record.timestamp);
     if (at === undefined || at < (window.since ?? -Infinity) || at >= (window.until ?? Infinity))
       continue;
+    const peaks = new Map<string, number>();
     for (const entry of record.topProcesses) {
       if (typeof entry.name !== 'string' || typeof entry.cpuPercent !== 'number') continue;
-      const row = byName.get(entry.name) ?? { name: entry.name, samples: 0, peakPercent: 0 };
+      peaks.set(entry.name, Math.max(peaks.get(entry.name) ?? 0, entry.cpuPercent));
+    }
+    for (const [name, peak] of peaks) {
+      const row = byName.get(name) ?? { name, samples: 0, peakPercent: 0 };
       row.samples++;
-      row.peakPercent = Math.max(row.peakPercent, entry.cpuPercent);
-      byName.set(entry.name, row);
+      row.peakPercent = Math.max(row.peakPercent, peak);
+      byName.set(name, row);
     }
   }
   return [...byName.values()].sort(

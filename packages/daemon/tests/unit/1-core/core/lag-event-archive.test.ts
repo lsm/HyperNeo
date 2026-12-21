@@ -122,7 +122,9 @@ describe('LagEventArchive', () => {
       },
     });
     const capture = async (offset: number) => {
-      archive.capture(event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+      archive.capture(
+        event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {})
+      );
       await archive.close();
     };
     await capture(0);
@@ -164,8 +166,11 @@ describe('LagEventArchive', () => {
       },
     });
     const capture = (offset: number) =>
-      archive.capture(event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {}));
+      archive.capture(
+        event(START + offset, 'sqlite.query.slow', 'hyperneo:daemon:sqlite.query', {})
+      );
     capture(0);
+    await new Promise((resolve) => setTimeout(resolve, 5));
     now += 70_000;
     capture(1);
     now += 10_000;
