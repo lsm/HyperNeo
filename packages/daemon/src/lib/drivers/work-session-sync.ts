@@ -14,7 +14,7 @@ import type { WorkAdapter, WorkSessionFact } from './types.ts';
 
 const logger = new Logger('work-session-sync');
 const WORK_SESSION_SYNC = 'work.sessions.sync';
-const WORK_SESSION_SYNC_INTERVAL_MS = 60_000;
+const CLAUDE_WATCH_REARM_MS = 60_000;
 const WORK_SESSION_SYNC_ADAPTER = 'work.sessions.sync.adapter';
 const WORK_SESSION_SYNC_DEBOUNCE_MS = 1_000;
 const CLAUDE_ADAPTERS = ['claude-code', 'claude-desktop'];
@@ -56,6 +56,15 @@ export const syncWorkSessions = (superpipe({})('work-session-sync') as PipelineA
   save: (rows: WorkSessionRow[]) => Promise<number>
 ) => Promise<number>;
 
+export function saveLocalSessions(
+  gateway: DbGateway,
+  adapters: () => readonly WorkAdapter[]
+): Promise<number> {
+  return syncWorkSessions(runLagPhase('scanner:adapters', adapters), (rows) =>
+    gateway.call(workSessionWrites, 'saveSessions', rows, Date.now())
+  );
+}
+
 export function ownedSessionWriter(gateway: DbGateway, adapter: string) {
   return (session: WorkSessionFact): void => {
     void gateway
@@ -74,13 +83,13 @@ export function stopOrphanedSessions(
     .catch((error) => logger.warn('Orphaned work sessions not stopped', error));
 }
 
-function scheduleWorkSessionSync(gateway: DbGateway, delayMs: number) {
+function scheduleStartupSync(gateway: DbGateway) {
   return gateway.call(nativeFeedEnqueueWrites, 'enqueueUniquePending', {
     queue: WORK_SESSION_SYNC,
     payload: { scope: 'local' },
     matchPayload: { scope: 'local' },
     activeStatuses: ['pending'],
-    runAt: Date.now() + delayMs,
+    runAt: Date.now(),
   });
 }
 
@@ -99,23 +108,15 @@ export function startWorkSessionSync(
   jobProcessor: Pick<JobQueueProcessor, 'register'>,
   adapters: () => readonly WorkAdapter[]
 ): (adapter: string) => void {
-  const save = (rows: WorkSessionRow[]) =>
-    gateway.call(workSessionWrites, 'saveSessions', rows, Date.now());
-  const listAdapters = () => runLagPhase('scanner:adapters', adapters);
-  jobProcessor.register(WORK_SESSION_SYNC, async () => {
-    try {
-      return { changed: await syncWorkSessions(listAdapters(), save) };
-    } finally {
-      await scheduleWorkSessionSync(gateway, WORK_SESSION_SYNC_INTERVAL_MS);
-    }
-  });
+  jobProcessor.register(WORK_SESSION_SYNC, async () => ({
+    changed: await saveLocalSessions(gateway, adapters),
+  }));
   jobProcessor.register(WORK_SESSION_SYNC_ADAPTER, async (job) => ({
-    changed: await syncWorkSessions(
-      listAdapters().filter(({ id }) => id === job.payload.adapter),
-      save
+    changed: await saveLocalSessions(gateway, () =>
+      adapters().filter(({ id }) => id === job.payload.adapter)
     ),
   }));
-  void scheduleWorkSessionSync(gateway, 0).catch((error) =>
+  void scheduleStartupSync(gateway).catch((error) =>
     logger.warn('Work session sync not scheduled', error)
   );
   return (adapter) =>
@@ -128,7 +129,7 @@ export function syncClaudeOnChange(
   syncNow: (adapter: string) => void,
   registrationsDir: string,
   mods?: { subscribe(listener: () => void): () => void },
-  rearmMs = WORK_SESSION_SYNC_INTERVAL_MS
+  rearmMs = CLAUDE_WATCH_REARM_MS
 ): () => void {
   const sync = () => CLAUDE_ADAPTERS.forEach(syncNow);
   let watcher: FSWatcher | undefined;

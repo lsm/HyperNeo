@@ -1,4 +1,10 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, mock, spyOn, test } from 'bun:test';
+import type { MessageHub } from '@hyperneo/shared';
+import type { WorkAdapter, WorkSessionFact } from '../../../../src/lib/drivers/types.ts';
+import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
+import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
+import { createTestDb } from '../../../helpers/database.ts';
+import { createNeoService } from '../../helpers/neo-service.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import {
   NEO_DRIVER_REFRESH,
@@ -24,6 +30,7 @@ describe('refreshNeoDriverWork', () => {
     mailbox.jobQueue.dequeue(NEO_DRIVER_REFRESH);
     let calls = 0;
     const service = {
+      syncWorkSessions: async () => 0,
       refreshDriverWork: async () => {
         calls++;
         expect(
@@ -34,5 +41,72 @@ describe('refreshNeoDriverWork', () => {
     } as unknown as NeoService;
     await expect(refreshNeoDriverWork(mailbox.jobQueue, service)).rejects.toThrow('laptop asleep');
     expect(calls).toBe(1);
+  });
+
+  describe('with saved sessions', () => {
+    let db: Awaited<ReturnType<typeof createTestDb>>;
+    let service: ReturnType<typeof createNeoService>;
+    let scan: () => Promise<WorkSessionFact[]>;
+    const statuses = () =>
+      db.getDatabase().prepare('SELECT id, status FROM work_sessions ORDER BY id').all();
+    const session = (status: WorkSessionFact['status']): WorkSessionFact[] => [
+      { id: 'a', name: 'Alpha', status, lastActivityAt: 1 },
+    ];
+    beforeEach(async () => {
+      db = await createTestDb();
+      service = createNeoService(
+        db,
+        {} as SessionManager,
+        { event: mock(() => {}) } as unknown as MessageHub,
+        new InternalEventBus()
+      );
+      service.workAdapters = () => [
+        { id: 'one', capabilities: [], find: () => [], sessions: () => scan() } as WorkAdapter,
+      ];
+      spyOn(service.sessionWatcher, 'watchSessions').mockResolvedValue(undefined);
+    });
+    afterEach(async () => {
+      await service.dispose();
+      db.close();
+    });
+
+    test('saves session statuses before the todo sweep reads them', async () => {
+      scan = async () => session('running');
+      let seen: unknown;
+      spyOn(service.todoRunner, 'refresh').mockImplementation(async () => {
+        seen = statuses();
+      });
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(seen).toEqual([{ id: 'a', status: 'running' }]);
+    });
+
+    test('a slow sweep does not hold up the next session sync, and is not run twice', async () => {
+      const slow = Promise.withResolvers<void>();
+      const started = Promise.withResolvers<void>();
+      const refresh = spyOn(service.todoRunner, 'refresh').mockImplementation(() => {
+        started.resolve();
+        return slow.promise;
+      });
+      scan = async () => session('running');
+      const first = refreshNeoDriverWork(mailbox.jobQueue, service);
+      await started.promise;
+      scan = async () => session('done');
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: false });
+      expect(statuses()).toEqual([{ id: 'a', status: 'done' }]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      slow.resolve();
+      expect(await first).toEqual({ refreshed: true });
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(refresh).toHaveBeenCalledTimes(2);
+    });
+
+    test('a failed session sync does not stop the todo sweep', async () => {
+      service.workAdapters = () => {
+        throw new Error('adapters unavailable');
+      };
+      const refresh = spyOn(service.todoRunner, 'refresh').mockResolvedValue(undefined);
+      expect(await refreshNeoDriverWork(mailbox.jobQueue, service)).toEqual({ refreshed: true });
+      expect(refresh).toHaveBeenCalledTimes(1);
+    });
   });
 });
