@@ -124,6 +124,16 @@ describe('one-shot reminder cadence', () => {
     expect(await dispatch(retry)).toEqual({ outcome: 'superseded' });
     const key = `schedule:${id}:${at}`;
     expect(deliveries).toEqual([key]);
+    expect(
+      db
+        .prepare(
+          'SELECT period_at, due_at FROM session_schedule_runs WHERE schedule_id = ? ORDER BY id'
+        )
+        .all(id)
+    ).toEqual([
+      { period_at: at, due_at: at },
+      { period_at: at, due_at: retry.runAt },
+    ]);
     expect(scheduler.repo.listRuns(id, 10)).toMatchObject([
       { dueAt: retry.runAt, outcome: 'fired', messageId: key },
       { dueAt: at, outcome: 'skipped_busy', messageId: null },
