@@ -44,16 +44,11 @@ describe('MarkdownRenderer preview references', () => {
     fireEvent.click(link);
     expect(onReference).toHaveBeenCalledWith('My notes.md');
   });
-  it('opens a Markdown link, inline code path, bare path or PR link in the app', async () => {
+  it('opens a Markdown link, inline code path or bare path in the app', async () => {
     const { onReference } = await renderWith();
-    for (const text of [
-      'the design',
-      'evidence/report.html',
-      'notes.md',
-      'https://github.com/acme/demo/pull/7',
-    ])
+    for (const text of ['the design', 'evidence/report.html', 'notes.md'])
       fireEvent.click(screen.getByText(text));
-    expect(onReference.mock.calls.map((call) => call[0])).toEqual(references);
+    expect(onReference.mock.calls.map((call) => call[0])).toEqual(references.slice(0, 3));
   });
 
   it('leaves external PR links to the browser instead of opening a preview', async () => {
@@ -68,6 +63,7 @@ describe('MarkdownRenderer preview references', () => {
     );
     const link = await screen.findByRole('link', { name: 'View PR' });
     expect(link.getAttribute('href')).toBe(url);
+    expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('data-preview-reference')).toBeNull();
     fireEvent.click(link);
     expect(onReference).not.toHaveBeenCalled();
