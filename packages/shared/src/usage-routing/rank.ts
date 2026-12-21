@@ -46,6 +46,10 @@ const RESET_SOON_MS = 30 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const ORDINARY_PACE = 1;
+const PACE_TOLERANCE = 0.1;
+const PACE_POSITIONS_PER_UNIT = 10;
+const FIVE_HOUR_MS = 5 * HOUR_MS;
+const WEEK_MS = 7 * DAY_MS;
 
 export interface RankInput {
   kind: string;
@@ -176,6 +180,22 @@ function pace(window: UsedWindow, now: number): number {
   return (100 - window.percent) / (hours > 0 ? Math.max(hours, 0.5) : 5) / (100 / 5);
 }
 
+function paceAhead(window: UsedWindow, now: number): number {
+  const length = isWeekly(window) ? WEEK_MS : isFiveHour(window) ? FIVE_HOUR_MS : null;
+  if (length === null || !window.resetAt) return 0;
+  const left = Date.parse(window.resetAt) - now;
+  if (!(left > 0) || left > length) return 0;
+  return Math.max(0, window.percent / 100 - (1 - left / length));
+}
+
+const paceFor = (windows: readonly UsedWindow[], now: number) => {
+  const ahead = Math.max(0, ...windows.map((window) => paceAhead(window, now)));
+  return {
+    ahead,
+    penalty: Math.max(0, ahead - PACE_TOLERANCE) * PACE_POSITIONS_PER_UNIT,
+  };
+};
+
 function roomOf(reading: UsageReading | undefined, now: number) {
   const windows = usedWindows(reading, now);
   if (!windows.length)
@@ -183,6 +203,8 @@ function roomOf(reading: UsageReading | undefined, now: number) {
       known: false,
       score: null,
       behind: null,
+      ahead: 0,
+      penalty: 0,
       figures: reading?.note ? `usage unknown: ${reading.note}` : 'usage unknown',
     };
   const resetsSoon = (window: UsedWindow) =>
@@ -213,7 +235,7 @@ function roomOf(reading: UsageReading | undefined, now: number) {
   ].join(', ');
   const paced = windows.filter((window) => isWeekly(window) || isFiveHour(window));
   const score = paced.length ? Math.min(...paced.map((window) => pace(window, now))) : null;
-  return { known: true, score, behind, figures };
+  return { known: true, score, behind, figures, ...paceFor(windows, now) };
 }
 
 function skipReason(line: NeoLine, stopAt: number | undefined, input: RankInput): string | null {
@@ -252,13 +274,15 @@ export function routeFor(
   );
 }
 
-type Place = { position: number; room: ReturnType<typeof roomOf> };
+type Place = { position: number; rank: number; room: ReturnType<typeof roomOf> };
 
-function roomReason({ room, position }: Place, next: Place | undefined): string {
+function roomReason({ room, rank, position }: Place, next: Place | undefined): string {
   if (room.behind) return `behind, ${room.behind}: ${room.figures}`;
-  if (!next) return room.figures;
+  const pacing = `ahead of pace, ${Math.round(room.ahead * 100)}% over: ${room.figures}`;
+  const slowed = room.penalty > 0 && Number.isFinite(position);
+  if (!next) return slowed ? pacing : room.figures;
   if (next.room.behind) return `leads, the only line not behind: ${room.figures}`;
-  if (position < next.position) return `leads by the saved route order: ${room.figures}`;
+  if (rank < next.rank) return `leads by the saved route order: ${room.figures}`;
   return room.score === null ? room.figures : `leads, most room until reset: ${room.figures}`;
 }
 
@@ -275,7 +299,9 @@ export function rankLines(input: RankInput): NeoLineRanking {
       route?.lines[at]?.stopAtPercent,
       catalogId && input.catalogPrefs ? { ...input, prefs: input.catalogPrefs } : input
     );
-    return { line, index, position: at, skip, room: roomOf(input.usage[loginOf(line)], input.now) };
+    const room = roomOf(input.usage[loginOf(line)], input.now);
+    const rank = input.byRoom ? at + room.penalty : at;
+    return { line, index, position: at, rank, skip, room };
   });
   const score = ({ position, room }: Place) => {
     const known = placed.flatMap((peer) =>
@@ -286,7 +312,7 @@ export function rankLines(input: RankInput): NeoLineRanking {
   placed.sort(
     (a, b) =>
       (input.byRoom ? Number(!!a.room.behind) - Number(!!b.room.behind) : 0) ||
-      (a.position === b.position ? 0 : a.position - b.position) ||
+      (a.rank === b.rank ? 0 : a.rank - b.rank) ||
       (input.byRoom
         ? score(b) - score(a) || Number(a.room.score === null) - Number(b.room.score === null)
         : 0) ||
