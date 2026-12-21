@@ -453,7 +453,7 @@ describe('Neo artifact taps', () => {
     expect(artifactPreviewStack.value).toEqual([{ kind: 'artifact', artifactId: 'a-report' }]);
   });
 
-  it('opens a path or PR link in a publication against that exact publication', async () => {
+  it('opens a publication path in the preview and leaves PR links to the browser', async () => {
     render(
       <NeoPublicConversation conversation={conversation(publication({ revisionId: 'rev-2' }))} />
     );
@@ -468,10 +468,18 @@ describe('Neo artifact taps', () => {
         },
       ])
     );
-    fireEvent.click(screen.getByText('https://github.com/acme/demo/pull/7'));
-    expect(artifactPreviewStack.value[0]).toMatchObject({
-      reference: 'https://github.com/acme/demo/pull/7',
-    });
+    const prLink = screen.getByRole('link', { name: 'https://github.com/acme/demo/pull/7' });
+    expect(prLink.getAttribute('href')).toBe('https://github.com/acme/demo/pull/7');
+    expect(prLink.getAttribute('target')).toBe('_blank');
+    document.addEventListener('click', (event) => event.preventDefault(), { once: true });
+    fireEvent.click(prLink);
+    expect(artifactPreviewStack.value).toEqual([
+      {
+        kind: 'reference',
+        source: { kind: 'publication', id: publication().publicationId, revisionId: 'rev-2' },
+        reference: '/synthetic/docs/design/layout.md',
+      },
+    ]);
   });
 
   it('shows evidence cards on a todo', () => {
