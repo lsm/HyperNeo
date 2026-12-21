@@ -1727,7 +1727,9 @@ export class NeoMatterRepository {
     return {
       ...facts,
       merged,
-      managed: policy?.planConsentNeeded?.(todo),
+      managed:
+        !(merged && facts.steps.length && todo.deliveryScope !== 'design') &&
+        policy?.planConsentNeeded?.(todo),
       subject: facts.plan ? neoPlanSubject(todo, facts.steps, revision) : null,
     };
   }

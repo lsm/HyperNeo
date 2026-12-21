@@ -301,7 +301,7 @@ export function currentPlanCheck(facts: PlanFacts): boolean {
     !('legacy' in check) &&
     check.verdict !== 'fail' &&
     samePlanSteps(check.stepIds, steps) &&
-    (!check.subject || matchesPlanSubject(check.subject, subject))
+    (check.subject ? matchesPlanSubject(check.subject, subject) : !facts.merged)
   );
 }
 
@@ -328,7 +328,7 @@ function neoLivePlanGap(
   if (through === 'steps') return null;
   if (!currentPlanCheck(facts)) return 'plan_check_missing';
   if (through === 'check') return null;
-  return signedPlanCard(facts) ? null : 'plan_signoff_missing';
+  return signedPlanCard(facts, facts.merged) ? null : 'plan_signoff_missing';
 }
 
 function signedPlanCard(facts: PlanFacts, requireSubject = false): boolean {
@@ -567,7 +567,6 @@ export function neoPlanAttention(
 }
 
 export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJudgement) {
-  if (facts?.merged && facts.steps.length && facts.subject?.scope === 'implementation') return {};
   if (
     facts?.plan &&
     !facts.managed &&
