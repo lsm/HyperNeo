@@ -52,38 +52,12 @@ export function claudeSessionOwner(
   return ['cli', 'sdk-cli', 'sdk-ts'].includes(record.entrypoint) ? 'cli' : 'unknown';
 }
 
-const LOG_TIME_STEP_MS = 1_000;
-
-function registeredPrompt(
-  record: z.infer<typeof RegistrationSchema>,
-  prompts: readonly ClaudeDesktopPrompt[]
-): { status?: string; prompt?: ClaudeRegisteredPrompt; waitingFor?: string } {
-  const asked = prompts.find(
-    (prompt) =>
-      prompt.sessionId === record.hostSessionId &&
-      prompt.at + LOG_TIME_STEP_MS > (record.startedAt ?? 0)
-  );
-  if (record.status === 'waiting')
-    return {
-      prompt: { since: record.statusUpdatedAt, ...(asked ? { tool: asked.tool } : {}) },
-      ...(record.waitingFor ? { waitingFor: record.waitingFor } : {}),
-    };
-  return asked && record.status === 'busy'
-    ? {
-        status: 'waiting',
-        prompt: { id: asked.id, since: asked.at, tool: asked.tool },
-        waitingFor: `permission to use ${asked.tool}`.slice(0, 200),
-      }
-    : {};
-}
-
 export async function readClaudeSessionOwner(
   live: ClaudeSessionIdentity,
-  sessionsDir: string,
-  prompts: readonly ClaudeDesktopPrompt[] = []
+  sessionsDir: string
 ): Promise<{
   owner: ClaudeSessionOwner;
-  status?: string;
+  hostSessionId?: string;
   spare?: true;
   prompt?: ClaudeRegisteredPrompt;
   waitingFor?: string;
@@ -101,11 +75,48 @@ export async function readClaudeSessionOwner(
       owner,
       ...(spare ? { spare } : {}),
       ...(record?.startedAt ? { startedAt: record.startedAt } : {}),
-      ...(record ? registeredPrompt(record, owner === 'desktop' ? prompts : []) : {}),
+      ...(owner === 'desktop' && record?.hostSessionId
+        ? { hostSessionId: record.hostSessionId }
+        : {}),
+      ...(record?.status === 'waiting'
+        ? {
+            prompt: { since: record.statusUpdatedAt },
+            ...(record.waitingFor ? { waitingFor: record.waitingFor } : {}),
+          }
+        : {}),
     };
   } catch {
     return { owner: 'unknown' };
   }
+}
+
+const LOG_TIME_STEP_MS = 1_000;
+
+export function raiseClaudeAppPrompts<
+  T extends {
+    hostSessionId?: string;
+    status: string;
+    startedAt?: number;
+    prompt?: ClaudeRegisteredPrompt;
+    waitingFor?: string;
+  },
+>(sessions: readonly T[], prompts: readonly ClaudeDesktopPrompt[]): T[] {
+  return sessions.map((session) => {
+    const asked = prompts.find(
+      (prompt) =>
+        prompt.sessionId === session.hostSessionId &&
+        prompt.at + LOG_TIME_STEP_MS > (session.startedAt ?? 0)
+    );
+    if (!asked) return session;
+    if (session.prompt) return { ...session, prompt: { ...session.prompt, tool: asked.tool } };
+    if (session.status !== 'busy') return session;
+    return {
+      ...session,
+      status: 'waiting',
+      prompt: { id: asked.id, since: asked.at, tool: asked.tool },
+      waitingFor: `permission to use ${asked.tool}`.slice(0, 200),
+    };
+  });
 }
 
 const oneSpaced = (text: string) => text.trim().replace(/\s+/g, ' ');

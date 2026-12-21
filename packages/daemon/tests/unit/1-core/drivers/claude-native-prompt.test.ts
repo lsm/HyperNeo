@@ -1,5 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { appendFileSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readClaudeCliStatus } from '../../../../src/lib/drivers/claude-cli-status.ts';
@@ -227,7 +235,8 @@ describe('a prompt only the Claude app knows about', () => {
     );
   const adapter = () => {
     const spawn: SpawnFn = () => ({
-      stdout: new Response(JSON.stringify([{ pid: PID, sessionId: 'cli-w', status: 'busy' }])).body,
+      stdout: new Response(`[${readFileSync(join(dir, `registrations/${PID}.json`), 'utf8')}]`)
+        .body,
       stderr: null,
       exited: Promise.resolve(0),
       exitCode: 0,
