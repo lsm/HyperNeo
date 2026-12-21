@@ -8,7 +8,8 @@ VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh \
 ```
 
 The attached peer continually advertises a stale status URL. A plain read must
-return only the state. Each follow must send a separate request to the owner.
+return only the state. An owner without helper-free Open support must receive no Remote Control request.
+Once it advertises support, each follow must send a separate request with the helper disabled.
 The first returns the confirmed URL. Insert an open card for the worker with
 no link. The second follow has no URL after the owner reports `connecting`.
 A third follow gets a temporary owner error and returns a short connection

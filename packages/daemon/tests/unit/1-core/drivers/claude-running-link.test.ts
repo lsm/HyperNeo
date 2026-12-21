@@ -79,7 +79,7 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
         ...fields,
       })
     );
-  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn']) => {
+  const driver = (spawn?: ClaudeDesktopAdapterDeps['spawn']) => {
     const deps = {
       sessionsDir: join(dir, 'desktop'),
       projectsDir: join(dir, 'projects'),
@@ -100,7 +100,12 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
           throw new Error('The full check needs a helper');
         }),
     } as Partial<ClaudeDesktopAdapterDeps> as ClaudeDesktopAdapterDeps;
-    return runClaudeRemoteControlEnsure(target, deps, new Map());
+    return deps;
+  };
+  const context = { from: 'open', caller: { source: 'internal' as const }, withoutHelper: true };
+  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn'], direct = false) => {
+    const deps = driver(spawn);
+    return runClaudeRemoteControlEnsure(target, deps, new Map(), direct ? context : undefined);
   };
 
   beforeEach(() => {
@@ -125,6 +130,31 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     child.kill('SIGKILL');
     rmSync(dir, { recursive: true, force: true });
   });
+
+  test.each([true, false])(
+    'serializes different policies with phone first = %s',
+    async (phoneFirst) => {
+      const deps = driver();
+      const reads: string[] = [];
+      const first = Promise.withResolvers<string>();
+      deps.runningLink = async () => {
+        reads.push('read');
+        if (reads.length === 1) return first.promise;
+        return link;
+      };
+      const request = (phone: boolean) =>
+        runClaudeRemoteControlEnsure(target, deps, new Map(), phone ? context : undefined);
+      const initial = request(phoneFirst);
+      const next = request(!phoneFirst);
+      const same = request(!phoneFirst);
+      expect(next).toBe(same);
+      expect(initial).not.toBe(next);
+      first.resolve('https://claude.ai/code/session_01First');
+      expect(await initial).toMatchObject({ url: 'https://claude.ai/code/session_01First' });
+      expect(await next).toMatchObject({ url: link });
+      expect(reads).toHaveLength(2);
+    }
+  );
 
   test('returns its link without asking the Desktop helper', async () => {
     register();
@@ -169,6 +199,36 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
         'acceptEdits',
       ],
     ]);
+  });
+
+  test('Open resumes in the background when only an idle Desktop spare remains', async () => {
+    live[0].spare = true;
+    record({ cwd: dir });
+    const started: string[][] = [];
+    expect(await follow(backgroundStart([], started), true)).toEqual({
+      state: 'on',
+      url: link,
+      delivered: false,
+    });
+    expect(started.map((args) => args[1])).toEqual(['agents', '--bg']);
+  });
+
+  test('Open leaves a live Desktop session without a link alone', async () => {
+    register({ bridgeSessionId: undefined });
+    expect(await follow(undefined, true)).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('Remote Control'),
+    });
+    expect(helperAsked).toBe(false);
+  });
+
+  test('Open refuses to resume from a cached empty list after a failed probe', async () => {
+    live = [];
+    await readers.fresh();
+    listFails = true;
+    record({ cwd: dir });
+    expect(await follow(undefined, true)).toMatchObject({ ok: false });
+    expect(helperAsked).toBe(false);
   });
 
   test('removes a stopped background job first so Remote Control and the mode apply', async () => {

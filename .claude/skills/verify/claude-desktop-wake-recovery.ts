@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -140,9 +140,11 @@ try {
   };
   runAs(target, 9900, 'claude-desktop');
   writeFileSync(join(evidence, 'fault'), 'wake-recovery');
-  const opened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
-  assert.equal(opened.remoteControl, 'on');
-  assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
+  const opened = await rpc<Result<unknown>>('neo.session.follow');
+  assert(!opened.ok && opened.detail.includes('without a verified link'), JSON.stringify(opened));
+  const switch1 = await rpc<Result<{ state: string; url: string }>>('work.remoteControl');
+  assert(switch1.ok && switch1.value.state === 'on', JSON.stringify(switch1));
+  assert.equal(switch1.value.url, 'https://claude.ai/code/session_SyntheticNativeB1');
   const after = await rpc<Result<WorkDetail>>('work.status');
   assert(after.ok && after.value.remoteControl === 'on' && !after.value.remoteLink, JSON.stringify(after));
 
@@ -229,9 +231,11 @@ try {
   const afterQuit = await rpc<Result<WorkDetail>>('work.status');
   assert(afterQuit.ok && afterQuit.value.remoteControl === 'on');
   assert.equal(afterQuit.value.remoteLink, undefined);
-  const reopened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
-  assert.equal(reopened.remoteControl, 'on');
-  assert.equal(reopened.link, 'https://claude.ai/code/session_SyntheticNativeB2');
+  const reopened = await rpc<Result<unknown>>('neo.session.follow');
+  assert(!reopened.ok && reopened.detail.includes('without a verified link'), JSON.stringify(reopened));
+  const switch2 = await rpc<Result<{ state: string; url: string }>>('work.remoteControl');
+  assert(switch2.ok && switch2.value.state === 'on', JSON.stringify(switch2));
+  assert.equal(switch2.value.url, 'https://claude.ai/code/session_SyntheticNativeB2');
   const afterDisconnect = readEvents().slice(eventsBeforeQuitRequest).filter(({ target: id }) => id === target);
   assert.deepEqual(afterDisconnect.map(({ kind }) => kind), ['rc-read', 'rc-request', 'rc-read']);
   assert.deepEqual(record(target).bridgeSessionIds, ['session_SyntheticNativeB1', 'session_SyntheticNativeB2']);
@@ -348,7 +352,7 @@ try {
     blocked.detail.includes('archive_session approval'), JSON.stringify(blocked));
   const followBlocked = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', pendingRef);
   assert.equal(followBlocked.ok, false);
-  assert.match(followBlocked.detail, /archive_session approval/);
+  assert.match(followBlocked.detail, /without a verified link/);
   archiveOnDisk();
   const unrestored = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', archiveRef);
   assert.equal(unrestored.ok, false);
@@ -419,12 +423,18 @@ try {
     }, 75_000);
     socket.addEventListener('message', receive);
   });
-  writeFileSync(busyRegistration, desktopRegistration);
+  setSession(busyWhileWaiting, { pid: process.pid });
+  writeFileSync(join(home, '.claude/sessions', process.pid + '.json'), JSON.stringify({
+    ...JSON.parse(desktopRegistration), pid: process.pid, bridgeSessionId: 'session_SyntheticRetry',
+    procStart: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+      encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' },
+    }).trim(),
+  }));
   await retried;
   const retriedStatus = await rpc<Result<WorkDetail>>('work.status', busyRef);
   assert(retriedStatus.ok && retriedStatus.value.remoteControl === 'on', JSON.stringify(retriedStatus));
   const busyEnables = readEvents().filter(({ kind, target }) => kind === 'rc-request' && target === busyWhileWaiting).length;
-  assert.equal(busyEnables, 1);
+  assert.equal(busyEnables, 0);
   console.log(JSON.stringify({ replayBlocker: 'outside-turn', linkRetry: 'on', busyEnables }));
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');

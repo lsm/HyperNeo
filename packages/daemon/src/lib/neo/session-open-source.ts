@@ -130,7 +130,7 @@ async function checkedRemoteControl(
     };
   const unrestored = current.archived && restore ? await restoreArchived(ref, read) : null;
   if (unrestored) return unrestored;
-  const outcome = await read('work.remoteControl', { ref });
+  const outcome = await read('work.remoteControl', { ref, withoutHelper: true });
   if (outcome.kind === 'failed')
     return withheld(
       'Could not check Remote Control for this session.',
