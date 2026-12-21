@@ -1,6 +1,6 @@
 # Recover a recording when the ASR worker never acknowledges finish
 
-Run from the worktree root with Bun 1.4.4 and a fresh evidence directory:
+Run from the worktree root with Bun 1.5.0 and a fresh evidence directory:
 
 ```bash
 bash .claude/skills/verify/proof-run.sh /absolute/new/evidence .claude/skills/verify/voice-resumable-streams.ts finish-timeout
