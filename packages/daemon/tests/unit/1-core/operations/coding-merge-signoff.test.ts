@@ -115,6 +115,26 @@ describe('the coding merge sign-off card', () => {
     expect(await ask(`Review ${url}. Reference: ${external}`)).toContain('ui_screenshots_required');
   });
 
+  test('opens a decision with a review option and a watched pull request reference', async () => {
+    let reads = 0;
+    const result = await checkUiCard(
+      {
+        kind: 'choice',
+        text: 'When should we ask someone to review the UI?',
+        document: `Context: the review for ${url} is complete.`,
+        options: ['Decide now', 'Review after release'],
+        retireWhen: { pack: 'coding', kind: 'pr_merged', params: { urls: [url] } },
+      },
+      async () => {
+        reads++;
+        return { ok: true, data: { files: [{ path: 'Panel.tsx' }] } };
+      },
+      async () => ['o/r']
+    );
+    expect(result).toBeNull();
+    expect(reads).toBe(0);
+  });
+
   test('ignores discarded wording on daemon-rendered scope choices', async () => {
     expect(await checkUiCard({ kind: 'choice', designScope: true, text: 'UI review' })).toBeNull();
   });
@@ -150,6 +170,20 @@ describe('the coding merge sign-off card', () => {
     expect(await checkUiCard({ kind: 'choice', text: 'UI approval' })).toContain(
       'ui_screenshots_required'
     );
+  });
+
+  test('requires evidence when a review uses conversational wording or separate UI context', async () => {
+    for (const draft of [
+      { text: 'Could you take a look at the UI?' },
+      { text: 'When you have a moment, could you please have a look at the UI?' },
+      { text: 'Hey, please review the UI' },
+      { text: 'When you have time, review the UI' },
+      { text: "I'd like you to review the UI" },
+      { text: '\u754c\u9762\u6539\u597d\u4e86\uff0c\u8bf7\u5ba1\u9605' },
+      { text: 'Please review the changes', document: 'The UI is updated.' },
+    ]) {
+      expect(await checkUiCard({ kind: 'choice', ...draft })).toContain('ui_screenshots_required');
+    }
   });
 
   test('offers local evidence when an untracked PR cannot be read', async () => {
