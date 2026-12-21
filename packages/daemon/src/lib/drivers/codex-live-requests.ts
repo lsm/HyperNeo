@@ -252,6 +252,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
 
   const ambiguous = (server: CodexAppServer, method: string, threadId: string, error: unknown) => {
     if (error instanceof CodexRequestError) return false;
+    if (current?.server !== server) return true;
     log.warn('Codex live request got no answer; reconnecting', { method, threadId });
     void server.close();
     return true;
@@ -344,6 +345,7 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
 
   const mark = (connection: Connection, threadId: string, rolloutTurn?: string) => {
     const state = thread(connection, threadId);
+    if (rolloutTurn !== undefined && state.terminal.has(rolloutTurn)) return;
     state.marked = true;
     if (rolloutTurn !== undefined) state.rolloutTurn = rolloutTurn;
     kick(connection, threadId);
@@ -446,7 +448,6 @@ export function createCodexLiveRequests(deps: CodexLiveRequestsDeps): CodexLiveR
         async (server) => {
           if (abort.signal.aborted || current !== connection) return void server.close();
           connection.server = server;
-          connectDelay = FIRST_RETRY_MS;
           server.onNotification?.((message) => notify(connection, message));
           server.onRequest?.((request) => record(connection, request));
           try {
