@@ -246,6 +246,26 @@ export class SessionScheduleRepository {
     return rows.map(toSchedule);
   }
 
+  listOwned(sessionId: string): SessionSchedule[] {
+    if (!/^neo:[^:\s]+$/.test(sessionId)) return [];
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM session_schedules
+         WHERE source_kind = 'reminder'
+           AND (created_by_session = ? OR created_by_session IS NULL)
+         ORDER BY created_at`
+      )
+      .all(sessionId) as Row[];
+    return rows.map(toSchedule).filter(({ target, createdBySession }) => {
+      if (target.daemon === undefined) {
+        if (target.adapter === 'neo') return target.id === sessionId.slice(4);
+        if (target.adapter === 'hyperneo' && target.id.startsWith('neo:'))
+          return target.id === sessionId;
+      }
+      return createdBySession === sessionId;
+    });
+  }
+
   listActiveWithoutJob(): SessionSchedule[] {
     return (
       this.db
