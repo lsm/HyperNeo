@@ -403,6 +403,18 @@ describe('PairPhoneFlow with pairing v2', () => {
     expect(posted).toEqual([]);
   });
 
+  it('cancels the address-only QR before offering typed address pairing', async () => {
+    render(<PairPhoneFlow pollMs={5000} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
+    await screen.findByRole('img', { name: 'Pairing QR code' });
+
+    status = { ...status, state: 'cancelled' };
+    fireEvent.click(screen.getByRole('button', { name: 'Pair by address' }));
+    await screen.findByText('LEGACY2345');
+    expect(screen.queryByRole('img', { name: 'Pairing QR code' })).toBeNull();
+    expect(posted).toEqual(['/pair2/request', '/pair2/cancel']);
+  });
+
   it('cancels the combined QR before offering typed address pairing', async () => {
     relay = { relay_host: 'relay.example' };
     render(<PairPhoneFlow pollMs={5000} />);
