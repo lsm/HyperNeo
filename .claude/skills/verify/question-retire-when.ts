@@ -266,8 +266,18 @@ exit 1
     const context = await rpc('neo.question.ask', {
       ...directReview, text: 'Please review the changes', document: 'The UI is updated.',
     });
+    const leadIns = [];
+    for (const text of [
+      'Hey, please review the UI',
+      'When you have time, review the UI',
+      "I'd like you to review the UI",
+      '\u754c\u9762\u6539\u597d\u4e86\uff0c\u8bf7\u5ba1\u9605',
+    ]) {
+      leadIns.push(await rpc('neo.question.ask', { ...directReview, text }));
+    }
     assert.match(natural.reason ?? '', /ui_screenshots_required/);
     assert.match(context.reason ?? '', /ui_screenshots_required/);
+    for (const receipt of leadIns) assert.match(receipt.reason ?? '', /ui_screenshots_required/);
     assert.equal((await rpc('neo.matter.read', { matterId: 'ask' })).entry?.questions.length, 0);
     const decision = await rpc('neo.question.ask', {
       ...input,
@@ -283,7 +293,7 @@ exit 1
     writeFileSync(pr, JSON.stringify({ files, changedFiles: 1, body: '![View](https://example.org/view.png)' }));
     const accepted = await rpc('neo.question.ask', review);
     assert.equal(accepted.question?.state, 'open', JSON.stringify(accepted));
-    console.log('PASS: 1 decision opened and was answered, 3 UI reviews refused, 1 UI review opened with a screenshot.');
+    console.log(`PASS: 1 decision opened and was answered, ${3 + leadIns.length} UI reviews refused, 1 UI review opened with a screenshot.`);
   } else if (process.argv.includes('--merge-card')) {
     const url = 'https://github.com/example/project/pull/78';
     const head = 'a'.repeat(40);

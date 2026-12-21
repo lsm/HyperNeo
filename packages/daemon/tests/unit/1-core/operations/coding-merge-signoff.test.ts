@@ -176,6 +176,10 @@ describe('the coding merge sign-off card', () => {
     for (const draft of [
       { text: 'Could you take a look at the UI?' },
       { text: 'When you have a moment, could you please have a look at the UI?' },
+      { text: 'Hey, please review the UI' },
+      { text: 'When you have time, review the UI' },
+      { text: "I'd like you to review the UI" },
+      { text: '\u754c\u9762\u6539\u597d\u4e86\uff0c\u8bf7\u5ba1\u9605' },
       { text: 'Please review the changes', document: 'The UI is updated.' },
     ]) {
       expect(await checkUiCard({ kind: 'choice', ...draft })).toContain('ui_screenshots_required');
