@@ -485,6 +485,9 @@ SDK helpers that explicitly support `HYPERNEO_TEST_DISABLE_SANDBOX=1` may use
 that setting for synthetic transport-only checks. Their journey must say so;
 this exercises the SDK/MCP path but is not evidence of OS sandbox enforcement.
 
+For mixed healthy and unanswered Codex observer resumes, use
+[journeys/codex-unanswered-reconnect.md](journeys/codex-unanswered-reconnect.md).
+
 ## Doctor
 
 Dispatch helpers use `codex-desktop-peer.ts` for a synthetic Desktop IPC peer.
