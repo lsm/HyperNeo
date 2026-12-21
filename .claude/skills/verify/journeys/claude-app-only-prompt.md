@@ -17,7 +17,8 @@ The case writes a synthetic app log beside a busy Desktop registration and check
 - Neo is told once, however often the daemon looks.
 - The relayed card stays open while the prompt is open. It retires when the log
   records the answer, and the worker is `running` again.
-- A second prompt is a new notice.
+- A second prompt is a new notice, also when it replaces one raised in the same
+  second between two sweeps.
 
 To check a prompt in the real app, read the log only. Never answer the prompt
 for the human:

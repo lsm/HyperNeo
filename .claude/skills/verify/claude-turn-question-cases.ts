@@ -1013,12 +1013,20 @@ try {
     assert.equal((await card(relayed.question.id)).state, 'retired');
     assert.notEqual(store.getTodo(todoId)?.blockedBy, 'waiting');
     assert.equal(heard(text).length, 1, 'no second notice');
-    log(
-      `Emitted tool permission request ${crypto.randomUUID()} for computer:request_access in session ${item.ref.id}`,
-      Date.now() + 1_000
-    );
+    const next = crypto.randomUUID();
+    const raisedAt = Date.now() + 1_000;
+    const raise = (id: string) =>
+      log(
+        `Emitted tool permission request ${id} for computer:request_access in session ${item.ref.id}`,
+        raisedAt
+      );
+    raise(next);
     await sweep();
     assert.equal(heard(text).length, 2, 'the next prompt is a new notice');
+    log(`Received permission response for ${next}: once (tool: computer:request_access)`);
+    raise(crypto.randomUUID());
+    await sweep();
+    assert.equal(heard(text).length, 3, 'a prompt raised in the same second is a new notice');
     return { note: heard(text)[0].text, card: shown.text, options: shown.options };
   });
 

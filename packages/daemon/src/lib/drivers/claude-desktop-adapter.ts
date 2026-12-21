@@ -2302,18 +2302,15 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
             cache
           )
         : await loadClaudeDesktopRecords(reused, cache);
-      const sessions = await loadLiveClaudeSessions(deps, records);
-      const live = new Map(sessions.map((row) => [row.sessionId, row.status]));
-      const askedAt = new Map(sessions.map((row) => [row.sessionId, row.prompt?.since ?? 0]));
+      const live = new Map(
+        (await loadLiveClaudeSessions(deps, records)).map((row) => [row.sessionId, row.status])
+      );
       return records.map((record) => ({
         id: record.sessionId,
         name: record.title,
         status: claudeDesktopWorkStatus(record, live),
         ...(record.isArchived ? { archived: true } : {}),
-        lastActivityAt: Math.max(
-          record.lastActivityAt,
-          askedAt.get(record.cliSessionId ?? '') ?? 0
-        ),
+        lastActivityAt: record.lastActivityAt,
       }));
     },
     start: (request, context) =>

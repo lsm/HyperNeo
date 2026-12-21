@@ -366,13 +366,9 @@ describe('a prompt only the Claude app knows about', () => {
     expect(second).toHaveProperty('value.turnQuestion.id', 'claude-wait:second');
   });
 
-  test('moves the synced session on, so the todo sweep reads it again', async () => {
-    const synced = async () => (await adapter().sessions!())[0];
-    raise('first');
-    expect(await synced()).toMatchObject({ status: 'needs_you', lastActivityAt: SINCE });
-    log('Received permission response for first: once (tool: computer:request_access)');
-    raise('second', SINCE + 2_000);
-    expect(await synced()).toMatchObject({ status: 'needs_you', lastActivityAt: SINCE + 2_000 });
+  test('is synced as a session that needs you', async () => {
+    raise();
+    expect((await adapter().sessions!())[0]).toMatchObject({ status: 'needs_you' });
   });
 
   test('is still found after the log rotates or the daemon restarts', async () => {

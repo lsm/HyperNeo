@@ -8,6 +8,17 @@ describe('neoWorkerStatusDue', () => {
     expect(neoWorkerStatusDue('done:2', 'done:1')).toBe(true);
     expect(neoWorkerStatusDue('done:1', 'done:1')).toBe(false);
   });
+
+  test('always reads a worker that waits on someone, and once more when it runs again', () => {
+    const fact = (status: string) =>
+      neoSyncedWorkers([{ adapter: 'claude-desktop', id: 'a', status, at: 5 }]).get(
+        'claude-desktop:a'
+      );
+    expect(neoWorkerStatusDue(fact('needs_you'), fact('needs_you'))).toBe(true);
+    expect(fact('needs_you')).toBeDefined();
+    expect(neoWorkerStatusDue(fact('running'), fact('needs_you'))).toBe(true);
+    expect(neoWorkerStatusDue(fact('running'), fact('running'))).toBe(false);
+  });
 });
 
 describe('neoSyncedWorkers', () => {
