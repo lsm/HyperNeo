@@ -2,7 +2,7 @@ process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
@@ -48,7 +48,7 @@ try {
     const outcome = await invokeOperation(registry, name, input, actor);
     assert(outcome.kind === 'completed', JSON.stringify(outcome));
     observed[`${Object.keys(observed).length} ${name}`] = { input, reply: outcome.value };
-    return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo };
+    return outcome.value as { ok: boolean; reason?: string; todo?: NeoTodo; question?: NeoQuestion };
   };
   const design = (id: string, pr: number) => {
     store.openMatter({ id, projectId: null, sessionId: owner, originMessageId: `neo-track:${id}`, title: id, sourcePlan: null, request: 'Design then build', createdAt: 1 });
@@ -84,11 +84,27 @@ try {
   assert.match(unchecked.reason ?? '', /^plan_check_missing: Wait for the daemon to check the current steps\./);
   const mergedEarly = design('merged-early', 2);
   const dependent = await build('merged-early', [mergedEarly]);
-  assert(dependent.ok);
+  assert(dependent.ok && dependent.todo);
   db.prepare(`UPDATE neo_todos SET state='todo', started_at=NULL, remaining_json=NULL, blocked_by=NULL, blocked_reason=NULL,
     check_json='{"pack":"coding","kind":"pr_merged","params":{}}' WHERE id=?`).run(mergedEarly);
   const pinned = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/2'] });
   assert(pinned.ok, `the unstarted plan can pin its merged PR: ${JSON.stringify(pinned)}`);
+  const unapproved = await call('neo.todo.done', { todoId: mergedEarly });
+  assert.match(unapproved.reason ?? '', /^plan_check_missing:/);
+  const combined = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/5'], done: 'met', evidence: 'The first PR merged' });
+  assert.match(combined.reason ?? '', /^plan_check_edit_with_done:/);
+  const facts = store.planFacts(store.getTodo(mergedEarly)!);
+  assert(facts.merged && facts.subject?.revision === 'a'.repeat(40));
+  const verdict = { session: 'synthetic-checker', model: 'synthetic-model', stepIds: [dependent.todo.id], anotherModelUsable: true, subject: facts.subject };
+  const recordVerdict = (outcome: 'fail' | 'pass') => db.prepare('UPDATE neo_todos SET plan_check_json = ? WHERE id = ?').run(JSON.stringify({ ...verdict, verdict: outcome }), mergedEarly);
+  recordVerdict('fail');
+  assert.match((await call('neo.todo.done', { todoId: mergedEarly })).reason ?? '', /^plan_check_missing:/);
+  recordVerdict('pass');
+  assert.match((await call('neo.todo.done', { todoId: mergedEarly })).reason ?? '', /^plan_signoff_missing:/);
+  const signoff = await call('neo.question.ask', { askId: 'merged-early', kind: 'choice', todoId: mergedEarly, todos: [dependent.todo.id], signoff: true, text: 'Sign off on these steps?', options: ['Sign'] });
+  assert(signoff.ok && signoff.question, JSON.stringify(signoff));
+  const signed = await call('neo.question.answer', { questionId: signoff.question.id, answer: 'Sign' }, human);
+  assert(signed.ok && signed.question?.answeredBy === 'button', JSON.stringify(signed));
   const recovered = await call('neo.todo.done', { todoId: mergedEarly });
   assert(recovered.ok && recovered.todo?.state === 'done', `early-merged plan closes: ${JSON.stringify(recovered)}`);
   const raced = design('raced', 4);
@@ -100,7 +116,7 @@ try {
   const stale = await racing;
   assert(!stale.ok && stale.reason?.startsWith('todo_changed'), `a check edited while judging refuses: ${JSON.stringify(stale)}`);
   assert.notEqual(store.getTodo(raced)?.state, 'done');
-  console.log('PASS: 2 merged designs closed and 3 unsafe completions refused; exit_code=0');
+  console.log('PASS: 2 merged designs closed and 7 unsafe completions refused; exit_code=0');
 } catch (error) {
   observed.error = String(error);
   throw error;

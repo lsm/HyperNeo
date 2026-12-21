@@ -361,7 +361,7 @@ describe('coding todo PR ownership through add and edit', () => {
     instruction: 'Land the fix',
     named: null,
   });
-  test('records an early-merged design PR and completes the implementation plan', async () => {
+  test('recovers the merged revision without releasing its unsigned implementation steps', async () => {
     const { db, store, wired, coding } = setup(undefined, true);
     try {
       const plan = store.addTodo('plan', 'ask', { ...draft(), plan: true }, 1);
@@ -374,13 +374,33 @@ describe('coding todo PR ownership through add and edit', () => {
       await coding.todos.readFacts(edited);
       expect(store.planFacts(edited)).toMatchObject({
         merged: true,
+        managed: false,
         subject: { revision: 'a'.repeat(40) },
       });
       expect(await wired('neo.todo.done', { todoId: plan.id })).toMatchObject({
-        ok: true,
-        todo: { state: 'done' },
+        ok: false,
+        reason: expect.stringMatching(/^plan_check_missing:/),
       });
+      expect(store.getTodo(plan.id)?.state).toBe('todo');
       expect(store.getTodo(step.id)?.dependsOn).toEqual([plan.id]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('rejects adding an open PR and completing the plan in one edit', async () => {
+    const { db, store, wired } = setup(undefined, true);
+    try {
+      const plan = store.addTodo('plan', 'ask', { ...draft([url(1)]), plan: true }, 1);
+      expect(
+        await wired('neo.todo.edit', {
+          todoId: plan.id,
+          addUrls: [url(2)],
+          done: 'met',
+          evidence: 'The original PR merged',
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringMatching(/^plan_check_edit_with_done:/) });
+      expect(store.getTodo(plan.id)).toMatchObject({ state: 'todo', check: plan.check });
     } finally {
       db.close();
     }
