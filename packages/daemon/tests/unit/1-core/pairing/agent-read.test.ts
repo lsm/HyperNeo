@@ -51,14 +51,21 @@ describe('agent migration registry', () => {
     const db = new Database(':memory:');
     try {
       runMigrations(db, () => {});
-      db.exec(`DROP TABLE paired_devices; DROP TABLE pairing_codes;
-        DELETE FROM migration_markers WHERE key = 'migration_481';
+      db.exec(`DROP VIEW relay_live_qr_joins;
+        DROP TABLE relay_qr_joins;
+        DROP TABLE paired_devices;
+        DROP TABLE pairing_codes;
+        DELETE FROM migration_markers WHERE key IN (
+          'migration_481', 'migration_485', 'migration_487', 'migration_488',
+          'migration_489', 'migration_491', 'migration_500', 'migration_501', 'migration_596'
+        );
         INSERT INTO work_sessions (adapter, id, name, status, updated_at, last_activity_at)
         VALUES ('synthetic', 'worker', 'Worker', 'idle', 1, 7);`);
       legacy(db);
       runMigrations(db, () => {});
       db.exec(
-        "INSERT INTO paired_devices VALUES ('reader','Reader','agent','new-hash',1,NULL,NULL,NULL)"
+        `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at)
+         VALUES ('reader','Reader','agent','new-hash',1)`
       );
       expect(db.prepare("SELECT revoked_at FROM paired_devices WHERE id='phone'").get()).toEqual({
         revoked_at: 3,
@@ -66,6 +73,7 @@ describe('agent migration registry', () => {
       expect(db.prepare("SELECT id FROM pairing_codes WHERE id='code'").get()).toEqual({
         id: 'code',
       });
+      expect(db.prepare('SELECT credential_id FROM relay_live_qr_joins').all()).toEqual([]);
       expect(
         db.prepare("SELECT status, last_activity_at FROM work_sessions WHERE id='worker'").get()
       ).toEqual({
