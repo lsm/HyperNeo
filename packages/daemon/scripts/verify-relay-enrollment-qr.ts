@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { once } from 'node:events';
+import { createServer } from 'node:http';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
@@ -24,7 +25,8 @@ const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
 const redeem = options.includes('--redeem');
 const grants = options.includes('--grants');
-const tunnel = options.includes('--tunnel');
+const push = options.includes('--push');
+const tunnel = push || options.includes('--tunnel');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -38,9 +40,29 @@ await writeFile(
     mode: 0o600,
   }
 );
+const wake = Promise.withResolvers<{
+  pair: string;
+  token: string;
+  sealed: string;
+  expiration: number;
+}>();
+const pushSocket = join(run, 'apns.sock');
+const mockApns = push
+  ? createServer(async (request, response) => {
+      const chunks = [];
+      for await (const chunk of request) chunks.push(chunk);
+      wake.resolve(JSON.parse(Buffer.concat(chunks).toString()));
+      response.writeHead(204).end();
+    })
+  : undefined;
+if (mockApns) {
+  mockApns.listen(pushSocket);
+  await once(mockApns, 'listening');
+}
 const relay = spawn('node', [resolve(entry), join(run, 'relay.db'), accounts], {
   env: {
     NODE_ENV: 'test',
+    ...(push ? { RELAY_APNS_SOCKET: pushSocket } : {}),
     HOME: join(run, 'home'),
     TMPDIR: join(run, 'tmp'),
     PATH: process.env.PATH,
@@ -186,6 +208,7 @@ try {
       app,
       run,
       base,
+      wake: push ? wake.promise : undefined,
       suspendRevocation: () => {
         holdRevoke = () => {};
       },
@@ -515,6 +538,7 @@ try {
     `Verified combined QR fields on trusted HTTPS and the local terminal, plus address pairing on plain HTTP and during a relay outage. Registrations: ${registrations}.\n`
   );
 } finally {
+  mockApns?.close();
   globalThis.fetch = originalFetch;
   try {
     await app?.cleanup();

@@ -29,11 +29,21 @@ export function readRelayEnvelope(bytes: Buffer, endpoint: Buffer) {
   }
 }
 
-export function relayEnvelope(endpoint: Buffer, peer: Buffer, kind: number, payload: Uint8Array) {
+export function relayEnvelope(
+  endpoint: Buffer,
+  peer: Buffer,
+  kind: number,
+  payload: Uint8Array,
+  storeTtl = 0
+) {
   const header = Buffer.alloc(72);
   header.set(peer, 0);
   header.set(endpoint, 32);
   header[64] = kind;
+  if (storeTtl > 0) {
+    header[65] = 1;
+    header.writeUInt32BE(storeTtl, 66);
+  }
   header.writeUInt16BE(payload.length, 70);
   return Buffer.concat([header, payload]);
 }

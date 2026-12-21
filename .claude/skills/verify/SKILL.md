@@ -192,6 +192,8 @@ For Desktop reads under Locked Use, follow [Read a covered browser window](journ
 
 For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
 
+For a Neo reply while the relay phone is offline, use [relay reply push](journeys/relay-reply-push.md).
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older

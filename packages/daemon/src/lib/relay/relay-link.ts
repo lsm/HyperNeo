@@ -41,6 +41,7 @@ export function startRelayLink(options: Options) {
   const peers = new Map<string, Peer>();
   let socket: WebSocket | undefined;
   let stopped = false;
+  let sendNotice: ((peer: Buffer, body: Uint8Array) => void) | undefined;
   let attempt = 0;
   let retry: ReturnType<typeof setTimeout>;
   function reconnect() {
@@ -145,6 +146,9 @@ export function startRelayLink(options: Options) {
             ready = true;
             attempt = 0;
             clearTimeout(deadline);
+            sendNotice = (peer, body) => {
+              if (canWrite()) connection.send(relayEnvelope(endpoint, peer, 4, body, 3600));
+            };
             pairing?.ready();
           } else {
             stopped ||= ['authentication_failed', 'pair_not_allowed'].includes(message.code);
@@ -170,6 +174,7 @@ export function startRelayLink(options: Options) {
     };
     connection.onclose = () => {
       clearTimeout(deadline);
+      sendNotice = undefined;
       pairing?.close();
       socket = undefined;
       for (const peer of peers.values()) peer.close(false);
@@ -177,9 +182,13 @@ export function startRelayLink(options: Options) {
     };
   }
   dial();
-  return () => {
-    stopped = true;
-    clearTimeout(retry);
-    socket?.close();
-  };
+  return Object.assign(
+    () => {
+      stopped = true;
+      sendNotice = undefined;
+      clearTimeout(retry);
+      socket?.close();
+    },
+    { notify: (peer: Buffer, body: Uint8Array) => sendNotice?.(peer, body) }
+  );
 }

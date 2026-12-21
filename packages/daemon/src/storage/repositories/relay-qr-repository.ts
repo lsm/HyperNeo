@@ -145,3 +145,18 @@ const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
   .end('saved') as (db: Database, pin: Pin) => boolean;
 
 export const commitRelayQrPin = defineDbOp({ name: 'relay.qr.pin', mode: 'write', run: commit });
+
+export const readRelayNoticeRecipients = defineDbOp({
+  name: 'relay.notification.recipients',
+  mode: 'read',
+  run: (db, host: string) =>
+    db
+      .prepare(`SELECT j.credential_id AS credential, j.peer_id AS peerId, j.peer_key AS peerKey
+      FROM relay_qr_joins j
+      JOIN paired_devices d ON d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL
+      WHERE j.relay_host = ? AND EXISTS (
+        SELECT 1 FROM client_registrations c WHERE c.kind = 'neo-ios-push'
+          AND json_extract(c.data_json, '$.relayCredentialId') = j.credential_id
+      )`)
+      .all(host) as { credential: string; peerId: string; peerKey: string }[],
+});

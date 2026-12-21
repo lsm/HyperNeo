@@ -23,6 +23,7 @@ import type { NeoWorkerNameSource } from './worker-name.ts';
 import { sweepNeoTrackerMirrors } from './tracker-mirror.ts';
 import { createQuestionRetirement } from './question-retirement.ts';
 import { neoCardActionWrites } from '../../storage/repositories/neo-card-action-worker.ts';
+import { relayEnrollmentFor } from '../relay/relay-enrollment.ts';
 import { NeoSpeech } from './speech.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
@@ -646,10 +647,15 @@ export class NeoService {
     this.builtinPacks = runtime.packs;
     this.defaultPacks = runtime.defaults;
     this.packOperations = runtime.operations;
-    const notifyPublication = () => {
+    const notifyPublication: Parameters<typeof createNeoPublicationOperation>[0]['notify'] = (
+      publication
+    ) => {
       try {
         void hub.event('neo.changed', {});
       } catch {}
+      if (publication?.replyTo?.length) {
+        void relayEnrollmentFor(this.db)?.sendReply(publication.conversationId);
+      }
     };
     this.noteWorking = async () => {
       try {

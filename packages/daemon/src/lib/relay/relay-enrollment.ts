@@ -19,6 +19,7 @@ import {
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
 import type { RelayTunnelHandlers } from './relay-phone.ts';
+import { createRelayReplySender } from './relay-notice.ts';
 import { startRelayRedemption } from './relay-redemption.ts';
 
 const keyBytes = (privateKey: KeyObject) =>
@@ -150,25 +151,35 @@ function createRelayEnrollment(db: Database, directory: string) {
     )
     .endAsync('revoked') as (peerId: string) => Promise<boolean>;
   let enabled = false;
-  let stopLink: (() => void) | undefined;
+  let activeLink: ReturnType<typeof startRelayRedemption> | undefined;
+  let sendReply: ReturnType<typeof createRelayReplySender> | undefined;
   let connect: (() => Promise<void>) | undefined;
   const openLink = async <T>(handlers: RelayTunnelHandlers<T>) => {
-    if (!enabled || stopLink) return;
+    if (!enabled || activeLink) return;
     const text = await readFile(path, 'utf8');
-    if (!enabled || stopLink) return;
+    if (!enabled || activeLink) return;
     const stored = JSON.parse(text);
     const signingKey = createPrivateKey(stored.signing);
-    const staticSeed = createPrivateKey(stored.encryption).export({ type: 'pkcs8', format: 'der' });
-    stopLink = startRelayRedemption(
+    const encryptionKey = createPrivateKey(stored.encryption);
+    const staticSeed = encryptionKey.export({ type: 'pkcs8', format: 'der' });
+    const endpoint = Buffer.from(hash(keyBytes(signingKey)), 'hex');
+    activeLink = startRelayRedemption(
       db.gateway,
       origin,
       {
-        endpoint: Buffer.from(hash(keyBytes(signingKey)), 'hex'),
+        endpoint,
         signingKey,
         staticSeed: staticSeed.subarray(-32),
       },
       revoke,
       handlers
+    );
+    sendReply = createRelayReplySender(
+      db.gateway,
+      host,
+      endpoint,
+      encryptionKey,
+      activeLink.notify
     );
   };
   let endpoint: Promise<Endpoint> | undefined;
@@ -199,6 +210,7 @@ function createRelayEnrollment(db: Database, directory: string) {
     .endAsync('invitation') as RelayInvitationIssuer;
   return {
     issue,
+    sendReply: (conversationId: string) => sendReply?.(conversationId),
     start<T>(handlers: RelayTunnelHandlers<T>) {
       enabled = true;
       connect = () => openLink(handlers);
@@ -207,8 +219,9 @@ function createRelayEnrollment(db: Database, directory: string) {
     stop() {
       enabled = false;
       connect = undefined;
-      stopLink?.();
-      stopLink = undefined;
+      activeLink?.stop();
+      activeLink = undefined;
+      sendReply = undefined;
     },
   };
 }

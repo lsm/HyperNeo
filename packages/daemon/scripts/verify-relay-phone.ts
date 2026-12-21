@@ -12,7 +12,12 @@ import {
   TunnelReader,
 } from '../src/lib/relay/tunnel-frames.ts';
 import { MAX_IMAGE_BYTES } from '../src/lib/rpc-handlers/attachment-upload-route.ts';
-import { checkActivation, verifyRelayRedemption } from './verify-relay-redemption.ts';
+import { verifyRelayReply, type Wake } from './verify-relay-reply.ts';
+import {
+  checkActivation,
+  createProofPhone,
+  verifyRelayRedemption,
+} from './verify-relay-redemption.ts';
 
 type Ticket = { requestId: string; ticket: string; relay: RelayQrFields };
 type App = Awaited<ReturnType<typeof createDaemonApp>>;
@@ -137,6 +142,7 @@ export async function verifyRelayPhone({
   run,
   base,
   suspendRevocation,
+  wake,
 }: {
   origin: string;
   ticket: Ticket;
@@ -146,10 +152,12 @@ export async function verifyRelayPhone({
   run: string;
   base: string;
   suspendRevocation: () => void;
+  wake?: Promise<Wake>;
 }) {
   const owned: (() => void)[] = [];
   async function phone(qr: RelayQrFields) {
-    const peer = await verifyRelayRedemption(origin, qr);
+    const identity = createProofPhone();
+    const peer = await verifyRelayRedemption(origin, qr, undefined, identity);
     owned.push(peer.close);
     await checkActivation(peer);
     const reopen = async () => {
@@ -157,7 +165,7 @@ export async function verifyRelayPhone({
       owned.push(link.close);
       return link;
     };
-    return { peer, link: await reopen(), reopen };
+    return { identity, peer, link: await reopen(), reopen };
   }
   const issue = async () => {
     const response = await loopbackQr();
@@ -193,6 +201,24 @@ export async function verifyRelayPhone({
     const ownerClaim = await bind(owner.link, ticket, 'Relay owner');
     const ownerGrant = await grant(owner.link, ownerClaim);
     await owner.link.auth(ownerGrant.credential);
+    if (wake) {
+      const token = 'ab'.repeat(32);
+      await owner.peer.registerApns(token);
+      const registered = await owner.link.rpc('operation.invoke', {
+        name: 'client.register',
+        input: {
+          clientId: 'ios-proof',
+          kind: 'neo-ios-push',
+          data: { relayCredentialId: ticket.relay.credential_id },
+        },
+      });
+      assert.equal(registered.ok, true);
+      const offline = owner.peer.waitForClose();
+      owner.peer.close();
+      await offline;
+      await verifyRelayReply({ app, run, qr: ticket.relay, identity: owner.identity, token, wake });
+      return;
+    }
 
     for (let index = 0; index < 19; index++) {
       const pending = await issue();

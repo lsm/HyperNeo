@@ -251,10 +251,13 @@ export function startRelayRedemption<T>(
       };
     },
   });
-  return () => {
-    activateOnLink = undefined;
-    clearTimeout(retryTimer);
-    unsubscribe();
-    stop();
+  return {
+    notify: stop.notify,
+    stop() {
+      activateOnLink = undefined;
+      clearTimeout(retryTimer);
+      unsubscribe();
+      stop();
+    },
   };
 }
