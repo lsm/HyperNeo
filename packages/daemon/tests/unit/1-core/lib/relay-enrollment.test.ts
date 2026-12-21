@@ -5,10 +5,13 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { relayEnrollmentFor } from '../../../../src/lib/relay/relay-enrollment.ts';
 import { Database } from '../../../../src/storage/database.ts';
+import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
+import { PairingRequestRepository } from '../../../../src/storage/repositories/pairing-request-repository.ts';
 
 describe('relayEnrollmentFor', () => {
   let data: string;
   let tokenFile: string;
+  const databases: Database[] = [];
   const origin = 'https://relay.example';
 
   beforeEach(async () => {
@@ -21,10 +24,19 @@ describe('relayEnrollmentFor', () => {
   });
 
   afterEach(async () => {
+    await Promise.all(databases.splice(0).map((db) => db.close()));
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     await rm(data, { recursive: true, force: true });
   });
+
+  async function createStore() {
+    const db = new Database(':memory:');
+    databases.push(db);
+    await db.initialize(createReactiveDatabase(db));
+    const draft = () => new PairingRequestRepository(db.getDatabase()).createRequest(Date.now());
+    return { db, draft };
+  }
 
   it.each([
     'http://relay.example',
@@ -61,11 +73,10 @@ describe('relayEnrollmentFor', () => {
 
   it('reuses registration and reads the current token for each invitation', async () => {
     const requests = observeRelay();
-    const db = new Database(':memory:');
-    const issue = relayEnrollmentFor(db)!;
-    const first = await issue();
+    const { db, draft } = await createStore();
+    const first = (await relayEnrollmentFor(db)!.issue(draft()))!;
     await writeFile(tokenFile, 'synthetic-rotated-token');
-    const second = await relayEnrollmentFor(db)!();
+    const second = (await relayEnrollmentFor(db)!.issue(draft()))!;
 
     expect(second.e_id).toBe(first.e_id);
     expect(second.credential_id).not.toBe(first.credential_id);
@@ -78,16 +89,28 @@ describe('relayEnrollmentFor', () => {
 
   it('converges on one durable endpoint when initial key writes race', async () => {
     observeRelay();
-    const first = relayEnrollmentFor(new Database(':memory:'))!;
-    const second = relayEnrollmentFor(new Database(':memory:'))!;
-    const [left, right] = await Promise.all([first(), second()]);
+    const first = await createStore();
+    const second = await createStore();
+    const [left, right] = await Promise.all([
+      relayEnrollmentFor(first.db)!.issue(first.draft()),
+      relayEnrollmentFor(second.db)!.issue(second.draft()),
+    ]);
     expect(right).toMatchObject({
-      e_id: left.e_id,
-      e_signing_key: left.e_signing_key,
-      e_encryption_key: left.e_encryption_key,
+      e_id: left!.e_id,
+      e_signing_key: left!.e_signing_key,
+      e_encryption_key: left!.e_encryption_key,
     });
-    const afterRestart = await relayEnrollmentFor(new Database(':memory:'))!();
-    expect(afterRestart.e_id).toBe(left.e_id);
+    const reopened = await createStore();
+    const afterRestart = await relayEnrollmentFor(reopened.db)!.issue(reopened.draft());
+    expect(afterRestart?.e_id).toBe(left!.e_id);
     expect((await readdir(data)).sort()).toEqual(['account-token', 'relay-endpoint.json']);
+  });
+
+  it('does not return a relay invite after its local target was cancelled', async () => {
+    observeRelay();
+    const { db, draft } = await createStore();
+    const target = draft();
+    new PairingRequestRepository(db.getDatabase()).cancelRequest(target.requestId, Date.now());
+    expect(await relayEnrollmentFor(db)!.issue(target)).toBeUndefined();
   });
 });

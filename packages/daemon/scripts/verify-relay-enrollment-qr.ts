@@ -5,10 +5,12 @@ import { once } from 'node:events';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
+import { Database } from '../src/storage/sqlite-compat.ts';
 
 const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
@@ -57,17 +59,19 @@ try {
   const tokenFile = join(run, 'relay-account-token');
   await writeFile(tokenFile, token, { mode: 0o600 });
   process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE = tokenFile;
-  app = await createDaemonApp({
-    config: {
-      ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(data, 'daemon.db') }),
-      disableWorktrees: true,
-    },
-    standalone: true,
-    verbose: false,
-  });
-  await app.jobProcessor.stop();
+  const dbPath = join(data, 'daemon.db');
+  async function launch() {
+    const daemon = await createDaemonApp({
+      config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath }), disableWorktrees: true },
+      standalone: true,
+      verbose: false,
+    });
+    await daemon.jobProcessor.stop();
+    return daemon;
+  }
+  app = await launch();
   assert.notEqual(app.server.port, 8399);
-  const base = `http://127.0.0.1:${app.server.port}`;
+  let base = `http://127.0.0.1:${app.server.port}`;
   const credential = readLocalCredential(join(data, 'local-rpc.credential'));
   assert(credential);
   const request = (
@@ -150,13 +154,67 @@ try {
   await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
   if (redeem) {
-    const { verifyRelayRedemption } = await import('./verify-relay-redemption.ts');
+    const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
     const phone = await verifyRelayRedemption(String(origin), first.relay);
+    const firstPin = {
+      request_id: first.requestId,
+      code_id: null,
+      peer_id: phone.peerId,
+      peer_key: phone.peerKey,
+      psk: null,
+    };
     try {
-      await phone.checkActivation();
+      await checkActivation(phone);
     } finally {
       phone.close();
     }
+    await app.cleanup();
+    app = await launch();
+    assert.notEqual(app.server.port, 8399);
+    base = `http://127.0.0.1:${app.server.port}`;
+    const fromTerminal = await verifyRelayRedemption(String(origin), terminal.value.relay);
+    const secondPin = {
+      request_id: null,
+      code_id: terminal.value.codeId,
+      peer_id: fromTerminal.peerId,
+      peer_key: fromTerminal.peerKey,
+      psk: null,
+    };
+    try {
+      await checkActivation(fromTerminal);
+    } finally {
+      fromTerminal.close();
+    }
+    const cancelled = await verifyRelayRedemption(String(origin), next.relay, async () => {
+      const response = await fetch(`${base}/pair2/cancel`, {
+        method: 'POST',
+        headers: { origin: base, authorization: `Bearer ${credential}` },
+        body: JSON.stringify({ requestId: next.requestId }),
+        signal,
+      });
+      assert.equal(response.status, 200, 'the desktop cancels the ticket during the handshake');
+    });
+    try {
+      for (let attempt = 0; attempt < 6; attempt++) {
+        assert(!(await cancelled.readPair()), 'the cancelled target must never activate');
+        await delay(30, undefined, { signal });
+      }
+    } finally {
+      cancelled.close();
+    }
+    const persisted = new Database(dbPath, { readonly: true });
+    try {
+      const readPin = persisted.prepare(`SELECT request_id, code_id, peer_id, peer_key, psk
+        FROM relay_qr_joins WHERE credential_id = ? AND peer_id IS NOT NULL`);
+      assert.deepEqual(readPin.get(first.relay.credential_id), firstPin);
+      assert.deepEqual(readPin.get(terminal.value.relay.credential_id), secondPin);
+      assert.equal(readPin.get(next.relay.credential_id), null);
+    } finally {
+      persisted.close();
+    }
+    process.stdout.write(
+      'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0.\n'
+    );
   }
   if (process.env.VERIFY_BROWSER) {
     await app.cleanup();

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
 import { on } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { beginPair } from 'hyperneo-relay';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
 import {
@@ -9,7 +10,11 @@ import {
   relayEnvelope,
 } from '../src/lib/relay/relay-wire.ts';
 
-export async function verifyRelayRedemption(origin: string, qr: RelayQrFields) {
+export async function verifyRelayRedemption(
+  origin: string,
+  qr: RelayQrFields,
+  beforeConfirm?: () => Promise<void>
+) {
   const bytes = (hex: string) => Buffer.from(hex, 'hex');
   const signing = generateKeyPairSync('ed25519');
   const encryption = generateKeyPairSync('x25519');
@@ -60,8 +65,15 @@ export async function verifyRelayRedemption(origin: string, qr: RelayQrFields) {
       psk: bytes(qr.p),
     });
     try {
-      socket.send(relayEnvelope(local, endpoint, 1, pending.message1));
-      const response = await read();
+      const sendFirst = async () => {
+        socket.send(relayEnvelope(local, endpoint, 1, pending.message1));
+        return read();
+      };
+      let response = await sendFirst();
+      while (typeof response === 'string' && JSON.parse(response).code === 'peer_offline') {
+        await delay(50, undefined, { signal });
+        response = await sendFirst();
+      }
       assert(response instanceof ArrayBuffer, `Daemon did not answer pairing: ${String(response)}`);
       const frame = readRelayEnvelope(Buffer.from(response), local);
       assert(
@@ -69,6 +81,7 @@ export async function verifyRelayRedemption(origin: string, qr: RelayQrFields) {
         'daemon answers the pairing handshake'
       );
       const confirmation = pending.finish(frame.body);
+      await beforeConfirm?.();
       socket.send(relayEnvelope(local, endpoint, 2, confirmation));
     } finally {
       pending.close();
@@ -81,15 +94,21 @@ export async function verifyRelayRedemption(origin: string, qr: RelayQrFields) {
     return {
       peerId: local.toString('hex'),
       peerKey: encryptionKey.toString('hex'),
-      async checkActivation() {
+      signal,
+      async readPair() {
         socket.send(JSON.stringify({ type: 'get_pair', credential_id: qr.credential_id }));
-        const active = await readControl();
-        assert.equal(active.type, 'pair_active');
-        assert.equal(active.record.slice(0, 320), Buffer.concat([...pair, proof]).toString('hex'));
+        const answer = await readControl();
         assert(
-          verify(null, record, eKey, bytes(active.record.slice(320))),
+          ['pair_pending', 'pair_active'].includes(answer.type),
+          'relay returned a pair record'
+        );
+        if (answer.type !== 'pair_active') return false;
+        assert.equal(answer.record.slice(0, 320), Buffer.concat([...pair, proof]).toString('hex'));
+        assert(
+          verify(null, record, eKey, bytes(answer.record.slice(320))),
           'verify the active relay record'
         );
+        return true;
       },
       close: () => socket.close(),
     };
@@ -97,4 +116,8 @@ export async function verifyRelayRedemption(origin: string, qr: RelayQrFields) {
     socket.close();
     throw error;
   }
+}
+
+export async function checkActivation(phone: Awaited<ReturnType<typeof verifyRelayRedemption>>) {
+  while (!(await phone.readPair())) await delay(30, undefined, { signal: phone.signal });
 }

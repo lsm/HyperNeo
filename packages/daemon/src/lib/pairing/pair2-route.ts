@@ -144,7 +144,10 @@ export function createPair2Route({
       if (url.searchParams.get('relayOnly') === '1')
         return answer(404, { error: 'relay_unavailable' });
       const ticket = await db.call(pairingRequestWrites, 'createRequest', now());
-      const relay = await relayInvitation?.(req, remoteAddress)?.().catch(() => undefined);
+      const relay = await relayInvitation?.(
+        req,
+        remoteAddress
+      )?.({ requestId: ticket.requestId }).catch(() => undefined);
       return answer(200, relay ? { ...ticket, relay } : ticket);
     }
 

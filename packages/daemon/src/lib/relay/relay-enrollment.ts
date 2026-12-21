@@ -13,7 +13,12 @@ import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../storage/database.ts';
+import {
+  type RelayQrTarget,
+  recordRelayQr,
+} from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
+import { startRelayRedemption } from './relay-redemption.ts';
 
 const keyBytes = (privateKey: KeyObject) =>
   createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).subarray(-32);
@@ -89,7 +94,7 @@ export const RelayQrFieldsSchema = z.object({
 });
 
 export type RelayQrFields = z.infer<typeof RelayQrFieldsSchema>;
-export type RelayInvitationIssuer = () => Promise<RelayQrFields>;
+export type RelayInvitationIssuer = (target: RelayQrTarget) => Promise<RelayQrFields | undefined>;
 
 async function issueInvitation(
   endpoint: Endpoint,
@@ -113,7 +118,7 @@ async function issueInvitation(
   };
 }
 
-function createRelayEnrollment(directory: string): RelayInvitationIssuer | undefined {
+function createRelayEnrollment(db: Database, directory: string) {
   const origin = relayOrigin(process.env.HYPERNEO_RELAY_ORIGIN);
   const tokenFile = process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE;
   if (!origin || !tokenFile) return;
@@ -131,6 +136,22 @@ function createRelayEnrollment(directory: string): RelayInvitationIssuer | undef
     return z.record(z.string(), z.unknown()).parse(await response.json());
   };
   const path = join(directory, 'relay-endpoint.json');
+  const host = origin.host;
+  let enabled = false;
+  let stopLink: (() => void) | undefined;
+  const connect = async () => {
+    if (!enabled || stopLink) return;
+    const text = await readFile(path, 'utf8');
+    if (!enabled || stopLink) return;
+    const stored = JSON.parse(text);
+    const signingKey = createPrivateKey(stored.signing);
+    const staticSeed = createPrivateKey(stored.encryption).export({ type: 'pkcs8', format: 'der' });
+    stopLink = startRelayRedemption(db.gateway, origin, {
+      endpoint: Buffer.from(hash(keyBytes(signingKey)), 'hex'),
+      signingKey,
+      staticSeed: staticSeed.subarray(-32),
+    });
+  };
   let endpoint: Promise<Endpoint> | undefined;
   const register = () =>
     (endpoint ??= registerEndpoint(post, path).catch((error: unknown) => {
@@ -138,23 +159,45 @@ function createRelayEnrollment(directory: string): RelayInvitationIssuer | undef
       throw error;
     }));
   const issue = (superpipe({})('relay.qr.issue') as PipelineAPI)
-    .input('host')
-    .pipe(register, 'host', 'endpoint')
+    .input('target')
+    .pipe(register, 'target', 'endpoint')
     .pipe(
-      (endpoint: Endpoint, host: string) => issueInvitation(endpoint, post, host),
-      ['endpoint', 'host'],
+      async (endpoint: Endpoint, target: RelayQrTarget) => {
+        const invitation = await issueInvitation(endpoint, post, host);
+        const saved = await db.gateway.run(recordRelayQr, {
+          host,
+          target,
+          credential: invitation.credential_id,
+          psk: invitation.p,
+          now: Date.now(),
+        });
+        if (saved) await connect();
+        return saved ? invitation : undefined;
+      },
+      ['endpoint', 'target'],
       'invitation'
     )
-    .endAsync('invitation') as (host: string) => Promise<RelayQrFields>;
-  return () => issue(origin.host);
+    .endAsync('invitation') as RelayInvitationIssuer;
+  return {
+    issue,
+    start() {
+      enabled = true;
+      void connect().catch(() => {});
+    },
+    stop() {
+      enabled = false;
+      stopLink?.();
+      stopLink = undefined;
+    },
+  };
 }
 
-const enrollments = new WeakMap<Database, RelayInvitationIssuer>();
+const enrollments = new WeakMap<Database, NonNullable<ReturnType<typeof createRelayEnrollment>>>();
 
-export function relayEnrollmentFor(db: Database): RelayInvitationIssuer | undefined {
+export function relayEnrollmentFor(db: Database) {
   const existing = enrollments.get(db);
   if (existing) return existing;
-  const enrollment = createRelayEnrollment(getDataDir());
+  const enrollment = createRelayEnrollment(db, getDataDir());
   if (enrollment) enrollments.set(db, enrollment);
   return enrollment;
 }
