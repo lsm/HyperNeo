@@ -134,6 +134,32 @@ An unavailable source is unknown. Show its retry and escalate persistent
 failure once. Healthy monitoring must not trip the planner's unchanged-wait
 limit. No new round is needed just to record a healthy sample.
 
+## Who gets a turn?
+
+Choose the least expensive authorized route in the daemon before starting
+a session. Apply this to every wake, including retries. A new observation
+is a reason to reconsider the route, never an automatic model call.
+
+| Decision | Route |
+| --- | --- |
+| Compare a known metric, wait, reconcile receipts or take an unambiguous approved next step | Core checks structured evidence and runs a registered operation through normal admission. No model or chat turn. |
+| Interpret an ambiguous result or choose between approaches within one goal | Start one fresh, lightweight planner session for this decision. End it after recording its reading and action. |
+| Carry out work requiring judgment | Use a separate worker with a bounded assignment. Reuse work already admitted for that step. |
+| Resolve conflicting priorities across matters, allocate contested resources or make a consequential trade-off beyond the planner's remit | Wake Neo once with the specific decision, evidence and alternatives. Resume on the recorded decision. |
+| Expand authority, spend beyond a limit or accept the final result | Ask the person on one linked card. Neither worker nor Neo can grant that consent. |
+
+Give the planner the goal, current standard and limits, latest evidence,
+open work and only relevant prior decisions. Carry continuity in durable
+records. The worker gets its step, completion check and necessary references.
+Keep routine progress in Goals. A worker reporting a result does not need
+to start a turn in Neo's main conversation.
+
+The direct path requires an approved structured rule with a known executor,
+validated inputs, fresh evidence and available budget. Free text alone
+cannot authorize it. Use the same step claim and completion checks as a
+planner handoff. A missing measurement cannot count as success. If a check
+fails, recover the measurement before considering another training run.
+
 ## Responsibilities and recovery
 
 - Core owns admission, budgets, revisions and the single round decision in
@@ -185,6 +211,26 @@ Use the same contract for native clients. Keep monitoring unavailable until
 limits and revocation are enforced.
 
 ## Release checks
+
+Measure actual provider requests and Neo turns per goal through the daemon,
+including retries and worker calls. Record the route and reason against
+the decision and link existing usage receipts. Report calls, input/output
+tokens and cost by role. Mark missing usage or pricing as unknown. Separate
+training compute from orchestration costs. A missing trace cannot prove zero.
+
+1. Run 100 healthy scheduled samples with a deterministic check. Show 100
+   completed checks, zero model requests and zero Neo turns.
+2. Finish the 2,000-hour run with a matching approved rule and a registered
+   training executor. Verify one immediate 4,000-hour start, zero model
+   requests and zero Neo turns. Repeat without budget and verify no start.
+3. Deliver one completion three times, including across restart. Observe at
+   most one planning decision and exactly one eligible downstream start.
+4. Inject ambiguous evidence. Verify one isolated planner session with
+   attributable calls, tokens and cost. Check its record survives session
+   exit. Verify a separate worker session only if the action requires one.
+5. Follow a routine goal through multiple handoffs with zero main Neo turns.
+   Then introduce a cross-matter conflict. Verify one Neo decision request
+   despite duplicate events, and no work outside the approved limits.
 
 Prove chat, matter and plus reach one preview. Race two accepts. Show a
 training handoff starts the next authorized run before the next scheduled
