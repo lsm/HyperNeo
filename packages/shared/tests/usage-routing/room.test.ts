@@ -99,9 +99,39 @@ describe('rankLines by room', () => {
 
   test('keeps the route order over weekly room', () => {
     const prefs = { routes: [{ kind: 'general', lines: [A, B] }], rules: [] };
-    const ranking = rank({ a: used(89, 94), b: used(5, 5), c: used(1, 1) }, { prefs });
+    const ranking = rank({ a: used(30, 30), b: used(5, 5), c: used(1, 1) }, { prefs });
     expect(order(ranking)).toEqual(['a', 'b', 'c']);
     expect(ranking.ranked[0].reason).toStartWith('leads by the saved route order: ');
+  });
+
+  test('a line running ahead of its weekly pace falls behind the next route line, by how far ahead', () => {
+    const prefs = { routes: [{ kind: 'general', lines: [A, B, C] }], rules: [] };
+    const weeklyUsed = (percent: number, daysLeft: number) => used(null, percent, 180, daysLeft);
+    const one = rank(
+      { a: weeklyUsed(57, 6), b: weeklyUsed(10, 6), c: weeklyUsed(10, 6) },
+      { prefs }
+    );
+    expect(order(one)).toEqual(['b', 'c', 'a']);
+    expect(one.ranked[2].reason).toStartWith('ahead of pace, ');
+    const slight = rank(
+      { a: weeklyUsed(30, 6), b: weeklyUsed(10, 6), c: weeklyUsed(10, 6) },
+      { prefs }
+    );
+    expect(order(slight)).toEqual(['a', 'b', 'c']);
+    const mild = rank(
+      { a: weeklyUsed(40, 6), b: weeklyUsed(10, 6), c: weeklyUsed(10, 6) },
+      { prefs }
+    );
+    expect(order(mild)).toEqual(['b', 'a', 'c']);
+  });
+
+  test('a line on pace keeps its place however much of the window is used', () => {
+    const prefs = { routes: [{ kind: 'general', lines: [A, B] }], rules: [] };
+    const ranking = rank(
+      { a: used(null, 60, 180, 2.5), b: used(null, 5, 180, 2.5) },
+      { candidates: [A, B], prefs }
+    );
+    expect(order(ranking)).toEqual(['a', 'b']);
   });
 
   test.each([
