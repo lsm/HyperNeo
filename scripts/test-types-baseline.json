@@ -7,7 +7,6 @@
     "packages/daemon/tests/helpers/daemon-server.ts": 7,
     "packages/daemon/tests/helpers/delivery-enqueue-writer.ts": 3,
     "packages/daemon/tests/helpers/fake-embed-worker.ts": 1,
-    "packages/daemon/tests/helpers/native-feed-enqueue-writer.ts": 3,
     "packages/daemon/tests/helpers/neo-preview-context-proof.ts": 13,
     "packages/daemon/tests/helpers/neo-wake-corpus.ts": 2,
     "packages/daemon/tests/helpers/provider-rpc-writes.ts": 3,

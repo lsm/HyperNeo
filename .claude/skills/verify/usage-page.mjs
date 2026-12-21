@@ -29,7 +29,7 @@ for (let i = 0; i < 120 && calls(ready) < 6; i++) {
   ready = op({ from, to, bucket: 'day', groupBy: 'source' });
   if (calls(ready) < 6) await new Promise((resolve) => setTimeout(resolve, 500));
 }
-assert.equal(calls(ready), 6, 'usage.ingest read all six synthetic calls');
+assert.equal(calls(ready), 6, 'work.transcripts.refresh read all six synthetic calls');
 
 execFileSync('sqlite3', [
   `${run}/data/daemon.db`,

@@ -63,7 +63,7 @@ try {
   let maxLagMs = 0;
   let last = performance.now();
   timer = setInterval(() => { const now = performance.now(); maxLagMs = Math.max(maxLagMs, now - last - 10); last = now; }, 10);
-  const job = app.jobQueue.enqueue({ queue: 'work.feed.claude', payload: { scope: 'claude' }, runAt: Date.now() });
+  const job = app.jobQueue.enqueue({ queue: 'work.transcripts.refresh', payload: {}, runAt: Date.now() });
   const deadline = Date.now() + 120000;
   while (Date.now() < deadline) {
     await rpc();
@@ -76,7 +76,7 @@ try {
   db.prepare = prepare;
   const remaining = db.prepare("SELECT kind, COUNT(*) AS n FROM message_search_content GROUP BY kind").all();
   const after = storedWorkFeedDigest(db);
-  const report = { surface: 'real daemon work.feed.claude maintenance job with concurrent session.get RPC', turns: 30000, bodyChars, job: app.jobQueue.getJob(job.id), maxLagMs, maxRpcMs: Math.max(...latencies), rpcCount: latencies.length, sql, remaining, storedBefore: before, storedAfter: after, runtime: Bun.version };
+  const report = { surface: 'real daemon work.transcripts.refresh maintenance job with concurrent session.get RPC', turns: 30000, bodyChars, job: app.jobQueue.getJob(job.id), maxLagMs, maxRpcMs: Math.max(...latencies), rpcCount: latencies.length, sql, remaining, storedBefore: before, storedAfter: after, runtime: Bun.version };
   writeFileSync(join(run, 'observed.json'), JSON.stringify(report, null, 2));
   process.stdout.write(JSON.stringify(report) + '\n');
   assert.equal(report.job?.status, 'completed');

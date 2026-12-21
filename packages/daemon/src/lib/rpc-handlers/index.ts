@@ -66,23 +66,7 @@ import {
   scheduleTurnEmbedding,
   WORK_TURN_EMBED,
 } from '../drivers/turn-embedding.ts';
-import {
-  claudeProjectsRoot,
-  runClaudeFeed,
-  scheduleClaudeFeed,
-  WORK_FEED_CLAUDE,
-} from '../drivers/claude-feed.ts';
-import {
-  codexSessionsRoot,
-  ownCodexSessions,
-  runCodexFeed,
-  scheduleCodexFeed,
-  WORK_FEED_CODEX,
-} from '../drivers/codex-feed.ts';
 import { ensureNeoProject, fileNeoSessions, neoFolder } from '../neo/folder.ts';
-import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
-import { CLAUDE_DESKTOP_SESSIONS, ownClaudeSessions } from './family-operations/drivers.ts';
 import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { createNeoOperations, neoReorganizeRuntime } from '../neo/operations.ts';
 import { createNeoProjectsReorganizer } from '../neo/reorganize-operation.ts';
@@ -731,39 +715,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   deps.jobProcessor.register(WORK_TURN_EMBED, () =>
     runTurnEmbedding(deps.jobQueue, deps.db, deps.db.getEmbedder())
   );
-  const startedWork = () =>
-    deps.settingsManager.getGlobalSettings().workFeedScope === 'own'
-      ? gatewayFor(deps.db.getDatabase()).call(workStartedSessionReads, 'startedWork')
-      : null;
-  deps.jobProcessor.register(WORK_FEED_CLAUDE, async () => {
-    const started = await startedWork();
-    return {
-      ...(await runClaudeFeed(
-        deps.jobQueue,
-        deps.db.getDatabase(),
-        claudeProjectsRoot(),
-        Date.now(),
-        started && (await ownClaudeSessions(started, CLAUDE_DESKTOP_SESSIONS))
-      )),
-    };
-  });
-  deps.jobProcessor.register(WORK_FEED_CODEX, async () => {
-    const started = await startedWork();
-    return {
-      ...(await runCodexFeed(
-        deps.jobQueue,
-        deps.db.getDatabase(),
-        codexSessionsRoot(),
-        Date.now(),
-        started && ownCodexSessions(started)
-      )),
-    };
-  });
-  if (process.env.NODE_ENV !== 'test') {
-    await scheduleTurnEmbedding(deps.jobQueue);
-    await scheduleCodexFeed(deps.jobQueue);
-    await scheduleClaudeFeed(deps.jobQueue);
-  }
+  if (process.env.NODE_ENV !== 'test') await scheduleTurnEmbedding(deps.jobQueue);
 
   const stopDriverRefresh = startDriverRefresh(deps.jobQueue, driverChecks);
   return {

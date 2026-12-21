@@ -75,11 +75,11 @@ try {
   const done = () =>
     db
       .prepare(
-        "SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'usage.ingest' AND status = 'completed' AND completed_at >= ?"
+        "SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'work.transcripts.refresh' AND status = 'completed' AND completed_at >= ?"
       )
       .get(since) as { n: number };
   for (let i = 0; i < 180 && done().n === 0; i++) await Bun.sleep(500);
-  assert.ok(done().n > 0, 'usage.ingest did not complete');
+  assert.ok(done().n > 0, 'work.transcripts.refresh did not complete');
 
   const session = db.prepare(
     `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata, sdk_session_id)

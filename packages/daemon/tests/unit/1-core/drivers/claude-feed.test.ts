@@ -1,4 +1,3 @@
-import { attachNativeFeedWriter } from '../../../helpers/native-feed-enqueue-writer';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, rmSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -262,8 +261,7 @@ describe('Claude transcript feed', () => {
     );
     const earlier = new Date(Date.now() - 60_000);
     utimesSync(original, earlier, earlier);
-    const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     const owners = () =>
       db
         .prepare(
@@ -278,7 +276,7 @@ describe('Claude transcript feed', () => {
     const longAgo = new Date(Date.now() - 120 * 24 * 60 * 60_000);
     utimesSync(original, longAgo, longAgo);
     unlinkSync(resumed);
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     expect(owners()).toEqual([{ id: 'u1', session: 'cli-1' }]);
   });
 
@@ -287,8 +285,7 @@ describe('Claude transcript feed', () => {
       (kind,source_id,session_id,body) VALUES ('claude','kept','sdk-hyperneo','full body')`).run();
     db.exec(`CREATE TRIGGER fail_purge BEFORE DELETE ON message_search_content
       BEGIN SELECT RAISE(ABORT, 'writer unavailable'); END`);
-    const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await expect(runClaudeFeed(queue, db, root, Date.now())).rejects.toThrow('writer unavailable');
+    await expect(runClaudeFeed(db, root, Date.now())).rejects.toThrow('writer unavailable');
     expect(db.prepare('SELECT body FROM message_search_content').all()).toEqual([
       { body: 'full body' },
     ]);
@@ -301,11 +298,10 @@ describe('Claude transcript feed', () => {
       join(project, 'late-sdk.jsonl'),
       `${line({ type: 'user', uuid: 'l1', message: { content: 'internal' } })}\n`
     );
-    const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     expect(db.prepare('SELECT COUNT(*) AS n FROM message_search_content').get()).toEqual({ n: 1 });
     db.exec("INSERT INTO sessions VALUES ('hn-2', 'late-sdk')");
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     expect(db.prepare('SELECT COUNT(*) AS n FROM message_search_content').get()).toEqual({ n: 0 });
   });
 
@@ -319,14 +315,13 @@ describe('Claude transcript feed', () => {
     writeFileSync(resumed, `${said}\n`);
     const earlier = new Date(Date.now() - 60_000);
     utimesSync(original, earlier, earlier);
-    const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     unlinkSync(resumed);
     await pruneWorkFeed(db, root, claudeFeedSource(new Set()), await readWorkFeedOffsets(db, root));
     const longAgo = new Date(Date.now() - 120 * 24 * 60 * 60_000);
     utimesSync(original, longAgo, longAgo);
     expect(pendingFeedPaths(root, await readWorkFeedOffsets(db))).toEqual([original]);
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     expect(
       db.prepare('SELECT source_id AS id, session_id AS session FROM message_search_content').all()
     ).toEqual([{ id: 'u1', session: 'cli-1' }]);
@@ -344,8 +339,7 @@ describe('Claude transcript feed', () => {
       probe,
       `${line({ type: 'user', uuid: 'p1', cwd: '/private/tmp/x', message: { content: 'probe' } })}\n`
     );
-    const queue = attachNativeFeedWriter({ enqueueUniquePending: () => {} }) as never;
-    await runClaudeFeed(queue, db, root, Date.now());
+    await runClaudeFeed(db, root, Date.now());
     unlinkSync(probe);
     expect(
       await pruneWorkFeed(

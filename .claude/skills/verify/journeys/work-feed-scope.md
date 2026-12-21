@@ -13,7 +13,7 @@ and `1111…` in the run DB's `work_started_sessions` (what a local `work.start`
 Claude/Codex starts need the apps, so that write is covered by
 `tests/unit/1-core/drivers/work-feed-scope.test.ts`). It also binds `cli-bound` to a synthetic todo without a start record, so the feed must retain that session. The `cli-own`
 transcript belongs to one of the daemon's own chats (`sessions.sdk_session_id`), so no run may index it. It sets `workFeedScope` over
-`settings.global.update`, queues the `work.feed.claude` and `work.feed.codex` jobs (the feed
+`settings.global.update`, queues the `work.transcripts.refresh` job (the feed
 is not scheduled in test mode), and reads which sessions were indexed.
 
 It runs the feed three times: with no setting (today's default), after setting `own`, and

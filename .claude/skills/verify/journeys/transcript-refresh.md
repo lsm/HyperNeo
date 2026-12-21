@@ -1,13 +1,14 @@
 # Transcript search and usage refresh together
 
-Run the isolated daemon with fresh Claude and Codex transcripts under its test
-home. The helper uses the daemon's ordinary job processor and authenticated RPC.
+Run the isolated daemon with fresh Claude and Codex transcripts. The helper
+seeds an upgrade with a pending, processing and completed job in each old queue.
 
 ```bash
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/transcript-refresh.ts
 ```
 
-The startup pass makes one turn and one usage call from each client visible in
-message search and usage reporting. Append another turn and call to each source.
-The next minute's pass exposes two hits and two calls per source. Confirm that
-one successor remains scheduled and the legacy queues have no pending jobs.
+The startup pass exposes one turn and one usage call per client through
+`work.find` and `usage.query`. The helper appends another turn and call to each
+transcript and waits for the regular minute pass. Both operations then see two
+per client. Check that the one pending successor remains and completed legacy
+jobs are preserved when migration removes old active jobs.

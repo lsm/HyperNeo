@@ -1,4 +1,3 @@
-import { attachNativeFeedWriter } from '../../../helpers/native-feed-enqueue-writer';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   mkdirSync,
@@ -21,7 +20,6 @@ import {
   withKnownFeedFiles,
 } from '../../../../src/lib/drivers/work-feed';
 import { createWorkFeedOffsetsTable } from '../../../../src/storage/schema/m302-work-index-kinds';
-import type { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { readWorkFeedOffsets, saveWorkFeedChunk } from '../../../../src/storage/work-feed';
 
@@ -80,10 +78,7 @@ test.each(['codex', 'claude'])('timed %s listing yields during slow metadata I/O
   delay.path = root;
   delay.operation = 'list';
   const run = kind === 'codex' ? runCodexFeed : runClaudeFeed;
-  const queue = attachNativeFeedWriter({
-    enqueueUniquePending: vi.fn(),
-  }) as unknown as JobQueueRepository;
-  expect(await responsive(() => run(queue, db, root, Date.now()))).toEqual({ files: 1, turns: 0 });
+  expect(await responsive(() => run(db, root, Date.now()))).toEqual({ files: 1, turns: 0 });
   expect([...(await readWorkFeedOffsets(db))]).toEqual([
     [
       path,

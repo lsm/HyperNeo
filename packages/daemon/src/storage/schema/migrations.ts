@@ -1,3 +1,4 @@
+import { runMigration598 } from './m598-retire-transcript-jobs.ts';
 import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
 import { runMigration584 } from './m584-worker-checkout.ts';
 import { runMigration587 } from './m587-job-queue-note-subject-index.ts';
@@ -1230,6 +1231,7 @@ export function runMigrations(
   run(migrationMarkerKey(595), () => runMigration595(db));
   run(migrationMarkerKey(596), () => runMigration596(db));
   run(migrationMarkerKey(597), () => runMigration597(db));
+  run(migrationMarkerKey(598), () => runMigration598(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);
