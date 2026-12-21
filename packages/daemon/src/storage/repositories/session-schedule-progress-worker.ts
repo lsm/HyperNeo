@@ -20,11 +20,11 @@ class SessionScheduleProgress {
     return new SessionScheduleRepository(this.db).list(undefined, { owner: sessionId });
   }
 
-  listForConversation(sessionId: string) {
+  currentReminders() {
     const neo = new NeoRepository(this.db);
     const id = neo.readConversationId();
     const current = id === null ? neo.defaultBinding()?.sessionId : `neo:${id}`;
-    return current === sessionId ? this.listOwned(sessionId) : null;
+    return { current, rows: current ? this.listOwned(current) : [] };
   }
 
   selfWakes(target: SessionSchedule['target']): SessionSchedule[] {
@@ -68,7 +68,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'facts',
     'list',
     'listOwned',
-    'listForConversation',
+    'currentReminders',
     'runs',
     'selfWakes',
     'get',

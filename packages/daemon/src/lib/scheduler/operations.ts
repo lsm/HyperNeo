@@ -188,34 +188,35 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .pipe(
       async (query: { owner: string } | { target?: SessionSchedule['target'] }) => {
         const gateway = gatewayFor(scheduler.db);
-        const rows =
-          'owner' in query
-            ? await gateway.call(sessionScheduleProgressReads, 'listForConversation', query.owner)
-            : await gateway.call(sessionScheduleProgressReads, 'list', query.target);
-        return { rows };
+        if ('owner' in query) return gateway.call(sessionScheduleProgressReads, 'currentReminders');
+        return { rows: await gateway.call(sessionScheduleProgressReads, 'list', query.target) };
       },
       'outcome',
-      'rows'
+      'snapshot'
     )
     .pipe(
       (
-        { rows }: { rows: SessionSchedule[] | null },
-        input: z.infer<typeof List>
-      ): SessionScheduleListResult =>
-        rows === null
-          ? { ok: false, reason: 'No matching local Neo conversation.' }
-          : {
-              ok: true,
-              ...(input.scope && { scope: input.scope }),
-              schedules: rows.map((schedule) => ({
-                ...schedule,
-                sourceLabel:
-                  scheduler
-                    .source(schedule.sourceKind)
-                    ?.label?.(schedule.sourceId, schedule.note) ?? null,
-              })),
-            },
-      ['rows', 'input'],
+        query: { owner?: string },
+        snapshot: { current?: string; rows: SessionSchedule[] }
+      ): Gate<SessionSchedule[]> =>
+        query.owner !== undefined && query.owner !== snapshot.current
+          ? fail('No matching local Neo conversation.')
+          : { value: snapshot.rows },
+      ['outcome', 'snapshot'],
+      'result:outcome'
+    )
+    .pipe(
+      (rows: SessionSchedule[], input: z.infer<typeof List>): SessionScheduleListResult => ({
+        ok: true,
+        ...(input.scope && { scope: input.scope }),
+        schedules: rows.map((schedule) => ({
+          ...schedule,
+          sourceLabel:
+            scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
+            null,
+        })),
+      }),
+      ['outcome', 'input'],
       'outcome'
     )
     .endAsync('outcome');
