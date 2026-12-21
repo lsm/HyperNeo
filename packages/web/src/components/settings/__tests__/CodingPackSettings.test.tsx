@@ -402,3 +402,32 @@ test('a select being saved is disabled until its save finishes', async () => {
     )
   );
 });
+
+test('a repository can pin values equal to what it inherits from pack global', async () => {
+  seed('humanSignoff', global, ['docs/**']);
+  seed('wait.ci', global, 30);
+  const ui = await page('acme/app');
+  const box = ui.getByRole('textbox', { name: 'Human sign-off paths or labels' });
+  fireEvent.input(box, { target: { value: 'docs/**' } });
+  fireEvent.blur(box);
+  await waitFor(() =>
+    expect(state(ui, 'Human sign-off paths or labels')).toBe('Saved for acme/app')
+  );
+  const wait = ui.getByRole('spinbutton', { name: 'Waiting for CI (minutes)' });
+  fireEvent.input(wait, { target: { value: '30' } });
+  fireEvent.blur(wait);
+  await waitFor(() =>
+    expect(sets().map(([, call]) => call.input)).toEqual([
+      { pack: 'coding', scope: repo, key: 'humanSignoff', value: ['docs/**'] },
+      { pack: 'coding', scope: repo, key: 'wait.ci', value: 30 },
+    ])
+  );
+});
+
+test('an untouched repository field that inherits a value saves nothing on blur', async () => {
+  seed('wait.ci', global, 30);
+  const ui = await page('acme/app');
+  fireEvent.blur(ui.getByRole('spinbutton', { name: 'Waiting for CI (minutes)' }));
+  await act(async () => {});
+  expect(sets()).toHaveLength(0);
+});

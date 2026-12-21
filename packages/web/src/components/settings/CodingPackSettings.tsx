@@ -67,6 +67,7 @@ function WaitField({
   label,
   state,
   saved,
+  own,
   range: { min = 1, max = Infinity },
   status,
   save,
@@ -74,11 +75,13 @@ function WaitField({
   label: string;
   state: string;
   saved: string;
+  own: boolean;
   range: NonNullable<Declaration['type']>;
   status?: SaveStatus;
   save: (value: number) => void;
 }) {
   const [draft, setDraft] = useState(saved);
+  const [edited, setEdited] = useState(false);
   const value = Number(draft);
   const valid = Number.isInteger(value) && value >= min && value <= max;
   return (
@@ -106,10 +109,13 @@ function WaitField({
           class="w-20 rounded border border-line bg-surface px-2 py-1 text-right text-sm text-fg"
           value={draft}
           disabled={status === 'saving'}
-          onInput={(event) => setDraft(event.currentTarget.value)}
+          onInput={(event) => {
+            setDraft(event.currentTarget.value);
+            setEdited(true);
+          }}
           onKeyDown={commitOnEnter}
           onBlur={() => {
-            if (valid && draft !== saved) save(value);
+            if (valid && (draft !== saved || (!own && edited))) save(value);
           }}
         />
       </div>
@@ -166,6 +172,7 @@ export function CodingPackSettings() {
     const saved = own ?? inherited;
     return {
       value: saved?.value,
+      own: own !== undefined,
       state: own
         ? text(`Saved for ${scopeName}`, `已保存：${scopeName}`)
         : saved
@@ -263,7 +270,7 @@ export function CodingPackSettings() {
     declaration: Declaration,
     range: NonNullable<Declaration['type']>
   ) {
-    const { value, state } = read(key, text('Default', '默认'));
+    const { value, state, own } = read(key, text('Default', '默认'));
     const saved = String(value ?? declaration.default);
     return (
       <WaitField
@@ -271,6 +278,7 @@ export function CodingPackSettings() {
         label={declaration.label[locale.value]}
         state={state}
         saved={saved}
+        own={own}
         range={range}
         status={statusOf(key)}
         save={(next) => void save(key, next)}
@@ -397,7 +405,9 @@ export function CodingPackSettings() {
                   onInput={(event) => setBot(event.currentTarget.value)}
                   onKeyDown={commitOnEnter}
                   onBlur={() => {
-                    if (bot.trim() && bot.trim() !== savedBot) void save('reviewBot', bot.trim());
+                    const edited = drafts[botDraft] !== undefined;
+                    if (bot.trim() && (bot.trim() !== savedBot || (!reviewBot.own && edited)))
+                      void save('reviewBot', bot.trim());
                   }}
                 />
               )
@@ -421,7 +431,11 @@ export function CodingPackSettings() {
                 onBlur={() => {
                   if (drafts[globsDraft] === undefined) return;
                   const next = lines(globs);
-                  if (!Array.isArray(signoff.value) || !sameJson(next, signoff.value))
+                  if (
+                    !signoff.own ||
+                    !Array.isArray(signoff.value) ||
+                    !sameJson(next, signoff.value)
+                  )
                     void save('humanSignoff', next);
                 }}
               />
