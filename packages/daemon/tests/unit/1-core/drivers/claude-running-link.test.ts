@@ -79,7 +79,7 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
         ...fields,
       })
     );
-  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn']) => {
+  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn'], direct = false) => {
     const deps = {
       sessionsDir: join(dir, 'desktop'),
       projectsDir: join(dir, 'projects'),
@@ -100,7 +100,8 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
           throw new Error('The full check needs a helper');
         }),
     } as Partial<ClaudeDesktopAdapterDeps> as ClaudeDesktopAdapterDeps;
-    return runClaudeRemoteControlEnsure(target, deps, new Map());
+    const context = { from: 'open', caller: { source: 'internal' as const }, withoutHelper: true };
+    return runClaudeRemoteControlEnsure(target, deps, new Map(), direct ? context : undefined);
   };
 
   beforeEach(() => {
@@ -169,6 +170,36 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
         'acceptEdits',
       ],
     ]);
+  });
+
+  test('Open resumes in the background when only an idle Desktop spare remains', async () => {
+    live[0].spare = true;
+    record({ cwd: dir });
+    const started: string[][] = [];
+    expect(await follow(backgroundStart([], started), true)).toEqual({
+      state: 'on',
+      url: link,
+      delivered: false,
+    });
+    expect(started.map((args) => args[1])).toEqual(['agents', '--bg']);
+  });
+
+  test('Open leaves a live Desktop session without a link alone', async () => {
+    register({ bridgeSessionId: undefined });
+    expect(await follow(undefined, true)).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('Remote Control'),
+    });
+    expect(helperAsked).toBe(false);
+  });
+
+  test('Open refuses to resume from a cached empty list after a failed probe', async () => {
+    live = [];
+    await readers.fresh();
+    listFails = true;
+    record({ cwd: dir });
+    expect(await follow(undefined, true)).toMatchObject({ ok: false });
+    expect(helperAsked).toBe(false);
   });
 
   test('removes a stopped background job first so Remote Control and the mode apply', async () => {

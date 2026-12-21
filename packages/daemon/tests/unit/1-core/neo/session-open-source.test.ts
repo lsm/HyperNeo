@@ -304,7 +304,10 @@ describe('readNeoSessionSource with checked Desktop links', () => {
       remoteControl: 'connecting',
       link: null,
     });
-    expect(requests).toEqual([{ ref: worker }, { ref: worker }]);
+    expect(requests).toEqual([
+      { ref: worker, withoutHelper: true },
+      { ref: worker, withoutHelper: true },
+    ]);
   });
 
   test('withholds links from an older daemon that only reports delivery', async () => {
