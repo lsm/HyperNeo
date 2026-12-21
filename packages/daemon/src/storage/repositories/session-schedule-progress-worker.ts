@@ -16,7 +16,7 @@ class SessionScheduleProgress {
   }
 
   listOwned(sessionId: string): SessionSchedule[] {
-    return new SessionScheduleRepository(this.db).listOwned(sessionId);
+    return new SessionScheduleRepository(this.db).list(undefined, { owner: sessionId });
   }
 
   selfWakes(target: SessionSchedule['target']): SessionSchedule[] {

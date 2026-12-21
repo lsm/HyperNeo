@@ -71,6 +71,13 @@ describe('schedule owner projection', () => {
     expect(await list(other)).toEqual(['other']);
   });
 
+  test('delegation to another conversation stays visible only to its creator', async () => {
+    add('direct', local, other);
+    add('alias', alias, other);
+    expect(await list(other)).toEqual(['alias', 'direct']);
+    expect(await list()).toEqual([]);
+  });
+
   test('only unambiguous local targets can recover missing creator information', async () => {
     add('direct', local, null);
     add('alias', alias, null);
@@ -78,8 +85,6 @@ describe('schedule owner projection', () => {
     add('remote-alias', { ...alias, daemon: 'remote' }, null);
     add('collision', { ...worker, id: owner }, null);
     add('bare', { ...local, id: 'alpha' }, null);
-    add('foreign', local, other);
-    add('conflict', alias, other);
     add('empty', local, '');
     expect(await list()).toEqual(['alias', 'direct']);
     expect(await list(other)).toEqual([]);
