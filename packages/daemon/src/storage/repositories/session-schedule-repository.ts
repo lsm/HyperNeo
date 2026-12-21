@@ -232,17 +232,32 @@ export class SessionScheduleRepository {
     return row ? toSchedule(row) : null;
   }
 
-  list(target?: WorkRef, mode?: 'progress' | 'self_wake'): SessionSchedule[] {
+  list(target?: WorkRef, mode?: 'progress' | 'self_wake' | { owner: string }): SessionSchedule[] {
     const filters: string[] = [];
+    const params: string[] = [];
+    if (typeof mode === 'object') {
+      if (!/^neo:[^:\s]+$/.test(mode.owner)) return [];
+      filters.push(`source_kind = 'reminder' AND (
+        created_by_session = ? OR (
+          created_by_session IS NULL
+          AND json_type(target, '$.daemon') IS NULL
+          AND json_extract(target, '$.adapter') = 'hyperneo'
+          AND json_extract(target, '$.id') = ?
+        )
+      )`);
+      params.push(mode.owner, mode.owner);
+    }
     if (mode === 'self_wake') filters.push("source_kind = 'self_wake'");
     if (mode === 'progress')
       filters.push("status = 'active' AND due_count > 0 AND pending_job_id IS NOT NULL");
-    if (target)
+    if (target) {
+      params.push(target.adapter, target.id);
       filters.push("json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?");
+    }
     const where = filters.length ? ` WHERE ${filters.join(' AND ')}` : '';
     const rows = this.db
       .prepare(`SELECT * FROM session_schedules${where} ORDER BY created_at`)
-      .all(...(target ? [target.adapter, target.id] : [])) as Row[];
+      .all(...params) as Row[];
     return rows.map(toSchedule);
   }
 
