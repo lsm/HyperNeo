@@ -128,7 +128,7 @@ describe('session schedules', () => {
     const input = { scope: 'owner', target: root };
     const list = (request: unknown, caller = human) =>
       call('schedule.session.list', request, caller);
-    expect(await list(input)).toMatchObject({ ok: false });
+    expect(await list(input)).toEqual({ ok: false, reason: 'No matching local Neo conversation.' });
     reserveNeoConversation(db, 'root', 1);
     expect(await list({ scope: 'owner' })).toMatchObject({ ok: false });
     for (const destination of [

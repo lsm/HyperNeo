@@ -189,15 +189,20 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .pipe(
       async (query: { owner: string } | { target?: SessionSchedule['target'] }) => {
         const gateway = gatewayFor(scheduler.db);
-        return 'owner' in query
-          ? gateway.call(sessionScheduleProgressReads, 'listForConversation', query.owner)
-          : gateway.call(sessionScheduleProgressReads, 'list', query.target);
+        const rows =
+          'owner' in query
+            ? await gateway.call(sessionScheduleProgressReads, 'listForConversation', query.owner)
+            : await gateway.call(sessionScheduleProgressReads, 'list', query.target);
+        return { rows };
       },
       'outcome',
       'rows'
     )
     .pipe(
-      (rows: SessionSchedule[] | null, input: z.infer<typeof List>): SessionScheduleListResult =>
+      (
+        { rows }: { rows: SessionSchedule[] | null },
+        input: z.infer<typeof List>
+      ): SessionScheduleListResult =>
         rows === null
           ? { ok: false, reason: 'No matching local Neo conversation.' }
           : {
