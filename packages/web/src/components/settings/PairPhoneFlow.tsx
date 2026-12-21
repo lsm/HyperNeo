@@ -304,16 +304,14 @@ export function PairPhoneFlow({
                 {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
               </Button>
             )}
-            {flow.relay && (
-              <Button
-                variant="secondary"
-                onClick={async () => {
-                  if (await cancelQr(flow.requestId, flow.firstDevice)) await start(true);
-                }}
-              >
-                Pair by address
-              </Button>
-            )}
+            <Button
+              variant="secondary"
+              onClick={async () => {
+                if (await cancelQr(flow.requestId, flow.firstDevice)) await start(true);
+              }}
+            >
+              Pair by address
+            </Button>
             <Countdown until={flow.expiresAt} />
           </>
         )}
