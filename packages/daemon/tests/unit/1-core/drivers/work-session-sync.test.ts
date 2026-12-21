@@ -111,6 +111,29 @@ describe('syncWorkSessions', () => {
 });
 
 describe('startWorkSessionSync', () => {
+  test('syncs every adapter once at startup and leaves later runs to the todo sweep', async () => {
+    const db = new Database(':memory:');
+    createTables(db);
+    runMigrations(db, () => {});
+    const handlers = new Map<string, JobHandler>();
+    startWorkSessionSync(
+      gatewayFor(db),
+      { register: (queue, handler) => void handlers.set(queue, handler) },
+      () => [
+        adapter('one', async () => [{ id: 'a', name: 'A', status: 'done', lastActivityAt: 1 }]),
+        adapter('two', async () => [{ id: 'b', name: 'B', status: 'done', lastActivityAt: 1 }]),
+      ]
+    );
+    await sleep(20);
+    const queued = () =>
+      db.prepare("SELECT status FROM job_queue WHERE queue = 'work.sessions.sync'").all();
+    expect(queued()).toHaveLength(1);
+    db.exec('DELETE FROM job_queue');
+    expect(await handlers.get('work.sessions.sync')!({} as Job)).toEqual({ changed: 2 });
+    expect(queued()).toEqual([]);
+    db.close();
+  });
+
   test('runs one sync per adapter a second after a verb, and syncs only that adapter', async () => {
     const db = new Database(':memory:');
     createTables(db);
