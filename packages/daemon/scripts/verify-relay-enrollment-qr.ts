@@ -10,8 +10,9 @@ import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
 
-const [entry, directory] = process.argv.slice(2);
-const run = resolve(directory);
+const [entry, ...options] = process.argv.slice(2);
+const run = resolve(options.pop()!);
+const redeem = options.includes('--redeem');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -148,6 +149,15 @@ try {
   assert.match(addressOnly.value.code, /^[A-Z2-9]+$/);
   await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
+  if (redeem) {
+    const { verifyRelayRedemption } = await import('./verify-relay-redemption.ts');
+    const phone = await verifyRelayRedemption(String(origin), first.relay);
+    try {
+      await phone.checkActivation();
+    } finally {
+      phone.close();
+    }
+  }
   if (process.env.VERIFY_BROWSER) {
     await app.cleanup();
     app = undefined;
