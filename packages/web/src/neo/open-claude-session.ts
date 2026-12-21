@@ -17,10 +17,13 @@ export function opensInClaudeDesktop(): boolean {
 
 export async function openInClaudeDesktop(sessionId: string): Promise<boolean> {
   const link = `claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`;
-  if (hasNativeSessionLinkOpener()) {
-    await openNativeSessionLink(link);
-    return true;
-  }
+  if (hasNativeSessionLinkOpener())
+    return (
+      (await openNativeSessionLink(link)?.then(
+        () => true,
+        () => false
+      )) ?? false
+    );
   return new Promise((resolve) => {
     const done = (handled: boolean) => {
       clearTimeout(timer);

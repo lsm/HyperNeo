@@ -116,6 +116,15 @@ describe('openInClaudeDesktop', () => {
     });
   });
 
+  test('reports no Claude app when the desktop app opener fails', async () => {
+    vi.stubGlobal('__TAURI_INTERNALS__', {
+      invoke: vi.fn(async () => {
+        throw new Error('no handler');
+      }),
+    });
+    expect(await openInClaudeDesktop('local_abc')).toBe(false);
+  });
+
   test('reports the Claude app took the link when the page loses focus', async () => {
     const assign = vi.fn(() => window.dispatchEvent(new Event('blur')));
     vi.stubGlobal('location', { ...window.location, assign });

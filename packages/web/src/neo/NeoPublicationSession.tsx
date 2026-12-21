@@ -129,13 +129,10 @@ export function NeoPublicationSession({
         if (!canOpen || following) return;
         if (desktop && source && !source.daemon && !claudeAppTried && opensInClaudeDesktop()) {
           setRefusal(null);
-          void openInClaudeDesktop(source.id).then(
-            (handled) => {
-              setClaudeAppTried(true);
-              setRefusal(t(handled ? 'session.claudeAppOpened' : 'session.claudeAppMissing'));
-            },
-            () => setRefusal(t('session.loadFailed'))
-          );
+          void openInClaudeDesktop(source.id).then((handled) => {
+            setClaudeAppTried(true);
+            setRefusal(t(handled ? 'session.claudeAppOpened' : 'session.claudeAppMissing'));
+          });
           return;
         }
         setFollowing(true);
