@@ -757,6 +757,8 @@ For proposal answers and their read-only cards, follow [proposal answers in chat
 
 For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
 
+For the headless Relay sign-in command, check [device authorization](journeys/relay-device-login.md).
+
 For host and origin checks, see [requests that would be refused](journeys/would-refuse-requests.md).
 
 For local connection history, check [unpaired connections](journeys/unpaired-connections.md).

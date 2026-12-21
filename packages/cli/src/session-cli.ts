@@ -341,6 +341,10 @@ export async function runSessionCommand(args: string[], env: Env = process.env):
     return 0;
   }
   if (args[0] === 'read') return readCard(args.slice(1), env.HYPERNEO_DATA_DIR);
+  if (args[0] === 'remote') {
+    const { runRemoteCommand } = await import('./remote-cli.ts');
+    return runRemoteCommand(args.slice(1), env);
+  }
   if (args[0] === 'config') {
     const { runConfigCommand } = await import('./config-cli.ts');
     return runConfigCommand(args.slice(1), env);

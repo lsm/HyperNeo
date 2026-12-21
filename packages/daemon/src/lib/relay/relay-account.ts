@@ -1,0 +1,47 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { z } from 'zod';
+
+const account = z.object({
+  origin: z.string(),
+  accessToken: z.string().min(1).regex(/^\S+$/),
+  expiresAt: z.number(),
+});
+
+export function relayOrigin(value: string | undefined, test = process.env.NODE_ENV === 'test') {
+  if (!value || !URL.canParse(value)) return;
+  const url = new URL(value);
+  const loopback = test && url.hostname === '127.0.0.1';
+  if (url.username || url.password || value.replace(/\/$/, '') !== url.origin) return;
+  if (url.protocol === 'https:' && (!url.port || loopback)) return url;
+  if (loopback && url.protocol === 'http:') return url;
+}
+
+const accountPath = (directory: string) => join(directory, 'relay-account.json');
+
+export async function readRelayAccount(directory: string, origin: URL, tokenFile?: string) {
+  if (tokenFile) {
+    const token = (await readFile(tokenFile, 'utf8')).trim();
+    if (!token) throw new Error('Relay account token is empty');
+    return token;
+  }
+  const stored = account.parse(JSON.parse(await readFile(accountPath(directory), 'utf8')));
+  if (stored.origin !== origin.origin || stored.expiresAt <= Date.now()) {
+    throw new Error('Sign in to Relay again with hyperneo remote login');
+  }
+  return stored.accessToken;
+}
+
+export async function saveRelayAccount(directory: string, stored: z.infer<typeof account>) {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  const path = accountPath(directory);
+  const staged = `${path}.${randomUUID()}`;
+  await writeFile(staged, JSON.stringify(stored), { mode: 0o600, flag: 'wx', flush: true });
+  try {
+    await rename(staged, path);
+  } catch (error) {
+    await unlink(staged);
+    throw error;
+  }
+}
