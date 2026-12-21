@@ -37,6 +37,7 @@ export function NeoPublicationSession({
   const [source, setSource] = useState<NeoQuestionSource | null>();
   const [following, setFollowing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [noClaudeApp, setNoClaudeApp] = useState(false);
   const [ready, setReady] = useState<{ link: string; label: string } | null>(null);
   useEffect(() => {
     let current = true;
@@ -126,10 +127,15 @@ export function NeoPublicationSession({
           return;
         }
         if (!canOpen || following) return;
-        if (desktop && source && !source.daemon && opensInClaudeDesktop()) {
+        if (desktop && source && !source.daemon && !noClaudeApp && opensInClaudeDesktop()) {
           setRefusal(null);
-          void Promise.resolve(openInClaudeDesktop(source.id)).catch(() =>
-            setRefusal(t('session.loadFailed'))
+          void openInClaudeDesktop(source.id).then(
+            (handled) => {
+              if (handled) return;
+              setNoClaudeApp(true);
+              setRefusal(t('session.claudeAppMissing'));
+            },
+            () => setRefusal(t('session.loadFailed'))
           );
           return;
         }

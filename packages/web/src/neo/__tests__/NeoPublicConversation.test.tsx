@@ -173,49 +173,12 @@ describe('message preview references', () => {
 
 describe('publication session Open', () => {
   beforeEach(() => {
-    vi.stubGlobal('location', { ...window.location, hostname: 'laptop.example.test' });
+    vi.stubGlobal(
+      'matchMedia',
+      vi.fn((query: string) => ({ matches: query === '(any-pointer: coarse)' }))
+    );
   });
   afterEach(() => vi.unstubAllGlobals());
-
-  it('opens a Claude Desktop session in the Claude app from a browser on the daemon host', async () => {
-    const assign = vi.fn();
-    vi.stubGlobal('location', { ...window.location, hostname: 'localhost', assign });
-    const request = vi.fn(async () => ({
-      id: 'local_abc',
-      adapter: 'claude-desktop',
-      name: 'Named worker',
-      label: 'Named worker',
-      provider: 'claude-desktop',
-      link: null,
-    }));
-    const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
-      request,
-      onEvent: () => () => {},
-      onConnection: () => () => {},
-    } as never);
-    const openTab = vi.spyOn(window, 'open');
-    try {
-      render(
-        <NeoPublicConversation
-          conversation={conversation(
-            [],
-            [publication({ session: 'claude-desktop:local_abc', links: [] })]
-          )}
-          onOpenSession={vi.fn()}
-        />
-      );
-      fireEvent.click(await screen.findByRole('button', { name: 'Open session: Named worker' }));
-      expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
-      expect(openTab).not.toHaveBeenCalled();
-      expect(request).not.toHaveBeenCalledWith(
-        'operation.invoke',
-        expect.objectContaining({ name: 'neo.session.follow' })
-      );
-    } finally {
-      read.mockRestore();
-      openTab.mockRestore();
-    }
-  });
 
   it.each([
     ['worker', 'hyperneo', '/session/worker'],
@@ -1835,4 +1798,66 @@ describe('card under a Neo publication', () => {
     expect(screen.getAllByText(/Asked:/)).toHaveLength(1);
     expect(message(container, 'p2').queryByText(/Asked:/)).toBeNull();
   });
+});
+
+describe('publication session Open from a computer browser', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    [true, null],
+    [false, 'Claude Desktop did not open here. Tap Open again to use Remote Control.'],
+  ])(
+    'opens a Claude Desktop session in the Claude app from a computer browser (app %s)',
+    async (app, status) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn(() => ({ matches: false }))
+      );
+      const assign = vi.fn(() => {
+        if (app) window.dispatchEvent(new Event('blur'));
+      });
+      vi.stubGlobal('location', { ...window.location, assign });
+      const request = vi.fn(async () => ({
+        id: 'local_abc',
+        adapter: 'claude-desktop',
+        name: 'Named worker',
+        label: 'Named worker',
+        provider: 'claude-desktop',
+        link: null,
+      }));
+      const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+        request,
+        onEvent: () => () => {},
+        onConnection: () => () => {},
+      } as never);
+      const openTab = vi.spyOn(window, 'open');
+      try {
+        render(
+          <NeoPublicConversation
+            conversation={conversation(
+              [],
+              [publication({ session: 'claude-desktop:local_abc', links: [] })]
+            )}
+            onOpenSession={vi.fn()}
+          />
+        );
+        const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        fireEvent.click(button);
+        await vi.advanceTimersByTimeAsync(1500);
+        vi.useRealTimers();
+        expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
+        if (status) expect((await screen.findByRole('status')).textContent).toBe(status);
+        else expect(screen.queryByRole('status')).toBeNull();
+        expect(openTab).not.toHaveBeenCalled();
+        expect(request).not.toHaveBeenCalledWith(
+          'operation.invoke',
+          expect.objectContaining({ name: 'neo.session.follow' })
+        );
+      } finally {
+        read.mockRestore();
+        openTab.mockRestore();
+      }
+    }
+  );
 });
