@@ -1013,14 +1013,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { todo, ask } = context;
     let { target } = context;
     const routing = todo.named?.routing as
-      | { harder?: unknown; providerPinned?: boolean }
+      | { harder?: unknown; providerPinned?: boolean; providerNamed?: boolean }
       | undefined;
     let promotion;
     if (routing?.harder && target.verb === 'start' && ranker?.rankStart) {
       const draft = todo;
       const selected = await ranker.rankStart({
         draft,
-        providerNamed: !!routing.providerPinned,
+        providerNamed: !!routing.providerNamed,
         target: {
           ...target,
           provider: routing.providerPinned ? target.provider : undefined,

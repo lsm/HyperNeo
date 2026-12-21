@@ -263,6 +263,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   type Automatic = {
     automatic: true;
     providerPinned?: true;
+    providerNamed?: true;
     judgeTokens?: { input: number; output: number };
   };
   const rankings = new Map<
@@ -797,6 +798,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           ? {
               automatic: true,
               ...(provider ? { providerPinned: true } : {}),
+              ...(providerNamed ? { providerNamed: true } : {}),
               judgeTokens,
             }
           : undefined

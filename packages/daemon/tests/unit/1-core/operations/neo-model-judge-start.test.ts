@@ -130,6 +130,26 @@ describe('rankStart with the model judge', () => {
     ]);
   });
 
+  test('records providerNamed only when the caller named the provider', async () => {
+    const routing = pack(() => createJudge(1));
+    const recordFor = async (providerNamed: boolean) => {
+      const selected = await routing.rankStart!({
+        draft,
+        target: { ...target, provider: 'anthropic' },
+        providerNamed,
+        scope: {},
+      });
+      if ('reason' in selected) throw new Error(selected.reason);
+      return routing.routingFor!({
+        rankingId: selected.rankingId,
+        draft,
+        target: { ...target, ...selected },
+      });
+    };
+    expect(await recordFor(true)).toMatchObject({ providerPinned: true, providerNamed: true });
+    expect(await recordFor(false)).not.toHaveProperty('providerNamed');
+  });
+
   test('a named model keeps the pinned path and never calls the judge', async () => {
     const selected = await pack(() => createJudge(1)).rankStart!({
       draft,
