@@ -64,7 +64,43 @@ describe('createSessionScheduleOperations', () => {
       at: expect.any(Number),
       scheduleId: schedule.id,
       target: remote,
+      ownerSessionId: neo.sessionId,
     });
+  });
+
+  test('only local legacy reminders can infer the owner from their target', async () => {
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const local = { adapter: 'hyperneo', id: 'neo:root' };
+    for (const [sourceKind, destination, createdBySession, expected] of [
+      ['reminder', local, null, { ownerSessionId: local.id }],
+      ['reminder', { ...local, daemon: 'remote' }, null, {}],
+      ['reminder', local, 'worker', {}],
+      ['self_wake', local, local.id, {}],
+    ] as const) {
+      const { id } = scheduler.create({
+        sourceKind,
+        sourceId: crypto.randomUUID(),
+        target: destination,
+        createdBySession,
+        cadence: { kind: 'every', everyMs: 60000 },
+        nudgeEvery: 1,
+        note: 'Check progress',
+      });
+      const { cursor } = await read({});
+      expect(await call(registry, 'schedule.session.pause', { scheduleId: id })).toMatchObject({
+        ok: true,
+        schedule: { id, status: 'paused' },
+      });
+      expect((await read({ cursor })).marks).toEqual([
+        {
+          kind: 'schedule.changed',
+          at: expect.any(Number),
+          scheduleId: id,
+          target: destination,
+          ...expected,
+        },
+      ]);
+    }
   });
 
   test('creating, pausing, resuming and deleting a schedule each mark it on the activity stream', async () => {
@@ -77,7 +113,13 @@ describe('createSessionScheduleOperations', () => {
       const id = scheduleId ?? (result as { schedule: { id: string } }).schedule.id;
       page = await read({ cursor: page.cursor });
       expect(page.marks).toEqual([
-        { kind: 'schedule.changed', at: expect.any(Number), scheduleId: id, target },
+        {
+          kind: 'schedule.changed',
+          at: expect.any(Number),
+          scheduleId: id,
+          target,
+          ownerSessionId: neo.sessionId,
+        },
       ]);
       expect(notified).toContain('activity_marks');
       return id;

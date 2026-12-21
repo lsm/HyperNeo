@@ -88,12 +88,12 @@ export class SessionScheduleRepository {
     private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {}
 
-  private marked(id: string, write: () => boolean, target?: WorkRef): boolean {
+  private marked(id: string, write: () => boolean, schedule?: NewSessionSchedule): boolean {
     const changed = this.db.transaction(() => {
-      const owner = target ?? this.get(id)?.target;
+      const before = schedule ?? this.get(id);
       const done = write();
-      if (done && owner)
-        markActivity(this.db, { kind: 'schedule', key: id, owner, at: Date.now() });
+      if (done && before)
+        markActivity(this.db, { kind: 'schedule', key: id, schedule: before, at: Date.now() });
       return done;
     }, 'immediate')();
     if (changed) this.changes?.notifyChange('activity_marks');
@@ -213,7 +213,7 @@ export class SessionScheduleRepository {
             now,
             now
           ).changes > 0,
-      input.target
+      input
     );
     return this.get(id) as SessionSchedule;
   }
@@ -282,7 +282,7 @@ export class SessionScheduleRepository {
       last_outcome = 'sending', updated_at = ? WHERE id = ? AND status = 'active'
       AND pending_job_id IS ? AND last_message_id IS NOT ?`)
           .run(messageId, Date.now(), schedule.id, schedule.pendingJobId, messageId).changes > 0,
-      schedule.target
+      schedule
     );
   }
 
@@ -299,7 +299,7 @@ export class SessionScheduleRepository {
           schedule.id,
           messageId
         ).changes > 0,
-      schedule.target
+      schedule
     );
   }
 
@@ -381,7 +381,7 @@ export class SessionScheduleRepository {
             schedule.id,
             schedule.pendingJobId
           ).changes > 0,
-      schedule.target
+      schedule
     );
   }
 

@@ -1,5 +1,5 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { WorkRef } from '../../lib/drivers/types.ts';
+import type { SessionSchedule } from '@hyperneo/shared/types/session-schedule';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -7,26 +7,40 @@ import type { Database } from '../sqlite-compat.ts';
 export const ACTIVITY_MARK_KINDS = ['desktop', 'goal', 'schedule'] as const;
 
 type Mark = { key: string; at: number } & (
-  | { kind: 'desktop' | 'goal'; owner?: never }
-  | { kind: 'schedule'; owner: WorkRef }
+  | { kind: 'desktop' | 'goal' }
+  | {
+      kind: 'schedule';
+      schedule: Pick<SessionSchedule, 'target' | 'sourceKind' | 'createdBySession'>;
+    }
 );
+
+function activityOwner(mark: Mark) {
+  if (mark.kind !== 'schedule') return null;
+  const { sourceKind, createdBySession, target } = mark.schedule;
+  const local = target.adapter === 'hyperneo' && target.daemon === undefined;
+  const session = createdBySession ?? (local ? target.id : undefined);
+  const ownerSessionId =
+    sourceKind === 'reminder' && session && /^neo:[^:\s]+$/.test(session) ? session : undefined;
+  return JSON.stringify({ ...target, ownerSessionId });
+}
 
 /** @public */
 export const markActivity = (superpipe({})('work.activity.mark') as PipelineAPI)
   .input(['db', 'mark'])
+  .pipe(activityOwner, 'mark', 'owner')
   .pipe(
-    (db: Database, { kind, key, owner, at }: Mark) => {
+    (db: Database, { kind, key, at }: Mark, owner: string | null) => {
       db.prepare(`INSERT INTO activity_marks (kind, key, owner, change_seq, at)
         VALUES (?, ?, ?, (SELECT COALESCE(MAX(change_seq), 0) + 1 FROM activity_marks), ?)
         ON CONFLICT (kind, key) DO UPDATE SET
           owner = excluded.owner, change_seq = excluded.change_seq, at = excluded.at`).run(
         kind,
         key,
-        owner ? JSON.stringify(owner) : null,
+        owner ?? null,
         at
       );
     },
-    ['db', 'mark'],
+    ['db', 'mark', 'owner'],
     'done'
   )
   .end('done') as (db: Database, mark: Mark) => void;
