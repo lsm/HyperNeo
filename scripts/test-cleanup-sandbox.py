@@ -23,7 +23,7 @@ def sandbox_steps():
 
 
 class CleanupSandboxTests(unittest.TestCase):
-    def run_setup(self, source, dns_up):
+    def run_setup(self, source, dns_up, ubuntu_sources=True):
         with tempfile.TemporaryDirectory(prefix='cleanup-sandbox-') as directory:
             root = Path(directory)
             binaries = root / 'bin'
@@ -32,6 +32,11 @@ class CleanupSandboxTests(unittest.TestCase):
             mirrors.write_text('http://azure.archive.ubuntu.com/ubuntu/\n')
             sources = root / 'sources.list'
             sources.write_text('deb http://azure.archive.ubuntu.com/ubuntu noble main\n')
+            os_release = root / 'os-release'
+            os_release.write_text('VERSION_CODENAME=noble\n')
+            runner_sources = root / 'ubuntu.sources'
+            if ubuntu_sources:
+                runner_sources.touch()
             log = root / 'commands.log'
             programs = {
                 'apt-cache': '''printf 'apt-cache %s\\n' "$*" >> "$CI_TEST_LOG"''',
@@ -66,11 +71,17 @@ printf 'apt-get %s\\n' "$*" >> "$CI_TEST_LOG"''',
                 'CI_TEST_DNS_STATUS': '0' if dns_up else '1',
                 'CI_TEST_MIRRORS': str(mirrors),
                 'CI_TEST_LOG': str(log),
+                'CI_TEST_OS_RELEASE': str(os_release),
+                'CI_TEST_RUNNER_SOURCES': str(runner_sources),
                 'CI_TEST_SOURCES': str(sources),
             }
-            script = source.replace('/usr/bin/bwrap', str(binaries / 'bwrap'))
+            script = (
+                source.replace('/usr/bin/bwrap', str(binaries / 'bwrap'))
+                .replace('. /etc/os-release', '. "$CI_TEST_OS_RELEASE"')
+                .replace('-r /etc/apt/sources.list.d/ubuntu.sources', '-r "$CI_TEST_RUNNER_SOURCES"')
+            )
             result = subprocess.run(
-                ['bash', '-euo', 'pipefail', '-c', script],
+                ['bash', '-eo', 'pipefail', '-c', script],
                 env=environment, capture_output=True, text=True,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
@@ -93,12 +104,21 @@ printf 'apt-get %s\\n' "$*" >> "$CI_TEST_LOG"''',
                 self.assertIn('signed-by=/usr/share/keyrings/ubuntu-archive-keyring.gpg', sources)
                 self.assertIn('Dir::Etc::sourcelist=/etc/apt/sources.list.d/hyperneo-cleanup.list', commands)
 
-    def test_healthy_dns_keeps_the_runner_mirror_configuration(self):
+    def test_healthy_dns_uses_only_the_runner_ubuntu_sources(self):
         for step in sandbox_steps():
             with self.subTest(step=step):
                 mirrors, sources, commands = self.run_setup(step, dns_up=True)
                 self.assertEqual(mirrors, 'http://azure.archive.ubuntu.com/ubuntu/\n')
                 self.assertIn('http://azure.archive.ubuntu.com/ubuntu', sources)
+                options = '-o Dir::Etc::sourcelist=/etc/apt/sources.list.d/ubuntu.sources -o Dir::Etc::sourceparts=-'
+                self.assertIn(f'apt-get {options} update\n', commands)
+                self.assertIn(f'apt-cache {options} policy bubblewrap\n', commands)
+                self.assertIn(f'apt-get {options} install -y bubblewrap\n', commands)
+
+    def test_runner_without_ubuntu_sources_uses_default_configuration(self):
+        for step in sandbox_steps():
+            with self.subTest(step=step):
+                _, _, commands = self.run_setup(step, dns_up=True, ubuntu_sources=False)
                 self.assertNotIn('Dir::Etc::sourcelist', commands)
 
 
