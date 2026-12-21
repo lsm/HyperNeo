@@ -257,8 +257,9 @@ export function PairPhoneFlow({
           <>
             {flow.showQrHelp && (
               <p class="text-fg-muted">
-                For a QR code, open this page over HTTPS, for example with Tailscale Serve. If Relay
-                is connected, you can also open this page on the daemon’s computer.
+                If this daemon has pairing v2 enabled, you can get a QR code by opening this page
+                over HTTPS, for example with Tailscale Serve, or on the daemon’s computer when Relay
+                is connected.
               </p>
             )}
             <ol class="list-decimal space-y-3 pl-5">
