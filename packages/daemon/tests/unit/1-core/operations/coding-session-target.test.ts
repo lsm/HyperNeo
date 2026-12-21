@@ -61,6 +61,13 @@ function setup() {
       ).run(added.id, inRepo);
     return added;
   };
+  const desktop = (item: NeoTodo): NeoTodo => {
+    db.prepare('UPDATE neo_todos SET desktop_apps = ? WHERE id = ?').run(
+      JSON.stringify([{ bundleId: 'com.apple.TextEdit', name: 'TextEdit' }]),
+      item.id
+    );
+    return todos.getTodo(item.id)!;
+  };
   const worked = (
     item: NeoTodo,
     session: string,
@@ -79,7 +86,7 @@ function setup() {
     target: Parameters<typeof decideCodingSessionTarget>[2],
     lines?: CodingLines
   ) => decideCodingSessionTarget(db, item, target, lines);
-  return { db, todos, todo, worked, decide };
+  return { db, todos, todo, desktop, worked, decide };
 }
 
 describe('coding session target decision', () => {
@@ -312,5 +319,40 @@ describe('coding session target decision', () => {
   test('leaves a todo outside any coding repository to the target Neo chose', async () => {
     const { todo, decide } = setup();
     expect(await decide(todo('feature', ''), start('docs'))).toEqual({ value: start('docs') });
+  });
+
+  test('a desktop-control start keeps its target when routes prefer another line or hold it', async () => {
+    const { todo, desktop, decide } = setup();
+    const kinds: string[] = [];
+    expect(await decide(desktop(todo()), glm, routed(kinds, true))).toEqual({ value: glm });
+    const routes = [
+      { kind: 'coding.write', lines: [{ provider: 'anthropic', model: 'claude-opus-5-5' }] },
+    ];
+    expect(
+      await decide(desktop(todo('other')), glm, driverCodingLines(catalog, { routes }, kinds))
+    ).toEqual({ value: glm });
+    expect(kinds).toEqual([]);
+  });
+
+  test('a desktop-control start with no model leaves the choice to the desktop list', async () => {
+    const { db, todo, desktop, decide } = setup();
+    saveWrite(db, 'glm-6', 'high');
+    const kinds: string[] = [];
+    expect(await decide(desktop(todo()), bare, routed(kinds, true))).toEqual({ value: bare });
+    expect(kinds).toEqual([]);
+  });
+
+  test('a todo whose desktop control is turned off is routed like any worker', async () => {
+    const { db, todo, desktop, decide } = setup();
+    const off = desktop(todo());
+    db.prepare('UPDATE neo_todos SET named = ? WHERE id = ?').run(
+      JSON.stringify({ desktopControl: false }),
+      off.id
+    );
+    const kinds: string[] = [];
+    expect(
+      await decide({ ...off, named: { desktopControl: false } }, glm, routed(kinds, true))
+    ).toMatchObject({ value: opus });
+    expect(kinds).toEqual([`coding.write ${repo}`]);
   });
 });
