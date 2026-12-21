@@ -57,17 +57,20 @@ async function authorizeDevice({ origin, clientId, present, signal }: Login) {
   const code = parsed.data;
   const page = new URL('/oauth/device', origin).href;
   if (code.verification_uri !== page) throw new Error('Relay returned an unexpected sign-in page');
+  const issuedAt = performance.now();
   present(page, code.user_code);
-  return { code, deadline: performance.now() + code.expires_in * 1000 };
+  return { code, issuedAt };
 }
 
 async function awaitDeviceToken(
-  { code, deadline }: Awaited<ReturnType<typeof authorizeDevice>>,
+  { code, issuedAt }: Awaited<ReturnType<typeof authorizeDevice>>,
   { origin, clientId, signal }: Login
 ) {
+  const deadline = issuedAt + code.expires_in * 1000;
   let interval = code.interval * 1000;
-  while (performance.now() + interval < deadline) {
-    await wait(interval, undefined, { signal });
+  let nextPoll = issuedAt + interval;
+  while (nextPoll <= deadline) {
+    await wait(Math.ceil(nextPoll - performance.now()), undefined, { signal });
     const response = await post(
       origin,
       '/oauth/token',
@@ -96,6 +99,11 @@ async function awaitDeviceToken(
       default:
         throw new Error('Relay could not complete sign-in. Run hyperneo remote login to retry.');
     }
+    nextPoll = performance.now() + interval;
+  }
+  const remaining = Math.ceil(deadline - performance.now());
+  if (remaining > 0) {
+    await wait(remaining, undefined, { signal });
   }
   throw new Error('Relay sign-in expired. Run hyperneo remote login to get a new code.');
 }
