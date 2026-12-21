@@ -13,51 +13,27 @@ import { NeoClampedText } from './NeoClampedText.tsx';
 import { type CardAnswer, QuestionBox } from './NeoAskTodos.tsx';
 import { neoCardClass, NeoMoreIcon, neoPlainClass } from './NeoCardParts.tsx';
 import { neoNow, neoRelativeTime } from './neo-time.ts';
+import {
+  type GoalQuestion,
+  type GoalRound,
+  type GoalStep,
+  type GoalState,
+  type GoalRow,
+  type Group,
+  type Dot,
+  openQuestions,
+  openSteps,
+  groupOf,
+  statusOf,
+} from './goal-status.ts';
 import { NeoWorkEmpty } from './NeoWorkEmpty.tsx';
 
-type GoalPlace = 'human' | 'thinking' | 'think' | 'wait';
-type GoalQuestion = {
-  id: string;
-  text: string;
-  askedAt: number;
-  answeredAt: number | null;
-  answer: string | null;
-  cardId: string | null;
-};
-type GoalRound = {
-  id: string;
-  number: number;
-  startedAt: number;
-  outcome: string | null;
-  note: string;
-};
-type GoalStep = {
-  id: string;
-  roundId: string | null;
-  sinkRef: string | null;
-  title: string;
-  status: 'open' | 'settled';
-  working: boolean;
-  note: string;
-  outcome: 'done' | 'failed' | 'dropped' | null;
-  handoff: string | null;
-};
-type GoalState = {
-  place: GoalPlace | null;
-  questions: GoalQuestion[];
-  rounds: GoalRound[];
-  steps: GoalStep[];
-};
-type GoalRow = { goal: SessionGoal; state: GoalState; cards: NeoQuestionEntry[] };
-type Group = 'needs' | 'progress' | 'paused' | 'finished';
 type Open = (id: string) => void;
 type Answer = {
   disabled?: boolean;
   onAnswer?: (questionId: string, answer: CardAnswer) => Promise<void> | void;
   onReply?: (question: NeoQuestionEntry) => void;
 };
-type Dot = 'deciding' | 'working' | 'idle';
-
 async function read<T>(name: OperationName, input: unknown): Promise<T> {
   return requireAccepted(
     await invokeOperation<T | OperationRejection>(await connectionManager.getHub(), name, input)
@@ -75,8 +51,6 @@ async function readCard(question: GoalQuestion): Promise<NeoQuestionEntry | null
   const card = result.entry.questions.find((card) => card.id === id && card.state === 'open');
   return card ? fromMatterOwner(card) : null;
 }
-
-const openQuestions = (state: GoalState) => state.questions.filter((q) => q.answeredAt === null);
 
 async function readCards(state: GoalState) {
   const cards = await Promise.all(openQuestions(state).map(readCard));
@@ -111,14 +85,6 @@ function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
     return was && JSON.stringify(was) === JSON.stringify(row) ? was : row;
   });
 }
-const openSteps = (state: GoalState) => state.steps.filter((step) => step.status === 'open');
-
-function groupOf({ goal, state }: GoalRow): Group {
-  if (goal.status === 'completed' || goal.status === 'archived') return 'finished';
-  if (goal.status === 'paused') return 'paused';
-  return state.place === 'human' || openQuestions(state).length ? 'needs' : 'progress';
-}
-
 const lastRoundAt = ({ goal, state }: GoalRow) => state.rounds[0]?.startedAt ?? goal.updatedAt;
 const order: Record<Group, (a: GoalRow, b: GoalRow) => number> = {
   needs: (a, b) =>
@@ -128,28 +94,6 @@ const order: Record<Group, (a: GoalRow, b: GoalRow) => number> = {
   finished: (a, b) =>
     (b.goal.completedAt ?? b.goal.updatedAt) - (a.goal.completedAt ?? a.goal.updatedAt),
 };
-
-function statusOf({ goal, state }: GoalRow): { text: string; label?: boolean; dot?: Dot } {
-  if (goal.status === 'completed') return { text: t('goals.status.completed') };
-  if (goal.status === 'archived') return { text: t('goals.status.stopped') };
-  if (goal.status === 'paused') return { text: t('goals.status.paused') };
-  if (!goal.planner) return { text: t('goals.status.legacy') };
-  if (state.place === 'human' || openQuestions(state).length)
-    return { text: t('goals.status.needsAnswer'), label: true };
-  const open = openSteps(state);
-  if (state.place !== 'wait' || !open[0])
-    return { text: t('goals.status.deciding'), dot: 'deciding' };
-  const working = open.filter((step) => step.working);
-  if (working.length)
-    return {
-      text: `${t(working.length === 1 ? 'goals.status.running1' : 'goals.status.running', { n: working.length })} · ${open[0].title}`,
-      dot: 'working',
-    };
-  return {
-    text: `${t('goals.status.waitingOn')} ${open[0].title}${open[0].note ? `: ${open[0].note}` : ''}`,
-    dot: 'idle',
-  };
-}
 
 function when(at: number) {
   return neoRelativeTime(at, neoNow.value, locale.value)?.label ?? '';
