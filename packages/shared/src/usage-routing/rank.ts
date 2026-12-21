@@ -69,6 +69,7 @@ export interface RankInput {
   availability: Readonly<Record<string, Availability | undefined>>;
   now: number;
   byRoom?: boolean;
+  keepSpent?: boolean;
 }
 
 export const usesProviderLogin = (line: NeoLine) =>
@@ -233,6 +234,7 @@ function skipReason(line: NeoLine, stopAt: number | undefined, input: RankInput)
         : new Date(hold.retryAt).toISOString()
     }`;
   const percent = usedPercent(input.usage[loginOf(line)], input.now);
+  if (input.keepSpent) return null;
   if (percent !== null && percent >= 100) return 'usage exhausted';
   if (percent !== null && stopAt !== undefined && percent > stopAt)
     return `over stopAtPercent ${stopAt}`;

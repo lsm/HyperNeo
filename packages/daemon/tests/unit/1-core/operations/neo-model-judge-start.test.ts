@@ -222,6 +222,14 @@ describe('rankStart with the model judge', () => {
     const warning = 'warning' in selected ? selected.warning : undefined;
     expect(warning).toContain('anthropic usage is low');
     expect(warning).toContain('Other work is going to anthropic-codex');
+    providers.anthropic = withUsage(100, 6);
+    const spent = await routing.rankStart!({
+      draft,
+      target: { ...target, provider: 'anthropic' },
+      scope: {},
+    });
+    expect(spent).toMatchObject({ provider: 'anthropic' });
+    expect('warning' in spent ? spent.warning : '').toContain('a window is used up');
     const quiet = await routing.rankStart!({
       draft,
       target: { ...target, provider: 'anthropic-codex' },

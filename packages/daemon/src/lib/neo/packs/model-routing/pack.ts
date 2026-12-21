@@ -370,6 +370,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       | {
           catalog?: Choice['models'];
           pinned?: 'model' | 'effort';
+          named?: boolean;
           peers?: Map<string, Adapters>;
         }
       | undefined
@@ -393,6 +394,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     const choice: Choice = {
       ...input,
       ...task,
+      keepSpent: task.named,
       models: task.catalog ?? models,
       tiers: tiers.map((entry) => ({ ...entry, id: id(entry) })),
       catalogPrefs,
@@ -424,7 +426,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
   ) => {
     const first = ranking.ranked[0]?.line;
     const row = first && ranking.usage?.find((entry) => entry.login === loginOf(first));
-    if (!row?.runsOutBeforeReset) return undefined;
+    const spent = row?.windows.some((window) => window.percentUsed >= 100);
+    if (!row || !(row.runsOutBeforeReset || spent)) return undefined;
     const alternative = await startRank(
       {
         ...input,
@@ -439,7 +442,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           )
         : [];
     const going = [...new Set(others.filter((id) => id !== provider))].slice(0, 3);
-    return `${provider} usage is low: at this pace it runs out before its reset (${Math.round(row.projectedPercentAtReset ?? 0)}% of the window by then). Used as named. Other work is going to ${going.length ? going.join(', ') : 'no other provider'}.`;
+    return `${provider} usage is low: ${spent ? 'a window is used up' : `at this pace it runs out before its reset (${Math.round(row.projectedPercentAtReset ?? 0)}% of the window by then)`}. Used as named. Other work is going to ${going.length ? going.join(', ') : 'no other provider'}.`;
   };
 
   const rank = (superpipe({})('neo.model.rank') as PipelineAPI)
@@ -726,6 +729,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
       catalog,
       peers,
       pinned: target.effort ? 'effort' : model ? 'model' : undefined,
+      named: !!provider,
     });
     let ranking = ranked;
     let judgeTokens;
