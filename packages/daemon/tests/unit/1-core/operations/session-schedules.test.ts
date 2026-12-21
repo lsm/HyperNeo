@@ -232,14 +232,15 @@ describe('session schedules', () => {
     const refused = async () => {
       const before = scheduler.repo.get(schedule.id);
       const jobsBefore = pending();
-      for (const caller of [
-        { ...neo, sessionId: 'neo:other' },
-        { ...neo, cloneSessionId: 'neo:clone:helper' },
-        { ...neo, sessionId: undefined },
-      ]) {
-        for (const action of ['pause', 'resume', 'delete']) {
-          expect(await call(`schedule.session.${action}`, input, caller)).toEqual(missing);
-        }
+      const helper = { ...neo, cloneSessionId: 'neo:clone:helper' };
+      for (const action of ['pause', 'resume', 'delete']) {
+        const name = `schedule.session.${action}`;
+        expect(await call(name, input, helper)).toMatchObject({
+          kind: 'failed',
+          code: 'forbidden',
+        });
+        expect(await call(name, input, { ...neo, sessionId: 'neo:other' })).toEqual(missing);
+        expect(await call(name, input, { ...neo, sessionId: undefined })).toEqual(missing);
       }
       expect(scheduler.repo.get(schedule.id)).toEqual(before);
       expect(pending()).toEqual(jobsBefore);
