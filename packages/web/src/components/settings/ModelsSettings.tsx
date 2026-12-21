@@ -1,5 +1,5 @@
 import { fitThinking, supportedThinking, THINKING_LABELS } from '@hyperneo/shared/thinking';
-import { NeoFrontSettings } from './NeoFrontSettings.tsx';
+import { NeoFrontSettings, setFastReplies } from './NeoFrontSettings.tsx';
 import { MODEL_LIST_REQUEST_TIMEOUT_MS } from '@hyperneo/shared/provider';
 import {
   ModelChevronUpIcon as ChevronUpIcon,
@@ -518,6 +518,7 @@ function FrontModelSettings({
   const fallbacks: NeoModelEntry[] = preference?.fallbacks ?? [];
   const [picker, setPicker] = useState(false);
   const [addFallback, setAddFallback] = useState(false);
+  const [turnOnAfterPick, setTurnOnAfterPick] = useState(false);
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
   const [error, setError] = useState('');
@@ -548,10 +549,12 @@ function FrontModelSettings({
         }
       );
       if (!result.ok) throw new Error(result.reason ?? 'Could not save the fast reply model.');
+      if (turnOnAfterPick) await setFastReplies(true);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the fast reply model.');
     } finally {
       savingRef.current = false;
+      setTurnOnAfterPick(false);
       setSaving(false);
     }
   }
@@ -575,110 +578,94 @@ function FrontModelSettings({
       providerAuthStatuses={providerAuthStatuses}
       excludeModels={[]}
       selectionDisabled={busy}
-      onClose={() => setPicker(false)}
+      onClose={() => {
+        setPicker(false);
+        setTurnOnAfterPick(false);
+      }}
       onSelect={save}
     />
   );
-  if (!enabled)
-    return (
-      <div class="space-y-2 rounded-xl border border-line bg-surface px-4 py-3 sm:px-5">
-        <div class="flex min-w-0 items-center justify-between gap-3">
-          <div class="min-w-0">
-            <h4 class="text-sm font-semibold text-fg">Fast reply model</h4>
-            <p class="mt-1 truncate text-xs text-fg-muted">
-              {preference
-                ? `${findSameModel(allModels, preference)?.name ?? preference.model} · ${getProviderLabel(preference.provider)} · used when Fast replies is on`
-                : 'Choose one before turning on Fast replies.'}
-            </p>
-          </div>
-          <Button
-            aria-label="Choose fast reply model"
-            variant="secondary"
-            size="sm"
-            disabled={busy}
-            onClick={() => setPicker(true)}
-          >
-            {preference ? 'Change model' : 'Choose model'}
-          </Button>
-        </div>
-        {errorText}
-        {modelPicker}
-      </div>
-    );
   return (
     <div class="space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
-      <div class="border-b border-line pb-4">
-        <h4 class="text-sm font-semibold text-fg">Fast reply model</h4>
-        <p class="mt-1 text-xs leading-relaxed text-fg-muted">
-          Answers your messages first and hands work to Neo.
-        </p>
-      </div>
-      {preference ? (
-        <ModelRow
-          heading="Model"
-          name={findSameModel(allModels, preference)?.name ?? preference.model}
-          provider={getProviderLabel(preference.provider)}
-          pickLabel="Choose fast reply model"
-          disabled={busy}
-          onPick={() => setPicker(true)}
-          thinking={{
-            saved: preference.thinkingLevel,
-            label: 'fast reply model thinking',
-            capability: loading ? null : (findSameModel(allModels, preference) ?? preference),
-            onChange: (level) => {
-              void save({ id: preference.model, provider: preference.provider }, level);
-            },
-          }}
-        />
-      ) : (
-        <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPicker(true)}>
-          Choose fast reply model
-        </Button>
-      )}
-      {preference && (
-        <div class="space-y-3 border-t border-line pt-4">
-          {fallbacks.length > 0 && (
-            <div class="text-xs font-medium text-fg-muted">Fallback models · tried in order</div>
+      <NeoFrontSettings
+        embedded
+        onNeedModel={() => {
+          setTurnOnAfterPick(true);
+          setPicker(true);
+        }}
+      />
+      {enabled && (
+        <div class="space-y-4 border-t border-line pt-4">
+          {preference ? (
+            <ModelRow
+              heading="Model"
+              name={findSameModel(allModels, preference)?.name ?? preference.model}
+              provider={getProviderLabel(preference.provider)}
+              pickLabel="Choose fast reply model"
+              disabled={busy}
+              onPick={() => setPicker(true)}
+              thinking={{
+                saved: preference.thinkingLevel,
+                label: 'fast reply model thinking',
+                capability: loading ? null : (findSameModel(allModels, preference) ?? preference),
+                onChange: (level) => {
+                  void save({ id: preference.model, provider: preference.provider }, level);
+                },
+              }}
+            />
+          ) : (
+            <Button variant="secondary" size="sm" disabled={busy} onClick={() => setPicker(true)}>
+              Choose fast reply model
+            </Button>
           )}
-          <FallbackChainEditor
-            models={fallbacks}
-            availableModels={allModels}
-            isUpdating={busy}
-            onRemove={(index) => saveFallbacks(fallbacks.filter((_, i) => i !== index))}
-            onMove={(index, direction) => {
-              const next = [...fallbacks];
-              const other = index + (direction === 'up' ? -1 : 1);
-              [next[index], next[other]] = [next[other], next[index]];
-              saveFallbacks(next);
-            }}
-            controls={(entry, index) => (
-              <label class="flex items-center gap-2 text-xs text-fg-muted">
-                <span>Thinking</span>
-                <FallbackThinkingSelect
-                  saved={entry.thinkingLevel ?? 'off'}
-                  label={`fast reply fallback ${index + 1} thinking`}
-                  capability={loading ? null : (findSameModel(allModels, entry) ?? entry)}
-                  disabled={busy}
-                  inherits={false}
-                  onChange={(level = 'off') =>
-                    saveFallbacks(
-                      fallbacks.map((item, i) =>
-                        i === index ? { ...item, thinkingLevel: level } : item
-                      )
-                    )
-                  }
-                />
-              </label>
-            )}
-          />
-          <Button
-            variant="secondary"
-            size="xs"
-            disabled={busy || fallbacks.length >= 10}
-            onClick={() => setAddFallback(true)}
-          >
-            Add fast reply fallback
-          </Button>
+          {preference && (
+            <div class="space-y-3 border-t border-line pt-4">
+              {fallbacks.length > 0 && (
+                <div class="text-xs font-medium text-fg-muted">
+                  Fallback models · tried in order
+                </div>
+              )}
+              <FallbackChainEditor
+                models={fallbacks}
+                availableModels={allModels}
+                isUpdating={busy}
+                onRemove={(index) => saveFallbacks(fallbacks.filter((_, i) => i !== index))}
+                onMove={(index, direction) => {
+                  const next = [...fallbacks];
+                  const other = index + (direction === 'up' ? -1 : 1);
+                  [next[index], next[other]] = [next[other], next[index]];
+                  saveFallbacks(next);
+                }}
+                controls={(entry, index) => (
+                  <label class="flex items-center gap-2 text-xs text-fg-muted">
+                    <span>Thinking</span>
+                    <FallbackThinkingSelect
+                      saved={entry.thinkingLevel ?? 'off'}
+                      label={`fast reply fallback ${index + 1} thinking`}
+                      capability={loading ? null : (findSameModel(allModels, entry) ?? entry)}
+                      disabled={busy}
+                      inherits={false}
+                      onChange={(level = 'off') =>
+                        saveFallbacks(
+                          fallbacks.map((item, i) =>
+                            i === index ? { ...item, thinkingLevel: level } : item
+                          )
+                        )
+                      }
+                    />
+                  </label>
+                )}
+              />
+              <Button
+                variant="secondary"
+                size="xs"
+                disabled={busy || fallbacks.length >= 10}
+                onClick={() => setAddFallback(true)}
+              >
+                Add fast reply fallback
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {errorText}
@@ -1392,9 +1379,8 @@ export function ModelsSettings({ neoOnly = false }: { neoOnly?: boolean } = {}) 
             {loadError.message}
           </p>
         )}
-        <NeoFrontSettings />
         <div class="grid items-start gap-4">
-          <section aria-label="Fast reply model">
+          <section aria-label="Fast replies">
             <FrontModelSettings
               groupedModels={groupedModels}
               providerAuthStatuses={providerAuthStatuses}

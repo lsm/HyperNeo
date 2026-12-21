@@ -444,7 +444,7 @@ test('the Neo card offers one add action and clears fallbacks only when some are
   expect(ui.getByText(/Compaction limits are in thousands of tokens/)).toBeTruthy();
 });
 
-test('with Fast replies off the fast reply card is one line with no thinking or fallbacks', async () => {
+test('with Fast replies off the card shows only its switch', async () => {
   (globalSettings as { value: GlobalSettings | null }).value = {
     neo: {
       preferences: primary,
@@ -452,28 +452,33 @@ test('with Fast replies off the fast reply card is one line with no thinking or 
     },
   } as GlobalSettings;
   await editor();
-  const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
-  expect(front.getByText(/used when Fast replies is on/)).toBeTruthy();
-  expect(front.getByRole('button', { name: 'Choose fast reply model' })).toBeTruthy();
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
+  expect(front.getByRole('checkbox', { name: 'Fast replies' })).toBeTruthy();
+  expect(front.queryAllByRole('button')).toHaveLength(0);
   expect(front.queryByLabelText('fast reply model thinking')).toBeNull();
-  expect(front.queryByRole('button', { name: 'Add fast reply fallback' })).toBeNull();
 });
 
-test('with Fast replies off and no model the card asks for one before turning them on', async () => {
+test('turning on Fast replies without a model picks one first, then turns them on', async () => {
   (globalSettings as { value: GlobalSettings | null }).value = {
     neo: { preferences: primary },
   } as GlobalSettings;
   await editor();
-  const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
-  expect(front.getByText('Choose one before turning on Fast replies.')).toBeTruthy();
-  fireEvent.click(front.getByRole('button', { name: 'Choose fast reply model' }));
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
+  const toggle = front.getByRole('checkbox', { name: 'Fast replies' }) as HTMLInputElement;
+  fireEvent.click(toggle);
+  expect(request).not.toHaveBeenCalledWith('operation.invoke', {
+    name: 'neo.front.set',
+    input: { enabled: true },
+  });
   fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
-      name: 'neo.front.model.set',
-      input: { model: 'glm-5', provider: 'glm', thinkingLevel: 'off' },
+      name: 'neo.front.set',
+      input: { enabled: true },
     })
   );
+  const calls = request.mock.calls.map(([, call]) => call.name);
+  expect(calls.indexOf('neo.front.model.set')).toBeLessThan(calls.indexOf('neo.front.set'));
 });
 
 test('clearing fallbacks saves immediately and leaves primary untouched', async () => {
@@ -690,7 +695,7 @@ async function frontEditor() {
 
 test('stacks the fast reply and Neo model settings in one column at every width', async () => {
   await frontEditor();
-  const front = screen.getByRole('region', { name: 'Fast reply model' });
+  const front = screen.getByRole('region', { name: 'Fast replies' });
   const neo = screen.getByRole('region', { name: 'Neo models' });
   const column = front.parentElement!;
   expect(neo.parentElement).toBe(column);
@@ -699,7 +704,7 @@ test('stacks the fast reply and Neo model settings in one column at every width'
 
 test('chooses a separate provider/model through the targeted front operation', async () => {
   await frontEditor();
-  const convo = within(screen.getByRole('region', { name: 'Fast reply model' }));
+  const convo = within(screen.getByRole('region', { name: 'Fast replies' }));
   fireEvent.click(convo.getByRole('button', { name: 'Choose fast reply model' }));
   fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
   await waitFor(() =>
@@ -721,7 +726,7 @@ test.each(['refused', 'failed'])(
       return { ok: false, reason: 'Unavailable model' };
     });
     await frontEditor();
-    const convo = within(screen.getByRole('region', { name: 'Fast reply model' }));
+    const convo = within(screen.getByRole('region', { name: 'Fast replies' }));
     fireEvent.click(convo.getByRole('button', { name: 'Choose fast reply model' }));
     fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
     expect((await convo.findByRole('alert')).textContent).toBeTruthy();
@@ -732,7 +737,7 @@ test.each(['refused', 'failed'])(
 
 test('adds a fast reply fallback through the targeted front operation', async () => {
   await frontEditor();
-  const convo = within(screen.getByRole('region', { name: 'Fast reply model' }));
+  const convo = within(screen.getByRole('region', { name: 'Fast replies' }));
   fireEvent.click(convo.getByRole('button', { name: 'Add fast reply fallback' }));
   fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
   await waitFor(() =>
@@ -757,14 +762,13 @@ test('primary model groups visibly labeled thinking controls', async () => {
   expect(ui.getAllByText('Thinking').length).toBeGreaterThan(0);
 });
 
-test('the mode switch sits above the separate Front and Neo sections', async () => {
+test('the Fast replies switch and its model share one card apart from Neo', async () => {
   await frontEditor();
-  const convo = screen.getByRole('region', { name: 'Fast reply model' });
+  const convo = screen.getByRole('region', { name: 'Fast replies' });
   const neo = screen.getByRole('region', { name: 'Neo models' });
   expect(neo.contains(convo)).toBe(false);
   expect(convo.contains(neo)).toBe(false);
-  expect(screen.getByRole('checkbox', { name: 'Fast replies' })).toBeTruthy();
-  expect(within(convo).queryByRole('checkbox')).toBeNull();
+  expect(within(convo).getByRole('checkbox', { name: 'Fast replies' })).toBeTruthy();
   expect(within(convo).getByRole('button', { name: 'Choose fast reply model' })).toBeTruthy();
   expect(within(neo).queryByRole('button', { name: 'Choose fast reply model' })).toBeNull();
 });
@@ -798,7 +802,7 @@ test('Front saves thinking from the saved model when its provider is absent from
     })),
   });
   await frontEditor();
-  const front = within(screen.getByRole('region', { name: 'Fast reply model' }));
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
   fireEvent.change(front.getByLabelText('fast reply model thinking'), {
     target: { value: 'low' },
   });
