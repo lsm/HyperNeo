@@ -9,6 +9,7 @@ import {
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
+import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -26,6 +27,7 @@ describe('createSessionScheduleOperations', () => {
     db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
+    reserveNeoConversation(db, 'root', 1);
     notified = [];
     gatewayFor(db).onChanges = (changes) => notified.push(...changes.map(({ table }) => table));
     scheduler = new SessionScheduler(db, new JobQueueRepository(db), {
@@ -34,8 +36,8 @@ describe('createSessionScheduleOperations', () => {
   });
   afterEach(() => db.close());
 
-  const call = async (registry: OperationRegistry, name: string, input: unknown) => {
-    const outcome = await invokeOperation(registry, name, input, neo);
+  const call = async (registry: OperationRegistry, name: string, input: unknown, caller = neo) => {
+    const outcome = await invokeOperation(registry, name, input, caller);
     return (outcome.kind === 'completed' ? outcome.value : outcome) as {
       schedule: { id: string };
     };
@@ -87,7 +89,14 @@ describe('createSessionScheduleOperations', () => {
         note: 'Check progress',
       });
       const { cursor } = await read({});
-      expect(await call(registry, 'schedule.session.pause', { scheduleId: id })).toMatchObject({
+      expect(
+        await call(
+          registry,
+          'schedule.session.pause',
+          { scheduleId: id },
+          { source: 'rpc', principal: 'local' }
+        )
+      ).toMatchObject({
         ok: true,
         schedule: { id, status: 'paused' },
       });
