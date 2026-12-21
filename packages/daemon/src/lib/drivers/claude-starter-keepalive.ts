@@ -10,7 +10,7 @@ import {
   sendClaudeMessage,
 } from './claude-desktop-adapter.ts';
 import { isStarterRecord, starterFolder } from './claude-session-starter.ts';
-import type { WorkCallContext } from './types.ts';
+import type { DriverCheck, WorkCallContext } from './types.ts';
 
 export const STARTER_KEEPALIVE_AFTER_MS = 25 * 60_000;
 export const STARTER_KEEPALIVE_MESSAGE = 'Reply only: ok';
@@ -102,13 +102,10 @@ export function createStarterKeepalive(effects: {
       .finally(() => {
         checking = undefined;
       }));
-  const timer = setInterval(() => void check(), CHECK_MS);
-  timer.unref?.();
   return {
     check,
     close: async () => {
       closed = true;
-      clearInterval(timer);
     },
   };
 }
@@ -147,15 +144,15 @@ export async function readStarterKeepaliveFacts(
   };
 }
 
-export function startStarterKeepalive(deps: ClaudeDesktopAdapterDeps) {
-  if (process.env.NODE_ENV === 'test') return async () => {};
+export function starterKeepaliveChecks(deps: ClaudeDesktopAdapterDeps): DriverCheck[] {
+  if (process.env.NODE_ENV === 'test') return [];
   const cache: ClaudeRecordCache = new Map();
   const context: WorkCallContext = {
     from: `session:${deps.machine}-starter-keepalive`,
     caller: { source: 'internal' },
     noReply: true,
   };
-  return createStarterKeepalive({
+  const keepalive = createStarterKeepalive({
     read: () => readStarterKeepaliveFacts(deps, cache),
     send: async (record) => {
       const live = await deps.liveSessions();
@@ -176,5 +173,6 @@ export function startStarterKeepalive(deps: ClaudeDesktopAdapterDeps) {
       }
       return true;
     },
-  }).close;
+  });
+  return [keepalive];
 }

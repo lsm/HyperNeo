@@ -2,6 +2,7 @@ import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { DriverCheck } from '../drivers/types.ts';
 import { Logger } from '../logger.ts';
 import type { NeoService } from './service.ts';
 
@@ -19,8 +20,12 @@ export async function scheduleDriverRefresh(queue: JobQueueRepository): Promise<
   });
 }
 
+function startDriverChecks(checks: readonly DriverCheck[]): void {
+  for (const driver of checks) void driver.check();
+}
+
 export const refreshNeoDriverWork = (superpipe({})('neo-driver-refresh') as PipelineAPI)
-  .input(['queue', 'service'])
+  .input(['queue', 'service', 'checks'])
   .pipe(scheduleDriverRefresh, 'queue')
   .pipe(
     (service: NeoService) =>
@@ -28,11 +33,21 @@ export const refreshNeoDriverWork = (superpipe({})('neo-driver-refresh') as Pipe
     'service'
   )
   .pipe(
-    async (service: NeoService) => ({ refreshed: await service.refreshDriverWork() }),
+    async (service: NeoService) => (await Promise.allSettled([service.refreshDriverWork()]))[0],
     'service',
+    'todos'
+  )
+  .pipe(startDriverChecks, 'checks')
+  .pipe(
+    (todos: PromiseSettledResult<boolean>) => {
+      if (todos.status === 'rejected') throw todos.reason;
+      return { refreshed: todos.value };
+    },
+    'todos',
     'result'
   )
   .endAsync('result') as (
   queue: JobQueueRepository,
-  service: NeoService
+  service: NeoService,
+  checks: readonly DriverCheck[]
 ) => Promise<{ refreshed: boolean }>;

@@ -11,9 +11,9 @@ import {
   locateClaudeTranscript,
 } from './claude-desktop-adapter.ts';
 import { readTailLines } from './transcript-tail.ts';
+import type { DriverCheck } from './types.ts';
 
 export const BACKGROUND_IDLE_STOP_MS = 30 * 60_000;
-const CHECK_MS = 60_000;
 const TRANSCRIPT_TAIL_BYTES = 2 * 1024 * 1024;
 const log = new Logger('claude-background-idle-stop');
 
@@ -82,8 +82,8 @@ async function readBackgroundIdleFacts(
   };
 }
 
-export function startBackgroundIdleStop(deps: ClaudeDesktopAdapterDeps) {
-  if (process.env.NODE_ENV === 'test') return async () => {};
+export function backgroundIdleChecks(deps: ClaudeDesktopAdapterDeps): DriverCheck[] {
+  if (process.env.NODE_ENV === 'test') return [];
   const cache: ClaudeRecordCache = new Map();
   const verbs = claudeBackgroundVerbs(deps);
   let checking: Promise<void> | undefined;
@@ -105,7 +105,5 @@ export function startBackgroundIdleStop(deps: ClaudeDesktopAdapterDeps) {
       .finally(() => {
         checking = undefined;
       }));
-  const timer = setInterval(() => void check(), CHECK_MS);
-  timer.unref?.();
-  return async () => clearInterval(timer);
+  return [{ check }];
 }

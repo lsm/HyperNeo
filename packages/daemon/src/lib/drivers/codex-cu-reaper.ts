@@ -3,6 +3,7 @@ import { promisify } from 'node:util';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { Logger } from '../logger.ts';
+import type { DriverCheck } from './types.ts';
 
 const NAME = 'Codex Computer Use interaction';
 const IDLE_MS = 300_000;
@@ -124,20 +125,17 @@ export function createCuChecker(effects: Effects) {
       .finally(() => {
         checking = undefined;
       }));
-  const timer = setInterval(() => void check(), 60_000);
-  timer.unref?.();
   return {
     check,
     close: async () => {
       closed = true;
-      clearInterval(timer);
     },
   };
 }
 
-export function startCuChecker(auto: () => boolean) {
-  if (process.platform !== 'darwin' || process.env.NODE_ENV === 'test') return async () => {};
-  return createCuChecker({
+export function cuChecks(auto: () => boolean): DriverCheck[] {
+  if (process.platform !== 'darwin' || process.env.NODE_ENV === 'test') return [];
+  const checker = createCuChecker({
     read: readObservation,
     auto,
     signal: (pid) => process.kill(pid, 'SIGTERM'),
@@ -148,5 +146,6 @@ export function startCuChecker(auto: () => boolean) {
         text,
       ]);
     },
-  }).close;
+  });
+  return [checker];
 }

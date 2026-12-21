@@ -50,6 +50,7 @@ import { neoUserFolder } from '../neo/folder.ts';
 import { createNeoService, neoPacksExtension } from '../neo/packs/runtime.ts';
 import type { OperationDefinition, OperationRegistry } from '../operations/registry.ts';
 import { createDaemonExtensionsOperation, type DaemonExtensions } from '../extensions/contract.ts';
+import type { DriverCheck } from '../drivers/types.ts';
 import { refreshNeoDriverWork, scheduleDriverRefresh } from '../neo/driver-refresh.ts';
 import { NEO_PACK_SWEEP, schedulePackSweep, sweepNeoPacks } from '../neo/pack-sweep.ts';
 import { NEO_REQUEST_REPLY } from '../neo/request-todo.ts';
@@ -484,8 +485,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
     .catch(() => {});
   const sessionScheduler = new SessionScheduler(deps.db.getDatabase(), deps.jobQueue, deps.db);
   const driverCleanup: (() => Promise<void>)[] = [];
+  const driverChecks: DriverCheck[] = [];
   const familyContext: FamilyOperationContext = {
     driverCleanup,
+    driverChecks,
     sessionScheduler,
     neoPacks: () => neoService.packs(),
     extensionAdapters: (host) => deps.extensions.adapters(host),
@@ -769,7 +772,10 @@ export async function setupRPCHandlers<SpaceServices = never>(
       try {
         try {
           try {
-            await Promise.all(driverCleanup.map((close) => close()));
+            await Promise.all([
+              ...driverChecks.map((check) => check.close?.()),
+              ...driverCleanup.map((close) => close()),
+            ]);
           } finally {
             await claudeDesktopMods?.close();
           }
@@ -803,7 +809,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     },
     handlePeerMessage: createPeerMessageRoute(neoService),
     frontInference: createNeoFrontHandler(neoService),
-    driverRefresh: () => refreshNeoDriverWork(deps.jobQueue, neoService),
+    driverRefresh: () => refreshNeoDriverWork(deps.jobQueue, neoService, driverChecks),
     prepareNeoInput: neoService.speech.prepareInput.bind(neoService.speech),
   };
 }

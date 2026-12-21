@@ -10,7 +10,8 @@ wiring in `rpc-handlers/family-operations/drivers.ts` (real home, private copy
 of the Desktop records refreshed live, provider-auth variables scrubbed from
 child environments), then run `createStarterKeepalive` from
 `drivers/claude-starter-keepalive.ts` with those deps instead of the
-production `startStarterKeepalive` wrapper, and log every check.
+production `starterKeepaliveChecks` wrapper. It has no timer of its own, so
+call `check()` once a minute as the todo sweep does, and log every check.
 
 Hide the Desktop window and leave everything alone. Desktop stops a used
 session 1800 s after it goes idle; the keep-alive turn must arrive before

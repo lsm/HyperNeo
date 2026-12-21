@@ -10,11 +10,10 @@ import {
 } from '../../storage/repositories/work-session-repository.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { Logger } from '../logger.ts';
-import type { WorkAdapter, WorkSessionFact } from './types.ts';
+import type { DriverCheck, WorkAdapter, WorkSessionFact } from './types.ts';
 
 const logger = new Logger('work-session-sync');
 const WORK_SESSION_SYNC = 'work.sessions.sync';
-const CLAUDE_WATCH_REARM_MS = 60_000;
 const WORK_SESSION_SYNC_ADAPTER = 'work.sessions.sync.adapter';
 const WORK_SESSION_SYNC_DEBOUNCE_MS = 1_000;
 const CLAUDE_ADAPTERS = ['claude-code', 'claude-desktop'];
@@ -128,9 +127,8 @@ export function startWorkSessionSync(
 export function syncClaudeOnChange(
   syncNow: (adapter: string) => void,
   registrationsDir: string,
-  mods?: { subscribe(listener: () => void): () => void },
-  rearmMs = CLAUDE_WATCH_REARM_MS
-): () => void {
+  mods?: { subscribe(listener: () => void): () => void }
+): DriverCheck {
   const sync = () => CLAUDE_ADAPTERS.forEach(syncNow);
   let watcher: FSWatcher | undefined;
   const arm = () => {
@@ -146,13 +144,13 @@ export function syncClaudeOnChange(
     }
   };
   arm();
-  const rearm = setInterval(arm, rearmMs);
-  rearm.unref?.();
   const unsubscribe = mods?.subscribe(sync);
-  return () => {
-    clearInterval(rearm);
-    watcher?.close();
-    unsubscribe?.();
+  return {
+    check: arm,
+    close: async () => {
+      watcher?.close();
+      unsubscribe?.();
+    },
   };
 }
 

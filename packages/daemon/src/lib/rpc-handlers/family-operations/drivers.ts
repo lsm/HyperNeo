@@ -51,9 +51,9 @@ import { codexLoginUsageSource, createCodexLoginUsage } from '../../drivers/code
 import type { DriverLimitRecorder } from '../../drivers/driver-limit.ts';
 import { gateLimitedDriver } from '../../drivers/driver-limit-gate.ts';
 import { createWorkCleanupRuntime } from '../../work-cleanup/runtime.ts';
-import { startCuChecker } from '../../drivers/codex-cu-reaper.ts';
-import { startBackgroundIdleStop } from '../../drivers/claude-background-idle-stop.ts';
-import { startStarterKeepalive } from '../../drivers/claude-starter-keepalive.ts';
+import { cuChecks } from '../../drivers/codex-cu-reaper.ts';
+import { backgroundIdleChecks } from '../../drivers/claude-background-idle-stop.ts';
+import { starterKeepaliveChecks } from '../../drivers/claude-starter-keepalive.ts';
 import { createCopilotAdapter } from '../../drivers/copilot-adapter.ts';
 import {
   copilotDesktopStatePath,
@@ -602,8 +602,7 @@ function claudeDesktopAdapters(
       context.neoSessionLinkChanged?.({ adapter: 'claude-desktop', id }, state),
   };
   deps.startSession = createClaudeSessionStarter(deps);
-  context.driverCleanup?.push(startStarterKeepalive(deps));
-  context.driverCleanup?.push(startBackgroundIdleStop(deps));
+  context.driverChecks?.push(...starterKeepaliveChecks(deps), ...backgroundIdleChecks(deps));
   const adapter = createClaudeDesktopAdapter({
     ...deps,
     archiveInApp: (target, checkInput) => runClaudeHelperArchive(target, deps, checkInput),
@@ -848,8 +847,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     usageLimited,
     context
   );
-  context.driverCleanup?.push(
-    startCuChecker(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
+  context.driverChecks?.push(
+    ...cuChecks(() => context.deps.db.getGlobalSettings().codexCuAutoReap !== false)
   );
   const recoverCodexAppServer = async () => (await context.deps.codexSetup?.recover()) ?? false;
   let codexLive: CodexLiveRequests | undefined;
@@ -1057,14 +1056,13 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
     context.deps.jobProcessor,
     currentAdapters
   );
-  if (context.driverCleanup) {
-    const stopClaudeSync = syncClaudeOnChange(
+  context.driverChecks?.push(
+    syncClaudeOnChange(
       syncSessions,
       join(homedir(), '.claude', 'sessions'),
       context.claudeDesktopMods
-    );
-    context.driverCleanup.push(async () => stopClaudeSync());
-  }
+    )
+  );
   recordHyperneoSessionChanges(
     context.deps.reactiveDb,
     (sessionId) => {
