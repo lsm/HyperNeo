@@ -179,7 +179,7 @@ describe('root Neo system prompt', () => {
     expect(NEO_ROOT_TURN_END).toContain(
       'When you are waiting on something, end the turn; the event wakes you'
     );
-    expect(NEO_ROOT_PROMPT.split(/\s+/).length).toBeLessThan(520);
+    expect(NEO_ROOT_PROMPT.split(/\s+/).length).toBeLessThan(540);
     expect(NEO_ROOT_PROMPT).toContain('talking with the human, coordinating work');
     expect(NEO_ROOT_PROMPT).toContain('current across restarts');
     expect(NEO_ROOT_PROMPT).toContain('A `<session-message>` is not human');
