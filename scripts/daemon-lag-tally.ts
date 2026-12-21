@@ -264,6 +264,48 @@ export function renderSlowReplies(replies: SlowReplies): string {
   return `Slow replies (a request took 10 s or more, the default client timeout; callers with another deadline can differ): ${replies.total}, never answered ${replies.unanswered}, worst ${replies.worstMs} ms${top ? `; by method: ${top}` : ''}`;
 }
 
+export interface TopProcessSummary {
+  name: string;
+  samples: number;
+  peakPercent: number;
+}
+
+export function summarizeTopProcesses(text: string, window: Window = {}): TopProcessSummary[] {
+  const byName = new Map<string, TopProcessSummary>();
+  for (const line of text.split(/\r?\n/)) {
+    if (!line.startsWith('{')) continue;
+    let record: { timestamp?: number; topProcesses?: { name?: string; cpuPercent?: number }[] };
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (!Array.isArray(record.topProcesses)) continue;
+    const at = timestampOf(record.timestamp);
+    if (at === undefined || at < (window.since ?? -Infinity) || at >= (window.until ?? Infinity))
+      continue;
+    for (const entry of record.topProcesses) {
+      if (typeof entry.name !== 'string' || typeof entry.cpuPercent !== 'number') continue;
+      const row = byName.get(entry.name) ?? { name: entry.name, samples: 0, peakPercent: 0 };
+      row.samples++;
+      row.peakPercent = Math.max(row.peakPercent, entry.cpuPercent);
+      byName.set(entry.name, row);
+    }
+  }
+  return [...byName.values()].sort(
+    (a, b) => b.samples - a.samples || b.peakPercent - a.peakPercent || a.name.localeCompare(b.name)
+  );
+}
+
+export function renderTopProcesses(rows: TopProcessSummary[]): string {
+  return rows.length === 0
+    ? 'Top processes while load exceeded the CPU count: no samples.'
+    : [
+        'Top processes while load exceeded the CPU count (samples, peak CPU %):',
+        ...rows.slice(0, 10).map((r) => `  ${r.name}: ${r.samples}, ${r.peakPercent}`),
+      ].join('\n');
+}
+
 export function renderLagReport(report: Report, attribution: StallAttribution[] = []): string {
   return [
     '| Day (UTC) | Blocks | Unresponsive | Worst block (ms) |',
@@ -329,6 +371,7 @@ if (import.meta.main) {
     );
     console.log(renderLagReport(summarizeLag(events, window), attributeStalls(text, window)));
     console.log(renderSlowReplies(countSlowReplies(text, window)));
+    console.log(renderTopProcesses(summarizeTopProcesses(text, window)));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
