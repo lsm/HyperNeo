@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { once } from 'node:events';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
@@ -16,6 +16,7 @@ import { Database } from '../src/storage/sqlite-compat.ts';
 const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
 const redeem = options.includes('--redeem');
+const grants = options.includes('--grants');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -256,6 +257,49 @@ try {
     process.stdout.write(
       'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0. Replacement pins: 1.\n'
     );
+  }
+  if (grants) {
+    const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
+    const phone = await verifyRelayRedemption(String(origin), first.relay);
+    try {
+      await checkActivation(phone);
+      const pair = (path: string, body: object) =>
+        fetch(`${base}/pair2/${path}`, {
+          method: 'POST',
+          body: JSON.stringify(body),
+          signal,
+        });
+      const key = generateKeyPairSync('ed25519');
+      const phoneKey = key.publicKey
+        .export({ type: 'spki', format: 'der' })
+        .subarray(-32)
+        .toString('base64url');
+      const bound = await pair('bind', { ticket: first.ticket, phoneKey });
+      assert.equal(bound.status, 200);
+      const { bindNonce, requestId } = await bound.json();
+      const signature = sign(
+        null,
+        Buffer.from(`${requestId}:${bindNonce}`),
+        key.privateKey
+      ).toString('base64url');
+      const completed = await pair('complete', { requestId, phoneKey, signature });
+      assert.equal(completed.status, 200);
+      const persisted = new Database(dbPath, { readonly: true });
+      try {
+        assert.equal(
+          persisted
+            .prepare('SELECT 1 FROM relay_qr_joins WHERE credential_id = ?')
+            .get(first.relay.credential_id),
+          null,
+          'a successful address grant must retire the QR and its activated relay pin'
+        );
+      } finally {
+        persisted.close();
+      }
+      process.stdout.write('Address grants: 1. Remaining pins for the granted ticket: 0.\n');
+    } finally {
+      phone.close();
+    }
   }
   if (process.env.VERIFY_BROWSER) {
     await app.cleanup();
