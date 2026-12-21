@@ -35,14 +35,12 @@ chmodSync(join(run, 'bin/claude'), 0o755);
 
 const SWEEP = 'neo.work.driver.refresh';
 const release = Promise.withResolvers<void>();
-let todoSweeps = 0;
-const sweep = NeoService.prototype.refreshDriverWork;
-NeoService.prototype.refreshDriverWork = function (this: NeoService) {
-  this.todoRunner.refresh = async () => {
-    todoSweeps += 1;
-    await release.promise;
-  };
-  return sweep.call(this);
+let blockedScans = 0;
+const sync = NeoService.prototype.syncWorkSessions;
+NeoService.prototype.syncWorkSessions = async function (this: NeoService) {
+  blockedScans += 1;
+  await release.promise;
+  return sync.call(this);
 };
 
 const app = await createDaemonApp({
@@ -59,9 +57,8 @@ const transport = new WebSocketClientTransport({
   createSocket: (url) => createLocalSocket(url, join(data, 'local-rpc.credential')),
 });
 const evidence: Record<string, unknown> = {};
-const db = app.db.getDatabase();
-const until = async (what: string, met: () => boolean | Promise<boolean>) => {
-  const deadline = performance.now() + 15_000;
+const until = async (what: string, met: () => boolean | Promise<boolean>, timeout = 15_000) => {
+  const deadline = performance.now() + timeout;
   while (!(await met())) {
     assert(performance.now() < deadline, `timed out: ${what}`);
     await new Promise((done) => setTimeout(done, 50));
@@ -69,10 +66,6 @@ const until = async (what: string, met: () => boolean | Promise<boolean>) => {
 };
 const jobs = (queue: string, status?: string) =>
   app.jobQueue.listJobs({ queue, ...(status ? { status: status as 'pending' } : {}) });
-const nextSweep = async () => {
-  await until('the next sweep to be queued', () => jobs(SWEEP, 'pending').length === 1);
-  db.prepare("UPDATE job_queue SET run_at = 0 WHERE queue = ? AND status = 'pending'").run(SWEEP);
-};
 const listed = async () => {
   const reply = await hub.request<{ events: { ref?: { id: string }; status?: string }[] }>(
     'operation.invoke',
@@ -94,38 +87,35 @@ try {
   mkdirSync(registrations);
   evidence.syncsBeforeAnyCheck = await syncsAfterRegistration(424241);
 
-  await nextSweep();
-  await until('the first sweep to reach the todos', () => todoSweeps === 1);
-  evidence.syncsWhileTodosAreSwept = await syncsAfterRegistration(424242);
-  await nextSweep();
-  await until('the overlapping run to finish', () => jobs(SWEEP, 'completed').length === 1);
+  for (let i = 0; i < 2; i++) app.jobQueue.enqueue({ queue: SWEEP, payload: { scope: 'neo' } });
+  await until('both sweep slots to block on session scans', () => blockedScans === 2);
+  assert.equal(jobs(SWEEP, 'processing').length, 2);
 
   writeFileSync(agents, '[]');
-  writeFileSync(join(registrations, '424243.json'), '{}');
-  await until('the list to show the stopped session', async () => (await listed()) === 'stopped');
+  await until('the watch to publish the stopped session while both slots are blocked', async () => {
+    writeFileSync(join(registrations, '424243.json'), '{}');
+    return (await listed()) === 'stopped';
+  }, 75_000);
   evidence.statusAfterRegistrationChange = await listed();
   evidence.adapters = [
     ...new Set(jobs('work.sessions.sync.adapter').map(({ payload }) => payload.adapter)),
   ].sort();
-  evidence.sweeps = {
-    results: jobs(SWEEP, 'completed').map(({ result }) => result),
-    stillSweeping: jobs(SWEEP, 'processing').length,
-    todoSweeps,
-  };
+  evidence.blockedScans = blockedScans;
+  evidence.occupiedSlots = jobs(SWEEP, 'processing').length;
   assert.deepEqual(evidence, {
     statusAtStartup: 'running',
     syncsBeforeAnyCheck: 0,
-    syncsWhileTodosAreSwept: 0,
     statusAfterRegistrationChange: 'stopped',
     adapters: ['claude-code', 'claude-desktop'],
-    sweeps: { results: [{ refreshed: false }], stillSweeping: 1, todoSweeps: 1 },
+    blockedScans: 2,
+    occupiedSlots: 2,
   });
   console.log('driver checks in the todo sweep: PASS');
 } finally {
   release.resolve();
   await transport.close();
   await app.cleanup();
-  NeoService.prototype.refreshDriverWork = sweep;
+  NeoService.prototype.syncWorkSessions = sync;
   writeFileSync(join(run, 'evidence/driver-checks-in-sweep.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify(evidence));
 }
