@@ -259,7 +259,9 @@ function roomReason({ room, rank, position }: Place, next: Place | undefined): s
   const slowed = room.overrun > 0 && Number.isFinite(position);
   if (!next) return slowed ? pacing : room.figures;
   if (next.room.behind) return `leads, the only line not behind: ${room.figures}`;
-  if (rank < next.rank) return `leads by the saved route order: ${room.figures}`;
+  if (rank < next.rank && position > next.position)
+    return `leads, the line the saved route puts first runs out before reset at this pace: ${room.figures}`;
+  if (position < next.position) return `leads by the saved route order: ${room.figures}`;
   return room.score === null ? room.figures : `leads, most room until reset: ${room.figures}`;
 }
 
@@ -267,7 +269,7 @@ export function rankLines(input: RankInput): NeoLineRanking {
   const route = routeFor(input.prefs.routes, input.kind, input.scope);
   const position = (line: NeoLine, saved?: number) => {
     const index = saved ?? route?.lines.findIndex((entry) => names(entry, line)) ?? -1;
-    return index === -1 ? Number.POSITIVE_INFINITY : index;
+    return index === -1 ? (route ? route.lines.length : Number.POSITIVE_INFINITY) : index;
   };
   const rows = new Map(
     usageTable(input.candidates.map(loginOf), input.usage, input.now).map((row) => [row.login, row])

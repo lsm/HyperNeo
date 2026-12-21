@@ -125,6 +125,24 @@ describe('rankLines by room', () => {
     expect(order(mild)).toEqual(['b', 'a', 'c']);
   });
 
+  test('a pace penalty lets a line outside a partial route lead, and the reason names pace', () => {
+    const prefs = { routes: [{ kind: 'general', lines: [A] }], rules: [] };
+    const weeklyUsed = (percent: number, daysLeft: number) => used(null, percent, 180, daysLeft);
+    const ranking = rank(
+      { a: weeklyUsed(57, 6), b: weeklyUsed(10, 6) },
+      { candidates: [A, B], prefs }
+    );
+    expect(order(ranking)).toEqual(['b', 'a']);
+    expect(ranking.ranked[0].reason).toStartWith(
+      'leads, the line the saved route puts first runs out before reset at this pace: '
+    );
+    const onPace = rank(
+      { a: weeklyUsed(12, 6), b: weeklyUsed(10, 6) },
+      { candidates: [A, B], prefs }
+    );
+    expect(order(onPace)).toEqual(['a', 'b']);
+  });
+
   test('a line on pace keeps its place however much of the window is used', () => {
     const prefs = { routes: [{ kind: 'general', lines: [A, B] }], rules: [] };
     const ranking = rank(
@@ -233,7 +251,7 @@ describe('a saved route or rule that names a machine', () => {
   const mini = { ...here, daemon: 'mini' };
   const machines = (prefs: RankInput['prefs']) =>
     rank(
-      { a: weekly(10, 2), 'hyperneo@mini/a': weekly(60, 5) },
+      { a: weekly(10, 2), 'hyperneo@mini/a': weekly(20, 5) },
       { candidates: [here, mini], prefs, availability: { a: 'ready', 'hyperneo@mini/a': 'ready' } }
     );
   const anyMachine = { provider: 'a', model: 'm' };
