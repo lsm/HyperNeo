@@ -352,6 +352,14 @@ try {
       const bound = await pair('bind', { ticket: first.ticket, phoneKey });
       assert.equal(bound.status, 200);
       const { bindNonce, requestId } = await bound.json();
+      const rebound = await pair('bind', { ticket: first.ticket, phoneKey });
+      assert.equal(rebound.status, 200, 'retry a bind whose reply was lost');
+      assert.deepEqual(await rebound.json(), {
+        ok: true,
+        requestId,
+        bindNonce,
+        expiresAt: first.expiresAt,
+      });
       const signature = sign(
         null,
         Buffer.from(`${requestId}:${bindNonce}`),
@@ -359,6 +367,17 @@ try {
       ).toString('base64url');
       const completed = await pair('complete', { requestId, phoneKey, signature });
       assert.equal(completed.status, 200);
+      const owner = await completed.json();
+      const recovered = await pair('complete', { requestId, phoneKey, signature, attempt: 1 });
+      assert.equal(recovered.status, 200, 'recover an address grant on its original claim');
+      const replacement = await recovered.json();
+      assert.equal(replacement.deviceId, owner.deviceId);
+      assert.equal(replacement.credential === owner.credential, false);
+      assert.equal(
+        (await pair('complete', { requestId, phoneKey, signature, attempt: 1 })).status,
+        409
+      );
+      owner.credential = replacement.credential;
       const persisted = new Database(dbPath, { readonly: true });
       try {
         assert.equal(
@@ -372,7 +391,6 @@ try {
         persisted.close();
       }
       process.stdout.write('Address grants: 1. Remaining pins for the granted ticket: 0.\n');
-      const owner = await completed.json();
       const read = (sql: string, value: string) => {
         const db = new Database(dbPath, { readonly: true });
         try {
