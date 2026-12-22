@@ -74,15 +74,20 @@ async function windowsInput() {
     'powershell.exe',
     [
       '-NoProfile',
+      '-STA',
       '-Command',
-      `Add-Type -AssemblyName System.Windows.Forms
-    $form = New-Object Windows.Forms.Form
-    $form.Text = 'Desktop input proof'
-    $box = New-Object Windows.Forms.TextBox
-    $box.Dock = 'Fill'
-    $box.Multiline = $true
-    $form.Controls.Add($box)
-    $form.Add_Shown({ [Console]::WriteLine($form.Handle.ToInt64()) })
+      `Add-Type -AssemblyName PresentationFramework
+    $form = New-Object System.Windows.Window
+    $form.Title = 'Desktop input proof'
+    $form.Width = 360
+    $form.Height = 160
+    $box = New-Object System.Windows.Controls.TextBox
+    $box.Name = 'ProofInput'
+    $form.Content = $box
+    $form.Add_ContentRendered({
+      $handle = [System.Windows.Interop.WindowInteropHelper]::new($form).Handle
+      [Console]::WriteLine($handle.ToInt64())
+    })
     $box.Add_TextChanged({ [Console]::WriteLine($box.Text) })
     $form.ShowDialog() | Out-Null`,
     ],
@@ -146,9 +151,21 @@ async function windowsInput() {
       assert.ok(read.content?.some((c) => c.type === 'image'));
       const tree = read.structuredContent as {
         ui_tree_revision: number;
-        elements: { role: string; element_token: string }[];
+        elements_complete: boolean;
+        truncated: boolean;
+        elements: {
+          role: string;
+          element_token: string;
+          enabled: boolean;
+          is_password?: boolean;
+        }[];
       };
-      const element_token = tree.elements.find((e) => e.role === 'Edit')?.element_token;
+      assert.equal(tree.elements_complete, true);
+      assert.equal(tree.truncated, false);
+      const field = tree.elements.find((e) => e.role === 'Edit');
+      assert.equal(field?.enabled, true);
+      assert.equal(field?.is_password, false);
+      const element_token = field.element_token;
       assert.ok(element_token);
       const input = {
         ...args,
