@@ -1,0 +1,140 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { generateKeyPairSync } from 'node:crypto';
+import { createRequire } from 'node:module';
+import { join, resolve } from 'node:path';
+
+const [port, run, shot] = process.argv.slice(2);
+assert.notEqual(port, '8399');
+assert.match(run, /\/hyperneo-verify\.[^/]+$/);
+const base = `http://127.0.0.1:${port}`;
+const { chromium } = createRequire(import.meta.url)('playwright');
+const { WebSocket } = createRequire(resolve('packages/daemon/package.json'))('ws');
+const cli = (args, status = 0) => {
+  const result = spawnSync('bun', ['packages/cli/main.ts', ...args], {
+    env: {
+      PATH: process.env.PATH,
+      NODE_ENV: 'test',
+      HOME: join(run, 'home'),
+      HYPERNEO_DATA_DIR: join(run, 'data'),
+    },
+    encoding: 'utf8',
+  });
+  assert.equal(result.status, status, `hyperneo ${args.slice(0, 2).join(' ')} exit`);
+  return JSON.parse(result.stdout);
+};
+const first = cli(['pair', '--kind', 'human']);
+const browser = await chromium.launch({ executablePath: process.env.VERIFY_BROWSER });
+try {
+  const context = await browser.newContext({ viewport: { width: 1280, height: 940 } });
+  const page = await context.newPage();
+  const post = (path, data) =>
+    context.request.post(`${base}${path}`, { data, headers: { origin: base } });
+  assert.equal((await post('/pair', { code: first.code, name: 'Owner browser' })).status(), 200);
+
+  const pendingCode = (name) => cli(['pair', '--kind', 'human', '--name', name]);
+  const browserCode = pendingCode('Desktop typed request');
+  const terminalCode = pendingCode('CLI typed request');
+  const ticket = async (name) => {
+    const issued = await post('/pair2/request', {});
+    assert.equal(issued.status(), 200);
+    const { requestId, ticket } = await issued.json();
+    const { publicKey } = generateKeyPairSync('ed25519');
+    const phoneKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64url');
+    assert.equal((await post('/pair2/bind', { ticket, phoneKey, name })).status(), 200);
+    return requestId;
+  };
+  const browserTicket = await ticket('Desktop QR request');
+  const terminalTicket = await ticket('CLI QR request');
+  const approvedTicket = await ticket('Approved QR request');
+  assert.equal((await post('/pair2/approve', { requestId: approvedTicket })).status(), 200);
+
+  await page.goto(`${base}/settings?tab=devices`);
+  const makeGrant = async (name, index) => {
+    const advanced = page.getByText('Advanced', { exact: true });
+    if (!(await advanced.evaluate((node) => node.parentElement.open))) await advanced.click();
+    await page.getByLabel('Name', { exact: true }).fill(name);
+    await page.getByRole('button', { name: 'Make pairing code' }).click();
+    const codeLink = page.locator('a[href*="/pair#"]');
+    await codeLink.waitFor();
+    const code = new URL(await codeLink.getAttribute('href')).hash.slice(1);
+    const response = await fetch(`${base}/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code, name, requestId: `pairing-cleanup-claim-${index}`, attempt: 0 }),
+    });
+    assert.equal(response.status, 200);
+    const grant = await response.json();
+    assert.match(grant.deviceId, /^[0-9a-f-]{36}$/);
+    execFileSync('sqlite3', [
+      join(run, 'data', 'daemon.db'),
+      `UPDATE paired_devices SET pairing_attempt = 0, pairing_via_relay = 0 WHERE id = '${grant.deviceId}'`,
+    ]);
+    await page.reload();
+    return grant;
+  };
+  const desktopGrant = await makeGrant('Desktop unconfirmed phone', 1);
+  const cliGrant = await makeGrant('CLI unconfirmed phone', 2);
+  const confirmed = await makeGrant('Confirmed phone', 3);
+  const socket = new WebSocket(`${base.replace('http:', 'ws:')}/ws`, {
+    headers: { authorization: `Bearer ${confirmed.credential}` },
+  });
+  await new Promise((resolve, reject) => {
+    socket.once('open', resolve);
+    socket.once('error', reject);
+  });
+  socket.close();
+  assert(cli(['devices']).devices.find((device) => device.id === confirmed.deviceId).lastSeenAt);
+
+  await page.getByText('Desktop unconfirmed phone', { exact: true }).waitFor();
+  await page.screenshot({ path: join(run, 'evidence', shot), fullPage: true, animations: 'disabled' });
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  assert.equal(await button('Remove Desktop unconfirmed phone').count(), 1, 'desktop Remove is missing');
+  assert.equal(await button('Cancel Desktop typed request').count(), 1);
+  assert.equal(await button('Cancel Desktop QR request').count(), 1);
+  assert.equal(await button('Cancel Approved QR request').count(), 0);
+  assert.equal(await button('Revoke Confirmed phone').count(), 1);
+  assert.equal(await button('Remove Confirmed phone').count(), 0);
+
+  const devices = cli(['devices']).devices;
+  assert.equal(devices.find((device) => device.id === desktopGrant.deviceId).unconfirmed, true);
+  assert.equal(devices.find((device) => device.id === confirmed.deviceId).unconfirmed, false);
+  const listed = cli(['devices', 'pending']);
+  assert.deepEqual(listed.pending.map(({ id }) => id).sort(), [
+    browserCode.codeId, terminalCode.codeId, browserTicket, terminalTicket,
+  ].sort());
+  assert.match(cli(['devices', 'cancel', approvedTicket], 1).reason, /^not_pending/);
+  assert.match(cli(['devices', 'remove', confirmed.deviceId], 1).reason, /^not_found/);
+
+  await button('Remove Desktop unconfirmed phone').click();
+  await button('Confirm remove Desktop unconfirmed phone').click();
+  await button('Cancel Desktop typed request').click();
+  await button('Cancel Desktop typed request').waitFor({ state: 'detached' });
+  await button('Cancel Desktop QR request').click();
+  await button('Cancel Desktop QR request').waitFor({ state: 'detached' });
+
+  for (const args of [
+    ['remove', cliGrant.deviceId], ['cancel', terminalCode.codeId], ['cancel', terminalTicket],
+  ]) assert.equal(cli(['devices', ...args]).ok, true);
+  assert.deepEqual(cli(['devices', 'pending']).pending, []);
+  for (const [grant, status] of [[desktopGrant, 401], [cliGrant, 401], [confirmed, 204]]) {
+    const response = await fetch(`${base}/ws`, { headers: { authorization: `Bearer ${grant.credential}` } });
+    assert.equal(response.status, status);
+  }
+  for (const code of [browserCode, terminalCode]) {
+    const response = await fetch(`${base}/pair`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ code: code.code, name: 'Cancelled typed request' }),
+    });
+    assert.equal(response.status, 401);
+    assert.equal((await response.json()).error, 'code_denied');
+  }
+  for (const [id, state] of [[browserTicket, 'cancelled'], [terminalTicket, 'cancelled'], [approvedTicket, 'approved']]) {
+    const response = await fetch(`${base}/pair2/status?requestId=${id}`);
+    assert.equal((await response.json()).state, state);
+  }
+  console.log(JSON.stringify({ desktopRemoved: 1, cliRemoved: 1, desktopCancelled: 2, cliCancelled: 2, preserved: 2 }));
+} finally {
+  await browser.close();
+}
