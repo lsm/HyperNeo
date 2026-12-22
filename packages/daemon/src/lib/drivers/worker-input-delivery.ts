@@ -76,6 +76,7 @@ export function createWorkerInputDelivery(
     if (
       !stored.ref ||
       stored.closed ||
+      (stored.goal && stored.goal.status !== 'active') ||
       !stored.head ||
       stored.payload.dispatched ||
       stored.outcome ||
@@ -132,9 +133,9 @@ export function createWorkerInputDelivery(
       };
     if (facts.closed) return { action: 'fail', detail: 'The todo or its ask is no longer open.' };
     if (facts.initialOutcome) return { action: 'confirm', detail: '' };
-    if (!facts.ref && (facts.goal?.status === 'archived' || facts.goal?.status === 'completed'))
+    if (facts.goal?.status === 'archived' || facts.goal?.status === 'completed')
       return { action: 'fail', detail: 'The goal has ended.' };
-    if (!facts.ref && facts.goal?.status === 'paused')
+    if (facts.goal?.status === 'paused')
       return { action: 'wait', detail: 'goal_inactive: this goal is paused.' };
     if (
       !facts.ref &&
