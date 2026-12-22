@@ -11,7 +11,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const sink: OperationCaller = { source: 'mcp', sessionId: 'neo:root', role: 'neo' };
 
-function setup() {
+function setup(roundContext?: () => Promise<string[]>) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -25,7 +25,7 @@ function setup() {
   const rounds = new GoalRoundRepository(db);
   const ops = [
     ...createGoalStepOperations({ goals, rounds, steps }),
-    ...createGoalRoundOperations({ goals, rounds, steps }),
+    ...createGoalRoundOperations({ goals, rounds, steps, roundContext }),
   ];
   const call = (name: string, input: unknown) => {
     const op = ops.find((item) => item.name === name)!;
@@ -117,6 +117,31 @@ describe('placeOf', () => {
 });
 
 describe('goal.round.brief', () => {
+  test('refuses a brief if the goal changes while reading its confirmed limits', async () => {
+    const started = Promise.withResolvers<void>();
+    const limits = Promise.withResolvers<string[]>();
+    const { db, round, call, edit } = setup(async () => {
+      started.resolve();
+      return limits.promise;
+    });
+    try {
+      round(1, '', null);
+      const pending = call('goal.round.brief', { roundId: 'r1' });
+      await started.promise;
+      edit('The target changed.');
+      limits.resolve(['One report']);
+      expect(await pending).toEqual({
+        accepted: false,
+        reason: expect.stringContaining('goal_changed'),
+      });
+      expect((await call('goal.round.brief', { roundId: 'r1' })).brief).toContain(
+        'The target changed.'
+      );
+    } finally {
+      db.close();
+    }
+  });
+
   test('a round reads the aim, the summary, the recent rounds, the open steps and what changed', async () => {
     const { db, call, step, settle, round, edit } = setup();
     try {
