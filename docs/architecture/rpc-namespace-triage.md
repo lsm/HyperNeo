@@ -145,9 +145,9 @@ Stays outside (23): `session.create`, `session.delete`, `session.archive`,
 `session.sdkResumeChoice` (mutate or restart the in-process SDK query);
 `session.cancelRateLimitRetry`, `session.retryNowAfterRateLimit` (in-memory timers);
 `session.appendVoiceDraft`, `session.clearInputDraftIf` (composer drafts);
-`session.messages.removePending`, `session.messages.deferPending`,
+`session.messages.removePending`,
 `session.messages.promotePending`, `session.messages.retry` (outbox controls for the human
-watching the queue); `session.listRuntimeMcpServers` and `session.mcp.list` (capability
+watching the queue); `session.mcp.list` (capability
 config, per the `mcp` row).
 
 ### `space`, method by method

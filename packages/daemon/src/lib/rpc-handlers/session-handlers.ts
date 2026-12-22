@@ -5,13 +5,10 @@ import type {
   GetSessionToolInventoryResponse,
   HyperNeoActionMessage,
   ImageContent,
-  ListRuntimeMcpServersRequest,
-  ListRuntimeMcpServersResponse,
   MessageDeliveryMode,
   MessageHub,
   MessageImage,
   ModelInfo,
-  RuntimeMcpServerEntry,
   Session,
   SessionMetadata,
   UpdateSessionRequest,
@@ -247,32 +244,6 @@ export function setupSessionHandlers(
     );
     if (!agentSession) throw new Error(`Session not found: ${sessionId}`);
     return (await agentSession.getToolInventory()) satisfies GetSessionToolInventoryResponse;
-  });
-
-  messageHub.onRequest('session.listRuntimeMcpServers', async (data) => {
-    const { sessionId } = data as ListRuntimeMcpServersRequest;
-    const agentSession = await sessionManager.getSessionAsync(
-      sessionId,
-      {
-        startQuery: false,
-      },
-      false
-    );
-    if (!agentSession) {
-      throw new Error(`Session not found: ${sessionId}`);
-    }
-
-    const mcpServers = agentSession.getSessionData().config?.mcpServers;
-    const servers: RuntimeMcpServerEntry[] = [];
-    if (mcpServers) {
-      for (const [name, config] of Object.entries(mcpServers)) {
-        if ((config as { type?: string } | undefined)?.type === 'sdk') {
-          servers.push({ name });
-        }
-      }
-    }
-
-    return { servers } satisfies ListRuntimeMcpServersResponse;
   });
 
   messageHub.onRequest('session.setWorktreeMode', async (data) => {
@@ -1078,7 +1049,7 @@ export function setupSessionHandlers(
       throw new Error('Session not found');
     }
 
-    const removed = await agentSession.revokePendingDelivery(messageDbId, 'remove');
+    const removed = await agentSession.revokePendingDelivery(messageDbId);
     if (!removed.changed) {
       return { removed: false };
     }
@@ -1094,40 +1065,6 @@ export function setupSessionHandlers(
       messageId: removed.dbId,
       status: 'enqueued',
       removedFromMemory: removed.removedFromMemory,
-    };
-  });
-
-  messageHub.onRequest('session.messages.deferPending', async (data) => {
-    const { sessionId: targetSessionId, messageDbId } = data as {
-      sessionId?: string;
-      messageDbId?: string;
-    };
-
-    if (!targetSessionId || !messageDbId) {
-      throw new Error('sessionId and messageDbId are required');
-    }
-
-    const agentSession = await sessionManager.getSessionForControl(targetSessionId);
-    if (!agentSession) {
-      throw new Error('Session not found');
-    }
-
-    const deferred = await agentSession.revokePendingDelivery(messageDbId, 'defer');
-    if (!deferred.changed) {
-      return { deferred: false };
-    }
-
-    await internalEventBus.publish('messages.statusChanged', {
-      sessionId: targetSessionId,
-      messageIds: [deferred.dbId],
-      status: 'deferred',
-    });
-
-    return {
-      deferred: true,
-      messageId: deferred.dbId,
-      status: 'deferred',
-      removedFromMemory: deferred.removedFromMemory,
     };
   });
 

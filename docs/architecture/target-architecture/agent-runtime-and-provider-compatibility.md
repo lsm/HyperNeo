@@ -282,7 +282,6 @@ export interface AgentRuntimeGateway {
   interrupt(sessionId: string, reason?: string): Promise<RuntimeInterruptResult>;
   updateConfig(sessionId: string, patch: RuntimeConfigPatch): Promise<RuntimeConfigResult>;
   getStatus(sessionId: string): Promise<AgentRuntimeStatus>;
-  listRuntimeMcpServers(sessionId: string): Promise<RuntimeMcpServerInventory>;
   stopSession(sessionId: string): Promise<void>;
 }
 ```
@@ -332,7 +331,6 @@ The gateway should expose fabric commands and events over time:
 | `agentRuntime.messages.search` | query | Search persisted message history across sessions. |
 | `agentRuntime.session.export` | query | Export a session transcript in supported formats. |
 | `agentRuntime.message.output.remove` | command | Remove noisy persisted tool output while preserving message history. |
-| `agentRuntime.mcpServers.list` | query | Read runtime-attached MCP servers visible to tool panels. |
 | `agentRuntime.session.mcp.list` | query | Read effective configured MCP entries and skill linkage for a session. |
 | `agentRuntime.agentMemory.write` | command | Store an agent-memory item for memory management/debug callers. |
 | `agentRuntime.agentMemory.search` | query | Search agent memory entries by query/scope. |
@@ -370,7 +368,7 @@ maps to `agentRuntime.context.updated` for fast context indicator refreshes, and
 can later collapse into `agentRuntime.event.stream` only after the client has typed reducers for the
 equivalent event payloads.
 
-`agentRuntime.mcpServers.list` preserves the current `session.listRuntimeMcpServers` surface. It returns in-process runtime SDK MCP servers and Space/task tool servers attached to the selected session; it should not be folded into coarse status if tool panels need names, scopes, and capability metadata without polling the full runtime state. `agentRuntime.session.mcp.list` separately preserves `session.mcp.list`, which returns effective configured MCP entries, enablement state, and skill linkage for the selected session. `agentRuntime.session.skillMcpServers.list` preserves `session.getSkillMcpServers` for diagnostics and online MCP verification that need the raw SDK server configs injected by enabled skill-backed AppMcpServers.
+`agentRuntime.session.mcp.list` preserves `session.mcp.list`, which returns effective configured MCP entries, enablement state, and skill linkage for the selected session. `agentRuntime.session.skillMcpServers.list` preserves `session.getSkillMcpServers` for diagnostics and online MCP verification that need the raw SDK server configs injected by enabled skill-backed AppMcpServers.
 
 Agent memory remains a supported management and diagnostics surface while memory/context sources move into
 `AgentBehaviorResolver`. The compatibility gateway maps `agentMemory.write`, `agentMemory.search`,
@@ -412,7 +410,7 @@ target namespace.
 The pending-message and rewind contracts preserve current chat controls while the session gateway moves
 behind Agent Runtime. The compatibility gateway maps `session.messages.byStatus`,
 `session.messages.countByStatus`, `session.messages.removePending`, `session.messages.promotePending`,
-`session.messages.deferPending`, `rewind.checkpoints`, `rewind.preview`, `rewind.execute`,
+`rewind.checkpoints`, `rewind.preview`, `rewind.execute`,
 `rewind.previewSelective`, and `rewind.executeSelective` to these target contracts until the UI calls the
 Agent Runtime namespace directly. Selective rewind must keep a dry-run query so callers can inspect
 affected messages and files before executing the destructive mutation.

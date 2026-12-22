@@ -166,7 +166,7 @@ try {
       if (args[1] === race) {
         if (race === 'replace') generation++;
         if (race === 'defer' || race === 'coordinator')
-          assert(await db.deferEnqueuedUserMessage(session.id, id));
+          assert.equal(await db.writeSDKMessage('markDeliveryDeferredByUuid', session.id, race), id);
         if (race === 'clear') messageQueue.clear();
       }
       return snapshot;

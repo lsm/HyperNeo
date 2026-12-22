@@ -71,19 +71,15 @@ describe('hyperneoSessionControl withdraw', () => {
     const restore = mock(() => {
       throw new Error('must not restore');
     });
-    const revoke = mock(
-      async (id: string, mode: string, expected: 'deferred', withdrawalJobId: string) => {
-        expect(mode).toBe('remove');
-        const removed = await gatewayFor(fixture.db).run(sdkPendingRemoval, {
-          sessionId: 'owned',
-          messageDbId: id,
-          mode: 'remove',
-          expectedStatus: expected,
-          withdrawalJobId,
-        });
-        return { changed: !!removed };
-      }
-    );
+    const revoke = mock(async (id: string, expected: 'deferred', withdrawalJobId: string) => {
+      const removed = await gatewayFor(fixture.db).run(sdkPendingRemoval, {
+        sessionId: 'owned',
+        messageDbId: id,
+        expectedStatus: expected,
+        withdrawalJobId,
+      });
+      return { changed: !!removed };
+    });
     const controls = hyperneoSessionControl({
       deps: {
         sessionManager: {
@@ -119,8 +115,7 @@ describe('hyperneoSessionControl withdraw', () => {
         status === 'deferred' ? null : 'pending'
       );
     expect(revoke).toHaveBeenCalledTimes(cached ? (status === 'deferred' ? 1 : 2) : 0);
-    if (cached)
-      expect(revoke).toHaveBeenCalledWith('db-input', 'remove', 'deferred', expect.any(String));
+    if (cached) expect(revoke).toHaveBeenCalledWith('db-input', 'deferred', expect.any(String));
   });
 });
 

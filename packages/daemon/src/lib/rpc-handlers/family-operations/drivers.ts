@@ -358,11 +358,10 @@ export function hyperneoSessionControl(context: FamilyOperationContext): Hyperne
         removeDeferred: async (target, dbId, jobId) => {
           const session = sessionManager.getCachedSession(target);
           if (session)
-            return (await session.revokePendingDelivery(dbId, 'remove', 'deferred', jobId)).changed;
+            return (await session.revokePendingDelivery(dbId, 'deferred', jobId)).changed;
           const removed = await db.gateway.run(sdkPendingRemoval, {
             sessionId: target,
             messageDbId: dbId,
-            mode: 'remove',
             expectedStatus: 'deferred',
             withdrawalJobId: jobId,
           });
