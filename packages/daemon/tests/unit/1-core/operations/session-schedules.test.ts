@@ -225,6 +225,10 @@ describe('session schedules', () => {
       };
       const changed = await call(preview, { ...local, edit, cadence: daily('0 11 * * *') }, human);
       const next = Date.parse('2025-03-09T15:00Z');
+      clock.mockReturnValue(now - 86400000);
+      const rewound = await call(preview, { ...local, edit, cadence: daily('0 11 * * *') }, human);
+      expect(rewound).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
+      clock.mockReturnValue(now);
       const equivalent = await call(
         preview,
         { ...local, edit, cadence: daily('0 11,11 * * *') },

@@ -132,6 +132,7 @@ function previewTimes(
     hasSingleReminderTime(cadence.cron, timezone)
   ) {
     const day = new Intl.DateTimeFormat('en', { timeZone: timezone });
+    after = Math.max(after, previous.settled);
     const first = nextScheduleRun(cadence, after, 'direct_reminder');
     if (first !== null && day.format(first) === day.format(previous.settled)) after = first;
   }
