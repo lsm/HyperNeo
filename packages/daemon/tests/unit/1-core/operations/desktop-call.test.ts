@@ -1086,3 +1086,10 @@ test('planning fails closed on mismatched proposals and unsupported drivers', as
   hostError = 'Unknown Desktop control action';
   expect(await plan(planningInput)).toHaveProperty('error');
 });
+
+test('ordinary desktop turns cannot send form data to the planner', async () => {
+  const turn = new DesktopTurn();
+  const identity = { ...caller, desktopTurn: turn };
+  expect(await turn.planForm(root, identity, planningInput)).toEqual({ error: 'turn_stopped' });
+  expect(requests).toHaveLength(0);
+});
