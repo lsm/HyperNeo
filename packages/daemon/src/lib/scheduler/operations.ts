@@ -249,7 +249,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
           ...draft,
           ...times,
           requestId: generateUUID(),
-          title: Array.from(draft.note.split('\n')[0]).slice(0, 60).join(''),
+          title: reminderTitle(draft.note),
           action: 'direct_reminder',
           executor: 'daemon',
           evidence: 'notification_recorded',

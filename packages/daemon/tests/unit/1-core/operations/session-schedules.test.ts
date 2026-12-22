@@ -49,7 +49,7 @@ describe('session schedules', () => {
   const preview = 'schedule.reminder.preview';
   const draft = {
     owner: 'neo:root',
-    note: '  Check the report  ',
+    note: '  Check the report\rKeep details here  ',
     cadence: hourly,
     timezone: 'America/New_York',
   };
@@ -62,7 +62,7 @@ describe('session schedules', () => {
         ok: true,
         preview: {
           ...draft,
-          note: 'Check the report',
+          note: 'Check the report\rKeep details here',
           title: 'Check the report',
           executor: 'daemon',
           action: 'direct_reminder',
