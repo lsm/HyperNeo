@@ -407,9 +407,13 @@ describe('queued notices keep their delivery behavior', () => {
 });
 
 describe('queued goal follow-ups', () => {
-  test.each([false, true])(
-    'a refused follow-up preserves the last settlement (newer: %s)',
-    async (newer) => {
+  test.each([
+    [1, false],
+    [2, false],
+    [2, true],
+  ] as const)(
+    '%i refused follow-ups preserve the last settlement (newer: %s)',
+    async (count, newer) => {
       const h = fixture();
       const { store, todo, sessions, runner } = h.seedTodo();
       const goals = new SessionGoalRepository(h.db);
@@ -452,7 +456,8 @@ describe('queued goal follow-ups', () => {
         settledAt: 4,
       };
       await steps.saveStatus('step', { ...settled, reportRevision: 1 }, 'neo');
-      expect(await runner.proceed(todo.id, 'Check again')).toMatchObject({ ok: true });
+      for (let n = 0; n < count; n++)
+        expect(await runner.proceed(todo.id, 'Check again ' + n)).toMatchObject({ ok: true });
       await h.tick();
       const reopened = await steps.get('step');
       expect(reopened?.status).toBe('open');
@@ -469,10 +474,9 @@ describe('queued goal follow-ups', () => {
       h.setStatus('done');
       await h.tick();
       expect(h.sent).toEqual([]);
-      expect(h.inputs.list(todo.id)[0].outcome).toMatchObject({
-        notSent: true,
-        failure: 'goal_preview_changed',
-      });
+      expect(h.inputs.list(todo.id)).toHaveLength(count);
+      for (const input of h.inputs.list(todo.id))
+        expect(input.outcome).toMatchObject({ notSent: true, failure: 'goal_preview_changed' });
       expect(await steps.get('step')).toMatchObject(latest);
     }
   );

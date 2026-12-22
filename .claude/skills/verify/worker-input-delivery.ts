@@ -142,6 +142,8 @@ async function verify() {
     assert(completed);
     const queued = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.todo.continue', {todoId: previous.id, message: 'Do not deliver after closure'}, caller);
     assert.match(JSON.stringify(queued), /queued: follow-up .* is saved/);
+    const second = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.todo.continue', {todoId: previous.id, message: 'Do not deliver after closure either'}, caller);
+    assert.match(JSON.stringify(second), /queued: follow-up .* is saved/);
     assert.equal((await steps.get('queued-step'))?.status, 'open');
     unboundGoals.update(unboundGoals.get(tracked.id)!, {status: 'archived'}, Date.now());
     await app.cleanup();
@@ -150,6 +152,8 @@ async function verify() {
     const refused = () => inputs().find(input => input.message.includes('Do not deliver after closure'));
     await until(() => !!refused()?.outcome, 'the closed goal refuses the queued message');
     assert.equal(JSON.parse(refused()!.outcome!).notSent, true);
+    wakeInputs();
+    await until(() => inputs().filter(i => i.message.includes('Do not deliver after closure') && i.outcome && JSON.parse(i.outcome).notSent).length === 2, 'both inputs refused');
     assert(!messages().some(text => text.includes('Do not deliver after closure')));
     const restored = await new GoalStepRepository(db()).get('queued-step');
     evidence.restored = restored;
