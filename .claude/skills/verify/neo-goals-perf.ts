@@ -303,7 +303,17 @@ try {
     await editor.getByRole('textbox').fill('Discard me');
     await button('Cancel edit').press('Enter');
     assert(await editLimit.evaluate(node => node === document.activeElement));
-    await page.keyboard.press('Enter');
+    if (label.includes('-matter-edit-')) {
+      await editLimit.evaluate(node => {
+        const draft = Array.from(node.closest('section')!.querySelectorAll('button')).find(button => button.textContent === 'Draft for review')!;
+        draft.click();
+        node.click();
+      });
+      await editor.getByRole('textbox').or(composer).first().waitFor();
+      const editing = await editor.getByRole('textbox').isVisible();
+      console.log('Still editing after requesting a draft:', editing);
+      assert(editing);
+    } else await page.keyboard.press('Enter');
     await editor.getByRole('textbox').fill('One run');
     await button('Update preview').click();
     assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
