@@ -1,3 +1,4 @@
+import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 
 const settling = new Map<string, string | null>();
@@ -24,7 +25,10 @@ export async function withMatterSettlement<T>(
 
 export class NeoGoalAskLink {
   constructor(
-    private readonly matters: Pick<NeoMatterRepository, 'getMatter' | 'linkMatterGoal'>,
+    private readonly matters: Pick<
+      NeoMatterRepository,
+      'getMatter' | 'linkMatterGoal' | 'gateQuestions' | 'listTodos'
+    >,
     private readonly neoSession: (owner: string) => string | undefined = (owner) =>
       owner.startsWith('neo:') ? owner : undefined
   ) {}
@@ -35,9 +39,16 @@ export class NeoGoalAskLink {
       return { reason: 'ask_not_found: no such ask of this Neo.' };
     if (ask.status !== 'open') return { reason: `ask_settled: this ask is ${ask.status}.` };
     if (settling.has(askId)) return { reason: MATTER_SETTLING };
-    return ask.goalId
-      ? { reason: 'ask_has_goal: this ask already belongs to a goal.', goalId: ask.goalId }
-      : null;
+    if (ask.goalId)
+      return { reason: 'ask_has_goal: this ask already belongs to a goal.', goalId: ask.goalId };
+    const questions = this.matters.gateQuestions(ask);
+    const approval = requireAcceptedAsk(
+      ask,
+      questions.find((question) => question.id === proposalQuestionId(ask.id)) ?? null,
+      questions,
+      this.matters.listTodos(ask.id)
+    );
+    return 'reason' in approval ? { reason: approval.reason.reason } : null;
   }
 
   linkAsk(askId: string, goalId: string, owner: string): void {

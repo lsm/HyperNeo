@@ -1,3 +1,4 @@
+import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -64,6 +65,17 @@ try {
   assert.equal(missingStandard.accepted, false);
   assert.match(missingStandard.reason, /^done_test_required:/);
   assert.deepEqual(goalsAfterRejections.goals, []);
+  const approval = proposalQuestionId(askId);
+  store.askQuestion(approval, askId, {text:'Start work?', kind:'yesno', options:null, multiple:false, noLabel:null, yesLabel:null}, Date.now());
+  const pending = await call('goal.session.create', { ...draft, planner, sink, askId });
+  evidence.pending = pending;
+  assert.equal(pending.accepted, false, 'an unaccepted matter started a goal');
+  assert.match(pending.reason, /^ask_not_accepted:/);
+  assert.equal(store.getMatter(askId)?.goalId, null);
+  assert.deepEqual((await call('goal.session.list', {ownerSessionId})).goals, []);
+  const approved = await call('neo.question.answer', {questionId:approval, answer:'yes'});
+  assert(approved.ok, JSON.stringify(approved));
+  console.log('PASS the unaccepted matter created zero goals and kept the original approval card');
   const step = store.addTodo(crypto.randomUUID(), askId, {
     title: 'Count payments', doneWhen: 'Report ready', check: null, instruction: null, named: null,
   }, Date.now());
