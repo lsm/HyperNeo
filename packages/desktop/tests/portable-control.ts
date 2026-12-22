@@ -240,38 +240,54 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
         assert.equal(result.result.reason, 'desktop_not_enabled');
         assert.equal(result.result.dispatched, false);
         writeFileSync(join(dir, 'input-mode'), '');
-        const scoped = { ...request, apps: [app], worker: 'input' };
-        const read = await ask(dir, { ...scoped, tool: 'get_window_state', arguments: args });
-        assert.equal(JSON.parse(read ?? 'null').result.decision, 'allowed');
-        const events = watch(dir);
-        try {
-          const started = new Promise<void>((resolve, reject) => {
-            events.on('error', reject);
-            events.on('change', () => {
-              if (existsSync(join(dir, 'sent'))) resolve();
+        for (const command of [
+          { action: 'stop', worker: 'stop' },
+          { action: 'cancelTurn', worker: 'cancelTurn', callIds: ['press'] },
+          { action: 'endTodos', ended: ['live'], todos: [] },
+        ]) {
+          for (const marker of ['sent', 'closed']) rmSync(join(dir, marker), { force: true });
+          const scoped = { ...request, apps: [app], worker: command.action };
+          const read = await ask(dir, { ...scoped, tool: 'get_window_state', arguments: args });
+          assert.equal(JSON.parse(read ?? 'null').result.decision, 'allowed');
+          const events = watch(dir);
+          try {
+            const started = new Promise<void>((resolve, reject) => {
+              events.on('error', reject);
+              events.on('change', () => {
+                if (existsSync(join(dir, 'sent'))) resolve();
+              });
             });
-          });
-          const input = ask(
-            dir,
-            {
-              ...scoped,
-              callId: 'press',
-              tool: 'click',
-              arguments: { ...args, element_token: 's00000001:1', ui_tree_revision: 1 },
-            },
-            10000
-          );
-          await Promise.race([
-            started,
-            input.then(() => assert.fail('click never reached driver')),
-          ]);
-          const stop = await ask(dir, { action: 'stop', worker: 'input' }, 6000);
-          assert.equal(JSON.parse(stop ?? 'null')?.result.state, 'stopped');
-          assert.ok(existsSync(join(dir, 'closed')), 'stop acknowledged before driver shutdown');
-          await input;
-          console.log('active input closed before stop confirmation');
-        } finally {
-          events.close();
+            const input = ask(
+              dir,
+              {
+                ...scoped,
+                callId: 'press',
+                tool: 'click',
+                arguments: { ...args, element_token: 's00000001:1', ui_tree_revision: 1 },
+              },
+              10000
+            );
+            await Promise.race([
+              started,
+              input.then(() => assert.fail('click never reached driver')),
+            ]);
+            for (const unrelated of [
+              { action: 'cancelTurn', worker: command.action, callIds: ['other'] },
+              { action: 'cancelTurn', worker: 'other', callIds: ['press'] },
+              { action: 'endTodos', ended: ['other'], todos: ['live'] },
+            ]) {
+              const reply = await ask(dir, unrelated, 2000);
+              assert.equal(JSON.parse(reply ?? 'null').result.state, 'stopped');
+              assert.equal(existsSync(join(dir, 'closed')), false);
+            }
+            const stop = await ask(dir, command, 6000);
+            assert.equal(JSON.parse(stop ?? 'null')?.result.state, 'stopped');
+            assert.ok(existsSync(join(dir, 'closed')), 'stop acknowledged before driver shutdown');
+            assert.equal(JSON.parse((await input) ?? 'null').result.reason, 'turn_stopped');
+            console.log('active input closed before %s confirmation', command.action);
+          } finally {
+            events.close();
+          }
         }
         continue;
       }
