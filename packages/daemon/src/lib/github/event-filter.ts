@@ -99,10 +99,6 @@ export class GitHubEventFilter {
     return this.config;
   }
 
-  setGitHubToken(token: string): void {
-    this.githubToken = token;
-  }
-
   clearCache(): void {
     this.permissionCache.clear();
     log.debug('Permission cache cleared');
