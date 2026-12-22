@@ -2275,6 +2275,44 @@ impl Drivers {
 #[cfg(test)]
 mod peer_tests {
     use super::*;
+
+    #[test]
+    fn shared_request_keeps_todo_scope_and_rejects_peer_claims() {
+        let mut body = json!({
+            "action": "dispatch", "worker": "worker-a", "todo": "one",
+            "todos": ["one"], "apps": ["editor"], "cardCompare": "values"
+        });
+        let request: host::Request = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(request.todo.as_deref(), Some("one"));
+        assert_eq!(request.todos.unwrap(), ["one"]);
+        assert_eq!(request.apps.unwrap(), ["editor"]);
+        assert!(matches!(request.card_compare, Some(host::CardCompare::Values)));
+        body["peer"] = json!(42);
+        assert!(serde_json::from_value::<host::Request>(body).is_err());
+    }
+
+    #[test]
+    fn shared_peer_requires_matching_pid_and_process_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("runtime.json");
+        let sidecar = StdMutex::new(None);
+        std::fs::write(&path, br#"{"pid":42,"startedAt":160999}"#).unwrap();
+        let accepted = |pid, seconds| {
+            host::authorized(pid, &sidecar, &path, |observed| {
+                assert_eq!(observed, 42);
+                seconds
+            })
+        };
+        assert!(accepted(42, Some(100)));
+        assert!(accepted(42, Some(160)));
+        assert!(!accepted(42, Some(99)));
+        assert!(!accepted(42, Some(161)));
+        assert!(!accepted(42, None));
+        assert!(!accepted(43, Some(100)));
+        std::fs::write(&path, b"{}").unwrap();
+        assert!(!accepted(42, Some(100)));
+    }
+
     #[tokio::test]
     async fn private_worker_stdio_checks_version_and_round_trips() {
         let dir = tempfile::tempdir().unwrap();
