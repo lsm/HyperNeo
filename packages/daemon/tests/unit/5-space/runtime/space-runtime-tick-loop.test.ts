@@ -1,10 +1,10 @@
 import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message-bodies';
-import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
+import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import { classifyReportableTerminal } from '../../../../../space/src/goals/reportable-terminal-gates.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
-import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../src/lib/tasks/capacity.ts';
+import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../../space/src/tasks/capacity.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { NodeExecution, SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
 import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-bus.ts';

@@ -1,33 +1,33 @@
 import { isDirectRerunStatus } from '@hyperneo/shared';
 import { readDirectFinalizationRequest } from './finalize-direct-attempt.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { enqueueDirectStartRequest, readDirectStartRequest } from './direct-start-request.ts';
-import { SessionRepository } from '../../storage/repositories/session-repository.ts';
-import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
+import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import { requireDirectTaskWorkerIdentity } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
 import { requireRunningDirectTaskQuery } from './direct-task-query-admission.ts';
 import { createHash } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import { SpaceRepository } from '../../storage/repositories/space-repository.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import { prepareSpaceTaskStatusUpdate } from './status-preparation.ts';
 import {
   isValidTaskTransition,
   assertValidTaskTransition,
   assertQueuedTaskRetryTransition,
-} from './transitions.ts';
-import { buildCustomAgentTaskMessage } from '../agents/custom-agent.ts';
+} from '../../../daemon/src/lib/tasks/transitions.ts';
+import { buildCustomAgentTaskMessage } from '../../../daemon/src/lib/agents/custom-agent.ts';
 import {
   directTaskWorkspace,
   ensureDirectTaskWorktree,
   readDirectTaskWorktreePath,
 } from './direct-task-workspace.ts';
-import { SpaceWorktreeManager } from '../workspaces/worktree-manager.ts';
+import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
 import {
   readPreparation,
   prepareDormantSession,

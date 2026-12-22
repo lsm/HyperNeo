@@ -1,14 +1,14 @@
 import type { Session, Space, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { directTaskWorkspace } from './direct-task-workspace.ts';
-import { AgentSession } from '../agent/agent-session.ts';
-import type { SessionManager } from '../session/session-manager.ts';
-import type { Database } from '../../storage/database.ts';
+import { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
+import type { SessionManager } from '../../../daemon/src/lib/session/session-manager.ts';
+import type { Database } from '../../../daemon/src/storage/database.ts';
 import type {
   DirectTaskAttempt,
   DirectTaskExecutionRepository,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import type { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 
 export interface DirectSessionPreparationDependencies {
   attempts: Pick<

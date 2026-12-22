@@ -32,7 +32,7 @@ import {
   type TaskMemberRepositories,
 } from './list-task-members.ts';
 import { createRetryTaskOperation, type RetryTaskDependencies } from './retry-task.ts';
-import { expediteDirectStart } from '../../../daemon/src/lib/tasks/direct-start-request.ts';
+import { expediteDirectStart } from './direct-start-request.ts';
 import {
   createHandoffWorkerSessionOperation,
   type HandoffWorkerSessionDependencies,

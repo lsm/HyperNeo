@@ -24,7 +24,7 @@ import {
   JobQueueRepository,
   type Job,
 } from '../../../../src/storage/repositories/job-queue-repository';
-import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
+import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import {
   registerDirectStartJobs,
   createDirectStartRequester,
@@ -35,11 +35,11 @@ import {
   expediteDirectStart,
   readDirectStartRequest,
   DIRECT_TASK_START,
-} from '../../../../src/lib/tasks/direct-start-request';
+} from '../../../../../space/src/tasks/direct-start-request';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
-import { createDirectTaskFinalizer } from '../../../../src/lib/tasks/finalize-direct-attempt';
-import { readDirectKickoffIntent } from '../../../../src/lib/tasks/direct-kickoff-intent';
+import { createDirectTaskFinalizer } from '../../../../../space/src/tasks/finalize-direct-attempt';
+import { readDirectKickoffIntent } from '../../../../../space/src/tasks/direct-kickoff-intent';
 import { runDbOpOn } from '../../helpers/run-db-op';
 
 let db: Database;

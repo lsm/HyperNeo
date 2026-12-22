@@ -1,4 +1,4 @@
-import { PendingCompletionSupersededError } from '../../../../src/lib/tasks/pending-completion-guard';
+import { PendingCompletionSupersededError } from '../../../../../space/src/tasks/pending-completion-guard';
 import { expect, mock, test } from 'bun:test';
 import type { SpaceTask } from '@hyperneo/shared';
 import {

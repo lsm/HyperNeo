@@ -180,7 +180,7 @@ import {
   resolveWorkflowNodeSlot,
   spaceAgentTemplateToNodeSource,
 } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
-import type { VerifiedSessionStop } from '../../../daemon/src/lib/tasks/stop-verification-gates.ts';
+import type { VerifiedSessionStop } from '../tasks/stop-verification-gates.ts';
 import { runVerifiedStopFlow, type VerifiedStopFlowDeps } from '../tasks/verified-stop-flow.ts';
 import {
   runLiveWorkspaceSyncFlow,

@@ -1,7 +1,7 @@
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { DirectTaskStartInput } from './start-direct-task.ts';
-import { canonicalJson } from '../agent/prompt-comparison.ts';
+import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
 
 export const DIRECT_TASK_START = 'direct_task_start';
 export function readDirectStartRequest(db: Database, attemptId: string) {
