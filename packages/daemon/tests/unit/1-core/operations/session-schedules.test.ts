@@ -173,6 +173,40 @@ describe('session schedules', () => {
     });
   });
 
+  test('direct reminder titles are bounded to one line without losing the message', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const local = { adapter: 'hyperneo', id: 'neo:root' };
+    const title = '📅'.repeat(60);
+    const note = title + ' extra\r\nDetails';
+    for (const [id, text] of [
+      ['long', note],
+      ['short', 'Call home\nAfter lunch'],
+    ]) {
+      scheduler.create({
+        target: local,
+        sourceKind: 'direct_reminder',
+        sourceId: id,
+        note: text,
+        cadence: { kind: 'every', everyMs: 60000 },
+        nudgeEvery: 1,
+        createdBySession: local.id,
+      });
+    }
+    expect(
+      await call('schedule.session.list', { target: local, scope: 'owner' }, human)
+    ).toMatchObject({
+      ok: true,
+      schedules: expect.arrayContaining([
+        expect.objectContaining({ sourceLabel: title, note }),
+        expect.objectContaining({ sourceLabel: 'Call home', note: 'Call home\nAfter lunch' }),
+      ]),
+    });
+    expect(await call('schedule.session.list', { target: local }, human)).toMatchObject({
+      ok: true,
+      schedules: [],
+    });
+  });
+
   test('labels use reminder text and leave an unavailable source unlabeled', async () => {
     await call('schedule.session.create', { target, cadence: hourly, note: 'Check the release.' });
     scheduler.create({
