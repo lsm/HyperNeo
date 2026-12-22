@@ -936,6 +936,16 @@ test('one field edit consumes a window observation and keeps the original revisi
   expect(audit()).toHaveLength(2);
 });
 
+test('worker reads on a form turn keep their original capture options', async () => {
+  const { turn, view } = observeForm();
+  expect(await view).not.toBeNull();
+  const args = { pid: 123, window_id: 7, capture_mode: 'ax' };
+  await call({ ...caller, desktopTurn: turn }, { tool: 'get_window_state', args });
+  expect(requests[1].arguments).toMatchObject(args);
+  expect(requests[1].arguments).not.toHaveProperty('tree_format');
+  expect(requests[1].arguments).not.toHaveProperty('include_screenshot');
+});
+
 test('form input cannot follow a worker into a different todo', async () => {
   const { view, element_token } = observeForm();
   const v = await view;

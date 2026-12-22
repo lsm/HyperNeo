@@ -7,6 +7,8 @@ import type { DesktopEffect } from './call-input.ts';
 import { ClipboardChange } from './clipboard-evidence.ts';
 import { connectDesktopHost } from './host-transport.ts';
 
+const formRead = Symbol('formRead');
+export const isFormRead = (caller: OperationCaller) => formRead in caller;
 const windows = process.platform === 'win32';
 const formSnapshot = z.object({
   pid: z.number().int().min(2),
@@ -46,7 +48,7 @@ export class DesktopTurn {
       caller.sessionId !== this.form.worker
     )
       return null;
-    const bound = { ...caller };
+    const bound = { ...caller, [formRead]: true };
     const call = async (tool: string, args: Record<string, unknown>) =>
       (await formCall(registry, bound, { tool, args })) ?? null;
     const read = await call('get_window_state', { pid, window_id, capture_mode: 'ax' });

@@ -13,7 +13,7 @@ import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts'
 import { DesktopCallInput as Input } from './call-input.ts';
 import { noteDesktopTodoSent } from './end-todos.ts';
 import { observesClipboard } from './clipboard-evidence.ts';
-import { DesktopDispatchReply } from './host-dispatch.ts';
+import { DesktopDispatchReply, isFormRead } from './host-dispatch.ts';
 import {
   desktopAllowed,
   desktopAllowedRow,
@@ -156,7 +156,7 @@ export function createDesktopCallOperation(
             ),
             tool: input.tool,
             arguments:
-              caller.desktopTurn?.form && input.tool === 'get_window_state'
+              isFormRead(caller) && input.tool === 'get_window_state'
                 ? {
                     ...input.args,
                     tree_format: process.platform === 'win32' ? 'both' : 'elements',
