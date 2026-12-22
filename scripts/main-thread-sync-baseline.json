@@ -73,6 +73,9 @@
   "packages/daemon/src/lib/desktop/stop-operation.ts": {
     "io": 13
   },
+  "packages/daemon/src/lib/drivers/acp-turns.ts": {
+    "io": 1
+  },
   "packages/daemon/src/lib/drivers/antigravity-adapter.ts": {
     "io": 1
   },
@@ -81,9 +84,6 @@
   },
   "packages/daemon/src/lib/drivers/antigravity-desktop-control.ts": {
     "io": 3
-  },
-  "packages/daemon/src/lib/drivers/antigravity-start.ts": {
-    "io": 1
   },
   "packages/daemon/src/lib/drivers/claude-desktop-adapter.ts": {
     "io": 1
@@ -122,9 +122,6 @@
     "io": 5
   },
   "packages/daemon/src/lib/drivers/cursor-discovery.ts": {
-    "io": 1
-  },
-  "packages/daemon/src/lib/drivers/cursor-start.ts": {
     "io": 1
   },
   "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
