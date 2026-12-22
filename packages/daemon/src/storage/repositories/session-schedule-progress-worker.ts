@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { reminderOwner } from './activity-marks-worker.ts';
+import { JobQueueRepository } from './job-queue-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
@@ -38,6 +39,15 @@ class SessionScheduleProgress {
 
   get(id: string) {
     return new SessionScheduleRepository(this.db).get(id);
+  }
+
+  dispatchCurrent(id: string, jobId: string, claimToken: string | null) {
+    const schedule = this.get(id);
+    if (schedule?.status !== 'active' || schedule.pendingJobId !== jobId) return false;
+    const jobs = new JobQueueRepository(this.db);
+    return claimToken === null
+      ? jobs.getJob(jobId)?.status === 'pending'
+      : jobs.isClaimCurrent(jobId, claimToken);
   }
 
   access(id: string) {
@@ -88,6 +98,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'list',
     'listOwned',
     'currentReminders',
+    'dispatchCurrent',
     'access',
     'runs',
     'selfWakes',

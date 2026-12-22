@@ -1,4 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
 import type { WorkRef, WorkStatus } from '../drivers/types.ts';
@@ -135,6 +137,20 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
+      async (delivery: Delivery, job: Job): Promise<Gate<Delivery>> => {
+        const current = await gatewayFor(scheduler.db).call(
+          sessionScheduleProgressReads,
+          'dispatchCurrent',
+          delivery.schedule.id,
+          job.id,
+          job.claimToken
+        );
+        return current ? { value: delivery } : { reason: { outcome: 'superseded' } };
+      },
+      ['run', 'job'],
+      'result:run'
+    )
+    .pipe(
       async ({
         schedule,
         outcome,
@@ -143,9 +159,6 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         wakeUpdate,
         expiresAt,
       }: Delivery): Promise<Outcome> => {
-        const current = scheduler.repo.get(schedule.id);
-        if (current?.status !== 'active' || current.pendingJobId !== schedule.pendingJobId)
-          return { outcome: 'superseded' };
         const occurrence =
           schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
         const messageId = `schedule:${schedule.id}:${occurrence}`;
