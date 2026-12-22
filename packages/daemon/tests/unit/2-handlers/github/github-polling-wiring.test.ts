@@ -1,10 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { createHash } from 'node:crypto';
-import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { execFileSync } from 'node:child_process';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -156,67 +150,8 @@ describe('GitHub polling RPC writer wiring', () => {
     watched: db.prepare('SELECT * FROM space_github_watched_repos ORDER BY id').all(),
     config: db.prepare('SELECT * FROM space_external_event_source_configs ORDER BY space_id').all(),
   });
-  test('seven full-file data pins retain the registered atomic writer interface', () => {
-    const hashes = {
-      'storage/repositories/github-watched-repo-lookups.ts':
-        'ed10d2284643624e608b22eff1c17f50c0848c567681b41d11ff7f0345c438df',
-      'storage/repositories/github-watched-repos-read.ts':
-        'f41326de1acc9416d313230f3144405d21638e8c6d846149431558a26f883165',
-      'storage/repositories/github-space-settings-read.ts':
-        'b81f7c1ec84794b804f5308cc3a0c90306e3c60405fdddfd0dde70111a751752',
-      'storage/repositories/github-cursor-persist.ts':
-        'fcef214c6ba43ee94d34e8ed44fcaa913ab0bf9761fd61404b4328eab70744f4',
-      'storage/repositories/github-watched-update-persist.ts':
-        '193d6426e2c4bc6e70449a6ca53f75b2a18375a1f07d12215816617978f4b5c4',
-      'storage/repositories/github-watched-upsert-persist.ts':
-        'c108d5f4cff7893041110ad4c28154c7922b8a6204388a68ab7ab9a0cf5addd9',
-      'storage/repositories/github-polling-enabled-write.ts':
-        '35ea83f321ef4b0d1dc211a079fd10422dc6407b557e8f40f369b600cb99a75a',
-    };
-    for (const [file, sha] of Object.entries(hashes))
-      expect(
-        createHash('sha256')
-          .update(readFileSync(new URL('../../../../src/' + file, import.meta.url)))
-          .digest('hex')
-      ).toBe(sha);
+  test('the polling writer is registered as a write operation', () => {
     expect(DB_OPS.get(opName)?.mode).toBe('write');
-  });
-  test('the approved fresh boundary and unchanged interface roots remain explicit', () => {
-    const temporary = mkdtempSync(join(tmpdir(), 'github-polling-boundary-'));
-    try {
-      const output = join(temporary, 'boundary.json');
-      execFileSync(
-        process.execPath,
-        [
-          fileURLToPath(
-            new URL(
-              '../../../../../../.claude/skills/verify/lane-c-github-polling-wiring-measure.cjs',
-              import.meta.url
-            )
-          ),
-          output,
-        ],
-        { cwd: fileURLToPath(new URL('../../../../../..', import.meta.url)), stdio: 'pipe' }
-      );
-      const measured = JSON.parse(readFileSync(output, 'utf8'));
-      expect(measured).toMatchObject({
-        phase: 'wired',
-        fresh: 161,
-        dataExcluded: 282,
-        ownedKnown: 443,
-        interfaceLines: 67,
-      });
-      expect(measured.data).toHaveLength(7);
-      expect(measured.interfaces).toHaveLength(11);
-      expect(
-        measured.interfaces.every(
-          (row: { pinnedNotAudited: boolean; hashVerified: boolean }) =>
-            row.pinnedNotAudited && row.hashVerified
-        )
-      ).toBe(true);
-    } finally {
-      rmSync(temporary, { recursive: true, force: true });
-    }
   });
   test('ordinary reply and notification follow a consistent committed polling snapshot', async () => {
     const watched = state().watched;

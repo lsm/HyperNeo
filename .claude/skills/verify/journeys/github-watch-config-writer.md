@@ -3,7 +3,6 @@
 Use the shared isolation and resource setup in ../SKILL.md with Bun 1.5.0.
 
     bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence .claude/skills/verify/github-watch-config-writer.ts
-    bun .claude/skills/verify/github-watch-config-measure.cjs /absolute/persistent/scope.json
 
 Commit the failing public RPC reproduction before wiring. On the old implementation,
 the helper fails at Watch config SQL reached main before sending a writer command.

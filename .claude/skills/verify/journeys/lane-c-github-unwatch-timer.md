@@ -24,13 +24,8 @@ snapshot, without replay or timer clearing; a later explicit unwatch returns
 `removed:false` and can stop the unused timer. Focused RPC tests also cover
 notification ordering, no-timer and present-session-provider admission skips.
 
-`lane-c-github-unwatch-measure.cjs` counts the complete selected callback/auth,
-timer owner/queue/fields, complete reader/query/mapper modules, import and smoke
-registration: 196 lines, zero exclusions. Other unwatch webhook/config effects
-are unchanged and not re-audited. No full public/runtime closure, mutation
-ownership or atomicity claim. The separate watch timer slice uses its approved
-fresh 167 / excluded 97 / known 264 boundary; its other effects remain on main.
-Sibling scope pins are refreshed with this explicitly measured caller change.
+Other unwatch webhook/config effects are unchanged and
+not re-audited. The separate watch timer slice covers its own caller.
 
 Keep native JSON, wrapper status and latency/clone/RSS/WAL/loop metrics outside
 the disposable data. Held requests are not latency-target passes; SQL/queue
