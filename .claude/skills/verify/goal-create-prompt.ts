@@ -10,7 +10,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { previewGoal, MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-const run = resolve(process.argv[2]);
+const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
@@ -190,6 +190,8 @@ try {
   const unrelated = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Checked', message: 'Check baseline' });
   assert(unrelated.ok && unrelated.commit !== saved.commit);
   const current = { ...request, mandateRef: path + '#adoption', mandateRev: restored.commit };
+  const editAtStart = process.argv.includes('edit-at-start');
+  if (editAtStart) await app.jobProcessor.stop();
   const [created, retry] = await Promise.all([call('goal.session.create', current), call('goal.session.create', current)]);
   assert.deepEqual(retry, created);
   assert.equal(created.goal?.mandateRev, restored.commit, JSON.stringify(created));
@@ -205,11 +207,74 @@ try {
   assert.deepEqual({ planner: created.goal.planner, sink: created.goal.sink }, { planner, sink });
   assert.equal((db.prepare('SELECT goal_id AS goalId FROM neo_matters WHERE id = ?').get(askId) as { goalId: string }).goalId, goalId);
   const rounds = () => db.prepare('SELECT number FROM goal_rounds WHERE goal_id = ?').all(goalId);
+  if (editAtStart) {
+    const git = Bun.which('git')!;
+    const marker = join(run, 'reading');
+    const release = join(run, 'edited');
+    writeFileSync(join(run, 'bin/git'), `#!/bin/sh
+case "$*" in
+  *"show "*mandate.md*)
+    touch "${marker}"
+    n=0
+    while [ ! -f "${release}" ] && [ "$n" -lt 100 ]; do sleep 0.05; n=$((n+1)); done ;;
+esac
+exec "${git}" "$@"
+`, { mode: 0o755 });
+    app.jobProcessor.start();
+    await until(() => existsSync(marker), 'the automated brief read');
+    try {
+      const edit = await call('goal.session.update', { ownerSessionId, goalId, doneTest: 'Require a fresh measurement' });
+      assert(edit.accepted, JSON.stringify(edit));
+    } finally {
+      writeFileSync(release, '');
+    }
+    const result = await until(() => db.prepare(`SELECT status, error, retry_count AS retries FROM job_queue
+      WHERE queue = 'goal.round.start' AND status IN ('completed','dead','failed') ORDER BY rowid LIMIT 1`).get(), 'the original start job') as {status: string; error: string; retries: number};
+    console.log('First start job after concurrent edit:', result.status, result.error);
+    assert.equal(result.status, 'completed');
+    assert.equal(result.retries, 0, 'A concurrent edit forced a whole job retry');
+    const messages = db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS prompt
+      FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.messageUuid') =
+      (SELECT 'goal-round:' || id FROM goal_rounds WHERE goal_id = ? AND number = 1)`).all(goalId) as {prompt: string}[];
+    assert.equal(messages.length, 1);
+    assert(messages[0].prompt.includes('Require a fresh measurement'));
+    evidence.edited = { result, count: messages.length };
+    console.log('PASS: the original round delivered one updated prompt');
+  } else {
   await until(() => rounds().length === 1, 'round 1 of the goal Neo created as its prompt says');
+  const first = db.prepare('SELECT id FROM goal_rounds WHERE goal_id = ?').get(goalId) as { id: string };
+  const brief = await call('goal.round.brief', { roundId: first.id });
+  assert(brief.accepted, JSON.stringify(brief));
+  const missing = Object.entries(before.preview.fields).filter(([,value]) => !brief.brief.includes(value)).map(([key]) => key);
+  evidence.roundBrief = { missing, text: brief.brief };
+  console.log('Confirmed fields missing from first planner brief:', missing.join(', ') || 'none');
+  assert.deepEqual(missing, []);
+  const delivery = db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS prompt
+    FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?
+    AND json_extract(payload, '$.messageUuid') = ?`);
+  const prompt = await until(
+    () => (delivery.get(first.id, 'goal-round:' + first.id) as { prompt: string } | null)?.prompt,
+    'the first isolated planner prompt'
+  );
+  assert(prompt.includes(brief.brief), 'The planner did not receive the confirmed brief');
+  evidence.planner = { isolated: first.id !== ownerSessionId, confirmed: true };
+  assert.notEqual(first.id, ownerSessionId);
+  console.log('PASS: the isolated planner mailbox received the complete confirmed brief');
+  const newer = await approveRevision(content.replace('One report', 'Three reports'));
+  const staleBrief = await call('goal.round.brief', { roundId: first.id });
+  assert(staleBrief.accepted);
+  assert(!staleBrief.brief.includes('One report') && !staleBrief.brief.includes('Three reports'));
+  assert(staleBrief.brief.includes('Confirmed preview unavailable'));
+  assert((await newer()).ok);
+  const replaced = await call('goal.round.brief', { roundId: first.id });
+  assert(replaced.accepted && replaced.brief.includes('Confirmed preview unavailable'));
+  assert(!replaced.brief.includes('One report') && !replaced.brief.includes('Three reports'));
+  console.log('PASS: changed approval withheld both superseded and unlinked limits');
   const state = await call('goal.state.get', { goalId });
   assert(['think', 'thinking'].includes(state.place), JSON.stringify(state));
   evidence.created = { doneTest: created.goal.doneTest, planner: created.goal.planner, sink: created.goal.sink, askId, place: state.place, rounds: rounds() };
   console.log(`PASS missing fields refused=3; goals created by refusals=0; goals with the human's done-when linked to an ask and in round 1=1. ${run}/evidence/goal-create-prompt.json`);
+  }
 } finally {
   writeFileSync(join(run, 'evidence/goal-create-prompt.json'), JSON.stringify(evidence, null, 2));
   await transport.close();
