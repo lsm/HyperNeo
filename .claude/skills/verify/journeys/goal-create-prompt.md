@@ -23,5 +23,5 @@ This does not show a live model following the prompt. Inspect
 
 The helper also passes the live `neo.matter.read` result to the shared preview
 before and after creation. Check `preview` in the evidence. The first preview
-shows the matter without starting work. The second points to the existing
+shows the matter and its existing step without starting work. The second points to the existing
 goal. This checks the contract only, without a browser or mandate approval.

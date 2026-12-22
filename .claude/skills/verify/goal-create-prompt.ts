@@ -47,7 +47,8 @@ try {
   const provider = config.provider ?? 'anthropic';
   const effort = config.thinkingLevel ?? 'off';
   const askId = crypto.randomUUID();
-  new NeoAskTodoRepository(db).openMatter({ id: askId, goalId: null, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
+  const store = new NeoAskTodoRepository(db);
+  store.openMatter({ id: askId, goalId: null, sessionId: ownerSessionId, projectId: null, originMessageId: null, title: 'Ten paying users', request: 'Reach ten paying users', createdAt: Date.now() });
   const planner = { provider, model: config.model, effort };
   const sink = { id: 'neo.todo', settings: { target: { verb: 'start', adapter: 'hyperneo', provider, model: config.model, effort } } };
   const draft = { ownerSessionId, title: 'Incomplete goal', doneTest: 'Ten invoices paid' };
@@ -63,12 +64,15 @@ try {
   assert.equal(missingStandard.accepted, false);
   assert.match(missingStandard.reason, /^done_test_required:/);
   assert.deepEqual(goalsAfterRejections.goals, []);
+  const step = store.addTodo(crypto.randomUUID(), askId, {
+    title: 'Count payments', doneWhen: 'Report ready', check: null, instruction: null, named: null,
+  }, Date.now());
   const preview = async () => {
     const { entry } = await call('neo.matter.read', { matterId: askId });
     return previewGoal({
       sessionId: ownerSessionId,
       destination: { kind: 'existing', matterId: askId },
-      matters: [entry.matter],
+      entry,
       draft: {
         title: 'Ten paying users', doneTest: 'Ten invoices paid',
         evidence: 'Paid invoices', firstAction: 'Count existing payments',
@@ -80,6 +84,7 @@ try {
   const before = await preview();
   assert(before.kind === 'preview', JSON.stringify(before));
   assert.equal(before.matter?.title, 'Ten paying users');
+  assert.deepEqual(before.matter?.open.map((todo) => todo.id), [step.id]);
   assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
   const { title, doneTest } = before.preview.fields;
   const created = await call('goal.session.create', { ownerSessionId, askId, title, doneTest, planner, sink });
