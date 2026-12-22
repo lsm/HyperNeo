@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { isLocalUser } from '../operations/caller.ts';
 import { canonicalJson } from '../agent/prompt-comparison.ts';
 import { goalIsSettling, MATTER_SETTLING, type NeoGoalAskLink } from '../neo/goal-ask-link.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
@@ -107,6 +108,12 @@ const Create = z
     ...Owner,
     ...Fields,
     title: z.string().min(1),
+    newMatterId: z
+      .uuid()
+      .optional()
+      .describe(
+        'Local user only. A fresh matter ID reused for retries of one accepted mandate revision.'
+      ),
     askId: z
       .string()
       .min(1)
@@ -278,7 +285,10 @@ function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalP
 export interface SessionGoalDependencies {
   readonly goals: SessionGoalRepository;
   readonly cardSync: GoalCardSyncStore;
-  readonly askLink: Pick<NeoGoalAskLink, 'goalAskProblem' | 'linkAsk'>;
+  readonly askLink: Pick<
+    NeoGoalAskLink,
+    'goalAskProblem' | 'linkAsk' | 'newMatterProblem' | 'openGoalMatter'
+  >;
   readonly sessionExists: (sessionId: string) => boolean;
   readonly parentProblem: (sessionId: string) => Promise<'child' | 'inactive' | null>;
   readonly canReturn: (sessionId: string) => boolean;
@@ -417,8 +427,11 @@ export function createSessionGoalOperations({
     input: z.infer<typeof Create>,
     requestHash: string | null
   ) => {
-    if (!input.askId) return null;
-    const problem = askLink.goalAskProblem(input.askId, parent);
+    const problem = input.newMatterId
+      ? askLink.newMatterProblem(input.newMatterId, parent)
+      : input.askId
+        ? askLink.goalAskProblem(input.askId, parent)
+        : null;
     if (!problem) return null;
     if (problem.goalId && requestHash) {
       const goal = goals.get(problem.goalId, requestHash);
@@ -438,8 +451,21 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
+      (parent: string, input: z.infer<typeof Create>, caller: OperationCaller) => {
+        if (input.newMatterId) {
+          if (!isLocalUser(caller)) return refuse('local_user_required');
+          if (input.askId || input.ownSession) return refuse('conflicting_goal_destination');
+          if (!input.mandateRef?.trim() || !input.mandateRev?.trim())
+            return refuse('mandate_revision_required');
+        }
+        return { value: parent };
+      },
+      ['outcome', 'input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
       (parent: string, input: z.infer<typeof Create>) =>
-        input.askId && input.mandateRef?.trim() && input.mandateRev?.trim()
+        (input.askId || input.newMatterId) && input.mandateRef?.trim() && input.mandateRev?.trim()
           ? createHash('sha256')
               .update(canonicalJson({ ...input, ownerSessionId: parent }))
               .digest('hex')
@@ -477,7 +503,7 @@ export function createSessionGoalOperations({
         caller: OperationCaller,
         requestHash: string | null
       ) => {
-        const { ownerSessionId: _owner, ownSession, askId, ...draft } = input;
+        const { ownerSessionId: _owner, ownSession, askId, newMatterId, ...draft } = input;
         const owned = ownSession ? await startSession(parent, `Goal: ${input.title}`) : parent;
         let goal: SessionGoal;
         try {
@@ -486,7 +512,8 @@ export function createSessionGoalOperations({
             draft,
             Date.now(),
             (created) => {
-              if (askId) askLink.linkAsk(askId, created.id, parent);
+              if (newMatterId) askLink.openGoalMatter(newMatterId, created);
+              else if (askId) askLink.linkAsk(askId, created.id, parent);
             },
             requestHash ?? undefined
           );

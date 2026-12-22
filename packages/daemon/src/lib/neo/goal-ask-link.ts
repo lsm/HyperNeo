@@ -1,4 +1,5 @@
 import { proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
+import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { NeoMatterRepository } from '../../storage/repositories/neo-matter-repository.ts';
 
 const settling = new Map<string, string | null>();
@@ -27,11 +28,37 @@ export class NeoGoalAskLink {
   constructor(
     private readonly matters: Pick<
       NeoMatterRepository,
-      'getMatter' | 'linkMatterGoal' | 'gateQuestions' | 'listTodos'
+      'getMatter' | 'linkMatterGoal' | 'gateQuestions' | 'listTodos' | 'openMatter'
     >,
     private readonly neoSession: (owner: string) => string | undefined = (owner) =>
       owner.startsWith('neo:') ? owner : undefined
   ) {}
+
+  newMatterProblem(id: string, owner: string): { reason: string; goalId?: string } | null {
+    if (owner !== this.neoSession(owner)) return { reason: 'neo_owner_required' };
+    const matter = this.matters.getMatter(id);
+    if (!matter) return null;
+    return {
+      reason: 'matter_taken: choose a new matter or open the existing goal.',
+      goalId: matter.sessionId === owner ? (matter.goalId ?? undefined) : undefined,
+    };
+  }
+
+  openGoalMatter(id: string, goal: SessionGoal) {
+    const { ownerSessionId: sessionId, id: goalId, title, doneTest: request, createdAt } = goal;
+    if (!request || this.newMatterProblem(id, sessionId))
+      throw new Error('The goal destination changed');
+    this.matters.openMatter({
+      id,
+      sessionId,
+      goalId,
+      title,
+      request,
+      createdAt,
+      projectId: null,
+      originMessageId: null,
+    });
+  }
 
   goalAskProblem(askId: string, owner: string): { reason: string; goalId?: string } | null {
     const ask = this.matters.getMatter(askId);
