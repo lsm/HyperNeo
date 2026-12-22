@@ -206,8 +206,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
     (
       store: NeoAskTodoRepository,
       facts: Parameters<typeof requireNeoTodoStartable>[0],
-      trackerHold: string | null,
-      saved: string | null
+      trackerHold: string | null
     ) => {
       const { todo, ask } = facts;
       const reason =
@@ -217,11 +216,11 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
           todo,
           store.listFamilyTodos(ask.id),
           store.gateQuestions(ask),
-          trackerHold ?? store.stepMandateProblem(todo.check, ask, saved)
+          trackerHold
         );
       return reason ? { reason: { ok: false as const, reason } } : requireNeoTodoStartable(facts);
     },
-    ['store', 'facts', 'trackerHold', 'saved'],
+    ['store', 'facts', 'trackerHold'],
     'result:outcome'
   )
   .pipe(
@@ -230,10 +229,26 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
       sessions: NeoTodoSessionRepository,
       plan: Start,
       now: number,
-      promotion?: StartPromotion
+      promotion: StartPromotion | undefined,
+      saved: string | null
     ) => {
       if (promotion && !(plan.todo.named?.routing as { harder?: boolean })?.harder)
         return { reason: { ok: false as const, reason: 'placement_changed: the target changed.' } };
+      const problem = store.stepMandateProblem(plan.todo.check, plan.ask, saved);
+      if (problem) {
+        store.updateTodo(
+          plan.todo,
+          {
+            state: 'blocked',
+            blockedBy: 'failure',
+            blockedReason:
+              'The approved goal limits or completion standard changed before this task could start.',
+            nextAction: 'Review the current goal limits and plan a new step.',
+          },
+          now
+        );
+        return { reason: { ok: false as const, reason: problem } };
+      }
       const todo = store.claimStart(plan.todo, now);
       if (!todo)
         return { reason: { ok: false as const, reason: 'already_started: this todo started.' } };
@@ -244,7 +259,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
         value: { ...plan, target: promotion.target, todo: store.updateTodo(todo, { named }, now) },
       };
     },
-    ['store', 'sessions', 'outcome', 'now', 'promotion'],
+    ['store', 'sessions', 'outcome', 'now', 'promotion', 'saved'],
     'result:outcome'
   )
   .pipe((plan: Start) => ({ ok: true as const, ...plan }), 'outcome', 'outcome')

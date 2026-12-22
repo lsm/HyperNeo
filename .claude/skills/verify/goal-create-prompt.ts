@@ -323,12 +323,11 @@ exec "${git}" "$@"
     assert.equal(queued().sinkRef, null);
     const claim = process.argv.includes('claim');
     if (claim) {
-      const item = store.addTodo('queued-step', askId, {
+      store.addTodo('queued-step', askId, {
         approvedAt: Date.now(), dependsOn: [], title: 'Read report', doneWhen: 'Counted',
         check: { pack: 'core', kind: 'goal_step', params: { stepId: queued().id, doneWhen: 'Counted' } },
         instruction: 'Read report', named: null,
       }, Date.now());
-      new NeoTodoSessionRepository(db).create(item.id, { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' });
     }
     const keep = process.argv.includes('keep');
     if (!keep) {
@@ -343,7 +342,7 @@ exec "${git}" "$@"
       }
     }
     if (process.argv.includes('unchanged')) {
-      const updated = await call('goal.session.update', { ownerSessionId, goalId, mandateRef: path, mandateRev: created.goal.mandateRev, summary: 'Same limits' });
+      const updated = await call('goal.session.update', { ownerSessionId, goalId, mandateRef: created.goal.mandateRef, mandateRev: created.goal.mandateRev, summary: 'Same limits' });
       assert(updated.accepted, JSON.stringify(updated));
     }
     if (process.argv.includes('legacy')) {
@@ -351,6 +350,7 @@ exec "${git}" "$@"
       assert(edits.changes > 0);
       console.log('Restored pre-upgrade limit edits:', edits.changes);
     }
+    if (claim) new NeoTodoSessionRepository(db).create('queued-step', { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' });
     if (claim) {
       db.prepare('UPDATE goal_steps SET sink_ref = ? WHERE id = ?').run('queued-step', queued().id);
       const item = store.getTodo('queued-step')!;
