@@ -17,3 +17,6 @@ Evidence is in `card-states.json`, `route.txt`, and `run-status.json`.
 The same run edits the completion standard while a confirmation is open.
 Saving the same standard keeps the button. Changing it retires the card,
 rejects the old answer and leaves the unrelated question open.
+Edit again during a round. The stale revision must fail, then the same round
+must be able to ask against the new revision. The new confirmation appears
+in goal state and Inbox until the next change to the standard.

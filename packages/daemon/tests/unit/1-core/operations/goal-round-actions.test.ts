@@ -525,6 +525,41 @@ describe('goal.round.ask', () => {
 });
 
 describe('goal.round.complete', () => {
+  test('accepts a new confirmation after the same round rereads the edited standard', async () => {
+    const { db, goal, goals, round, act, call, rounds } = setup();
+    try {
+      const id = round(1);
+      goals.update(goal, { doneTest: 'At least ten paid invoices.' }, Date.now());
+      const ask = { ...confirmation, measure: measured([1]) };
+      expect(await act('goal.round.ask', id, { ...ask, revision: goal.revision })).toEqual(
+        refused('goal_changed')
+      );
+      expect(await act('goal.round.ask', id, ask)).toMatchObject({ accepted: true });
+      const { questions } = await call('goal.state.get', { goalId: goal.id });
+      expect(questions).toHaveLength(1);
+      expect(
+        await call(
+          'goal.answer',
+          {
+            goalId: goal.id,
+            questionId: questions[0].id,
+            answer: 'yes',
+            answeredBy: 'button',
+          },
+          cardJob
+        )
+      ).toMatchObject({ accepted: true });
+      const yes = (await rounds.eventsAfter(goal.id, 0)).at(-1)!;
+      expect(
+        await act('goal.round.complete', round(yes.seq), {
+          measure: measured([yes.seq]),
+        })
+      ).toMatchObject({ accepted: true });
+    } finally {
+      db.close();
+    }
+  });
+
   test('keeps the goal active when the standard is near', async () => {
     const { db, goal, goals, round, act } = setup();
     try {

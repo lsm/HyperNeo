@@ -7,6 +7,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { insertGoalQuestion } from '../../../packages/daemon/src/storage/repositories/goal-round-worker.ts';
+import { GoalRoundRepository } from '../../../packages/daemon/src/storage/repositories/goal-round-repository.ts';
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import type { NeoQuestion } from '../../../packages/shared/src/types/neo-ask.ts';
@@ -96,6 +97,28 @@ try {
   const visible = await call<{questions:{id:string}[]}>('goal.state.get',{goalId});
   assert(!visible.questions.some(q => q.id === check));
   console.log('PASS a changed standard retired only the outdated confirmation and refused its old button');
+  const reread = crypto.randomUUID();
+  const fresh = crypto.randomUUID();
+  const goals = new SessionGoalRepository(db);
+  const before = goals.get(goalId)!.revision;
+  db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, session_id, started_at, observed_revision, event_cursor)
+    VALUES (?, ?, 2, ?, ?, ?, (SELECT MAX(seq) FROM goal_events WHERE goal_id = ?))`)
+    .run(reread, goalId, reread, Date.now(), before, goalId);
+  await standard('Thirty readers a week');
+  const ask = (revision: number) => new GoalRoundRepository(db).act({
+    roundId: reread, sessionId: reread, revision, action: 'ask', now: Date.now(), by: 'planner',
+    note: 'Checked', summary: 'Thirty readers', steps: [],
+    question: { id: fresh, text: 'Is this done?' },
+    measure: { observed: 'Thirty readers this week', verdict: 'met', from: [1] },
+  });
+  assert.match((await ask(before)) ?? '', /^goal_changed/);
+  assert.equal(await ask(goals.get(goalId)!.revision), null);
+  const refreshed = await call<{questions:{id:string}[]}>('goal.state.get',{goalId});
+  assert(refreshed.questions.some(q => q.id === fresh), 'Fresh confirmation hidden after re-reading the standard');
+  await observe('open', async () => fresh);
+  await standard('Forty readers a week');
+  assert.equal((await card(fresh))?.state, 'retired');
+  console.log('PASS a re-read in the same round produced a visible card until the next edit');
   await edit('paused');
   assert.equal((await card(questionId))?.state, 'open');
   await edit('archived');
