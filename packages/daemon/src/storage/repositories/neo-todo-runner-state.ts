@@ -216,7 +216,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
           todo,
           store.listFamilyTodos(ask.id),
           store.gateQuestions(ask),
-          trackerHold
+          trackerHold ?? store.goalStepStartHold(todo)
         );
       return reason ? { reason: { ok: false as const, reason } } : requireNeoTodoStartable(facts);
     },
@@ -345,10 +345,10 @@ class NeoTodoRunnerState {
     );
     return { todo: result, changed: this.changed };
   }
-  reopenGoalStep(id: string): GoalStepReopenResult {
+  reopenGoalStep(id: string, saved: string | null): GoalStepReopenResult {
     const todo = this.store.getTodo(id);
     return todo
-      ? reopenNeoGoalStep(this.db, todo, this.changes)
+      ? reopenNeoGoalStep(this.db, todo, this.store, saved, this.changes)
       : { reason: 'not_found: no such todo.' };
   }
   restoreGoalStep(id: string, reopen: GoalStepReopen, now: number) {

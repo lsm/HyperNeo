@@ -4762,6 +4762,45 @@ describe('failed todo retry in place', () => {
   });
 });
 
+describe('starting a queued goal step', () => {
+  for (const status of ['paused', 'archived'] as const) {
+    test(`does not start a worker while the goal is ${status}`, async () => {
+      const h = setup();
+      try {
+        const goals = new SessionGoalRepository(h.db);
+        const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+        await new GoalStepRepository(h.db).create({
+          id: 's1',
+          goalId: goal.id,
+          title: 'Check',
+          doneWhen: 'Read receipt.',
+          instruction: 'Find receipt.',
+          createdAt: 1,
+        });
+        const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
+        const other = h.add();
+        const queued = () =>
+          new NeoTodoSessionRepository(h.db).queueFacts().candidates.map((item) => item.id);
+        expect(queued()).toContain(todo.id);
+        goals.update(goal, { status }, 2);
+        expect(queued()).not.toContain(todo.id);
+        expect(queued()).toContain(other.id);
+        expect(await h.runner.start(todo.id)).toMatchObject({ ok: false });
+        expect(h.store.getTodo(todo.id)?.startedAt).toBeNull();
+        expect(h.calls.filter(({ name }) => name === 'work.start')).toHaveLength(0);
+        if (status === 'paused') {
+          goals.update(goals.get(goal.id)!, { status: 'active' }, 3);
+          expect(queued()).toContain(todo.id);
+          expect(await h.runner.start(todo.id)).toMatchObject({ ok: true });
+          expect(h.calls.filter(({ name }) => name === 'work.start')).toHaveLength(1);
+        }
+      } finally {
+        h.db.close();
+      }
+    });
+  }
+});
+
 describe('continuing a working goal step', () => {
   test('keeps its working status and note while sending the follow-up', async () => {
     let checkDuringSend = async () => {};
@@ -4771,11 +4810,21 @@ describe('continuing a working goal step', () => {
     try {
       const goals = new SessionGoalRepository(h.db);
       const steps = new GoalStepRepository(h.db);
-      const goal = goals.create('neo', { title: 'Invoice', doneTest: 'Invoice paid.' }, 1);
+      const goal = goals.create(
+        'neo',
+        {
+          title: 'Invoice',
+          doneTest: 'Invoice paid.',
+          planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+        },
+        1
+      );
+      await new GoalRoundRepository(h.db).place(goal.id, 'first', 1);
       const todo = h.add({ pack: 'core', kind: 'goal_step', params: { stepId: 's1' } });
       await h.runner.start(todo.id);
       await steps.create({
         id: 's1',
+        roundId: 'first',
         goalId: goal.id,
         title: 'Check',
         doneWhen: 'Read receipt.',
@@ -4798,11 +4847,24 @@ describe('continuing a working goal step', () => {
         'neo'
       );
       h.setStatus({ ok: true, value: { status: 'running', lastActivityAt: 2000 } });
+      const paused = goals.update(goal, { status: 'paused' }, 3);
+      expect(await h.runner.proceed(todo.id, 'Read another receipt.')).toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(/^goal_inactive:/),
+      });
+      expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(0);
+      expect(await steps.get('s1')).toMatchObject({ ...working, reportRevision: revision });
+      const resumed = goals.update(paused, { status: 'active' }, 4);
       checkDuringSend = async () => {
         expect(await steps.get('s1')).toMatchObject({ ...working, reportRevision: revision + 1 });
       };
       expect(await h.runner.proceed(todo.id, 'Check the invoice number as well.')).toMatchObject({
         ok: true,
+      });
+      goals.update(resumed, { doneTest: 'Two paid invoices.' }, 5);
+      expect(await h.runner.proceed(todo.id, 'Use the previous standard.')).toMatchObject({
+        ok: false,
+        reason: 'goal_preview_changed',
       });
       expect(h.calls.filter(({ name }) => name === 'work.send')).toHaveLength(1);
     } finally {

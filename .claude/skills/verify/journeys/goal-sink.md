@@ -11,12 +11,13 @@ The helper starts a real daemon with a fresh HOME/data/DB, a loopback ephemeral
 port and the refusing GitHub stub, and keeps its job processor running. No
 provider or model is set up, so a started worker fails with `unsupported_model`.
 
-Root Neo creates a goal through `goal.session.create`. Until rounds hand steps
-over, the helper seeds `goal_steps` rows and two open asks straight into the
+The helper creates a goal with the Neo todo sink, then seeds
+`goal_steps` rows and two open asks straight into the
 run's DB, one of them with an unanswered proposal card. It builds Neo's todo
 sink in-process against the daemon's own operation registry, then:
 
-- `submit` adds one todo on the open ask through `neo.todo.add`, with the
+- Pause over RPC before submit and verify zero todos. Resume over RPC.
+  The queued step must automatically add one todo through `neo.todo.add`, with the
   `core.goal_step` check and the step preamble; a retry returns the same ref
   and adds nothing. `neo.todo.read` over RPC shows the todo.
 - The daemon starts the todo and it fails for want of a model; the report jobs
@@ -28,3 +29,8 @@ sink in-process against the daemon's own operation registry, then:
 
 Inspect `goal-sink.json`: `reports` lists every queued report in order with
 its `neo_todos` revision.
+
+The helper also pauses a goal and seeds a queued step. The daemon
+must refuse the worker claim before and after restarting on the same database.
+Check that the todo still has no start time, then resume over RPC. The original
+todo must start automatically and reject a duplicate claim.

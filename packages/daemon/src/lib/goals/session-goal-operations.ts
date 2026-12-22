@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import {
   applyGoalCardSync,
+  queueHeldGoalStepSubmits,
   type GoalCardSyncPlan,
   type GoalCardSyncStore,
   planGoalCardSync,
@@ -349,10 +350,15 @@ function syncGoalCards(
     goal,
     patch,
     now,
-    () => applyGoalCardSync(cards, cardSync, now),
+    () => {
+      applyGoalCardSync(cards, cardSync, now);
+      if (status === 'active')
+        queueHeldGoalStepSubmits(cardSync.jobs, cardSync.db, { goalId: goal.id }, true);
+    },
     goalActor(caller)
   );
   if (status) cardSync.changed?.(updated);
+  if (status && status !== 'paused') cardSync.wakeQueue?.(goal.id, status === 'active');
   return done(updated);
 }
 
