@@ -194,6 +194,16 @@ declare type ControlResponse = {
     pending_elicitation_requests?: SDKControlRequest[];
 };
 
+export declare function copySubagentsForFork(_options: {
+    sourceFile: string;
+    forkFile: string;
+    agentIds: readonly string[];
+    createFile: (folder: string, name: string, content: string) => Promise<void>;
+    warn: (message: string) => void;
+}): Promise<void>;
+
+export declare function copyTranscriptForFork(_source: AsyncIterable<Uint8Array>, _destination: Writable, _options?: ForkCopyOptions): Promise<ForkCopyResult>;
+
 declare namespace coreTypes {
     export {
         SandboxCredentialsConfig,
@@ -458,6 +468,25 @@ export declare type ElicitationResultHookSpecificOutput = {
     content?: Record<string, unknown>;
 };
 
+export declare type EnvironmentCall = {
+    method: 'GET' | 'POST' | 'DELETE';
+    path: string;
+    body?: unknown;
+};
+
+export declare type EnvironmentCalls = {
+    register(body: unknown): EnvironmentCall;
+    deregister(environmentId: string): EnvironmentCall;
+    markOffline(environmentId: string): EnvironmentCall;
+    pollForWork(environmentId: string): EnvironmentCall;
+    acknowledgeWork(environmentId: string, workId: string): EnvironmentCall;
+    stopWork(environmentId: string, workId: string, force: boolean): EnvironmentCall;
+    reconnectSession(environmentId: string, sessionId: string): EnvironmentCall;
+    refuseToolHost(sessionId: string, workId: string, code: string): EnvironmentCall;
+    pollHostRequests(environmentId: string): EnvironmentCall;
+    answerHostRequest(environmentId: string, requestId: string, answer: unknown): EnvironmentCall;
+};
+
 export declare const EXIT_REASONS: readonly ['clear', 'resume', 'logout', 'prompt_input_exit', 'other'];
 
 export declare type ExitReason = 'clear' | 'resume' | 'logout' | 'prompt_input_exit' | 'other';
@@ -479,9 +508,43 @@ export declare type FileChangedHookSpecificOutput = {
 
 export declare function filterEscalatingDefaultMode(_resolved: ResolvedSettings): Settings;
 
+export declare type FolderOffer = {
+    isReused: boolean;
+    toolHost: {
+        kind: 'advertise';
+        advert: {
+            cliVersion: string;
+            platform: string;
+        };
+    } | {
+        kind: 'withdraw';
+        blocker?: string;
+    } | {
+        kind: 'unknown';
+    };
+    isToolHostOnly?: boolean;
+    directoryBrowse: boolean | undefined;
+};
+
 export declare function foldSessionSummary(prev: SessionSummaryEntry | undefined, key: SessionKey, entries: SessionStoreEntry[], options?: {
     mtime?: number;
 }): SessionSummaryEntry;
+
+export declare type ForkCopyOptions = {
+    sessionId?: string;
+    before?: string;
+    endAtCut?: boolean;
+    withoutNames?: boolean;
+    plan?: {
+        from: string;
+        to: string;
+    };
+};
+
+export declare type ForkCopyResult = {
+    wasCut: boolean;
+    leftWorktree?: string;
+};
 
 export declare function forkSession(_sessionId: string, _options?: ForkSessionOptions): Promise<ForkSessionResult>;
 
@@ -625,6 +688,8 @@ export declare type ListSubagentsOptions = {
     sessionStore?: SessionStore;
 };
 
+export declare function loadRemoteControlHost(): Promise<RemoteControlHost>;
+
 export declare function matchDeniedModels(_models: readonly string[], _deniedModels: readonly string[] | undefined): Promise<DeniedModelsMatch>;
 
 export declare type McpClaudeAIProxyServerConfig = {
@@ -691,6 +756,7 @@ export declare type McpServerStatus = {
 
     scope?: string;
     source?: string;
+
     tools?: {
         name: string;
         description?: string;
@@ -1208,6 +1274,7 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
                 request: "request";
                 session: "session";
             }>>;
+            yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
         }, z.core.$strict>]>, unknown>>>;
         deny: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
             path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
@@ -1225,6 +1292,7 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
                 request: "request";
                 session: "session";
             }>>;
+            yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
         }, z.core.$strict>]>, unknown>>>;
         trustGitOverSsh: z.ZodOptional<z.ZodArray<z.ZodString>>;
         strictAllowlist: z.ZodOptional<z.ZodBoolean>;
@@ -1256,6 +1324,12 @@ declare const PublishedSandboxSettingsSchema: () => z.ZodObject<{
         deny: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
             path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
             access: z.ZodOptional<z.ZodLiteral<"write">>;
+        }, z.core.$strict>]>>>;
+        ask: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+            path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+            access: z.ZodOptional<z.ZodLiteral<"write">>;
+            reason: z.ZodOptional<z.ZodString>;
+            yesLasts: z.ZodOptional<z.ZodLiteral<"session">>;
         }, z.core.$strict>]>>>;
         disabled: z.ZodOptional<z.ZodBoolean>;
     }, z.core.$strip>>;
@@ -1435,6 +1509,21 @@ export declare function query(_params: {
     options?: Options;
 }): Query;
 
+export declare function readUsageStats(_options?: UsageStatsOptions): Promise<UsageStats>;
+
+export declare type RemoteControlHost = {
+    createSessionsWatch(deps: SessionsWatchDeps): SessionsWatch;
+    environmentCalls: EnvironmentCalls;
+    folderOfferMetadata(offer: FolderOffer): Record<string, string>;
+    isWorkItem(data: unknown): boolean;
+    hostRequestsOf(data: unknown): Record<string, unknown>[];
+    decodeWorkSecret(secret: string): {
+        session_ingress_token: string;
+        worktree?: boolean;
+        subdirectory?: unknown;
+    };
+};
+
 export declare function renameSession(_sessionId: string, _title: string, _options?: SessionMutationOptions): Promise<void>;
 
 export declare type ResolvedSettings = {
@@ -1563,6 +1652,12 @@ declare const SandboxFilesystemConfigSchema: () => z.ZodOptional<z.ZodObject<{
         path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
         access: z.ZodOptional<z.ZodLiteral<"write">>;
     }, z.core.$strict>]>>>;
+    ask: z.ZodOptional<z.ZodArray<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
+        path: z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>;
+        access: z.ZodOptional<z.ZodLiteral<"write">>;
+        reason: z.ZodOptional<z.ZodString>;
+        yesLasts: z.ZodOptional<z.ZodLiteral<"session">>;
+    }, z.core.$strict>]>>>;
     disabled: z.ZodOptional<z.ZodBoolean>;
 }, z.core.$strip>>;
 
@@ -1599,6 +1694,7 @@ declare const SandboxNetworkConfigSchema: () => z.ZodOptional<z.ZodObject<{
             request: "request";
             session: "session";
         }>>;
+        yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
     }, z.core.$strict>]>, unknown>>>;
     deny: z.ZodOptional<z.ZodArray<z.ZodPreprocess<z.ZodUnion<readonly [z.ZodString, z.ZodObject<{
         path: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
@@ -1616,6 +1712,7 @@ declare const SandboxNetworkConfigSchema: () => z.ZodOptional<z.ZodObject<{
             request: "request";
             session: "session";
         }>>;
+        yesCovers: z.ZodOptional<z.ZodUnion<readonly [z.ZodString, z.ZodArray<z.ZodString>]>>;
     }, z.core.$strict>]>, unknown>>>;
     trustGitOverSsh: z.ZodOptional<z.ZodArray<z.ZodString>>;
     strictAllowlist: z.ZodOptional<z.ZodBoolean>;
@@ -1690,6 +1787,7 @@ export declare type SDKAssistantMessage = {
     user_message_uuids?: string[];
     resume_reason?: string;
     resumed_from_incomplete_thinking?: true;
+
     supersedes?: UUID[];
 
     aborted?: true;
@@ -3171,6 +3269,7 @@ export declare type SDKRateLimitInfo = {
     hasChargeableSavedPaymentMethod?: boolean;
 
 
+
 };
 
 export declare type SDKResultError = {
@@ -3737,6 +3836,7 @@ export declare type SDKUserMessage = {
 
 
 
+
     shouldQuery?: boolean;
     timestamp?: string;
 
@@ -3797,6 +3897,7 @@ export declare type SDKUserMessageReplay = {
     priority?: 'now' | 'next' | 'later';
 
     origin?: SDKMessageOrigin;
+
 
 
 
@@ -3974,6 +4075,82 @@ export declare type SessionSummaryEntry = {
     sessionId: string;
     mtime: number;
     data: Record<string, unknown>;
+};
+
+export declare type SessionsWatch = {
+    start(): void;
+    stop(): void;
+    readonly state: SessionsWatchState;
+    readonly canResume: boolean;
+    readonly lastByteAt: number;
+};
+
+export declare type SessionsWatchApi = {
+    mintResumeToken(accessToken: string, signal: AbortSignal): Promise<{
+        status: number;
+        resumeToken?: string;
+        retryAfterMs?: number;
+    }>;
+    open(accessToken: string, resumeToken: string, signal: AbortSignal, onlySessionId?: string): Promise<{
+        status: number;
+        retryAfterMs?: number;
+        body?: Readable;
+        hostRequestsNotices?: boolean;
+    }>;
+};
+
+export declare type SessionsWatchDeps = {
+    api: SessionsWatchApi;
+    getAccessToken(): Promise<string | undefined> | string | undefined;
+    clock: {
+        now(): number;
+        monotonicNow(): number;
+        setTimeout(fn: () => void, ms: number, options?: {
+            unref?: boolean;
+        }): () => void;
+    };
+    random: () => number;
+    timing?: SessionsWatchTiming;
+    log(line: string, options?: {
+        level: 'error';
+    }): void;
+    onListenerError(err: unknown): void;
+    onFrame(frame: SessionsWatchFrame): void;
+    onHostRequestsNotice(notice: {
+        environmentId: string;
+    }): void;
+    onNoticeOffer(offered: boolean): void;
+    onDroppedFrame(): void;
+    onStateChange(to: SessionsWatchState, end?: SessionsWatchEnd): void;
+};
+
+export declare type SessionsWatchEnd = 'closed' | 'closed_before_sync' | 'connect_timeout' | 'silent' | 'slept' | 'no_sync' | 'not_offered' | 'auth' | 'token_expired' | 'rate_limited' | 'http_retryable' | 'network' | 'http_unexpected' | 'resume_token_unusable' | 'not_event_stream' | 'oversized_frame';
+
+export declare type SessionsWatchFrame = {
+    sessionId: string;
+    environmentId: string | undefined;
+    archived: boolean;
+    active: boolean;
+    lastEventAt: string | undefined;
+    fingerprint: string;
+    toolHostRequest?: {
+        environmentId: string;
+        requestedAt: string;
+    };
+    toolHostWanted?: {
+        at: string;
+        environmentIds: string[];
+    };
+};
+
+export declare type SessionsWatchState = 'off' | 'connecting' | 'connected' | 'backoff' | 'parked';
+
+export declare type SessionsWatchTiming = {
+    backoffMinMs: number;
+    reconnectSpreadMs: number;
+    authRetryMs: number;
+    failedMintMs: number;
+    unexpectedEndings: number;
 };
 
 export declare interface Settings {
@@ -4780,6 +4957,7 @@ export declare interface Settings {
                 })[];
                 reason?: string;
                 yesLasts?: 'request' | 'session';
+                yesCovers?: string | [string, ...string[]];
             })[];
             deny?: (string | {
                 domain: string | [string, ...string[]];
@@ -4794,6 +4972,7 @@ export declare interface Settings {
                 })[];
                 reason?: string;
                 yesLasts?: 'request' | 'session';
+                yesCovers?: string | [string, ...string[]];
             })[];
             trustGitOverSsh?: string[];
             strictAllowlist?: boolean;
@@ -4825,6 +5004,12 @@ export declare interface Settings {
             deny?: (string | {
                 path: string | [string, ...string[]];
                 access?: 'write';
+            })[];
+            ask?: (string | {
+                path: string | [string, ...string[]];
+                access?: 'write';
+                reason?: string;
+                yesLasts?: 'session';
             })[];
             disabled?: boolean;
         };
@@ -5271,6 +5456,58 @@ export declare const USAGE_LIMIT_ERROR_PREFIXES: readonly ["You've hit your", "Y
 export declare const USAGE_TRANSITION_PREFIXES: readonly ["You're now using usage credits", "You're now using your usage allocation", 'Now using your usage allocation', 'Now using usage credits', 'Now using credits', "You're now using extra usage", 'Now using extra usage'];
 
 export declare const USAGE_WARNING_PREFIXES: readonly ["You've used", "You're close to"];
+
+export declare type UsageStats = {
+    totalSessions: number;
+    totalMessages: number;
+    activeDays: number;
+    streaks: {
+        currentStreak: number;
+        longestStreak: number;
+    };
+    dailyActivity: {
+        date: string;
+        messageCount: number;
+        sessionCount: number;
+        toolCallCount: number;
+    }[];
+    dailyModelTokens: {
+        date: string;
+        tokensByModel: {
+            [modelName: string]: number;
+        };
+    }[];
+    longestSession: {
+        duration: number;
+    } | null;
+    modelUsage: {
+        [modelName: string]: UsageStatsTokens;
+    };
+    peakActivityHour: number | null;
+    recent?: {
+        fromDate: string;
+        days: {
+            date: string;
+            usageByModel: {
+                [modelName: string]: UsageStatsTokens;
+            };
+            longestSessionMs?: number;
+        }[];
+    };
+};
+
+export declare type UsageStatsOptions = {
+    entrypoint?: string;
+    excludeInternal?: boolean;
+    recent?: boolean;
+};
+
+export declare type UsageStatsTokens = {
+    inputTokens: number;
+    outputTokens: number;
+    cacheReadInputTokens: number;
+    cacheCreationInputTokens: number;
+};
 
 export declare type UserDialogRequest = {
     dialogKind: string;
