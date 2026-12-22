@@ -16,6 +16,8 @@ def verify(app, log_path, expected_commit=None):
         run = Path(run_dir)
         for name in ("home", "data", "workspace", "tmp"):
             (run / name).mkdir()
+        (run / "data/data").mkdir()
+        (run / "data/data/daemon.db").touch()
         with socket.socket() as reserve:
             reserve.bind(("127.0.0.1", 0))
             port = reserve.getsockname()[1]

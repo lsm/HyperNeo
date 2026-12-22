@@ -37,7 +37,7 @@ requires Embeddings ready after a fresh asset download. The separate
 serves /neo in test mode without starting embeddings; pass the binary and a fresh
 run directory. This proof does not claim to exercise production-mode warmup.
 Numerical embedding inference is a separate sequential job. Run compiled-embedding-load.ts with a fresh path and the same
-Bun target (see compiled-embedding-load.md); require a normalized 384-dimensional
+Bun target (see compiled-embedding-load.md); require a normalized 768-dimensional
 vector on both architectures, using Rosetta for x64. It compiles a production
 embedding fixture with the release flags; do not claim it is an inference through
 the exact CLI candidate. Retain its result alongside the CLI evidence.
