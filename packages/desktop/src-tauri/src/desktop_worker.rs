@@ -7,3 +7,5 @@ mod aim;
 mod commitment;
 #[path = "desktop_driver_channel.rs"]
 mod channel;
+#[path = "desktop_host.rs"]
+mod host;
