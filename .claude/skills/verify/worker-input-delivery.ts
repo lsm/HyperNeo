@@ -99,6 +99,15 @@ async function verify() {
   evidence.paused = {outcome: inputs()[1].outcome, reason: deferred()?.error};
   assert.equal(inputs()[1].outcome, null);
   assert(!messages().some(text => text.includes('Second retained follow-up')));
+  state('waiting_for_input');
+  const waiting = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.status', {ref}, caller);
+  assert.match(JSON.stringify(waiting), /needs_you/);
+  db().prepare("UPDATE job_queue SET run_at = 0, error = NULL WHERE id = ?").run(deferred()!.id);
+  await until(() => inputs()[1].outcome !== null || !!deferred()?.error, 'paused while waiting for a person');
+  assert.equal(inputs()[1].outcome, null);
+  assert.match(deferred()!.error!, /goal_inactive/);
+  console.log('PASS: a bound worker waiting for a person retained the paused follow-up');
+  state('idle');
   const resumed = await invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.session.update', { ownerSessionId: root, goalId: tracked.id, status: 'active' }, caller);
   assert(resumed.kind === 'completed' && resumed.value.accepted, JSON.stringify(resumed));
   await until(() => inputs()[1].outcome !== null, 'second input dispatches');

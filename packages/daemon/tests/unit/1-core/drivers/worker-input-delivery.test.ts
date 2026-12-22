@@ -591,6 +591,10 @@ describe('queued goal follow-ups', () => {
     await h.tick();
     expect(h.sent).toEqual([]);
     if (status === 'paused') {
+      h.setStatus('needs_you');
+      await h.tick();
+      expect(h.reports).toEqual([]);
+      h.setStatus('done');
       goals.update(changed, { status: 'active' }, 5);
       await h.tick();
       await h.tick();
