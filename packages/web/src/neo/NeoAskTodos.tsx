@@ -1000,6 +1000,7 @@ export function NeoAskTodos({
   onDiscard,
   onReply,
   onHold,
+  onFollowGoal,
   onOpenGoal,
   onReplyAsk,
   onOpen,
@@ -1024,6 +1025,7 @@ export function NeoAskTodos({
   onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onHold?: (questionId: string, held: boolean) => void;
+  onFollowGoal?: () => void;
   onOpenGoal?: (id: string) => void;
   onReplyAsk?: () => void;
   onOpen?: (link: string, title: string) => void;
@@ -1362,6 +1364,9 @@ export function NeoAskTodos({
                 });
               },
             },
+            ...(onFollowGoal && received.ask.status === 'open' && !linkedGoalId
+              ? [{ label: t('goals.preview.follow'), onClick: onFollowGoal, disabled }]
+              : []),
             ...(onReplyAsk ? [{ label: t('chat.reply'), onClick: onReplyAsk, disabled }] : []),
             ...(onSettle && ask.status === 'open'
               ? [
