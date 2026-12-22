@@ -163,6 +163,36 @@ describe('SessionSchedules', () => {
       new Date(row.lastRunAt!).toISOString(),
     ]);
   });
+  it('reports a direct notification as recorded in both the summary and history', async () => {
+    const at = row.lastRunAt!;
+    rows = [
+      {
+        ...row,
+        sourceKind: 'direct_reminder',
+        dueCount: 0,
+        lastOutcome: 'fired',
+        lastSkipReason: null,
+      },
+    ];
+    request
+      .mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: rows })
+      .mockResolvedValueOnce({
+        ok: true,
+        runs: [
+          { periodAt: at, firedAt: at, dueAt: at, outcome: 'fired', skipReason: null },
+          { periodAt: at, firedAt: at - 1, dueAt: at, outcome: 'skipped_busy', skipReason: 'busy' },
+        ],
+      });
+    render(<SessionSchedules sessionId="root" inline />);
+    const summary = await screen.findByRole('button', { name: 'Run history for Ship guide' });
+    expect(screen.getByText(/^Reminder ·/)).toBeTruthy();
+    expect(summary.textContent).toContain('Recorded in chat');
+    fireEvent.click(summary);
+    const history = await screen.findByRole('region', { name: 'Run history' });
+    fireEvent.click(await within(history).findByRole('button', { name: /Recorded in chat/ }));
+    expect(history.textContent).toContain('Session busy');
+    expect(screen.queryByText(/Delivered/)).toBeNull();
+  });
   it('folds only attempts with the same recorded period under the newest result', async () => {
     const at = 1792576800000;
     const retry = at + 60000;

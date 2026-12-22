@@ -111,15 +111,28 @@ const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
   .pipe(groupAttempts, 'reply', 'groups')
   .endAsync('groups') as (scheduleId: string) => Promise<RunGroup[] | 'error'>;
 
-function Attempt({ run, latest }: { run: ScheduleRun; latest?: boolean }) {
+function outcomeLabel(sourceKind: string, outcome: string) {
+  if (outcome.startsWith('skipped_')) return t('schedules.skipped');
+  if (sourceKind === 'direct_reminder' && outcome === 'fired')
+    return t('schedules.outcome.recorded');
+  return factLabel('outcome', outcome);
+}
+
+function Attempt({
+  run,
+  latest,
+  sourceKind,
+}: {
+  run: ScheduleRun;
+  latest?: boolean;
+  sourceKind: string;
+}) {
   const due = latest ? (run.periodAt ?? run.dueAt) : run.dueAt;
   return (
     <span class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
       <RunTime at={run.firedAt} />
       <span>
-        {run.outcome.startsWith('skipped_')
-          ? t('schedules.skipped')
-          : factLabel('outcome', run.outcome)}
+        {outcomeLabel(sourceKind, run.outcome)}
         {run.skipReason && <> · {factLabel('reason', run.skipReason)}</>}
       </span>
       {due !== null && due !== run.firedAt && (
@@ -131,12 +144,12 @@ function Attempt({ run, latest }: { run: ScheduleRun; latest?: boolean }) {
   );
 }
 
-function PeriodRow({ latest, earlier }: RunGroup) {
+function PeriodRow({ latest, earlier, sourceKind }: RunGroup & { sourceKind: string }) {
   const [open, setOpen] = useState(false);
   if (!earlier.length)
     return (
       <li>
-        <Attempt run={latest} latest />
+        <Attempt sourceKind={sourceKind} run={latest} latest />
       </li>
     );
   return (
@@ -147,14 +160,14 @@ function PeriodRow({ latest, earlier }: RunGroup) {
         class="flex w-full items-center gap-2 rounded-md text-left hover:text-fg"
         onClick={() => setOpen(!open)}
       >
-        <Attempt run={latest} latest />
+        <Attempt sourceKind={sourceKind} run={latest} latest />
         <NeoIcon name="chevron" class={`!h-4 !w-4 ${open ? '' : 'rotate-180'}`} />
       </button>
       {open && (
         <ol class="mb-2 ml-1 border-l border-line pl-3">
           {earlier.map((run, index) => (
             <li key={`${run.firedAt}:${index}`}>
-              <Attempt run={run} />
+              <Attempt sourceKind={sourceKind} run={run} />
             </li>
           ))}
         </ol>
@@ -163,7 +176,15 @@ function PeriodRow({ latest, earlier }: RunGroup) {
   );
 }
 
-function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; version: number }) {
+function ScheduleRunHistory({
+  scheduleId,
+  version,
+  sourceKind,
+}: {
+  scheduleId: string;
+  version: number;
+  sourceKind: string;
+}) {
   const [state, setState] = useState<RunGroup[] | 'error' | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -204,6 +225,7 @@ function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; versi
           {state.map((group, index) => (
             <PeriodRow
               key={group.latest.periodAt ?? `attempt:${group.latest.firedAt}:${index}`}
+              sourceKind={sourceKind}
               {...group}
             />
           ))}
@@ -550,9 +572,7 @@ function ScheduleStrip({
                           )}
                           {row.lastOutcome && (
                             <span>
-                              {row.lastOutcome.startsWith('skipped_')
-                                ? t('schedules.skipped')
-                                : factLabel('outcome', row.lastOutcome)}
+                              {outcomeLabel(row.sourceKind, row.lastOutcome)}
                               {row.lastSkipReason && (
                                 <> · {factLabel('reason', row.lastSkipReason)}</>
                               )}
@@ -565,7 +585,12 @@ function ScheduleStrip({
                         />
                       </button>
                       {history === row.id && (
-                        <ScheduleRunHistory key={row.id} scheduleId={row.id} version={version} />
+                        <ScheduleRunHistory
+                          sourceKind={row.sourceKind}
+                          key={row.id}
+                          scheduleId={row.id}
+                          version={version}
+                        />
                       )}
                     </li>
                   ))}
@@ -621,10 +646,7 @@ function ScheduleStrip({
               {row.lastOutcome && (
                 <>
                   {' '}
-                  ·{' '}
-                  {row.lastOutcome.startsWith('skipped_')
-                    ? t('schedules.skipped')
-                    : factLabel('outcome', row.lastOutcome)}
+                  · {outcomeLabel(row.sourceKind, row.lastOutcome)}
                   {row.lastSkipReason && <> · {factLabel('reason', row.lastSkipReason)}</>}
                 </>
               )}
