@@ -22,7 +22,8 @@ import { pairingStateReads } from './pairing-state-read.ts';
 import type { RelayQrPeer } from './relay-qr-repository.ts';
 
 export type DeviceKind = 'human' | 'relay' | 'daemon' | 'agent';
-export const UNCONFIRMED_PAIRING_GRANT = 'pairing_attempt IS NOT NULL AND last_seen_at IS NULL';
+const UNCONFIRMED_PAIRING_GRANT =
+  "last_seen_at IS NULL AND id NOT LIKE 'local-rpc:%' AND id NOT LIKE 'agent-read:%'";
 
 export interface PairedDevice {
   id: string;

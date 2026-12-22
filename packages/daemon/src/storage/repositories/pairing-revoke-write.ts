@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
-import { DevicePairingRepository, UNCONFIRMED_PAIRING_GRANT } from './device-pairing-repository.ts';
+import { DevicePairingRepository } from './device-pairing-repository.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { isLocalUser } from '../../lib/operations/caller.ts';
 import { fromDoor, NEEDS_PAIRED_HUMAN, refused } from '../../lib/pairing/pairing-operations.ts';
@@ -67,7 +67,8 @@ const expirePairingGrants = (superpipe({})('pairing.expire-grants') as PipelineA
       db
         .prepare(
           `UPDATE paired_devices SET revoked_at = ?
-           WHERE revoked_at IS NULL AND ${UNCONFIRMED_PAIRING_GRANT} AND created_at <= ?
+           WHERE revoked_at IS NULL AND pairing_attempt IS NOT NULL AND last_seen_at IS NULL
+             AND created_at <= ?
            RETURNING id`
         )
         .all(now, now - PAIRING_RECOVERY_MS) as { id: string }[],
