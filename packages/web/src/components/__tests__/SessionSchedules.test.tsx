@@ -73,6 +73,62 @@ async function open() {
 }
 
 describe('SessionSchedules', () => {
+  it.each([false, true])(
+    'previews before saving and retries the same issued reminder (daily=%s)',
+    async (daily) => {
+      const saves: unknown[] = [];
+      let issued: unknown;
+      request.mockImplementation(async (_method, { name, input }) => {
+        if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: [] };
+        if (name === 'schedule.reminder.preview') {
+          issued = {
+            ...input,
+            title: 'Call home',
+            proof: 'server',
+            dates: daily ? [1000, 2000] : [1000],
+          };
+          return { ok: true, preview: issued };
+        }
+        if (name === 'schedule.reminder.save') {
+          saves.push(input);
+          if (saves.length === 1) throw new Error('lost response');
+          return { ok: true, created: false, schedule: row };
+        }
+        throw new Error(name);
+      });
+      render(<SessionSchedules sessionId="neo:current" inline />);
+      fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+      fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
+      if (daily) fireEvent.click(screen.getByLabelText('Daily'));
+      fireEvent.input(screen.getByLabelText('When'), {
+        target: { value: daily ? '09:15' : '2035-06-01T09:15' },
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      const name = daily ? 'Save daily reminder' : 'Save reminder';
+      const save = await screen.findByRole('button', { name });
+      expect(issued).toMatchObject({
+        owner: 'neo:current',
+        note: 'Call home',
+        cadence: daily
+          ? { kind: 'cron', cron: '15 9 * * *' }
+          : { kind: 'once', at: new Date(2035, 5, 1, 9, 15).getTime() },
+      });
+      expect(screen.getByText('Call home')).toBeTruthy();
+      expect(saves).toHaveLength(0);
+      fireEvent.click(save);
+      await screen.findByRole('alert');
+      fireEvent.click(save);
+      await screen.findByRole('button', { name: 'New reminder' });
+      expect(saves).toEqual(Array(2).fill({ preview: issued, confirmRecurring: daily }));
+    }
+  );
+
+  it('keeps target-only lists read-only for reminder creation', async () => {
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    await open();
+    expect(screen.queryByRole('button', { name: 'New reminder' })).toBeNull();
+  });
+
   it('resets the following midnight when tomorrow starts with a clock gap', async () => {
     vi.stubEnv('TZ', 'America/Santiago');
     const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2024, 8, 7, 12).getTime());
