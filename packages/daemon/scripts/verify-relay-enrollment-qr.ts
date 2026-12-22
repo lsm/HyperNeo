@@ -25,6 +25,7 @@ const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
 const redeem = options.includes('--redeem');
 const grants = options.includes('--grants');
+const confirmation = options.includes('--confirmation');
 const push = options.includes('--push');
 const tunnel = push || options.includes('--tunnel');
 const data = join(run, 'data');
@@ -333,7 +334,7 @@ try {
       'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0. Replacement pins: 1.\n'
     );
   }
-  if (grants) {
+  if (grants || confirmation) {
     const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
     const { connectProofPhone } = await import('./verify-relay-phone.ts');
     const phone = await verifyRelayRedemption(String(origin), first.relay);
@@ -386,6 +387,16 @@ try {
         409
       );
       owner.credential = replacement.credential;
+      const hello = (token: string) =>
+        fetch(`${base}/ws`, { headers: { authorization: `Bearer ${token}` }, signal });
+      if (confirmation) {
+        assert.equal((await hello(replacement.credential)).status, 204);
+        assert.equal(
+          (await pair('complete', { requestId, phoneKey, signature, attempt: 2 })).status,
+          409,
+          'successful address auth closes grant recovery'
+        );
+      }
       const persisted = new Database(dbPath, { readonly: true });
       try {
         assert.equal(
@@ -468,7 +479,8 @@ try {
       const authenticateAddress = (token: string) =>
         fetch(post(`${base}/pair2/request`, {}, token));
       assert.equal((await authenticateAddress(addressDevice.credential)).status, 403);
-      assert.equal((await authenticateAddress(addressRecovered.credential)).status, 200);
+      if (!confirmation)
+        assert.equal((await authenticateAddress(addressRecovered.credential)).status, 200);
       assert.deepEqual(device(owner.deviceId), { revoked_at: null, relay_credential_id: null });
       const ticket = await (await secureRequest()).json();
       const relayPhone = await verifyRelayRedemption(String(origin), ticket.relay);
@@ -602,62 +614,102 @@ try {
           (await codeLink.http('POST', '/pair', { ...codeClaim, attempt: 1 })).status,
           401
         );
-        await relayLink.auth(relayRetry.json().credential);
-        await codeLink.auth(codeRetry.json().credential);
-        process.stdout.write(
-          'Recovered grants after code or ticket expiry: 4 (v1 and v2 over address and Relay). Stale attempts refused: 3. Attempts refused at 24 hours: 1. Recovered credentials authenticated: 4.\n'
-        );
+        if (confirmation) {
+          await codeLink.auth(relayRetry.json().credential, { refused: true });
+          assert.equal(
+            (await relayLink.http('POST', '/pair2/complete', { ...relayClaim, attempt: 3 })).status,
+            200,
+            'a credential presented by the wrong Relay peer must leave recovery open'
+          );
+          const latest = await relayLink.http('POST', '/pair2/complete', {
+            ...relayClaim,
+            attempt: 4,
+          });
+          await relayLink.auth(latest.json().credential);
+          timestamp.run(Date.now() - 24 * 60 * 60_000, owner.deviceId);
+          timestamp.run(Date.now() - 24 * 60 * 60_000, relayDevice);
+          timestamp.run(Date.now() - 24 * 60 * 60_000, addressDevice.deviceId);
+          timestamp.run(Date.now() - 24 * 60 * 60_000, codeDevice);
+          assert.equal(
+            (await hello(addressRecovered.credential)).status,
+            401,
+            'the address credential stops authenticating at the deadline'
+          );
+          await app.cleanup();
+          app = await launch();
+          base = `http://127.0.0.1:${app.server.port}`;
+          assert.equal((await hello(replacement.credential)).status, 204);
+          assert.deepEqual(device(relayDevice), {
+            revoked_at: null,
+            relay_credential_id: relayPeer.credential,
+          });
+          for (const id of [addressDevice.deviceId, codeDevice]) {
+            const row = device(id) as { revoked_at: number | null; relay_credential_id: null };
+            assert(row.revoked_at, 'the expired grant is revoked after restart');
+            assert.equal(row.relay_credential_id, null);
+          }
+          assert.equal(pin(codePeer.credential), null);
+          process.stdout.write(
+            'Successful confirmations: 2 (Address and Relay). Wrong-peer refusals preserving recovery: 1. Expired grants revoked: 2. Remaining expired Relay pins: 0.\n'
+          );
+        } else {
+          await relayLink.auth(relayRetry.json().credential);
+          await codeLink.auth(codeRetry.json().credential);
+          process.stdout.write(
+            'Recovered grants after code or ticket expiry: 4 (v1 and v2 over address and Relay). Stale attempts refused: 3. Attempts refused at 24 hours: 1. Recovered credentials authenticated: 4.\n'
+          );
 
-        const attempted = Promise.withResolvers<string>();
-        holdRevoke = attempted.resolve;
-        assert.deepEqual((await door('device.revoke', { deviceId: relayDevice })).value, {
-          ok: true,
-        });
-        assert.equal(
-          await Promise.race([attempted.promise, delay(5000, 'timeout', { signal })]),
-          relayPeer.peerId
-        );
-        assert.equal(pin(relayPeer.credential), null);
-        assert(outbox(relayPeer.peerId), 'failed revocation remains queued');
-        const revoked = device(relayDevice) as { revoked_at: number; relay_credential_id: null };
-        assert(revoked.revoked_at);
-        assert.equal(revoked.relay_credential_id, null);
-        const relayClosed = relayPhone.waitForClose();
-        holdRevoke = undefined;
-        assert.equal(
-          await Promise.race([
-            relayClosed.then(() => 'closed'),
-            delay(8000, 'timeout', { signal }),
-          ]),
-          'closed',
-          'the relay must disconnect the revoked phone without a daemon restart'
-        );
-        while (outbox(relayPeer.peerId)) await delay(30, undefined, { signal });
+          const attempted = Promise.withResolvers<string>();
+          holdRevoke = attempted.resolve;
+          assert.deepEqual((await door('device.revoke', { deviceId: relayDevice })).value, {
+            ok: true,
+          });
+          assert.equal(
+            await Promise.race([attempted.promise, delay(5000, 'timeout', { signal })]),
+            relayPeer.peerId
+          );
+          assert.equal(pin(relayPeer.credential), null);
+          assert(outbox(relayPeer.peerId), 'failed revocation remains queued');
+          const revoked = device(relayDevice) as { revoked_at: number; relay_credential_id: null };
+          assert(revoked.revoked_at);
+          assert.equal(revoked.relay_credential_id, null);
+          const relayClosed = relayPhone.waitForClose();
+          holdRevoke = undefined;
+          assert.equal(
+            await Promise.race([
+              relayClosed.then(() => 'closed'),
+              delay(8000, 'timeout', { signal }),
+            ]),
+            'closed',
+            'the relay must disconnect the revoked phone without a daemon restart'
+          );
+          while (outbox(relayPeer.peerId)) await delay(30, undefined, { signal });
 
-        const resetAttempt = Promise.withResolvers<string>();
-        holdRevoke = resetAttempt.resolve;
-        assert((await door('device.reset_human', {})).value.ok);
-        assert.equal(
-          await Promise.race([resetAttempt.promise, delay(5000, 'timeout', { signal })]),
-          codePeer.peerId
-        );
-        assert.equal(pin(codePeer.credential), null);
-        const reset = device(codeDevice) as { revoked_at: number; relay_credential_id: null };
-        assert(reset.revoked_at);
-        assert.equal(reset.relay_credential_id, null);
-        assert(outbox(codePeer.peerId), 'failed reset revocation remains queued');
-        await app.cleanup();
-        app = undefined;
-        assert(outbox(codePeer.peerId), 'reset revocation survives shutdown');
-        holdRevoke = undefined;
-        const codeClosed = codePhone.waitForClose();
-        app = await launch();
-        base = `http://127.0.0.1:${app.server.port}`;
-        await codeClosed;
-        while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
-        process.stdout.write(
-          'Relay-bound grants: 2. Wrong-peer refusals: 2. Relay revocations acknowledged: 2 (one on the same link, one after restart).\n'
-        );
+          const resetAttempt = Promise.withResolvers<string>();
+          holdRevoke = resetAttempt.resolve;
+          assert((await door('device.reset_human', {})).value.ok);
+          assert.equal(
+            await Promise.race([resetAttempt.promise, delay(5000, 'timeout', { signal })]),
+            codePeer.peerId
+          );
+          assert.equal(pin(codePeer.credential), null);
+          const reset = device(codeDevice) as { revoked_at: number; relay_credential_id: null };
+          assert(reset.revoked_at);
+          assert.equal(reset.relay_credential_id, null);
+          assert(outbox(codePeer.peerId), 'failed reset revocation remains queued');
+          await app.cleanup();
+          app = undefined;
+          assert(outbox(codePeer.peerId), 'reset revocation survives shutdown');
+          holdRevoke = undefined;
+          const codeClosed = codePhone.waitForClose();
+          app = await launch();
+          base = `http://127.0.0.1:${app.server.port}`;
+          await codeClosed;
+          while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
+          process.stdout.write(
+            'Relay-bound grants: 2. Wrong-peer refusals: 2. Relay revocations acknowledged: 2 (one on the same link, one after restart).\n'
+          );
+        }
       } finally {
         relayPhone.close();
         codePhone.close();
