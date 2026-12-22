@@ -10,6 +10,8 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
+import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
+import { recordTodoRole } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -24,9 +26,10 @@ const url = args.find(x => x.startsWith('https://github.com/synthetic/design/pul
 if (args[0] !== 'pr' || args[1] !== 'view' || !url) process.exit(2);
 if (url.endsWith('/4')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1500);
 const merged = !url.endsWith('/3') && !url.endsWith('/5');
+const mergedAt = url.endsWith('/2') ? new Date().toISOString() : '2026-12-05T01:00:00Z';
 process.stdout.write(JSON.stringify({ url, state: merged ? 'MERGED' : 'OPEN', headRefOid: 'a'.repeat(40),
   mergeCommit: merged ? { oid: 'b'.repeat(40) } : null, reviews: [], statusCheckRollup: [],
-  createdAt: '2026-12-05T00:00:00Z', closedAt: merged ? '2026-12-05T01:00:00Z' : null, mergedAt: merged ? '2026-12-05T01:00:00Z' : null }));
+  createdAt: '2026-12-05T00:00:00Z', closedAt: merged ? mergedAt : null, mergedAt: merged ? mergedAt : null }));
 `, { mode: 0o700 });
 const network = globalThis.fetch;
 globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
@@ -108,7 +111,15 @@ try {
   const combined = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/5'], done: 'met', evidence: 'The first PR merged' });
   assert.match(combined.reason ?? '', /^plan_check_edit_with_done:/);
   assert.deepEqual(store.getTodo(mergedEarly)?.check?.params, { urls: ['https://github.com/synthetic/design/pull/2'] });
-  new NeoTodoSessionRepository(db).bind(mergedEarly, { adapter: 'hyperneo', id: 'synthetic-design-worker' }, Date.now());
+  const doer = { adapter: 'hyperneo' as const, id: 'synthetic-design-worker' };
+  const mergeUrl = 'https://github.com/synthetic/design/pull/2';
+  const ledger = new CodingPrLedgerRepository(db);
+  const mergeAt = Date.now();
+  const [merge] = ledger.daemonMerge({ kind: 'begin', url: mergeUrl, head: facts.subject.revision, actor: 'daemon:fixture', at: mergeAt });
+  assert(merge);
+  ledger.daemonMerge({ ...merge, kind: 'finish', commit: 'b'.repeat(40), at: mergeAt });
+  recordTodoRole(db, mergedEarly, 'do', doer);
+  new NeoTodoSessionRepository(db).bind(mergedEarly, doer, mergeAt);
   const service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
   await service.todoRunner.checkNow([mergedEarly], (message, error) => { throw new Error(message, { cause: error }); });
   const recovered = store.getTodo(mergedEarly);
