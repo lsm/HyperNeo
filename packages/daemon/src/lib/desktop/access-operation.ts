@@ -1,11 +1,10 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createConnection } from 'node:net';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation } from '../operations/registry.ts';
+import { connectDesktopHost } from './host-transport.ts';
 
 const run = promisify(execFile);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
@@ -46,10 +45,10 @@ async function bundleIdFor(app: string): Promise<string | null> {
   return BUNDLE_ID.test(bundleId) ? bundleId : null;
 }
 
-function askDesktop(socket: string, bundleId: string): Promise<string> {
+function askDesktop(dataDir: string, bundleId: string): Promise<string> {
   const callId = randomUUID();
   return new Promise((resolve) => {
-    const client = createConnection(socket);
+    const client = connectDesktopHost(dataDir);
     let text = '';
     const timer = setTimeout(() => finish('waiting_for_owner'), 50000);
     function finish(reason: string) {
@@ -110,9 +109,7 @@ export function createDesktopAccessOperation(
       const bundleId = await bundleIdFor(app);
       if (!bundleId) return { ok: false, reason: `app_not_found: ${explanations.app_not_found}` };
       const answer = await (
-        options.ask ??
-        ((id: string) =>
-          askDesktop(join(options.dataDir ?? getDataDir(), 'desktop/control.sock'), id))
+        options.ask ?? ((id: string) => askDesktop(options.dataDir ?? getDataDir(), id))
       )(bundleId);
       if (answer === 'allowed') return { ok: true, bundleId };
       return {

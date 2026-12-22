@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import { z } from 'zod';
 import { ask } from './target-broker.ts';
 
@@ -27,7 +26,7 @@ const parse = (line: string) => {
 };
 
 export async function readDesktopAppBuild(dataDir: string): Promise<DesktopAppBuild | null> {
-  const line = await ask(join(dataDir, 'desktop/control.sock'), { action: 'build' }, 500);
+  const line = await ask(dataDir, { action: 'build' }, 500);
   if (line === null) return null;
   const reply = parse(line);
   return reply?.success ? reply.data.result : { version: null, commit: null, features: [] };

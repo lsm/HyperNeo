@@ -1,6 +1,5 @@
-import { createConnection } from 'node:net';
-import { join } from 'node:path';
 import { z } from 'zod';
+import { connectDesktopHost } from './host-transport.ts';
 
 const Reply = z.object({
   ok: z.literal(true),
@@ -33,9 +32,9 @@ const Reply = z.object({
   ]),
 });
 
-export function ask(socket: string, request: Record<string, unknown>, waitMs = 50000) {
+export function ask(dataDir: string, request: Record<string, unknown>, waitMs = 50000) {
   return new Promise<string | null>((resolve) => {
-    const client = createConnection(socket);
+    const client = connectDesktopHost(dataDir);
     let text = '';
     const timer = setTimeout(() => finish(null), waitMs);
     function finish(line: string | null) {
@@ -61,7 +60,7 @@ export function createDesktopTargetBroker(dataDir: string) {
     args: Record<string, unknown>,
     callId: string
   ) => {
-    const line = await ask(join(dataDir, 'desktop/control.sock'), {
+    const line = await ask(dataDir, {
       action: 'resolve',
       worker: binding.worker_id,
       tool: name,

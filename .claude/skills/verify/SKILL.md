@@ -57,6 +57,9 @@ record](journeys/desktop-payment-seen.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
+For the Desktop host connection and private worker pipes, follow
+[desktop transport](journeys/desktop-transport.md).
+
 For a todo that ends while its desktop call waits, check [the host's end of the
 todo](journeys/desktop-end-todos.md).
 
