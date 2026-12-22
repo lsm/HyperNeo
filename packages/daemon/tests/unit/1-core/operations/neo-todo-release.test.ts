@@ -104,6 +104,7 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
+  let tells = 0;
   const sent: { ref: WorkRef; message: string }[] = [];
   let send: () => unknown = () => ({
     ok: true,
@@ -185,6 +186,7 @@ function setup() {
     packs: () => packs,
     tell: async (_ask, _todo, note, key) => {
       if (tellFailures-- > 0) throw new Error('mailbox unavailable');
+      tells++;
       if ((told.get(key) ?? note) !== note) throw new Error('idempotency_conflict');
       if (!told.has(key)) notices.push(note);
       told.set(key, note);
@@ -243,6 +245,7 @@ function setup() {
       cacheUntil = next;
     },
     notices,
+    tells: () => tells,
     sent,
     setSend: (next: typeof send) => {
       send = next;
@@ -1366,6 +1369,8 @@ describe('neo todo runner refresh reports a pending release', () => {
 
   test('tells Neo at once, and only once, that no Desktop starter is running', async () => {
     const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
     try {
       const todo = h.add(started);
       await h.finishTodo(todo);
@@ -1375,10 +1380,15 @@ describe('neo todo runner refresh reports a pending release', () => {
         detail: DESKTOP_STARTER_NOT_RUNNING,
       }));
       await h.refresh();
-      await h.refresh();
-      expect(h.notices).toHaveLength(1);
+      expect(h.tells()).toBe(1);
       expect(h.notices[0]).toContain('send the HyperNeo starter in Claude Desktop one word');
+      clock.mockReturnValue(now + 11 * 60 * 1000);
+      await h.refresh();
+      clock.mockReturnValue(now + 22 * 60 * 1000);
+      await h.refresh();
+      expect(h.tells()).toBe(1);
     } finally {
+      clock.mockRestore();
       h.db.close();
     }
   });

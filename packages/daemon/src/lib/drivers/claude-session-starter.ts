@@ -68,7 +68,10 @@ const starterStopped = (cause?: string): Rejected & { [starterNotRunning]?: true
 
 type StarterPolicy = 'running-starter-only' | undefined;
 
-async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<string>> {
+async function openStarter(
+  deps: ClaudeDesktopAdapterDeps,
+  policy: StarterPolicy
+): Promise<Gate<string>> {
   const folder = starterFolder(deps);
   const live = new Set((await deps.liveSessions()).map((session) => session.sessionId));
   const records = await loadClaudeDesktopRecords(deps, new Map());
@@ -77,6 +80,7 @@ async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<string>
   if (records.some((record) => record.cliSessionId === unopened)) unopenedStarters.delete(deps);
   if (known.some((id) => live.has(id))) return { value: folder };
   let id = known[0] ?? unopenedStarters.get(deps);
+  const fresh = !id;
   await writeStartHook(folder);
   if (!id) {
     const made = await createHelper(deps, starterTitle, folder, CLAUDE_DESKTOP_START_SESSION);
@@ -89,7 +93,7 @@ async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<string>
     return {
       reason: imported.reason === 'not_delivered' ? starterStopped(imported.detail) : imported,
     };
-  if ((await waitUntilLive(id, deps)) !== null) return { value: folder };
+  if (!(fresh && policy) && (await waitUntilLive(id, deps)) !== null) return { value: folder };
   return { reason: starterStopped() };
 }
 
@@ -127,7 +131,7 @@ const runStart = (superpipe({})('claude-desktop-start-session') as PipelineAPI)
   .input(['cliSessionId', 'deps', 'policy'])
   .pipe((deps: ClaudeDesktopAdapterDeps) => deps.homeDir, 'deps', 'homeDir')
   .pipe(requireDesktopSendAllowed, 'homeDir', 'result:outcome')
-  .pipe(openStarter, 'deps', 'result:outcome')
+  .pipe(openStarter, ['deps', 'policy'], 'result:outcome')
   .pipe(triggerStart, ['cliSessionId', 'outcome', 'deps', 'policy'], 'result:outcome')
   .pipe((value: Live) => ({ value }), 'outcome', 'outcome')
   .endAsync('outcome') as (
