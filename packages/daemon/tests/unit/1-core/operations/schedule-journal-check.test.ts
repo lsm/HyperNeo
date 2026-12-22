@@ -82,6 +82,20 @@ describe('createSessionScheduleFire journal check', () => {
       clock.mockRestore();
     }
   });
+  test('coalesces downtime into one journal sample and counts the skipped slots', async () => {
+    const clock = spyOn(Date, 'now').mockReturnValue(1000000);
+    try {
+      const row = plan(goals.create(owner, { title: 'Report' }, 1).id);
+      clock.mockReturnValue(1180000);
+      expect(await run()).toBe('checked');
+      expect(scheduler.repo.listRuns(row.id, 5)).toMatchObject([
+        { periodAt: 1179000, missed: { count: 3, atLeast: false } },
+      ]);
+      expect(scheduler.repo.get(row.id)?.nextRunAt).toBe(1239000);
+    } finally {
+      clock.mockRestore();
+    }
+  });
   test('refuses a journal belonging to another conversation', async () => {
     const { id } = plan(goals.create('neo:other', { title: 'Private' }, 1).id);
     expect(await run()).toBe('source_gone');

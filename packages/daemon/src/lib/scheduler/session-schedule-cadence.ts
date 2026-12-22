@@ -58,7 +58,7 @@ export function missedReminderSlots(
   period: number | null
 ) {
   if (
-    sourceKind !== 'direct_reminder' ||
+    !ownerOnlySchedule(sourceKind) ||
     nextRunAt === null ||
     period === null ||
     period <= nextRunAt ||
