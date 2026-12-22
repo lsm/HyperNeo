@@ -1,4 +1,5 @@
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
+import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -33,6 +34,7 @@ for (const part of ["doneTest:<the human's done-when>", 'planner:{provider,model
 for (const stale of ['cadence', 'nudgeEvery']) assert(!instruction.includes(stale), `the instruction still names ${stale}`);
 evidence.instruction = instruction;
 
+writeFileSync(join(run, 'home/.gitconfig'), '[user]\n name = Goal Preview\n email = verify@example.invalid\n');
 const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableWorktrees: true }, verbose: false });
 const hub = new MessageHub({ defaultSessionId: 'global' });
 const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: (url) => createLocalSocket(url, join(run, 'data/local-rpc.credential')) });
@@ -99,7 +101,101 @@ try {
   assert.deepEqual(before.matter?.open.map((todo) => todo.id), [step.id]);
   assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
   const { title, doneTest } = before.preview.fields;
-  const created = await call('goal.session.create', { ownerSessionId, askId, title, doneTest, planner, sink });
+  const home = await call('neo.home.init');
+  assert(home.ok, JSON.stringify(home));
+  const path = `goals/${askId}/mandate.md`;
+  const content = JSON.stringify(before.preview, null, 2) + '\n';
+  const sha256 = createHash('sha256').update(content).digest('hex');
+  const option = 'Approve these goal limits';
+  for (const document of ['Ten invoices paid', undefined]) {
+    const bytes = document ?? 'Follow ten invoices';
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const card = await call('neo.question.ask', {
+      askId, kind: 'choice', options: [option], confirm: { path, sha256: digest }, document,
+      text: `Approve ten invoices?\nPath: ${path}\nSHA-256: ${digest}`,
+      retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'unused') } },
+    });
+    assert(card.question?.id, JSON.stringify(card));
+    const questionId = card.question.id;
+    assert((await call('neo.question.answer', { questionId, answer: [option] })).ok);
+    const legacy = await call('neo.home.save', { path, content: bytes, questionId, message: 'Record limits' });
+    assert(legacy.ok && legacy.commit, JSON.stringify(legacy));
+    const denied = await call('goal.session.create', { ownerSessionId, askId, title, doneTest: 'Twenty invoices paid', planner, sink, mandateRef: path, mandateRev: legacy.commit });
+    console.log('Unstructured confirmation accepted:', denied.accepted);
+    assert.equal(denied.reason, 'goal_preview_invalid');
+    assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  }
+  const proposal = await call('neo.question.ask', {
+    askId, kind: 'choice', options: [option], confirm: { path, sha256 },
+    document: content,
+    text: `Follow "${title}" until ${doneTest}? ${before.preview.fields.limits}. ${before.preview.fields.stopConditions}.\nPath: ${path}\nSHA-256: ${sha256}`,
+    retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'unused') } },
+  });
+  assert(proposal.question?.id, JSON.stringify(proposal));
+  const questionId = proposal.question.id;
+  const save = (bytes: string) => call('neo.home.save', { path, content: bytes, questionId, message: 'Confirm goal limits' });
+  const pendingSave = await save(content);
+  assert.match(pendingSave.reason, /^confirmation_required:/);
+  const answer = await call('neo.question.answer', {questionId, answer: [option]});
+  assert(answer.ok, JSON.stringify(answer));
+  const confirmed = await call('neo.question.get', {questionId});
+  assert.equal(confirmed.answeredByHuman, true, JSON.stringify(confirmed));
+  assert.equal(confirmed.question.answeredBy, 'button');
+  assert.equal(confirmed.question.document, content.trimEnd());
+  const changed = await save(content.replace('One report', 'Unlimited reports'));
+  assert.match(changed.reason, /^confirmation_required:/);
+  assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  const previous = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Baseline', message: 'Record baseline' });
+  assert(previous.ok && previous.commit, JSON.stringify(previous));
+  const saved = await save(content);
+  assert(saved.ok && saved.commit, JSON.stringify(saved));
+  const read = await call('neo.home.read', { path });
+  assert.equal(read.content, content);
+  assert.equal(read.sha256, sha256);
+  const request = { ownerSessionId, askId, title, doneTest, planner, sink, mandateRef: path, mandateRev: saved.commit };
+  const revised = await call('goal.session.create', { ...request, doneTest: 'Twenty invoices paid' });
+  const revisedCount = (await call('goal.session.list', { ownerSessionId })).goals.length;
+  console.log('Goals created after changing the approved finish condition:', revisedCount);
+  assert.equal(revisedCount, 0, 'Changed finish condition started a goal without a revised preview');
+  assert.equal(revised.reason, 'goal_preview_changed');
+  const missingRevision = await call('goal.session.create', { ...request, mandateRev: null });
+  assert.equal(missingRevision.reason, 'goal_preview_changed', 'A confirmed preview requires a saved revision');
+  assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
+  const outdated = await call('goal.session.create', { ...request, mandateRev: previous.commit });
+  assert.equal(outdated.reason, 'goal_preview_changed', 'An earlier revision does not contain the approved document');
+  assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
+  const approveRevision = async (document: string) => {
+    const digest = createHash('sha256').update(document).digest('hex');
+    const card = await call('neo.question.ask', {
+      askId, kind: 'choice', options: [option], confirm: { path, sha256: digest }, document,
+      text: `Confirm the revised limits?\nPath: ${path}\nSHA-256: ${digest}`,
+      retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'unused') } },
+    });
+    assert(card.question?.id, JSON.stringify(card));
+    const questionId = card.question.id;
+    assert((await call('neo.question.answer', { questionId, answer: [option] })).ok);
+    return () => call('neo.home.save', { path, content: document, questionId, message: 'Revise goal limits' });
+  };
+  const narrowed = await approveRevision(content.replace('One report', 'No reports'));
+  const newLimits = await narrowed();
+  assert(newLimits.ok && newLimits.commit !== saved.commit, JSON.stringify(newLimits));
+  const restore = await approveRevision(content);
+  const stale = await call('goal.session.create', request);
+  assert.equal(stale.reason, 'goal_preview_changed', 'The approved file differs from the current committed limits');
+  assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  const restored = await restore();
+  assert(restored.ok && restored.commit !== newLimits.commit, JSON.stringify(restored));
+  evidence.revision = { changed: newLimits.commit, refused: stale.reason, restored: restored.commit };
+  console.log('PASS: an earlier approved revision could not start work under different committed limits');
+  const unrelated = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Checked', message: 'Check baseline' });
+  assert(unrelated.ok && unrelated.commit !== saved.commit);
+  const current = { ...request, mandateRef: path + '#adoption', mandateRev: restored.commit };
+  const [created, retry] = await Promise.all([call('goal.session.create', current), call('goal.session.create', current)]);
+  assert.deepEqual(retry, created);
+  assert.equal(created.goal?.mandateRev, restored.commit, JSON.stringify(created));
+  assert.equal(created.goal.mandateRef, current.mandateRef);
+  evidence.mandate = { questionId, sha256, saved, pendingSave, changed, goalId: created.goal.id };
+  console.log('PASS: open and changed mandate saves refused, one confirmed revision read back and linked on two accepts');
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
   const after = await preview();

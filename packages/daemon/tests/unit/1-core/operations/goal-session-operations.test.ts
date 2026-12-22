@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { GOAL_PLACE } from '../../../../src/lib/goals/goal-round-admit.ts';
@@ -45,7 +46,7 @@ describe('ask goal-link upgrade', () => {
   });
 });
 
-function setup() {
+function setup(committedHomeDocument?: (path: string, revision: string) => Promise<string | null>) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -69,6 +70,8 @@ function setup() {
   const ops = createSessionGoalOperations({
     goals,
     cardSync: { store, jobs, db, changed: (goal) => statusChanges.push(goal.status) },
+    withCommittedHomeDocument: async (path, revision, use) =>
+      use((await committedHomeDocument?.(path, revision)) ?? null),
     askLink: new NeoGoalAskLink(store),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,
@@ -125,6 +128,99 @@ describe('goal creation from an ask', () => {
       createdAt: 1,
     });
   const draft = { title: 'Grow', doneTest: 'Public' };
+
+  test.each([
+    'title',
+    'doneTest',
+    'missing revision',
+    'old revision',
+    'during start',
+    'file changed',
+    'markdown',
+    'missing document',
+    'fragment',
+    'unapproved fragment',
+    'matching',
+  ])('keeps goal creation aligned with the confirmed preview: %s', async (change) => {
+    let saved: string | null = null;
+    const { db, call, started, released, goals } = setup(async (_path, revision) =>
+      revision === 'first' ? saved : null
+    );
+    try {
+      openMatter(db, 'ask');
+      const store = new NeoAskTodoRepository(db);
+      const path = 'goals/ask/mandate.md';
+      const confirm = (doneTest: string) => {
+        const document =
+          change === 'markdown'
+            ? '# A goal'
+            : JSON.stringify({
+                destination: { kind: 'existing', matterId: 'ask' },
+                fields: {
+                  ...draft,
+                  doneTest,
+                  firstAction: 'Read',
+                  evidence: 'Log',
+                  resources: 'Read only',
+                  limits: 'Once',
+                  stopConditions: 'Before edits',
+                  reporting: 'When ready',
+                },
+              });
+        saved ??= document;
+        const sha256 = createHash('sha256').update(document).digest('hex');
+        store.askQuestion(
+          sha256,
+          'ask',
+          {
+            kind: 'choice',
+            text: `Approve ${path} ${sha256}`,
+            document: change === 'missing document' ? undefined : document,
+            confirm: { path, sha256 },
+            options: ['Approve'],
+            multiple: false,
+            yesLabel: null,
+            noLabel: null,
+          },
+          2
+        );
+        expect(
+          store.answerQuestion(store.getQuestion(sha256)!, ['Approve'], 'button', 3)
+        ).toBeTruthy();
+      };
+      if (change !== 'unapproved fragment') confirm(draft.doneTest);
+      const start = change === 'during start' || change === 'file changed';
+      if (start) {
+        started.push = (...items) => {
+          if (change === 'file changed') saved = 'Earlier approved content';
+          else confirm('Changed while starting');
+          return Array.prototype.push.apply(started, items);
+        };
+      }
+      const result = await call('goal.session.create', {
+        ...draft,
+        askId: 'ask',
+        mandateRef: change.endsWith('fragment') ? path + '#adoption' : path,
+        mandateRev:
+          change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
+        ownSession: start,
+        ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
+      });
+      if (change === 'matching' || change === 'fragment') expect(result.accepted).toBe(true);
+      else {
+        expect(result.reason).toBe(
+          change === 'markdown' || change === 'missing document' || change === 'unapproved fragment'
+            ? 'goal_preview_invalid'
+            : 'goal_preview_changed'
+        );
+        expect(store.getMatter('ask')?.goalId).toBeNull();
+        expect(goals.list('neo:root', true)).toHaveLength(0);
+        if (start) expect(released).toHaveLength(1);
+      }
+    } finally {
+      db.close();
+    }
+  });
 
   test.each(['pending', 'declined', 'accepted', 'during start'])(
     'checks the matter proposal before linking a goal: %s',

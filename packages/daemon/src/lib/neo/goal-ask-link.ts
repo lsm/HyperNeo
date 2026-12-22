@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import { homeConfirmationOption } from './home/confirmation.ts';
 import { matterText } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
 import type { NeoPack } from './pack-contract.ts';
@@ -24,6 +28,70 @@ export async function withMatterSettlement<T>(
   } finally {
     settling.delete(matterId);
   }
+}
+
+type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef' | 'mandateRev'>;
+
+const preview = z.object({
+  destination: z.object({ kind: z.literal('existing'), matterId: z.string() }),
+  fields: z.object({
+    title: z.string().trim().min(1),
+    doneTest: z.string().trim().min(1),
+    evidence: z.string().trim().min(1),
+    firstAction: z.string().trim().min(1),
+    resources: z.string().trim().min(1),
+    limits: z.string().trim().min(1),
+    stopConditions: z.string().trim().min(1),
+    reporting: z.string().trim().min(1),
+  }),
+});
+
+function approvedOutcomeProblem(
+  askId: string,
+  questions: readonly NeoQuestion[],
+  draft: GoalOutcome,
+  saved?: string | null
+) {
+  const path = `goals/${askId}/mandate.md`;
+  const requestedPath = draft.mandateRef?.split('#')[0];
+  const latest = questions
+    .filter(
+      (q) =>
+        q.askId === askId &&
+        q.state === 'answered' &&
+        q.answeredBy === 'button' &&
+        q.answeredAt !== null &&
+        q.confirm &&
+        (q.confirm.path === path || q.confirm.path === requestedPath) &&
+        homeConfirmationOption(q) === [q.answer].flat().join('\n')
+    )
+    .sort((a, b) => a.answeredAt! - b.answeredAt!)
+    .at(-1);
+  if (!latest) return requestedPath === path ? { reason: 'goal_preview_invalid' } : null;
+  const invalid = { reason: 'goal_preview_invalid' };
+  if (!latest.document || latest.confirm?.path !== path) return invalid;
+  let document: unknown;
+  try {
+    document = JSON.parse(latest.document);
+  } catch {
+    return invalid;
+  }
+  const parsed = preview.safeParse(document);
+  if (!parsed.success) return invalid;
+  const { destination, fields } = parsed.data;
+  const confirmedBytes =
+    saved === undefined ||
+    (saved !== null &&
+      saved.trim() === latest.document &&
+      createHash('sha256').update(saved).digest('hex') === latest.confirm.sha256);
+  return confirmedBytes &&
+    requestedPath === path &&
+    draft.mandateRev?.trim() &&
+    destination.matterId === askId &&
+    fields.title === draft.title &&
+    fields.doneTest === draft.doneTest
+    ? null
+    : { reason: 'goal_preview_changed' };
 }
 
 export class NeoGoalAskLink {
@@ -79,7 +147,12 @@ export class NeoGoalAskLink {
     });
   }
 
-  goalAskProblem(askId: string, owner: string): { reason: string; goalId?: string } | null {
+  goalAskProblem(
+    askId: string,
+    owner: string,
+    draft: GoalOutcome,
+    saved?: string | null
+  ): { reason: string; goalId?: string } | null {
     const ask = this.matters.getMatter(askId);
     if (!ask || ask.sessionId !== this.neoSession(owner))
       return { reason: 'ask_not_found: no such ask of this Neo.' };
@@ -94,12 +167,20 @@ export class NeoGoalAskLink {
       questions,
       this.matters.listTodos(ask.id)
     );
-    return 'reason' in approval ? { reason: approval.reason.reason } : null;
+    return 'reason' in approval
+      ? { reason: approval.reason.reason }
+      : approvedOutcomeProblem(askId, questions, draft, saved);
   }
 
-  linkAsk(askId: string, goalId: string, owner: string): void {
+  linkAsk(
+    askId: string,
+    goalId: string,
+    owner: string,
+    draft: GoalOutcome,
+    saved: string | null
+  ): void {
     if (
-      this.goalAskProblem(askId, owner) ||
+      this.goalAskProblem(askId, owner, draft, saved) ||
       !this.matters.linkMatterGoal(askId, goalId, Date.now())
     )
       throw new Error('The ask changed before the goal was created');

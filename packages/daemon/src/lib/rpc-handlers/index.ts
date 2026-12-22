@@ -549,6 +549,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
     workAdapters: (read) => {
       neoService.workAdapters = read;
     },
+    withCommittedHomeDocument: async (path, revision, use) =>
+      (await neoHome()).withCommittedDocument(path, revision, use),
     defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
