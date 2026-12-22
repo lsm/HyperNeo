@@ -76,7 +76,10 @@ export function insertGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): vo
 }
 
 export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
-  if (event.kind === 'edit') {
+  if (
+    event.kind === 'edit' &&
+    ['mandateRef', 'mandateRev', 'doneTest'].some((key) => key in event.detail)
+  ) {
     const row = db.prepare('SELECT revision FROM neo_goals WHERE id = ?').get(event.goalId) as {
       revision: number;
     };
