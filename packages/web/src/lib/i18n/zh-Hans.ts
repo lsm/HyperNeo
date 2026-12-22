@@ -113,6 +113,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'goals.preview.task': en['goals.preview.task'],
   'goals.preview.once': en['goals.preview.once'],
   'goals.preview.resume': en['goals.preview.resume'],
+  'goals.preview.fromDraft': en['goals.preview.fromDraft'],
+  'goals.preview.chat': en['goals.preview.chat'],
   'goals.preview.follow': en['goals.preview.follow'],
   'goals.preview.progressChanged': en['goals.preview.progressChanged'],
   'goals.preview.matter': en['goals.preview.matter'],

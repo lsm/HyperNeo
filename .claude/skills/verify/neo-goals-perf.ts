@@ -260,7 +260,37 @@ try {
     const editor = page.getByRole('region', { name: 'Goal preview' });
     const fields = ['Improve recognition', 'Error below 5%', 'Evaluation dataset'];
     const composer = page.locator('.neo-composer-dock textarea:visible').first();
-    if (fromMatter) {
+    const chat = label.startsWith('editor-chat');
+    const manual = label.includes('-manual-');
+    const source = manual ? 'Improve recognition' : 'Keep training until word error rate falls below 5%';
+    if (chat) {
+      await button('Close work list').click();
+      await composer.fill('Train one round');
+      assert.equal(await button('Preview as goal').count(), 0);
+      await composer.fill('Tell me every morning');
+      assert.equal(await button('Preview as goal').count(), 0);
+      await composer.fill('Keep reminding me every morning until Friday');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await button('Preview as goal').count(), 0, 'Recurring reminder was offered as a goal');
+      await composer.fill('Keep sending a reminder every morning until Friday');
+      await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      assert.equal(await button('Preview as goal').count(), 0, 'Reminder delivery was offered as a goal');
+      await composer.fill(source);
+      await page.screenshot({path:join(run,'evidence/chat-goal.png'), animations:'disabled'});
+      const openPreview = async () => {
+        if (manual) {
+          assert.equal(await button('Preview as goal').count(), 0);
+          await page.locator('button[aria-controls="neo-preview-work-panel"]:visible').first().click();
+          await button('Use chat draft').press('Enter');
+        } else await button('Preview as goal').click();
+      };
+      await openPreview();
+      await editor.getByText(manual ? source : 'Keep training', {exact:true}).waitFor();
+      await editor.getByLabel(manual ? 'Done when' : 'Where to check the result').waitFor();
+      await editor.getByRole('button', {name:'Cancel'}).click();
+      assert.equal(await composer.inputValue(), source);
+      await openPreview();
+    } else if (fromMatter) {
       await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Inbox/ }).first().click();
       await page.locator('[data-ask="speech-matter"]:visible').getByRole('button',{name:'Matter actions'}).first().click();
       await page.getByText('Follow as a goal', {exact:true}).first().click();
@@ -273,7 +303,7 @@ try {
     await button('+ New goal').click();
     assert.equal(await editor.getByRole('textbox').inputValue(), '');
     }
-    for (const text of fromMatter ? fields.slice(1) : fields) {
+    for (const text of chat ? fields.slice(manual ? 1 : 2) : fromMatter ? fields.slice(1) : fields) {
       await editor.getByRole('textbox').fill(text);
       if (text === fields[0]) {
         const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
@@ -318,6 +348,17 @@ try {
     await button('Update preview').click();
     assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
     await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    if (chat) {
+      await editor.getByText(manual ? fields[1] : 'word error rate falls below 5%', {exact:true}).waitFor();
+      await button('Close work list').click();
+      await composer.fill('Keep my new message intact');
+      await page.locator('button[aria-controls="neo-preview-work-panel"]:visible').first().click();
+      assert(await button('Draft for review').isDisabled(), 'New chat text was not protected');
+      await button('Close work list').click();
+      assert.equal(await composer.inputValue(), 'Keep my new message intact');
+      await composer.fill(source);
+      await page.locator('button[aria-controls="neo-preview-work-panel"]:visible').first().click();
+    }
     if (fromMatter && linked) {
       await page.locator('[data-work-tabs]:visible button').filter({hasText:/^Inbox/}).first().click();
       await button('View goal').press('Enter');
@@ -365,8 +406,8 @@ try {
     if (fromMatter) await page.locator('.neo-composer-dock').getByText('Improve recognition', {exact:true}).first().waitFor();
     assert.equal(text.startsWith('One task only:'), once);
     assert(text.includes('One run') && !text.includes('Two runs') && !text.includes('Discard me'), text);
-    assert.equal(text.split('Improve recognition').length, 2);
-    assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
+    assert.equal(text.split(chat && !manual ? 'Keep training' : 'Improve recognition').length, 2);
+    assert(!text.includes('{') && text.includes(chat && !manual ? 'word error rate falls below 5%' : 'Error below 5%') && text.includes('Evaluation dataset'));
     assert.equal(goals.list(root, true).length, count);
     evidence.preview = { goalsCreated: 0, drafts: 1 };
     }

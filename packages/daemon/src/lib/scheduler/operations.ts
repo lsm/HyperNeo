@@ -117,6 +117,10 @@ function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now:
 const SelfCreate = Create.pick({ cadence: true, note: true });
 const List = z.object({ target: WorkRefSchema.optional(), scope: z.literal('owner').optional() });
 const ById = z.object({ scheduleId: z.string().min(1) });
+const EndReminder = ById.extend({
+  updatedAt: z.number().int(),
+  pendingJobId: z.string().nullable(),
+});
 const Resume = ById.extend({ confirmOverdueAt: z.number().int().optional() });
 const Runs = ById.extend({ limit: z.number().int().min(1).max(500).default(100) });
 
@@ -509,6 +513,38 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
 
   const remove = deleteSchedule(byId(superpipe({})('schedule.session.delete'), null));
 
+  const refreshReminder = fail('changed: refresh the reminder before ending it.');
+  const endReminder = byId(superpipe({})('schedule.reminder.end'), null)
+    .pipe(
+      (
+        schedule: SessionSchedule,
+        input: z.infer<typeof EndReminder>,
+        snapshot: ScheduleAccess
+      ): Gate<SessionSchedule> =>
+        snapshot.reminder &&
+        snapshot.owner &&
+        schedule.status !== 'done' &&
+        schedule.updatedAt === input.updatedAt &&
+        schedule.pendingJobId === input.pendingJobId
+          ? { value: schedule }
+          : refreshReminder,
+      ['outcome', 'input', 'snapshot'],
+      'result:outcome'
+    )
+    .pipe(
+      async (schedule: SessionSchedule) => {
+        const ended = await gatewayFor(scheduler.db).call(
+          sessionScheduleRunWrites,
+          'endReminder',
+          schedule
+        );
+        return ended ? { ok: true as const, schedule: ended } : refreshReminder.reason;
+      },
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome');
+
   const runs = (superpipe({})('schedule.session.runs') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
@@ -630,6 +666,16 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     roles: ['universal_read' as const],
   });
   return [
+    defineOperation({
+      name: 'schedule.reminder.end',
+      description:
+        'End an active or paused reminder from its current list revision and keep its history.',
+      inputSchema: EndReminder,
+      resultSchema: ScheduleResult,
+      policy: policy('destructive'),
+      execute: async (input, caller) =>
+        (endReminder as Run)(input, caller) as z.infer<typeof ScheduleResult>,
+    }),
     defineOperation({
       name: 'schedule.reminder.preview',
       description:
