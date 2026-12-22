@@ -66,6 +66,7 @@ try {
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
   const goals = new SessionGoalRepository(db);
   const round = db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, started_at, ended_at, observed_revision, event_cursor, outcome, note) VALUES (?, ?, ?, ?, ?, 0, 0, 'wait', '')`);
+  let linked: string | undefined;
   for (let i = 0; i < count; i++) {
     const goal = goals.create(root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed` }, now - i * 60_000);
     if (report) {
@@ -79,6 +80,13 @@ try {
         VALUES (?, 2, ?, 'settle', 'goals', ?)`).run(goal.id, now - 5000, JSON.stringify({
           stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
         }));
+    }
+    if (label === 'matter-link-n2' && i === 1) {
+      const store = new NeoMatterRepository(db);
+      const matter = store.openMatter({id:'linked-matter', title:'Improve recognition', sessionId:root, projectId:null,originMessageId:null,request:'Keep measuring',createdAt:now});
+      assert(store.linkMatterGoal(matter.id, goal.id, now));
+      store.askQuestion('check-evaluation', matter.id, { text:'Use the frozen dataset?', kind:'yesno', options:null,multiple:false,noLabel:null,yesLabel:null }, now);
+      linked = goal.id;
     }
     for (let n = 1; n <= 3; n++) round.run(crypto.randomUUID(), goal.id, n, now - i * 60_000 - (3 - n) * 3_600_000, now - i * 60_000 - (3 - n) * 3_600_000 + 1000);
   }
@@ -143,6 +151,14 @@ try {
   await work.first().waitFor({ timeout: 30_000 });
   if (await work.first().isVisible()) await work.first().click();
   await page.waitForTimeout(1500);
+  if (linked) {
+    await page.getByRole('button',{name:'View goal',exact:true}).first().click({timeout:5000});
+    await page.locator(`[data-neo-goal-page="${linked}"]:visible`).first().waitFor({timeout:5000});
+    await page.screenshot({path:join(run,'evidence/linked-goal.png'), animations:'disabled'});
+    await page.getByRole('button',{name:'Back to goals'}).click();
+    assert.equal(goals.list(root, true).length, 2);
+    evidence.linkedGoal = linked;
+  }
   const openStart = await metrics();
   if (label.includes('-openprofile')) {
     await cdp.send('Profiler.enable');

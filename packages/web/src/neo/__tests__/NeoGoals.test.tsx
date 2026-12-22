@@ -289,6 +289,16 @@ describe('NeoGoals list', () => {
     expect(screen.queryByText('Bank export matched')).toBeNull();
   });
 
+  it('opens the linked goal directly and returns to the full list', async () => {
+    const link = { sessionId: 'root', initialGoalId: 'tax' };
+    render(<NeoGoals {...link} />);
+    const back = await screen.findByRole('button', { name: 'Back to goals' });
+    expect(screen.getByRole('heading', { name: 'Clear the tax paperwork' })).toBeTruthy();
+    expect(screen.queryByText('Ten paying users')).toBeNull();
+    fireEvent.click(back);
+    expect(await screen.findByText('Ten paying users')).toBeTruthy();
+  });
+
   it('uses the actual running step and does not invent a percentage', async () => {
     states.users.summary = {
       next: { kind: 'working', stepId: 's-offer', title: 'Write the offer page', count: 1 },
