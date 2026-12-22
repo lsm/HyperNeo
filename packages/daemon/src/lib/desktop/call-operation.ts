@@ -162,7 +162,10 @@ export function createDesktopCallOperation(
                     tree_format: process.platform === 'win32' ? 'both' : 'elements',
                     include_screenshot: false,
                   }
-                : input.args,
+                : input.tool === 'get_window_state' &&
+                    caller.desktopTurn?.matchesForm(binding.todo, input.args)
+                  ? { ...input.args, tree_format: 'both' }
+                  : input.args,
             effect: input.effect,
             turn: caller.desktopTurn ?? undefined,
           },
@@ -176,7 +179,42 @@ export function createDesktopCallOperation(
       'reply'
     )
     .pipe(
-      (reply: z.infer<typeof DesktopDispatchReply>, input: z.infer<typeof Input>) => {
+      async (
+        reply: z.infer<typeof DesktopDispatchReply>,
+        input: z.infer<typeof Input>,
+        caller: OperationCaller,
+        binding: Binding
+      ) => {
+        const turn = caller.desktopTurn;
+        if (
+          input.tool === 'get_window_state' &&
+          !isFormRead(caller) &&
+          turn?.matchesForm(binding.todo, input.args)
+        ) {
+          const { worker, todo } = binding;
+          const live = async () => {
+            const row = desktopAllowed(await gateway.run(desktopTodosRead, { worker }), worker);
+            return row?.id === todo && desktopApps(row).some((id) => id === reply.bundle_id);
+          };
+          const hints = (await live())
+            ? await turn.formHints(options.dataDir ?? getDataDir(), caller, reply)
+            : undefined;
+          const state = z
+            .looseObject({ elements: z.unknown().optional() })
+            .safeParse(reply.structuredContent).data;
+          if (state) {
+            delete state.elements;
+            reply = { ...reply, structuredContent: state };
+          }
+          if (hints?.length && (await live()) && !turn.stopped)
+            reply = {
+              ...reply,
+              content: [
+                ...(reply.content ?? []),
+                { type: 'text', text: `Empty fields in this revision: ${hints.join(', ')}` },
+              ],
+            };
+        }
         const ok = reply.decision === 'allowed' && reply.reason === null;
         if (
           ok &&
@@ -196,7 +234,7 @@ export function createDesktopCallOperation(
           };
         return { ...reply, ok };
       },
-      ['reply', 'input'],
+      ['reply', 'input', 'caller', 'outcome'],
       'outcome'
     )
     .endAsync('outcome');
