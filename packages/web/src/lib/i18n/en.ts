@@ -217,6 +217,8 @@ export const en = {
   'schedules.close': 'Close schedules',
   'schedules.unavailable': 'Source unavailable',
   'schedules.pause': 'Pause',
+  'schedules.end': 'End reminder',
+  'schedules.endPrompt': 'Stop future runs? You can still view the history. This cannot be undone.',
   'schedules.resume': 'Resume',
   'schedules.every': 'Every {minutes} min',
   'schedules.once': 'Once',

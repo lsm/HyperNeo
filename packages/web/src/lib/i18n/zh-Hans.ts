@@ -215,6 +215,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'schedules.close': '关闭定时检查',
   'schedules.unavailable': '来源不可用',
   'schedules.pause': '暂停',
+  'schedules.end': '结束提醒',
+  'schedules.endPrompt': '确定停止后续提醒吗？历史记录会保留，结束后无法恢复。',
   'schedules.resume': '恢复',
   'schedules.every': '每 {minutes} 分钟',
   'schedules.once': '一次',
