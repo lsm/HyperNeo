@@ -145,6 +145,20 @@ async function windowsInput() {
     };
     assert.deepEqual([...new Set(windows.map((w) => w.pid))], [pid]);
     assert.equal(windows.find((w) => w.window_id === window_id)?.title, 'Desktop input proof');
+    const locate = await call('get_window_state', { ...args, locate: { element_token: 'old' } });
+    assert.equal(locate.reason, 'locate_unsupported');
+    assert.equal(locate.dispatched, false);
+    const elements = await call('get_window_state', {
+      ...args,
+      tree_format: 'elements',
+      max_elements: 600,
+      verbose: true,
+      session: 'proof',
+    });
+    assert.equal(elements.reason, null);
+    assert.ok(!elements.content?.some((c) => c.type === 'image'));
+    assert.ok(Array.isArray((elements.structuredContent as { elements: unknown }).elements));
+    assert.ok(!Object.hasOwn(elements.structuredContent as object, 'tree_markdown'));
     for (const tool of ['click', 'type_text']) {
       const read = await call('get_window_state', args);
       assert.equal(read.reason, null);
@@ -275,6 +289,29 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
               started,
               input.then(() => assert.fail('click never reached driver')),
             ]);
+            if (worker === 'stop') {
+              const shape = {
+                tree_format: 'elements',
+                max_elements: 600,
+                verbose: true,
+                session: 'read',
+              };
+              const parallel = await ask(
+                dir,
+                {
+                  ...scoped,
+                  worker: 'reader',
+                  tool: 'get_window_state',
+                  arguments: { ...args, ...shape },
+                },
+                3000
+              );
+              assert.deepEqual(JSON.parse(parallel ?? 'null').result.structuredContent.request, {
+                ...args,
+                ...shape,
+                include_screenshot: false,
+              });
+            }
             for (const unrelated of [
               { action: 'cancelTurn', worker, callIds: ['other'] },
               { action: 'cancelTurn', worker: 'other', callIds: ['press'] },

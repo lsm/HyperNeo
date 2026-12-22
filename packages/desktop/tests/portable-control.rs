@@ -46,7 +46,7 @@ fn hold_input(dir: &std::path::Path) {
                 json!({"structuredContent":{
                     "pid":args["pid"], "window_id":args["window_id"], "tree_markdown":"field",
                     "ui_tree_revision":1, "elements_complete":true,
-                    "elements":[field]
+                    "elements":[field], "request":args
                 }})
             }
             Some("click") => {
