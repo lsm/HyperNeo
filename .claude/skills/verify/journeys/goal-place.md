@@ -22,4 +22,8 @@ calls operations over the owner-only local socket. No provider or model is used.
   change the goal through `goal.session.update`, but its `goal.round.ask` is
   accepted. Once the round ends, its session falls back to `universal_read`.
 
+- With the processor stopped, queue a round and pause its goal over RPC.
+  The queued round must no longer admit a start. Resume over RPC and verify
+  that only the fresh round can start.
+
 Inspect `goal-place.json` for the round, the place jobs and each caller's reply.

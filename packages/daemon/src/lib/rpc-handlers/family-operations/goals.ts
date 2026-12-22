@@ -104,6 +104,7 @@ export function registerSessionGoalOperations(
     (job) =>
       runGoalRoundStart(job, {
         rounds,
+        releaseSession,
         sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
         workspacePath: (owner) =>
           (owner && context.deps.db.getSession(owner)?.workspacePath) ||
