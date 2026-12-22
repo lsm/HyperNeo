@@ -6,7 +6,7 @@ afterEach(cleanup);
 
 function setup(disabled = false) {
   const props = { sessionId: 'owner', disabled, onDraft: vi.fn(), onCancel: vi.fn() };
-  render(<GoalPreviewEditor {...props} />);
+  render(<GoalPreviewEditor active {...props} />);
   return props;
 }
 

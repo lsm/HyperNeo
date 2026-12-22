@@ -1483,14 +1483,13 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               </>
             )}
             {draftingGoal && neo.sessionId && (
-              <div hidden={!showTab('goals')}>
-                <GoalPreviewEditor
-                  sessionId={neo.sessionId}
-                  disabled={!canDraftGoal}
-                  onCancel={() => setDraftingGoal(false)}
-                  onDraft={prepareGoalMessage}
-                />
-              </div>
+              <GoalPreviewEditor
+                active={showTab('goals')}
+                sessionId={neo.sessionId}
+                disabled={!canDraftGoal}
+                onCancel={() => setDraftingGoal(false)}
+                onDraft={prepareGoalMessage}
+              />
             )}
             {showTab('goals') && (!draftingGoal || goalTarget) && (
               <>

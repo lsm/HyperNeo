@@ -6,6 +6,7 @@ import { neoCardClass, neoFooterClass, neoPlainClass, neoPrimaryClass } from './
 type Field = keyof GoalDraftFields;
 type Props = {
   sessionId: string;
+  active: boolean;
   disabled: boolean;
   onCancel: () => void;
   onDraft: (text: string) => void;
@@ -16,7 +17,7 @@ const label = (key: Field) =>
 
 const focus = (node: HTMLElement | null) => node?.focus();
 
-export function GoalPreviewEditor({ sessionId, disabled, onCancel, onDraft }: Props) {
+export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDraft }: Props) {
   const [draft, setDraft] = useState<Partial<GoalDraftFields>>(() => ({
     firstAction: t('goals.default.firstAction'),
     resources: t('goals.default.resources'),
@@ -38,6 +39,7 @@ export function GoalPreviewEditor({ sessionId, disabled, onCancel, onDraft }: Pr
   return (
     <section
       class={`${neoCardClass} mx-auto mt-3 max-w-xl space-y-3 text-sm text-fg [overflow-wrap:anywhere]`}
+      hidden={!active}
       aria-label={t('goals.preview.name')}
     >
       {field ? (
@@ -56,7 +58,7 @@ export function GoalPreviewEditor({ sessionId, disabled, onCancel, onDraft }: Pr
             <textarea
               required
               name="value"
-              ref={focus}
+              ref={active ? focus : undefined}
               rows={2}
               class="mt-2 block w-full rounded-xl border border-line bg-control-fill p-3 text-base focus-visible:outline-accent"
             />
@@ -70,7 +72,7 @@ export function GoalPreviewEditor({ sessionId, disabled, onCancel, onDraft }: Pr
       ) : (
         result.kind === 'preview' && (
           <>
-            <dl tabIndex={-1} ref={focus} class="divide-y divide-line">
+            <dl tabIndex={-1} ref={active ? focus : undefined} class="divide-y divide-line">
               {goalPreviewFields.map((key) => (
                 <div key={key} class="py-2">
                   <dt class="text-xs text-fg-muted">
