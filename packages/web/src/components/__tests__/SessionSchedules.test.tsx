@@ -113,6 +113,7 @@ describe('SessionSchedules', () => {
       });
       render(<SessionSchedules sessionId="neo:current" inline />);
       fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+      expect(await screen.findByText('Original note')).toBeTruthy();
       fireEvent.click(await screen.findByRole('button', { name: 'Edit reminder' }));
       const field = screen.getByLabelText('Reminder text') as HTMLTextAreaElement;
       expect(field.value).toBe('Original note');

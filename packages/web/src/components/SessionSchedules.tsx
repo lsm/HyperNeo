@@ -714,6 +714,11 @@ function ScheduleStrip({
                       </button>
                       {history === row.id && (
                         <>
+                          {row.sourceKind === 'direct_reminder' &&
+                            row.note &&
+                            row.note !== row.sourceLabel && (
+                              <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
+                            )}
                           {row.cadence.kind === 'cron' && (
                             <code class="block break-all text-xs text-fg-muted">
                               {row.cadence.cron}
