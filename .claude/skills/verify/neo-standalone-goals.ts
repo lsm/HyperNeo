@@ -91,6 +91,15 @@ try {
   assert.deepEqual(evidence.reopened, evidence.beforeReopen);
   assert.equal(evidence.reopenedJournal.entries.length, 10);
   assert.deepEqual(evidence.foreignKeys, []);
+  const settle = (status: 'done' | 'dropped') =>
+    rpc('neo.matter.settle', { matterId: ask.id, status, outcome: 'One chapter written' });
+  assert.match((await settle('done')).reason, /^goal_outstanding:/);
+  assert((await rpc('goal.session.update', { ...input, status: 'paused' })).accepted);
+  assert.match((await settle('dropped')).reason, /^goal_outstanding:/);
+  assert.equal((await rpc('neo.matter.read', { matterId: ask.id })).entry.matter.status, 'open');
+  assert((await rpc('goal.session.update', { ...input, status: 'archived' })).accepted);
+  assert.equal((await settle('dropped')).matter.status, 'dropped');
+  console.log('PASS: outstanding goal settlement refusals=2, closed after stopping=1');
   console.log(`PASS: standalone goal, retained journal, archive and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {
   writeFileSync(join(run, 'evidence/neo-standalone-goals.json'), JSON.stringify(evidence, null, 2));

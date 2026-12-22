@@ -45,6 +45,20 @@ const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI
     'result:outcome'
   )
   .pipe(
+    (store: NeoMatterRepository, matter: NeoAsk) =>
+      matter.goalId && store.hasOutstandingGoal(matter.goalId)
+        ? {
+            reason: {
+              ok: false,
+              reason:
+                'goal_outstanding: keep this matter open until the linked goal is achieved or explicitly stopped.',
+            },
+          }
+        : { value: matter },
+    ['store', 'outcome'],
+    'result:outcome'
+  )
+  .pipe(
     (store: NeoMatterRepository, matter: NeoAsk) => ({
       matter,
       todos: store.listTodos(matter.id),
@@ -348,7 +362,7 @@ const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
     (store: NeoMatterRepository, id: string) => {
       const current = snapshot(store, id);
       return 'ok' in current
-        ? current
+        ? { reason: current }
         : requireNeoMatterTurnedSettle({
             ...current,
             questions: store.listBlockingQuestions(id),
