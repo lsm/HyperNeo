@@ -24,7 +24,8 @@ must echo proof. A cancelled call and a call after the todo ends must not
 dispatch. Expect exit zero and
 `Windows grant=matched screenshot=present click=dispatched text=proof ended=refused`.
 
-The stop probe holds one worker at driver startup in a separate host.
+The stop probe holds all 16 work permits at driver startup in a separate
+host. Resolving the running app must return `desktop_busy` while saturated.
 Stopping another worker and cancelling the held call must each return within
 two seconds. After the host restarts with the same data directory, retrying
 the stopped worker on its still-live todo must be refused before dispatch.

@@ -18,7 +18,8 @@ export const HttpsOrigin = z
 
 export const DesktopSitesSchema = z.array(HttpsOrigin).min(1).max(10);
 
-export type DesktopAppName = (bundleId: string) => Promise<string | null>;
+type DesktopBusy = { reason: 'desktop_busy' };
+export type DesktopAppName = (bundleId: string) => Promise<string | null | DesktopBusy>;
 
 const LAUNCH_SERVICES = `function run(argv) {
   ObjC.import('AppKit');
@@ -48,7 +49,9 @@ const windowsDesktopAppName: DesktopAppName = async (bundleId) => {
     2000
   );
   try {
-    const app = JSON.parse(line ?? 'null')?.result?.value;
+    const reply = JSON.parse(line ?? 'null');
+    if (reply?.ok === false && reply.error === 'desktop_busy') return { reason: 'desktop_busy' };
+    const app = reply?.result?.value;
     return app?.bundle_id === bundleId && typeof app.name === 'string' ? app.name : null;
   } catch {
     return null;
@@ -58,11 +61,12 @@ const windowsDesktopAppName: DesktopAppName = async (bundleId) => {
 export async function resolveDesktopApps(
   bundleIds: readonly string[],
   name: DesktopAppName = process.platform === 'win32' ? windowsDesktopAppName : macDesktopAppName
-): Promise<{ value: NeoDesktopApp[] } | { missing: string }> {
+): Promise<{ value: NeoDesktopApp[] } | { missing: string } | DesktopBusy> {
   const apps: NeoDesktopApp[] = [];
   for (const bundleId of new Set(bundleIds)) {
     const found = await name(bundleId);
     if (!found) return { missing: bundleId };
+    if (typeof found !== 'string') return found;
     apps.push({ bundleId, name: found });
   }
   return { value: apps };

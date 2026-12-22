@@ -203,7 +203,7 @@ pub(super) async fn serve<S>(
                 return;
             } else {
                 match serde_json::from_str::<Request>(&line) {
-                    Ok(request) if matches!(request.action.as_str(), "cancelTurn" | "endTodos") => {
+                    Ok(request) if matches!(request.action.as_str(), "stop" | "cancelTurn" | "endTodos") => {
                         state.request(request, read_by).await
                     }
                     Ok(request) => match work.try_acquire() {
