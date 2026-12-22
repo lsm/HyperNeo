@@ -199,31 +199,6 @@ export interface DaemonEventMap extends Record<string, BaseEventData> {
     };
   };
 
-  'github.filterConfigUpdated': {
-    sessionId: string;
-    repository?: string;
-    config: import('@hyperneo/shared').GitHubFilterConfig;
-  };
-  'github.eventReceived': {
-    sessionId: string;
-    event: import('../../src/lib/github/types').GitHubEvent;
-  };
-  'github.eventFiltered': {
-    sessionId: string;
-    eventId: string;
-    reason?: string;
-  };
-  'github.eventSecurityFailed': {
-    sessionId: string;
-    eventId: string;
-    securityResult: import('@hyperneo/shared').SecurityCheckResult;
-  };
-  'github.eventError': {
-    sessionId: string;
-    eventId: string;
-    error: string;
-  };
-
   'mcp.registry.changed': {
     sessionId: string;
   };
