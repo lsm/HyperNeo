@@ -89,7 +89,7 @@ function nextAction(facts: Facts): Next {
 
 export function summarizeGoal(facts: Facts): GoalSummary {
   const round = facts.rounds.find(
-    (r) => r.observedRevision === facts.goal.revision && r.measure !== null
+    (r) => r.observedRevision + 1 === facts.goal.revision && r.measure !== null
   );
   return {
     next: nextAction(facts),
