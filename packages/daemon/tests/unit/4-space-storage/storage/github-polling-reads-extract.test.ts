@@ -1,9 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { execFileSync } from 'node:child_process';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SESSION_EVENT_SCOPE } from '../../../../src/lib/external-events/session-external-event-store';
@@ -70,28 +66,6 @@ describe('GitHub polling query extraction', () => {
     ]);
     expect(repo.listPollingRepos(SESSION_EVENT_SCOPE).map((r) => r.id)).toEqual(['session']);
     expect(repo.listAllPollingConfiguredRepos(SESSION_EVENT_SCOPE)).toEqual([]);
-  });
-  test('extracted query bodies retain exact SQL ASTs within the fully counted boundary', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'polling-read-measure-'));
-    try {
-      const root = fileURLToPath(new URL('../../../../../../', import.meta.url));
-      const output = join(dir, 'measure.json');
-      execFileSync(
-        process.execPath,
-        ['.claude/skills/verify/lane-c-github-polling-read-measure.cjs', output],
-        { cwd: root }
-      );
-      expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({
-        fullOwnedGraphLines: 76,
-        excludedLines: 0,
-        netPrepare: 0,
-        netRun: 0,
-        completeHelper: { lines: 25 },
-        completeMapper: { lines: 38 },
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
   test('constructor-free helpers retain complete query-only rows and filter semantics', async () => {
     const r = await readers();

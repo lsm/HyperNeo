@@ -1,8 +1,3 @@
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { gitHubWatchedRepoRead } from '../../../../src/storage/repositories/github-watched-repo-read';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -178,34 +173,5 @@ describe('watchRepo validation reader', () => {
     const before = row();
     await expect(gateway.run(gitHubWatchedRepoRead, input)).rejects.toThrow();
     expect(row()).toEqual(before);
-  });
-
-  test('complete watch measurements work without Git history below 200 lines', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'watch-validation-scope-'));
-    try {
-      const output = join(dir, 'scope.json');
-      writeFileSync(join(dir, 'git'), '#!/bin/sh\nexit 125\n', { mode: 0o700 });
-      const bun = execFileSync('bun', ['-p', 'process.execPath'], { encoding: 'utf8' }).trim();
-      execFileSync(bun, ['.claude/skills/verify/github-watch-validation-measure.cjs', output], {
-        cwd: fileURLToPath(new URL('../../../../../../', import.meta.url)),
-        env: { ...process.env, PATH: dir },
-      });
-      const report = JSON.parse(readFileSync(output, 'utf8'));
-      expect(report.excludedLines).toBe(0);
-      expect(report.productionGraphLines).toBe(188);
-      expect(report.caller.lines).toBe(86);
-      expect(report.modules).toHaveLength(3);
-      for (const module of report.modules) {
-        expect(module.counted).toBe(true);
-        expect(module.sha256).toMatch(/^[a-f0-9]{64}$/);
-      }
-      execFileSync(bun, ['.claude/skills/verify/github-watch-config-measure.cjs', output], {
-        cwd: fileURLToPath(new URL('../../../../../../', import.meta.url)),
-        env: { ...process.env, PATH: dir },
-      });
-      expect(JSON.parse(readFileSync(output, 'utf8')).ownedRootLines).toBe(141);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
   });
 });

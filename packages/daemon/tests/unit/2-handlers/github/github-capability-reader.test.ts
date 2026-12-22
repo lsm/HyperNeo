@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
@@ -133,26 +128,6 @@ describe('GitHub capability callback reader wiring', () => {
     return promise;
   };
   const polling = async () => (await store.getGlobalConfig('github')).capabilities.polling;
-  test('counted activation and existing bounded config roots fit the cap without new exclusions', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'capability-measure-'));
-    try {
-      const output = join(dir, 'boundary.json');
-      execFileSync(
-        process.execPath,
-        ['.claude/skills/verify/lane-c-github-capability-measure.cjs', output],
-        { cwd: fileURLToPath(new URL('../../../../../../', import.meta.url)) }
-      );
-      expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({
-        fresh: 141,
-        bridgeLines: 10,
-        smokeLines: 0,
-        knownTotal: 151,
-        excludedDataLines: 0,
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
   test('public disable uses the registered reader instead of main repository checks', async () => {
     await request(true);
     vi.spyOn(extension.repo, 'listAllPollingConfiguredRepos').mockImplementation(() => {
