@@ -365,7 +365,3 @@ export class GitHubService {
     return this.pollingService;
   }
 }
-
-export function createGitHubService(options: GitHubServiceOptions): GitHubService {
-  return new GitHubService(options);
-}

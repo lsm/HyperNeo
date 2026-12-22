@@ -4,7 +4,6 @@
 # scripts/lib/shard-split.sh packs listed files by measured duration; files absent
 # here keep the stableHash assignment (regenerate to pick up new files).
 40793	packages/daemon/tests/online/features/auto-title.test.ts
-4583	packages/daemon/tests/online/features/github-poll-job.test.ts
 31201	packages/daemon/tests/online/features/message-delivery-mode-queue.test.ts
 34487	packages/daemon/tests/online/features/message-persistence.test.ts
 95399	packages/daemon/tests/online/rewind/rewind-feature.test.ts

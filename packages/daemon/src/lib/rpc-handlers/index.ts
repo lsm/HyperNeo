@@ -106,7 +106,6 @@ import { createVoiceSetPartOperation } from '../voice/set-part-operation.ts';
 import { setupProviderHandlers } from './provider-handlers.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { setupRewindHandlers } from './rewind-handlers.ts';
-import type { GitHubService } from '../github/github-service.ts';
 import { Logger } from '../logger.ts';
 import { setupDialogHandlers } from './dialog-handlers.ts';
 import { setupQuestionHandlers } from './question-handlers.ts';
@@ -151,7 +150,6 @@ export interface RPCHandlerDependencies {
   externalEventExtensionConfigStore: ExternalEventExtensionConfigStore;
   externalEventExtensionContext: ExternalEventExtensionContext;
   db: Database;
-  gitHubService?: GitHubService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   restartCutSessionIds?: readonly string[];

@@ -109,7 +109,6 @@ import { connectedDeviceReads } from './storage/repositories/connected-device-re
 import { applyProviderModelAllowlistsToEnv } from './lib/rpc-handlers/settings-handlers.ts';
 import { WebSocketServerTransport } from './lib/websocket-server-transport.ts';
 import { createWebSocketHandlers } from './routes/setup-websocket.ts';
-import { createGitHubService, type GitHubService } from './lib/github/github-service.ts';
 import {
   ExternalEventService,
   routeExternalEventPublisher,
@@ -452,7 +451,6 @@ export interface DaemonAppContext {
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   commandBus: InternalCommandBus<DaemonCommandMap>;
   queryBus: ReturnType<typeof createInternalQueryBus<DaemonQueryMap>>;
-  gitHubService: GitHubService | null;
   externalEventStore?: ExternalEventStore;
   externalEventService?: ExternalEventService;
   extensionManager: ExternalEventExtensionManager;
@@ -1015,39 +1013,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         getGitHubPollingIntervalSeconds() * 1000
       ).collectExternalEventPage(...args);
     startupTimer.start('github + external event setup');
-    let gitHubService: GitHubService | null = null;
-    const shouldEnableGitHub = config.githubWebhookSecret || getGitHubPollingIntervalSeconds() > 0;
-
-    if (anthropicProvider instanceof AnthropicProvider) {
-      const sdkEnv = () =>
-        anthropicProvider.isAvailable() ? anthropicProvider.buildSdkConfig().envVars : null;
-      if (hasAnthropicAuth) {
-        gitHubService = createGitHubService({
-          db,
-          internalEventBus,
-          config,
-          sdkEnv,
-          githubToken: process.env.GITHUB_TOKEN,
-          collectPollPage: collectGitHubPollPage,
-          jobQueue,
-          jobProcessor,
-          getPollingIntervalSeconds: getGitHubPollingIntervalSeconds,
-        });
-
-        if (shouldEnableGitHub) {
-          logInfo('[Daemon] GitHub integration enabled', {
-            webhook: !!config.githubWebhookSecret,
-            polling: getGitHubPollingIntervalSeconds() > 0,
-          });
-        } else {
-          logInfo('[Daemon] GitHub integration initialized; polling disabled by settings');
-        }
-      } else {
-        logInfo('[Daemon] GitHub integration disabled - no API key available for AI agents');
-      }
-    } else if (shouldEnableGitHub) {
-      logInfo('[Daemon] GitHub integration disabled - authentication required');
-    }
 
     const fileIndex = new FileIndex(config.workspaceRoot);
     void fileIndex.init();
@@ -1231,7 +1196,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           );
           await githubEventExtension?.refreshPollingInterval();
         })();
-        await gitHubService?.refreshPolling({ reschedulePending: true });
         lastGitHubPollingIntervalSeconds = nextGitHubPollingIntervalSeconds;
       },
       { subscriberName: 'github-polling-settings' }
@@ -1316,7 +1280,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         internalEventBus,
         commandBus,
         db,
-        gitHubService: gitHubService ?? undefined,
         externalEventExtensionManager: extensionManager,
         externalEventExtensionConfigStore: extensionConfigStore,
         externalEventExtensionContext: extensionContext,
@@ -1530,7 +1493,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => rpcHandlerCleanup(),
         () => space?.spaceRuntimeService.stop(),
         () => liveQueries.dispose(),
-        () => gitHubService?.stop(),
         ...extensionManager
           .getAll()
           .map((extension) => () => extensionManager.stopExtension(extension.sourceId)),
@@ -1714,11 +1676,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       void spaceRuntimeReadyPromise.then(() => {
         logInfo('[Daemon] Space runtime startup provisioning complete');
       });
-    if (gitHubService && shouldEnableGitHub) {
-      await gitHubService.start();
-      logInfo('[Daemon] GitHub service started');
-    }
-
     jobProcessor.register(
       SKILL_VALIDATE,
       createSkillValidateHandler(skillsManager, db.appMcpServers)
@@ -2049,10 +2006,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
         liveQueries.dispose();
 
-        if (gitHubService) {
-          gitHubService.stop();
-          logInfo('[Daemon] GitHub service stopped');
-        }
         for (const extension of extensionManager.getAll()) {
           await extensionManager.stopExtension(extension.sourceId);
         }
@@ -2134,7 +2087,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       commandBus,
       queryBus,
-      gitHubService,
       externalEventStore: spaceExternalEvents?.store,
       externalEventService: spaceExternalEvents?.service,
       extensionManager,
