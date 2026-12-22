@@ -18,7 +18,12 @@ import {
   WORKTREE_MARKED,
   worktreeKeptUnsaved,
 } from '../drivers/work-placement.ts';
-import { REMOTE_CONTROL_ON, WorkRefSchema, WorkArchivedSchema } from '../drivers/types.ts';
+import {
+  DESKTOP_STARTER_NOT_RUNNING,
+  REMOTE_CONTROL_ON,
+  WorkRefSchema,
+  WorkArchivedSchema,
+} from '../drivers/types.ts';
 import type { Result, WorkAdapter, WorkDetail, WorkRef, WorkSummary } from '../drivers/types.ts';
 import { workerWorkKey, workerWorkLocations } from '../work-locations.ts';
 import type { OperationFailure, OperationOutcome } from '../operations/invoke.ts';
@@ -58,6 +63,7 @@ export function planKeptWorker(kept: KeptWorker, now: number): ReuseDecision {
   return kept.canCompact && (kept.keepsCold || now <= until) ? kept.decision : { value: kept.ref };
 }
 
+const STARTER_NOT_RUNNING = 'starter_not_running';
 type Released = { released: unknown };
 const KeptSchema = z.object({
   kept: z.enum([
@@ -80,6 +86,7 @@ const PendingSchema = z.object({
     REMOTE_CONTROL_ON,
     'archive_refused',
     'archive_not_delivered',
+    STARTER_NOT_RUNNING,
     'input_unverified',
     'worktree_in_use',
     'worktree_unverified',
@@ -124,7 +131,10 @@ export function planReleaseRetry(
   const { code, since, at } = row.pending;
   if (code === REMOTE_CONTROL_ON && now < at + REMOTE_CONTROL_RETRY_MS)
     return { reason: { waiting: at + REMOTE_CONTROL_RETRY_MS } };
-  const failingFor = code === 'archive_not_delivered' ? MAX_RETRY_WAIT_MS : at - since;
+  const failingFor =
+    code === 'archive_not_delivered' || code === STARTER_NOT_RUNNING
+      ? MAX_RETRY_WAIT_MS
+      : at - since;
   const retryAt = at + Math.min(failingFor, MAX_RETRY_WAIT_MS);
   return now < retryAt ? { reason: { waiting: retryAt } } : { value: ref };
 }
@@ -132,19 +142,22 @@ export function planReleaseRetry(
 export function planPendingNotice(
   pending: { code: string; since: number; at: number },
   told: { notified: boolean; leftoversTold: boolean }
-): 'leftovers' | 'delay' | null {
+): 'leftovers' | 'delay' | 'starter' | null {
   if (pending.code === WORKER_FOLDER_DIRTY) return told.leftoversTold ? null : 'leftovers';
+  if (pending.code === STARTER_NOT_RUNNING) return told.notified ? null : 'starter';
   return !told.notified && pending.at - pending.since >= PENDING_NOTICE_MS ? 'delay' : null;
 }
 
-const pendingNoticeText = (notice: 'leftovers' | 'delay', outcome: Pending) =>
-  notice === 'delay'
-    ? `has been pending release for 24 hours: ${outcome.pending}`
-    : `cannot be archived yet (${outcome.pending}). ${
-        outcome.archivedInApp
-          ? 'Its session is already archived in its own app, so nobody was asked to clean the folder: decide with the human whether to save or delete the files'
-          : 'The daemon asks the worker to clean the folder and archives it once it is clean; step in only if the worker cannot settle the files'
-      }`;
+const pendingNoticeText = (notice: 'leftovers' | 'delay' | 'starter', outcome: Pending) =>
+  notice === 'starter'
+    ? 'cannot be archived: no Claude Desktop starter is running, so Desktop workers stay open and the human must send the HyperNeo starter in Claude Desktop one word; the daemon then archives every waiting Desktop worker by itself'
+    : notice === 'delay'
+      ? `has been pending release for 24 hours: ${outcome.pending}`
+      : `cannot be archived yet (${outcome.pending}). ${
+          outcome.archivedInApp
+            ? 'Its session is already archived in its own app, so nobody was asked to clean the folder: decide with the human whether to save or delete the files'
+            : 'The daemon asks the worker to clean the folder and archives it once it is clean; step in only if the worker cannot settle the files'
+        }`;
 
 const cleanFolderRequest = (pending: string) =>
   `Your work is finished, but your session cannot be archived yet (${pending}).\n${NEO_CLEAN_FOLDER_STEPS} The daemon archives the session by itself once nothing is uncommitted, untracked or ignored; do not report that it is clean.`;
@@ -301,7 +314,9 @@ export function readNeoTodoArchive(
             : kept?.startsWith(WORKTREE_UNVERIFIED)
               ? 'worktree_unverified'
               : result?.reason === 'not_delivered'
-                ? 'archive_not_delivered'
+                ? result.detail === DESKTOP_STARTER_NOT_RUNNING
+                  ? STARTER_NOT_RUNNING
+                  : 'archive_not_delivered'
                 : result?.reason === 'input_unverified' ||
                     result?.reason === WORKER_FOLDER_DIRTY ||
                     result?.reason === REMOTE_CONTROL_ON
@@ -489,6 +504,9 @@ export async function releaseNeoTodoWorkers(
   const notified = new Set(
     rows.filter((row) => row.pending?.notified).map((row) => neoWorkerKey(row.ref))
   );
+  let starterTold = rows.some(
+    (row) => row.pending?.code === STARTER_NOT_RUNNING && row.pending.notified
+  );
   const leftoversTold = new Set(
     rows.filter((row) => row.pending?.leftoversTold).map((row) => neoWorkerKey(row.ref))
   );
@@ -532,7 +550,9 @@ export async function releaseNeoTodoWorkers(
         });
         if (wake && notice) {
           try {
-            await wake(row, pendingNoticeText(notice, outcome));
+            if (notice !== 'starter' || !starterTold)
+              await wake(row, pendingNoticeText(notice, outcome));
+            if (notice === 'starter') starterTold = true;
             notified.add(worker);
             if (notice === 'leftovers') {
               if (!outcome.archivedInApp)
