@@ -1,12 +1,9 @@
-import type { FlowOutcome } from '../../../daemon/src/lib/tasks/flow-outcome.ts';
+import type { FlowOutcome } from './flow-outcome.ts';
 import { buildSpawnExecutionPipeline } from './spawn-flow-admission.ts';
-import type {
-  SpawnExecutionFlowDeps,
-  SpawnExecutionFlowInput,
-} from '../../../daemon/src/lib/tasks/spawn-flow-contract.ts';
-import { isSpawnFlowSettled } from '../../../daemon/src/lib/tasks/spawn-flow-ladder.ts';
+import type { SpawnExecutionFlowDeps, SpawnExecutionFlowInput } from './spawn-flow-contract.ts';
+import { isSpawnFlowSettled } from './spawn-flow-ladder.ts';
 
-export type { SpawnExecutionFlowDeps } from '../../../daemon/src/lib/tasks/spawn-flow-contract.ts';
+export type { SpawnExecutionFlowDeps } from './spawn-flow-contract.ts';
 
 export function isSpawnFlowWaitConcurrent(result: unknown): result is {
   kind: 'wait_concurrent';

@@ -4,7 +4,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../src/lib/tasks/direct-task-worker-identity';
 import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
-import { createDirectOutcomeHandler } from '../../../../src/lib/tasks/direct-outcome-jobs';
+import { createDirectOutcomeHandler } from '../../../../../space/src/tasks/direct-outcome-jobs';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
@@ -13,7 +13,7 @@ import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
 import type { CallContext, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { PendingCompletionSupersededError } from '../../../../src/lib/tasks/pending-completion-guard';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';

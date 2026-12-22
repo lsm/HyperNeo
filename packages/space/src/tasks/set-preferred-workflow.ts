@@ -3,13 +3,16 @@ import type { Session, SpaceTask } from '@hyperneo/shared';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import { Logger } from '../logger.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
 import { type SpaceTaskManager, StaleTaskGuardError } from './task-manager.ts';
-import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
-import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import { admitSpaceTaskMutation, resolveSpaceTaskOwner } from './metadata.ts';
 
 const log = new Logger('SetPreferredWorkflow');

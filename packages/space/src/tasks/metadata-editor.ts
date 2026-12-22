@@ -1,8 +1,8 @@
 import type { TaskMutationDenial } from './mutation-denial.ts';
 import type { TaskCore, TaskPriority } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { OperationCaller } from '../operations/registry.ts';
-import type { planTaskDependencies } from './dependency-plan.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
+import type { planTaskDependencies } from '../../../daemon/src/lib/tasks/dependency-plan.ts';
 
 export type TaskDependencyRejection = Extract<ReturnType<typeof planTaskDependencies>, string>;
 

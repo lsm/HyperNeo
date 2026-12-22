@@ -1,13 +1,16 @@
 import type { SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
-import type { JobQueueRepository, Job } from '../../storage/repositories/job-queue-repository.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { JobQueueProcessor } from '../../../daemon/src/storage/job-queue-processor.ts';
+import type {
+  JobQueueRepository,
+  Job,
+} from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import {
   requestDirectTaskFinalization,
   readDirectFinalizationRequest,
@@ -16,15 +19,15 @@ import {
   type DirectFinalizationInput,
   type DirectFinalizationResult,
   type DirectTaskFinalizerDependencies,
-} from './finalize-direct-attempt.ts';
+} from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
 import {
   DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
   parkAdmissionInput,
-} from '../job-handlers/park-budget.ts';
-import { verifyDirectAttemptStop } from './stop-direct-attempt.ts';
-import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import { parkDeliveryJob } from '../../storage/repositories/job-delivery-parking.ts';
+} from '../../../daemon/src/lib/job-handlers/park-budget.ts';
+import { verifyDirectAttemptStop } from '../../../daemon/src/lib/tasks/stop-direct-attempt.ts';
+import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { parkDeliveryJob } from '../../../daemon/src/storage/repositories/job-delivery-parking.ts';
 
 interface DirectOutcomeDependencies extends DirectTaskFinalizerDependencies {
   onTaskUpdated?: (task: SpaceTask) => void;

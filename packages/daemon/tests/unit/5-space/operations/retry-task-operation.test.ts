@@ -5,7 +5,7 @@ import {
   type RetryTaskDependencies,
 } from '../../../../../space/src/tasks/retry-task.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
-import { StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager.ts';
+import { StaleTaskGuardError } from '../../../../../space/src/tasks/task-manager.ts';
 import { MIN_SPACE_CONCURRENT_TASKS } from '@hyperneo/shared';
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';

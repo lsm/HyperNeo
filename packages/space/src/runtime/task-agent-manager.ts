@@ -90,7 +90,7 @@ import {
   releaseModelPoolReservation,
   reserveModelPoolSlot,
 } from '../../../daemon/src/lib/session/model-pool-scheduler.ts';
-import { readRestartRecoveryNote } from '../../../daemon/src/lib/tasks/restart-recovery-note.ts';
+import { readRestartRecoveryNote } from '../tasks/restart-recovery-note.ts';
 import type { SpaceRuntimeService } from './space-runtime-service.ts';
 import type { NodeAgentTemplateSource } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
 export interface SubSessionMemberInfo {

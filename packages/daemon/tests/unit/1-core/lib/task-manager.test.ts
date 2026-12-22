@@ -5,7 +5,7 @@ import {
   SpaceTaskManager,
   StaleTaskGuardError,
   VALID_SPACE_TASK_TRANSITIONS,
-} from '../../../../src/lib/tasks/task-manager';
+} from '../../../../../space/src/tasks/task-manager';
 import { settleTaskDependents } from '../../../../../space/src/tasks/settle-dependents';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceWorktreeRepository } from '../../../../src/storage/repositories/space-worktree-repository';

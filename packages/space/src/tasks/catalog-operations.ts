@@ -18,16 +18,13 @@ import {
 import { createDatabaseOperationCatalog } from '../../../daemon/src/lib/operations/database-catalog.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/message-send.ts';
-import { createTransitionTaskOperation } from '../../../daemon/src/lib/tasks/transition-operation.ts';
-import { createUpdateTaskOperation } from '../../../daemon/src/lib/tasks/update-operation.ts';
-import { createListTasksOperation } from '../../../daemon/src/lib/tasks/list-operation.ts';
-import { createCreateTaskOperation } from '../../../daemon/src/lib/tasks/create-operation.ts';
+import { createTransitionTaskOperation } from './transition-operation.ts';
+import { createUpdateTaskOperation } from './update-operation.ts';
+import { createListTasksOperation } from './list-operation.ts';
+import { createCreateTaskOperation } from './create-operation.ts';
 import { createGetTaskOperation } from '../../../daemon/src/lib/tasks/get-operation.ts';
-import { createStandaloneTaskMetadataEditor } from '../../../daemon/src/lib/tasks/metadata-standalone.ts';
-import {
-  listScopedTasks,
-  readScopedTask,
-} from '../../../daemon/src/lib/tasks/scoped-task-reads.ts';
+import { createStandaloneTaskMetadataEditor } from './metadata-standalone.ts';
+import { listScopedTasks, readScopedTask } from './scoped-task-reads.ts';
 
 export interface TaskOperationDependencies {
   members?: OperationDefinition;

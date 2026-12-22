@@ -11,8 +11,8 @@ import {
   type SpaceTaskTransitionDecision,
   type SpaceTaskTransitionDecisionInput,
   stampApproval,
-} from '../../../../src/lib/tasks/transition-decision';
-import type { TaskUpdateRouting } from '../../../../src/lib/tasks/task-transition-routing';
+} from '../../../../../space/src/tasks/transition-decision';
+import type { TaskUpdateRouting } from '../../../../../space/src/tasks/task-transition-routing';
 
 type Case = [string, SpaceTaskTransitionDecisionInput, SpaceTaskTransitionDecision];
 

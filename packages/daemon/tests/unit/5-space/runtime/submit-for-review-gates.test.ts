@@ -8,7 +8,7 @@ import {
   requireNoUnownedAttempt,
   requireSubmitterInSpace,
   submittingNodeId,
-} from '../../../../src/lib/tasks/submit-for-review';
+} from '../../../../../space/src/tasks/submit-for-review';
 import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import type { SpaceMcpSessionPolicyContext } from '../../../../src/lib/session-resolution/space-mcp-session-policy';
 

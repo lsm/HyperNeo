@@ -13,7 +13,7 @@ import {
   VALID_SPACE_TASK_TRANSITIONS,
   isValidSpaceTaskTransition,
   assertValidSpaceTaskTransition,
-} from '../../../../src/lib/tasks/task-manager';
+} from '../../../../../space/src/tasks/task-manager';
 import type { TaskLifecycleStatus } from '@hyperneo/shared/types/task-core';
 
 describe('task transition policy', () => {

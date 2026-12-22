@@ -5,8 +5,8 @@ import { createOperationRegistry } from '../../../../src/lib/operations/registry
 import {
   type CompleteTaskDependencies,
   createTaskCompletion,
-} from '../../../../src/lib/tasks/complete-task';
-import { SpaceTaskManager, StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager';
+} from '../../../../../space/src/tasks/complete-task';
+import { SpaceTaskManager, StaleTaskGuardError } from '../../../../../space/src/tasks/task-manager';
 import {
   createSpaceTransitionTaskOperation,
   decide,

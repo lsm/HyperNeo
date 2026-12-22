@@ -1,6 +1,6 @@
-import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import { editStandaloneTaskWithDependencies } from '../../storage/tasks/set-task-dependencies.ts';
+import type { RunDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { editStandaloneTaskWithDependencies } from '../../../daemon/src/storage/tasks/set-task-dependencies.ts';
 import { createTaskMetadataEditor } from './metadata-editor.ts';
 
 export function createStandaloneTaskMetadataEditor(db: Database, runOp: RunDbOp) {

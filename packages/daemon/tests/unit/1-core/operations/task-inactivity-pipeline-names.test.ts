@@ -3,7 +3,7 @@ import type { OperationCaller } from '../../../../src/lib/operations/registry';
 import { createHandoffWorkerSessionOperation } from '../../../../../space/src/tasks/handoff-worker-session';
 import { createListTaskMembersOperation } from '../../../../../space/src/tasks/list-task-members';
 import { createRetryTaskOperation } from '../../../../../space/src/tasks/retry-task';
-import { createSetPreferredWorkflowOperation } from '../../../../src/lib/tasks/set-preferred-workflow';
+import { createSetPreferredWorkflowOperation } from '../../../../../space/src/tasks/set-preferred-workflow';
 import { createStartTaskOperation } from '../../../../../space/src/tasks/start-task';
 import { createInactivityOperations } from '../../../../../space/src/agents/inactivity-operations';
 

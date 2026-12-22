@@ -7,7 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../packages/daemon/src/storage/repositories/space-task-repository.ts';
 import { DirectTaskExecutionRepository } from '../../../packages/daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { createDirectStartRequester, createDirectStartJobHandler } from '../../../packages/daemon/src/lib/tasks/direct-start-jobs.ts';
+import { createDirectStartRequester, createDirectStartJobHandler } from '../../../packages/space/src/tasks/direct-start-jobs.ts';
 import { DIRECT_TASK_START } from '../../../packages/daemon/src/lib/tasks/direct-start-request.ts';
 
 const [mode, directory] = process.argv.slice(2), run = resolve(directory);

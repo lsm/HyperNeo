@@ -2,7 +2,7 @@ import { errorMessage as describeError } from '../../../daemon/src/lib/utils/err
 import type { AgentProcessingState } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
-import type { FlowOutcome } from '../../../daemon/src/lib/tasks/flow-outcome.ts';
+import type { FlowOutcome } from './flow-outcome.ts';
 import {
   assembleVerifiedStopResult,
   decideStopVerification,

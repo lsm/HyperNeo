@@ -7,11 +7,11 @@ import { createOperationRegistry } from '../../../../src/lib/operations/registry
 import {
   createCreateTaskOperation,
   StandaloneCreateTaskInputSchema,
-} from '../../../../src/lib/tasks/create-operation';
+} from '../../../../../space/src/tasks/create-operation';
 import {
   createTransitionTaskOperation,
   StandaloneTransitionTaskInputSchema,
-} from '../../../../src/lib/tasks/transition-operation';
+} from '../../../../../space/src/tasks/transition-operation';
 
 const caller = { source: 'internal' as const, sessionId: 'session-1' };
 
