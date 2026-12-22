@@ -13,7 +13,7 @@ const question = { id: 'q', askedAt: 5, answeredAt: null, cardId: 'replacement' 
 const measure = { observed: '5.6%', verdict: 'near', from: [4] } as const;
 const round = {
   id: 'r',
-  observedRevision: 2,
+  observedRevision: 1,
   endedAt: 8,
   measure,
   waitUntil: 20,
@@ -120,9 +120,19 @@ describe('summarizeGoal', () => {
     expect(summarizeGoal({ ...facts, place }).next).toEqual({ kind });
   });
 
+  it('keeps the final reading after completion advances the goal revision', () => {
+    const result = summarizeGoal({
+      ...facts,
+      goal: { status: 'completed', revision: round.observedRevision + 1 },
+      place: null,
+      rounds: [{ ...round, waitUntil: null, measure: { ...measure, verdict: 'met' } }],
+    });
+    expect(result.reading?.verdict).toBe('met');
+  });
+
   it('shows the latest reading for this revision during the next round', () => {
     const rounds = [
-      { ...round, id: 'next', measure: null, endedAt: null },
+      { ...round, id: 'next', observedRevision: 2, measure: null, endedAt: null },
       round,
       { ...round, id: 'older' },
     ];
