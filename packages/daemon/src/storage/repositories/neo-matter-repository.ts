@@ -776,9 +776,8 @@ export class NeoMatterRepository {
     return this.getMatter(matter.id)!;
   }
 
-  hasOutstandingGoal(goalId: string): boolean {
-    const goal = new SessionGoalRepository(this.db).get(goalId);
-    return goal?.status === 'active' || goal?.status === 'paused';
+  linkedGoalStatus(goalId: string) {
+    return new SessionGoalRepository(this.db).get(goalId)?.status ?? null;
   }
 
   linkMatterGoal(id: string, goalId: string, now: number): boolean {

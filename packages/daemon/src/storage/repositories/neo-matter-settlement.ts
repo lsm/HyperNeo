@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
-import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
+import { decideNeoMatterLifecycle, goalOutstanding } from '../../lib/neo/matter-lifecycle.ts';
 import { neoLegacyFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
 import { requireNeoOpenAsk } from '../../lib/neo/todo-operations.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -46,7 +46,7 @@ const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI
   )
   .pipe(
     (store: NeoMatterRepository, matter: NeoAsk) =>
-      matter.goalId && store.hasOutstandingGoal(matter.goalId)
+      matter.goalId && goalOutstanding(store.linkedGoalStatus(matter.goalId))
         ? {
             reason: {
               ok: false,

@@ -72,14 +72,14 @@ describe('decideNeoMatterLifecycle', () => {
       decision: { ...ready, stalled: false },
     },
     {
-      name: 'active goal prevents a stall only',
+      name: 'active goal prevents a stall and settlement',
       facts: { goalStatus: 'active' },
-      decision: { ...ready, stalled: false },
+      decision: { ...ready, stalled: false, settlementCandidate: false },
     },
     {
-      name: 'paused goal prevents a stall only',
+      name: 'paused goal prevents a stall and settlement',
       facts: { goalStatus: 'paused' },
-      decision: { ...ready, stalled: false },
+      decision: { ...ready, stalled: false, settlementCandidate: false },
     },
     { name: 'completed goal', facts: { goalStatus: 'completed' }, decision: ready },
     { name: 'recent idle matter', facts: { todoStates: [], updatedAt: 101 }, decision: held },
