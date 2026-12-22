@@ -3,6 +3,7 @@ import type {
   SessionSchedule,
   SessionScheduleStatus,
 } from '@hyperneo/shared/types/session-schedule';
+import { scheduleRunPeriod } from '../../lib/scheduler/session-schedule-cadence.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
@@ -121,7 +122,7 @@ export class SessionScheduleRepository {
       (schedule_id, source_kind, source_id, period_at, due_at, fired_at, outcome, message_id)
       SELECT id, source_kind, source_id, ?, ?, ?, ?, ? FROM session_schedules WHERE id = ?`)
       .run(
-        schedule.cadence.kind === 'once' ? schedule.cadence.at : null,
+        scheduleRunPeriod(schedule, firedAt),
         schedule.nextRunAt,
         firedAt,
         outcome,
