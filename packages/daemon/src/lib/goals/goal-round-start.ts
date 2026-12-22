@@ -14,19 +14,27 @@ export interface GoalRoundStartDeps {
   readonly workspacePath?: (ownerSessionId: string | null) => string | undefined;
   readonly releaseSession: (sessionId: string) => Promise<void>;
   readonly createSession: (params: CreateSessionParams) => Promise<string>;
-  readonly brief: (roundId: string) => Promise<string>;
+  readonly brief: (roundId: string) => Promise<string | null>;
   readonly handoff: (args: Omit<MailboxHandoffArgs, 'jobQueue'>) => Promise<MailboxHandoffOutcome>;
 }
 
 export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
   const { roundId } = job.payload as { roundId: string };
-  const facts = await deps.rounds.startFacts(roundId);
+  let facts = await deps.rounds.startFacts(roundId);
   if (!facts) return { roundId, skipped: true };
+  let brief = await deps.brief(roundId);
+  if (brief === null) {
+    facts = await deps.rounds.startFacts(roundId);
+    if (!facts) return { roundId, skipped: true };
+    brief = await deps.brief(roundId);
+    if (brief === null)
+      throw new Error('goal_changed: the goal changed again while starting the round.');
+  }
   const { provider, model, effort } = facts.planner;
   const thinkingLevel = parseThinking(effort);
   const content = fillPrompt(GOAL_ROUND, {
     round_id: roundId,
-    brief: await deps.brief(roundId),
+    brief,
   });
   if (!deps.sessionExists(roundId))
     await deps.createSession({
