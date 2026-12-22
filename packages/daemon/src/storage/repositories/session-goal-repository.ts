@@ -7,7 +7,7 @@ import type {
 } from '@hyperneo/shared/types/session-goal';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { appendGoalEvent } from './goal-round-worker.ts';
+import { appendGoalEvent, GOAL_STEP_LIMIT } from './goal-round-worker.ts';
 
 const COLUMNS: Record<keyof SessionGoalPatch, string> = {
   title: 'title',
@@ -30,19 +30,22 @@ const JSON_FIELDS = new Set<keyof SessionGoalPatch>(['metrics', 'planner', 'sink
 const SELECT = `SELECT id, owner_session_id AS ownerSessionId, title, description, status, type,
   priority, metrics, done_test AS doneTest, summary, works_note AS worksNote, progress, next_steps AS nextSteps,
   mandate_ref AS mandateRef, mandate_rev AS mandateRev, daily_run_limit AS dailyRunLimit,
+  ${GOAL_STEP_LIMIT} AS stepLimit,
   created_at AS createdAt,
   updated_at AS updatedAt, completed_at AS completedAt, revision, planner, sink FROM neo_goals`;
 
-type Row = Omit<SessionGoal, 'metrics' | 'nextSteps' | 'planner' | 'sink'> & {
+type Row = Omit<SessionGoal, 'metrics' | 'nextSteps' | 'planner' | 'sink' | 'stepLimit'> & {
+  stepLimit: number | null;
   metrics: string;
   nextSteps: string;
   planner: string | null;
   sink: string | null;
 };
 
-function toGoal(row: Row): SessionGoal {
+function toGoal({ stepLimit, ...row }: Row): SessionGoal {
   return {
     ...row,
+    ...(stepLimit === null ? {} : { stepLimit }),
     metrics: JSON.parse(row.metrics),
     nextSteps: JSON.parse(row.nextSteps),
     planner: row.planner ? JSON.parse(row.planner) : null,
@@ -87,7 +90,7 @@ export class SessionGoalRepository {
 
   create(
     ownerSessionId: string,
-    draft: SessionGoalDraft,
+    draft: SessionGoalDraft & Pick<SessionGoal, 'stepLimit'>,
     now: number,
     changed?: (goal: SessionGoal) => void,
     requestHash?: string
@@ -125,7 +128,7 @@ export class SessionGoalRepository {
         at: now,
         kind: 'create',
         by: ownerSessionId,
-        detail: requestHash ? { requestHash } : {},
+        detail: { requestHash, stepLimit: draft.stepLimit },
       });
       changed?.(this.get(id)!);
     })();

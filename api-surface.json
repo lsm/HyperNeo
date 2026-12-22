@@ -19787,6 +19787,12 @@
             ],
             "type": "object"
           },
+          "stepLimit": {
+            "description": "Maximum total step handoffs for this goal, including held and failed attempts. Zero allows no steps. This does not grant permission to spend.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "summary": {
             "type": "string"
           },
@@ -19997,6 +20003,11 @@
                       "archived"
                     ],
                     "type": "string"
+                  },
+                  "stepLimit": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   "summary": {
                     "type": "string"
@@ -20281,6 +20292,11 @@
                     ],
                     "type": "string"
                   },
+                  "stepLimit": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "summary": {
                     "type": "string"
                   },
@@ -20561,6 +20577,11 @@
                         "archived"
                       ],
                       "type": "string"
+                    },
+                    "stepLimit": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "summary": {
                       "type": "string"
@@ -20928,6 +20949,11 @@
                       "archived"
                     ],
                     "type": "string"
+                  },
+                  "stepLimit": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   "summary": {
                     "type": "string"

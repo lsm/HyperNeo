@@ -49,6 +49,9 @@ export interface GoalEvent {
   detail: Record<string, unknown>;
 }
 
+export const GOAL_STEP_LIMIT = `(SELECT json_extract(e.detail, '$.stepLimit') FROM goal_events e
+   WHERE e.goal_id = neo_goals.id AND e.seq = 1 AND e.kind = 'create')`;
+
 const WITHDRAWN = `EXISTS (
   SELECT 1 FROM goal_events e
   WHERE e.goal_id = goal_rounds.goal_id AND e.seq > goal_rounds.event_cursor
@@ -178,13 +181,15 @@ export class GoalRoundRows {
     const goal = round
       ? (this.db
           .prepare(
-            'SELECT id, title, revision, status, done_test AS doneTest FROM neo_goals WHERE id = ?'
+            `SELECT id, title, revision, status, done_test AS doneTest, ${GOAL_STEP_LIMIT} AS stepLimit FROM neo_goals WHERE id = ?`
           )
           .get(round.goalId) as GoalRoundActFacts['goal'])
       : null;
-    const open = this.db
-      .prepare("SELECT COUNT(*) AS open FROM goal_steps WHERE goal_id = ? AND status = 'open'")
-      .get(round?.goalId ?? '') as { open: number };
+    const counts = this.db
+      .prepare(
+        "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'open') AS open FROM goal_steps WHERE goal_id = ?"
+      )
+      .get(round?.goalId ?? '') as { open: number; total: number };
     const events = round ? this.eventsAfter(round.goalId, 0, -1) : [];
     const confirm =
       round && action === 'complete'
@@ -209,7 +214,15 @@ export class GoalRoundRows {
       round && action === 'wait' && until !== undefined
         ? this.before(round.goalId, round.number, MAX_UNCHANGED_TIMED_WAITS)
         : [];
-    return { round, goal, openSteps: open.open, events, latestConfirm, recentRounds };
+    return {
+      round,
+      goal,
+      openSteps: counts.open,
+      totalSteps: counts.total,
+      events,
+      latestConfirm,
+      recentRounds,
+    };
   }
 
   act(write: GoalRoundActWrite): string | null {

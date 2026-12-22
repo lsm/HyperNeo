@@ -59,6 +59,9 @@ export function buildRoundBrief(
   const open = steps.filter((step) => step.status === 'open');
   return [
     ...goalAimLines(goal),
+    ...(goal.stepLimit === undefined
+      ? []
+      : [`Steps remaining: ${Math.max(0, goal.stepLimit - steps.length)} of ${goal.stepLimit}`]),
     `Revision: ${goal.revision}`,
     '',
     `This is round ${round.number}. Recent rounds, newest first:`,

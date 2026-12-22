@@ -44,8 +44,10 @@ export interface GoalRoundActFacts {
     revision: number;
     status: string;
     doneTest: string | null;
+    stepLimit: number | null;
   } | null;
   openSteps: number;
+  totalSteps: number;
   events: RoundEvent[];
   latestConfirm: ConfirmReading | null;
   recentRounds: { waitUntil: number | null; measure: GoalMeasure | null }[];
@@ -131,6 +133,11 @@ export function admitRoundAction(
     return 'no_standard: ask the human for the goal’s done test.';
   if (act.action === 'step' && openSteps + act.steps > MAX_OPEN_STEPS)
     return `too_many_open_steps: ${openSteps} steps are open and at most ${MAX_OPEN_STEPS} may be; hand off fewer or wait.`;
+  if (act.action === 'step') {
+    const limit = goal.stepLimit;
+    if (limit !== null && facts.totalSteps + act.steps > limit)
+      return `step_limit: ${facts.totalSteps} of ${limit} steps already allocated. Wait or ask the human before planning more work.`;
+  }
   if (action === 'wait') {
     const { until, now } = act;
     if (until === undefined)

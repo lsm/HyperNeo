@@ -108,6 +108,13 @@ const Create = z
     ...Owner,
     ...Fields,
     title: z.string().min(1),
+    stepLimit: z
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        'Maximum total step handoffs for this goal, including held and failed attempts. Zero allows no steps. This does not grant permission to spend.'
+      ),
     newMatterId: z
       .uuid()
       .optional()
@@ -200,6 +207,7 @@ const GoalSchema = z.object({
   nextSteps: z.array(z.string()),
   mandateRef: z.string().nullable(),
   mandateRev: z.string().nullable(),
+  stepLimit: z.int().nonnegative().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   completedAt: z.number().nullable(),

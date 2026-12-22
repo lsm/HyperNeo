@@ -22,7 +22,9 @@ resolves to `goal_round`; the card answer goes over RPC:
   is `round_closed`. The daemon's `goal.step.submit` job holds the step: it
   stays open with no sink ref and an `ask_not_accepted` note.
 - On the next round, a stale revision is `goal_changed`, and three more steps
-  are `too_many_open_steps`.
+  are `too_many_open_steps`. The brief shows zero remaining out of one.
+  Asking for even one extra step returns `step_limit` and leaves only the
+  original held step. The round can still ask a question.
 - `neo.question.answer` says yes on the ask's card. The re-run submit adds the
   step's todo, and the step stores the todo id as its sink ref.
 - `goal.round.ask` writes one unanswered `goal_questions` row. The next brief
