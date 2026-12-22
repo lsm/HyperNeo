@@ -36,6 +36,8 @@ the bundle includes the daemon, driver, UIA helper and license files.
 On a release build, check that both driver executables are beside the app
 after installation.
 
-The isolated stop probe also holds a click inside a test driver. Stopping
-that worker must close its input pipe and wait for exit before reporting
-success. Expect `active input closed before stop confirmation`.
+The isolated stop probe holds a click inside a test driver. Unrelated
+workers, calls and todos must leave it running. For each of `stop`,
+`cancelTurn` and `endTodos`, check that the matching request closes the
+input pipe and waits for driver exit before confirming. The held click
+must return `turn_stopped`.

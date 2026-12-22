@@ -55,11 +55,17 @@ struct Stops {
     cancelled: HashMap<(String, String), Instant>,
 }
 
+struct ActiveInput {
+    key: (String, String),
+    todo: String,
+    cancelled: bool,
+}
+
 pub(super) struct Desktop {
     root: PathBuf,
     stops: Mutex<Stops>,
     // The view lock serializes input. Keep its owner published until the child exits.
-    input: watch::Sender<Option<(String, bool)>>,
+    input: watch::Sender<Option<ActiveInput>>,
     // A new observation replaces the last input target. Never share worker tokens across calls.
     view: tokio::sync::Mutex<Option<(Value, Value)>>,
 }
@@ -104,7 +110,17 @@ impl Desktop {
         let mut stops = self.stops.lock().unwrap();
         let now = Instant::now();
         stops.cancelled.retain(|_, until| *until > now);
-        stops.cancelled.insert(key, now + Duration::from_secs(110));
+        stops.cancelled.insert(key.clone(), now + Duration::from_secs(110));
+        drop(stops);
+        self.signal(|input| input.key == key);
+    }
+
+    fn signal(&self, matches: impl Fn(&ActiveInput) -> bool) {
+        self.input.send_if_modified(|active| {
+            let Some(input) = active.as_mut().filter(|input| matches(input)) else { return false };
+            input.cancelled = true;
+            true
+        });
     }
 
     fn live(&self, req: &Request) -> bool {
@@ -130,34 +146,35 @@ impl Desktop {
         match req.action.as_str() {
             "endTodos" => {
                 let mut stops = self.stops.lock().unwrap();
-                stops.ended.extend(req.ended.into_iter().flatten());
+                stops.ended.extend(req.ended.iter().flatten().cloned());
                 stops.ended.retain(|id| !req.todos.iter().flatten().any(|live| live == id));
-                return stopped;
             }
             "cancelTurn" => {
-                for id in req.call_ids.into_iter().flatten() {
-                    self.cancel((req.worker.clone(), id));
+                for id in req.call_ids.iter().flatten() {
+                    self.cancel((req.worker.clone(), id.clone()));
                 }
             }
             "stop" => {
                 if self.stop(&req.worker).is_err() {
                     return json!({"state":"stop_unconfirmed"});
                 }
-                let mut input = self.input.subscribe();
-                self.input.send_if_modified(|active| {
-                    let Some((owner, cancel)) = active else { return false };
-                    if *owner != req.worker { return false; }
-                    *cancel = true;
-                    true
-                });
-                let idle = input.wait_for(|active| active.as_ref().is_none_or(|(owner, _)| *owner != req.worker));
-                if !matches!(timeout(Duration::from_secs(12), idle).await, Ok(Ok(_))) {
-                    return json!({"state":"stop_unconfirmed"});
-                }
             }
             "status" | "closeEnded" => return stopped,
             "dispatch" | "resolve" => return self.route(&req).await,
             _ => return json!({"reason":"tool_not_allowed"}),
+        }
+        let revoked = |input: &ActiveInput| match req.action.as_str() {
+            "endTodos" => req.ended.iter().flatten().any(|id| id == &input.todo)
+                && !req.todos.iter().flatten().any(|id| id == &input.todo),
+            "cancelTurn" => input.key.0 == req.worker
+                && req.call_ids.iter().flatten().any(|id| id == &input.key.1),
+            _ => input.key.0 == req.worker,
+        };
+        let mut input = self.input.subscribe();
+        self.signal(revoked);
+        let idle = input.wait_for(|active| !active.as_ref().is_some_and(revoked));
+        if !matches!(timeout(Duration::from_secs(12), idle).await, Ok(Ok(_))) {
+            return json!({"state":"stop_unconfirmed"});
         }
         // In-flight calls check live() before input and again before publishing a read.
         if let Ok(mut view) = self.view.try_lock() {
@@ -237,9 +254,13 @@ impl Desktop {
                 driver.call(tool, Some(input)).await
             } else {
                 if self.input.borrow().is_some() { return Err("stop_unconfirmed"); }
-                self.input.send_replace(Some((req.worker.clone(), false)));
+                self.input.send_replace(Some(ActiveInput {
+                    key: (req.worker.clone(), req.call_id.clone().ok_or("turn_stopped")?),
+                    todo: req.todo.clone().ok_or("turn_stopped")?,
+                    cancelled: false,
+                }));
                 let mut cancel = self.input.subscribe();
-                // A stop before subscription is covered by the durable marker.
+                // A revocation before publication is covered by the final live check.
                 if !self.live(req) {
                     self.input.send_replace(None);
                     return Err("turn_stopped");
@@ -247,7 +268,7 @@ impl Desktop {
                 reply["dispatched"] = json!(true);
                 let result = tokio::select! {
                     biased;
-                    _ = cancel.wait_for(|active| matches!(active, Some((_, true)))) => Err("turn_stopped"),
+                    _ = cancel.wait_for(|active| active.as_ref().is_some_and(|input| input.cancelled)) => Err("turn_stopped"),
                     result = timeout_at(deadline - Duration::from_secs(5), driver.call(tool, Some(input))) =>
                         result.map_err(|_| "desktop_timeout"),
                 };
