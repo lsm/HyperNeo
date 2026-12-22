@@ -370,6 +370,7 @@ function ScheduleStrip({
       cancelText={t('artifact.cancel')}
       confirmText={t('schedules.resume')}
       confirmButtonVariant="primary"
+      isLoading={loading || !!busy}
       onClose={() => setConfirmation(null)}
       onConfirm={() => void change(confirmation.row, confirmation.at)}
     />

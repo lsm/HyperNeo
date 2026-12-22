@@ -202,9 +202,25 @@ describe('SessionSchedules', () => {
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       expect(changes()).toHaveLength(1);
       resume();
-      fireEvent.click(
-        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Resume' })
+      const modal = await screen.findByRole('dialog');
+      const submit = within(modal).getByRole('button', { name: 'Resume' });
+      let complete!: () => void;
+      request.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            complete = () => resolve({ ok: true, schedules: rows });
+          })
       );
+      fireEvent(window, new Event('focus'));
+      await waitFor(() => {
+        expect(complete).toBeTypeOf('function');
+        expect(submit.hasAttribute('disabled')).toBe(true);
+      });
+      expect(changes()).toHaveLength(2);
+      complete();
+      const confirm = await within(modal).findByRole('button', { name: 'Resume' });
+      expect(confirm.hasAttribute('disabled')).toBe(false);
+      fireEvent.click(confirm);
       await waitFor(() => expect(changes()).toHaveLength(3));
       expect(changes()[0][1].input).toEqual({ scheduleId: row.id });
       expect(changes()[2][1].input).toEqual({ scheduleId: row.id, confirmOverdueAt: at });

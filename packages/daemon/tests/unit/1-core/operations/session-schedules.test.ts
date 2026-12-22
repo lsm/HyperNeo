@@ -294,7 +294,12 @@ describe('session schedules', () => {
     expect(await call(resume, { ...input, confirmOverdueAt: at + 1 }, human)).toMatchObject({
       ok: false,
     });
-    expect(await call(resume, confirmed, neo)).toMatchObject({ ok: false });
+    for (const attempt of [input, confirmed]) {
+      expect(await call(resume, attempt, neo)).toEqual({
+        ok: false,
+        reason: 'overdue: only the local user can confirm this reminder.',
+      });
+    }
     expect(await call(resume, input, { ...neo, sessionId: 'neo:other' })).toEqual({
       ok: false,
       reason: 'not_found: no such schedule.',
