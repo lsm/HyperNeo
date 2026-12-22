@@ -183,6 +183,8 @@ export const en = {
   'goals.step.done': 'done',
   'goals.step.failed': 'failed',
   'goals.step.dropped': 'dropped',
+  'schedules.saved': 'Reminder saved',
+  'schedules.undo': 'Undo',
   'schedules.newReminder': 'New reminder',
   'schedules.note': 'Reminder text',
   'schedules.when': 'When',

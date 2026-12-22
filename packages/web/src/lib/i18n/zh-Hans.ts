@@ -182,6 +182,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'goals.step.done': '完成',
   'goals.step.failed': '失败',
   'goals.step.dropped': '已放弃',
+  'schedules.saved': '已保存提醒',
+  'schedules.undo': '撤销',
   'schedules.newReminder': '新建提醒',
   'schedules.note': '提醒内容',
   'schedules.when': '时间',

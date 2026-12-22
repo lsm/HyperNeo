@@ -136,6 +136,54 @@ describe('SessionSchedules', () => {
     }
   );
 
+  it('undo ends only the newly saved revision and stays disabled offline', async () => {
+    const saved = {
+      ...row,
+      sourceKind: 'direct_reminder',
+      sourceLabel: 'Call home',
+      lastRunAt: null,
+    };
+    const ends: unknown[] = [];
+    rows = [];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: rows };
+      if (name === 'schedule.reminder.preview')
+        return { ok: true, preview: { ...input, title: input.note, dates: [1000] } };
+      if (name === 'schedule.reminder.save') {
+        rows = [saved];
+        return { ok: true, created: true, schedule: saved };
+      }
+      if (name === 'schedule.reminder.end') {
+        ends.push(input);
+        rows = [{ ...saved, status: 'done', pendingJobId: null }];
+        return { ok: true };
+      }
+      throw new Error(name);
+    });
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+    fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
+    fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save reminder' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    act(() => {
+      connectionState.value = 'disconnected';
+    });
+    expect(undo.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(undo);
+    expect(ends).toEqual([]);
+    act(() => {
+      connectionState.value = 'connected';
+    });
+    await waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(undo);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(ends).toEqual([
+      { scheduleId: saved.id, updatedAt: saved.updatedAt, pendingJobId: saved.pendingJobId },
+    ]);
+  });
+
   it('keeps target-only lists read-only for reminder creation', async () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     await open();

@@ -1,3 +1,4 @@
+import type { SessionSchedule } from '@hyperneo/shared/types/session-schedule';
 import { useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { connectionManager } from '../lib/connection-manager.ts';
@@ -16,7 +17,9 @@ type Preview = {
   cadence: { kind: string };
 };
 type Reply =
-  { ok: false; reason: string } | { ok: true; preview: Preview } | { ok: true; schedule: unknown };
+  | { ok: false; reason: string }
+  | { ok: true; preview: Preview }
+  | { ok: true; created: boolean; schedule: SessionSchedule };
 function prepare({ owner, data, daily }: Draft, preview: Preview | null) {
   if (preview)
     return {
@@ -44,8 +47,12 @@ const submitReminder = (superpipe({})('web.schedule.reminder') as PipelineAPI)
   .endAsync('reply') as (draft: Draft, preview: Preview | null) => Promise<Reply>;
 
 const field = 'w-full min-w-0 rounded-lg border border-line bg-bg p-2 text-sm';
-type Props = { owner: string; disabled: boolean; refresh: () => void };
-export function ReminderForm({ owner, disabled, refresh }: Props) {
+type Props = {
+  owner: string;
+  disabled: boolean;
+  onSaved: (created: SessionSchedule | null) => void;
+};
+export function ReminderForm({ owner, disabled, onSaved }: Props) {
   const [open, setOpen] = useState(false);
   const [daily, setDaily] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -69,7 +76,7 @@ export function ReminderForm({ owner, disabled, refresh }: Props) {
       } else if ('preview' in result) setPreview(result.preview);
       else {
         close();
-        refresh();
+        onSaved(result.created ? result.schedule : null);
       }
     } catch {
       setError(t('schedules.retryReminder'));

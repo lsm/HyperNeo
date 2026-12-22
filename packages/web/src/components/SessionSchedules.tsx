@@ -1,4 +1,5 @@
 import type {
+  SessionSchedule,
   SessionScheduleListResult,
   SessionScheduleView,
 } from '@hyperneo/shared/types/session-schedule';
@@ -397,6 +398,7 @@ function ScheduleStrip({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
+  const [created, setCreated] = useState<SessionSchedule | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
@@ -509,6 +511,20 @@ function ScheduleStrip({
       if (started === epoch.current) setBusy('');
     }
   }
+  const undo =
+    created &&
+    !targetOnly &&
+    !readonly &&
+    rows.find(
+      (item) =>
+        item.id === created.id &&
+        item.sourceKind === 'direct_reminder' &&
+        item.status === 'active' &&
+        item.pendingJobId &&
+        item.pendingJobId === created.pendingJobId &&
+        item.updatedAt === created.updatedAt &&
+        item.lastRunAt === null
+    );
   const offline = !connected && (
     <p role="status" class="py-2 text-fg-muted">
       {t('schedules.offline')}
@@ -546,7 +562,32 @@ function ScheduleStrip({
         {offline}
         {prompt}
         {!readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
-          <ReminderForm owner={sessionId} disabled={locked} refresh={refresh} />
+          <ReminderForm
+            owner={sessionId}
+            disabled={locked}
+            onSaved={(saved) => {
+              setCreated(saved);
+              refresh();
+            }}
+          />
+        )}
+        {undo && (
+          <div
+            role="status"
+            class="mb-3 flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1"
+          >
+            <span class="min-w-0 truncate">
+              {t('schedules.saved')} · {undo.sourceLabel}
+            </span>
+            <Button
+              size="sm"
+              variant="ghost"
+              disabled={locked}
+              onClick={() => void change(undo, 'end')}
+            >
+              {t('schedules.undo')}
+            </Button>
+          </div>
         )}
         {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
         {connected && error && (
