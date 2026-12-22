@@ -6,7 +6,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
-import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { previewGoal, MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -63,9 +63,31 @@ try {
   assert.equal(missingStandard.accepted, false);
   assert.match(missingStandard.reason, /^done_test_required:/);
   assert.deepEqual(goalsAfterRejections.goals, []);
-  const created = await call('goal.session.create', { ownerSessionId, askId, title: 'Ten paying users', doneTest: 'Ten invoices paid', planner, sink });
+  const preview = async () => {
+    const { entry } = await call('neo.matter.read', { matterId: askId });
+    return previewGoal({
+      sessionId: ownerSessionId,
+      destination: { kind: 'existing', matterId: askId },
+      matters: [entry.matter],
+      draft: {
+        title: 'Ten paying users', doneTest: 'Ten invoices paid',
+        evidence: 'Paid invoices', firstAction: 'Count existing payments',
+        resources: 'Read-only invoice report', limits: 'One report',
+        stopConditions: 'Ask before contacting anyone', reporting: 'When met or blocked',
+      },
+    });
+  };
+  const before = await preview();
+  assert(before.kind === 'preview', JSON.stringify(before));
+  assert.equal(before.matter?.title, 'Ten paying users');
+  assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  const { title, doneTest } = before.preview.fields;
+  const created = await call('goal.session.create', { ownerSessionId, askId, title, doneTest, planner, sink });
   assert(created.accepted, JSON.stringify(created));
   const goalId = created.goal.id;
+  const after = await preview();
+  assert.deepEqual(after, { kind: 'open_goal', goalId });
+  evidence.preview = { before, goalsBeforeCreate: 0, after };
   assert.equal(created.goal.doneTest, 'Ten invoices paid');
   assert.deepEqual({ planner: created.goal.planner, sink: created.goal.sink }, { planner, sink });
   assert.equal((db.prepare('SELECT goal_id AS goalId FROM neo_matters WHERE id = ?').get(askId) as { goalId: string }).goalId, goalId);
