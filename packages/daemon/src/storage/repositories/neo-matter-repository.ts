@@ -797,19 +797,7 @@ export class NeoMatterRepository {
   stepMandateProblem(check: NeoTodo['check'], matter: NeoAsk, saved: string | null) {
     const goal = this.goalForStep(check);
     if (!goal) return null;
-    const changed = this.db
-      .prepare(
-        `SELECT 1 FROM goal_steps s JOIN goal_rounds r ON r.id = s.round_id
-       JOIN goal_events e ON e.goal_id = r.goal_id AND e.seq > r.event_cursor
-       WHERE s.id = ? AND e.kind = 'edit'
-       AND COALESCE(json_extract(e.detail, '$.revision') > r.observed_revision, 1)
-       AND (
-         json_type(e.detail, '$.mandateRef') IS NOT NULL OR
-         json_type(e.detail, '$.mandateRev') IS NOT NULL OR
-         json_type(e.detail, '$.doneTest') IS NOT NULL
-       ) LIMIT 1`
-      )
-      .get(neoGoalStepId({ check }));
+    const changed = new GoalStepRows(this.db).mandateChanged(neoGoalStepId({ check })!);
     if (changed) return 'goal_preview_changed';
     return goalMandateProblem(this, goal, saved, matter);
   }
