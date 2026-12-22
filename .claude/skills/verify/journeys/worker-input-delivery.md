@@ -8,7 +8,9 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/worker
 
 Pass `--goal-pause` after the script name to run just the restart and pause scenarios.
 A follow-up accepted five minutes before a 35-minute pause must remain pending
-after resume when the worker has not yet started.
+after resume when the worker has not yet started. Archive a second goal after
+queuing a follow-up on a settled step. Restart and check that the message never
+arrives and the original handoff and settlement time survive.
 
 The helper sends two follow-ups through the registered `work.send` and
 `neo.todo.continue` operations to a busy synthetic HyperNeo session. It requires durable input rows,

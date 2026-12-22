@@ -399,6 +399,76 @@ describe('queued notices keep their delivery behavior', () => {
 });
 
 describe('queued goal follow-ups', () => {
+  test.each([false, true])(
+    'a refused follow-up preserves the last settlement (newer: %s)',
+    async (newer) => {
+      const h = fixture();
+      const { store, todo, sessions, runner } = h.seedTodo();
+      const goals = new SessionGoalRepository(h.db);
+      const goal = goals.create(
+        caller.sessionId,
+        {
+          title: 'Read',
+          doneTest: 'One receipt',
+          planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+        },
+        1
+      );
+      const steps = new GoalStepRepository(h.db);
+      await new GoalRoundRepository(h.db).place(goal.id, 'round', 2);
+      await steps.create({
+        id: 'step',
+        goalId: goal.id,
+        roundId: 'round',
+        title: 'Read',
+        instruction: 'Read',
+        doneWhen: 'Read',
+        createdAt: 3,
+      });
+      sessions.recordRef(todo.id, h.ref, 3);
+      store.updateTodo(
+        todo,
+        {
+          state: 'done',
+          report: 'Original',
+          check: { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Read' } },
+        },
+        4
+      );
+      const settled = {
+        status: 'settled' as const,
+        working: false,
+        outcome: 'done' as const,
+        handoff: 'Receipt verified',
+        note: '',
+        settledAt: 4,
+      };
+      await steps.saveStatus('step', { ...settled, reportRevision: 1 }, 'neo');
+      expect(await runner.proceed(todo.id, 'Check again')).toMatchObject({ ok: true });
+      await h.tick();
+      const reopened = await steps.get('step');
+      expect(reopened?.status).toBe('open');
+      const latest = newer
+        ? { ...settled, handoff: 'New receipt verified', settledAt: 5 }
+        : settled;
+      if (newer)
+        await steps.saveStatus(
+          'step',
+          { ...latest, reportRevision: reopened!.reportRevision + 1 },
+          'neo'
+        );
+      goals.update(goal, { doneTest: 'Two receipts' }, 6);
+      h.setStatus('done');
+      await h.tick();
+      expect(h.sent).toEqual([]);
+      expect(h.inputs.list(todo.id)[0].outcome).toMatchObject({
+        notSent: true,
+        failure: 'goal_preview_changed',
+      });
+      expect(await steps.get('step')).toMatchObject(latest);
+    }
+  );
+
   test('only active minutes count toward an unbound worker timeout', async () => {
     const h = fixture();
     const { store, todo } = h.seedTodo();
