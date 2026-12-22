@@ -241,12 +241,16 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
         assert.equal(result.result.dispatched, false);
         writeFileSync(join(dir, 'input-mode'), '');
         for (const command of [
+          { action: 'stop', worker: 'failure' },
           { action: 'stop', worker: 'stop' },
           { action: 'cancelTurn', worker: 'cancelTurn', callIds: ['press'] },
           { action: 'endTodos', ended: ['live'], todos: [] },
         ]) {
           for (const marker of ['sent', 'closed']) rmSync(join(dir, marker), { force: true });
-          const scoped = { ...request, apps: [app], worker: command.action };
+          const worker = command.worker ?? command.action;
+          const failClose = worker === 'failure';
+          if (failClose) writeFileSync(join(dir, 'fail-close'), '');
+          const scoped = { ...request, apps: [app], worker };
           const read = await ask(dir, { ...scoped, tool: 'get_window_state', arguments: args });
           assert.equal(JSON.parse(read ?? 'null').result.decision, 'allowed');
           const events = watch(dir);
@@ -272,7 +276,7 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
               input.then(() => assert.fail('click never reached driver')),
             ]);
             for (const unrelated of [
-              { action: 'cancelTurn', worker: command.action, callIds: ['other'] },
+              { action: 'cancelTurn', worker, callIds: ['other'] },
               { action: 'cancelTurn', worker: 'other', callIds: ['press'] },
               { action: 'endTodos', ended: ['other'], todos: ['live'] },
             ]) {
@@ -282,8 +286,14 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
             }
             const stop = await ask(dir, command, 6000);
             assert.equal(JSON.parse(stop ?? 'null')?.result.state, 'stopped');
+            const reason = JSON.parse((await input) ?? 'null').result.reason;
+            if (failClose) {
+              assert.equal(reason, 'stop_unconfirmed');
+              assert.equal(existsSync(join(dir, 'fail-close')), false);
+              continue;
+            }
             assert.ok(existsSync(join(dir, 'closed')), 'stop acknowledged before driver shutdown');
-            assert.equal(JSON.parse((await input) ?? 'null').result.reason, 'turn_stopped');
+            assert.equal(reason, 'turn_stopped');
             console.log('active input closed before %s confirmation', command.action);
           } finally {
             events.close();
