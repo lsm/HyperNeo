@@ -505,6 +505,33 @@ describe('daemon goal cards in the human language', () => {
     }
   });
 
+  test('a queued answer cannot confirm an old standard after it changes', async () => {
+    const { db, store, startRound, goal, needsHuman, deliverAnswers, goalQuestion, rounds } =
+      setup();
+    try {
+      startRound();
+      db.prepare("UPDATE goal_rounds SET measure = ? WHERE id = 'r1'").run(
+        JSON.stringify({ observed: 'Ten invoices are paid.', verdict: 'met', from: [1] })
+      );
+      insertGoalQuestion(db, {
+        id: 'q1',
+        goalId: goal.id,
+        text: 'Is this done?',
+        askedAt: 2,
+        purpose: 'confirm',
+        roundId: 'r1',
+      });
+      await needsHuman();
+      store.answerQuestion(store.getQuestion('q1')!, 'yes', 'button', 5);
+      new SessionGoalRepository(db).update(goal, { doneTest: 'Twenty paid invoices' }, 6);
+      await deliverAnswers();
+      expect(goalQuestion('q1')).toMatchObject({ answer: null });
+      expect(await rounds.questionsSince(goal.id, 0)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   test('the confirm card is a listed kind that shows only what the goal session wrote', async () => {
     const { db, store, startRound, goal, needsHuman, deliverAnswers, goalQuestion, shown } =
       setup();

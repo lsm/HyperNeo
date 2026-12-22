@@ -73,6 +73,29 @@ try {
     assert.equal(reply.goal?.status, status);
   };
   const original = await observe('open', async () => questionId);
+  const check = crypto.randomUUID();
+  const round = crypto.randomUUID();
+  const time = Date.now();
+  db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, started_at, ended_at, observed_revision, event_cursor, outcome, note, measure)
+    VALUES (?, ?, 1, ?, ?, 1, 0, 'ask', '', ?)`).run(round, goalId, time, time,
+    JSON.stringify({ observed: 'Ten readers this week', verdict: 'met', from: [1] }));
+  insertGoalQuestion(db, { goalId, id: check, text: 'Is this done?', askedAt: time, purpose: 'confirm', roundId: round });
+  await observe('open', async () => check);
+  const standard = async (doneTest: string) => {
+    const reply = await call<{accepted:boolean}>('goal.session.update', {ownerSessionId, goalId, doneTest});
+    assert(reply.accepted);
+  };
+  await standard('Ten readers a week');
+  assert.equal((await card(check))?.state, 'open');
+  await standard('Twenty readers a week');
+  const late = await call<{ok:boolean}>('neo.question.answer', {questionId:check, answer:'yes'});
+  evidence.push(late);
+  assert.equal(late.ok, false, JSON.stringify(late));
+  assert.equal((await card(check))?.state, 'retired');
+  assert.equal((await card(questionId))?.state, 'open');
+  const visible = await call<{questions:{id:string}[]}>('goal.state.get',{goalId});
+  assert(!visible.questions.some(q => q.id === check));
+  console.log('PASS a changed standard retired only the outdated confirmation and refused its old button');
   await edit('paused');
   assert.equal((await card(questionId))?.state, 'open');
   await edit('archived');
