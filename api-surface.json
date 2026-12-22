@@ -78299,6 +78299,24 @@
                         "null"
                       ]
                     },
+                    "missed": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "atLeast": {
+                          "type": "boolean"
+                        },
+                        "count": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "atLeast"
+                      ],
+                      "type": "object"
+                    },
                     "outcome": {
                       "type": "string"
                     },

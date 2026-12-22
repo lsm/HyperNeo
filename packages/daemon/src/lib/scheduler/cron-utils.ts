@@ -44,3 +44,15 @@ export function latestCronAt(expr: string, timezone: string, now: number): numbe
     return null;
   }
 }
+
+export function missedCalendarSlots(expr: string, timezone: string, due: number, period: number) {
+  const calendar = reminderCalendar(expr, timezone);
+  let cursor = due;
+  for (let count = 1; count <= 100; count++) {
+    const next = calendar.nextRun(new Date(cursor))?.getTime();
+    if (next === undefined || next <= cursor || next > period) return null;
+    if (next === period) return { count, atLeast: false };
+    cursor = next;
+  }
+  return { count: 100, atLeast: true };
+}

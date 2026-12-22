@@ -447,6 +447,30 @@ describe('SessionSchedules', () => {
     expect(history.textContent).toContain('Session busy');
     expect(screen.queryByText(/Delivered/)).toBeNull();
   });
+  it('shows exact and bounded missed counts only for runs that recorded them', async () => {
+    const at = row.lastRunAt!;
+    const fired = { dueAt: at, outcome: 'fired', skipReason: null };
+    request
+      .mockResolvedValueOnce({
+        ok: true,
+        scope: 'owner',
+        schedules: [{ ...row, sourceKind: 'direct_reminder' }],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        runs: [
+          { ...fired, firedAt: at + 300000, missed: { count: 3, atLeast: false } },
+          { ...fired, firedAt: at + 200000, missed: { count: 100, atLeast: true } },
+          { ...fired, firedAt: at + 100000 },
+        ],
+      });
+    render(<SessionSchedules sessionId="root" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+    const history = await screen.findByRole('region', { name: 'Run history' });
+    expect(await within(history).findByText('Missed runs · 3')).toBeTruthy();
+    expect(within(history).getByText('Missed runs · 100+')).toBeTruthy();
+    expect(within(history).getAllByText(/Missed runs/)).toHaveLength(2);
+  });
   it('folds only attempts with the same recorded period under the newest result', async () => {
     const at = 1792576800000;
     const retry = at + 60000;
