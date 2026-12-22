@@ -4,7 +4,7 @@ import {
   getModelInfoUnfiltered,
   getModelsCache,
   isValidModel,
-} from '../model-service.ts';
+} from '../../../daemon/src/lib/model-service.ts';
 
 export function validateAgentTools(tools: string[]): string | null {
   const invalid = tools.filter((toolName) => !isKnownToolEntry(toolName));

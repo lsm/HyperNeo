@@ -1,7 +1,10 @@
 import type { SpaceLongHorizonAgent, UpdateSpaceLongHorizonAgentParams } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
 import { displayNameTaken } from './agent-identity.ts';
 import { validateAgentModel, validateAgentTools } from './agent-validation.ts';
 import {

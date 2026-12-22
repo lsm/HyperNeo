@@ -44,9 +44,9 @@ import type { SessionMetadata, SpaceTask } from '@hyperneo/shared';
 import type { SpaceGoalOutcomeNotification } from '@hyperneo/shared';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { setupSpaceHandlers } from './space-handlers.ts';
-import { publishUnifiedAgentCreated } from '../../../daemon/src/lib/agents/unified-agent-events.ts';
+import { publishUnifiedAgentCreated } from '../agents/unified-agent-events.ts';
 import { createResolveClones } from '../../../daemon/src/lib/session/clone-cascade.ts';
-import { nameClonedAgent } from '../../../daemon/src/lib/agents/agent-identity.ts';
+import { nameClonedAgent } from '../agents/agent-identity.ts';
 import { nodeWorkspaceValidationIo } from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
 import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handlers/session-handlers.ts';
 import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
@@ -84,7 +84,7 @@ import {
   type SpaceAgentV2Deps,
   setupSpaceAgentV2Handlers,
 } from './space-agent-v2-handlers.ts';
-import { buildTemplateExtrasSeeder } from '../../../daemon/src/lib/agents/template-extras-seeding.ts';
+import { buildTemplateExtrasSeeder } from '../agents/template-extras-seeding.ts';
 import { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
 import {
   SpaceLongHorizonAgentRepository,
@@ -101,8 +101,8 @@ import { createAgentTemplateResolverFactory } from '../../../daemon/src/lib/work
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import { GOAL_OUTCOME_WAKE_ENABLED } from '../runtime/goal-outcome-wake-flag.ts';
-import { SpaceAgentInactivityWatchdogService } from '../../../daemon/src/lib/agents/inactivity-watchdog-service.ts';
-import type { InactivityWatchdogSessionSnapshot } from '../../../daemon/src/lib/agents/inactivity-watchdog-service.ts';
+import { SpaceAgentInactivityWatchdogService } from '../agents/inactivity-watchdog-service.ts';
+import type { InactivityWatchdogSessionSnapshot } from '../agents/inactivity-watchdog-service.ts';
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,

@@ -17,11 +17,11 @@ import {
   buildCreateSpaceAgentPipeline,
   type CreateSpaceAgentInput,
   isCreateSpaceAgentRejection,
-} from '../../../daemon/src/lib/agents/create-agent-pipeline.ts';
+} from '../agents/create-agent-pipeline.ts';
 import {
   buildUpdateSpaceAgentPipeline,
   type UpdateSpaceAgentInput,
-} from '../../../daemon/src/lib/agents/update-agent-pipeline.ts';
+} from '../agents/update-agent-pipeline.ts';
 import { resolveEffectiveSpaceAgentTemplate } from '../../../daemon/src/lib/agents/template-manager.ts';
 import type { WorktreeCommitStatus, WorktreeMetadata } from '@hyperneo/shared';
 import {
@@ -32,7 +32,7 @@ import {
   publishUnifiedAgentCreated,
   publishUnifiedAgentDeleted,
   publishUnifiedAgentUpdated,
-} from '../../../daemon/src/lib/agents/unified-agent-events.ts';
+} from '../agents/unified-agent-events.ts';
 
 export interface SessionLookup {
   type?: string;
