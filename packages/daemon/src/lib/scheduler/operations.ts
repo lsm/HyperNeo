@@ -1,3 +1,4 @@
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { generateUUID } from '@hyperneo/shared';
 import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-schedule';
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
@@ -61,7 +62,7 @@ const ReminderDraft = Create.pick({ note: true, cadence: true })
       .meta({ examples: ['America/New_York'] }),
   })
   .strict();
-const ReminderPreview = ReminderDraft.extend({
+const PreviewFields = ReminderDraft.extend({
   title: z.string(),
   action: z.literal('direct_reminder'),
   executor: z.literal('daemon'),
@@ -71,6 +72,13 @@ const ReminderPreview = ReminderDraft.extend({
   previewAt: z.number(),
   dates: z.array(z.number()).min(1).max(2),
 });
+
+const ReminderPreview = PreviewFields.extend({ proof: z.string().regex(/^[a-f0-9]{64}$/) });
+const previewKey = randomBytes(32);
+const previewMac = (fields: z.infer<typeof PreviewFields>) =>
+  createHmac('sha256', previewKey)
+    .update(JSON.stringify(PreviewFields.parse(fields)))
+    .digest();
 
 const SaveReminder = z
   .object({
@@ -283,6 +291,14 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       ['input', 'outcome'],
       'outcome'
     )
+    .pipe(
+      ({ preview }: { preview: z.infer<typeof PreviewFields> }) => ({
+        ok: true,
+        preview: { ...preview, proof: previewMac(preview).toString('hex') },
+      }),
+      'outcome',
+      'outcome'
+    )
     .endAsync('outcome');
 
   const save = (superpipe({})('schedule.reminder.save') as PipelineAPI)
@@ -300,6 +316,9 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     )
     .pipe(
       (preview: z.infer<typeof ReminderPreview>) => {
+        const { proof, ...fields } = preview;
+        if (!timingSafeEqual(previewMac(fields), Buffer.from(proof, 'hex')))
+          return fail('preview_changed');
         const times = previewTimes(preview, preview.previewAt);
         if ('reason' in times) return times;
         const dates = times.value.dates;
@@ -622,7 +641,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.reminder.save',
       description:
-        'Save the unchanged output of schedule.reminder.preview to notify this conversation directly. For recurring reminders the local user must set confirmRecurring to true. Reuse the same preview when retrying.',
+        'Save the unchanged output of schedule.reminder.preview to notify this conversation directly. For recurring reminders the local user must set confirmRecurring to true. Reuse the same preview when retrying. After a daemon restart, check existing reminders before requesting a fresh preview.',
       inputSchema: SaveReminder,
       resultSchema: SavedReminder,
       policy: policy('mutate'),

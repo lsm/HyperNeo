@@ -77142,6 +77142,10 @@
                   "previewAt": {
                     "type": "number"
                   },
+                  "proof": {
+                    "pattern": "^[a-f0-9]{64}$",
+                    "type": "string"
+                  },
                   "reporting": {
                     "const": "conversation",
                     "type": "string"
@@ -77173,7 +77177,8 @@
                   "reporting",
                   "requestId",
                   "previewAt",
-                  "dates"
+                  "dates",
+                  "proof"
                 ],
                 "type": "object"
               }
@@ -77297,6 +77302,10 @@
                 "maximum": 9007199254740991,
                 "type": "integer"
               },
+              "proof": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string"
+              },
               "reporting": {
                 "const": "conversation",
                 "type": "string"
@@ -77330,7 +77339,8 @@
               "reporting",
               "requestId",
               "previewAt",
-              "dates"
+              "dates",
+              "proof"
             ],
             "type": "object"
           }

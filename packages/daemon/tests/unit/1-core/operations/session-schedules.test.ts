@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import {
   requireValidCadence,
@@ -170,6 +170,15 @@ describe('session schedules', () => {
       );
     expect(await save({}, human, false)).toMatchObject({ ok: false });
     expect(await save({}, neo)).toMatchObject({ ok: false });
+    const start = Number(result.preview.previewAt);
+    const everyMs = hourly.everyMs * 2;
+    for (const patch of [
+      { note: 'Check the report\rDifferent details' },
+      { timezone: 'UTC' },
+      { cadence: { kind: 'every', everyMs }, dates: [start + everyMs, start + 2 * everyMs] },
+      { requestId: crypto.randomUUID() },
+    ])
+      expect(await save(patch)).toMatchObject({ ok: false, reason: 'preview_changed' });
     expect(await save({ dates: [10, 20] })).toMatchObject({ ok: false });
     expect(await save({ owner: 'neo:other' })).toMatchObject({ ok: false });
     expect(await save({ title: 'Changed' })).toMatchObject({ ok: false });
@@ -186,14 +195,6 @@ describe('session schedules', () => {
     };
     const save = (caller: OperationCaller, patch: Record<string, unknown> = {}) =>
       call('schedule.reminder.save', { preview: { ...result.preview, ...patch } }, caller);
-    const past = Date.now() - 1000;
-    expect(
-      await save(neo, {
-        previewAt: past - 1000,
-        cadence: { kind: 'once', at: past },
-        dates: [past],
-      })
-    ).toMatchObject({ ok: false, reason: 'preview_expired' });
     for (const caller of [
       worker,
       { ...neo, cloneSessionId: 'clone' },
@@ -205,9 +206,26 @@ describe('session schedules', () => {
     expect(await save(human)).toMatchObject({ ok: true, created: false });
     expect(await save(neo, { note: 'Check the report\rDifferent details' })).toMatchObject({
       ok: false,
-      reason: 'request_conflict',
+      reason: 'preview_changed',
     });
     expect(pending()).toHaveLength(1);
+  });
+
+  test('the original preview expires when its first slot passes', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = Date.now() + 60000;
+    const result = (await call(preview, { ...draft, cadence: { kind: 'once', at } }, human)) as {
+      preview: unknown;
+    };
+    const clock = spyOn(Date, 'now').mockReturnValue(at + 1);
+    try {
+      expect(
+        await call('schedule.reminder.save', { preview: result.preview }, human)
+      ).toMatchObject({ ok: false, reason: 'preview_expired' });
+      expect(pending()).toEqual([]);
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test('target views distinguish adapters and include reminders from other creators', async () => {
