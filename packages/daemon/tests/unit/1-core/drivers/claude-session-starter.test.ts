@@ -117,14 +117,10 @@ describe('createClaudeSessionStarter', () => {
     const f = fixture({ handoffExit: 1 });
     f.register('old');
     const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
-    expect(result).toMatchObject({
-      reason: {
-        reason: 'not_delivered',
-        detail: expect.stringContaining('Desktop handoff failed'),
-      },
-    });
     const { reason } = result as { reason: Rejected & { [starterNotRunning]?: true } };
+    expect(reason.reason).toBe('not_delivered');
     expect(reason.detail.startsWith(DESKTOP_STARTER_NOT_RUNNING)).toBe(true);
+    expect(reason.detail).toContain('Desktop handoff failed');
     expect(reason[starterNotRunning]).toBe(true);
   });
 

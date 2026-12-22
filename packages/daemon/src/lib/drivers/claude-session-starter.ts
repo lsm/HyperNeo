@@ -58,8 +58,11 @@ const knownStarters = (records: readonly ClaudeDesktopRecord[], folder: string) 
     .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
     .flatMap((record) => (isStarterRecord(record, folder) ? [record.cliSessionId] : []));
 
-const starterStopped = (): Rejected & { [starterNotRunning]?: true } => ({
-  ...reject('not_delivered', DESKTOP_STARTER_NOT_RUNNING),
+const starterStopped = (cause?: string): Rejected & { [starterNotRunning]?: true } => ({
+  ...reject(
+    'not_delivered',
+    cause ? `${DESKTOP_STARTER_NOT_RUNNING} ${cause}` : DESKTOP_STARTER_NOT_RUNNING
+  ),
   [starterNotRunning]: true,
 });
 
@@ -82,7 +85,10 @@ async function openStarter(deps: ClaudeDesktopAdapterDeps): Promise<Gate<string>
     unopenedStarters.set(deps, id);
   }
   const imported = await importClaudeDesktopSession(id, folder, deps);
-  if (!imported.ok) return { reason: imported };
+  if (!imported.ok)
+    return {
+      reason: imported.reason === 'not_delivered' ? starterStopped(imported.detail) : imported,
+    };
   if ((await waitUntilLive(id, deps)) !== null) return { value: folder };
   return { reason: starterStopped() };
 }

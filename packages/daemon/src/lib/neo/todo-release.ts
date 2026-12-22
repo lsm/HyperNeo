@@ -318,7 +318,7 @@ export function readNeoTodoArchive(
             : kept?.startsWith(WORKTREE_UNVERIFIED)
               ? 'worktree_unverified'
               : result?.reason === 'not_delivered'
-                ? result.detail === DESKTOP_STARTER_NOT_RUNNING
+                ? result.detail?.startsWith(DESKTOP_STARTER_NOT_RUNNING)
                   ? STARTER_NOT_RUNNING
                   : 'archive_not_delivered'
                 : result?.reason === 'input_unverified' ||
