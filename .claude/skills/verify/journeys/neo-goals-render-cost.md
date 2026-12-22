@@ -72,3 +72,20 @@ Resume the draft and check that both the original matter and edited limit remain
 With `editor-matter-edit-phone-n1`, request a draft and immediately edit the
 limit while the matter reloads. The editor stays open until the next deliberate
 handoff. Check that chat receives only the revised limit.
+
+Run `editor-chat-phone-n1`. A one-off training task and a daily reminder
+must not show Preview as goal. For a continuing request with an explicit
+finish condition, open the suggestion. Cancel leaves the message intact.
+Reopen, edit the limit, and return to a single unsent request in chat.
+Check that a repeating reminder with an end date is excluded too. The
+goal suggestion uses the stated finish condition, so only evidence is
+missing. Change the chat message while the preview is open. Draft for
+review stays disabled until the person restores the original text.
+
+Repeat with `editor-chat-manual-phone-n1` using a plain chat draft without
+a finish condition. Open Goals and select Use chat draft. Expect the original
+aim and a question about when to finish. Cancel must preserve the draft.
+
+With `editor-chat-once-phone-n1`, choose Just one run after changing the limit.
+Check that the unsent task retains the limit, evidence and finish condition.
+Neither a direct reminder nor a request to send reminders should suggest a goal.
