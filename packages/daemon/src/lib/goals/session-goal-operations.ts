@@ -523,6 +523,7 @@ export function createSessionGoalOperations({
           if (existing) return existing;
           throw error;
         }
+        if (newMatterId || askId) cardSync.changed?.(goal);
         audit(caller, 'goal.session.create', { goalId: goal.id, ownerSessionId: owned });
         return done(goal);
       },

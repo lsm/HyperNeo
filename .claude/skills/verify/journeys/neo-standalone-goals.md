@@ -56,7 +56,9 @@ After restart the helper tries to finish the matter while the goal is active
 and drop it while paused. Both attempts must return `goal_outstanding`.
 Read the matter back as open, then stop the goal and verify dropping succeeds.
 
-Race two local user requests with a fresh newMatterId. After restarting,
+Open a second client before racing two local requests with a fresh newMatterId.
+It must receive one `neo.changed` event and immediately read the linked goal
+from the committed matter without reconnecting. After restarting,
 replay the same request and read the matter by ID. Expect the same goal
 on all three responses, one new goal in the list and a matching matter.
 Reusing that ID with a different title must return `matter_taken`.
