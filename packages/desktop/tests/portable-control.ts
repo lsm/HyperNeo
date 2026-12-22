@@ -210,6 +210,13 @@ async function windowsInput() {
         element_token,
         ui_tree_revision: tree.ui_tree_revision,
       };
+      if (tool === 'click') {
+        for (const option of [{ button: 'right' }, { button: 'middle' }, { action: 'press' }]) {
+          const refused = await call(tool, { ...input, ...option });
+          assert.equal(refused.reason, 'click_options_unsupported');
+          assert.equal(refused.dispatched, false);
+        }
+      }
       const typed =
         tool === 'type_text'
           ? once(fixture.stdout, 'data', { signal: AbortSignal.timeout(20000) })
