@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { NeoWorkerPermissionMode } from '@hyperneo/shared/types/settings';
-import { type AcpSession, createAcpTurns, type Gate, within } from './acp-turns.ts';
+import { type AcpDriver, type AcpSession, createAcpTurns, type Gate, within } from './acp-turns.ts';
 import { compactAntigravity } from './antigravity-compact.ts';
 import {
   AntigravityConfig,
@@ -65,9 +65,9 @@ async function closeRefused(
 
 const configure = (superpipe({})('antigravity-configure') as PipelineAPI)
   .input(['session', 'request'])
-  .pipe(applySettings, ['session', 'request'], 'configured')
-  .pipe(closeRefused, ['session', 'configured'], 'configured')
-  .endAsync('configured') as (session: Session, request: object) => Promise<Gate<Session>>;
+  .pipe(applySettings, ['session', 'request'], 'settings')
+  .pipe(closeRefused, ['session', 'settings'], 'result:configured')
+  .endAsync('configured') as AcpDriver<Session['options']>['configure'];
 
 export function createAntigravityStart(
   executable: string,

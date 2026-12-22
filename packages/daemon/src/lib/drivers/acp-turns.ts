@@ -102,7 +102,7 @@ export interface AcpDriver<Options> {
   configure: (
     session: AcpSession<Options>,
     request: Pick<StartRequest, 'model' | 'effort' | 'permissionMode'>
-  ) => Promise<Gate<AcpSession<Options>>>;
+  ) => Promise<AcpSession<Options> | Rejected>;
   confirmSaved?: (session: AcpSession<Options>) => Promise<string | undefined>;
   readOutcome: (
     turn: EndedTurn
@@ -420,7 +420,8 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
     request: Parameters<typeof driver.configure>[1]
   ): Promise<Gate<Opened>> => {
     const configured = await driver.configure(opened, request);
-    if ('reason' in configured || !closing) return configured;
+    if ('ok' in configured) return { reason: configured };
+    if (!closing) return { value: configured };
     await opened.close();
     return { reason: shuttingDown() };
   };
