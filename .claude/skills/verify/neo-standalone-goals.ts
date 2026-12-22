@@ -114,13 +114,26 @@ try {
   const [original, duplicate] = await Promise.all([accept(), accept()]);
   assert(original.accepted);
   assert.deepEqual(duplicate, original, 'the second tap lost the original receipt');
+  const { askId: _existing, ...draft } = request;
+  const newMatterId = crypto.randomUUID();
+  const createNew = () => rpc('goal.session.create', { ...draft, newMatterId });
+  const [first, second] = await Promise.all([createNew(), createNew()]);
+  assert(first.accepted);
+  assert.deepEqual(first, second);
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
+  assert.deepEqual(await createNew(), first);
+  const linked = (await rpc('neo.matter.read', { matterId: newMatterId })).entry.matter;
+  assert.equal(linked.goalId, first.goal.id);
+  assert.equal(linked.title, draft.title);
+  const conflict = await rpc('goal.session.create', { ...draft, newMatterId, title: 'Different' });
+  assert.match(conflict.reason, /^matter_taken:/);
+  console.log('PASS: one new matter and goal survived concurrent acceptance and restart');
   assert.deepEqual(await accept(), original);
   const changed = await rpc('goal.session.create', { ...request, mandateRev: 'revision-two' });
   assert.match(changed.reason, /^ask_has_goal:/);
   const after = await rpc('goal.session.list', { ownerSessionId, includeClosed: true });
-  assert.deepEqual(after.goals.map(({ id }: { id: string }) => id).sort(), [input.goalId, original.goal.id].sort());
+  assert.deepEqual(after.goals.map(({ id }: { id: string }) => id).sort(), [input.goalId, original.goal.id, first.goal.id].sort());
   console.log('PASS: two taps and a restart returned one goal, a revised mandate was refused');
   console.log(`PASS: standalone goal, retained journal, archive and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {

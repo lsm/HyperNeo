@@ -188,6 +188,55 @@ describe('goal creation from an ask', () => {
     }
   );
 
+  test('only the local user can start a new matter and retry one accepted goal', async () => {
+    const { db, call, audited, started } = setup();
+    try {
+      const local = { ...human, principal: 'local' };
+      const request = {
+        ...draft,
+        ownerSessionId: 'neo:root',
+        newMatterId: crypto.randomUUID(),
+        mandateRef: 'mandate.md#grow',
+        mandateRev: 'one',
+      };
+      const create = (extra: object = {}) =>
+        call('goal.session.create', { ...request, ...extra }, local);
+      expect((await call('goal.session.create', request)).accepted).toBe(false);
+      expect((await call('goal.session.create', request, human)).accepted).toBe(false);
+      for (const change of [
+        { askId: 'other' },
+        { ownerSessionId: 'plain' },
+        { ownSession: true },
+        { mandateRev: ' ' },
+        { mandateRef: '' },
+      ]) {
+        expect((await create(change)).accepted).toBe(false);
+      }
+      const taken = crypto.randomUUID();
+      openMatter(db, taken);
+      expect((await create({ newMatterId: taken })).accepted).toBe(false);
+      const matters = new NeoAskTodoRepository(db);
+      expect(matters.getMatter(taken)?.goalId).toBeNull();
+      expect(matters.getMatter(request.newMatterId)).toBeNull();
+      expect(started).toHaveLength(0);
+      expect(audited).toHaveLength(0);
+      const [first, second] = await Promise.all([create(), create()]);
+      expect(first.accepted).toBe(true);
+      expect(second).toEqual(first);
+      expect(matters.getMatter(request.newMatterId)).toMatchObject({
+        goalId: first.goal.id,
+        sessionId: 'neo:root',
+        title: draft.title,
+        request: draft.doneTest,
+      });
+      expect((await create({ title: 'Changed' })).accepted).toBe(false);
+      expect((await create({ mandateRev: 'two' })).accepted).toBe(false);
+      expect(audited).toEqual(['goal.session.create']);
+    } finally {
+      db.close();
+    }
+  });
+
   test.each([false, true])('links the ask to the goal (own session: %s)', async (ownSession) => {
     const { db, call } = setup();
     try {
