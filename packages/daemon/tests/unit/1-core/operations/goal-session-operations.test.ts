@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
 import { describe, expect, spyOn, test } from 'bun:test';
+import { createGoalRoundOperations } from '../../../../src/lib/goals/goal-rounds.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
 import { GOAL_PLACE } from '../../../../src/lib/goals/goal-round-admit.ts';
 import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
 import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
@@ -206,8 +209,45 @@ describe('goal creation from an ask', () => {
         ownSession: start,
         ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
       });
-      if (change === 'matching' || change === 'fragment') expect(result.accepted).toBe(true);
-      else {
+      if (change === 'matching' || change === 'fragment') {
+        expect(result.accepted).toBe(true);
+        const rounds = new GoalRoundRepository(db);
+        const askLink = new NeoGoalAskLink(store);
+        const ops = createGoalRoundOperations({
+          goals,
+          rounds,
+          steps: new GoalStepRepository(db),
+          roundContext: (goal) =>
+            askLink.roundContext(goal, async (file, rev, use) =>
+              use(file === path && rev === 'first' ? saved : null)
+            ),
+        });
+        await rounds.place(result.goal.id, 'first-round', 4);
+        const op = ops.find((item) => item.name === 'goal.round.brief')!;
+        const read = (caller = neo) =>
+          op.execute(op.inputSchema.parse({ roundId: 'first-round' }), caller) as Promise<{
+            brief: string;
+          }>;
+        const { brief } = await read();
+        for (const value of ['Read only', 'Log', 'Before edits', 'When ready', 'Once', 'Read'])
+          expect(brief).toContain(JSON.stringify(value));
+        const planner: OperationCaller = {
+          source: 'mcp',
+          role: 'goal_round',
+          sessionId: 'planner',
+        };
+        expect((await read(planner)).brief).not.toContain('Before edits');
+        await rounds.link('first-round', 'planner');
+        expect((await read(planner)).brief).toContain('Before edits');
+        expect((await read({ ...neo, sessionId: 'neo:other' })).brief).not.toContain(
+          'Before edits'
+        );
+        if (change === 'matching') saved = null;
+        else confirm('Different outcome');
+        const stale = await read();
+        expect(stale.brief).toContain('Confirmed preview unavailable');
+        expect(stale.brief).not.toContain('Before edits');
+      } else {
         expect(result.reason).toBe(
           change === 'markdown' || change === 'missing document' || change === 'unapproved fragment'
             ? 'goal_preview_invalid'

@@ -167,10 +167,11 @@ export function registerSessionGoalOperations(
   );
   const neoSession = (owner: string) =>
     context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined);
+  const askLink = new NeoGoalAskLink(asks, neoSession, context.neoPacks);
   return createSessionGoalOperations({
     goals,
     withCommittedHomeDocument: context.withCommittedHomeDocument,
-    askLink: new NeoGoalAskLink(asks, neoSession, context.neoPacks),
+    askLink,
     cardSync: { store: asks, jobs: new JobQueueRepository(db), db, changed: context.neoChanged },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,
@@ -199,7 +200,12 @@ export function registerSessionGoalOperations(
       }),
   }).concat(
     createGoalStepOperations({ goals, rounds, steps }),
-    createGoalRoundOperations({ goals, rounds, steps }),
+    createGoalRoundOperations({
+      goals,
+      rounds,
+      steps,
+      roundContext: (goal) => askLink.roundContext(goal, context.withCommittedHomeDocument),
+    }),
     createGoalAnswerOperation({ rounds, goals }),
     createGoalRoundActions({
       goals,
