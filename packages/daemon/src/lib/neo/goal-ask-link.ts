@@ -53,6 +53,7 @@ function approvedOutcomeProblem(
   saved?: string | null
 ) {
   const path = `goals/${askId}/mandate.md`;
+  const requestedPath = draft.mandateRef?.split('#')[0];
   const latest = questions
     .filter(
       (q) =>
@@ -61,12 +62,12 @@ function approvedOutcomeProblem(
         q.answeredBy === 'button' &&
         q.answeredAt !== null &&
         q.confirm &&
-        (q.confirm.path === path || q.confirm.path === draft.mandateRef?.split('#')[0]) &&
+        (q.confirm.path === path || q.confirm.path === requestedPath) &&
         homeConfirmationOption(q) === [q.answer].flat().join('\n')
     )
     .sort((a, b) => a.answeredAt! - b.answeredAt!)
     .at(-1);
-  if (!latest) return draft.mandateRef === path ? { reason: 'goal_preview_invalid' } : null;
+  if (!latest) return requestedPath === path ? { reason: 'goal_preview_invalid' } : null;
   const invalid = { reason: 'goal_preview_invalid' };
   if (!latest.document || latest.confirm?.path !== path) return invalid;
   let document: unknown;
@@ -84,7 +85,7 @@ function approvedOutcomeProblem(
       saved.trim() === latest.document &&
       createHash('sha256').update(saved).digest('hex') === latest.confirm.sha256);
   return confirmedBytes &&
-    draft.mandateRef === path &&
+    requestedPath === path &&
     draft.mandateRev?.trim() &&
     destination.matterId === askId &&
     fields.title === draft.title &&

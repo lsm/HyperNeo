@@ -512,7 +512,10 @@ export function createSessionGoalOperations({
       ) => {
         const path = input.askId && `goals/${input.askId}/mandate.md`;
         const withMandate = <T>(use: (content: string | null) => T) =>
-          path && input.mandateRef === path && input.mandateRev && withCommittedHomeDocument
+          path &&
+          input.mandateRef?.split('#')[0] === path &&
+          input.mandateRev &&
+          withCommittedHomeDocument
             ? withCommittedHomeDocument(path, input.mandateRev, use)
             : use(null);
         if (input.ownSession && path) {

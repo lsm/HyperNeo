@@ -47,4 +47,5 @@ from before the document existed. Each refusal should return
 limits, then approve restoring the original limits without saving yet.
 The original revision must still be refused while the committed limits
 differ. Save the restoration, change an unrelated note and submit the
-restored revision twice. Expect one linked goal and one round.
+restored revision twice with `#adoption` appended to the mandate path.
+Expect one linked goal retaining that section reference and one round.
