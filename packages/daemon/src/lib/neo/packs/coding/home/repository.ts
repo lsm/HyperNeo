@@ -458,7 +458,7 @@ export class NeoHomeRepository {
   withCommittedDocument<T>(
     path: string,
     revision: string,
-    use: (content: string | null) => T
+    use: (content: string | null) => T | Promise<T>
   ): Promise<T> {
     return this.sequence(async () => use(await this.committedDocument(path, revision)));
   }

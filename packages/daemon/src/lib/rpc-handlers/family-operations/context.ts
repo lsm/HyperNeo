@@ -36,7 +36,7 @@ export interface FamilyOperationContext {
   readonly withCommittedHomeDocument?: <T>(
     path: string,
     revision: string,
-    use: (content: string | null) => T
+    use: (content: string | null) => T | Promise<T>
   ) => Promise<T>;
   readonly defaultNeoSession?: () => string | undefined;
   readonly desktopQueued?: (todoId: string, occupied: number) => Promise<void>;

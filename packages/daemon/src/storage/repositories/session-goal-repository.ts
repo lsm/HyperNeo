@@ -147,6 +147,12 @@ export class SessionGoalRepository {
         ? []
         : [patch.status === 'completed' ? (goal.completedAt ?? now) : null];
     this.db.transaction(() => {
+      const detail = { ...patch };
+      const authority = ['doneTest', 'mandateRef', 'mandateRev'] as const;
+      if (authority.some((key) => key in patch)) {
+        const current = this.get(goal.id)!;
+        for (const key of authority) if (detail[key] === current[key]) delete detail[key];
+      }
       this.db
         .prepare(
           `UPDATE neo_goals SET ${keys.map((key) => `${COLUMNS[key]} = ?, `).join('')}updated_at = ?,
@@ -161,8 +167,6 @@ export class SessionGoalRepository {
           goal.id
         );
       if (keys.length) {
-        const detail = { ...patch };
-        if (detail.doneTest === goal.doneTest) delete detail.doneTest;
         appendGoalEvent(this.db, { goalId: goal.id, at: now, kind: 'edit', by, detail });
       }
       changed?.(this.get(goal.id)!);

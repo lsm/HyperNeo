@@ -210,6 +210,7 @@ export function registerSessionGoalOperations(
     }),
     createGoalAnswerOperation({ rounds, goals }),
     createGoalRoundActions({
+      withCommittedHomeDocument: context.withCommittedHomeDocument,
       goals,
       rounds,
       steps,
