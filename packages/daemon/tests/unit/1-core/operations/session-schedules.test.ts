@@ -357,6 +357,75 @@ describe('session schedules', () => {
     });
   });
 
+  const endReminder = 'schedule.reminder.end';
+  const revision = (row: { id: string; updatedAt: number; pendingJobId: string | null }) => ({
+    scheduleId: row.id,
+    updatedAt: row.updatedAt,
+    pendingJobId: row.pendingJobId,
+  });
+
+  test('ending a reminder retains evidence and removes only its queued job', async () => {
+    const row = dueReminder();
+    scheduler.repo.recordRun(row, 'fired', 'notice', Date.now() - 60000);
+    const input = revision(row);
+    expect(await call(endReminder, input, human)).toMatchObject({
+      ok: true,
+      schedule: { status: 'done', pendingJobId: null, nextRunAt: null },
+    });
+    expect(pending()).toEqual([]);
+    expect(scheduler.repo.listRuns(row.id, 5)).toMatchObject([{ messageId: 'notice' }]);
+    expect(await call(endReminder, input, human)).toMatchObject({ ok: false });
+    expect(await call('schedule.session.resume', { scheduleId: row.id }, human)).toMatchObject({
+      ok: false,
+    });
+  });
+
+  test('ending an owned delegated reminder leaves other schedules intact', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const make = (sourceKind: string) =>
+      scheduler.create({
+        target,
+        sourceKind,
+        sourceId: sourceKind,
+        note: 'Call',
+        cadence: { kind: 'every', everyMs: 60000 },
+        nudgeEvery: 1,
+        createdBySession: 'neo:root',
+      });
+    const goal = make('goal');
+    const reminder = make('reminder');
+    expect(await call(endReminder, revision(goal), human)).toMatchObject({ ok: false });
+    expect(await call(endReminder, revision(reminder), neo)).toMatchObject({ ok: true });
+    expect(pending()).toMatchObject([{ scheduleId: goal.id }]);
+  });
+
+  test('ending a paused reminder requires its current revision', async () => {
+    const row = dueReminder();
+    await call('schedule.session.pause', { scheduleId: row.id }, human);
+    const paused = scheduler.repo.get(row.id)!;
+    expect(paused.status).toBe('paused');
+    expect(await call(endReminder, revision(row), human)).toMatchObject({ ok: false });
+    expect(
+      await call(endReminder, { ...revision(paused), updatedAt: paused.updatedAt - 1 }, human)
+    ).toMatchObject({ ok: false });
+    expect(await call(endReminder, revision(paused), human)).toMatchObject({
+      ok: true,
+      schedule: { status: 'done' },
+    });
+  });
+
+  test('ending cannot steal a claimed job or cross conversations', async () => {
+    const row = dueReminder();
+    const input = revision(row);
+    for (const caller of [worker, { ...neo, sessionId: 'neo:other' }]) {
+      expect(await call(endReminder, input, caller)).toMatchObject({ ok: false });
+    }
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(await call(endReminder, input, human)).toMatchObject({ ok: false });
+    expect(jobs.isClaimCurrent(job.id, job.claimToken)).toBe(true);
+    expect(scheduler.repo.get(row.id)?.status).toBe('active');
+  });
+
   test('direct reminder titles are bounded to one line without losing the message', async () => {
     reserveNeoConversation(db, 'root', 1);
     const local = { adapter: 'hyperneo', id: 'neo:root' };
