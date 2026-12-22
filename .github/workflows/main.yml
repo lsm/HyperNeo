@@ -53,6 +53,44 @@ permissions:
   contents: read
 
 jobs:
+  goal-cleanup-proof:
+    name: Verify streamlined goal creation
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bun
+        with:
+          bun-version: 1.5.0
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - run: bun install --frozen-lockfile
+      - name: Check chat and new goal in a paired browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
+          (cd packages/web && bun run build)
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          export VERIFY_BROWSER="$(command -v google-chrome)"
+          status=0
+          for label in editor-n1 editor-chat-phone-n1 editor-matter-n1; do
+            evidence="$RUNNER_TEMP/$label"
+            TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" \
+              .claude/skills/verify/neo-goals-perf.ts "$label" || status=$?
+            echo "$label"
+            cat "$evidence/proof.log" "$evidence/run-status.json"
+          done
+          for label in goal-create-prompt goal-round-actions neo-standalone-goals; do
+            evidence="$RUNNER_TEMP/$label"
+            TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" .claude/skills/verify/"$label".ts || status=$?
+            echo "$label"
+            cat "$evidence/proof.log" "$evidence/run-status.json"
+          done
+          exit "$status"
+
   desktop-runtime-paths:
     name: Desktop runtime paths
     runs-on: macos-latest
