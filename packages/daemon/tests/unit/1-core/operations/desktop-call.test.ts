@@ -1008,16 +1008,13 @@ test('focus spends the token before the edit can use it', async () => {
 });
 
 const planner = { provider: 'local', model: 'small' };
-const planned = {
-  kind: 'plan',
-  model: planner,
-  view: {
-    reads: [['source', 'Reference', 'sample']],
-    targets: ['target'],
-    completed: [],
-    reason: 'start',
-  },
+const view = {
+  reads: [['source', 'Reference', 'sample']],
+  targets: [JSON.stringify(['form', field.label, null])],
+  completed: [],
+  reason: 'start',
 };
+const planned = { kind: 'plan', model: planner, view };
 const proposal = {
   kind: 'propose',
   window: 'form',
@@ -1026,17 +1023,17 @@ const proposal = {
 };
 const planningInput = {
   primary: planner,
-  windows: [{ id: 'form', writable: true, elements: [{ ...field, role: 'AXTextField' }] }],
+  windows: [
+    { id: 'source', elements: [{ role: 'AXCell', label: 'Reference', value: 'sample' }] },
+    { id: 'form', writable: true, elements: [{ ...field, role: 'AXTextField' }] },
+  ],
   plan: { writes: [{ target: JSON.stringify(['form', field.label, null]), value: 'X1' }] },
 };
 function planningTurn() {
   const turn = new DesktopTurn({ worker: 'worker-a', todo: 'todo' });
   const identity = { ...caller, desktopTurn: turn };
-  return {
-    turn,
-    identity,
-    plan: (args: Record<string, unknown>) => turn.planForm(root, identity, args),
-  };
+  const plan = (args: Record<string, unknown>) => turn.planForm(root, identity, args);
+  return { turn, identity, plan };
 }
 
 test('only the host can ask the bound worker for a plan without dispatching input', async () => {
@@ -1047,7 +1044,10 @@ test('only the host can ask the bound worker for a plan without dispatching inpu
   }
   const verified = { kind: 'readback_ok', count: 1 };
   malformedReply = JSON.stringify({ ok: true, result: verified });
-  expect(await plan({ failure: 'verify', completed: planningInput.plan.writes })).toEqual(verified);
+  const filled = { ...field, role: 'AXTextField', value: 'X1' };
+  const windows = [{ id: 'form', writable: true, elements: [filled] }];
+  const completed = planningInput.plan.writes;
+  expect(await plan({ windows, failure: 'verify', completed })).toEqual(verified);
   expect(requests).toHaveLength(3);
   expect(requests[0]).toEqual({ action: 'planForm', worker: 'worker-a', arguments: planningInput });
   expect(requests.every((r) => r.action === 'planForm')).toBe(true);
@@ -1072,6 +1072,9 @@ test('a stopped turn discards a pending plan', async () => {
 test('planning fails closed on mismatched proposals and unsupported drivers', async () => {
   const { plan } = planningTurn();
   for (const result of [
+    { ...planned, view: { ...planned.view, reads: [] } },
+    { ...planned, view: { ...planned.view, targets: ['unknown'] } },
+    { ...planned, view: { ...planned.view, completed: planningInput.plan.writes } },
     { ...planned, model: { ...planner, provider: 'other' } },
     { ...proposal, name: 'click' },
     { ...proposal, window: 'other' },

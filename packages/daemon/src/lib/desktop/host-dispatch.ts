@@ -45,7 +45,8 @@ export class DesktopTurn {
       this.form?.worker === worker &&
       this.form?.todo === todo;
     if (!worker || !todo || !current()) return { error: 'turn_stopped' } as const;
-    const result = await requestFormPlan(dataDir, worker, args, current);
+    const frame = JSON.stringify({ action: 'planForm', worker, arguments: args }) + '\n';
+    const result = await requestFormPlan(dataDir, frame, current);
     return current() ? result : ({ error: 'turn_stopped' } as const);
   }
 
