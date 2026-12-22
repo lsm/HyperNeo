@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionScheduleView } from '@hyperneo/shared/types/session-schedule';
 import { SessionSchedules } from '../SessionSchedules.tsx';
@@ -169,6 +169,63 @@ describe('SessionSchedules', () => {
     request.mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: rows });
     fireEvent(window, new Event('focus'));
     await waitFor(() => expect(screen.queryByText(/Only reminders/)).toBeNull());
+  });
+
+  it.each([true, false])(
+    'confirms an overdue one-shot before resuming (inline %s)',
+    async (inline) => {
+      const at = Date.now() - 60000;
+      rows = [
+        {
+          ...row,
+          sourceKind: 'reminder',
+          status: 'paused',
+          nextRunAt: null,
+          cadence: { kind: 'once', at },
+        },
+      ];
+      render(<SessionSchedules sessionId="root" inline={inline} />);
+      await open();
+      const resume = () => fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+      const changes = () =>
+        request.mock.calls.filter(([, input]) => input.name === 'schedule.session.resume');
+      resume();
+      const dialog = await screen.findByRole('dialog');
+      expect(dialog.textContent).toContain('Ship guide');
+      expect(dialog.textContent).toContain('Scheduled for');
+      expect(dialog.textContent).toContain('Now');
+      expect(changes()).toHaveLength(0);
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+      expect(changes()).toHaveLength(0);
+      resume();
+      fireEvent.click(
+        within(await screen.findByRole('dialog')).getByRole('button', { name: 'Resume' })
+      );
+      await waitFor(() => expect(changes()).toHaveLength(1));
+      expect(changes()[0][1].input).toEqual({ scheduleId: row.id, confirmOverdueAt: at });
+    }
+  );
+
+  it('resumes a future one-shot without asking to send it now', async () => {
+    rows = [
+      {
+        ...row,
+        sourceKind: 'reminder',
+        status: 'paused',
+        nextRunAt: null,
+        cadence: { kind: 'once', at: Date.now() + 3600000 },
+      },
+    ];
+    render(<SessionSchedules sessionId="root" inline />);
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await screen.findByRole('button', { name: 'Pause' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'schedule.session.resume',
+      input: { scheduleId: row.id },
+    });
   });
 
   it('pauses/resumes through the operations and re-reads the facts', async () => {

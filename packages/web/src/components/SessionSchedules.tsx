@@ -12,6 +12,7 @@ import { cachedDateFormat } from '../lib/date-format.ts';
 import { activityStore } from '../lib/activity-store.ts';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { useVisibleTick } from '../hooks/useVisibleTick.ts';
+import { ConfirmModal } from './ui/ConfirmModal.tsx';
 import { Button } from './ui/Button.tsx';
 import { NeoWorkEmpty } from '../neo/NeoWorkEmpty.tsx';
 import { NeoIcon } from '../neo/NeoIcon.tsx';
@@ -241,6 +242,40 @@ const readSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI
   targetOnly: boolean;
 }>;
 
+type ChangeResult = { ok: boolean; reason?: string };
+type Confirmation = { row: SessionScheduleView; at: number };
+const resumeSchedule = (superpipe({})('web.schedule.session.resume') as PipelineAPI)
+  .input(['row', 'now', 'confirmed'])
+  .pipe(
+    (row: SessionScheduleView, now: number, confirmed: number | undefined) =>
+      row.sourceKind === 'reminder' &&
+      row.cadence.kind === 'once' &&
+      row.cadence.at <= now &&
+      confirmed !== row.cadence.at
+        ? { reason: { row, at: row.cadence.at } }
+        : { value: row.id },
+    ['row', 'now', 'confirmed'],
+    'result:outcome'
+  )
+  .pipe(
+    (scheduleId: string, confirmed: number | undefined) => ({
+      scheduleId,
+      ...(confirmed !== undefined && { confirmOverdueAt: confirmed }),
+    }),
+    ['outcome', 'confirmed'],
+    'request'
+  )
+  .pipe(
+    (input: unknown) => call<ChangeResult>('schedule.session.resume', input),
+    'request',
+    'outcome'
+  )
+  .endAsync('outcome') as (
+  row: SessionScheduleView,
+  now: number,
+  confirmed?: number
+) => Promise<ChangeResult | Confirmation>;
+
 function ScheduleStrip({
   sessionId,
   readonly,
@@ -257,6 +292,7 @@ function ScheduleStrip({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const refresh = useActivityRefresh({
     kind: 'schedule',
@@ -271,6 +307,19 @@ function ScheduleStrip({
     },
     apply: ({ schedules, targetOnly }) => {
       setTargetOnly(targetOnly);
+      setConfirmation((current) =>
+        current &&
+        schedules.some(
+          (item) =>
+            item.id === current.row.id &&
+            item.status === 'paused' &&
+            item.updatedAt === current.row.updatedAt &&
+            item.cadence.kind === 'once' &&
+            item.cadence.at === current.at
+        )
+          ? current
+          : null
+      );
       setRows(schedules);
       setLoading(false);
       setVersion((value) => value + 1);
@@ -285,14 +334,20 @@ function ScheduleStrip({
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
-  async function change(row: SessionScheduleView) {
+  async function change(row: SessionScheduleView, confirmOverdueAt?: number) {
+    if (readonly || busy || loading) return;
+    setConfirmation(null);
     setBusy(row.id);
     setError('');
     try {
-      const result = await call<{ ok: boolean; reason?: string }>(
-        row.status === 'active' ? 'schedule.session.pause' : 'schedule.session.resume',
-        { scheduleId: row.id }
-      );
+      const result =
+        row.status === 'active'
+          ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
+          : await resumeSchedule(row, Date.now(), confirmOverdueAt);
+      if ('row' in result) {
+        setConfirmation(result);
+        return;
+      }
       if (!result.ok) throw new Error(result.reason);
       if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
@@ -301,6 +356,24 @@ function ScheduleStrip({
       setBusy('');
     }
   }
+  const prompt = confirmation && !readonly && (
+    <ConfirmModal
+      isOpen
+      title={confirmation.row.sourceLabel ?? t('schedules.resume')}
+      message={
+        t('schedules.due') +
+        ' ' +
+        formatDate(confirmation.at, { dateStyle: 'medium', timeStyle: 'short' }) +
+        ' → ' +
+        t('goals.now')
+      }
+      cancelText={t('artifact.cancel')}
+      confirmText={t('schedules.resume')}
+      confirmButtonVariant="primary"
+      onClose={() => setConfirmation(null)}
+      onConfirm={() => void change(confirmation.row, confirmation.at)}
+    />
+  );
   if (inline)
     return (
       <section
@@ -308,6 +381,7 @@ function ScheduleStrip({
         class="mt-2 text-sm"
         data-session-schedules={sessionId}
       >
+        {prompt}
         {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
         {error && (
           <p role="alert" class="py-3 text-danger">
@@ -406,6 +480,7 @@ function ScheduleStrip({
       class="space-y-2 text-xs text-fg-muted"
       data-session-schedules={sessionId}
     >
+      {prompt}
       <div class="space-y-2">
         <Button variant="ghost" size="xs" disabled={loading || !!busy} onClick={refresh}>
           {t('schedules.refresh')}
