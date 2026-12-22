@@ -433,6 +433,7 @@ export interface DaemonAppContext {
   handleSetup: (req: Request) => Promise<Response>;
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
   handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
+  handleRelayEnroll: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -1424,10 +1425,18 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const relayEnrollment = relayEnrollmentFor(db);
     const issueRelayInvitation = relayEnrollment?.issue;
-    const handleRelayDeviceEnrollment = createRelayDeviceEnrollmentHandler(
+    const enrollRelayDevice = createRelayDeviceEnrollmentHandler(
       authenticateUpgrade,
       issueRelayInvitation
     );
+    const handleRelayEnroll = async (req: Request, remoteAddress: string | null) =>
+      new URL(req.url).pathname === '/relay/enroll' && req.method === 'POST'
+        ? enrollRelayDevice({
+            request: req,
+            peer: remoteAddress,
+            allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
+          })
+        : null;
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
@@ -1632,12 +1641,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           return handleSetup(req);
         const joined = await handleJoin(req, client?.remoteAddress ?? null);
         if (joined) return joined;
-        if (url.pathname === '/relay/enroll' && req.method === 'POST')
-          return handleRelayDeviceEnrollment({
-            request: req,
-            peer: client?.remoteAddress ?? null,
-            allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
-          });
+        const enrolled = await handleRelayEnroll(req, client?.remoteAddress ?? null);
+        if (enrolled) return enrolled;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')
@@ -2113,6 +2118,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handleSetup,
       handlePair2,
       handleJoin,
+      handleRelayEnroll,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,
