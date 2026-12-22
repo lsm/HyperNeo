@@ -107,18 +107,10 @@ import { useNeoApprovalBanner } from './useNeoApprovalBanner.ts';
 import { readSearchQuestion, type SearchQuestion } from './standalone-search-question.ts';
 const inboxLogger = new Logger('hyperneo:web:inbox');
 function goalProgress({ ask, todos }: NeoAskEntry) {
-  return JSON.stringify([
-    ask.title,
-    ask.outcome,
-    todos.map(({ id, title, state, report, evidence, finishedAt }) => [
-      id,
-      title,
-      state,
-      report,
-      evidence,
-      finishedAt,
-    ]),
-  ]);
+  return JSON.stringify(
+    [ask.title, ask.outcome, todos],
+    ['id', 'title', 'state', 'report', 'evidence', 'finishedAt']
+  );
 }
 
 const NO_ASKS: NeoAskEntry[] = [];
@@ -780,6 +772,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const prepareCurrent = useRef(prepareGoalMessage);
   prepareCurrent.current = prepareGoalMessage;
   const currentRead = useRef<object | null>(null);
+  function cancelGoalRead() {
+    currentRead.current = null;
+  }
   async function refreshGoalMatter(text?: string) {
     if (!matterId) return;
     const request = {};
@@ -810,9 +805,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   }
   useLayoutEffect(() => {
     if (matterId && showGoalDraft) void refreshGoalMatter();
-    return () => {
-      currentRead.current = null;
-    };
+    return cancelGoalRead;
   }, [matterId, showGoalDraft, sceneScope]);
   const firstConnect =
     !connected && getBannerLevel(connectionState.value, reconnectAttemptCount.value) === 'hidden';
@@ -1597,6 +1590,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 sessionId={neo.sessionId}
                 disabled={!chatReady ? 'unavailable' : !canDraftGoal && 'busy'}
                 onCancel={() => setDraftingGoal(null)}
+                onEdit={cancelGoalRead}
                 onDraft={matterId ? (text) => void refreshGoalMatter(text) : prepareGoalMessage}
               />
             )}

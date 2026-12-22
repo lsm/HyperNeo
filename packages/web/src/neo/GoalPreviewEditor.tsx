@@ -11,6 +11,7 @@ type Props = {
   active: boolean;
   disabled: false | 'busy' | 'unavailable';
   onCancel: () => void;
+  onEdit?: () => void;
   onDraft: (text: string) => void;
 };
 
@@ -26,6 +27,7 @@ export function GoalPreviewEditor({
   active,
   disabled,
   onCancel,
+  onEdit,
   onDraft,
 }: Props) {
   const [draft, setDraft] = useState<Partial<GoalDraftFields>>(() => ({
@@ -106,6 +108,7 @@ export function GoalPreviewEditor({
             event.preventDefault();
             const value = String(new FormData(event.currentTarget).get('value') ?? '').trim();
             if (!value) return;
+            onEdit?.();
             setDraft({ ...draft, [field]: value });
             setEdit(undefined);
           }}
@@ -116,6 +119,7 @@ export function GoalPreviewEditor({
             <textarea
               required
               name="value"
+              onInput={onEdit}
               ref={active ? focus : undefined}
               rows={2}
               defaultValue={draft[field]}
@@ -149,6 +153,7 @@ export function GoalPreviewEditor({
                       onClick={() => {
                         returnField.current = key;
                         setBefore(before ?? result.preview.fields);
+                        onEdit?.();
                         setEdit(key);
                       }}
                     >

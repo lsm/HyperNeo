@@ -69,3 +69,6 @@ With `editor-matter-progress-phone-n1`, a new task arrives before drafting.
 Expect the updated preview to show it and require a second deliberate press.
 With `editor-matter-resume-phone-n2`, open another goal from Inbox mid-edit.
 Resume the draft and check that both the original matter and edited limit remain.
+With `editor-matter-edit-phone-n1`, request a draft and immediately edit the
+limit while the matter reloads. The editor stays open until the next deliberate
+handoff. Check that chat receives only the revised limit.
