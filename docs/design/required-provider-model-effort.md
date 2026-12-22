@@ -63,7 +63,7 @@ two that matter no authoritative pre-dispatch source of the effective values
 exists: the `claude-desktop` launch passes no model flag and only an env-only
 `--settings` (`claude-desktop-adapter.ts:1706-1733`), and `cursor`'s
 initialize/session-new exchange carries protocol and session id only
-(`cursor-start.ts:81-106`). Such adapters take the requested triple as
+(`openSession` in `acp-turns.ts`). Such adapters take the requested triple as
 required entry data they cannot enforce, start, and receipt it plainly as
 `requested …, effective unknown` — never as actual; fields stay unknown unless
 the harness happens to report them later, and nothing is promised.
@@ -75,7 +75,7 @@ the harness happens to report them later, and nothing is promised.
 | `copilot-cli` / Copilot desktop | Fixed: GitHub Copilot | Required already today (`copilot-adapter.ts:115`) | Supported today, not required — an absent effort passes (`copilot-worker.ts:244` throws only for a named unsupported effort; `copilot-adapter.ts:154-156` records nothing when absent); the gate makes it required. Support flags: `copilot-adapter.ts:637`, `copilot-desktop-adapter.ts:155` |
 | `antigravity` | Fixed: the Antigravity account | Supported today, not required (`antigravity-start.ts:221` returns unconfigured when neither is given); the gate makes it required, validated and applied post-open with refusal on failure (`antigravity-start.ts:220-233`) | Same as model; support flag `antigravity-adapter.ts:180` |
 | `claude-desktop` | Fixed: Anthropic | Required at entry as the requested value; not enforceable (the override refusal at `claude-desktop-adapter.ts:1487` becomes accept-as-requested) and no pre-dispatch source exists. Receipt: `requested …, effective unknown`; the CLI transcript may corroborate but may report neither field (`claude-runtime-identity.ts:23-27`) | Same rule as model |
-| `cursor` | Fixed: the Cursor account | Same rule as `claude-desktop` (`cursor-start.ts:81-106`). Receipt: `requested …, effective unknown` | Same as model |
+| `cursor` | Fixed: the Cursor account | Same rule as `claude-desktop` (`openSession` in `acp-turns.ts`). Receipt: `requested …, effective unknown` | Same as model |
 
 There is no “start now, decide later”: a dispatch either carries a fully
 determined triple or it is refused. Determination is pre-dispatch; the
