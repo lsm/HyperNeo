@@ -169,7 +169,15 @@ export function reopenNeoGoalStep(
     },
     'neo'
   );
-  return { value: reopened ? { step, filed, revision } : null };
+  if (!reopened) return { value: null };
+  const { id, goalId, status, working, note, outcome, handoff, reportRevision, settledAt } = step;
+  return {
+    value: {
+      step: { id, goalId, status, working, note, outcome, handoff, reportRevision, settledAt },
+      filed,
+      revision,
+    },
+  };
 }
 
 export function restoreNeoGoalStep(

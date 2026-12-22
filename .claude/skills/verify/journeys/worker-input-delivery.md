@@ -10,7 +10,7 @@ Pass `--goal-pause` after the script name to run just the restart and pause scen
 A follow-up accepted five minutes before a 35-minute pause must remain pending
 after resume when the worker has not yet started. Ending the goal must refuse the input immediately
 with the actual reason. Archive a second goal after
-queuing two follow-ups on a settled step. Restart and check that neither message
+queuing two follow-ups on a settled step. Restart and prune completed queue jobs between the two refusals. Check that neither message
 arrives and the original handoff and settlement time survive.
 
 The helper sends two follow-ups through the registered `work.send` and

@@ -481,7 +481,7 @@ describe('queued goal follow-ups', () => {
       expect(h.sent).toEqual([]);
       expect(h.inputs.list(todo.id)).toHaveLength(count);
       for (const input of h.inputs.list(todo.id))
-        expect(input.outcome).toMatchObject({ notSent: true, failure: 'goal_preview_changed' });
+        expect(input.outcome).toEqual({ notSent: true, failure: 'goal_preview_changed' });
       expect(await steps.get('step')).toMatchObject(latest);
     }
   );

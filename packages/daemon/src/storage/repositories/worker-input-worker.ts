@@ -69,9 +69,10 @@ export class WorkerInputJobs {
     input: Parameters<typeof recordWorkDeliveryOutcome.run>[1]
   ): void {
     const recorded = new ChangeRecorder();
-    recordWorkDeliveryOutcome.run(this.db, input, recorded);
-    const { reopen } = job.payload as WorkerInputPayload;
-    if (reopen && input.outcome.notSent) {
+    const reopen = input.outcome.notSent && (job.payload as WorkerInputPayload).reopen;
+    const outcome = reopen ? { ...input.outcome, reopen } : input.outcome;
+    recordWorkDeliveryOutcome.run(this.db, { ...input, outcome }, recorded);
+    if (reopen) {
       const { todo } = this.read(job);
       const original =
         todo && reopen.step.status === 'open' ? this.beforeRefusals(todo.id, reopen) : reopen;
@@ -82,12 +83,12 @@ export class WorkerInputJobs {
 
   private beforeRefusals(todoId: string, reopen: GoalStepReopen): GoalStepReopen {
     const prior = this.db
-      .prepare(`SELECT json_extract(j.payload, '$.reopen') AS snapshot
-      FROM work_delivery_inputs i JOIN job_queue j ON json_extract(j.payload, '$.inputId') = i.id
-      WHERE i.todo_id = ? AND j.queue = 'worker_input' AND json_extract(i.outcome, '$.notSent') = 1
-        AND json_extract(j.payload, '$.reopen.step.id') = ?
-        AND json_extract(j.payload, '$.reopen.revision') <= ?
-      ORDER BY json_extract(j.payload, '$.reopen.revision') DESC`)
+      .prepare(`SELECT json_extract(outcome, '$.reopen') AS snapshot
+      FROM work_delivery_inputs
+      WHERE todo_id = ? AND json_extract(outcome, '$.notSent') = 1
+        AND json_extract(outcome, '$.reopen.step.id') = ?
+        AND json_extract(outcome, '$.reopen.revision') <= ?
+      ORDER BY json_extract(outcome, '$.reopen.revision') DESC`)
       .all(todoId, reopen.step.id, reopen.step.reportRevision) as { snapshot: string }[];
     let original = reopen;
     for (const row of prior) {
