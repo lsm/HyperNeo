@@ -776,6 +776,10 @@ export class NeoMatterRepository {
     return this.getMatter(matter.id)!;
   }
 
+  linkedGoalStatus(goalId: string) {
+    return new SessionGoalRepository(this.db).get(goalId)?.status ?? null;
+  }
+
   linkMatterGoal(id: string, goalId: string, now: number): boolean {
     return this.setOpenMatter(id, 'goal_id', goalId, now);
   }

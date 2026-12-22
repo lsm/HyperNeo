@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
-import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
+import { decideNeoMatterLifecycle, goalOutstanding } from '../../lib/neo/matter-lifecycle.ts';
 import { neoLegacyFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
 import { requireNeoOpenAsk } from '../../lib/neo/todo-operations.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -42,6 +42,20 @@ const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI
   .pipe(
     (store: NeoMatterRepository, id: string) => requireNeoOpenAsk(store.getMatter(id)),
     ['store', 'id'],
+    'result:outcome'
+  )
+  .pipe(
+    (store: NeoMatterRepository, matter: NeoAsk) =>
+      matter.goalId && goalOutstanding(store.linkedGoalStatus(matter.goalId))
+        ? {
+            reason: {
+              ok: false,
+              reason:
+                'goal_outstanding: keep this matter open until the linked goal is achieved or explicitly stopped.',
+            },
+          }
+        : { value: matter },
+    ['store', 'outcome'],
     'result:outcome'
   )
   .pipe(
@@ -348,7 +362,7 @@ const turnedSettle = (superpipe({})('neo.matter.turned-settle') as PipelineAPI)
     (store: NeoMatterRepository, id: string) => {
       const current = snapshot(store, id);
       return 'ok' in current
-        ? current
+        ? { reason: current }
         : requireNeoMatterTurnedSettle({
             ...current,
             questions: store.listBlockingQuestions(id),

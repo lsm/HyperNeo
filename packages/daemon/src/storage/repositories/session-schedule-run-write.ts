@@ -1,9 +1,13 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { neoDerivedId } from '../../lib/neo/derived-id.ts';
+import { NeoPublicationRepository } from './neo-publication-repository.ts';
+import { NeoRepository } from './neo-repository.ts';
 import { MIN_EVERY_MS, nextScheduleRun } from '../../lib/scheduler/session-schedule-cadence.ts';
 import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
@@ -23,7 +27,7 @@ function nextRunAfter(
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, nextRunAt } = schedule;
   const anchor =
-    schedule.sourceKind === 'reminder' &&
+    (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder') &&
     cadence.kind === 'every' &&
     outcome !== 'progress' &&
     nextRunAt !== null &&
@@ -118,7 +122,10 @@ export class SessionScheduleRunWriter {
   private readonly schedules: SessionScheduleRepository;
   private readonly jobs: JobQueueRepository;
 
-  constructor(db: Database, changes?: Pick<ReactiveDatabase, 'notifyChange'>) {
+  constructor(
+    private readonly db: Database,
+    changes?: Pick<ReactiveDatabase, 'notifyChange'>
+  ) {
     this.schedules = new SessionScheduleRepository(db, changes);
     this.jobs = new JobQueueRepository(db);
   }
@@ -126,6 +133,37 @@ export class SessionScheduleRunWriter {
   start(id: string, job: DueJob, now: number): SessionSchedule | null {
     if (!this.schedules.dispatchCurrent(this.jobs, id, job.id, job.claimToken)) return null;
     return startRun(this.schedules, id, job, now);
+  }
+
+  notify(id: string, jobId: string, claimToken: string | null, now: number) {
+    const schedule = this.schedules.get(id);
+    if (
+      !claimToken ||
+      schedule?.sourceKind !== 'direct_reminder' ||
+      schedule.nextRunAt === null ||
+      schedule.nextRunAt > now ||
+      !this.schedules.dispatchCurrent(this.jobs, id, jobId, claimToken)
+    )
+      return { outcome: 'superseded' as const };
+    const conversationId = new NeoRepository(this.db).readConversationId();
+    if (!conversationId || reminderOwner(schedule) !== 'neo:' + conversationId) {
+      if (!this.skip(schedule, 'target_gone', jobId, claimToken, now))
+        throw new Error('Direct reminder lost its claim');
+      return { outcome: 'target_gone' as const };
+    }
+    const slot = schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
+    const messageId = neoDerivedId(JSON.stringify(['direct_reminder', conversationId, id, slot]));
+    const receipt = new NeoPublicationRepository(this.db).append({
+      conversationId,
+      publicationId: messageId,
+      verbatim: true,
+      fullText: schedule.note,
+      links: [],
+    });
+    if (!receipt.accepted) throw new Error('Direct reminder refused: ' + receipt.reason);
+    if (!this.finish({ schedule, outcome: 'fired', digest: null, messageId, now }))
+      throw new Error('Direct reminder failed to advance');
+    return { outcome: 'fired' as const, conversationId };
   }
 
   skip(
@@ -175,5 +213,5 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
   'session.schedule.run.write',
   'write',
   SessionScheduleRunWriter,
-  ['start', 'skip', 'finish', 'progress', 'remove'] as const
+  ['start', 'skip', 'finish', 'progress', 'remove', 'notify'] as const
 );
