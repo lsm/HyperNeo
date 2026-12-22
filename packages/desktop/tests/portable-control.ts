@@ -5,6 +5,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDesktopAppHealth } from '../../daemon/src/lib/desktop/app-build.ts';
+import { connectDesktopHost } from '../../daemon/src/lib/desktop/host-transport.ts';
 import { ask } from '../../daemon/src/lib/desktop/target-broker.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'control-'));
@@ -29,6 +30,13 @@ try {
     (await readDesktopAppHealth(root, process.env.HYPERNEO_BUILD_COMMIT ?? ''))?.matchesDaemon,
     true
   );
+  const controller = new AbortController();
+  const pending = connectDesktopHost(root, controller.signal);
+  await once(pending, 'connect');
+  const aborted = once(pending, 'error', { signal: AbortSignal.timeout(1000) });
+  controller.abort();
+  assert.equal((await aborted)[0].name, 'AbortError');
+  assert.equal(pending.destroyed, true);
   const reply = await ask(root, { action: 'dispatch', tool: 'click', callId: 'probe' }, 2000);
   assert.deepEqual(JSON.parse(reply ?? 'null').result, {
     call_id: 'probe',
@@ -38,7 +46,7 @@ try {
     bundle_id: null,
     class: null,
   });
-  console.log('stale=refused build=matched clicks=0');
+  console.log('stale=refused build=matched aborted=true clicks=0');
 } finally {
   host.stdin.end('stop\n');
   const [code] = await exit;
