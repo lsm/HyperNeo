@@ -271,6 +271,45 @@ describe('session schedules', () => {
     expect(scheduler.repo.get(schedule.id)?.status).toBe('active');
   });
 
+  test('only the local user can confirm the original overdue slot at resume time', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = Date.now() - 60_000;
+    const schedule = scheduler.create(
+      {
+        target,
+        sourceKind: 'reminder',
+        sourceId: 'late',
+        note: 'Call back',
+        cadence: { kind: 'once', at },
+        nudgeEvery: 1,
+        createdBySession: neo.sessionId!,
+      },
+      at - 60_000
+    );
+    const input = { scheduleId: schedule.id };
+    expect(await call('schedule.session.pause', input, human)).toMatchObject({ ok: true });
+    const resume = 'schedule.session.resume';
+    const confirmed = { ...input, confirmOverdueAt: at };
+    expect(await call(resume, input, human)).toMatchObject({ ok: false, overdueAt: at });
+    expect(await call(resume, { ...input, confirmOverdueAt: at + 1 }, human)).toMatchObject({
+      ok: false,
+    });
+    for (const attempt of [input, confirmed]) {
+      expect(await call(resume, attempt, neo)).toEqual({
+        ok: false,
+        reason: 'overdue: only the local user can confirm this reminder.',
+      });
+    }
+    expect(await call(resume, input, { ...neo, sessionId: 'neo:other' })).toEqual({
+      ok: false,
+      reason: 'not_found: no such schedule.',
+    });
+    expect(scheduler.repo.get(schedule.id)?.status).toBe('paused');
+    expect(pending()).toEqual([]);
+    expect(await call(resume, confirmed, human)).toMatchObject({ ok: true });
+    expect(pending()).toHaveLength(1);
+  });
+
   test('pause drops the queued wake, resume queues one from now, delete removes both', async () => {
     reserveNeoConversation(db, 'root', 1);
     const { schedule } = (await call('schedule.session.create', {
