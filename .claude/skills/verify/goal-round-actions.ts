@@ -29,6 +29,8 @@ const until = async <T>(read: () => T | null | undefined | false, what: string):
   for (let i = 0; i < 100; i++) { const value = read(); if (value) return value; await new Promise((r) => setTimeout(r, 100)); }
   throw new Error(`timed out waiting for ${what}`);
 };
+const network = globalThis.fetch;
+globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 try {
   app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableGoalProcessing: true, disableWorktrees: true }, verbose: false });
   assert.notEqual(app.server.port, 8399);
@@ -70,8 +72,13 @@ try {
   });
   evidence.unconfirmed = unconfirmed;
   assert(!unconfirmed.accepted && unconfirmed.reason.startsWith('met_needs_confirm:'), JSON.stringify(unconfirmed));
-  const handed = await roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
-  assert(handed.accepted, JSON.stringify(handed));
+  const submit = () => roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
+  const attempts = await Promise.all([submit(), submit(), submit()]);
+  evidence.attempts = attempts;
+  assert.equal(attempts.filter(reply => reply.accepted).length, 1, JSON.stringify(attempts));
+  assert.equal(attempts.filter(reply => !reply.accepted && reply.reason.startsWith('round_closed:')).length, 2);
+  assert.equal(steps().length, 1);
+  const handed = attempts.find(reply => reply.accepted);
   const again = await roundCall('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x', measure: unknown });
   assert(!again.accepted && again.reason.startsWith('round_closed'), JSON.stringify(again));
   const held = await until(() => steps()[0]?.note.startsWith('ask_not_accepted') && steps()[0], 'the held submit');
@@ -95,6 +102,8 @@ try {
   const taken = await until(() => steps()[0]?.sinkRef && steps()[0], 'the re-run submit after yes');
   const todo = asks.getTodo(taken.sinkRef);
   assert.equal(todo?.check?.params.stepId, taken.id);
+  assert.equal(asks.listTodos('goal-ask').length, 1);
+  console.log('PASS: three concurrent calls produced one step and one todo');
   evidence.taken = { step: taken, todo: { id: todo?.id, title: todo?.title, check: todo?.check } };
 
   const asked = await roundCall('goal.round.ask', { roundId: r2, revision: read2.revision, note: 'Which city?', summary: 'Three users pay; pricing is out.', question: 'Which city do we sell in first?', measure: unknown });
@@ -198,4 +207,5 @@ try {
 } finally {
   writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
   await transport?.close(); await app?.cleanup();
+  globalThis.fetch = network;
 }
