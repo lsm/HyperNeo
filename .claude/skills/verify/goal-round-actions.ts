@@ -38,7 +38,7 @@ try {
   for (const name of ['goal.round.step', 'goal.round.ask', 'goal.round.wait', 'goal.round.complete']) assert((await call('operations.describe', { name })).found, `${name} is not registered`);
   const sessionId = (await call('neo.open')).sessionId; assert(sessionId);
   const db = app.db.getDatabase();
-  const { id: goalId } = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' }, Date.now());
+  const { id: goalId } = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.', stepLimit: 1 }, Date.now());
   const schedules = () => db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId);
   const schedulesAtStart = schedules();
   const asks = new NeoAskTodoRepository(db);
@@ -84,6 +84,12 @@ try {
   assert(!stale.accepted && stale.reason.startsWith('goal_changed'), JSON.stringify(stale));
   const cap = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision, note: 'x', summary: 'x', measure: unknown, steps: [draft('A'), draft('B'), draft('C')] });
   assert(!cap.accepted && cap.reason.startsWith('too_many_open_steps'), JSON.stringify(cap));
+  const extra = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision, note: 'Try another step.', summary: 'Two steps.', measure: unknown, steps: [draft('Extra')] });
+  evidence.extra = extra;
+  assert(!extra.accepted && extra.reason.startsWith('step_limit:'), JSON.stringify(extra));
+  assert.equal(steps().length, 1);
+  assert.match(read2.brief, /Steps remaining: 0 of 1/);
+  console.log('PASS: a held step reserved the only slot; a second round could not add another');
   const answered = await call('neo.question.answer', { questionId: proposalQuestionId('goal-ask'), answer: 'yes' });
   evidence.answered = answered;
   const taken = await until(() => steps()[0]?.sinkRef && steps()[0], 'the re-run submit after yes');

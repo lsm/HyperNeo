@@ -27,7 +27,10 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 const cardJob: OperationCaller = { source: 'internal', role: 'neo' };
 const planner: OperationCaller = { source: 'mcp', sessionId: 'round-session', role: 'neo' };
 
-function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref: 'todo-1' })) {
+function setup(
+  receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref: 'todo-1' }),
+  stepLimit?: number
+) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -35,11 +38,13 @@ function setup(receipt: (step: GoalStepSubmit) => GoalSinkReceipt = () => ({ ref
   const rounds = new GoalRoundRepository(db);
   const steps = new GoalStepRepository(db);
   const jobs = new JobQueueRepository(db);
-  const goal = goals.create(
-    'neo:root',
-    { title: 'Ten paying users', summary: 'Three pay.', doneTest: 'Ten invoices paid.' },
-    1
-  );
+  const initial = {
+    title: 'Ten paying users',
+    summary: 'Three pay.',
+    doneTest: 'Ten invoices paid.',
+    stepLimit,
+  };
+  const goal = goals.create('neo:root', initial, 1);
   db.prepare(
     `UPDATE neo_goals SET sink = '{"id":"fake","settings":{"lane":"a"}}' WHERE id = ?`
   ).run(goal.id);
@@ -207,6 +212,49 @@ describe('goal.round.step', () => {
       expect(refused.reason).toStartWith('goal_changed');
       expect(goals.get(goal.id)!.summary).toBe('Three pay.');
       expect(await steps.listForGoal(goal.id)).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a batch must fit the remaining allowance and a failed step still counts', async () => {
+    const { db, round, act, draft, deliver, submitted, call } = setup(
+      () => ({ reason: 'Unavailable' }),
+      1
+    );
+    try {
+      const first = round();
+      const over = await act('goal.round.step', first, { steps: [draft('A'), draft('B')] });
+      expect(over.reason).toStartWith('step_limit:');
+      await deliver();
+      expect(submitted).toHaveLength(0);
+      const submit = () => act('goal.round.step', first, { steps: [draft('A')] });
+      expect((await Promise.all([submit(), submit()])).filter((r) => r.accepted)).toHaveLength(1);
+      await deliver();
+      expect(submitted).toHaveLength(1);
+      const next = round();
+      expect((await call('goal.round.brief', { roundId: next })).brief).toContain(
+        'Steps remaining: 0 of 1'
+      );
+      const retry = await act('goal.round.step', next, { steps: [draft('Retry')] });
+      expect(retry.reason).toStartWith('step_limit:');
+      await deliver();
+      expect(submitted).toHaveLength(1);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('zero steps still allows the planner to ask for a decision', async () => {
+    const { db, round, act, draft } = setup(undefined, 0);
+    try {
+      const id = round();
+      expect((await act('goal.round.step', id, { steps: [draft('A')] })).reason).toStartWith(
+        'step_limit:'
+      );
+      expect(
+        (await act('goal.round.ask', id, { question: 'How should we proceed?' })).accepted
+      ).toBe(true);
     } finally {
       db.close();
     }

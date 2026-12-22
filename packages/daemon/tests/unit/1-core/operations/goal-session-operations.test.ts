@@ -188,6 +188,30 @@ describe('goal creation from an ask', () => {
     }
   );
 
+  test('a step allowance survives reads and cannot be raised on retry or update', async () => {
+    const { db, call } = setup();
+    try {
+      const local = { ...human, principal: 'local' };
+      const request = {
+        ...draft,
+        ownerSessionId: 'neo:root',
+        newMatterId: crypto.randomUUID(),
+        mandateRef: 'mandate.md',
+        mandateRev: 'one',
+        stepLimit: 0,
+      };
+      const created = await call('goal.session.create', request, local);
+      const goalId = created.goal.id;
+      expect(
+        (await call('goal.session.create', { ...request, stepLimit: 2 }, local)).accepted
+      ).toBe(false);
+      expect(() => call('goal.session.update', { goalId, stepLimit: 2 })).toThrow();
+      expect((await call('goal.session.get', { goalId })).goal.stepLimit).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
+
   test('only the local user can start a new matter and retry one accepted goal', async () => {
     const { db, call, audited, started, statusChanges } = setup();
     try {
