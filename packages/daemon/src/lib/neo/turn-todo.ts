@@ -13,8 +13,13 @@ export function turnKeyTodos(
   return [...new Set([turn.id, ...turn.inputs].flatMap((id) => keys[id] ?? []))];
 }
 
-export const continuesPreviousTurn = (adapter: string) =>
-  adapter === 'claude-code' || adapter === 'claude-desktop';
+export const readsFullTurnHistory = (adapter: string) =>
+  adapter === 'claude-code' || adapter === 'claude-desktop' || adapter === 'codex-desktop';
+
+export const continuesPreviousTurn = (adapter: string, turn: { inputs: readonly string[] }) =>
+  adapter === 'claude-code' ||
+  adapter === 'claude-desktop' ||
+  (adapter === 'codex-desktop' && !turn.inputs.length);
 
 export function planTurnTodo(
   turn: { id: string; inputs: readonly string[] },

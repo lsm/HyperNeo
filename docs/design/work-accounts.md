@@ -387,6 +387,12 @@ These limits replace the first limit above for Claude workers:
   proof. A human message about other work is charged to that todo.
 - A compaction on an adapter that returns no turn id still has no todo.
 
+**Turn-end compaction (Codex).** The daemon compacts an idle Codex worker at the end of a turn
+that filled the context. That compaction turn has no input and no delivery or compaction fact
+names it. A Codex Desktop turn with no input takes the todo of the same worker's previous turn,
+as rule C does for Claude. A Codex turn with an input is unchanged. The facts read loads Codex
+workers' turns from their first one for the same reason.
+
 ### Steps
 
 One PR per step, from `dev`, in order, failing tests first.

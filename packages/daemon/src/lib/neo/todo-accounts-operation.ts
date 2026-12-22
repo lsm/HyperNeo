@@ -72,7 +72,7 @@ function assembleAccounts(
     const assigned = planTurnTodo(
       turn,
       facts.attribution[key]!,
-      continuesPreviousTurn(ref.adapter) ? previous.get(key) : null
+      continuesPreviousTurn(ref.adapter, turn) ? previous.get(key) : null
     );
     previous.set(key, assigned);
     if (assigned) {
