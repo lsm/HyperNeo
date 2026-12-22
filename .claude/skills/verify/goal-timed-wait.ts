@@ -10,7 +10,7 @@ import { GoalRoundRepository } from '../../../packages/daemon/src/storage/reposi
 import { GoalStepRepository } from '../../../packages/daemon/src/storage/repositories/goal-step-repository.ts';
 import { JobQueueRepository } from '../../../packages/daemon/src/storage/repositories/job-queue-repository.ts';
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
-import { MessageHub, summarizeGoal, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { type GoalSummary, MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -124,14 +124,16 @@ try {
   assert(await rounds.end(early.roundId, 'early-end', null, Date.now()));
   const reading = async () => {
     const goal = goals.get(early.goalId)!;
-    const snapshot = await call<Omit<Parameters<typeof summarizeGoal>[0], 'goal' | 'actionableCardIds' | 'now'>>(
+    const snapshot = await call<{ summary: GoalSummary; rounds: { measure: unknown; observedRevision: number }[] }>(
       'goal.state.get', { goalId: goal.id }
     );
-    const { reading } = summarizeGoal({ ...snapshot, goal, actionableCardIds: new Set(), now: Date.now() });
-    return { revision: goal.revision, observedRevision: snapshot.rounds.find(r => r.measure)?.observedRevision, reading };
+    const { reading, next } = snapshot.summary;
+    return { next, revision: goal.revision, observedRevision: snapshot.rounds.find(r => r.measure)?.observedRevision, reading };
   };
   const saved = await reading();
   evidence.saved = saved;
+  assert.equal(saved.next.kind, 'waiting_time');
+  if (saved.next.kind === 'waiting_time') assert.equal(saved.next.until, tomorrow);
   assert.equal(saved.reading?.observed, 'Three weekly users.', JSON.stringify(saved));
   const parked = await state(early.goalId);
   assert.equal(parked.place, 'wait');
