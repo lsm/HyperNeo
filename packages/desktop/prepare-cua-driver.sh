@@ -1,16 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 
-release=hyperneo-cua-driver-v0.77.0-5
-archive=hyperneo-cua-driver-0.77.0-5-darwin-universal
-archive_sha256=55198d1f3fd703eaf2ad3b50f9f0997d00fbf55671715da77669a5791e6094b5
-driver_sha256=962bdf850f88f6cbda547de6dbe2781b900c8ca278046469b23d2f6cc0532dc3
+release=hyperneo-cua-driver-v0.77.0-6
+archive=sprint-0.1.2-cua-0.77.0-darwin-universal
+archive_sha256=5b42a3094f145c347303bc9e661f18e0a654eac5f934fcbc8c1c3f8311cbe2d2
+driver_sha256=aa3ac6b7812af63a5e98c147af04f7196bf8911441b91ccb2a7d9ef3a046d162
 
 if [[ -n "${HYPERNEO_SPRINT_ARCHIVE+x}" ]]; then
-    : "${HYPERNEO_SPRINT_ARCHIVE:?expected the Sprint evaluation archive}"
-    archive=sprint-0.1.1-cua-0.77.0-darwin-universal
-    archive_sha256=0faedd324ba02c7f342a32644b2510f581a51534162101461895da1a9ff3212a
-    driver_sha256=4c6eb9cb002fc621d341cf0cded9b4d742dd81339a7188973ada8304618d8d0b
+    : "${HYPERNEO_SPRINT_ARCHIVE:?expected the Sprint archive}"
 fi
 
 verify_driver() {
@@ -43,15 +40,12 @@ if [[ "${digest%% *}" != "$archive_sha256" ]]; then
 fi
 
 tar -xzf "$staging/driver.tgz" -C "$staging" \
-    "$archive/cua-driver" "$archive/LICENSE" "$archive/THIRD_PARTY_NOTICES.md"
+    "$archive/cua-driver" "$archive/LICENSE" "$archive/NOTICE" "$archive/THIRD_PARTY_NOTICES.md"
 source_dir="$staging/$archive"
 verify_driver "$source_dir/cua-driver"
 
-if [[ -n "${HYPERNEO_SPRINT_ARCHIVE:-}" ]]; then
-    tar -xzf "$staging/driver.tgz" -C "$staging" "$archive/NOTICE"
-    printf '\n\n' >> "$source_dir/THIRD_PARTY_NOTICES.md"
-    cat "$source_dir/NOTICE" >> "$source_dir/THIRD_PARTY_NOTICES.md"
-fi
+printf '\n\n' >> "$source_dir/THIRD_PARTY_NOTICES.md"
+cat "$source_dir/NOTICE" >> "$source_dir/THIRD_PARTY_NOTICES.md"
 
 mkdir -p "$binaries"
 install -m 755 "$source_dir/cua-driver" "$binaries/cua-driver"

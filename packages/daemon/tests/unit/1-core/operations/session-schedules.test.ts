@@ -663,6 +663,88 @@ describe('session schedules', () => {
     expect(scheduler.repo.get(schedule.id)?.status).toBe('active');
   });
 
+  function pausedReminder() {
+    reserveNeoConversation(db, 'root', 1);
+    const row = scheduler.create({
+      target,
+      sourceKind: 'reminder',
+      sourceId: 'resume',
+      note: 'Call',
+      cadence: { kind: 'every', everyMs: 60000 },
+      nudgeEvery: 1,
+      createdBySession: 'neo:root',
+    });
+    return scheduler.pause(row)!;
+  }
+
+  test('concurrent resumes commit one matching wake', async () => {
+    const { id } = pausedReminder();
+    const resume = () => call('schedule.session.resume', { scheduleId: id }, human);
+    const results = await Promise.all([resume(), resume()]);
+    expect(results.filter((result) => (result as { ok: boolean }).ok)).toHaveLength(1);
+    const active = scheduler.repo.get(id)!;
+    expect(active.status).toBe('active');
+    if (!active.pendingJobId || active.nextRunAt === null) throw new Error('Missing wake');
+    expect(pending()).toEqual([{ scheduleId: id, runAt: active.nextRunAt }]);
+    expect(jobs.getJob(active.pendingJobId)?.runAt).toBe(active.nextRunAt);
+  });
+
+  test('resume rolls back a wake when the status update fails', async () => {
+    const row = pausedReminder();
+    db.exec(
+      "CREATE TRIGGER reject_resume BEFORE UPDATE OF status ON session_schedules BEGIN SELECT RAISE(ABORT, 'cannot resume'); END"
+    );
+    await expect(
+      gatewayFor(db).call(sessionScheduleRunWrites, 'resume', row, null)
+    ).rejects.toThrow('cannot resume');
+    expect(scheduler.repo.get(row.id)).toEqual(row);
+    expect(pending()).toEqual([]);
+  });
+
+  test('a one-off that expires before the write still needs confirmation', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = Date.now() - 1000;
+    const row = scheduler.create(
+      {
+        target,
+        sourceKind: 'reminder',
+        sourceId: 'crossing',
+        note: 'Call',
+        cadence: { kind: 'once', at },
+        nudgeEvery: 1,
+        createdBySession: 'neo:root',
+      },
+      at - 60000
+    );
+    const paused = scheduler.pause(row)!;
+    expect(await gatewayFor(db).call(sessionScheduleRunWrites, 'resume', paused, null)).toEqual({
+      overdueAt: at,
+    });
+    expect(await call('schedule.session.resume', { scheduleId: row.id }, human)).toMatchObject({
+      ok: false,
+      overdueAt: at,
+    });
+    expect(pending()).toEqual([]);
+  });
+
+  test('resume refuses stale revisions and a replaced conversation at commit time', async () => {
+    const row = pausedReminder();
+    const gateway = gatewayFor(db);
+    expect(
+      await gateway.call(
+        sessionScheduleRunWrites,
+        'resume',
+        { ...row, updatedAt: row.updatedAt - 1 },
+        null
+      )
+    ).toBeNull();
+    db.exec('DELETE FROM neo_conversation');
+    reserveNeoConversation(db, 'other', 2);
+    expect(await gateway.call(sessionScheduleRunWrites, 'resume', row, null)).toBeNull();
+    expect(scheduler.repo.get(row.id)).toEqual(row);
+    expect(pending()).toEqual([]);
+  });
+
   test('only the local user can confirm the original overdue slot at resume time', async () => {
     reserveNeoConversation(db, 'root', 1);
     const at = Date.now() - 60_000;
