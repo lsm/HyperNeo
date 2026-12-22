@@ -353,23 +353,8 @@ export class GitHubService {
     log.info('Repository removed', { owner, repo });
   }
 
-  getPolledRepositories(): Array<{ owner: string; repo: string }> {
-    if (!this.pollingService) {
-      return [];
-    }
-    return this.pollingService.getRepositories();
-  }
-
-  getFilterConfigManager(): FilterConfigManager {
-    return this.filterConfigManager;
-  }
-
   isRunning(): boolean {
     return this.pollingService?.isRunning() ?? !!this.webhookHandler;
-  }
-
-  hasWebhookHandler(): boolean {
-    return !!this.webhookHandler;
   }
 
   isPolling(): boolean {
