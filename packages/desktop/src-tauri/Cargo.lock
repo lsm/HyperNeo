@@ -2565,7 +2565,7 @@ dependencies = [
 
 [[package]]
 name = "hyperneo-desktop"
-version = "0.71.0"
+version = "0.72.0"
 dependencies = [
  "base64 0.23.1",
  "cc",
