@@ -313,6 +313,8 @@ describe('root Neo system prompt', () => {
   test('appends the pack briefing only when packs are enabled', () => {
     const coding = neoPrompt(neoSettingsPackBriefs());
     expect(coding.startsWith(`${NEO_ROOT_PROMPT}\n\nDomain packs carry the field`)).toBe(true);
+    expect(coding).toContain('Assign agent reviews only through neo.coding.assign');
+    expect(NEO_PACK_CODING_INSTRUCTIONS).toContain('only through `neo.coding.assign`');
     expect(coding).not.toContain(NEO_PACK_CODING_INSTRUCTIONS);
     expect(coding).toContain('load its guidance skill: coding-pack.');
     expect(NEO_PACK_CODING_INSTRUCTIONS).toContain('never sleep or poll gh');
