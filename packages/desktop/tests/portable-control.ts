@@ -21,10 +21,13 @@ try {
   const advertise = (startedAt: number) =>
     writeFileSync(join(root, 'runtime.json'), JSON.stringify({ pid: process.pid, startedAt }));
   advertise(Date.now() - 120000);
-  assert.equal(
-    JSON.parse((await ask(root, { action: 'build' }, 2000)) ?? 'null')?.error,
-    'not_daemon'
-  );
+  const stale = connectDesktopHost(root, AbortSignal.timeout(2000));
+  let refusal = '';
+  for await (const chunk of stale) {
+    refusal += chunk.toString();
+    if (refusal.includes('\n')) break;
+  }
+  assert.deepEqual(JSON.parse(refusal), { ok: false, error: 'not_daemon' });
   advertise(Date.now());
   assert.equal(
     (await readDesktopAppHealth(root, process.env.HYPERNEO_BUILD_COMMIT ?? ''))?.matchesDaemon,
