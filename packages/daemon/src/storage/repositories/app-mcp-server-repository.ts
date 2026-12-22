@@ -10,56 +10,49 @@ import type {
   UpdateAppMcpServerRequest,
 } from '@hyperneo/shared';
 import type { ReactiveDatabase } from '../reactive-database.ts';
-import type { SQLiteValue } from '../types.ts';
+import { flag, omittable, omittableJson, rowTable, text } from './row-table.ts';
 
 const VALID_SOURCE_TYPES = new Set<AppMcpServerSourceType>(['stdio', 'sse', 'http']);
 const VALID_SOURCES = new Set<AppMcpServerSource>(['builtin', 'user', 'imported']);
 
-interface AppMcpServerRow {
-  id: string;
-  name: string;
-  description: string | null;
-  source_type: string;
-  command: string | null;
-  args: string | null;
-  env: string | null;
-  url: string | null;
-  headers: string | null;
-  enabled: number;
-  source: string | null;
-  source_path: string | null;
-  last_attach_error: string | null;
-  created_at: number | null;
-  updated_at: number | null;
-  auth: string | null;
-}
+const ORDER = 'ORDER BY created_at IS NULL, created_at ASC';
+const EDITABLE = {
+  name: 'ifDefined',
+  description: 'ifPresent',
+  sourceType: 'ifDefined',
+  command: 'ifPresent',
+  args: 'ifPresent',
+  env: 'ifPresent',
+  url: 'ifPresent',
+  headers: 'ifPresent',
+  enabled: 'ifDefined',
+  source: 'ifDefined',
+  sourcePath: 'ifPresent',
+} as const;
+
+const serverTable = (db: BunDatabase) =>
+  rowTable<AppMcpServer>(db, 'app_mcp_servers', {
+    id: text,
+    name: text,
+    description: omittable,
+    sourceType: text,
+    command: omittable,
+    args: omittableJson,
+    env: omittableJson,
+    url: omittable,
+    headers: omittableJson,
+    enabled: flag,
+    source: { ...text, read: (stored) => stored ?? 'user' },
+    sourcePath: omittable,
+    lastAttachError: omittable,
+    createdAt: omittable,
+    updatedAt: omittable,
+    auth: omittableJson,
+  });
 
 export interface McpAttachOutcome {
   name: string;
   error: string | null;
-}
-
-function rowToServer(row: AppMcpServerRow): AppMcpServer {
-  const source = (row.source ?? 'user') as AppMcpServerSource;
-
-  return {
-    id: row.id,
-    name: row.name,
-    ...(row.description !== null ? { description: row.description } : {}),
-    sourceType: row.source_type as AppMcpServerSourceType,
-    ...(row.command !== null ? { command: row.command } : {}),
-    ...(row.args !== null ? { args: JSON.parse(row.args) as string[] } : {}),
-    ...(row.env !== null ? { env: JSON.parse(row.env) as Record<string, string> } : {}),
-    ...(row.url !== null ? { url: row.url } : {}),
-    ...(row.headers !== null ? { headers: JSON.parse(row.headers) as Record<string, string> } : {}),
-    enabled: row.enabled === 1,
-    source,
-    ...(row.source_path !== null ? { sourcePath: row.source_path } : {}),
-    ...(row.last_attach_error !== null ? { lastAttachError: row.last_attach_error } : {}),
-    ...(row.created_at !== null ? { createdAt: row.created_at } : {}),
-    ...(row.updated_at !== null ? { updatedAt: row.updated_at } : {}),
-    ...(row.auth ? { auth: JSON.parse(row.auth) as AppMcpServerAuth } : {}),
-  };
 }
 
 function validateSourceType(sourceType: string): void {
@@ -88,20 +81,17 @@ function validateSource(source: string): void {
 }
 
 export class AppMcpServerRepository {
+  private readonly servers: ReturnType<typeof serverTable>;
+
   constructor(
     private db: BunDatabase,
     private reactiveDb: Pick<ReactiveDatabase, 'notifyChange'>
-  ) {}
+  ) {
+    this.servers = serverTable(db);
+  }
 
   isNameTaken(name: string, excludeId?: string): boolean {
-    if (excludeId) {
-      const row = this.db
-        .prepare(`SELECT 1 FROM app_mcp_servers WHERE name = ? AND id != ?`)
-        .get(name, excludeId);
-      return row !== null;
-    }
-    const row = this.db.prepare(`SELECT 1 FROM app_mcp_servers WHERE name = ?`).get(name);
-    return row !== null;
+    return this.servers.taken('name', name, excludeId);
   }
 
   create(req: CreateAppMcpServerRequest): AppMcpServer {
@@ -118,84 +108,57 @@ export class AppMcpServerRepository {
     const id = generateUUID();
     const now = Date.now();
 
-    this.db
-      .prepare(
-        `INSERT INTO app_mcp_servers
-          (id, name, description, source_type, command, args, env, url, headers, enabled, source, source_path, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-      )
-      .run(
-        id,
-        req.name,
-        req.description ?? null,
-        req.sourceType,
-        req.command ?? null,
-        req.args !== undefined ? JSON.stringify(req.args) : null,
-        req.env !== undefined ? JSON.stringify(req.env) : null,
-        req.url ?? null,
-        req.headers !== undefined ? JSON.stringify(req.headers) : null,
-        (req.enabled ?? true) ? 1 : 0,
-        source,
-        req.sourcePath ?? null,
-        now,
-        now
-      );
+    this.servers.insert({
+      id,
+      name: req.name,
+      description: req.description,
+      sourceType: req.sourceType,
+      command: req.command,
+      args: req.args,
+      env: req.env,
+      url: req.url,
+      headers: req.headers,
+      enabled: req.enabled ?? true,
+      source,
+      sourcePath: req.sourcePath,
+      createdAt: now,
+      updatedAt: now,
+    });
 
     this.reactiveDb.notifyChange('app_mcp_servers');
     return this.get(id)!;
   }
 
   listBySourcePath(sourcePath: string): AppMcpServer[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM app_mcp_servers WHERE source_path = ? AND source = 'imported'`)
-      .all(sourcePath) as AppMcpServerRow[];
-    return rows.map(rowToServer);
+    return this.servers.list(`WHERE source_path = ? AND source = 'imported'`, sourcePath);
   }
 
   listImported(): AppMcpServer[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM app_mcp_servers WHERE source = 'imported'`)
-      .all() as AppMcpServerRow[];
-    return rows.map(rowToServer);
+    return this.servers.list(`WHERE source = 'imported'`);
   }
 
   getImportedByPathAndName(sourcePath: string, name: string): AppMcpServer | null {
-    const row = this.db
-      .prepare(
-        `SELECT * FROM app_mcp_servers WHERE source = 'imported' AND source_path = ? AND name = ?`
-      )
-      .get(sourcePath, name) as AppMcpServerRow | undefined;
-    return row ? rowToServer(row) : null;
+    return this.servers.find(
+      `source = 'imported' AND source_path = ? AND name = ?`,
+      sourcePath,
+      name
+    );
   }
 
   get(id: string): AppMcpServer | null {
-    const row = this.db.prepare(`SELECT * FROM app_mcp_servers WHERE id = ?`).get(id) as
-      | AppMcpServerRow
-      | undefined;
-    return row ? rowToServer(row) : null;
+    return this.servers.find('id = ?', id);
   }
 
   getByName(name: string): AppMcpServer | null {
-    const row = this.db.prepare(`SELECT * FROM app_mcp_servers WHERE name = ?`).get(name) as
-      | AppMcpServerRow
-      | undefined;
-    return row ? rowToServer(row) : null;
+    return this.servers.find('name = ?', name);
   }
 
   list(): AppMcpServer[] {
-    const rows = this.db
-      .prepare(`SELECT * FROM app_mcp_servers ORDER BY created_at IS NULL, created_at ASC`)
-      .all() as AppMcpServerRow[];
-    return rows.map(rowToServer);
+    return this.servers.list(ORDER);
   }
 
   listEnabled(): AppMcpServer[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM app_mcp_servers WHERE enabled = 1 ORDER BY created_at IS NULL, created_at ASC`
-      )
-      .all() as AppMcpServerRow[];
-    return rows.map(rowToServer);
+    return this.servers.list(`WHERE enabled = 1 ${ORDER}`);
   }
 
   validateUpdate(id: string, updates: Omit<UpdateAppMcpServerRequest, 'id'>): void {
@@ -231,63 +194,14 @@ export class AppMcpServerRepository {
   ): AppMcpServer | null {
     this.validateUpdate(id, updates);
 
-    const now = Date.now();
-    const fields: string[] = [];
-    const values: SQLiteValue[] = [];
+    const { sets, values } = this.servers.changes(updates, EDITABLE);
+    if (clearAuth) sets.push('auth = NULL');
 
-    if (updates.name !== undefined) {
-      fields.push('name = ?');
-      values.push(updates.name);
-    }
-    if ('description' in updates) {
-      fields.push('description = ?');
-      values.push(updates.description ?? null);
-    }
-    if (updates.sourceType !== undefined) {
-      fields.push('source_type = ?');
-      values.push(updates.sourceType);
-    }
-    if ('command' in updates) {
-      fields.push('command = ?');
-      values.push(updates.command ?? null);
-    }
-    if ('args' in updates) {
-      fields.push('args = ?');
-      values.push(updates.args !== undefined ? JSON.stringify(updates.args) : null);
-    }
-    if ('env' in updates) {
-      fields.push('env = ?');
-      values.push(updates.env !== undefined ? JSON.stringify(updates.env) : null);
-    }
-    if ('url' in updates) {
-      fields.push('url = ?');
-      values.push(updates.url ?? null);
-    }
-    if ('headers' in updates) {
-      fields.push('headers = ?');
-      values.push(updates.headers !== undefined ? JSON.stringify(updates.headers) : null);
-    }
-    if (updates.enabled !== undefined) {
-      fields.push('enabled = ?');
-      values.push(updates.enabled ? 1 : 0);
-    }
-    if (clearAuth) fields.push('auth = NULL');
-    if (updates.source !== undefined) {
-      fields.push('source = ?');
-      values.push(updates.source);
-    }
-    if ('sourcePath' in updates) {
-      fields.push('source_path = ?');
-      values.push(updates.sourcePath ?? null);
-    }
-
-    if (fields.length > 0) {
-      fields.push('last_attach_error = ?');
-      values.push(null);
-      fields.push('updated_at = ?');
-      values.push(now);
+    if (sets.length > 0) {
+      sets.push('last_attach_error = NULL', 'updated_at = ?');
+      values.push(Date.now());
       const urlProvided = 'url' in updates;
-      const statement = `UPDATE app_mcp_servers SET ${fields.join(', ')} WHERE id = ? AND`;
+      const statement = `UPDATE app_mcp_servers SET ${sets.join(', ')} WHERE id = ? AND`;
       const result = replaceOAuthUrl
         ? this.db
             .prepare(`${statement} source_type = 'http' AND json_extract(auth, '$.active') = 0`)

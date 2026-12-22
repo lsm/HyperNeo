@@ -1,7 +1,11 @@
 import type { Database } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
 
-type Cell = { read(stored: unknown): unknown; write(value: unknown): SQLiteValue };
+type Cell = {
+  read(stored: unknown): unknown;
+  write(value: unknown): SQLiteValue;
+  omitNull?: true;
+};
 type Row = Record<string, unknown>;
 
 const orNull = (value: unknown) => (value ?? null) as SQLiteValue;
@@ -11,6 +15,13 @@ export const flag: Cell = { read: (stored) => stored === 1, write: (value) => (v
 export const json: Cell = {
   read: (stored) => JSON.parse(stored as string),
   write: (value) => JSON.stringify(value),
+};
+
+export const omittable: Cell = { ...text, omitNull: true };
+export const omittableJson: Cell = {
+  read: json.read,
+  write: (value) => (value === undefined ? null : JSON.stringify(value)),
+  omitNull: true,
 };
 
 const snake = (name: string) => name.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`);
@@ -27,7 +38,9 @@ export function rowTable<T extends object>(
   }));
   const decode = (row: unknown) =>
     Object.fromEntries(
-      cells.map(({ name, column, read }) => [name, read((row as Row)[column])])
+      cells
+        .filter(({ column, omitNull }) => !omitNull || (row as Row)[column] != null)
+        .map(({ name, column, read }) => [name, read((row as Row)[column])])
     ) as T;
   const select = (where: string) => db.prepare(`SELECT * FROM ${table} ${where}`);
   return {

@@ -477,7 +477,7 @@
     "db": 54
   },
   "packages/daemon/src/storage/repositories/app-mcp-server-repository.ts": {
-    "db": 30
+    "db": 10
   },
   "packages/daemon/src/storage/repositories/artifact-file-identity.ts": {
     "db": 4
