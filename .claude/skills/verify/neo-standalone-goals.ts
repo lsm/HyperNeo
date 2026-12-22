@@ -28,29 +28,43 @@ async function open() {
 const rpc = (name: string, input: unknown = {}) => new Promise<any>((done, fail) => {
   const id = crypto.randomUUID();
   const timer = setTimeout(() => fail(new Error(`RPC timeout: ${name}`)), 15000);
-  ws!.onmessage = (event) => {
+  const socket = ws!;
+  const receive = (event: MessageEvent) => {
     const reply = JSON.parse(String(event.data));
     if (reply.id !== id && reply.requestId !== id) return;
+    socket.removeEventListener('message', receive);
     clearTimeout(timer); evidence.operations.push({ name, input, reply });
     if (reply.error) fail(new Error(JSON.stringify(reply.error))); else done(reply.data);
   };
-  ws!.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
+  socket.addEventListener('message', receive);
+  socket.send(JSON.stringify({ id, type: 'REQ', sessionId: 'global', method: 'operation.invoke', data: { name, input }, timestamp: new Date().toISOString(), version: '1.0.0' }));
 });
 try {
   await open();
   const ownerSessionId = (await rpc('neo.open')).sessionId;
-  const created = await rpc('goal.session.create', { planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} }, ownerSessionId, title: 'Independent guide', doneTest: 'Guide published' });
-  assert(created.accepted, JSON.stringify(created));
-  const input = { ownerSessionId, goalId: created.goal.id };
   const db = app!.db.getDatabase();
+  const matters = new NeoAskTodoRepository(db);
+  const ask = matters.openMatter({
+    id: 'synthetic-ask', sessionId: ownerSessionId, projectId: null, originMessageId: null,
+    title: 'Guide', request: 'Publish the guide', createdAt: Date.now(),
+  });
+  const create = () => rpc('goal.session.create', {
+    planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+    sink: { id: 'neo.todo', settings: {} }, ownerSessionId, askId: ask.id,
+    title: 'Independent guide', doneTest: 'Guide published',
+  });
+  const replies = await Promise.all([create(), create()]);
+  const accepted = replies.filter((reply) => reply.accepted);
+  assert.equal(accepted.length, 1, JSON.stringify(replies));
+  assert.match(replies.find((reply) => !reply.accepted).reason, /^ask_has_goal:/);
+  const input = { ownerSessionId, goalId: accepted[0].goal.id };
   evidence.storage = {
     spaceGoals: db.prepare('SELECT COUNT(*) AS n FROM space_goals').get(),
     spaceEvents: db.prepare('SELECT COUNT(*) AS n FROM space_goal_events').get(),
     hasNeoGoals: !!db.prepare("SELECT 1 FROM sqlite_master WHERE name='neo_goals'").get(),
   };
   assert.deepEqual(evidence.storage, { spaceGoals: { n: 0 }, spaceEvents: { n: 0 }, hasNeoGoals: true });
-  const ask = new NeoAskTodoRepository(db).openMatter({ id: 'synthetic-ask', sessionId: ownerSessionId, projectId: null, goalId: input.goalId, originMessageId: null, title: 'Goal-owned ask', request: 'Retain this association', createdAt: Date.now() });
-  evidence.ask = { ask: new NeoAskTodoRepository(db).getMatter(ask.id) };
+  evidence.ask = { ask: matters.getMatter(ask.id) };
   assert.equal(evidence.ask.ask.goalId, input.goalId);
   const insert = db.prepare('INSERT INTO goal_journal (id, goal_id, run_id, session_id, done, effect, evidence, worked, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');
   for (let i = 0; i < 10; i++) insert.run(crypto.randomUUID(), input.goalId, `run-${i}`, ownerSessionId, `Cycle ${i}`, 'Reader tried it', '[]', 'Examples', Date.now() + i);
@@ -64,6 +78,11 @@ try {
   evidence.beforeReopen = await rpc('goal.session.get', input);
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
+  const retry = await create();
+  assert.equal(retry.accepted, false);
+  assert.match(retry.reason, /^ask_has_goal:/);
+  const listed = await rpc('goal.session.list', { ownerSessionId, includeClosed: true });
+  assert.deepEqual(listed.goals.map(({ id }: { id: string }) => id), [input.goalId]);
   evidence.reopened = await rpc('goal.session.get', input);
   evidence.reopenedJournal = await rpc('goal.journal.list', input);
   evidence.reopenedAsk = { ask: new NeoAskTodoRepository(app!.db.getDatabase()).getMatter(evidence.ask.ask.id) };
