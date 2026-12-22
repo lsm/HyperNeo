@@ -14,6 +14,7 @@ import { activityStore } from '../lib/activity-store.ts';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { useVisibleTick } from '../hooks/useVisibleTick.ts';
 import { ConfirmModal } from './ui/ConfirmModal.tsx';
+import { ReminderForm } from './ReminderForm.tsx';
 import { Button } from './ui/Button.tsx';
 import { NeoWorkEmpty } from '../neo/NeoWorkEmpty.tsx';
 import { NeoIcon } from '../neo/NeoIcon.tsx';
@@ -480,6 +481,9 @@ function ScheduleStrip({
       >
         {offline}
         {prompt}
+        {!readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
+          <ReminderForm owner={sessionId} disabled={locked} refresh={refresh} />
+        )}
         {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
         {connected && error && (
           <p role="alert" class="py-3 text-danger">
