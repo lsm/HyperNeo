@@ -3,6 +3,7 @@ import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 import { globalSettings, sessions } from '../../lib/state.ts';
 import { Button } from '../ui/Button';
+import { SettingsSection } from './SettingsSection.tsx';
 
 function sessionName(key: string): string | null {
   const [adapter, daemon, ...id] = key.split(':');
@@ -37,29 +38,25 @@ export function NeoMutedSessionsSettings() {
   }
 
   return (
-    <section
-      aria-label="Neo muted sessions"
-      class="mt-4 space-y-3 rounded-xl border border-line bg-surface p-4"
-    >
-      <div>
-        <h4 class="text-[13px] font-semibold text-fg">Muted sessions</h4>
-        <p class="text-xs text-fg-faint mt-0.5">
-          Neo sends no needs-you or failed notices about these sessions. Unmute one to get its
-          notices again.
-        </p>
-      </div>
-      {muted.length ? (
-        <ul class="space-y-2">
-          {muted.map((key) => {
-            const name = sessionName(key);
-            return (
-              <li key={key} class="space-y-1">
-                <div class="flex items-start gap-2 rounded-lg border border-line bg-surface-raised px-3 py-2">
-                  <span class="flex-1 min-w-0">
+    <div role="region" aria-label="Neo muted sessions">
+      <SettingsSection
+        title="Muted sessions"
+        description="Neo sends no needs-you or failed notices about these sessions. Unmute one to get its notices again."
+      >
+        <ul class="st-group">
+          {muted.length ? (
+            muted.map((key) => {
+              const name = sessionName(key);
+              return (
+                <li key={key} class="st-trow items-start">
+                  <span class="min-w-0 flex-1">
                     {name ? (
-                      <span class="block text-sm text-fg-soft break-words">{name}</span>
+                      <span class="block break-words text-[13px] text-fg-soft">{name}</span>
                     ) : null}
-                    <span class="block font-mono text-xs text-fg-faint break-all">{key}</span>
+                    <span class="block break-all font-mono text-xs text-fg-faint">{key}</span>
+                    {errors[key] ? (
+                      <span class="mt-1 block text-xs text-danger">{errors[key]}</span>
+                    ) : null}
                   </span>
                   <Button
                     variant="secondary"
@@ -70,15 +67,14 @@ export function NeoMutedSessionsSettings() {
                   >
                     {pending === key ? 'Unmuting…' : 'Unmute'}
                   </Button>
-                </div>
-                {errors[key] ? <p class="text-xs text-danger">{errors[key]}</p> : null}
-              </li>
-            );
-          })}
+                </li>
+              );
+            })
+          ) : (
+            <li class="st-block text-xs text-fg-faint">No muted sessions.</li>
+          )}
         </ul>
-      ) : (
-        <p class="text-xs text-fg-faint">No muted sessions.</p>
-      )}
-    </section>
+      </SettingsSection>
+    </div>
   );
 }

@@ -11,12 +11,12 @@ import { globalStore } from '../../lib/global-store.ts';
 import { saveCatalogToolDefault } from '../../lib/catalog-tool-defaults.ts';
 import { toast } from '../../lib/toast.ts';
 import { SettingsGroup, SettingsSection, SettingsToggle } from './SettingsSection.tsx';
-import { Modal } from '../ui/Modal.tsx';
 import { ConfirmModal } from '../ui/ConfirmModal.tsx';
 import { Button } from '../ui/Button.tsx';
 import { cn } from '../../lib/utils.ts';
 import { FORM_CONTROL_CLASS } from '../ui/FormField.tsx';
 import { AppMcpOAuthRow } from './AppMcpOAuthRow.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 
 interface FormData {
   name: string;
@@ -179,6 +179,7 @@ export function AppMcpServersSettings() {
   };
 
   const closeForm = () => {
+    if (isSubmitting) return;
     setShowForm(false);
     resetForm();
   };
@@ -243,7 +244,8 @@ export function AppMcpServersSettings() {
         toast.success(`Added "${formData.name}"`);
       }
 
-      closeForm();
+      setShowForm(false);
+      resetForm();
     } catch (err) {
       const message = err instanceof Error ? err.message : 'Failed to save MCP server';
       toast.error(message);
@@ -285,18 +287,196 @@ export function AppMcpServersSettings() {
     }
   };
 
+  const serverEditor = showForm ? (
+    <SettingsPanel title={editingServer ? 'Edit MCP server' : 'Add MCP server'} onClose={closeForm}>
+      <form onSubmit={handleSubmit} class="space-y-4">
+        <div>
+          <label class="block text-sm font-medium text-fg-soft mb-1">
+            Name <span class="text-danger">*</span>
+          </label>
+          <input
+            type="text"
+            value={formData.name}
+            onChange={(e) =>
+              setFormData({ ...formData, name: (e.target as HTMLInputElement).value })
+            }
+            class={cn(
+              'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft',
+              'focus:outline-none focus:ring-1 focus:ring-accent',
+              formErrors.name ? 'border-danger' : 'border-line'
+            )}
+            placeholder="e.g., my-mcp-server"
+          />
+          {formErrors.name && <p class="text-xs text-danger mt-1">{formErrors.name}</p>}
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-fg-soft mb-1">Description</label>
+          <input
+            type="text"
+            value={formData.description}
+            onChange={(e) =>
+              setFormData({ ...formData, description: (e.target as HTMLInputElement).value })
+            }
+            class={FORM_CONTROL_CLASS}
+            placeholder="Optional description"
+          />
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-fg-soft mb-1">
+            Source type <span class="text-danger">*</span>
+          </label>
+          <select
+            value={formData.sourceType}
+            onChange={(e) =>
+              setFormData({
+                ...formData,
+                sourceType: (e.target as HTMLSelectElement).value as AppMcpServerSourceType,
+              })
+            }
+            class={FORM_CONTROL_CLASS}
+          >
+            <option value="stdio">Stdio (local process)</option>
+            <option value="sse">SSE (Server-Sent Events)</option>
+            <option value="http">HTTP</option>
+          </select>
+        </div>
+
+        {formData.sourceType === 'stdio' && (
+          <>
+            <div>
+              <label class="block text-sm font-medium text-fg-soft mb-1">
+                Command <span class="text-danger">*</span>
+              </label>
+              <input
+                type="text"
+                value={formData.command}
+                onChange={(e) =>
+                  setFormData({ ...formData, command: (e.target as HTMLInputElement).value })
+                }
+                class={cn(
+                  'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
+                  'focus:outline-none focus:ring-1 focus:ring-accent',
+                  formErrors.command ? 'border-danger' : 'border-line'
+                )}
+                placeholder="e.g., npx"
+              />
+              {formErrors.command && <p class="text-xs text-danger mt-1">{formErrors.command}</p>}
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-fg-soft mb-1">Args</label>
+              <input
+                type="text"
+                value={formData.args}
+                onChange={(e) =>
+                  setFormData({ ...formData, args: (e.target as HTMLInputElement).value })
+                }
+                class={cn(
+                  'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
+                  'focus:outline-none focus:ring-1 focus:ring-accent',
+                  formErrors.args ? 'border-danger' : 'border-line'
+                )}
+                placeholder="e.g., -y @tokenizin/mcp-npx-fetch"
+              />
+              {formErrors.args && <p class="text-xs text-danger mt-1">{formErrors.args}</p>}
+              <p class="text-xs text-fg-faint mt-1">
+                Space-separated arguments; quote values containing spaces
+              </p>
+            </div>
+          </>
+        )}
+
+        {formData.sourceType !== 'stdio' && (
+          <>
+            <div>
+              <label class="block text-sm font-medium text-fg-soft mb-1">
+                URL <span class="text-danger">*</span>
+              </label>
+              <input
+                type="text"
+                value={formData.url}
+                onChange={(e) =>
+                  setFormData({ ...formData, url: (e.target as HTMLInputElement).value })
+                }
+                class={cn(
+                  'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft',
+                  'focus:outline-none focus:ring-1 focus:ring-accent',
+                  formErrors.url ? 'border-danger' : 'border-line'
+                )}
+                placeholder="e.g., http://localhost:8080/sse"
+              />
+              {formErrors.url && <p class="text-xs text-danger mt-1">{formErrors.url}</p>}
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-fg-soft mb-1">Headers</label>
+              <textarea
+                value={formData.headers}
+                onChange={(e) =>
+                  setFormData({ ...formData, headers: (e.target as HTMLTextAreaElement).value })
+                }
+                class={cn(
+                  'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
+                  'focus:outline-none focus:ring-1 focus:ring-accent resize-none',
+                  formErrors.headers ? 'border-danger' : 'border-line'
+                )}
+                rows={3}
+                placeholder="e.g., Authorization=Bearer token"
+              />
+              {formErrors.headers && <p class="text-xs text-danger mt-1">{formErrors.headers}</p>}
+              <p class="text-xs text-fg-faint mt-1">One header per line in key=value format</p>
+            </div>
+          </>
+        )}
+
+        <div>
+          <label class="block text-sm font-medium text-fg-soft mb-1">Environment variables</label>
+          <textarea
+            value={formData.envVars}
+            onChange={(e) =>
+              setFormData({ ...formData, envVars: (e.target as HTMLTextAreaElement).value })
+            }
+            class={cn(
+              'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
+              'focus:outline-none focus:ring-1 focus:ring-accent resize-none',
+              formErrors.envVars ? 'border-danger' : 'border-line'
+            )}
+            rows={3}
+            placeholder="e.g., MY_API_KEY=MY_API_KEY"
+          />
+          {formErrors.envVars && <p class="text-xs text-danger mt-1">{formErrors.envVars}</p>}
+          <p class="text-xs text-fg-faint mt-1">
+            One env var per line in key=value format. For secrets, set the value in your system
+            environment and reference the env var name here.
+          </p>
+        </div>
+
+        <div class="flex items-center justify-end gap-3 pt-2">
+          <Button type="button" variant="secondary" size="sm" onClick={closeForm}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
+            {editingServer ? 'Save changes' : 'Add server'}
+          </Button>
+        </div>
+      </form>
+    </SettingsPanel>
+  ) : null;
+
   if (loading && servers.length === 0) {
     return (
-      <SettingsSection title="MCP Servers">
-        <div class="text-sm text-fg-faint py-2">Loading servers...</div>
+      <SettingsSection title="MCP servers">
+        <div class="px-1 text-xs text-fg-faint">Loading servers...</div>
       </SettingsSection>
     );
   }
 
   if (error) {
     return (
-      <SettingsSection title="MCP Servers">
-        <div class="text-sm text-danger py-2">Error: {error}</div>
+      <SettingsSection title="MCP servers">
+        <div class="px-1 text-xs text-danger">Error: {error}</div>
       </SettingsSection>
     );
   }
@@ -304,284 +484,110 @@ export function AppMcpServersSettings() {
   return (
     <>
       <SettingsSection
-        class="max-sm:[&>.st-sec-head]:flex-col max-sm:[&>.st-sec-head]:items-start"
-        title="MCP Servers"
-        description="Defaults for new sessions. Existing sessions keep their own choices; change a session in Tools → Use here. For API keys and secrets, set them in your system environment and reference them by name in the env vars field below. Values stored here are saved in plain text."
+        title="MCP servers"
+        description="Defaults for new sessions. To change one session, open it and choose Tools → Use here. Values saved here are plain text, so keep secrets in a system environment variable and enter its name instead."
         actions={
           <Button variant="primary" size="sm" onClick={openAddForm}>
-            Add MCP Server
+            Add MCP server
           </Button>
         }
       >
+        {!editingServer && serverEditor}
         {servers.length === 0 ? (
-          <div class="text-sm text-fg-faint py-4">
-            No MCP servers configured. Click "Add MCP Server" to add one.
-          </div>
+          <SettingsGroup>
+            <div class="st-empty">
+              <p class="st-empty-desc">
+                No MCP servers configured. Click "Add MCP server" to add one.
+              </p>
+            </div>
+          </SettingsGroup>
         ) : (
           <SettingsGroup>
             {servers.map((server) => {
               return (
-                <div key={server.id} class="flex items-center justify-between gap-3 px-4 py-3">
-                  <div class="flex-1 min-w-0">
-                    <div class="text-sm text-fg-soft truncate font-medium">{server.name}</div>
-                    <div class="text-xs text-fg-faint mt-0.5 flex items-center gap-2 flex-wrap">
-                      <span
-                        class={cn(
-                          'px-1.5 py-0.5 rounded text-[10px] uppercase font-medium',
-                          server.sourceType === 'stdio' && 'bg-success/20 text-success',
-                          server.sourceType === 'sse' && 'bg-accent/20 text-accent',
-                          server.sourceType === 'http' && 'bg-cat-purple/20 text-cat-purple'
+                <div key={server.id}>
+                  <div class="st-trow">
+                    <div class="st-trow-body">
+                      <div class="st-trow-name truncate">{server.name}</div>
+                      <div class="text-xs text-fg-faint mt-0.5 flex items-center gap-2 flex-wrap">
+                        <span
+                          class={cn(
+                            'px-1.5 py-0.5 rounded text-[10px] uppercase font-medium',
+                            server.sourceType === 'stdio' && 'bg-success/20 text-success',
+                            server.sourceType === 'sse' && 'bg-accent/20 text-accent',
+                            server.sourceType === 'http' && 'bg-cat-purple/20 text-cat-purple'
+                          )}
+                        >
+                          {server.sourceType}
+                        </span>
+                        {server.sourceType === 'stdio' && server.command && (
+                          <span class="font-mono truncate max-w-[200px]">{server.command}</span>
                         )}
-                      >
-                        {server.sourceType}
-                      </span>
-                      {server.sourceType === 'stdio' && server.command && (
-                        <span class="font-mono truncate max-w-[200px]">{server.command}</span>
-                      )}
-                      {server.sourceType !== 'stdio' && server.url && (
-                        <span class="truncate max-w-[200px]">{server.url}</span>
-                      )}
-                    </div>
-                    {server.description && (
-                      <div class="text-xs text-fg-faint mt-1 truncate">{server.description}</div>
-                    )}
-                    {server.lastAttachError && (
-                      <div
-                        class="text-[11px] text-danger mt-1"
-                        data-testid={`mcp-attach-error-${server.name}`}
-                      >
-                        Failed to attach: {server.lastAttachError}
+                        {server.sourceType !== 'stdio' && server.url && (
+                          <span class="truncate max-w-[200px]">{server.url}</span>
+                        )}
                       </div>
-                    )}
-                    {server.sourceType === 'http' && <AppMcpOAuthRow server={server} />}
-                  </div>
+                      {server.description && (
+                        <div class="text-xs text-fg-faint mt-1 truncate">{server.description}</div>
+                      )}
+                      {server.lastAttachError && (
+                        <div
+                          class="text-[11px] text-danger mt-1"
+                          data-testid={`mcp-attach-error-${server.name}`}
+                        >
+                          Failed to attach: {server.lastAttachError}
+                        </div>
+                      )}
+                      {server.sourceType === 'http' && <AppMcpOAuthRow server={server} />}
+                    </div>
 
-                  <div class="flex items-center gap-2 flex-shrink-0">
-                    <button
-                      onClick={() => openEditForm(server)}
-                      class="p-1.5 text-fg-muted hover:text-fg-soft hover:bg-fill-strong rounded transition-colors"
-                      title="Edit"
-                    >
-                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width={2}
-                          d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
-                        />
-                      </svg>
-                    </button>
-                    <button
-                      onClick={() => {
-                        setDeletingServer(server);
-                        setShowDeleteConfirm(true);
-                      }}
-                      class="p-1.5 text-fg-muted hover:text-danger hover:bg-fill-strong rounded transition-colors"
-                      title="Delete"
-                    >
-                      <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path
-                          stroke-linecap="round"
-                          stroke-linejoin="round"
-                          stroke-width={2}
-                          d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
-                        />
-                      </svg>
-                    </button>
-                    <SettingsToggle
-                      aria-label={`New-session default: ${server.name}`}
-                      checked={defaults?.choices[`mcp:${server.id}`]?.selected ?? false}
-                      onChange={(enabled) => handleToggle(server, enabled)}
-                      disabled={!settings || defaults?.version !== 1 || togglingId === server.id}
-                    />
+                    <div class="flex items-center gap-2 flex-shrink-0">
+                      <button
+                        onClick={() => openEditForm(server)}
+                        class="p-1.5 text-fg-muted hover:text-fg-soft hover:bg-fill-strong rounded transition-colors"
+                        title="Edit"
+                      >
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width={2}
+                            d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z"
+                          />
+                        </svg>
+                      </button>
+                      <button
+                        onClick={() => {
+                          setDeletingServer(server);
+                          setShowDeleteConfirm(true);
+                        }}
+                        class="p-1.5 text-fg-muted hover:text-danger hover:bg-fill-strong rounded transition-colors"
+                        title="Delete"
+                      >
+                        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                          <path
+                            stroke-linecap="round"
+                            stroke-linejoin="round"
+                            stroke-width={2}
+                            d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"
+                          />
+                        </svg>
+                      </button>
+                      <SettingsToggle
+                        aria-label={`New-session default: ${server.name}`}
+                        checked={defaults?.choices[`mcp:${server.id}`]?.selected ?? false}
+                        onChange={(enabled) => handleToggle(server, enabled)}
+                        disabled={!settings || defaults?.version !== 1 || togglingId === server.id}
+                      />
+                    </div>
                   </div>
+                  {editingServer?.id === server.id && <div class="px-4 pb-3">{serverEditor}</div>}
                 </div>
               );
             })}
           </SettingsGroup>
         )}
       </SettingsSection>
-
-      <Modal
-        isOpen={showForm}
-        onClose={closeForm}
-        title={editingServer ? 'Edit MCP Server' : 'Add MCP Server'}
-        size="lg"
-      >
-        <form onSubmit={handleSubmit} class="space-y-4">
-          <div>
-            <label class="block text-sm font-medium text-fg-soft mb-1">
-              Name <span class="text-danger">*</span>
-            </label>
-            <input
-              type="text"
-              value={formData.name}
-              onChange={(e) =>
-                setFormData({ ...formData, name: (e.target as HTMLInputElement).value })
-              }
-              class={cn(
-                'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft',
-                'focus:outline-none focus:ring-1 focus:ring-accent',
-                formErrors.name ? 'border-danger' : 'border-line'
-              )}
-              placeholder="e.g., my-mcp-server"
-            />
-            {formErrors.name && <p class="text-xs text-danger mt-1">{formErrors.name}</p>}
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-fg-soft mb-1">Description</label>
-            <input
-              type="text"
-              value={formData.description}
-              onChange={(e) =>
-                setFormData({ ...formData, description: (e.target as HTMLInputElement).value })
-              }
-              class={FORM_CONTROL_CLASS}
-              placeholder="Optional description"
-            />
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-fg-soft mb-1">
-              Source Type <span class="text-danger">*</span>
-            </label>
-            <select
-              value={formData.sourceType}
-              onChange={(e) =>
-                setFormData({
-                  ...formData,
-                  sourceType: (e.target as HTMLSelectElement).value as AppMcpServerSourceType,
-                })
-              }
-              class={FORM_CONTROL_CLASS}
-            >
-              <option value="stdio">Stdio (local process)</option>
-              <option value="sse">SSE (Server-Sent Events)</option>
-              <option value="http">HTTP</option>
-            </select>
-          </div>
-
-          {formData.sourceType === 'stdio' && (
-            <>
-              <div>
-                <label class="block text-sm font-medium text-fg-soft mb-1">
-                  Command <span class="text-danger">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formData.command}
-                  onChange={(e) =>
-                    setFormData({ ...formData, command: (e.target as HTMLInputElement).value })
-                  }
-                  class={cn(
-                    'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
-                    'focus:outline-none focus:ring-1 focus:ring-accent',
-                    formErrors.command ? 'border-danger' : 'border-line'
-                  )}
-                  placeholder="e.g., npx"
-                />
-                {formErrors.command && <p class="text-xs text-danger mt-1">{formErrors.command}</p>}
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium text-fg-soft mb-1">Args</label>
-                <input
-                  type="text"
-                  value={formData.args}
-                  onChange={(e) =>
-                    setFormData({ ...formData, args: (e.target as HTMLInputElement).value })
-                  }
-                  class={cn(
-                    'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
-                    'focus:outline-none focus:ring-1 focus:ring-accent',
-                    formErrors.args ? 'border-danger' : 'border-line'
-                  )}
-                  placeholder="e.g., -y @tokenizin/mcp-npx-fetch"
-                />
-                {formErrors.args && <p class="text-xs text-danger mt-1">{formErrors.args}</p>}
-                <p class="text-xs text-fg-faint mt-1">
-                  Space-separated arguments; quote values containing spaces
-                </p>
-              </div>
-            </>
-          )}
-
-          {formData.sourceType !== 'stdio' && (
-            <>
-              <div>
-                <label class="block text-sm font-medium text-fg-soft mb-1">
-                  URL <span class="text-danger">*</span>
-                </label>
-                <input
-                  type="text"
-                  value={formData.url}
-                  onChange={(e) =>
-                    setFormData({ ...formData, url: (e.target as HTMLInputElement).value })
-                  }
-                  class={cn(
-                    'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft',
-                    'focus:outline-none focus:ring-1 focus:ring-accent',
-                    formErrors.url ? 'border-danger' : 'border-line'
-                  )}
-                  placeholder="e.g., http://localhost:8080/sse"
-                />
-                {formErrors.url && <p class="text-xs text-danger mt-1">{formErrors.url}</p>}
-              </div>
-
-              <div>
-                <label class="block text-sm font-medium text-fg-soft mb-1">Headers</label>
-                <textarea
-                  value={formData.headers}
-                  onChange={(e) =>
-                    setFormData({ ...formData, headers: (e.target as HTMLTextAreaElement).value })
-                  }
-                  class={cn(
-                    'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
-                    'focus:outline-none focus:ring-1 focus:ring-accent resize-none',
-                    formErrors.headers ? 'border-danger' : 'border-line'
-                  )}
-                  rows={3}
-                  placeholder="e.g., Authorization=Bearer token"
-                />
-                {formErrors.headers && <p class="text-xs text-danger mt-1">{formErrors.headers}</p>}
-                <p class="text-xs text-fg-faint mt-1">One header per line in key=value format</p>
-              </div>
-            </>
-          )}
-
-          <div>
-            <label class="block text-sm font-medium text-fg-soft mb-1">Environment Variables</label>
-            <textarea
-              value={formData.envVars}
-              onChange={(e) =>
-                setFormData({ ...formData, envVars: (e.target as HTMLTextAreaElement).value })
-              }
-              class={cn(
-                'w-full bg-surface-raised border rounded-lg px-3 py-2 text-sm text-fg-soft font-mono',
-                'focus:outline-none focus:ring-1 focus:ring-accent resize-none',
-                formErrors.envVars ? 'border-danger' : 'border-line'
-              )}
-              rows={3}
-              placeholder="e.g., MY_API_KEY=MY_API_KEY"
-            />
-            {formErrors.envVars && <p class="text-xs text-danger mt-1">{formErrors.envVars}</p>}
-            <p class="text-xs text-fg-faint mt-1">
-              One env var per line in key=value format. For secrets, set the value in your system
-              environment and reference the env var name here.
-            </p>
-          </div>
-
-          <div class="flex items-center justify-end gap-3 pt-2">
-            <Button type="button" variant="secondary" size="sm" onClick={closeForm}>
-              Cancel
-            </Button>
-            <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
-              {editingServer ? 'Save Changes' : 'Add Server'}
-            </Button>
-          </div>
-        </form>
-      </Modal>
 
       <ConfirmModal
         isOpen={showDeleteConfirm}
@@ -590,7 +596,7 @@ export function AppMcpServersSettings() {
           setDeletingServer(null);
         }}
         onConfirm={handleDelete}
-        title="Delete MCP Server"
+        title="Delete MCP server"
         message={`Are you sure you want to delete "${deletingServer?.name}"? This action cannot be undone.`}
         confirmText="Delete"
         confirmButtonVariant="danger"

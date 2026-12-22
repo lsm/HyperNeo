@@ -1,9 +1,10 @@
+import { NEO_DEFAULT_PACKS } from '@hyperneo/shared/types/settings';
 import {
   neoEnabledPacks as selectEnabledPacks,
   neoPackBriefs as selectPackBriefs,
 } from '../pack-selection.ts';
 export { neoPacks } from '../pack-selection.ts';
-export const NEO_DEFAULT_PACKS = ['coding', 'delegation', 'model-routing'];
+export { NEO_DEFAULT_PACKS };
 export function neoEnabledPacks(settings?: { packs?: string[] }): string[] {
   return selectEnabledPacks(settings, NEO_DEFAULT_PACKS);
 }

@@ -4,6 +4,7 @@ import { useState } from 'preact/hooks';
 import { globalSettings } from '../../lib/state.ts';
 import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
+import { cn } from '../../lib/utils.ts';
 
 export async function setFastReplies(enabled: boolean) {
   const hub = connectionManager.getHubIfConnected();
@@ -15,13 +16,7 @@ export async function setFastReplies(enabled: boolean) {
     throw new Error(NEO_REFUSALS[result.reason ?? ''] ?? result.reason ?? t('dual.saveError'));
 }
 
-export function NeoFrontSettings({
-  embedded = false,
-  onNeedModel,
-}: {
-  embedded?: boolean;
-  onNeedModel?: () => void;
-}) {
+export function NeoFrontSettings({ onNeedModel }: { onNeedModel?: () => void }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const neo = globalSettings.value?.neo;
@@ -38,19 +33,8 @@ export function NeoFrontSettings({
   }
   return (
     <>
-      <label
-        class={
-          embedded
-            ? 'flex cursor-pointer items-center justify-between gap-5'
-            : 'flex cursor-pointer items-center justify-between gap-5 rounded-xl border border-line bg-surface px-4 py-4 sm:px-5'
-        }
-      >
-        <span class="min-w-0">
-          <span class="block text-sm font-medium text-fg">{t('dual.label')}</span>
-          <span class="mt-1 block text-xs leading-relaxed text-fg-muted">
-            {t('dual.description')}
-          </span>
-        </span>
+      <label class="st-row cursor-pointer">
+        <span class="st-row-label">{t('dual.toggle')}</span>
         <span class="relative inline-flex shrink-0">
           <input
             class="peer absolute inset-0 z-10 h-full w-full cursor-pointer opacity-0"
@@ -70,16 +54,16 @@ export function NeoFrontSettings({
           />
           <span
             aria-hidden="true"
-            class="h-6 w-10 rounded-full bg-fill-strong transition-colors peer-checked:bg-accent peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:opacity-50"
-          />
-          <span
-            aria-hidden="true"
-            class="pointer-events-none absolute left-1 top-1 h-4 w-4 rounded-full bg-fg transition-transform peer-checked:translate-x-4 peer-checked:bg-surface"
+            class={cn(
+              'st-switch peer-focus-visible:ring-2 peer-focus-visible:ring-accent',
+              neo?.front?.enabled === true && 'st-switch-on',
+              saving && 'opacity-50'
+            )}
           />
         </span>
       </label>
       {error ? (
-        <p role="alert" class="mt-2 text-xs text-danger">
+        <p role="alert" class="st-block text-xs text-danger">
           {error}
         </p>
       ) : null}

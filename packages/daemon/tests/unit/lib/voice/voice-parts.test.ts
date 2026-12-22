@@ -45,6 +45,16 @@ describe('resolveSpeechPart', () => {
     });
   });
 
+  test('a speech part turned off names no backend and no key', async () => {
+    const saved = voice('https://api.openai.com');
+    expect(
+      await resolveSpeechPart(
+        { ...saved, speech: { ...saved.speech!, enabled: false } },
+        credentials
+      )
+    ).toEqual({ endpoint: '' });
+  });
+
   test('settings without a speech part have none', async () => {
     expect(await resolveSpeechPart(voice(), credentials)).toBeUndefined();
   });

@@ -6,7 +6,7 @@ import { invokeOperation } from '../../lib/operations.ts';
 import { copyToClipboard } from '../../lib/utils.ts';
 import { globalSettings } from '../../lib/state.ts';
 import { Button } from '../ui/Button.tsx';
-import { SettingsSection } from './SettingsSection.tsx';
+import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 
 interface Device {
   id: string;
@@ -245,129 +245,131 @@ export function PairPhoneFlow({
       title="Pair a phone"
       description="Show the Neo app on your phone how to reach this daemon."
     >
-      <div class="space-y-3 rounded-xl border border-line bg-surface p-4 text-sm text-fg-soft">
-        {flow.kind === 'idle' && (
-          <>
-            <p class="text-fg-muted">{t('pair.intro')}</p>
-            <Button onClick={() => void start()}>Start pairing</Button>
-          </>
-        )}
-        {flow.kind === 'starting' && <p class="text-fg-muted">Making a pairing code...</p>}
-        {flow.kind === 'waiting' && (
-          <>
-            {flow.showQrHelp && (
-              <p class="text-fg-muted">
-                If this daemon has pairing v2 enabled, you can get a QR code by opening this page
-                over HTTPS, for example with Tailscale Serve, or on the daemon’s computer when Relay
-                is connected.
-              </p>
-            )}
-            <ol class="list-decimal space-y-3 pl-5">
-              <li>
+      <SettingsGroup>
+        <div class="st-block text-sm text-fg-soft">
+          {flow.kind === 'idle' && (
+            <>
+              <p class="text-fg-muted">{t('pair.intro')}</p>
+              <Button onClick={() => void start()}>Start pairing</Button>
+            </>
+          )}
+          {flow.kind === 'starting' && <p class="text-fg-muted">Making a pairing code...</p>}
+          {flow.kind === 'waiting' && (
+            <>
+              {flow.showQrHelp && (
                 <p class="text-fg-muted">
-                  On your phone, open the Neo app and add a daemon with this address:
+                  If this daemon has pairing v2 enabled, you can get a QR code by opening this page
+                  over HTTPS, for example with Tailscale Serve, or on the daemon’s computer when
+                  Relay is connected.
                 </p>
-                <div class="mt-1 font-mono break-all text-fg">{addresses[0]}</div>
-                {addresses.length > 1 && (
-                  <div class="mt-1 text-xs text-fg-faint">
-                    This daemon also answers to: {addresses.slice(1).join(', ')}
-                  </div>
-                )}
-                <p class="mt-1 text-xs text-fg-faint">
-                  The phone must be on a network that can reach this daemon, such as the same Wi-Fi
-                  or Tailscale.
-                </p>
-                {onLoopback && (
-                  <p class="mt-1 text-xs text-fg-faint">
-                    This address only works on this Mac. On the phone, use this Mac's LAN address
-                    (System Settings › Wi-Fi) or Tailscale name with the same port.
+              )}
+              <ol class="list-decimal space-y-3 pl-5">
+                <li>
+                  <p class="text-fg-muted">
+                    On your phone, open the Neo app and add a daemon with this address:
                   </p>
-                )}
-              </li>
-              <li>
-                <p class="text-fg-muted">Enter this pairing code:</p>
-                <div class="mt-1 font-mono text-lg tracking-widest text-fg">{flow.code}</div>
-                <div class="mt-1 text-xs text-fg-faint">Single use, valid for 10 minutes.</div>
-              </li>
-            </ol>
-            {flow.pending && (
-              <p class="text-xs text-fg-muted">
-                This code also needs Allow on an already paired phone or browser before it works.
+                  <div class="mt-1 font-mono break-all text-fg">{addresses[0]}</div>
+                  {addresses.length > 1 && (
+                    <div class="mt-1 text-xs text-fg-faint">
+                      This daemon also answers to: {addresses.slice(1).join(', ')}
+                    </div>
+                  )}
+                  <p class="mt-1 text-xs text-fg-faint">
+                    The phone must be on a network that can reach this daemon, such as the same
+                    Wi-Fi or Tailscale.
+                  </p>
+                  {onLoopback && (
+                    <p class="mt-1 text-xs text-fg-faint">
+                      This address only works on this Mac. On the phone, use this Mac's LAN address
+                      (System Settings › Wi-Fi) or Tailscale name with the same port.
+                    </p>
+                  )}
+                </li>
+                <li>
+                  <p class="text-fg-muted">Enter this pairing code:</p>
+                  <div class="mt-1 font-mono text-lg tracking-widest text-fg">{flow.code}</div>
+                  <div class="mt-1 text-xs text-fg-faint">Single use, valid for 10 minutes.</div>
+                </li>
+              </ol>
+              {flow.pending && (
+                <p class="text-xs text-fg-muted">
+                  This code also needs Allow on an already paired phone or browser before it works.
+                </p>
+              )}
+              <p role="status" class="text-fg-muted">
+                Waiting for the phone to pair...
               </p>
-            )}
-            <p role="status" class="text-fg-muted">
-              Waiting for the phone to pair...
-            </p>
-            <Button variant="secondary" onClick={cancel}>
-              Cancel
-            </Button>
-          </>
-        )}
-        {flow.kind === 'qr' && (
-          <>
-            <p class="text-fg">{t('pair.scanPrompt')}</p>
-            <img src={flow.image} alt={t('pair.qrLabel')} class="h-48 w-48 rounded-lg" />
-            {flow.address && <div class="font-mono break-all text-fg">{flow.address}</div>}
-            {flow.relay && <div class="break-all text-fg">Relay: {flow.relay}</div>}
-            {flow.link && (
-              <Button
-                variant="secondary"
-                onClick={async () => flow.link && setCopied(await copyToClipboard(flow.link))}
-              >
-                {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
-              </Button>
-            )}
-            <Button
-              variant="secondary"
-              onClick={async () => {
-                if (await cancelQr(flow.requestId, flow.firstDevice)) await start(true);
-              }}
-            >
-              Pair by address
-            </Button>
-            <Countdown until={flow.expiresAt} />
-          </>
-        )}
-        {flow.kind === 'scanned' && (
-          <p role="status" class="text-fg-muted">
-            {t(flow.firstDevice ? 'pair.scanned' : 'pair.waitingOwner')}
-          </p>
-        )}
-        {(flow.kind === 'qr' || flow.kind === 'scanned') && (
-          <Button
-            variant="secondary"
-            onClick={() => void cancelQr(flow.requestId, flow.firstDevice)}
-          >
-            Cancel
-          </Button>
-        )}
-        {flow.kind === 'ended' && (
-          <>
-            <p class="text-fg-muted">{flow.message}</p>
-            <Button onClick={() => void start()}>{t('pair.newQr')}</Button>
-          </>
-        )}
-        {flow.kind === 'paired' && (
-          <>
-            <p class="text-fg">{flow.text}</p>
-            <p class="text-xs text-fg-faint">It now appears under Devices below.</p>
-            <Button variant="secondary" onClick={cancel}>
-              Done
-            </Button>
-          </>
-        )}
-        {flow.kind === 'failed' && (
-          <>
-            <p class="text-danger">{flow.message}</p>
-            <div class="flex gap-2">
-              <Button onClick={() => void start()}>Try again</Button>
               <Button variant="secondary" onClick={cancel}>
                 Cancel
               </Button>
-            </div>
-          </>
-        )}
-      </div>
+            </>
+          )}
+          {flow.kind === 'qr' && (
+            <>
+              <p class="text-fg">{t('pair.scanPrompt')}</p>
+              <img src={flow.image} alt={t('pair.qrLabel')} class="h-48 w-48 rounded-lg" />
+              {flow.address && <div class="font-mono break-all text-fg">{flow.address}</div>}
+              {flow.relay && <div class="break-all text-fg">Relay: {flow.relay}</div>}
+              {flow.link && (
+                <Button
+                  variant="secondary"
+                  onClick={async () => flow.link && setCopied(await copyToClipboard(flow.link))}
+                >
+                  {t(copied ? 'pair.linkCopied' : 'pair.copyLink')}
+                </Button>
+              )}
+              <Button
+                variant="secondary"
+                onClick={async () => {
+                  if (await cancelQr(flow.requestId, flow.firstDevice)) await start(true);
+                }}
+              >
+                Pair by address
+              </Button>
+              <Countdown until={flow.expiresAt} />
+            </>
+          )}
+          {flow.kind === 'scanned' && (
+            <p role="status" class="text-fg-muted">
+              {t(flow.firstDevice ? 'pair.scanned' : 'pair.waitingOwner')}
+            </p>
+          )}
+          {(flow.kind === 'qr' || flow.kind === 'scanned') && (
+            <Button
+              variant="secondary"
+              onClick={() => void cancelQr(flow.requestId, flow.firstDevice)}
+            >
+              Cancel
+            </Button>
+          )}
+          {flow.kind === 'ended' && (
+            <>
+              <p class="text-fg-muted">{flow.message}</p>
+              <Button onClick={() => void start()}>{t('pair.newQr')}</Button>
+            </>
+          )}
+          {flow.kind === 'paired' && (
+            <>
+              <p class="text-fg">{flow.text}</p>
+              <p class="text-xs text-fg-faint">It now appears under Paired devices below.</p>
+              <Button variant="secondary" onClick={cancel}>
+                Done
+              </Button>
+            </>
+          )}
+          {flow.kind === 'failed' && (
+            <>
+              <p class="text-danger">{flow.message}</p>
+              <div class="flex gap-2">
+                <Button onClick={() => void start()}>Try again</Button>
+                <Button variant="secondary" onClick={cancel}>
+                  Cancel
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      </SettingsGroup>
     </SettingsSection>
   );
 }

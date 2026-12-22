@@ -6,85 +6,108 @@ import { getNeoPackPreference } from '../../preferences.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../../desktop/worker-profile.ts';
 
 function preference(
-  en: string,
-  zh: string,
+  label: readonly [string, string],
+  question: readonly [string, string],
   choices: Record<string, readonly [string, string, string]>
 ) {
   const entries = Object.entries(choices);
   const values = Object.keys(choices);
   const declaration: NeoPackPreferenceDeclaration = {
-    label: { en, 'zh-Hans': zh },
-    question: { en, 'zh-Hans': zh },
+    label: { en: label[0], 'zh-Hans': label[1] },
+    question: { en: question[0], 'zh-Hans': question[1] },
     valueLabels: Object.fromEntries(
       entries.map(([value, [en, zh]]) => [value, { en, 'zh-Hans': zh }])
     ),
     scope: 'global',
     type: { kind: 'enum', values },
     default: values[0],
-    ask: en,
+    ask: question[0],
   };
   const desktopGuide = entries.map(([value, [, , guide]]) => `${value}: ${guide}`).join(' ');
   return { declaration, desktopGuide };
 }
 
 const definitions = {
-  signIn: preference('Who signs in?', '谁来登录？', {
-    self: ['I sign in', '我来登录', 'The human signs in.'],
-    saved: [
-      'Use my saved credentials',
-      '使用我保存的登录信息',
-      'Use the saved password manager or browser autofill. Let that tool fill the credentials.',
-    ],
-  }),
-  verificationCodes: preference('Who handles verification codes?', '谁来处理验证码？', {
-    self: ['I handle them', '我来处理', 'The human handles the code.'],
-    ask: [
-      'Ask me in chat for the code',
-      '在聊天中问我验证码',
-      "Request the human's code through report and wait before continuing.",
-    ],
-  }),
-  formFill: preference('May the agent fill forms?', '可以代填表单吗？', {
-    ask: ['Ask me first', '先问我', 'Ask before filling a form.'],
-    fill: ['Fill forms for me', '帮我填写表单', 'Fill the form for the human.'],
-  }),
-  payment: preference('Who completes payments?', '谁来完成付款？', {
-    self: ['I handle payments', '付款全部由我处理', 'The human handles the entire payment.'],
+  signIn: preference(
+    ['Signing in', '登录账号'],
+    ["Who should sign in to the user's accounts?", '登录账号由谁来做？'],
+    {
+      self: ['User signs in', '用户自己登录', 'The human signs in.'],
+      saved: [
+        "Neo uses the user's saved passwords",
+        'Neo 用用户保存的密码登录',
+        'Use the saved password manager or browser autofill. Let that tool fill the credentials.',
+      ],
+    }
+  ),
+  verificationCodes: preference(
+    ['Verification codes', '验证码'],
+    ['Who should enter verification codes?', '验证码由谁来输入？'],
+    {
+      self: ['User enters them', '用户自己输入', 'The human handles the code.'],
+      ask: [
+        'Neo asks the user for the code in chat',
+        'Neo 在聊天里问用户要验证码',
+        "Request the human's code through report and wait before continuing.",
+      ],
+    }
+  ),
+  formFill: preference(
+    ['Filling in forms', '填写表单'],
+    ['May Neo fill in forms for the user?', 'Neo 可以替用户填表单吗？'],
+    {
+      ask: ['Neo asks the user first', 'Neo 先问用户', 'Ask before filling a form.'],
+      fill: ['Neo fills them in', 'Neo 直接填写', 'Fill the form for the human.'],
+    }
+  ),
+  payment: preference(['Payments', '付款'], ['Who should make payments?', '付款由谁来做？'], {
+    self: ['User pays', '用户自己付款', 'The human handles the entire payment.'],
     fillStop: [
-      'Fill it, I press the last button',
-      '帮我填写，最后由我点击',
+      'Neo fills it in, user presses Pay',
+      'Neo 填好，用户点付款',
       'Prepare the form and leave the final button to the human.',
     ],
     confirmed: [
-      'Ask me to approve on a card',
-      '请我在卡片上批准',
+      'Neo pays after the user approves',
+      '用户批准后 Neo 付款',
       'Request an action card for the final payment button.',
     ],
   }),
-  commitments: preference('May the agent make commitments?', '可以代我作出承诺吗？', {
-    ask: [
-      'Ask me first',
-      '先问我',
-      'Request an action card before sending, booking, cancelling or accepting terms.',
+  commitments: preference(
+    ['Sending, booking and canceling', '发送、预订和取消'],
+    [
+      'How should Neo send, book, cancel or accept terms for the user?',
+      'Neo 替用户发送、预订、取消或接受条款时怎么做？',
     ],
-    direct: [
-      'Send, book, cancel or accept for me',
-      '直接代我发送、预订、取消或接受条款',
-      'Prepare those actions and request an action card for the final step.',
-    ],
-  }),
-  humanStep: preference('Where do I handle my step?', '需要我操作时用什么设备？', {
-    computer: [
-      'I can use a computer',
-      '我可以使用电脑',
-      'The human can complete the step on a computer.',
-    ],
-    phoneOnly: [
-      'Send it to my phone',
-      '只发到我的手机',
-      'Request a phone handoff and never ask the human to open a computer.',
-    ],
-  }),
+    {
+      ask: [
+        'Neo asks the user first',
+        'Neo 先问用户',
+        'Request an action card before sending, booking, cancelling or accepting terms.',
+      ],
+      direct: [
+        'Neo gets it ready, user approves',
+        'Neo 准备好，用户来批准',
+        'Prepare those actions and request an action card for the final step.',
+      ],
+    }
+  ),
+  humanStep: preference(
+    ['When Neo needs the user', '需要用户动手时'],
+    ['Where can the user step in when Neo needs them?', '需要用户动手时，用户用什么设备？'],
+    {
+      computer: [
+        'User can use a computer',
+        '可以用电脑',
+        'The human can complete the step on a computer.',
+      ],
+      phoneOnly: [
+        'Phone only',
+        '只用手机',
+        'Request a phone handoff and never ask the human to open a computer.',
+      ],
+    }
+  ),
 };
 
 const preferences = Object.fromEntries(

@@ -39,7 +39,7 @@ export function CustomEndpointModelRow({
 
   return (
     <div>
-      <div class="flex items-center gap-2 px-3 py-2">
+      <div class="flex items-center gap-2 px-4 py-2">
         <button
           type="button"
           aria-expanded={open}
@@ -71,7 +71,7 @@ export function CustomEndpointModelRow({
       </div>
 
       {open && (
-        <div class="space-y-3 px-3 pb-4 pl-9">
+        <div class="space-y-3 pr-4 pb-4 pl-10">
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <FormField label="Model id">
               <input

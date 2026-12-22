@@ -77,32 +77,6 @@ vi.mock('../../../lib/toast.ts', () => ({
   },
 }));
 
-vi.mock('../../ui/Modal.tsx', () => ({
-  Modal: ({
-    isOpen,
-    onClose,
-    title,
-    children,
-    footer,
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    children: import('preact').ComponentChildren;
-    footer?: import('preact').ComponentChildren;
-  }) =>
-    isOpen ? (
-      <div data-testid="modal">
-        <h2 data-testid="modal-title">{title}</h2>
-        <div data-testid="modal-content">{children}</div>
-        {footer && <div data-testid="modal-footer">{footer}</div>}
-        <button data-testid="modal-close" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    ) : null,
-}));
-
 vi.mock('../../ui/ConfirmModal.tsx', () => ({
   ConfirmModal: ({
     isOpen,
@@ -328,13 +302,13 @@ describe('AppMcpServersSettings', () => {
     it('should show the informational note about env vars', () => {
       render(<AppMcpServersSettings />);
 
-      expect(screen.getByText(/env vars field below/)).toBeTruthy();
+      expect(screen.getByText(/keep secrets in a system environment variable/)).toBeTruthy();
     });
 
     it('should show Add MCP Server button', () => {
       render(<AppMcpServersSettings />);
 
-      expect(screen.getByText('Add MCP Server')).toBeTruthy();
+      expect(screen.getByText('Add MCP server')).toBeTruthy();
     });
 
     it('should show delete and edit buttons for each server', () => {
@@ -373,32 +347,44 @@ describe('AppMcpServersSettings', () => {
   });
 
   describe('Add Server Form', () => {
-    it('should open add form modal when Add MCP Server button is clicked', () => {
+    it('expands the add form inside the section when Add MCP Server is clicked', () => {
+      appMcpStore.appMcpServers.value = [makeServer('1')];
+      render(<AppMcpServersSettings />);
+
+      fireEvent.click(screen.getByText('Add MCP server'));
+
+      const panel = screen.getByRole('region', { name: 'Add MCP server' });
+      expect(screen.getByTestId('settings-section').contains(panel)).toBe(true);
+      expect(screen.getByTestId('settings-group').contains(panel)).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('collapses the add form on Escape', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
+      fireEvent.keyDown(screen.getByPlaceholderText('e.g., my-mcp-server'), { key: 'Escape' });
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Add MCP Server');
+      expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
     });
 
     it('should close form when Cancel button is clicked', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
-      expect(screen.getByTestId('modal')).toBeTruthy();
+      fireEvent.click(screen.getByText('Add MCP server'));
+      expect(screen.getByTestId('settings-inline-editor')).toBeTruthy();
 
       fireEvent.click(screen.getByText('Cancel'));
-      expect(screen.queryByTestId('modal')).toBeNull();
+      expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
     });
 
     it('should call createAppMcpServer with correct data when form is submitted', async () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
 
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'test-server' } });
@@ -406,7 +392,7 @@ describe('AppMcpServersSettings', () => {
       const commandInput = screen.getByPlaceholderText('e.g., npx');
       fireEvent.change(commandInput, { target: { value: 'npx' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(mockCreateAppMcpServer).toHaveBeenCalledWith(
@@ -423,9 +409,9 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(screen.getByText('Name is required')).toBeTruthy();
@@ -437,12 +423,12 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
 
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'test-server' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(screen.getByText('Command is required for stdio servers')).toBeTruthy();
@@ -454,33 +440,33 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'test-server' } });
       const commandInput = screen.getByPlaceholderText('e.g., npx');
       fireEvent.change(commandInput, { target: { value: 'npx' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(mockToastSuccess).toHaveBeenCalledWith('Added "test-server"');
       });
     });
 
-    it('should close modal after successful add', async () => {
+    it('should collapse the form after successful add', async () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'test-server' } });
       const commandInput = screen.getByPlaceholderText('e.g., npx');
       fireEvent.change(commandInput, { target: { value: 'npx' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
-        expect(screen.queryByTestId('modal')).toBeNull();
+        expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
       });
     });
 
@@ -489,13 +475,13 @@ describe('AppMcpServersSettings', () => {
       mockCreateAppMcpServer.mockRejectedValueOnce(new Error('Failed to add server'));
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'test-server' } });
       const commandInput = screen.getByPlaceholderText('e.g., npx');
       fireEvent.change(commandInput, { target: { value: 'npx' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(mockToastError).toHaveBeenCalledWith('Failed to add server');
@@ -504,6 +490,22 @@ describe('AppMcpServersSettings', () => {
   });
 
   describe('Edit Server', () => {
+    it('expands the edit form inside the edited server row only', () => {
+      appMcpStore.appMcpServers.value = [
+        makeServer('1', { name: 'first' }),
+        makeServer('2', { name: 'second' }),
+      ];
+      render(<AppMcpServersSettings />);
+
+      fireEvent.click(screen.getAllByTitle('Edit')[1]);
+
+      const panel = screen.getByRole('region', { name: 'Edit MCP server' });
+      const rows = screen.getByTestId('settings-group').children;
+      expect(rows[1].contains(panel)).toBe(true);
+      expect(rows[0].contains(panel)).toBe(false);
+      expect((screen.getByDisplayValue('second') as HTMLInputElement).value).toBe('second');
+    });
+
     it('should open edit form with pre-populated data when Edit button is clicked', () => {
       const servers = [
         makeServer('1', { name: 'test-server', command: 'npx', description: 'Test desc' }),
@@ -513,8 +515,9 @@ describe('AppMcpServersSettings', () => {
 
       fireEvent.click(screen.getByTitle('Edit'));
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Edit MCP Server');
+      const panel = screen.getByRole('region', { name: 'Edit MCP server' });
+      expect(screen.getByTestId('settings-group').contains(panel)).toBe(true);
+      expect(screen.queryByRole('dialog')).toBeNull();
       expect((screen.getByDisplayValue('test-server') as HTMLInputElement).value).toBe(
         'test-server'
       );
@@ -530,7 +533,7 @@ describe('AppMcpServersSettings', () => {
       const nameInput = screen.getByDisplayValue('old-name');
       fireEvent.change(nameInput, { target: { value: 'updated-name' } });
 
-      fireEvent.click(screen.getByText('Save Changes'));
+      fireEvent.click(screen.getByText('Save changes'));
 
       await waitFor(() => {
         expect(mockUpdateAppMcpServer).toHaveBeenCalledWith(
@@ -551,7 +554,7 @@ describe('AppMcpServersSettings', () => {
       const nameInput = screen.getByDisplayValue('test-server');
       fireEvent.change(nameInput, { target: { value: 'new-name' } });
 
-      fireEvent.click(screen.getByText('Save Changes'));
+      fireEvent.click(screen.getByText('Save changes'));
 
       await waitFor(() => {
         expect(mockToastSuccess).toHaveBeenCalledWith('Updated "new-name"');
@@ -567,7 +570,7 @@ describe('AppMcpServersSettings', () => {
       ['--label two\\ words ""', ['--label', 'two words', '']],
     ])('creates literal argv from %s', async (input, args) => {
       render(<AppMcpServersSettings />);
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
       fireEvent.change(screen.getByPlaceholderText('e.g., my-mcp-server'), {
         target: { value: 'argv-recorder' },
       });
@@ -577,7 +580,7 @@ describe('AppMcpServersSettings', () => {
       fireEvent.change(screen.getByPlaceholderText('e.g., -y @tokenizin/mcp-npx-fetch'), {
         target: { value: input },
       });
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
       await waitFor(() =>
         expect(mockCreateAppMcpServer).toHaveBeenCalledWith(expect.objectContaining({ args }))
       );
@@ -595,7 +598,7 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [makeServer('argv', { name: 'argv-recorder', args })];
       render(<AppMcpServersSettings />);
       fireEvent.click(screen.getByTitle('Edit'));
-      fireEvent.click(screen.getByText('Save Changes'));
+      fireEvent.click(screen.getByText('Save changes'));
       await waitFor(() =>
         expect(mockUpdateAppMcpServer).toHaveBeenCalledWith(
           'argv',
@@ -606,7 +609,7 @@ describe('AppMcpServersSettings', () => {
 
     it('keeps an unmatched quote in the form instead of saving altered arguments', async () => {
       render(<AppMcpServersSettings />);
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
       fireEvent.change(screen.getByPlaceholderText('e.g., my-mcp-server'), {
         target: { value: 'argv-recorder' },
       });
@@ -616,7 +619,7 @@ describe('AppMcpServersSettings', () => {
       fireEvent.change(screen.getByPlaceholderText('e.g., -y @tokenizin/mcp-npx-fetch'), {
         target: { value: '--root "unfinished' },
       });
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
       expect(screen.getByText('Args contain an unmatched quote')).toBeTruthy();
       expect(mockCreateAppMcpServer).not.toHaveBeenCalled();
     });
@@ -631,7 +634,7 @@ describe('AppMcpServersSettings', () => {
       fireEvent.click(screen.getByTitle('Delete'));
 
       expect(screen.getByTestId('confirm-modal')).toBeTruthy();
-      expect(screen.getByTestId('confirm-title').textContent).toBe('Delete MCP Server');
+      expect(screen.getByTestId('confirm-title').textContent).toBe('Delete MCP server');
       expect(screen.getByTestId('confirm-message').textContent).toContain('test-server');
     });
 
@@ -750,7 +753,7 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
 
       const selectEl = screen.getByRole('combobox');
       fireEvent.change(selectEl, { target: { value: 'sse' } });
@@ -758,7 +761,7 @@ describe('AppMcpServersSettings', () => {
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'sse-server' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(screen.getByText('URL is required for SSE/HTTP servers')).toBeTruthy();
@@ -770,7 +773,7 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
 
       const selectEl = screen.getByRole('combobox');
       fireEvent.change(selectEl, { target: { value: 'http' } });
@@ -778,7 +781,7 @@ describe('AppMcpServersSettings', () => {
       const nameInput = screen.getByPlaceholderText('e.g., my-mcp-server');
       fireEvent.change(nameInput, { target: { value: 'http-server' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(screen.getByText('URL is required for SSE/HTTP servers')).toBeTruthy();
@@ -790,7 +793,7 @@ describe('AppMcpServersSettings', () => {
       appMcpStore.appMcpServers.value = [];
       render(<AppMcpServersSettings />);
 
-      fireEvent.click(screen.getByText('Add MCP Server'));
+      fireEvent.click(screen.getByText('Add MCP server'));
 
       const selectEl = screen.getByRole('combobox');
       fireEvent.change(selectEl, { target: { value: 'http' } });
@@ -801,7 +804,7 @@ describe('AppMcpServersSettings', () => {
       const urlInput = screen.getByPlaceholderText('e.g., http://localhost:8080/sse');
       fireEvent.change(urlInput, { target: { value: 'invalid-url' } });
 
-      fireEvent.click(screen.getByText('Add Server'));
+      fireEvent.click(screen.getByText('Add server'));
 
       await waitFor(() => {
         expect(screen.getByText('URL must start with http:// or https://')).toBeTruthy();

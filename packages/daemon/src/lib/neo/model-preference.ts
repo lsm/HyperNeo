@@ -33,11 +33,14 @@ const ModelEntry = ModelPreference.extend({ compaction: NeoCompactionSchema.opti
 const PreferenceInput = ModelEntry.extend({
   fallbacks: z.array(ModelEntry).max(10).optional(),
 });
+const LiveSwitch = z.enum(['now', 'next-turn', 'not-running', 'deferred', 'failed']);
+export type NeoLiveSwitch = z.infer<typeof LiveSwitch>;
 const PreferenceResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({
     ok: z.literal(true),
     preferences: PreferenceInput,
+    liveSwitch: LiveSwitch,
   }),
 ]);
 
@@ -176,8 +179,8 @@ export function createNeoPreferenceOperation(service: NeoService) {
     .pipe(requireNeoPreferenceModel, ['input', 'catalog'], 'result:admission')
     .pipe(
       async (input: NeoModelPreference) => {
-        const preferences = await service.saveModelPreference(input);
-        return { ok: true as const, preferences };
+        const saved = await service.saveModelPreference(input);
+        return { ok: true as const, ...saved };
       },
       'admission',
       'admission'

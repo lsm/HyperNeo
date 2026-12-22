@@ -3,7 +3,7 @@ import { MAX_GITHUB_POLLING_INTERVAL_SECONDS } from '@hyperneo/shared';
 import { globalSettings } from '../../lib/state.ts';
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { toast } from '../../lib/toast.ts';
-import { SettingsGroup, SettingsRow, SettingsSection } from './SettingsSection.tsx';
+import { SettingsRow } from './SettingsSection.tsx';
 
 export function GitHubPollingSettings() {
   const settings = globalSettings.value;
@@ -52,28 +52,22 @@ export function GitHubPollingSettings() {
   };
 
   return (
-    <SettingsSection title="GitHub">
-      <SettingsGroup>
-        <SettingsRow
-          label="GitHub polling interval (seconds)"
-          description="How often to poll watched GitHub repositories; 0 disables polling."
-        >
-          <input
-            type="number"
-            min="0"
-            max={MAX_GITHUB_POLLING_INTERVAL_SECONDS}
-            step="1"
-            placeholder="120"
-            value={localGitHubPollingInterval}
-            onInput={(event) =>
-              setLocalGitHubPollingInterval((event.target as HTMLInputElement).value)
-            }
-            onBlur={handleGitHubPollingIntervalBlur}
-            disabled={isUpdating}
-            class="w-24 rounded-md border border-line bg-surface px-2.5 py-1 text-[13px] text-fg-soft focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
-          />
-        </SettingsRow>
-      </SettingsGroup>
-    </SettingsSection>
+    <SettingsRow
+      label="Check GitHub every (seconds)"
+      description="How often to look for changes in the watched repositories. 0 turns this off."
+    >
+      <input
+        type="number"
+        min="0"
+        max={MAX_GITHUB_POLLING_INTERVAL_SECONDS}
+        step="1"
+        placeholder="120"
+        value={localGitHubPollingInterval}
+        onInput={(event) => setLocalGitHubPollingInterval((event.target as HTMLInputElement).value)}
+        onBlur={handleGitHubPollingIntervalBlur}
+        disabled={isUpdating}
+        class="w-24 rounded-md border border-line bg-surface px-2.5 py-1 text-[13px] text-fg-soft focus:border-accent focus:outline-none disabled:cursor-not-allowed disabled:opacity-50"
+      />
+    </SettingsRow>
   );
 }

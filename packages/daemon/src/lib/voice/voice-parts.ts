@@ -95,6 +95,7 @@ export async function resolveSpeechPart(
   | undefined
 > {
   const speech = voiceParts(voice).speech;
+  if (speech?.enabled === false) return { endpoint: '' };
   const endpoint = speech?.endpoint.trim();
   if (!endpoint) return undefined;
   const key = URL.canParse(endpoint)

@@ -23,22 +23,28 @@ vi.mock('../../../lib/toast.ts', () => ({
 }));
 
 vi.mock('../CustomEndpointEditor.tsx', () => ({
-  EditorModal: ({ state, onClose }: { state: { id: string }; onClose: () => void }) => (
+  EndpointEditor: ({ state, onClose }: { state: { id: string }; onClose: () => void }) => (
     <button type="button" data-testid="editor-modal" onClick={onClose}>
       {state.id}
     </button>
   ),
-  presetToEditor: (preset: { template: { id?: string } }) => ({ id: preset.template.id }),
+  presetToEditor: (preset: { template: { id?: string } }) => ({
+    id: preset.template.id,
+  }),
   editorToConfig: vi.fn(),
   validateEditor: vi.fn(() => null),
   testCustomEndpoint: vi.fn(),
 }));
 
-import { AddProviderModal } from '../AddProviderModal.tsx';
+import { AddProviderPanel } from '../AddProviderPanel.tsx';
 
 function open(existingProviderIds: string[] = []) {
-  const handlers = { onClose: vi.fn(), onProviderAdded: vi.fn(), onSignInStarted: vi.fn() };
-  render(<AddProviderModal existingProviderIds={existingProviderIds} {...handlers} />);
+  const handlers = {
+    onClose: vi.fn(),
+    onProviderAdded: vi.fn(),
+    onSignInStarted: vi.fn(),
+  };
+  render(<AddProviderPanel existingProviderIds={existingProviderIds} {...handlers} />);
   return handlers;
 }
 
@@ -46,10 +52,13 @@ const button = (name: RegExp | string) => screen.getByRole('button', { name }) a
 const enterKey = (value: string) =>
   fireEvent.input(screen.getByLabelText('API key'), { target: { value } });
 
-describe('AddProviderModal', () => {
+describe('AddProviderPanel', () => {
   beforeEach(() => {
     vi.resetAllMocks();
-    mockCreateProvider.mockResolvedValue({ success: true, provider: { id: '1' } });
+    mockCreateProvider.mockResolvedValue({
+      success: true,
+      provider: { id: '1' },
+    });
   });
 
   afterEach(cleanup);
@@ -86,36 +95,64 @@ describe('AddProviderModal', () => {
 
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(mockCreateProvider).toHaveBeenCalledWith(
-      expect.objectContaining({ providerId: 'deepseek', kind: 'built_in', authType: 'api_key' }),
+      expect.objectContaining({
+        providerId: 'deepseek',
+        kind: 'built_in',
+        authType: 'api_key',
+      }),
       { apiKey: 'sk-test' }
     );
     expect(onProviderAdded).toHaveBeenCalled();
     expect(mockToastSuccess).toHaveBeenCalledWith('DeepSeek added');
   });
 
-  it('keeps keyboard focus in the dialog on every step', async () => {
+  it('shows every step inline in the page and keeps keyboard focus in it', async () => {
     open();
-    const focusInside = () =>
-      waitFor(() => expect(screen.getByRole('dialog').contains(document.activeElement)).toBe(true));
+    const focusInside = (name: string) =>
+      waitFor(() =>
+        expect(screen.getByRole('region', { name }).contains(document.activeElement)).toBe(true)
+      );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText('Search providers'));
     button(/DeepSeek/).focus();
     fireEvent.click(button(/DeepSeek/));
-    await focusInside();
+    await focusInside('Connect DeepSeek');
+    expect(screen.queryByRole('dialog')).toBeNull();
 
     button('All providers').focus();
     fireEvent.click(button('All providers'));
-    await focusInside();
+    await focusInside('Add provider');
+  });
+
+  it.each([
+    ['the close button', () => fireEvent.click(button('Close'))],
+    [
+      'Escape',
+      () =>
+        fireEvent.keyDown(screen.getByLabelText('Search providers'), {
+          key: 'Escape',
+        }),
+    ],
+  ])('collapses with %s', (_name, leave) => {
+    const { onClose } = open();
+    leave();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('saves the Kimi account region with the key', async () => {
     open();
     fireEvent.click(button(/Kimi/));
-    fireEvent.change(screen.getByLabelText('Account region'), { target: { value: 'global' } });
+    fireEvent.change(screen.getByLabelText('Account region'), {
+      target: { value: 'global' },
+    });
     enterKey('sk-test');
     fireEvent.click(button('Connect'));
 
     await waitFor(() =>
       expect(mockCreateProvider).toHaveBeenCalledWith(
-        expect.objectContaining({ configJson: JSON.stringify({ region: 'global' }) }),
+        expect.objectContaining({
+          configJson: JSON.stringify({ region: 'global' }),
+        }),
         { apiKey: 'sk-test' }
       )
     );
@@ -149,7 +186,10 @@ describe('AddProviderModal', () => {
 
   it('hands a started sign-in over without opening the consent page', async () => {
     const openWindow = vi.spyOn(window, 'open').mockImplementation(() => null);
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.test/oauth' });
+    mockLoginProvider.mockResolvedValue({
+      success: true,
+      authUrl: 'https://example.test/oauth',
+    });
     const { onSignInStarted } = open();
     fireEvent.click(button(/Anthropic Claude/));
     expect(screen.getByLabelText('API key')).toBeTruthy();
@@ -173,7 +213,10 @@ describe('AddProviderModal', () => {
   });
 
   it('adds nothing when the sign-in cannot start', async () => {
-    mockLoginProvider.mockResolvedValue({ success: false, error: 'OAuth denied' });
+    mockLoginProvider.mockResolvedValue({
+      success: false,
+      error: 'OAuth denied',
+    });
     const { onSignInStarted } = open();
     fireEvent.click(button(/GitHub Copilot/));
     fireEvent.click(button('Sign in with GitHub'));

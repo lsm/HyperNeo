@@ -1,15 +1,17 @@
 import { DriverHealthSettings } from './DriverHealthSettings.tsx';
-import { HyperNeoSessionSettings } from './HyperNeoSessionSettings.tsx';
+import { SessionPermissionRow, SettingSourcesSettings } from './HyperNeoSessionSettings.tsx';
 import { ModelsSettings } from './ModelsSettings.tsx';
-import { NeoWorkerPermissionSettings } from './NeoWorkerPermissionSettings.tsx';
+import { DesktopObservationRow, WorkerRows } from './NeoWorkerPermissionSettings.tsx';
 
 export function SessionsHarnessSettings() {
   return (
-    <>
-      <ModelsSettings />
-      <HyperNeoSessionSettings />
-      <NeoWorkerPermissionSettings />
+    <ModelsSettings
+      sessionRows={<SessionPermissionRow />}
+      workerRows={<WorkerRows />}
+      desktopRows={<DesktopObservationRow />}
+      advanced={<SettingSourcesSettings />}
+    >
       <DriverHealthSettings />
-    </>
+    </ModelsSettings>
   );
 }

@@ -19,7 +19,7 @@ const browser = await chromium.launch({
 const result = { cases: [] };
 try {
   const page = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
-  const select = page.getByRole('combobox', { name: 'Claude worker permission' });
+  const select = page.getByRole('combobox', { name: 'Claude Code permissions' });
   const open = async () => {
     await page.goto(`http://127.0.0.1:${port}/settings?tab=sessions`);
     await select.waitFor({ timeout: 30000 });
@@ -44,7 +44,7 @@ try {
   await page.waitForTimeout(500);
   await select.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${run}/evidence/worker-permission-390.png` });
-  result.scope = await page.getByText('Claude Code workers Neo starts from now on').innerText();
+  result.scope = await page.getByText('What Claude Code workers may do without asking').innerText();
   await select.selectOption('acceptEdits');
   await page.waitForTimeout(1500);
   result.afterPick = neo();

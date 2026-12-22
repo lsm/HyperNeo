@@ -111,6 +111,7 @@ export interface VoiceLivePart {
 }
 
 export interface VoiceSpeechPart {
+  enabled?: boolean;
   provider: 'openai' | 'deepgram';
   endpoint: string;
   model?: string;
@@ -159,6 +160,8 @@ export interface NeoSettings {
   maxRunningTodos?: number;
   maxRunningTodosPerProject?: number;
 }
+
+export const NEO_DEFAULT_PACKS = ['coding', 'delegation', 'model-routing'];
 
 export const NEO_TODO_LIMIT_DEFAULTS = { running: 6, perGroup: 3 } as const;
 

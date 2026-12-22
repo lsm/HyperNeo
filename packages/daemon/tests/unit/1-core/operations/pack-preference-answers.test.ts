@@ -150,8 +150,8 @@ describe('immutable human settings proposals', () => {
     const question = service.todos.getQuestion(
       (reply as { value: { questionId: string } }).value.questionId
     )!;
-    expect(question.text).toContain('- I sign in\n');
-    expect(question.text).not.toContain('I sign in: I sign in');
+    expect(question.text).toContain('- User signs in\n');
+    expect(question.text).not.toContain('User signs in: User signs in');
     expect(question.text).toContain('Work continues using the default until you answer.');
     await invoke(
       'neo.question.answer',

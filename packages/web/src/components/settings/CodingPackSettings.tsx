@@ -5,6 +5,8 @@ import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 import { locale } from '../../lib/i18n/index.ts';
 import { cn } from '../../lib/utils.ts';
+import { GitHubPollingSettings } from './GitHubPollingSettings.tsx';
+import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 
 type Scope = { kind: 'global' | 'repo'; key: string };
 type Key = 'mergePolicy' | 'reviewBot' | 'humanSignoff' | 'watchedRepos' | `wait.${string}`;
@@ -85,7 +87,7 @@ function WaitField({
   const value = Number(draft);
   const valid = Number.isInteger(value) && value >= min && value <= max;
   return (
-    <div role="group" aria-label={label} class="flex items-center justify-between gap-3">
+    <div role="group" aria-label={label} class="st-row">
       <div class="min-w-0">
         <div class="flex items-baseline gap-2">
           <span class="text-sm text-fg">{label}</span>
@@ -250,17 +252,19 @@ export function CodingPackSettings() {
 
   function field(key: Key, label: string, state: string, control: ComponentChildren) {
     return (
-      <div role="group" aria-label={label} class="space-y-1.5">
-        <div class="flex flex-wrap items-baseline justify-between gap-2">
-          <span class="flex items-baseline gap-2">
-            <span class="text-sm font-medium text-fg">{label}</span>
-            <StatusMark status={statusOf(key)} />
-          </span>
-          <span data-state class="text-xs text-fg-faint">
-            {state}
-          </span>
+      <div class="st-block">
+        <div role="group" aria-label={label} class="space-y-1.5">
+          <div class="flex flex-wrap items-baseline justify-between gap-2">
+            <span class="flex items-baseline gap-2">
+              <span class="text-sm font-medium text-fg">{label}</span>
+              <StatusMark status={statusOf(key)} />
+            </span>
+            <span data-state class="text-xs text-fg-faint">
+              {state}
+            </span>
+          </div>
+          {control}
         </div>
-        {control}
       </div>
     );
   }
@@ -291,174 +295,177 @@ export function CodingPackSettings() {
   );
   const input = 'w-full rounded border border-line bg-surface px-2 py-1 text-sm text-fg';
   return (
-    <section
-      aria-label="Coding pack settings"
-      class="space-y-4 rounded-xl border border-line bg-surface p-4"
-    >
-      <div>
-        <h4 class="text-[13px] font-semibold text-fg">Coding pack</h4>
-        <p class="text-xs text-fg-faint mt-0.5">
-          Repositories this instance watches and how Neo merges pull requests. Settings for a
-          repository override pack global; a repository without its own setting uses pack global.
-          Changes save when you leave a field. Only you can change these.
-        </p>
-      </div>
-      {rows !== null
-        ? field(
-            'watchedRepos',
-            'Watched repositories',
-            'For this instance',
-            <div class="space-y-1.5">
-              <p class="text-xs text-fg-soft">
-                One owner/repository per line. Leave empty to watch nothing.
-              </p>
-              {savedWatches.length === 0 ? (
-                <p class="text-xs text-fg-soft">No repositories watched.</p>
-              ) : null}
-              <textarea
-                aria-label="Watched repositories"
-                rows={3}
-                class={input}
-                placeholder="owner/repository"
-                value={watchText}
-                disabled={statusOf('watchedRepos') === 'saving'}
-                onInput={(event) => setWatchDraft(event.currentTarget.value)}
-                onBlur={async () => {
-                  if (watchDraft === null) return;
-                  const values = [...new Set(lines(watchDraft.toLowerCase()))];
-                  if (
-                    (watched && sameJson(values, savedWatches)) ||
-                    (await save('watchedRepos', values, GLOBAL))
-                  )
-                    setWatchDraft(null);
-                }}
-              />
-            </div>
-          )
-        : null}
-      <label class="block space-y-1">
-        <span class="text-xs text-fg-soft">{text('Repository', '仓库')}</span>
-        <input
-          aria-label={text('Repository', '仓库')}
-          list="coding-pack-repos"
-          class={input}
-          placeholder={text(
-            'owner/name — leave empty for pack global',
-            'owner/name，留空则修改全局设置'
-          )}
-          value={repo}
-          onInput={(event) => {
-            setRepo(event.currentTarget.value);
-            setDrafts({});
-          }}
-        />
-        <datalist id="coding-pack-repos">
-          {repos.map((key) => (
-            <option key={key} value={key} />
-          ))}
-        </datalist>
-      </label>
-      <p class="text-xs text-fg-soft">{text(`Editing: ${scopeName}`, `正在修改：${scopeName}`)}</p>
+    <section aria-label="Coding pack settings">
       {error ? (
-        <p role="alert" class="text-xs text-danger">
+        <p role="alert" class="px-1 pb-4 text-xs text-danger">
           {error}
         </p>
       ) : null}
-      {rows === null ? (
-        <p class="text-xs text-fg-faint">Loading…</p>
-      ) : (
-        <div class="space-y-4">
-          {field(
-            'mergePolicy',
-            'Merge policy',
-            merge.state,
-            <select
-              aria-label="Merge policy"
-              class="st-select"
-              disabled={statusOf('mergePolicy') === 'saving'}
-              value={typeof merge.value === 'string' ? merge.value : ''}
-              onChange={(event) => void save('mergePolicy', event.currentTarget.value)}
-            >
-              {merge.value === undefined ? (
-                <option value="" disabled>
-                  {notSet}
-                </option>
-              ) : null}
-              {MERGE_POLICIES.map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label}
-                </option>
-              ))}
-            </select>
-          )}
-          {merge.value === 'review_bot'
-            ? field(
-                'reviewBot',
-                'Review bot',
-                reviewBot.state,
-                <input
-                  aria-label="Review bot"
+      <SettingsSection
+        title="Coding: repositories"
+        description="The repositories Neo keeps an eye on. Changes save when you leave a field."
+      >
+        <SettingsGroup>
+          {rows === null ? (
+            <p class="st-block text-xs text-fg-faint">Loading…</p>
+          ) : (
+            field(
+              'watchedRepos',
+              'Watched repositories',
+              '',
+              <div class="space-y-1.5">
+                <p class="text-xs text-fg-soft">
+                  One owner/repository per line. Leave empty to watch nothing.
+                </p>
+                {savedWatches.length === 0 ? (
+                  <p class="text-xs text-fg-soft">No repositories watched.</p>
+                ) : null}
+                <textarea
+                  aria-label="Watched repositories"
+                  rows={3}
                   class={input}
-                  placeholder="GitHub login"
-                  value={bot}
-                  disabled={statusOf('reviewBot') === 'saving'}
-                  onInput={(event) => setBot(event.currentTarget.value)}
-                  onKeyDown={commitOnEnter}
-                  onBlur={() => {
-                    const edited = drafts[botDraft] !== undefined;
-                    if (bot.trim() && (bot.trim() !== savedBot || (!reviewBot.own && edited)))
-                      void save('reviewBot', bot.trim());
+                  placeholder="owner/repository"
+                  value={watchText}
+                  disabled={statusOf('watchedRepos') === 'saving'}
+                  onInput={(event) => setWatchDraft(event.currentTarget.value)}
+                  onBlur={async () => {
+                    if (watchDraft === null) return;
+                    const values = [...new Set(lines(watchDraft.toLowerCase()))];
+                    if (
+                      (watched && sameJson(values, savedWatches)) ||
+                      (await save('watchedRepos', values, GLOBAL))
+                    )
+                      setWatchDraft(null);
                   }}
                 />
-              )
-            : null}
-          {field(
-            'humanSignoff',
-            'Human sign-off paths or labels',
-            signoff.state,
-            <div class="space-y-1.5">
-              {Array.isArray(signoff.value) && signoff.value.length === 0 ? (
-                <p class="text-xs text-fg-soft">No extra human sign-off paths or labels</p>
-              ) : null}
-              <textarea
-                aria-label="Human sign-off paths or labels"
-                rows={3}
+              </div>
+            )
+          )}
+          <GitHubPollingSettings />
+        </SettingsGroup>
+      </SettingsSection>
+      <SettingsSection
+        title="Coding: merge rules"
+        description="How Neo merges pull requests. Settings for a repository override pack global; a repository without its own setting uses pack global."
+      >
+        <SettingsGroup>
+          <div class="st-block">
+            <label class="block space-y-1">
+              <span class="text-xs text-fg-soft">{text('Repository', '仓库')}</span>
+              <input
+                aria-label={text('Repository', '仓库')}
+                list="coding-pack-repos"
                 class={input}
-                placeholder="One path glob or label per line"
-                value={globs}
-                disabled={statusOf('humanSignoff') === 'saving'}
-                onInput={(event) => setGlobs(event.currentTarget.value)}
-                onBlur={() => {
-                  if (drafts[globsDraft] === undefined) return;
-                  const next = lines(globs);
-                  if (
-                    !signoff.own ||
-                    !Array.isArray(signoff.value) ||
-                    !sameJson(next, signoff.value)
-                  )
-                    void save('humanSignoff', next);
+                placeholder={text(
+                  'owner/name — leave empty for pack global',
+                  'owner/name，留空则修改全局设置'
+                )}
+                value={repo}
+                onInput={(event) => {
+                  setRepo(event.currentTarget.value);
+                  setDrafts({});
                 }}
               />
-            </div>
+              <datalist id="coding-pack-repos">
+                {repos.map((key) => (
+                  <option key={key} value={key} />
+                ))}
+              </datalist>
+            </label>
+            <p class="text-xs text-fg-soft">
+              {text(`Editing: ${scopeName}`, `正在修改：${scopeName}`)}
+            </p>
+          </div>
+          {rows === null ? null : (
+            <>
+              {field(
+                'mergePolicy',
+                'Merge policy',
+                merge.state,
+                <select
+                  aria-label="Merge policy"
+                  class="st-select"
+                  disabled={statusOf('mergePolicy') === 'saving'}
+                  value={typeof merge.value === 'string' ? merge.value : ''}
+                  onChange={(event) => void save('mergePolicy', event.currentTarget.value)}
+                >
+                  {merge.value === undefined ? (
+                    <option value="" disabled>
+                      {notSet}
+                    </option>
+                  ) : null}
+                  {MERGE_POLICIES.map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              )}
+              {merge.value === 'review_bot'
+                ? field(
+                    'reviewBot',
+                    'Review bot',
+                    reviewBot.state,
+                    <input
+                      aria-label="Review bot"
+                      class={input}
+                      placeholder="GitHub login"
+                      value={bot}
+                      disabled={statusOf('reviewBot') === 'saving'}
+                      onInput={(event) => setBot(event.currentTarget.value)}
+                      onKeyDown={commitOnEnter}
+                      onBlur={() => {
+                        const edited = drafts[botDraft] !== undefined;
+                        if (bot.trim() && (bot.trim() !== savedBot || (!reviewBot.own && edited)))
+                          void save('reviewBot', bot.trim());
+                      }}
+                    />
+                  )
+                : null}
+              {field(
+                'humanSignoff',
+                'Human sign-off paths or labels',
+                signoff.state,
+                <div class="space-y-1.5">
+                  {Array.isArray(signoff.value) && signoff.value.length === 0 ? (
+                    <p class="text-xs text-fg-soft">No extra human sign-off paths or labels</p>
+                  ) : null}
+                  <textarea
+                    aria-label="Human sign-off paths or labels"
+                    rows={3}
+                    class={input}
+                    placeholder="One path glob or label per line"
+                    value={globs}
+                    disabled={statusOf('humanSignoff') === 'saving'}
+                    onInput={(event) => setGlobs(event.currentTarget.value)}
+                    onBlur={() => {
+                      if (drafts[globsDraft] === undefined) return;
+                      const next = lines(globs);
+                      if (
+                        !signoff.own ||
+                        !Array.isArray(signoff.value) ||
+                        !sameJson(next, signoff.value)
+                      )
+                        void save('humanSignoff', next);
+                    }}
+                  />
+                </div>
+              )}
+            </>
           )}
-          {waits.length > 0 ? (
-            <div class="space-y-4">
-              <div>
-                <h5 class="text-sm font-semibold text-fg">
-                  {text('Pull request time limits', '拉取请求等待时限')}
-                </h5>
-                <p class="text-xs text-fg-faint mt-0.5">
-                  {text(
-                    "How long a pull request may stay in each state before a reminder goes out. On the author's turn its worker is reminded first; otherwise Neo is told.",
-                    '拉取请求在每种状态下最多等多久，超过就发提醒。轮到作者时先提醒负责的工作会话，其他情况告诉 Neo。'
-                  )}
-                </p>
-              </div>
-              {waits}
-            </div>
-          ) : null}
-        </div>
-      )}
+        </SettingsGroup>
+      </SettingsSection>
+      {rows !== null && waits.length > 0 ? (
+        <SettingsSection
+          title={text('Coding: pull request time limits', '写代码：拉取请求等待时限')}
+          description={text(
+            `How long a pull request may stay in each state before a reminder goes out. On the author's turn its worker is reminded first; otherwise Neo is told. Applies to ${scopeName}.`,
+            `拉取请求在每种状态下最多等多久，超过就发提醒。轮到作者时先提醒负责的工作会话，其他情况告诉 Neo。作用于：${scopeName}。`
+          )}
+        >
+          <SettingsGroup>{waits}</SettingsGroup>
+        </SettingsSection>
+      ) : null}
     </section>
   );
 }

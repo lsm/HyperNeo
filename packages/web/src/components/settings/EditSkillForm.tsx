@@ -4,7 +4,7 @@ import type { AppMcpServer } from '@hyperneo/shared';
 import { skillsStore } from '../../lib/skills-store';
 import { toast } from '../../lib/toast';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS } from '../ui/FormField';
-import { Modal } from '../ui/Modal';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 import { connectionManager } from '../../lib/connection-manager';
@@ -46,13 +46,12 @@ function formFromSkill(skill: AppSkill): FormState {
   return state;
 }
 
-interface EditSkillDialogProps {
+interface EditSkillFormProps {
   skill: AppSkill;
-  isOpen: boolean;
   onClose: () => void;
 }
 
-export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps) {
+export function EditSkillForm({ skill, onClose }: EditSkillFormProps) {
   const [form, setForm] = useState<FormState>(() => formFromSkill(skill));
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,19 +63,19 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
   }, [skill.id]);
 
   useEffect(() => {
-    if (!isOpen || skill.sourceType !== 'mcp_server') return;
+    if (skill.sourceType !== 'mcp_server') return;
     const hub = connectionManager.getHubIfConnected();
     if (!hub) return;
     hub
       .request<{ servers: AppMcpServer[] }>('mcp.registry.list', {})
       .then((res) => setMcpServers(res.servers ?? []))
       .catch(() => setMcpServers([]));
-  }, [isOpen, skill.sourceType]);
+  }, [skill.sourceType]);
 
   const validate = (): boolean => {
     const errs: FormErrors = {};
     if (!form.displayName.trim()) {
-      errs.displayName = 'Display Name is required';
+      errs.displayName = 'Display name is required';
     }
     if (skill.sourceType === 'builtin' && !form.commandName.trim()) {
       errs.commandName = 'Command name is required for built-in skills';
@@ -121,10 +120,14 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
     }
   };
 
+  const handleClose = () => {
+    if (!isSubmitting) onClose();
+  };
+
   const createdDate = new Date(skill.createdAt).toLocaleString();
 
   return (
-    <Modal isOpen={isOpen} onClose={onClose} title="Edit Skill" size="md">
+    <SettingsPanel title="Edit skill" onClose={handleClose}>
       <form onSubmit={handleSubmit} class="space-y-4">
         <div class="grid grid-cols-2 gap-3">
           <div>
@@ -143,7 +146,7 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
 
         <div>
           <label class={FORM_LABEL_CLASS}>
-            Display Name <span class="text-danger">*</span>
+            Display name <span class="text-danger">*</span>
           </label>
           <input
             type="text"
@@ -159,7 +162,6 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
               'focus:outline-none focus:ring-1 focus:ring-accent',
               errors.displayName ? 'border-danger' : 'border-line'
             )}
-            autoFocus
           />
           {errors.displayName && <p class="text-xs text-danger mt-1">{errors.displayName}</p>}
         </div>
@@ -189,10 +191,10 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
         </div>
 
         <div>
-          <label class={FORM_LABEL_CLASS}>Source Type</label>
+          <label class={FORM_LABEL_CLASS}>Source type</label>
           <div class="text-sm text-fg-faint bg-surface border border-line rounded-lg px-3 py-2 capitalize">
             {skill.sourceType === 'mcp_server'
-              ? 'MCP Server'
+              ? 'MCP server'
               : skill.sourceType === 'builtin'
                 ? 'Built-in'
                 : 'Plugin'}
@@ -202,7 +204,7 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
         {skill.sourceType === 'builtin' && (
           <div>
             <label class={FORM_LABEL_CLASS}>
-              Command Name <span class="text-danger">*</span>
+              Command name <span class="text-danger">*</span>
             </label>
             <input
               type="text"
@@ -230,7 +232,7 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
         {skill.sourceType === 'plugin' && (
           <div>
             <label class={FORM_LABEL_CLASS}>
-              Plugin Directory Path <span class="text-danger">*</span>
+              Plugin directory path <span class="text-danger">*</span>
             </label>
             <input
               type="text"
@@ -256,12 +258,12 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
         {skill.sourceType === 'mcp_server' && (
           <div>
             <label class={FORM_LABEL_CLASS}>
-              MCP Server <span class="text-danger">*</span>
+              MCP server <span class="text-danger">*</span>
             </label>
             {mcpServers.length === 0 ? (
               <p class="text-xs text-fg-faint py-2">
                 No application MCP servers configured. Add one in the{' '}
-                <span class="text-fg-muted">MCP Servers</span> settings panel first.
+                <span class="text-fg-muted">MCP servers</span> tab first.
               </p>
             ) : (
               <select
@@ -293,14 +295,14 @@ export function EditSkillDialog({ skill, isOpen, onClose }: EditSkillDialogProps
         )}
 
         <div class="flex items-center justify-end gap-3 pt-2">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          <Button type="button" variant="secondary" size="sm" onClick={handleClose}>
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
-            Save Changes
+            Save changes
           </Button>
         </div>
       </form>
-    </Modal>
+    </SettingsPanel>
   );
 }

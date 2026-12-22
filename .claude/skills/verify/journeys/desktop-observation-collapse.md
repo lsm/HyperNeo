@@ -15,7 +15,7 @@ summarize as `unknown` and leave the most recent confirmed failure in full. Pass
 `desktop observation collapse PASS` and writes `desktop-observation-collapse.json`.
 
 Collapse is the `desktopObservationCollapse` global setting, off by default, shown as
-"Collapse older desktop observations" under Settings > Sessions & Clients > All Neo workers.
+"Shorten older screen captures" under Settings > Sessions > Advanced > Desktop control.
 Run the [desktop call journey](desktop-call.md) without `--collapse` to check that the SDK
 sends the original result and the host receives `since: latest`. With `--collapse` the
 helper turns the setting on through `settings.global.update` after the endpoint's bridge

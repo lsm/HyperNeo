@@ -3,7 +3,6 @@ import { useState } from 'preact/hooks';
 import { cn } from '../../lib/utils.ts';
 import { Button } from '../ui/Button.tsx';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS } from '../ui/FormField.tsx';
-import { Modal } from '../ui/Modal.tsx';
 import { Spinner } from '../ui/Spinner.tsx';
 
 export interface OAuthFlowState {
@@ -14,8 +13,7 @@ export interface OAuthFlowState {
   verificationUri?: string;
 }
 
-interface OAuthModalProps {
-  providerName: string;
+interface OAuthSignInProps {
   authUrl?: string;
   userCode?: string;
   verificationUri?: string;
@@ -24,15 +22,14 @@ interface OAuthModalProps {
   onSubmitCallback?: (input: string) => Promise<{ success: boolean; error?: string }>;
 }
 
-export function OAuthModal({
-  providerName,
+export function OAuthSignIn({
   authUrl,
   userCode,
   verificationUri,
   onCancel,
   onComplete,
   onSubmitCallback,
-}: OAuthModalProps) {
+}: OAuthSignInProps) {
   const [copied, setCopied] = useState(false);
   const [callbackInput, setCallbackInput] = useState('');
   const [callbackSubmitting, setCallbackSubmitting] = useState(false);
@@ -69,7 +66,7 @@ export function OAuthModal({
   };
 
   return (
-    <Modal isOpen onClose={onCancel} title={`Sign in to ${providerName}`} size="sm">
+    <div>
       {device ? (
         <div class="space-y-4">
           <p class="text-sm text-fg-soft">Enter this code on the sign-in page:</p>
@@ -165,6 +162,6 @@ export function OAuthModal({
           Cancel
         </Button>
       </div>
-    </Modal>
+    </div>
   );
 }

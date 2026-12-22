@@ -27,8 +27,9 @@ describe('PreferencesSettings', () => {
 
   it('shows the four everyday items in order and saves nothing on open', () => {
     render(<PreferencesSettings />);
-    expect(screen.getByText('Preferences')).toBeTruthy();
-    const labels = ['Language', 'Theme', 'Default chat view', 'Show Archived Sessions'];
+    expect(screen.getByText('Language and appearance')).toBeTruthy();
+    expect(screen.getByText('Chats')).toBeTruthy();
+    const labels = ['Language', 'Theme', 'Default chat view', 'Show archived sessions'];
     const nodes = labels.map((label) => screen.getByText(label));
     nodes
       .slice(1)
