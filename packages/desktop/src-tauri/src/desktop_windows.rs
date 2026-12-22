@@ -6,7 +6,9 @@ use super::{platform, Request};
 use serde_json::{json, Value};
 use std::{
     collections::{HashMap, HashSet},
-    env,
+    env, fs, io,
+    os::windows::fs::MetadataExt,
+    path::PathBuf,
     sync::Mutex,
     time::Duration,
 };
@@ -50,18 +52,52 @@ fn identity(args: &Value) -> Option<Value> {
 #[derive(Default)]
 struct Stops {
     ended: HashSet<String>,
-    workers: HashSet<String>,
     cancelled: HashMap<(String, String), Instant>,
 }
 
-#[derive(Default)]
 pub(super) struct Desktop {
+    root: PathBuf,
     stops: Mutex<Stops>,
     // A new observation replaces the last input target. Never share worker tokens across calls.
     view: tokio::sync::Mutex<Option<(Value, Value)>>,
 }
 
 impl Desktop {
+    pub(super) fn new(root: PathBuf) -> Self {
+        Self { root, stops: Mutex::default(), view: tokio::sync::Mutex::default() }
+    }
+
+    // Use the same per-worker stop marker as desktop.status. Never follow a
+    // junction or symlink into another directory to create a marker.
+    fn marker(&self, worker: &str, create: bool) -> io::Result<PathBuf> {
+        if !(1..=64).contains(&worker.len()) || !worker.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-')) {
+            return Err(io::ErrorKind::InvalidInput.into());
+        }
+        let mut dir = self.root.clone();
+        for name in ["workers", worker] {
+            dir.push(name);
+            if create {
+                if let Err(error) = fs::create_dir(&dir) {
+                    if error.kind() != io::ErrorKind::AlreadyExists { return Err(error); }
+                }
+            }
+            let meta = dir.symlink_metadata()?;
+            if !meta.is_dir() || meta.file_attributes() & 0x400 != 0 {
+                return Err(io::ErrorKind::PermissionDenied.into());
+            }
+        }
+        Ok(dir.join("stopped"))
+    }
+
+    fn stop(&self, worker: &str) -> io::Result<()> {
+        let path = self.marker(worker, true)?;
+        match fs::File::create_new(&path) {
+            Ok(file) => file.sync_all(),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && path.symlink_metadata()?.is_file() => Ok(()),
+            Err(error) => Err(error),
+        }
+    }
+
     pub(super) fn cancel(&self, key: (String, String)) {
         let mut stops = self.stops.lock().unwrap();
         let now = Instant::now();
@@ -70,13 +106,15 @@ impl Desktop {
     }
 
     fn live(&self, req: &Request) -> bool {
+        let marker = self.marker(&req.worker, false).and_then(|path| path.symlink_metadata());
+        if !matches!(marker, Err(error) if error.kind() == io::ErrorKind::NotFound) {
+            return false;
+        }
         let stops = self.stops.lock().unwrap();
         let Some(todo) = &req.todo else {
             return false;
         };
         !todo.is_empty()
-            && !req.worker.is_empty()
-            && !stops.workers.contains(&req.worker)
             && !stops.ended.contains(todo)
             && req.todos.as_ref().is_some_and(|ids| ids.contains(todo))
             && req
@@ -100,13 +138,20 @@ impl Desktop {
                 }
             }
             "stop" => {
-                self.stops.lock().unwrap().workers.insert(req.worker.clone());
+                if self.stop(&req.worker).is_err() {
+                    return json!({"state":"stop_unconfirmed"});
+                }
             }
             "status" | "closeEnded" => return stopped,
             "dispatch" | "resolve" => return self.route(&req).await,
             _ => return json!({"reason":"tool_not_allowed"}),
         }
-        self.view.lock().await.take();
+        // In-flight calls check live() before input and again before publishing a read.
+        if let Ok(mut view) = self.view.try_lock() {
+            if view.as_ref().is_some_and(|(scope, _)| scope[0] == req.worker) {
+                view.take();
+            }
+        }
         stopped
     }
 

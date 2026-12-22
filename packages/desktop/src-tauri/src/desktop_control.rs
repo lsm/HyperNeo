@@ -33,7 +33,7 @@ impl Control {
         let state = Arc::new(Portable(
             root.join("runtime.json"),
             #[cfg(windows)]
-            windows::Desktop::default(),
+            windows::Desktop::new(dir),
         ));
         let task = platform::listen(&endpoint, state)?;
         Ok(Self {
