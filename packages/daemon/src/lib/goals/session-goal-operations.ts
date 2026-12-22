@@ -1,3 +1,4 @@
+import { goalIsSettling, MATTER_SETTLING } from '../neo/goal-ask-link.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { canonicalNeoTarget } from '../neo/driver-work.ts';
 import type { SessionGoal, SessionGoalPatch } from '@hyperneo/shared/types/session-goal';
@@ -301,6 +302,8 @@ function requireValidGoalPatch(
   patch: SessionGoalPatch,
   input: GoalUpdate
 ): Gate<SessionGoal> {
+  if ((patch.status === 'active' || patch.status === 'paused') && goalIsSettling(goal.id))
+    return refuse(MATTER_SETTLING);
   const patched = { ...goal, ...patch };
   if ((goal.planner || patched.planner) && patch.status === 'completed')
     return refuse('complete_via_round: complete a planner goal through goal.round.complete.');
