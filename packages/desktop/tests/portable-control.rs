@@ -38,10 +38,15 @@ fn hold_input(dir: &std::path::Path) {
             None => json!({"metadata":{"driver_version":"0.77.0"}}),
             Some("get_window_state") => {
                 let args = req.arguments.unwrap();
+                let mut field = json!({"element_token":"s00000001:1","role":"Edit","enabled":true,
+                    "is_password":false,"frame":{"x":50,"y":80,"w":60,"h":20}});
+                if args["include_screenshot"] != false {
+                    field["screenshot_frame"] = json!({"x":0,"y":0,"w":60,"h":20});
+                }
                 json!({"structuredContent":{
                     "pid":args["pid"], "window_id":args["window_id"], "tree_markdown":"field",
                     "ui_tree_revision":1, "elements_complete":true,
-                    "elements":[{"element_token":"s00000001:1","role":"Edit","enabled":true,"is_password":false}]
+                    "elements":[field]
                 }})
             }
             Some("click") => {

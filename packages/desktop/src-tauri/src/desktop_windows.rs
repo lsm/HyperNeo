@@ -366,6 +366,8 @@ fn checked_input(req: &Request, tool: &str, args: &Value, before: &Value, now: &
     let index = old.iter().position(|row| row["element_token"] == args["element_token"]).ok_or("target_unverified")?;
     let field = fresh.get(index).ok_or("stale_revision")?;
     let mut expected = old[index].clone();
+    // The tree-only reread omits screenshot pixels. Keep comparing the native screen frame.
+    expected.as_object_mut().ok_or("target_unverified")?.remove("screenshot_frame");
     expected["element_token"] = field["element_token"].clone();
     if expected != *field
         || field["role"] != "Edit"
