@@ -120,7 +120,21 @@ export function createDesktopCallOperation(
       ['outcome', 'rows'],
       'facts'
     )
-    .pipe(decideDesktopCall, 'facts', 'result:outcome')
+    .pipe(
+      (facts: Facts, caller: OperationCaller) => {
+        const decision = decideDesktopCall(facts);
+        const form = caller.desktopTurn?.form;
+        if (
+          form &&
+          'value' in decision &&
+          (form.worker !== decision.value.worker || form.todo !== decision.value.todo)
+        )
+          return refuse('todo_not_active');
+        return decision;
+      },
+      ['facts', 'caller'],
+      'result:outcome'
+    )
     .pipe(
       (input: z.infer<typeof Input>, binding: Binding) =>
         (input.tool === 'clipboard_clear' || input.tool === 'clipboard_save') &&
@@ -159,7 +173,10 @@ export function createDesktopCallOperation(
                 gateway.call(neoMatterInputWrites, 'markMatterPaymentSeen', matter, bundles)
             ),
             tool: input.tool,
-            arguments: input.args,
+            arguments:
+              caller.desktopTurn?.form && input.tool === 'get_window_state'
+                ? { ...input.args, tree_format: 'elements', include_screenshot: false }
+                : input.args,
             effect: input.effect,
             turn: caller.desktopTurn ?? undefined,
           },
