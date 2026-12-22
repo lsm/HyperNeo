@@ -27,7 +27,7 @@ export class SessionScheduleCreator {
       cadence: SessionSchedule['cadence'];
       previewAt: number;
     },
-    now: number
+    now = Date.now()
   ) {
     const { owner, requestId, note, cadence, previewAt } = input;
     const current = new NeoRepository(this.db).readConversationId();
@@ -85,7 +85,8 @@ export class SessionScheduleCreator {
       payload: { scheduleId: created.id },
       runAt: nextRunAt,
     });
-    schedules.setPending(created.id, null, job.id, nextRunAt);
+    if (!schedules.setPending(created.id, null, job.id, nextRunAt))
+      throw new Error('Schedule lost its pending job');
     return { created: true, schedule: schedules.get(created.id) as SessionSchedule };
   }
 }

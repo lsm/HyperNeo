@@ -85,6 +85,20 @@ describe('sessionScheduleCreateWrites direct reminder', () => {
     expect(jobs()).toHaveLength(2);
   });
 
+  test('the writer checks the clock when it gets the request and rolls back an unlinked job', async () => {
+    const stale = { ...draft, previewAt: Date.now() - 120000 };
+    expect(await gatewayFor(db).call(sessionScheduleCreateWrites, 'direct', stale)).toEqual({
+      ok: false,
+      reason: 'preview_expired',
+    });
+    db.exec(
+      'CREATE TRIGGER ignore_link BEFORE UPDATE OF pending_job_id ON session_schedules BEGIN SELECT RAISE(IGNORE); END'
+    );
+    await expect(save()).rejects.toThrow('Schedule lost its pending job');
+    expect(rows()).toHaveLength(0);
+    expect(jobs()).toHaveLength(0);
+  });
+
   test('a failed enqueue rolls back the reminder and leaves the request reusable', async () => {
     db.exec(
       "CREATE TRIGGER refuse_job BEFORE INSERT ON job_queue BEGIN SELECT RAISE(ABORT, 'enqueue failed'); END"
