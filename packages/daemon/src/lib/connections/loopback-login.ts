@@ -103,7 +103,7 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
         );
         if (settled) return answer(400);
         finish(outcome);
-        return answer(200);
+        return answer(outcome.ok ? 200 : 400);
       } catch {
         finish({ ok: false, reason: 'login_failed' });
         return answer(400);

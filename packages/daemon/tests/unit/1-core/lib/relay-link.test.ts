@@ -5,7 +5,7 @@ import { startRelayLink } from '../../../../src/lib/relay/relay-link.ts';
 class RelaySocket {
   readyState: number = WebSocket.OPEN;
   onmessage?: (event: MessageEvent) => void;
-  onclose?: () => void;
+  onclose?: (event: CloseEvent) => void;
   bufferedAmount = 0;
   binaryType = '';
   messages: string[] = [];
@@ -17,7 +17,7 @@ class RelaySocket {
   close() {
     if (this.readyState === WebSocket.CLOSED) return;
     this.readyState = WebSocket.CLOSED;
-    this.onclose?.();
+    this.onclose?.(new CloseEvent('close', { code: 1012 }));
   }
 
   receive(message: object) {
@@ -62,7 +62,9 @@ afterEach(() => {
 describe('startRelayLink', () => {
   it('signs the current relay challenge and signs a fresh challenge after disconnect', async () => {
     const { options, connections, endpoint, publicKey } = relayFixture();
-    const stop = startRelayLink(options);
+    const onStatus = vi.fn();
+    const stop = startRelayLink({ ...options, onStatus });
+    expect(onStatus).toHaveBeenLastCalledWith({ state: 'connecting' });
     for (let i = 0; i < 2; i += 1) {
       const challenge = randomBytes(32);
       connections[i].receive({ type: 'challenge', challenge: challenge.toString('hex') });
@@ -72,7 +74,12 @@ describe('startRelayLink', () => {
       const payload = Buffer.concat([Buffer.from('relay-v0/connect\0'), endpoint, challenge]);
       expect(verify(null, payload, publicKey, Buffer.from(message.signature, 'hex'))).toBe(true);
       connections[i].receive({ type: 'ready' });
+      expect(onStatus).toHaveBeenLastCalledWith({ state: 'connected' });
       connections[i].close();
+      expect(onStatus).toHaveBeenLastCalledWith({
+        state: 'retrying',
+        lastError: 'Relay disconnected (code 1012).',
+      });
       await vi.advanceTimersByTimeAsync(500);
     }
     stop();
@@ -82,13 +89,18 @@ describe('startRelayLink', () => {
 
   it('ignores peer-level errors on a ready socket and stops after endpoint revocation', async () => {
     const { options, connections } = relayFixture();
-    const stop = startRelayLink(options);
+    const onStatus = vi.fn();
+    const stop = startRelayLink({ ...options, onStatus });
     connections[0].receive({ type: 'challenge', challenge: randomBytes(32).toString('hex') });
     connections[0].receive({ type: 'ready' });
     connections[0].receive({ type: 'error', code: 'pair_not_allowed' });
     await vi.advanceTimersByTimeAsync(500);
     expect(connections).toHaveLength(1);
     connections[0].receive({ type: 'error', code: 'revoked' });
+    expect(onStatus).toHaveBeenLastCalledWith({
+      state: 'offline',
+      lastError: 'The Relay endpoint was revoked.',
+    });
     await vi.advanceTimersByTimeAsync(30_000);
     expect(connections).toHaveLength(1);
     stop();

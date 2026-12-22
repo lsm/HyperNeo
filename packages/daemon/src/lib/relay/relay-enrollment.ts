@@ -19,6 +19,7 @@ import {
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
 import { readRelayAccount, relayOrigin } from './relay-account.ts';
+import type { RelayLinkStatus } from './relay-link.ts';
 import type { RelayTunnelHandlers } from './relay-phone.ts';
 import { createRelayReplySender } from './relay-notice.ts';
 import { startRelayRedemption } from './relay-redemption.ts';
@@ -116,20 +117,25 @@ function createRelayEnrollment(db: Database, directory: string) {
   const origin = relayOrigin(process.env.HYPERNEO_RELAY_ORIGIN);
   const tokenFile = process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE;
   if (!origin) return;
-  const post: Post = async (path, body) => {
-    const token = await readRelayAccount(directory, origin, tokenFile);
+  const accountToken = () => readRelayAccount(directory, origin, tokenFile);
+  const postWithToken = async (path: string, body: object, token: string, signal?: AbortSignal) => {
     const response = await fetch(new URL(path, origin), {
       method: 'POST',
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
       body: JSON.stringify(body),
       redirect: 'error',
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.any([AbortSignal.timeout(5_000), ...(signal ? [signal] : [])]),
     });
     if (!response.ok) throw new Error(`Relay request failed with status ${response.status}`);
     return z.record(z.string(), z.unknown()).parse(await response.json());
   };
+  const post: Post = async (path, body) => postWithToken(path, body, await accountToken());
   const path = join(directory, 'relay-endpoint.json');
   const host = origin.host;
+  const registerAccount = (superpipe({})('relay.endpoint.register') as PipelineAPI)
+    .input('post')
+    .pipe((request: Post) => registerEndpoint(request, path), 'post', 'endpoint')
+    .endAsync('endpoint') as (request: Post) => Promise<Endpoint>;
   const revoke = (superpipe({})('relay.endpoint.revoke') as PipelineAPI)
     .input('peerId')
     .pipe((peerId: string) => ({ endpoint_id: peerId }), 'peerId', 'body')
@@ -142,6 +148,7 @@ function createRelayEnrollment(db: Database, directory: string) {
     )
     .endAsync('revoked') as (peerId: string) => Promise<boolean>;
   let enabled = false;
+  let linkStatus: RelayLinkStatus = { state: 'connecting' };
   let activeLink: ReturnType<typeof startRelayRedemption> | undefined;
   let sendReply: ReturnType<typeof createRelayReplySender> | undefined;
   let connect: (() => Promise<void>) | undefined;
@@ -161,6 +168,9 @@ function createRelayEnrollment(db: Database, directory: string) {
         endpoint,
         signingKey,
         staticSeed: staticSeed.subarray(-32),
+        onStatus: (status: RelayLinkStatus) => {
+          linkStatus = status;
+        },
       },
       revoke,
       handlers
@@ -175,7 +185,7 @@ function createRelayEnrollment(db: Database, directory: string) {
   };
   let endpoint: Promise<Endpoint> | undefined;
   const register = () =>
-    (endpoint ??= registerEndpoint(post, path).catch((error: unknown) => {
+    (endpoint ??= registerAccount(post).catch((error: unknown) => {
       endpoint = undefined;
       throw error;
     }));
@@ -201,11 +211,32 @@ function createRelayEnrollment(db: Database, directory: string) {
     .endAsync('invitation') as RelayInvitationIssuer;
   return {
     issue,
+    origin,
+    async status() {
+      const signedIn = await accountToken().then(
+        () => true,
+        () => false
+      );
+      return { signedIn, link: linkStatus };
+    },
+    async registerAccount(token: string, signal: AbortSignal) {
+      return registerAccount((route, body) => postWithToken(route, body, token, signal));
+    },
+    async connectAccount() {
+      await connect?.().catch(() => {
+        linkStatus = { state: 'offline', lastError: 'Could not start the Relay connection.' };
+      });
+    },
     sendReply: (conversationId: string) => sendReply?.(conversationId),
     start<T>(handlers: RelayTunnelHandlers<T>) {
       enabled = true;
       connect = () => openLink(handlers);
-      void connect().catch(() => {});
+      void connect().catch((error: NodeJS.ErrnoException) => {
+        linkStatus =
+          error.code === 'ENOENT'
+            ? { state: 'offline', lastError: 'Pair a phone to register this daemon with Relay.' }
+            : { state: 'offline', lastError: 'Could not start the Relay connection.' };
+      });
     },
     stop() {
       enabled = false;

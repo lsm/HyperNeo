@@ -4,13 +4,12 @@ import { pairingRequestReads } from '../../storage/repositories/pairing-request-
 import { browserJoinWrites } from '../../storage/repositories/browser-join-write.ts';
 import { answerPaired, readBoundedText } from './pair-route.ts';
 import type { Pair2Identity } from './pair2-route.ts';
+import { isDirectLoopbackBrowser, LOOPBACK_PEERS } from './origin-host.ts';
 import { pairingRequestState, verifyJoinPoll } from './pair-request-v2.ts';
 
 const MINUTE = 60_000;
 const POLLS_PER_MINUTE = 60;
 const COMPLETIONS_PER_MINUTE = 20;
-const LOOPBACK_PEERS = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
-
 export interface JoinRouteDeps {
   readonly db: DbGateway;
   readonly now: () => number;
@@ -47,12 +46,8 @@ export function judgeJoinTransport(
   if (peer === null || !LOOPBACK_PEERS.includes(peer)) return null;
   const host = req.headers.get('host')?.toLowerCase() ?? '';
   const origin = req.headers.get('origin');
-  const forwarded = [...req.headers.keys()].some(
-    (name) => name === 'forwarded' || name.startsWith('x-forwarded-')
-  );
   const local = ['localhost', '127.0.0.1', '[::1]'].map((name) => `${name}:${port}`);
-  if (!forwarded && local.includes(host) && origin === `http://${host}`)
-    return { clientAddress: peer };
+  if (local.includes(host) && isDirectLoopbackBrowser(req, peer)) return { clientAddress: peer };
   if (!URL.canParse(`https://${host}`) || req.headers.get('x-forwarded-proto') !== 'https')
     return null;
   const https = new URL(`https://${host}`);

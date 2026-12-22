@@ -7,6 +7,7 @@ import { cn } from '../../lib/utils.ts';
 import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 import { Button } from '../ui/Button.tsx';
 import { Modal } from '../ui/Modal.tsx';
+import { RelaySettings } from './RelaySettings.tsx';
 
 export interface AttachedDaemon {
   daemonId: string;
@@ -197,6 +198,7 @@ export function RemoteDaemonsSettings() {
 
   return (
     <SettingsSection title="Remote Daemons">
+      <RelaySettings />
       <div class="rounded-lg border border-warning/40 bg-warning/10 px-4 py-3 text-xs text-fg-soft">
         Connect another HyperNeo on a private network such as Tailscale. Add its pairing code so the
         connection is signed in. Connections are kept after a restart.

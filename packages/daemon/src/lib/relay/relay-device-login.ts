@@ -1,7 +1,7 @@
 import { setTimeout as wait } from 'node:timers/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { saveRelayAccount } from './relay-account.ts';
+import { relayAccountToken, saveRelayAccountToken } from './relay-account.ts';
 
 const seconds = z.number().int().positive().max(2_147_483);
 const deviceCode = z.object({
@@ -10,11 +10,6 @@ const deviceCode = z.object({
   verification_uri: z.string(),
   expires_in: seconds,
   interval: seconds.default(5),
-});
-const token = z.object({
-  access_token: z.string().min(1).regex(/^\S+$/),
-  expires_in: seconds,
-  token_type: z.literal('Bearer'),
 });
 const refusal = z.object({ error: z.string() });
 type Login = {
@@ -82,7 +77,7 @@ async function awaitDeviceToken(
       signal
     );
     if (response.ok) {
-      const parsed = token.safeParse(response.body);
+      const parsed = relayAccountToken.safeParse(response.body);
       if (!parsed.success) throw new Error('Relay returned an invalid account token.');
       return parsed.data;
     }
@@ -113,13 +108,9 @@ export const loginRelayDevice = (superpipe({})('relay.account.device-login') as 
   .pipe(authorizeDevice, 'login', 'authorization')
   .pipe(awaitDeviceToken, ['authorization', 'login'], 'token')
   .pipe(
-    (value: z.infer<typeof token>, { origin, directory, signal }: Login) => {
+    (value: z.infer<typeof relayAccountToken>, { origin, directory, signal }: Login) => {
       signal.throwIfAborted();
-      return saveRelayAccount(directory, {
-        origin: origin.origin,
-        accessToken: value.access_token,
-        expiresAt: Date.now() + value.expires_in * 1000,
-      });
+      return saveRelayAccountToken(directory, origin, value);
     },
     ['token', 'login'],
     'saved'
