@@ -88,7 +88,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
           job.claimToken,
           Date.now()
         );
-        if (result.outcome === 'fired') deps.notified?.(result.conversationId);
+        if (result.outcome === 'fired' && result.created) deps.notified?.(result.conversationId);
         return { reason: { outcome: result.outcome } };
       },
       ['run', 'job'],

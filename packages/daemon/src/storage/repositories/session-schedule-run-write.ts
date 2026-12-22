@@ -163,7 +163,7 @@ export class SessionScheduleRunWriter {
     if (!receipt.accepted) throw new Error('Direct reminder refused: ' + receipt.reason);
     if (!this.finish({ schedule, outcome: 'fired', digest: null, messageId, now }))
       throw new Error('Direct reminder failed to advance');
-    return { outcome: 'fired' as const, conversationId };
+    return { outcome: 'fired' as const, conversationId, created: receipt.created };
   }
 
   skip(
