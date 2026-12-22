@@ -7,15 +7,22 @@ import type { DesktopEffect } from './call-input.ts';
 import { ClipboardChange } from './clipboard-evidence.ts';
 import { connectDesktopHost } from './host-transport.ts';
 
+const windows = process.platform === 'win32';
 const formSnapshot = z.object({
   pid: z.number().int().min(2),
   window_id: z.number().int().positive(),
   ui_tree_revision: z.number().int().nonnegative(),
-  truncated: z.literal(false),
+  truncated: windows ? z.literal(false).optional() : z.literal(false),
+  ...(windows && {
+    tree_markdown: z.string(),
+    elements_complete: z.literal(true),
+    degraded_reason: z.null().optional(),
+  }),
   elements: z.array(z.record(z.string(), z.unknown())).max(4096),
 });
 const emptyField = z.object({
-  role: z.literal('AXTextField'),
+  role: z.literal(windows ? 'Edit' : 'AXTextField'),
+  ...(windows && { is_password: z.literal(false), in_web_content: z.literal(false).optional() }),
   label: z.string().trim().min(1),
   enabled: z.literal(true),
   value: z.literal(''),
@@ -60,13 +67,14 @@ export class DesktopTurn {
       )
         eligible.add(field.data.element_token);
     }
+    const target = (element_token: string) => ({ pid, window_id, ui_tree_revision, element_token });
     let spent = false;
     return {
       elements,
       async focus(element_token: string) {
         if (spent || !eligible.has(element_token)) return null;
         spent = true;
-        return call('click', { pid, window_id, ui_tree_revision, element_token });
+        return call('click', target(element_token));
       },
       async propose(element_token: string, value: string) {
         if (
@@ -77,7 +85,9 @@ export class DesktopTurn {
         )
           return null;
         spent = true;
-        return call('set_value', { pid, window_id, ui_tree_revision, element_token, value });
+        return windows
+          ? call('type_text', { ...target(element_token), text: value })
+          : call('set_value', { ...target(element_token), value });
       },
     };
   }
@@ -267,12 +277,9 @@ const formCall = (superpipe({})('desktop.form.call') as PipelineAPI)
   .pipe(
     (result: Awaited<ReturnType<typeof invokeOperation>>) => {
       if (!('value' in result)) return null;
-      const parsed = DesktopDispatchReply.safeParse(result.value);
-      return parsed.success &&
-        parsed.data.dispatched &&
-        parsed.data.decision === 'allowed' &&
-        parsed.data.reason === null
-        ? parsed.data
+      const reply = DesktopDispatchReply.safeParse(result.value).data;
+      return reply?.dispatched && reply.decision === 'allowed' && reply.reason === null
+        ? reply
         : null;
     },
     'result',

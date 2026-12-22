@@ -890,24 +890,30 @@ test('a host that does not know card kinds is told nothing was sent', async () =
   });
 });
 
+const windows = process.platform === 'win32';
+const field = {
+  role: windows ? 'Edit' : 'AXTextField',
+  label: 'Reference',
+  enabled: true,
+  value: '',
+  element_token: 's00000001:1',
+  is_password: false,
+};
 function observeForm(overrides: Record<string, unknown> = {}) {
   const turn = new DesktopTurn({ worker: 'worker-a', todo: 'todo' });
-  const element_token = 's00000001:1';
   body = {
     structuredContent: {
       pid: 123,
       window_id: 7,
       ui_tree_revision: 5,
-      truncated: false,
-      elements: [
-        { role: 'AXTextField', enabled: true, label: 'Reference', value: '', element_token },
-      ],
+      ...(windows ? { tree_markdown: 'field', elements_complete: true } : { truncated: false }),
+      elements: [field],
       ...overrides,
     },
   };
   return {
     turn,
-    element_token,
+    element_token: field.element_token,
     view: turn.formView(registry(), { ...caller, desktopTurn: turn }, 123, 7),
   };
 }
@@ -918,13 +924,19 @@ test('one field edit consumes a window observation and keeps the original revisi
   expect(v).not.toBeNull();
   expect(requests[0]).toMatchObject({
     tool: 'get_window_state',
-    arguments: { tree_format: 'elements', include_screenshot: false },
+    arguments: { tree_format: windows ? 'both' : 'elements', include_screenshot: false },
   });
   expect(await v!.propose(element_token, 'X1')).toMatchObject({ dispatched: true });
   expect(await v!.propose(element_token, 'X1')).toBeNull();
   expect(requests[1]).toMatchObject({
-    tool: 'set_value',
-    arguments: { pid: 123, window_id: 7, ui_tree_revision: 5, element_token, value: 'X1' },
+    tool: windows ? 'type_text' : 'set_value',
+    arguments: {
+      pid: 123,
+      window_id: 7,
+      ui_tree_revision: 5,
+      element_token,
+      [windows ? 'text' : 'value']: 'X1',
+    },
   });
   expect(audit()).toHaveLength(2);
 });
@@ -945,24 +957,25 @@ test('a cancelled form turn never dispatches its proposed edit', async () => {
   expect(requests).toHaveLength(1);
 });
 
-test.each([{ pid: 124 }, { window_id: 8 }, { truncated: true }, { ui_tree_revision: undefined }])(
-  'rejects unusable form observation %j',
-  async (patch) => {
-    expect(await observeForm(patch).view).toBeNull();
-  }
-);
+test.each([
+  { pid: 124 },
+  { window_id: 8 },
+  { truncated: true },
+  { ui_tree_revision: undefined },
+  ...(windows
+    ? [{ tree_markdown: undefined }, { elements_complete: false }, { degraded_reason: 'partial' }]
+    : []),
+])('rejects unusable form observation %j', async (patch) => {
+  expect(await observeForm(patch).view).toBeNull();
+});
 
 test('missing, occupied, ambiguous and secure values are ineligible', async () => {
-  const field = {
-    role: 'AXTextField',
-    label: 'Reference',
-    enabled: true,
-    value: '',
-    element_token: 's00000001:1',
-  };
   for (const patch of [
     { value: undefined },
     { value: 'old' },
+    ...(windows
+      ? [{ is_password: true }, { is_password: undefined }, { in_web_content: true }]
+      : []),
     { subrole: 'AXSecureTextField' },
     { enabled: false },
     {},
