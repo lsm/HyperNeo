@@ -46,12 +46,12 @@ const preview = z.object({
   }),
 });
 
-function approvedOutcomeProblem(
+function approvedOutcome(
   askId: string,
   questions: readonly NeoQuestion[],
   draft: GoalOutcome,
   saved?: string | null
-) {
+): { fields: z.infer<typeof preview>['fields'] } | { reason: string } | null {
   const path = `goals/${askId}/mandate.md`;
   const requestedPath = draft.mandateRef?.split('#')[0];
   const latest = questions
@@ -90,7 +90,7 @@ function approvedOutcomeProblem(
     destination.matterId === askId &&
     fields.title === draft.title &&
     fields.doneTest === draft.doneTest
-    ? null
+    ? { fields }
     : { reason: 'goal_preview_changed' };
 }
 
@@ -167,9 +167,35 @@ export class NeoGoalAskLink {
       questions,
       this.matters.listTodos(ask.id)
     );
-    return 'reason' in approval
-      ? { reason: approval.reason.reason }
-      : approvedOutcomeProblem(askId, questions, draft, saved);
+    if ('reason' in approval) return { reason: approval.reason.reason };
+    const outcome = approvedOutcome(askId, questions, draft, saved);
+    return outcome && 'reason' in outcome ? outcome : null;
+  }
+
+  async roundContext(
+    goal: SessionGoal,
+    read?: <T>(path: string, revision: string, use: (content: string | null) => T) => Promise<T>
+  ): Promise<string[]> {
+    const mandateRef = goal.mandateRef?.split('#')[0];
+    const { mandateRev } = goal;
+    const matterId = mandateRef && /^goals\/([^/]+)\/mandate\.md$/.exec(mandateRef)?.[1];
+    if (!matterId || !mandateRef) return [];
+    const unavailable = ['Confirmed preview unavailable. Request review before taking action.'];
+    if (!mandateRev || !read) return unavailable;
+    return read(mandateRef, mandateRev, (saved) => {
+      const ask = this.matters.getMatter(matterId);
+      if (
+        !ask ||
+        ask.goalId !== goal.id ||
+        ask.status !== 'open' ||
+        ask.sessionId !== this.neoSession(goal.ownerSessionId)
+      )
+        return unavailable;
+      const result = approvedOutcome(ask.id, this.matters.gateQuestions(ask), goal, saved);
+      if (!result || 'reason' in result) return unavailable;
+      const { title: _title, doneTest: _doneTest, ...context } = result.fields;
+      return ['Confirmed preview (context only):', JSON.stringify(context)];
+    });
   }
 
   linkAsk(

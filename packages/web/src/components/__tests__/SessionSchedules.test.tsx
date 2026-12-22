@@ -295,6 +295,36 @@ describe('SessionSchedules', () => {
       new Date(row.lastRunAt!).toISOString(),
     ]);
   });
+  it('reports a direct notification as recorded in both the summary and history', async () => {
+    const at = row.lastRunAt!;
+    rows = [
+      {
+        ...row,
+        sourceKind: 'direct_reminder',
+        dueCount: 0,
+        lastOutcome: 'fired',
+        lastSkipReason: null,
+      },
+    ];
+    request
+      .mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: rows })
+      .mockResolvedValueOnce({
+        ok: true,
+        runs: [
+          { periodAt: at, firedAt: at, dueAt: at, outcome: 'fired', skipReason: null },
+          { periodAt: at, firedAt: at - 1, dueAt: at, outcome: 'skipped_busy', skipReason: 'busy' },
+        ],
+      });
+    render(<SessionSchedules sessionId="root" inline />);
+    const summary = await screen.findByRole('button', { name: 'Run history for Ship guide' });
+    expect(screen.getByText(/^Reminder ·/)).toBeTruthy();
+    expect(summary.textContent).toContain('Recorded in chat');
+    fireEvent.click(summary);
+    const history = await screen.findByRole('region', { name: 'Run history' });
+    fireEvent.click(await within(history).findByRole('button', { name: /Recorded in chat/ }));
+    expect(history.textContent).toContain('Session busy');
+    expect(screen.queryByText(/Delivered/)).toBeNull();
+  });
   it('folds only attempts with the same recorded period under the newest result', async () => {
     const at = 1792576800000;
     const retry = at + 60000;
@@ -640,6 +670,33 @@ describe('SessionSchedules', () => {
     expect(screen.queryByText(/次提醒/)).toBeNull();
     expect(screen.getByRole('button', { name: '暂停', hidden: true })).toBeTruthy();
   });
+  it.each([
+    ['05 9 * * *', 'Daily 9:05 AM'],
+    ['15 17 * * 1-5', 'Mon–Fri 5:15 PM'],
+    ['0 9 * * 1,3', 'Custom schedule'],
+    ['0 24 * * *', 'Custom schedule'],
+  ])('keeps the raw calendar rule %s inside the details', async (cron, label) => {
+    rows = [{ ...row, cadence: { kind: 'cron', cron, timezone: 'Asia/Tokyo' } }];
+    render(<SessionSchedules sessionId="root" inline />);
+    await screen.findByText('Ship guide');
+    expect(document.body.textContent).toContain(label + ' · Asia/Tokyo');
+    const local = new Intl.DateTimeFormat('en', {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      timeZoneName: 'short',
+    });
+    expect(screen.getByText(local.format(row.nextRunAt!))).toBeTruthy();
+    expect(screen.getByText(local.format(row.lastRunAt!))).toBeTruthy();
+    expect(document.body.textContent).not.toContain(cron);
+    const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
+    fireEvent.click(details);
+    expect(await screen.findByText(cron)).toBeTruthy();
+    fireEvent.click(details);
+    expect(document.body.textContent).not.toContain(cron);
+  });
+
   it('builds date formatters once for a long list instead of once per row', async () => {
     rows = Array.from({ length: 200 }, (_, index) => ({
       ...row,

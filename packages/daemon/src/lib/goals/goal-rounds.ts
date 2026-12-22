@@ -54,11 +54,13 @@ export function buildRoundBrief(
   round: GoalRound,
   recent: readonly GoalRound[],
   steps: readonly GoalStep[],
-  events: readonly GoalEvent[]
+  events: readonly GoalEvent[],
+  context: readonly string[] = []
 ): string {
   const open = steps.filter((step) => step.status === 'open');
   return [
     ...goalAimLines(goal),
+    ...context,
     `Revision: ${goal.revision}`,
     '',
     `This is round ${round.number}. Recent rounds, newest first:`,
@@ -101,13 +103,15 @@ export function createGoalRoundOperations({
   goals,
   rounds,
   steps,
+  roundContext,
 }: {
+  readonly roundContext?: (goal: SessionGoal) => Promise<string[]>;
   readonly goals: SessionGoalRepository;
   readonly rounds: GoalRoundRepository;
   readonly steps: GoalStepRepository;
 }) {
   const brief = (superpipe({})('goal.round.brief') as PipelineAPI)
-    .input(['input'])
+    .input(['input', 'caller'])
     .pipe((input: z.infer<typeof Brief>) => rounds.get(input.roundId), 'input', 'round')
     .pipe(
       (round: GoalRound | null) =>
@@ -135,18 +139,33 @@ export function createGoalRoundOperations({
       'events'
     )
     .pipe(
+      (goal: SessionGoal, round: GoalRound, caller: OperationCaller) =>
+        caller.source !== 'mcp' ||
+        (caller.sessionId &&
+          (caller.sessionId === goal.ownerSessionId || caller.sessionId === round.sessionId))
+          ? (roundContext?.(goal) ?? [])
+          : [],
+      ['outcome', 'round', 'caller'],
+      'context'
+    )
+    .pipe(
       (
         goal: SessionGoal,
         round: GoalRound,
         recent: GoalRound[],
         all: GoalStep[],
-        events: GoalEvent[]
-      ) => ({
-        accepted: true as const,
-        revision: goal.revision,
-        brief: buildRoundBrief(goal, round, recent, all, events),
-      }),
-      ['outcome', 'round', 'recent', 'steps', 'events'],
+        events: GoalEvent[],
+        context: string[]
+      ) => {
+        if (context.length && goals.get(goal.id)?.revision !== goal.revision)
+          return refuse('goal_changed: read the round brief again for the current goal.').reason;
+        return {
+          accepted: true as const,
+          revision: goal.revision,
+          brief: buildRoundBrief(goal, round, recent, all, events, context),
+        };
+      },
+      ['outcome', 'round', 'recent', 'steps', 'events', 'context'],
       'outcome'
     )
     .endAsync('outcome');

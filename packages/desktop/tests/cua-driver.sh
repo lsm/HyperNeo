@@ -24,10 +24,26 @@ failed=0
 mkdir "$fixture/build"
 cp "$desktop/prepare-cua-driver.sh" "$fixture/build/"
 prepare="$fixture/build/prepare-cua-driver.sh"
-refuses 'an empty evaluation archive setting cannot select the stock driver' 'expected the Sprint evaluation archive' \
+refuses 'an empty archive setting cannot select a different source' 'expected the Sprint archive' \
     env HYPERNEO_SPRINT_ARCHIVE= bash "$prepare" || failed=1
-refuses 'a corrupt evaluation archive stops staging' 'cua-driver archive SHA-256 mismatch' \
+refuses 'a corrupt driver archive stops staging' 'cua-driver archive SHA-256 mismatch' \
     env HYPERNEO_SPRINT_ARCHIVE="$driver" bash "$prepare" || failed=1
+cat > "$fixture/build/curl" <<'CURL'
+#!/bin/bash
+set -eu
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        -o) output="$2"; shift ;;
+        https://*) url="$1" ;;
+    esac
+    shift
+done
+[[ "$url" == "https://github.com/lsm/cua/releases/download/hyperneo-cua-driver-v0.77.0-6/sprint-0.1.2-cua-0.77.0-darwin-universal.tar.gz" ]]
+printf 'invalid download' > "$output"
+CURL
+chmod +x "$fixture/build/curl"
+refuses 'the default Sprint download must match the archive pin' 'cua-driver archive SHA-256 mismatch' \
+    env -u HYPERNEO_SPRINT_ARCHIVE PATH="$fixture/build:$PATH" bash "$prepare" || failed=1
 [[ ! -e "$fixture/build/src-tauri/binaries/cua-driver" ]] || failed=1
 refuses 'refuses a bundled driver that fails the pin' 'cua-driver SHA-256 mismatch' \
     bash "$desktop/prepare-cua-driver.sh" --verify "$driver" || failed=1

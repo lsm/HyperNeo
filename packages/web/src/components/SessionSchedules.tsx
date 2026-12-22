@@ -30,12 +30,18 @@ function factLabel(group: string, value: string) {
 }
 const formatDate = (at: number | Date, options: Intl.DateTimeFormatOptions) =>
   cachedDateFormat(locale.value, options).format(at);
-function RunTime({ at }: { at: number | null }) {
+function RunTime({ at, showZone }: { at: number | null; showZone?: boolean }) {
   return at === null ? (
     <span>{t('schedules.none')}</span>
   ) : (
     <time dateTime={new Date(at).toISOString()}>
-      {formatDate(at, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
+      {formatDate(at, {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZoneName: showZone ? 'short' : undefined,
+      })}
     </time>
   );
 }
@@ -57,12 +63,14 @@ function cadenceText(row: SessionScheduleView, inWorkTab = false) {
   if (inWorkTab && row.cadence.kind === 'once' && row.cadence.at === row.nextRunAt)
     return t('schedules.once');
   if (inWorkTab && row.cadence.kind === 'cron') {
-    const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(row.cadence.cron);
-    if (daily) {
-      const time = new Date(Date.UTC(2000, 0, 1, Number(daily[2]), Number(daily[1])));
-      const display = formatDate(time, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
-      return `${t('schedules.daily')} ${display} · ${row.cadence.timezone}`;
-    }
+    const { cron, timezone } = row.cadence;
+    const clock = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|1-5)$/.exec(cron.trim());
+    if (!clock || Number(clock[1]) > 59 || Number(clock[2]) > 23)
+      return t('schedules.custom') + ' · ' + timezone;
+    const time = new Date(Date.UTC(2000, 0, 1, Number(clock[2]), Number(clock[1])));
+    const display = formatDate(time, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
+    const days = clock[3] === '*' ? t('schedules.daily') : t('schedules.weekdays');
+    return days + ' ' + display + ' · ' + timezone;
   }
   return row.cadence.kind === 'every' ? (
     everyText(row.cadence.everyMs)
@@ -113,15 +121,28 @@ const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
   .pipe(groupAttempts, 'reply', 'groups')
   .endAsync('groups') as (scheduleId: string) => Promise<RunGroup[] | 'error'>;
 
-function Attempt({ run, latest }: { run: ScheduleRun; latest?: boolean }) {
+function outcomeLabel(sourceKind: string, outcome: string) {
+  if (outcome.startsWith('skipped_')) return t('schedules.skipped');
+  if (sourceKind === 'direct_reminder' && outcome === 'fired')
+    return t('schedules.outcome.recorded');
+  return factLabel('outcome', outcome);
+}
+
+function Attempt({
+  run,
+  latest,
+  sourceKind,
+}: {
+  run: ScheduleRun;
+  latest?: boolean;
+  sourceKind: string;
+}) {
   const due = latest ? (run.periodAt ?? run.dueAt) : run.dueAt;
   return (
     <span class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
       <RunTime at={run.firedAt} />
       <span>
-        {run.outcome.startsWith('skipped_')
-          ? t('schedules.skipped')
-          : factLabel('outcome', run.outcome)}
+        {outcomeLabel(sourceKind, run.outcome)}
         {run.skipReason && <> · {factLabel('reason', run.skipReason)}</>}
       </span>
       {due !== null && due !== run.firedAt && (
@@ -133,12 +154,12 @@ function Attempt({ run, latest }: { run: ScheduleRun; latest?: boolean }) {
   );
 }
 
-function PeriodRow({ latest, earlier }: RunGroup) {
+function PeriodRow({ latest, earlier, sourceKind }: RunGroup & { sourceKind: string }) {
   const [open, setOpen] = useState(false);
   if (!earlier.length)
     return (
       <li>
-        <Attempt run={latest} latest />
+        <Attempt sourceKind={sourceKind} run={latest} latest />
       </li>
     );
   return (
@@ -149,14 +170,14 @@ function PeriodRow({ latest, earlier }: RunGroup) {
         class="flex w-full items-center gap-2 rounded-md text-left hover:text-fg"
         onClick={() => setOpen(!open)}
       >
-        <Attempt run={latest} latest />
+        <Attempt sourceKind={sourceKind} run={latest} latest />
         <NeoIcon name="chevron" class={`!h-4 !w-4 ${open ? '' : 'rotate-180'}`} />
       </button>
       {open && (
         <ol class="mb-2 ml-1 border-l border-line pl-3">
           {earlier.map((run, index) => (
             <li key={`${run.firedAt}:${index}`}>
-              <Attempt run={run} />
+              <Attempt sourceKind={sourceKind} run={run} />
             </li>
           ))}
         </ol>
@@ -165,7 +186,15 @@ function PeriodRow({ latest, earlier }: RunGroup) {
   );
 }
 
-function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; version: number }) {
+function ScheduleRunHistory({
+  scheduleId,
+  version,
+  sourceKind,
+}: {
+  scheduleId: string;
+  version: number;
+  sourceKind: string;
+}) {
   const [state, setState] = useState<RunGroup[] | 'error' | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
@@ -206,6 +235,7 @@ function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; versi
           {state.map((group, index) => (
             <PeriodRow
               key={group.latest.periodAt ?? `attempt:${group.latest.firedAt}:${index}`}
+              sourceKind={sourceKind}
               {...group}
             />
           ))}
@@ -575,19 +605,19 @@ function ScheduleStrip({
                           <span>{factLabel('status', row.status)}</span>
                           {row.nextRunAt !== null && (
                             <span>
-                              {t('schedules.next')} <RunTime at={row.nextRunAt} />
+                              {t('schedules.next')}{' '}
+                              <RunTime at={row.nextRunAt} showZone={row.cadence.kind === 'cron'} />
                             </span>
                           )}
                           {row.lastRunAt !== null && (
                             <span>
-                              {t('schedules.last')} <RunTime at={row.lastRunAt} />
+                              {t('schedules.last')}{' '}
+                              <RunTime at={row.lastRunAt} showZone={row.cadence.kind === 'cron'} />
                             </span>
                           )}
                           {row.lastOutcome && (
                             <span>
-                              {row.lastOutcome.startsWith('skipped_')
-                                ? t('schedules.skipped')
-                                : factLabel('outcome', row.lastOutcome)}
+                              {outcomeLabel(row.sourceKind, row.lastOutcome)}
                               {row.lastSkipReason && (
                                 <> · {factLabel('reason', row.lastSkipReason)}</>
                               )}
@@ -600,7 +630,19 @@ function ScheduleStrip({
                         />
                       </button>
                       {history === row.id && (
-                        <ScheduleRunHistory key={row.id} scheduleId={row.id} version={version} />
+                        <>
+                          {row.cadence.kind === 'cron' && (
+                            <code class="block break-all text-xs text-fg-muted">
+                              {row.cadence.cron}
+                            </code>
+                          )}
+                          <ScheduleRunHistory
+                            sourceKind={row.sourceKind}
+                            key={row.id}
+                            scheduleId={row.id}
+                            version={version}
+                          />
+                        </>
                       )}
                     </li>
                   ))}
@@ -662,10 +704,7 @@ function ScheduleStrip({
               {row.lastOutcome && (
                 <>
                   {' '}
-                  ·{' '}
-                  {row.lastOutcome.startsWith('skipped_')
-                    ? t('schedules.skipped')
-                    : factLabel('outcome', row.lastOutcome)}
+                  · {outcomeLabel(row.sourceKind, row.lastOutcome)}
                   {row.lastSkipReason && <> · {factLabel('reason', row.lastSkipReason)}</>}
                 </>
               )}
