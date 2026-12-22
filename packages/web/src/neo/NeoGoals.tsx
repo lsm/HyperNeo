@@ -4,7 +4,8 @@ import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type MatterEntry, fromMatterOwner } from './matter-client.ts';
 import { memo } from 'preact/compat';
-import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
+import type { Ref } from 'preact';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Dropdown } from '../components/ui/Dropdown.tsx';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
@@ -188,10 +189,12 @@ function GoalCards({ cards, answer }: { cards: NeoQuestionEntry[]; answer: Answe
 }
 
 const GoalListRow = memo(function GoalListRow({
+  buttonRef,
   row,
   onOpen,
   answer,
 }: {
+  buttonRef?: Ref<HTMLButtonElement>;
   row: GoalRow;
   onOpen: (id: string) => void;
   answer: Answer;
@@ -204,6 +207,7 @@ const GoalListRow = memo(function GoalListRow({
     >
       <button
         type="button"
+        ref={buttonRef}
         aria-label={t('goals.openGoal', { title: row.goal.title })}
         class="flex w-full items-start justify-between gap-2 text-left"
         onClick={() => onOpen(row.goal.id)}
@@ -227,17 +231,34 @@ const groupLabels: Record<Exclude<Group, 'finished'>, Parameters<typeof t>[0]> =
 };
 
 function GoalGroups({
+  returnId,
   rows,
   onOpen,
   answer,
 }: {
+  returnId: string | null;
   rows: GoalRow[];
   onOpen: (id: string) => void;
   answer: Answer;
 }) {
-  const [finishedOpen, setFinishedOpen] = useState(false);
+  const target = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    target.current?.focus();
+  }, []);
   const by = (group: Group) => rows.filter((row) => groupOf(row) === group).sort(order[group]);
   const finished = by('finished');
+  const [finishedOpen, setFinishedOpen] = useState(() =>
+    finished.some((row) => row.goal.id === returnId)
+  );
+  const showRow = (row: GoalRow) => (
+    <GoalListRow
+      key={row.goal.id}
+      buttonRef={row.goal.id === returnId ? target : undefined}
+      row={row}
+      onOpen={onOpen}
+      answer={answer}
+    />
+  );
   const active = (['needs', 'progress', 'paused'] as const).filter((group) => by(group).length);
   return (
     <>
@@ -249,9 +270,7 @@ function GoalGroups({
         return (
           <section key={group} aria-label={label} class="mt-3 space-y-2">
             <h3 class="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{label}</h3>
-            {by(group).map((row) => (
-              <GoalListRow key={row.goal.id} row={row} onOpen={onOpen} answer={answer} />
-            ))}
+            {by(group).map(showRow)}
           </section>
         );
       })}
@@ -269,10 +288,7 @@ function GoalGroups({
             <span aria-hidden="true">{finishedOpen ? '▾ ' : '▸ '}</span>
             {t('goals.group.finished', { n: finished.length })}
           </button>
-          {finishedOpen &&
-            finished.map((row) => (
-              <GoalListRow key={row.goal.id} row={row} onOpen={onOpen} answer={answer} />
-            ))}
+          {finishedOpen && finished.map(showRow)}
         </section>
       )}
     </>
@@ -494,7 +510,7 @@ function GoalPage({
     }
   };
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => {
+  useLayoutEffect(() => {
     heading.current?.focus();
   }, [goal.id]);
   const closed = goal.status === 'completed' || goal.status === 'archived';
@@ -620,6 +636,7 @@ function GoalList({
   onOpenTodo?: Open;
 }) {
   const [rows, setRows] = useState<GoalRow[]>([]);
+  const returnId = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(initialGoalId ?? null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -704,6 +721,7 @@ function GoalList({
         <GoalPage
           row={page}
           onBack={() => {
+            returnId.current = page.goal.id;
             setSelected(null);
             setVersion((value) => value + 1);
           }}
@@ -713,7 +731,14 @@ function GoalList({
         />
       ) : (
         !(loading && !rows.length) &&
-        !error && <GoalGroups rows={rows} onOpen={setSelected} answer={answered} />
+        !error && (
+          <GoalGroups
+            returnId={returnId.current}
+            rows={rows}
+            onOpen={setSelected}
+            answer={answered}
+          />
+        )
       )}
     </section>
   );

@@ -32,6 +32,8 @@ Repeat with `summary-report-phone-n1` for the 390px dark view at 125% text.
 Press Enter to expand the reports. Verify the dated original and follow its
 task link to the highlighted deposit record in `report-todo.png`.
 
-Run the same helper with `matter-link-n2`. From Inbox, open View goal on
-the linked matter. Check the detail ID matches that link, then go back to
-Goals and verify both goals are present.
+Run the same helper with `matter-link-n2` and `matter-link-closed-phone-n2`.
+From Inbox, press Enter on View goal. Check the linked detail ID and title
+focus. Press Enter on Back to goals. Without switching tabs, verify both
+goals are visible and the linked goal has keyboard focus, including the
+archived goal inside the expanded Finished group on a narrow screen.
