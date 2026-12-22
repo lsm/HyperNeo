@@ -4,7 +4,7 @@ mod desktop_join;
 mod desktop_permissions;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod permissions_page;
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), path = "desktop_worker.rs")]
 mod desktop_drivers;
 #[cfg(target_os = "macos")]
 mod locked_use_install;

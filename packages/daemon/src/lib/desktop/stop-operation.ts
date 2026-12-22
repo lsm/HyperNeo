@@ -8,7 +8,6 @@ import {
   openSync,
   readFileSync,
 } from 'node:fs';
-import { createConnection } from 'node:net';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -17,6 +16,7 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { readProcessIdentity, type ProcessIdentity } from '../runtime-process-identity.ts';
 import { sleep } from '../utils/sleep.ts';
+import { connectDesktopHost } from './host-transport.ts';
 
 const Record = z
   .object({
@@ -113,7 +113,7 @@ function recorded(directory: string): Driver {
 }
 async function askApp(dataDir: string, worker: string) {
   await new Promise<void>((resolve) => {
-    const client = createConnection(join(dataDir, 'desktop/control.sock'));
+    const client = connectDesktopHost(dataDir);
     const timer = setTimeout(finish, 2500);
     function finish() {
       clearTimeout(timer);

@@ -1,9 +1,8 @@
 import type { NeoPaymentFacts, NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
-import { createConnection } from 'node:net';
-import { join } from 'node:path';
 import { z } from 'zod';
 import type { DesktopEffect } from './call-input.ts';
 import { ClipboardChange } from './clipboard-evidence.ts';
+import { connectDesktopHost } from './host-transport.ts';
 
 export class DesktopTurn {
   readonly calls = new Set<string>();
@@ -11,9 +10,9 @@ export class DesktopTurn {
 
   async cancel(dataDir: string, worker: string): Promise<boolean> {
     this.stopped = true;
-    const path = join(dataDir, 'desktop/control.sock');
     const callIds = [...this.calls];
-    const client = createConnection({ path, signal: AbortSignal.timeout(18_000) }, () =>
+    const client = connectDesktopHost(dataDir, AbortSignal.timeout(18_000));
+    client.once('connect', () =>
       client.write(`${JSON.stringify({ action: 'cancelTurn', worker, callIds })}\n`)
     );
     try {
@@ -115,7 +114,7 @@ export function dispatchDesktopCall(
       deadline === undefined ? 105000 : Math.min(105000, deadline - performance.now());
     const timeoutError = new Error('Desktop host timed out.');
     if (timeoutMs <= 0) return reject(timeoutError);
-    const client = createConnection(join(dataDir, 'desktop/control.sock'));
+    const client = connectDesktopHost(dataDir);
     client.setEncoding('utf8');
     let text = '';
     let reachedHost = false;
