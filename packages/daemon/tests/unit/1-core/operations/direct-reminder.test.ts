@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
+import {
+  nextScheduleRun,
+  scheduleRunPeriod,
+} from '../../../../src/lib/scheduler/session-schedule-cadence';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
@@ -50,6 +54,132 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return { post, schedule, job };
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  test.each([
+    [
+      '0,30 1 * * *',
+      '2025-10-30T05:30Z',
+      '2025-11-02T06:05Z',
+      '2025-11-02T05:30Z',
+      '2025-11-03T06:00Z',
+    ],
+    [
+      '15,45 2 * * *',
+      '2025-03-06T07:15Z',
+      '2025-03-09T07:15Z',
+      '2025-03-09T07:00Z',
+      '2025-03-10T06:15Z',
+    ],
+    [
+      '0 9 * * 1-5',
+      '2025-09-05T13:00Z',
+      '2025-09-09T12:59Z',
+      '2025-09-08T13:00Z',
+      '2025-09-09T13:00Z',
+    ],
+    [
+      '0 9 * * *',
+      '2025-09-05T13:00Z',
+      '2025-09-09T13:00Z',
+      '2025-09-09T13:00Z',
+      '2025-09-10T13:00Z',
+    ],
+  ])('recovers only the last local slot of %s after %s', async (cron, due, fired, period, next) => {
+    const cadence = { kind: 'cron', timezone: 'America/New_York', cron } as const;
+    const schedule = await scheduler.createAsync(
+      {
+        sourceKind: 'direct_reminder',
+        sourceId: 'morning',
+        createdBySession: owner,
+        note: 'Call',
+        target: { adapter: 'hyperneo', id: owner },
+        cadence,
+        nudgeEvery: 1,
+      },
+      Date.parse(due) - 60000
+    );
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(schedule.pendingJobId).toBe(job.id);
+    const now = Date.parse(fired);
+    const slot = Date.parse(period);
+    const post = () =>
+      gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        now
+      );
+    expect(await post()).toMatchObject({ outcome: 'fired', created: true });
+    expect(await post()).toEqual({ outcome: 'superseded' });
+    const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
+    expect(publications()).toEqual([{ publication_id: id }]);
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
+      expect.objectContaining({
+        periodAt: slot,
+        dueAt: Date.parse(due),
+        firedAt: now,
+        messageId: id,
+      }),
+    ]);
+    expect(scheduler.repo.get(schedule.id)?.nextRunAt).toBe(Date.parse(next));
+    expect(scheduleRunPeriod({ ...schedule, sourceKind: 'reminder' }, now)).toBeNull();
+  });
+
+  test.each([
+    ['0,30 1 * * *', '2024-11-03T05:30Z', '2024-11-04T06:00Z'],
+    ['*/15 1 * * *', '2024-11-03T05:45Z', '2024-11-04T06:00Z'],
+    ['* * * * *', '2024-11-03T05:59Z', '2024-11-03T07:00Z'],
+    ['30 0-5 * * *', '2024-11-03T06:20Z', '2024-11-03T07:30Z'],
+    ['15,45 2 * * *', '2024-03-10T06:59Z', '2024-03-10T07:00Z'],
+    ['15,45 2 * * *', '2024-03-10T07:00Z', '2024-03-11T06:15Z'],
+    ['0 9 * * 1-5', '2024-11-01T13:00Z', '2024-11-04T14:00Z'],
+  ])('uses local clock occurrences for %s after %s', (cron, start, result) => {
+    const cadence = { kind: 'cron', cron, timezone: 'America/New_York' } as const;
+    expect(nextScheduleRun(cadence, Date.parse(start), 'direct_reminder')).toBe(Date.parse(result));
+  });
+
+  test('fixed intervals and legacy checks still advance through a repeated hour', () => {
+    const start = Date.parse('2024-11-03T05:30Z');
+    const legacy = { kind: 'cron', cron: '0,30 1 * * *', timezone: 'America/New_York' } as const;
+    expect(nextScheduleRun(legacy, start, 'reminder')).toBe(Date.parse('2024-11-03T06:00Z'));
+    expect(nextScheduleRun({ kind: 'every', everyMs: 3600000 }, start, 'direct_reminder')).toBe(
+      start + 3600000
+    );
+  });
+
+  test('dispatch and resume both skip the second copy of a calendar reminder', async () => {
+    const start = Date.parse('2024-11-03T05:00Z');
+    const schedule = await scheduler.createAsync(
+      {
+        sourceKind: 'direct_reminder',
+        sourceId: 'calendar',
+        note: 'Call',
+        target: { adapter: 'hyperneo', id: owner },
+        cadence: { kind: 'cron', cron: '0,30 1 * * *', timezone: 'America/New_York' },
+        nudgeEvery: 1,
+        createdBySession: owner,
+      },
+      start
+    );
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(schedule.nextRunAt).toBe(start + 1800000);
+    expect(
+      await gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        start + 1800000
+      )
+    ).toMatchObject({ outcome: 'fired' });
+    const updated = scheduler.repo.get(schedule.id)!;
+    const tomorrow = Date.parse('2024-11-04T06:00Z');
+    expect(updated.nextRunAt).toBe(tomorrow);
+    expect(scheduler.resume(scheduler.pause(updated)!, start + 2100000)?.nextRunAt).toBe(tomorrow);
+  });
 
   test('createSessionScheduleFire posts without waking a worker and signals only after commit', async () => {
     const { schedule, job } = create();
@@ -159,6 +289,34 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toHaveLength(1);
   });
 
+  test('a failed interval commit leaves no publication when retry crosses slots', async () => {
+    const { schedule, job, post } = create('direct_reminder', owner, true);
+    db.exec(
+      "CREATE TRIGGER fail_next BEFORE UPDATE OF next_run_at ON session_schedules BEGIN SELECT RAISE(ABORT, 'advance failed'); END"
+    );
+    await expect(post()).rejects.toThrow('advance failed');
+    expect(publications()).toHaveLength(0);
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toHaveLength(0);
+    db.exec('DROP TRIGGER fail_next');
+    const slot = at + 300000;
+    const retry = () =>
+      gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        slot + 10000
+      );
+    expect(await retry()).toMatchObject({ outcome: 'fired', created: true });
+    expect(await retry()).toEqual({ outcome: 'superseded' });
+    const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
+    expect(publications()).toEqual([{ publication_id: id }]);
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
+      expect.objectContaining({ periodAt: slot, dueAt: at, messageId: id }),
+    ]);
+  });
+
   test('the previous owner cannot receive notifications after a conversation reset', async () => {
     const { post } = create();
     db.exec('DELETE FROM neo_conversation');
@@ -178,6 +336,31 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(scheduler.repo.listRuns(schedule.id, 5)).toHaveLength(0);
     expect(publications()).toHaveLength(0);
   });
+
+  test.each([0, 59999, 60000, 197000])(
+    'one direct reminder covers the latest slot after %i ms',
+    async (delay) => {
+      const { job, schedule } = create('direct_reminder', owner, true);
+      const slot = at + Math.floor(delay / 60000) * 60000;
+      const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
+      const post = () =>
+        gatewayFor(db).call(
+          sessionScheduleRunWrites,
+          'notify',
+          schedule.id,
+          job.id,
+          job.claimToken,
+          at + delay
+        );
+      expect(await post()).toMatchObject({ outcome: 'fired' });
+      expect(await post()).toEqual({ outcome: 'superseded' });
+      expect(publications()).toHaveLength(1);
+      expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
+        expect.objectContaining({ periodAt: slot, dueAt: at, firedAt: at + delay, messageId: id }),
+      ]);
+      expect(scheduler.repo.get(schedule.id)?.nextRunAt).toBe(slot + 60000);
+    }
+  );
 
   test('a recurring reminder advances without waiting for a model', async () => {
     const { post, schedule } = create('direct_reminder', owner, true);

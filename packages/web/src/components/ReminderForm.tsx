@@ -2,6 +2,7 @@ import { useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { locale, t } from '../lib/i18n/index.ts';
+import { connectionState } from '../lib/state.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { NeoIcon } from '../neo/NeoIcon.tsx';
 import { Button } from './ui/Button.tsx';
@@ -57,7 +58,7 @@ export function ReminderForm({ owner, disabled, refresh }: Props) {
     setError('');
   }
   async function submit(data: FormData) {
-    if (disabled || busy) return;
+    if (disabled || busy || connectionState.peek() !== 'connected') return;
     setBusy(true);
     setError('');
     try {

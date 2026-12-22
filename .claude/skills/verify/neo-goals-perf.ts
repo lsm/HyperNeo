@@ -82,7 +82,7 @@ try {
           stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
         }));
     }
-    if (label.startsWith('matter-link-') && i === (outside ? count : 1)) {
+    if ((label.startsWith('matter-link-') || label.startsWith('editor-linked-')) && i === (outside ? count : 1)) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id:'linked-matter', title:'Improve recognition', sessionId:root, projectId:null,originMessageId:null,request:'Keep measuring',createdAt:now});
       assert(store.linkMatterGoal(matter.id, goal.id, now));
@@ -153,7 +153,7 @@ try {
   await work.first().waitFor({ timeout: 30_000 });
   if (await work.first().isVisible()) await work.first().click();
   await page.waitForTimeout(1500);
-  if (linked) {
+  if (linked && !label.startsWith('editor-')) {
     await page.getByRole('button',{name:'View goal',exact:true}).first().press('Enter',{timeout:5000});
     await page.locator(`[data-neo-goal-page="${linked}"]:visible`).first().waitFor({timeout:5000});
     await page.screenshot({path:join(run,'evidence/linked-goal.png'), animations:'disabled'});
@@ -174,7 +174,7 @@ try {
     await cdp.send('Profiler.start');
   }
   const clickedAt = Date.now();
-  if (!linked) await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Goals$/ }).first().click();
+  if (!linked || label.startsWith('editor-')) await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Goals$/ }).first().click();
   await cards.first().waitFor({ timeout: 30_000 });
   await page.waitForFunction((n) => [...document.querySelectorAll('[data-neo-goal]')].filter((row) => row.checkVisibility()).length >= n, count, { timeout: 60_000 });
   evidence.openWallMs = Date.now() - clickedAt;
@@ -231,6 +231,72 @@ try {
     await page.locator('#neo-ref-todo-deposit-proof:visible').first().waitFor({ timeout: 5000 });
     await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
     evidence.linkedTodo = 'deposit-proof';
+  }
+  if (label.startsWith('editor-partial-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    await button('+ New goal').click();
+    await editor.getByRole('textbox').fill('Check recognition');
+    await button('Continue').click();
+    await editor.getByRole('textbox').fill('Do not use new data');
+    await button('Just one run').click();
+    const text = await page.locator('.neo-composer-dock textarea:visible').first().inputValue();
+    assert(text.includes('One task only: Check recognition') && text.includes('Do not use new data'), text);
+    assert.equal(goals.list(root, true).length, count);
+    evidence.once = { goalsCreated: 0, retainedAnswer: true };
+  } else if (label.startsWith('editor-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    const fields = ['Improve recognition', 'Error below 5%', 'Evaluation dataset'];
+    const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    await button('+ New goal').click();
+    await editor.getByRole('textbox').fill('Discard this draft');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await button('+ New goal').click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), '');
+    for (const text of fields) {
+      await editor.getByRole('textbox').fill(text);
+      if (text === fields[0]) {
+        const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
+        await tab(/^Inbox/).click();
+        assert.equal(await editor.isVisible(), false);
+        if (linked) {
+          await button('View goal').press('Enter');
+          await page.locator(`[data-neo-goal-page="${linked}"] h3:focus`).first().waitFor();
+          assert.equal(await editor.isVisible(), false);
+          await button('Resume draft').press('Enter');
+        } else await tab(/^Goals$/).click();
+        assert.equal(await editor.getByRole('textbox').inputValue(), text);
+        assert(await editor.getByRole('textbox').evaluate(node => node === document.activeElement), 'returning to the draft lost keyboard focus');
+      }
+      await editor.getByRole('button', { name: 'Continue' }).click();
+    }
+    const editLimit = button('Edit Time and spending limits');
+    await editLimit.click();
+    await editor.getByRole('textbox').fill('Two runs');
+    await button('Update preview').press('Enter');
+    assert(await editLimit.evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('Discard me');
+    await button('Cancel edit').press('Enter');
+    assert(await editLimit.evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('One run');
+    await button('Update preview').click();
+    assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
+    await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    const once = label.includes('-once-');
+    await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
+    await composer.waitFor();
+    const text = await composer.inputValue();
+    assert.equal(text.startsWith('One task only:'), once);
+    assert(text.includes('One run') && !text.includes('Two runs') && !text.includes('Discard me'), text);
+    assert.equal(text.split('Improve recognition').length, 2);
+    assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
+    assert.equal(goals.list(root, true).length, count);
+    evidence.preview = { goalsCreated: 0, drafts: 1 };
   }
   evidence.passed = true;
 } finally {

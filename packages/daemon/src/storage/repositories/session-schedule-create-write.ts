@@ -46,7 +46,7 @@ export class SessionScheduleCreator {
         return { ok: false as const, reason: 'request_conflict' };
       return { ok: true as const, created: false, schedule: existing };
     }
-    const next = nextScheduleRun(cadence, previewAt);
+    const next = nextScheduleRun(cadence, previewAt, sourceKind);
     if (previewAt > now || next === null || next <= now)
       return { ok: false as const, reason: 'preview_expired' };
     const plan = {
@@ -69,7 +69,7 @@ export class SessionScheduleCreator {
     const schedules = new SessionScheduleRepository(this.db, this.changes);
     const existing = schedules.getBySource(input.sourceKind, input.sourceId);
     if (existing) return { created: false, schedule: existing };
-    const nextRunAt = requireNextRun(input.cadence, now);
+    const nextRunAt = requireNextRun(input.cadence, now, input.sourceKind);
     return this.enqueue(schedules, input, nextRunAt, now);
   }
 

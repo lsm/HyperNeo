@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SessionScheduleView } from '@hyperneo/shared/types/session-schedule';
 import { SessionSchedules } from '../SessionSchedules.tsx';
 import { activityStore } from '../../lib/activity-store.ts';
+import { connectionState } from '../../lib/state.ts';
 import { locale } from '../../lib/i18n/index.ts';
 
 const request = vi.hoisted(() => vi.fn());
@@ -32,8 +33,10 @@ const row: SessionScheduleView = {
   updatedAt: 1792576800000,
 };
 let rows: SessionScheduleView[];
+const originalConnection = connectionState.value;
 const originalLocale = locale.value;
 beforeEach(() => {
+  connectionState.value = 'connected';
   locale.value = 'en';
   rows = [{ ...row }];
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
@@ -66,6 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  connectionState.value = originalConnection;
   locale.value = originalLocale;
 });
 async function open() {
@@ -114,7 +118,16 @@ describe('SessionSchedules', () => {
           : { kind: 'once', at: new Date(2035, 5, 1, 9, 15).getTime() },
       });
       expect(screen.getByText('Call home')).toBeTruthy();
+      act(() => {
+        connectionState.value = 'disconnected';
+      });
+      expect(save.hasAttribute('disabled')).toBe(true);
+      fireEvent.submit(save.closest('form')!);
       expect(saves).toHaveLength(0);
+      act(() => {
+        connectionState.value = 'connected';
+      });
+      await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
       fireEvent.click(save);
       await screen.findByRole('alert');
       fireEvent.click(save);
@@ -127,6 +140,69 @@ describe('SessionSchedules', () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     await open();
     expect(screen.queryByRole('button', { name: 'New reminder' })).toBeNull();
+  });
+
+  it.each([true, false])(
+    'keeps cached rows read-only until reconnect succeeds (inline %s)',
+    async (inline) => {
+      render(<SessionSchedules sessionId="root" inline={inline} />);
+      await open();
+      const pause = () => screen.getByRole('button', { name: 'Pause' });
+      expect(pause().hasAttribute('disabled')).toBe(false);
+      let stale!: () => void;
+      request.mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            stale = () => resolve({ ok: true, schedules: [] });
+          })
+      );
+      fireEvent(window, new Event('focus'));
+      await waitFor(() => expect(stale).toBeTypeOf('function'));
+      act(() => {
+        connectionState.value = 'disconnected';
+      });
+      await screen.findByText(/Offline/);
+      expect(pause().hasAttribute('disabled')).toBe(true);
+      fireEvent.click(pause());
+      expect(request).toHaveBeenCalledTimes(2);
+      request.mockRejectedValueOnce(new Error('Read unavailable'));
+      act(() => {
+        connectionState.value = 'connected';
+      });
+      await screen.findByText(/Read unavailable/);
+      await act(async () => stale());
+      expect(pause().hasAttribute('disabled')).toBe(true);
+      rows = [{ ...row, sourceLabel: 'Updated' }];
+      fireEvent.click(screen.getByRole('button', { name: 'Refresh schedules' }));
+      await screen.findByText('Updated');
+      expect(pause().hasAttribute('disabled')).toBe(false);
+      expect(screen.queryByText(/Offline/)).toBeNull();
+    }
+  );
+
+  it('discards overdue confirmation across a disconnect', async () => {
+    const at = Date.now() - 1000;
+    rows = [{ ...row, status: 'paused', sourceKind: 'reminder', cadence: { kind: 'once', at } }];
+    render(<SessionSchedules sessionId="root" />);
+    await open();
+    request.mockResolvedValueOnce({ ok: false, reason: 'overdue', overdueAt: at });
+    fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+    await screen.findByRole('dialog');
+    act(() => {
+      connectionState.value = 'reconnecting';
+    });
+    await screen.findByText(/Offline/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    act(() => {
+      connectionState.value = 'connected';
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Resume' }).hasAttribute('disabled')).toBe(false)
+    );
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      request.mock.calls.filter(([, input]) => input.name === 'schedule.session.resume')
+    ).toHaveLength(1);
   });
 
   it('resets the following midnight when tomorrow starts with a clock gap', async () => {

@@ -1,3 +1,4 @@
+import { DesktopTurn } from '../../../../src/lib/desktop/host-dispatch.ts';
 import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { once } from 'node:events';
@@ -887,4 +888,121 @@ test('a host that does not know card kinds is told nothing was sent', async () =
     kind: 'completed',
     value: { reason: 'desktop_update_required', dispatched: false },
   });
+});
+
+const windows = process.platform === 'win32';
+const field = {
+  role: windows ? 'Edit' : 'AXTextField',
+  label: 'Reference',
+  enabled: true,
+  value: '',
+  element_token: 's00000001:1',
+  is_password: false,
+};
+const target = { pid: 123, window_id: 7, ui_tree_revision: 5, element_token: field.element_token };
+function observeForm(overrides: Record<string, unknown> = {}) {
+  const turn = new DesktopTurn({ worker: 'worker-a', todo: 'todo' });
+  body = {
+    structuredContent: {
+      pid: 123,
+      window_id: 7,
+      ui_tree_revision: 5,
+      ...(windows && { tree_markdown: 'field', elements_complete: true }),
+      elements: [field],
+      ...overrides,
+    },
+  };
+  return {
+    turn,
+    element_token: field.element_token,
+    view: turn.formView(registry(), { ...caller, desktopTurn: turn }, 123, 7),
+  };
+}
+
+test('one field edit consumes a window observation and keeps the original revision', async () => {
+  const { view, element_token } = observeForm();
+  const v = await view;
+  expect(v).not.toBeNull();
+  expect(requests[0]).toMatchObject({
+    tool: 'get_window_state',
+    arguments: { tree_format: windows ? 'both' : 'elements', include_screenshot: false },
+  });
+  expect(await v!.propose(element_token, 'X1')).toMatchObject({ dispatched: true });
+  expect(await v!.propose(element_token, 'X1')).toBeNull();
+  expect(requests[1]).toMatchObject({
+    tool: windows ? 'type_text' : 'set_value',
+    arguments: { ...target, [windows ? 'text' : 'value']: 'X1' },
+  });
+  expect(audit()).toHaveLength(2);
+});
+
+test('worker reads on a form turn keep their original capture options', async () => {
+  const { turn, view } = observeForm();
+  expect(await view).not.toBeNull();
+  const args = { pid: 123, window_id: 7, capture_mode: 'ax' };
+  await call({ ...caller, desktopTurn: turn }, { tool: 'get_window_state', args });
+  expect(requests[1].arguments).toMatchObject(args);
+  expect(requests[1].arguments).not.toHaveProperty('tree_format');
+  expect(requests[1].arguments).not.toHaveProperty('include_screenshot');
+});
+
+test('form input cannot follow a worker into a different todo', async () => {
+  const { view, element_token } = observeForm();
+  const v = await view;
+  db.exec("UPDATE neo_todos SET id='other';UPDATE neo_todo_sessions SET todo_id='other'");
+  expect(await v!.propose(element_token, 'X1')).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+
+test('a cancelled form turn never dispatches its proposed edit', async () => {
+  const { view, turn, element_token } = observeForm();
+  const v = await view;
+  turn.stopped = true;
+  expect(await v!.propose(element_token, 'X1')).toBeNull();
+  expect(requests).toHaveLength(1);
+});
+
+test.each([
+  { pid: 124 },
+  { window_id: 8 },
+  { truncated: true },
+  { ui_tree_revision: undefined },
+  { depth_truncated: true },
+  { observations_truncated: true },
+  { degraded_reason: 'partial' },
+  { degraded: true },
+  { nodes_pending: 1 },
+  ...(windows ? [{ tree_markdown: undefined }, { elements_complete: false }] : []),
+])('rejects unusable form observation %j', async (patch) => {
+  expect(await observeForm(patch).view).toBeNull();
+});
+
+test('missing, occupied, ambiguous and secure values are ineligible', async () => {
+  for (const patch of [
+    { value: undefined },
+    { value: 'old' },
+    ...(windows
+      ? [{ is_password: true }, { is_password: undefined }, { in_web_content: true }]
+      : []),
+    { subrole: 'AXSecureTextField' },
+    { enabled: false },
+    {},
+  ]) {
+    const elements = Object.keys(patch).length ? [{ ...field, ...patch }] : [field, field];
+    const { view, element_token } = observeForm({ elements });
+    expect(await (await view)!.propose(element_token, 'X1')).toBeNull();
+  }
+  expect(requests.every((r) => r.tool === 'get_window_state')).toBe(true);
+});
+
+test('focus spends the token before the edit can use it', async () => {
+  const { view, element_token } = observeForm();
+  const v = await view;
+  expect(await v!.focus(element_token)).toMatchObject({ dispatched: true });
+  expect(await v!.propose(element_token, 'X1')).toBeNull();
+  expect(requests[1]).toMatchObject({
+    tool: 'click',
+    arguments: target,
+  });
+  expect(requests).toHaveLength(2);
 });
