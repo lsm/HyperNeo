@@ -2,7 +2,12 @@ import type {
   SessionSchedule,
   SessionScheduleCadence,
 } from '../../storage/repositories/session-schedule-repository.ts';
-import { getNextRunAt, latestCronAt, missedCalendarSlots } from './cron-utils.ts';
+import {
+  getNextRunAt,
+  hasSingleReminderTime,
+  latestCronAt,
+  missedCalendarSlots,
+} from './cron-utils.ts';
 
 export const MIN_EVERY_MS = 60_000;
 
@@ -33,6 +38,20 @@ export function nextScheduleRun(
   return cadence.kind === 'every'
     ? after + cadence.everyMs
     : getNextRunAt(cadence.cron, cadence.timezone, after, sourceKind === 'direct_reminder');
+}
+
+export function afterSettledPeriod(
+  cadence: SessionScheduleCadence,
+  after: number,
+  settled?: number | null
+) {
+  if (settled == null) return after;
+  const anchor = Math.max(after, settled);
+  if (cadence.kind !== 'cron' || !hasSingleReminderTime(cadence.cron, cadence.timezone))
+    return anchor;
+  const day = new Intl.DateTimeFormat('en', { timeZone: cadence.timezone });
+  const first = nextScheduleRun(cadence, anchor, 'direct_reminder');
+  return first !== null && day.format(first) === day.format(settled) ? first : anchor;
 }
 
 export function requireNextRun(

@@ -571,6 +571,13 @@ describe('session schedules', () => {
       ok: true,
       preview: { dates: [next, row.nextRunAt! + 86400000] },
     });
+    const later = (await change({ ...cadence, cron: '0 1 * * *' })) as { preview: unknown };
+    const save = { preview: later.preview, confirmRecurring: true };
+    expect(await call('schedule.reminder.save', save, human)).toMatchObject({ ok: true });
+    const byId = { scheduleId: row.id };
+    expect(await call('schedule.session.pause', byId, human)).toMatchObject({ ok: true });
+    expect(await call('schedule.session.resume', byId, human)).toMatchObject({ ok: true });
+    expect(pending()).toEqual([{ scheduleId: row.id, runAt: next + 86400000 }]);
   });
   test('a claim or an owner change invalidates the confirmation', async () => {
     const { row, confirmed } = upcoming();

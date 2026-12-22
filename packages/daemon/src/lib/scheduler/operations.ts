@@ -16,8 +16,7 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { hasSingleReminderTime } from './cron-utils.ts';
-import { nextScheduleRun } from './session-schedule-cadence.ts';
+import { afterSettledPeriod, nextScheduleRun } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -126,16 +125,7 @@ function previewTimes(
     cadence.everyMs === previous.cadence.everyMs
       ? previous.next - cadence.everyMs
       : now;
-  if (previous?.settled != null) after = Math.max(after, previous.settled);
-  if (
-    previous?.settled != null &&
-    cadence.kind === 'cron' &&
-    hasSingleReminderTime(cadence.cron, timezone)
-  ) {
-    const day = new Intl.DateTimeFormat('en', { timeZone: timezone });
-    const first = nextScheduleRun(cadence, after, 'direct_reminder');
-    if (first !== null && day.format(first) === day.format(previous.settled)) after = first;
-  }
+  after = afterSettledPeriod(cadence, after, previous?.settled);
   for (let i = 0; i < (cadence.kind === 'once' ? 1 : 2); i++) {
     const next = nextScheduleRun(cadence, after, 'direct_reminder');
     if (next === null || next <= after || !Number.isFinite(new Date(next).getTime()))

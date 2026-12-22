@@ -3,6 +3,7 @@ import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import {
+  afterSettledPeriod,
   latestIntervalAt,
   MIN_EVERY_MS,
   nextScheduleRun,
@@ -295,7 +296,8 @@ export class SessionScheduleRunWriter {
       schedule.sourceKind === 'direct_reminder'
         ? this.schedules.listRuns(id, 1, 'fired')[0]?.periodAt
         : undefined;
-    const nextRunAt = requireNextRun(cadence, Math.max(now, settled ?? now), schedule.sourceKind);
+    const after = afterSettledPeriod(cadence, now, settled);
+    const nextRunAt = requireNextRun(cadence, after, schedule.sourceKind);
     const job = this.jobs.enqueue({
       queue: SESSION_SCHEDULE_FIRE,
       payload: { scheduleId: id },
