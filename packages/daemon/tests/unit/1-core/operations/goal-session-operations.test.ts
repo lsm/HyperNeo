@@ -138,6 +138,8 @@ describe('goal creation from an ask', () => {
     'file changed',
     'markdown',
     'missing document',
+    'fragment',
+    'unapproved fragment',
     'matching',
   ])('keeps goal creation aligned with the confirmed preview: %s', async (change) => {
     let saved: string | null = null;
@@ -186,7 +188,7 @@ describe('goal creation from an ask', () => {
           store.answerQuestion(store.getQuestion(sha256)!, ['Approve'], 'button', 3)
         ).toBeTruthy();
       };
-      confirm(draft.doneTest);
+      if (change !== 'unapproved fragment') confirm(draft.doneTest);
       const start = change === 'during start' || change === 'file changed';
       if (start) {
         started.push = (...items) => {
@@ -198,16 +200,16 @@ describe('goal creation from an ask', () => {
       const result = await call('goal.session.create', {
         ...draft,
         askId: 'ask',
-        mandateRef: path,
+        mandateRef: change.endsWith('fragment') ? path + '#adoption' : path,
         mandateRev:
           change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
         ownSession: start,
         ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
       });
-      if (change === 'matching') expect(result.accepted).toBe(true);
+      if (change === 'matching' || change === 'fragment') expect(result.accepted).toBe(true);
       else {
         expect(result.reason).toBe(
-          change === 'markdown' || change === 'missing document'
+          change === 'markdown' || change === 'missing document' || change === 'unapproved fragment'
             ? 'goal_preview_invalid'
             : 'goal_preview_changed'
         );

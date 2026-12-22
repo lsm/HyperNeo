@@ -189,11 +189,11 @@ try {
   console.log('PASS: an earlier approved revision could not start work under different committed limits');
   const unrelated = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Checked', message: 'Check baseline' });
   assert(unrelated.ok && unrelated.commit !== saved.commit);
-  const current = { ...request, mandateRev: restored.commit };
+  const current = { ...request, mandateRef: path + '#adoption', mandateRev: restored.commit };
   const [created, retry] = await Promise.all([call('goal.session.create', current), call('goal.session.create', current)]);
   assert.deepEqual(retry, created);
   assert.equal(created.goal?.mandateRev, restored.commit, JSON.stringify(created));
-  assert.equal(created.goal.mandateRef, path);
+  assert.equal(created.goal.mandateRef, current.mandateRef);
   evidence.mandate = { questionId, sha256, saved, pendingSave, changed, goalId: created.goal.id };
   console.log('PASS: open and changed mandate saves refused, one confirmed revision read back and linked on two accepts');
   assert(created.accepted, JSON.stringify(created));
