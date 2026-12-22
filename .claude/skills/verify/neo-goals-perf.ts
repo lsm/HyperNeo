@@ -82,7 +82,7 @@ try {
           stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
         }));
     }
-    if (label.startsWith('matter-link-') && i === (outside ? count : 1)) {
+    if ((label.startsWith('matter-link-') || label.startsWith('editor-linked-')) && i === (outside ? count : 1)) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id:'linked-matter', title:'Improve recognition', sessionId:root, projectId:null,originMessageId:null,request:'Keep measuring',createdAt:now});
       assert(store.linkMatterGoal(matter.id, goal.id, now));
@@ -153,7 +153,7 @@ try {
   await work.first().waitFor({ timeout: 30_000 });
   if (await work.first().isVisible()) await work.first().click();
   await page.waitForTimeout(1500);
-  if (linked) {
+  if (linked && !label.startsWith('editor-')) {
     await page.getByRole('button',{name:'View goal',exact:true}).first().press('Enter',{timeout:5000});
     await page.locator(`[data-neo-goal-page="${linked}"]:visible`).first().waitFor({timeout:5000});
     await page.screenshot({path:join(run,'evidence/linked-goal.png'), animations:'disabled'});
@@ -174,7 +174,7 @@ try {
     await cdp.send('Profiler.start');
   }
   const clickedAt = Date.now();
-  if (!linked) await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Goals$/ }).first().click();
+  if (!linked || label.startsWith('editor-')) await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Goals$/ }).first().click();
   await cards.first().waitFor({ timeout: 30_000 });
   await page.waitForFunction((n) => [...document.querySelectorAll('[data-neo-goal]')].filter((row) => row.checkVisibility()).length >= n, count, { timeout: 60_000 });
   evidence.openWallMs = Date.now() - clickedAt;
@@ -231,6 +231,45 @@ try {
     await page.locator('#neo-ref-todo-deposit-proof:visible').first().waitFor({ timeout: 5000 });
     await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
     evidence.linkedTodo = 'deposit-proof';
+  }
+  if (label.startsWith('editor-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    const fields = ['Improve recognition', 'Error below 5%', 'Evaluation dataset'];
+    const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    await button('+ New goal').click();
+    await editor.getByRole('textbox').fill('Discard this draft');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await button('+ New goal').click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), '');
+    for (const text of fields) {
+      await editor.getByRole('textbox').fill(text);
+      if (text === fields[0]) {
+        const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
+        await tab(/^Inbox/).click();
+        assert.equal(await editor.isVisible(), false);
+        if (linked) {
+          await button('View goal').press('Enter');
+          await page.locator(`[data-neo-goal-page="${linked}"] h3:focus`).first().waitFor();
+          assert.equal(await editor.isVisible(), false);
+          await button('Resume draft').press('Enter');
+        } else await tab(/^Goals$/).click();
+        assert.equal(await editor.getByRole('textbox').inputValue(), text);
+        assert(await editor.getByRole('textbox').evaluate(node => node === document.activeElement), 'returning to the draft lost keyboard focus');
+      }
+      await editor.getByRole('button', { name: 'Continue' }).click();
+    }
+    assert(await editor.locator('dl').evaluate(node => node === document.activeElement));
+    await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    await button('Draft for review').evaluate(node => { node.click(); node.click(); });
+    await composer.waitFor();
+    const text = await composer.inputValue();
+    assert(text.includes('One check. No new spending.'), text);
+    assert.equal(text.split('Improve recognition').length, 2);
+    assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
+    assert.equal(goals.list(root, true).length, count);
+    evidence.preview = { goalsCreated: 0, drafts: 1 };
   }
   evidence.passed = true;
 } finally {

@@ -41,3 +41,14 @@ archived goal inside the expanded Finished group on a narrow screen.
 Repeat with `matter-link-other-n2`. The linked goal belongs to a separate
 session. View goal must still open it by ID. Back must show exactly the two
 original goals without adding the linked goal to this session's list.
+
+Run `editor-n1` and `editor-phone-n1` on a fresh daemon. Cancel a new
+goal, then start again. Switch to Inbox mid-answer and return to Goals.
+Expect the same text and keyboard focus in the unfinished answer.
+Review the target, evidence and limits from the top of the preview.
+Double-click Draft for review. Expect one unsent message, no new goal
+and no automatic work. Inspect `preview.png` at both widths.
+
+Repeat with `editor-linked-phone-n2`. Open View goal from Inbox while partway
+through an answer. Check that the detail takes focus and the editor is hidden.
+Resume draft must restore the unfinished answer and its keyboard focus.
