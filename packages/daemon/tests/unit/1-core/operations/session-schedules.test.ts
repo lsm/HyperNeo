@@ -46,6 +46,76 @@ describe('session schedules', () => {
       runAt: job.runAt,
     }));
 
+  const preview = 'schedule.reminder.preview';
+  const draft = {
+    owner: 'neo:root',
+    note: '  Check the report  ',
+    cadence: hourly,
+    timezone: 'America/New_York',
+  };
+
+  test('preview gives the same direct route to the owner and local client without scheduling', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    for (const caller of [human, neo]) {
+      const result = await call(preview, draft, caller);
+      expect(result).toMatchObject({
+        ok: true,
+        preview: {
+          ...draft,
+          note: 'Check the report',
+          title: 'Check the report',
+          executor: 'daemon',
+          action: 'direct_reminder',
+          evidence: 'notification_recorded',
+          reporting: 'conversation',
+          requestId: expect.any(String),
+        },
+      });
+      const { previewAt, dates } = (result as { preview: { previewAt: number; dates: number[] } })
+        .preview;
+      expect(dates).toEqual([previewAt + hourly.everyMs, previewAt + 2 * hourly.everyMs]);
+    }
+    expect(scheduler.repo.list()).toHaveLength(0);
+    expect(pending()).toEqual([]);
+  });
+
+  test('preview shows a single date for one-shot reminders and uses the cron zone', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = Date.now() + 60000;
+    expect(await call(preview, { ...draft, cadence: { kind: 'once', at } })).toMatchObject({
+      ok: true,
+      preview: { dates: [at] },
+    });
+    const cadence = { kind: 'cron', cron: '15 7 * * *', timezone: 'Asia/Shanghai' };
+    const result = await call(preview, { ...draft, timezone: cadence.timezone, cadence });
+    expect(result).toMatchObject({ ok: true, preview: { timezone: cadence.timezone } });
+    const { dates } = (result as { preview: { dates: number[] } }).preview;
+    expect(dates[1] - dates[0]).toBe(86400000);
+    expect(new Date(dates[0]).toISOString().slice(11, 16)).toBe('23:15');
+    expect(await call(preview, { ...draft, cadence })).toMatchObject({ ok: false });
+  });
+
+  test('preview refuses missing, stale or unrelated owners and invalid dates', async () => {
+    expect(await call(preview, draft)).toMatchObject({ ok: false });
+    reserveNeoConversation(db, 'root', 1);
+    for (const caller of [
+      worker,
+      { ...neo, sessionId: 'neo:other' },
+      { ...neo, cloneSessionId: 'clone' },
+    ])
+      expect(await call(preview, draft, caller)).toMatchObject({ ok: false });
+    for (const edit of [
+      { owner: 'neo:old' },
+      { timezone: 'Invalid/Zone' },
+      { cadence: { kind: 'once', at: 1 } },
+      { cadence: { kind: 'every', everyMs: 1000 } },
+      { cadence: { kind: 'every', everyMs: Number.MAX_SAFE_INTEGER } },
+      { cadence: { kind: 'cron', cron: '* * * * * *', timezone: draft.timezone } },
+    ])
+      expect(await call(preview, { ...draft, ...edit }, human)).toMatchObject({ ok: false });
+    expect(pending()).toEqual([]);
+  });
+
   test('target views distinguish adapters and include reminders from other creators', async () => {
     const external = { adapter: 'codex-desktop', id: target.id };
     const other = { ...neo, sessionId: 'neo:other' };
