@@ -1,6 +1,7 @@
 import { opusFixture } from '../../../packages/daemon/tests/helpers/opus-fixture.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import WebSocket, { WebSocketServer } from 'ws';
+import { createServer as createHttpServer } from 'node:http';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
@@ -11,6 +12,7 @@ import { join } from 'node:path';
 const [mode, ...args] = process.argv.slice(2);
 const run = args.at(-1)!;
 const binary = args.length > 1 ? args[0] : null;
+const isFinishTimeout = mode === 'finish-timeout';
 const isOpus = mode.startsWith('opus');
 const transcript = (bytes: Buffer, fallback: string) => isOpus ? createHash('sha256').update(bytes).digest('hex') : fallback;
 assert.equal(process.env.NODE_ENV, 'test');
@@ -22,9 +24,17 @@ await new Promise<void>((done) => socketPort.listen(0, '127.0.0.1', done));
 const port = (socketPort.address() as { port: number }).port;
 await new Promise<void>((done) => socketPort.close(() => done()));
 assert.notEqual(port, 8399);
-const asr = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 32_768 });
-await new Promise<void>((done) => asr.once('listening', done));
-const asrPort = (asr.address() as { port: number }).port;
+const uploads: Buffer[] = [];
+const asrHttp = createHttpServer(async (request, response) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk);
+  uploads.push(Buffer.concat(chunks));
+  response.writeHead(200, { 'content-type': 'application/json' });
+  response.end(JSON.stringify({ text: 'recovered recording' }));
+});
+const asr = new WebSocketServer({ server: asrHttp, maxPayload: 32_768 });
+await new Promise<void>((done) => asrHttp.listen(0, '127.0.0.1', done));
+const asrPort = (asrHttp.address() as { port: number }).port;
 const records: Array<{ chunks: Buffer[]; closed: boolean; oversized: boolean }> = [];
 const clients: WebSocket[] = [];
 const syntheticSecrets: string[] = [];
@@ -61,7 +71,7 @@ exit 1
 `, { mode: 0o700 });
 const log = openSync(join(run, 'evidence/daemon.log'), 'w');
 observed.daemonRuntime = binary ? 'compiled-bun' : 'bun';
-const daemon = spawn(binary ?? process.execPath, binary ? ['--port', String(port), '--host', '127.0.0.1', '--db-path', join(run, 'data/daemon.db')] : ['packages/cli/main.ts', '--port', String(port), '--host', '127.0.0.1', '--db-path', join(run, 'data/daemon.db')], {
+const daemon = spawn(binary ?? process.execPath, binary ? ['--port', String(port), '--host', '127.0.0.1', '--db-path', join(run, 'data/daemon.db')] : [...(isFinishTimeout ? ['--preload', './.claude/skills/verify/voice-drop-relay-finish.ts'] : []), 'packages/cli/main.ts', '--port', String(port), '--host', '127.0.0.1', '--db-path', join(run, 'data/daemon.db')], {
   cwd: binary ? run : process.cwd(),
   env: { ...process.env, HYPERNEO_WORKSPACE_PATH: run, HYPERNEO_PORT: String(port), HYPERNEO_HOST: '127.0.0.1', DB_PATH: join(run, 'data/daemon.db'), HF_HUB_OFFLINE: '1', TRANSFORMERS_OFFLINE: '1' }, stdio: ['ignore', log, log],
 });
@@ -74,7 +84,7 @@ async function connect(credential?: string) {
   const ws = credential ? new WebSocket(url, { headers: { authorization: `Bearer ${credential}` } }) : new WebSocket(url);
   clients.push(ws);
   await new Promise<void>((done, reject) => { ws.once('open', done); ws.on('error', reject); });
-  const events: Array<{ isFinal: boolean; text: string }> = [];
+  const events: Array<{ streamId: string; isFinal: boolean; text: string }> = [];
   const pending = new Map<string, { resolve: (value: Record<string, unknown>) => void; reject: (error: Error) => void }>();
   ws.on('message', (data) => {
     const frame = JSON.parse(String(data));
@@ -213,7 +223,7 @@ try {
   await assert.rejects(() => second.call('voice.stream.resume', { streamId: cancelled.streamId }), (error: Error & { code?: string }) => error.code === 'VOICE_STREAM_NOT_FOUND');
   assert(records.every((record) => record.closed), 'replacement left an ASR connection open');
   observed.detachedRelaysRetired = true;
-  if (!mode.endsWith('quick')) {
+  if (!isFinishTimeout && !mode.endsWith('quick')) {
     const abandoned = await second.call('voice.stream.start', { encoding: fixture ? 'opus' : 'pcm16', sampleRate: 16_000 });
     await second.call('voice.stream.chunk', { streamId: abandoned.streamId, audioBase64: fixture ? initial : pcm([42]), offset: 0 });
     const disconnectedAt = Date.now();
@@ -231,6 +241,23 @@ try {
       return error.code === 'VOICE_STREAM_NOT_FOUND';
     });
   }
+  if (isFinishTimeout) {
+    const expectedPcm = Buffer.from(pcm([12345, 23456]), 'base64');
+    const recording = await second.call('voice.stream.start', { encoding: 'pcm16', sampleRate: 16_000 });
+    await second.call('voice.stream.chunk', { streamId: recording.streamId, audioBase64: expectedPcm.toString('base64') });
+    const stopStarted = Date.now();
+    observed.fallback = await second.call('voice.stream.stop', { streamId: recording.streamId });
+    observed.stopMs = Date.now() - stopStarted;
+    assert.deepEqual(observed.fallback, { text: 'recovered recording', via: 'batch' });
+    const finals = second.events.filter((event) => event.isFinal && event.streamId === recording.streamId);
+    observed.fallbackFinals = finals.length;
+    observed.batchUploads = uploads.length;
+    assert.equal(finals.length, 1);
+    assert.equal(finals[0].text, 'recovered recording');
+    assert.equal(uploads.length, 1);
+    assert(uploads[0].includes(expectedPcm), 'batch upload must contain the original PCM samples');
+    assert.equal(records.at(-1)!.closed, true, 'timed-out ASR connection must close');
+  }
   observed.protocolPassed = true;
 } catch (error) {
   observed.error = error instanceof Error ? { message: error.message, code: (error as Error & { code?: string }).code } : String(error);
@@ -239,6 +266,7 @@ try {
   for (const client of clients) client.terminate();
   for (const socket of asr.clients) socket.terminate();
   await new Promise<void>((done) => asr.close(() => done()));
+  await new Promise<void>((done) => asrHttp.close(() => done()));
   daemon.kill('SIGTERM');
   const shutdownDeadline = setTimeout(() => daemon.kill('SIGKILL'), 15_000);
   const status = await exited.finally(() => clearTimeout(shutdownDeadline));
