@@ -1,8 +1,9 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { DevicePairingRepository } from './device-pairing-repository.ts';
-import { readRelayQrTarget, type RelayQrPeer } from './relay-qr-repository.ts';
+import { createHash } from 'node:crypto';
+import { DevicePairingRepository, normalizePairingCode } from './device-pairing-repository.ts';
+import { readRelayQrTarget, recoverPairingGrant, type RelayQrPeer } from './relay-qr-repository.ts';
 import {
   decidePairRequest,
   requesterOf,
@@ -29,6 +30,33 @@ type Facts = {
 };
 
 const refused: Outcome = { paired: null };
+
+function recoverCodeGrant(
+  db: Database,
+  request: PairRequest,
+  now: number,
+  peer?: RelayQrPeer
+): Redeemed {
+  const claimant = requesterOf(request);
+  if (!claimant || request.attempt === undefined) return null;
+  const codeHash = createHash('sha256').update(normalizePairingCode(request.code)).digest('hex');
+  const grant = db
+    .prepare(`SELECT device_id AS id FROM pairing_codes
+    WHERE code_hash = ? AND requested_by = ? AND used_at IS NOT NULL AND device_id IS NOT NULL`)
+    .get(codeHash, claimant) as { id: string } | null;
+  const recovered = grant && recoverPairingGrant(db, grant.id, request.attempt, now, peer);
+  return (
+    recovered && {
+      credential: recovered.credential,
+      device: {
+        id: recovered.device.id,
+        name: recovered.device.name,
+        createdAt: recovered.device.createdAt,
+        kind: 'human',
+      },
+    }
+  );
+}
 
 const applyStep: Record<PairRequestStep, (facts: Facts) => Outcome> = {
   refuse: () => refused,
@@ -73,27 +101,35 @@ const redeemPairRequest = (superpipe({})('pairing.redeem-request') as PipelineAP
     ['repo', 'request', 'now', 'peer', 'db'],
     'record'
   )
+  .pipe(recoverCodeGrant, ['db', 'request', 'now', 'peer'], 'recovered')
   .pipe(decidePairRequest, ['record', 'request'], 'step')
   .pipe(
-    (step: PairRequestStep, repo, request, record, now, peer) =>
-      applyStep[step]({ repo, request, record, now, peer }),
-    ['step', 'repo', 'request', 'record', 'now', 'peer'],
+    (step: PairRequestStep, repo, request, record, now, peer, recovered: Redeemed) =>
+      recovered ? { paired: recovered } : applyStep[step]({ repo, request, record, now, peer }),
+    ['step', 'repo', 'request', 'record', 'now', 'peer', 'recovered'],
     'outcome'
   )
   .pipe(
-    (db: Database, outcome: Outcome, record: PairRequestRecord | null, request: PairRequest) => {
+    (
+      db: Database,
+      outcome: Outcome,
+      record: PairRequestRecord | null,
+      request: PairRequest,
+      peer?: RelayQrPeer
+    ) => {
       if (outcome.paired?.device.kind === 'human' && record) {
-        db.prepare(`UPDATE pairing_codes SET device_id = ?, requested_by = COALESCE(requested_by, ?)
-          WHERE id = ? AND EXISTS (SELECT 1 FROM relay_qr_joins WHERE code_id = ?)`).run(
-          outcome.paired.device.id,
-          requesterOf(request),
-          record.id,
-          record.id
-        );
+        const linked = db
+          .prepare(`UPDATE pairing_codes SET device_id = ?, requested_by = COALESCE(requested_by, ?)
+          WHERE id = ? AND EXISTS (SELECT 1 FROM relay_qr_joins WHERE code_id = ?)`)
+          .run(outcome.paired.device.id, requesterOf(request), record.id, record.id);
+        if (linked.changes && request.requestId)
+          db.prepare(
+            'UPDATE paired_devices SET pairing_attempt = ?, pairing_via_relay = ? WHERE id = ?'
+          ).run(request.attempt ?? 0, Number(Boolean(peer)), outcome.paired.device.id);
       }
       return outcome;
     },
-    ['db', 'outcome', 'record', 'request'],
+    ['db', 'outcome', 'record', 'request', 'peer'],
     'outcome'
   )
   .end('outcome') as (

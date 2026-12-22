@@ -335,6 +335,7 @@ try {
   }
   if (grants) {
     const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
+    const { connectProofPhone } = await import('./verify-relay-phone.ts');
     const phone = await verifyRelayRedemption(String(origin), first.relay);
     try {
       await checkActivation(phone);
@@ -352,6 +353,14 @@ try {
       const bound = await pair('bind', { ticket: first.ticket, phoneKey });
       assert.equal(bound.status, 200);
       const { bindNonce, requestId } = await bound.json();
+      const rebound = await pair('bind', { ticket: first.ticket, phoneKey });
+      assert.equal(rebound.status, 200, 'retry a bind whose reply was lost');
+      assert.deepEqual(await rebound.json(), {
+        ok: true,
+        requestId,
+        bindNonce,
+        expiresAt: first.expiresAt,
+      });
       const signature = sign(
         null,
         Buffer.from(`${requestId}:${bindNonce}`),
@@ -359,6 +368,24 @@ try {
       ).toString('base64url');
       const completed = await pair('complete', { requestId, phoneKey, signature });
       assert.equal(completed.status, 200);
+      const owner = await completed.json();
+      app.db
+        .getDatabase()
+        .prepare('UPDATE pairing_requests SET expires_at = ? WHERE id = ?')
+        .run(Date.now() - 1, requestId);
+      await app.cleanup();
+      app = await launch();
+      base = `http://127.0.0.1:${app.server.port}`;
+      const recovered = await pair('complete', { requestId, phoneKey, signature, attempt: 1 });
+      assert.equal(recovered.status, 200, 'recover an address grant on its original claim');
+      const replacement = await recovered.json();
+      assert.equal(replacement.deviceId, owner.deviceId);
+      assert.equal(replacement.credential === owner.credential, false);
+      assert.equal(
+        (await pair('complete', { requestId, phoneKey, signature, attempt: 1 })).status,
+        409
+      );
+      owner.credential = replacement.credential;
       const persisted = new Database(dbPath, { readonly: true });
       try {
         assert.equal(
@@ -372,7 +399,6 @@ try {
         persisted.close();
       }
       process.stdout.write('Address grants: 1. Remaining pins for the granted ticket: 0.\n');
-      const owner = await completed.json();
       const read = (sql: string, value: string) => {
         const db = new Database(dbPath, { readonly: true });
         try {
@@ -394,6 +420,55 @@ try {
           headers: token ? { authorization: `Bearer ${token}` } : {},
           signal,
         });
+      const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+      const addressCode = (await door('device.pair.create', combined)).value;
+      const addressClaim = {
+        code: addressCode.code,
+        name: 'Address phone',
+        requestId: randomBytes(16).toString('hex'),
+      };
+      const sendCode = (claim: typeof addressClaim & { attempt?: number }) =>
+        fetch(post(`${base}/pair`, claim));
+      assert.equal((await sendCode(addressClaim)).status, 403);
+      assert(
+        (
+          await door('device.pair.approve', {
+            codeId: addressCode.codeId,
+            confirmCode: pairConfirmCode(hash(addressClaim.code), hash(addressClaim.requestId)),
+          })
+        ).value.ok
+      );
+      const addressGrant = await sendCode(addressClaim);
+      assert.equal(addressGrant.status, 200);
+      const addressDevice = await addressGrant.json();
+      app.db
+        .getDatabase()
+        .prepare('UPDATE pairing_codes SET expires_at = ? WHERE id = ?')
+        .run(Date.now() - 1, addressCode.codeId);
+      assert.equal(
+        (
+          await sendCode({
+            ...addressClaim,
+            requestId: randomBytes(16).toString('hex'),
+            attempt: 1,
+          })
+        ).status,
+        401
+      );
+      const addressRetry = await sendCode({ ...addressClaim, attempt: 1 });
+      assert.equal(addressRetry.status, 200);
+      const addressRecovered = await addressRetry.json();
+      assert.equal(addressRecovered.deviceId, addressDevice.deviceId);
+      const timestamp = app.db
+        .getDatabase()
+        .prepare('UPDATE paired_devices SET created_at = ? WHERE id = ?');
+      timestamp.run(Date.now() - 24 * 60 * 60_000, addressDevice.deviceId);
+      assert.equal((await sendCode({ ...addressClaim, attempt: 2 })).status, 401);
+      timestamp.run(Date.now(), addressDevice.deviceId);
+      const authenticateAddress = (token: string) =>
+        fetch(post(`${base}/pair2/request`, {}, token));
+      assert.equal((await authenticateAddress(addressDevice.credential)).status, 403);
+      assert.equal((await authenticateAddress(addressRecovered.credential)).status, 200);
       assert.deepEqual(device(owner.deviceId), { revoked_at: null, relay_credential_id: null });
       const ticket = await (await secureRequest()).json();
       const relayPhone = await verifyRelayRedemption(String(origin), ticket.relay);
@@ -401,6 +476,8 @@ try {
       try {
         await checkActivation(relayPhone);
         await checkActivation(codePhone);
+        const relayLink = await connectProofPhone(relayPhone);
+        const codeLink = await connectProofPhone(codePhone);
         const peer = (qr: typeof first.relay, peerId: string) => ({
           host: qr.relay_host,
           credential: qr.credential_id,
@@ -446,13 +523,44 @@ try {
         };
         const complete = () => post('http://relay/pair2/complete', relayClaim);
         assert.equal((await v2(complete(), null, codePeer)).status, 403);
-        const relayGrant = await v2(complete(), null, relayPeer);
+        const relayGrant = await relayLink.http('POST', '/pair2/complete', relayClaim);
         assert.equal(relayGrant.status, 200);
         const relayDevice = (await relayGrant.json()).deviceId;
         assert.deepEqual(device(relayDevice), {
           revoked_at: null,
           relay_credential_id: relayPeer.credential,
         });
+        app.db
+          .getDatabase()
+          .prepare('UPDATE pairing_requests SET expires_at = ? WHERE id = ?')
+          .run(Date.now() - 1, relayClaim.requestId);
+        const relayStatus = await relayLink.http(
+          'GET',
+          `/pair2/status?requestId=${relayClaim.requestId}`
+        );
+        assert.equal(relayStatus.status, 200);
+        assert.equal(relayStatus.json().state, 'granted');
+        assert.equal((await pair('complete', { ...relayClaim, attempt: 2 })).status, 409);
+        const relayRetry = await relayLink.http('POST', '/pair2/complete', {
+          ...relayClaim,
+          attempt: 2,
+        });
+        assert.equal(relayRetry.status, 200);
+        assert.equal(relayRetry.json().deviceId, relayDevice);
+        assert.equal(
+          (await relayLink.http('POST', '/pair2/complete', { ...relayClaim, attempt: 1 })).status,
+          409
+        );
+        assert.equal(
+          (
+            await relayLink.http('POST', '/pair2/complete', {
+              ...relayClaim,
+              signature: 'a'.repeat(86),
+              attempt: 3,
+            })
+          ).status,
+          409
+        );
 
         const v1 = createPairRoute({
           repo: new DevicePairingRepository(app.db.getDatabase()),
@@ -469,20 +577,36 @@ try {
         const redeemCode = () => post('http://relay/pair', codeClaim);
         assert.equal((await v1(redeemCode(), relayPeer)).status, 401);
         assert.equal((await v1(redeemCode(), codePeer)).status, 403);
-        const hash = (value: string) => createHash('sha256').update(value).digest('hex');
         const confirmCode = pairConfirmCode(hash(codeClaim.code), hash(codeClaim.requestId));
         const codeApproval = await door('device.pair.approve', {
           codeId: pairingCode.codeId,
           confirmCode,
         });
         assert.deepEqual(codeApproval.value, { ok: true });
-        const codeGrant = await v1(redeemCode(), codePeer);
+        const codeGrant = await codeLink.http('POST', '/pair', codeClaim);
         assert.equal(codeGrant.status, 200);
         const codeDevice = (await codeGrant.json()).deviceId;
         assert.deepEqual(device(codeDevice), {
           revoked_at: null,
           relay_credential_id: codePeer.credential,
         });
+        app.db
+          .getDatabase()
+          .prepare('UPDATE pairing_codes SET expires_at = ? WHERE id = ?')
+          .run(Date.now() - 1, pairingCode.codeId);
+        assert.equal((await sendCode({ ...codeClaim, attempt: 2 })).status, 401);
+        const codeRetry = await codeLink.http('POST', '/pair', { ...codeClaim, attempt: 2 });
+        assert.equal(codeRetry.status, 200);
+        assert.equal(codeRetry.json().deviceId, codeDevice);
+        assert.equal(
+          (await codeLink.http('POST', '/pair', { ...codeClaim, attempt: 1 })).status,
+          401
+        );
+        await relayLink.auth(relayRetry.json().credential);
+        await codeLink.auth(codeRetry.json().credential);
+        process.stdout.write(
+          'Recovered grants after code or ticket expiry: 4 (v1 and v2 over address and Relay). Stale attempts refused: 3. Attempts refused at 24 hours: 1. Recovered credentials authenticated: 4.\n'
+        );
 
         const attempted = Promise.withResolvers<string>();
         holdRevoke = attempted.resolve;

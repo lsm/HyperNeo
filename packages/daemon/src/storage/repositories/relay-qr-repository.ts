@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -24,12 +25,77 @@ type Pin = Scope & {
 };
 type Revocation = Pick<RelayQrPeer, 'host' | 'peerId'>;
 
-export function readRelayQrTarget(db: Database, peer: RelayQrPeer, now: number) {
+const PAIRING_RECOVERY_MS = 24 * 60 * 60_000;
+
+type Grant = { id: string; name: string; createdAt: number; owner: number };
+
+export const recoverPairingGrant = (superpipe({})('pairing.grant.recover') as PipelineAPI)
+  .input(['db', 'deviceId', 'attempt', 'now', 'peer'])
+  .pipe(
+    (
+      db: Database,
+      deviceId: string,
+      attempt: number,
+      now: number,
+      peer: RelayQrPeer | undefined
+    ) => {
+      const credential = randomBytes(32).toString('base64url');
+      const hash = createHash('sha256').update(credential).digest('hex');
+      const device = db
+        .prepare(`UPDATE paired_devices SET secret_hash = ?, pairing_attempt = ?
+          WHERE id = ? AND revoked_at IS NULL AND last_seen_at IS NULL
+            AND created_at > ? AND pairing_attempt < ? AND pairing_via_relay = ?
+            AND (? IS NULL OR EXISTS (
+              SELECT 1 FROM relay_qr_joins j WHERE j.credential_id = paired_devices.relay_credential_id
+                AND j.device_id IS NULL AND j.credential_id = ? AND j.relay_host = ? AND j.peer_id = ?
+            ))
+          RETURNING id, name, created_at AS createdAt, owner`)
+        .get(
+          hash,
+          attempt,
+          deviceId,
+          now - PAIRING_RECOVERY_MS,
+          attempt,
+          peer ? 1 : 0,
+          peer?.credential ?? null,
+          peer?.credential ?? null,
+          peer?.host ?? null,
+          peer?.peerId ?? null
+        ) as Grant | null;
+      return device && { device, credential };
+    },
+    ['db', 'deviceId', 'attempt', 'now', 'peer'],
+    'recovered'
+  )
+  .end('recovered') as (
+  db: Database,
+  deviceId: string,
+  attempt: number,
+  now: number,
+  peer: RelayQrPeer | undefined
+) => { device: Grant; credential: string } | null;
+
+export function readRelayQrTarget(
+  db: Database,
+  peer: RelayQrPeer,
+  now: number,
+  includeGrant = false
+) {
   return db
-    .prepare(`SELECT request_id AS requestId, code_id AS codeId FROM relay_live_qr_joins
-    WHERE relay_host = ? AND credential_id = ? AND peer_id = ? AND expires_at > ?
-      AND device_id IS NULL`)
-    .get(peer.host, peer.credential, peer.peerId, now) as {
+    .prepare(`SELECT j.request_id AS requestId, j.code_id AS codeId FROM relay_qr_joins j
+    LEFT JOIN relay_live_qr_joins l ON l.credential_id = j.credential_id AND l.expires_at > ?
+    LEFT JOIN paired_devices d ON d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL
+    WHERE j.relay_host = ? AND j.credential_id = ? AND j.peer_id = ? AND j.device_id IS NULL
+      AND (l.credential_id IS NOT NULL OR (? = 1 AND d.pairing_via_relay = 1
+        AND d.last_seen_at IS NULL AND d.created_at > ?))`)
+    .get(
+      now,
+      peer.host,
+      peer.credential,
+      peer.peerId,
+      Number(includeGrant),
+      now - PAIRING_RECOVERY_MS
+    ) as {
     requestId: string | null;
     codeId: string | null;
   } | null;
@@ -41,13 +107,15 @@ export const readRelayPin = defineDbOp({
   run: (db, { host, peerId, now }: Scope & { peerId: string }) =>
     db
       .prepare(`SELECT j.credential_id AS credential, j.peer_key AS peerKey,
-      d.id AS deviceId, CASE WHEN l.code_id IS NOT NULL THEN 'code'
-        WHEN l.request_id IS NOT NULL THEN 'ticket' END AS target
+      d.id AS deviceId, CASE WHEN l.credential_id IS NOT NULL OR
+        (d.pairing_via_relay = 1 AND d.last_seen_at IS NULL AND d.created_at > ?)
+        THEN CASE WHEN j.code_id IS NOT NULL THEN 'code' WHEN j.request_id IS NOT NULL THEN 'ticket' END
+      END AS target
       FROM relay_qr_joins j
       LEFT JOIN paired_devices d ON d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL
       LEFT JOIN relay_live_qr_joins l ON l.credential_id = j.credential_id AND l.expires_at > ?
       WHERE j.relay_host = ? AND j.peer_id = ? AND (d.id IS NOT NULL OR l.credential_id IS NOT NULL)`)
-      .get(now, host, peerId) as {
+      .get(now - PAIRING_RECOVERY_MS, now, host, peerId) as {
       credential: string;
       peerKey: string;
       deviceId: string | null;
@@ -88,8 +156,10 @@ export const readLiveRelayQr = defineDbOp({
   run: (db, { host, now }: Scope) =>
     db
       .prepare(`SELECT credential_id, psk, peer_id, signature, device_id
-    FROM relay_live_qr_joins WHERE relay_host = ?
-      AND (expires_at > ? OR (device_id IS NOT NULL AND psk IS NULL))`)
+    FROM relay_qr_joins j WHERE relay_host = ? AND (
+      EXISTS (SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = j.credential_id
+        AND l.expires_at > ?) OR EXISTS (SELECT 1 FROM paired_devices d
+        WHERE d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL))`)
       .all(host, now) as Join[],
 });
 

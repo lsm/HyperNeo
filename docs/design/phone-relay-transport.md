@@ -306,8 +306,10 @@ approved while the older ones stay pending.
 
 - A repeated v2 `bind` with the same ticket and phone key returns the same
   request ID and nonce while the ticket is valid.
-- Concurrent recovery retries: the phone numbers them and ignores replies to
-  older ones; the daemon refuses a number it has already passed.
+- The phone sends `attempt` in v1 `/pair` and v2 `complete`. The initial grant
+  defaults to zero. For each retry the phone increases the number and ignores
+  replies to older attempts. The daemon refuses any retry at or below the
+  last number it committed.
 - Retry first tries `auth` with a credential the phone already holds.
 - A recovery the phone cannot reach shows as "Not confirmed yet" with Remove in
   the desktop's device list and `hyperneo devices`; Cancel for a request not

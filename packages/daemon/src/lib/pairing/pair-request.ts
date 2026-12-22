@@ -1,10 +1,14 @@
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import type { DeviceKind } from '../../storage/repositories/device-pairing-repository.ts';
+
+export const pairingAttempt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
 
 export interface PairRequest {
   code: string;
   name: string;
   requestId?: string;
+  attempt?: number;
   browser?: boolean;
 }
 
