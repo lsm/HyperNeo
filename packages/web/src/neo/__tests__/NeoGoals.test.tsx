@@ -605,6 +605,28 @@ describe('NeoGoals refresh', () => {
     expect(reads('goal.session.list')).toBe(1);
   });
 
+  it('restores a delivered card without reloading the goal list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    states.offsite.summary = { next: { kind: 'recovering' }, reading: null };
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Restoring the question');
+    request.mockClear();
+    states.offsite.summary = {
+      next: {
+        kind: 'needs_answer',
+        questionId: 'q-venue',
+        cardId: 'card-venue-reopened',
+        remaining: 0,
+      },
+      reading: null,
+    };
+    await act(async () => hubEvents.get('neo.changed')?.({}));
+    await screen.findByText('Which of the three venues do we take?');
+    expect(reads('goal.session.list')).toBe(0);
+    expect(reads('goal.state.get')).toBe(1);
+  });
+
   it('re-reads only the cards on neo.changed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await follow(['goal']);

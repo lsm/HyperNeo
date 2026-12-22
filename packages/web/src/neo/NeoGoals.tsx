@@ -48,12 +48,19 @@ async function readCard(question: GoalQuestion): Promise<NeoQuestionEntry | null
     { questionId: id }
   );
   if (!result.ok) return null;
-  const card = result.entry.questions.find((card) => card.id === id && card.state === 'open');
+  const card = result.entry.questions.find(
+    (card) => card.id === id && card.state === 'open' && !card.heldAt
+  );
   return card ? fromMatterOwner(card) : null;
 }
 
 async function readCards(state: GoalState) {
-  const cards = await Promise.all(openQuestions(state).map(readCard));
+  const next = state.summary?.next;
+  if (next && next.kind !== 'needs_answer') return [];
+  const questions = openQuestions(state);
+  if (next?.kind === 'needs_answer')
+    questions.sort((a, b) => Number(b.cardId === next.cardId) - Number(a.cardId === next.cardId));
+  const cards = await Promise.all(questions.map(readCard));
   return cards.filter((card) => card !== null);
 }
 
@@ -72,12 +79,19 @@ async function readRows(sessionId: string): Promise<GoalRow[]> {
 
 async function readShownCards(rows: GoalRow[]) {
   return new Map(
-    await Promise.all(rows.map(async (row) => [row.goal.id, await readCards(row.state)] as const))
+    await Promise.all(
+      rows
+        .filter(({ state }) => openQuestions(state).length)
+        .map(async (row) => {
+          const state = row.state.summary
+            ? await read<GoalState>('goal.state.get', { goalId: row.goal.id })
+            : row.state;
+          return [row, { ...row, state, cards: await readCards(state) }] as const;
+        })
+    )
   );
 }
 
-const withCards = (rows: GoalRow[], cards: ReadonlyMap<string, NeoQuestionEntry[]>) =>
-  rows.map((row) => ({ ...row, cards: cards.get(row.goal.id) ?? row.cards }));
 function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
   const before = new Map(current.map((row) => [row.goal.id, row]));
   return next.map((row) => {
@@ -85,10 +99,18 @@ function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
     return was && JSON.stringify(was) === JSON.stringify(row) ? was : row;
   });
 }
+function decisionTime({ state }: GoalRow) {
+  const next = state.summary?.next;
+  return (
+    (next?.kind === 'needs_answer'
+      ? state.questions.find((q) => q.id === next.questionId)
+      : openQuestions(state)[0]
+    )?.askedAt ?? 0
+  );
+}
 const lastRoundAt = ({ goal, state }: GoalRow) => state.rounds[0]?.startedAt ?? goal.updatedAt;
 const order: Record<Group, (a: GoalRow, b: GoalRow) => number> = {
-  needs: (a, b) =>
-    (openQuestions(a.state)[0]?.askedAt ?? 0) - (openQuestions(b.state)[0]?.askedAt ?? 0),
+  needs: (a, b) => decisionTime(a) - decisionTime(b),
   progress: (a, b) => lastRoundAt(b) - lastRoundAt(a),
   paused: (a, b) => lastRoundAt(b) - lastRoundAt(a),
   finished: (a, b) =>
@@ -102,6 +124,14 @@ function when(at: number) {
 function metaOf(row: GoalRow, page = false): string {
   const { goal, state } = row;
   const needs = groupOf(row) === 'needs';
+  if (state.summary) {
+    const { next, reading } = state.summary;
+    const more =
+      needs && !page && next.kind === 'needs_answer' && next.remaining > 0
+        ? t('goals.status.more', { n: next.remaining })
+        : '';
+    return [reading?.endedAt && when(reading.endedAt), more].filter(Boolean).join(' · ');
+  }
   const last = state.rounds[0];
   const round = last
     ? needs
@@ -131,11 +161,23 @@ function GoalDot({ dot }: { dot?: Dot }) {
 
 function StatusLine({ row }: { row: GoalRow }) {
   const status = statusOf(row);
+  const summary = row.state.summary;
   return (
-    <p class="break-words text-xs text-fg">
-      <GoalDot dot={status.dot} />
-      {status.label ? <span class="font-semibold text-accent">{status.text}</span> : status.text}
-    </p>
+    <>
+      {summary?.reading?.observed ? (
+        <p class="break-words text-sm font-medium text-fg">{summary.reading.observed}</p>
+      ) : (
+        row.goal.status === 'active' && (
+          <p class="text-xs text-fg-muted">
+            {t(summary ? 'goals.status.unmeasured' : 'goals.status.limited')}
+          </p>
+        )
+      )}
+      <p class="break-words text-xs text-fg">
+        <GoalDot dot={status.dot} />
+        {status.label ? <span class="font-semibold text-accent">{status.text}</span> : status.text}
+      </p>
+    </>
   );
 }
 
@@ -418,7 +460,7 @@ function GoalPage({
           </p>
         )}
       </div>
-      {!(needs && !open.length) && (
+      {(open.length > 0 || (!state.summary && !needs)) && (
         <section aria-label={t('goals.now')} class="space-y-2">
           <h4 class={sectionHead}>{t('goals.now')}</h4>
           {open.length ? (
@@ -522,7 +564,13 @@ function GoalList({
     kind: 'neo.changed',
     scope: sessionId,
     read: () => readShownCards(shown.current),
-    apply: (cards) => setRows((current) => keepUnchanged(current, withCards(current, cards))),
+    apply: (cards) =>
+      setRows((current) =>
+        keepUnchanged(
+          current,
+          current.map((row) => cards.get(row) ?? row)
+        )
+      ),
   });
   const page = selected ? rows.find((row) => row.goal.id === selected) : null;
   const latest = useRef(answer);
