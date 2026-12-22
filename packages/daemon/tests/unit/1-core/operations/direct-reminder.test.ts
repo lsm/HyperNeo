@@ -1,0 +1,121 @@
+import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
+import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
+import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
+import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
+import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
+import { sessionScheduleRunWrites } from '../../../../src/storage/repositories/session-schedule-run-write';
+import { createTables, runMigrations } from '../../../../src/storage/schema/index';
+import { Database } from '../../../../src/storage/sqlite-compat';
+
+describe('sessionScheduleRunWrites direct reminder', () => {
+  let db: Database;
+  let jobs: JobQueueRepository;
+  let scheduler: SessionScheduler;
+  const conversation = 'defe55ed-c3d8-4771-a496-d0de1275f51d';
+  const owner = 'neo:' + conversation;
+  const now = Date.now();
+  const at = now - 10000;
+
+  beforeEach(() => {
+    db = new Database(':memory:');
+    runMigrations(db, () => {});
+    createTables(db);
+    reserveNeoConversation(db, conversation, now);
+    jobs = new JobQueueRepository(db);
+    scheduler = new SessionScheduler(db, jobs);
+  });
+  afterEach(() => db.close());
+
+  const create = (sourceKind = 'direct_reminder', target = owner, repeat = false) => {
+    const schedule = scheduler.create(
+      {
+        sourceKind,
+        sourceId: 'call',
+        target: { adapter: 'hyperneo', id: target },
+        note: 'Call the venue',
+        cadence: repeat ? { kind: 'every', everyMs: 60000 } : { kind: 'once', at },
+        nudgeEvery: 1,
+        createdBySession: owner,
+      },
+      at - 60000
+    );
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(schedule.pendingJobId).toBe(job.id);
+    const post = (token = job.claimToken) =>
+      gatewayFor(db).call(sessionScheduleRunWrites, 'notify', schedule.id, job.id, token, now);
+    return { post, schedule, job };
+  };
+  const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  test('one claimed slot leaves exactly one durable notification and one linked receipt', async () => {
+    const { post, schedule } = create();
+    expect(await post('stale')).toEqual({ outcome: 'superseded' });
+    expect(publications()).toHaveLength(0);
+    const results = await Promise.all([post(), post()]);
+    expect(results.map((result) => result.outcome).sort()).toEqual(['fired', 'superseded']);
+    const [receipt] = scheduler.repo.listRuns(schedule.id, 5);
+    expect(receipt).toMatchObject({ periodAt: at, dueAt: at, outcome: 'fired' });
+    expect(publications()).toHaveLength(1);
+    expect(new NeoPublicationRepository(db).get(conversation, receipt.messageId!)).toMatchObject({
+      fullText: 'Call the venue',
+      verbatim: true,
+    });
+    expect(scheduler.repo.get(schedule.id)?.status).toBe('done');
+    expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+  });
+
+  test('only the current claim can post after the job is returned to the queue', async () => {
+    const { post, job } = create();
+    jobs.requeue(job.id, at, job.claimToken);
+    expect(await post(null)).toEqual({ outcome: 'superseded' });
+    const [replacement] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(await post()).toEqual({ outcome: 'superseded' });
+    expect(publications()).toHaveLength(0);
+    expect(await post(replacement.claimToken)).toMatchObject({ outcome: 'fired' });
+    expect(publications()).toHaveLength(1);
+  });
+
+  test('failed history write rolls back publication and permits a clean retry', async () => {
+    const { post, schedule } = create();
+    db.exec(
+      "CREATE TRIGGER fail_run BEFORE INSERT ON session_schedule_runs BEGIN SELECT RAISE(ABORT, 'history failed'); END"
+    );
+    await expect(post()).rejects.toThrow('history failed');
+    expect(publications()).toHaveLength(0);
+    expect(scheduler.repo.get(schedule.id)?.pendingJobId).toBe(schedule.pendingJobId);
+    db.exec('DROP TRIGGER fail_run');
+    expect(await post()).toMatchObject({ outcome: 'fired' });
+    expect(publications()).toHaveLength(1);
+  });
+
+  test('the previous owner cannot receive notifications after a conversation reset', async () => {
+    const { post } = create();
+    db.exec('DELETE FROM neo_conversation');
+    expect(await post()).toEqual({ outcome: 'target_gone' });
+    expect(publications()).toHaveLength(0);
+  });
+
+  test('a different target cannot receive the reminder', async () => {
+    const { post } = create('direct_reminder', 'neo:other');
+    expect(await post()).toEqual({ outcome: 'target_gone' });
+    expect(publications()).toHaveLength(0);
+  });
+
+  test('legacy reminders never turn into notifications', async () => {
+    const { post, schedule } = create('reminder');
+    expect(await post()).toEqual({ outcome: 'superseded' });
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toHaveLength(0);
+    expect(publications()).toHaveLength(0);
+  });
+
+  test('a recurring reminder advances without waiting for a model', async () => {
+    const { post, schedule } = create('direct_reminder', owner, true);
+    expect(await post()).toEqual({ outcome: 'fired', conversationId: conversation });
+    const next = scheduler.repo.get(schedule.id)!;
+    expect(next.status).toBe('active');
+    expect(next.pendingJobId).not.toBe(schedule.pendingJobId);
+    expect(next.nextRunAt).toBeGreaterThan(now);
+  });
+});
