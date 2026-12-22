@@ -127,7 +127,7 @@ describe('goal creation from an ask', () => {
     });
   const draft = { title: 'Grow', doneTest: 'Public' };
 
-  test.each(['title', 'doneTest', 'missing revision', 'during start', 'matching'])(
+  test.each(['title', 'doneTest', 'missing revision', 'old revision', 'during start', 'matching'])(
     'keeps goal creation aligned with the confirmed preview: %s',
     async (change) => {
       const { db, call, started, released, goals } = setup();
@@ -180,7 +180,8 @@ describe('goal creation from an ask', () => {
           ...draft,
           askId: 'ask',
           mandateRef: path,
-          mandateRev: change === 'missing revision' ? '   ' : 'first',
+          mandateRev:
+            change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
           ownSession: change === 'during start',
           ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
         });

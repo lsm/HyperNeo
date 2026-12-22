@@ -127,6 +127,8 @@ try {
   const changed = await save(content.replace('One report', 'Unlimited reports'));
   assert.match(changed.reason, /^confirmation_required:/);
   assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  const previous = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Baseline', message: 'Record baseline' });
+  assert(previous.ok && previous.commit, JSON.stringify(previous));
   const saved = await save(content);
   assert(saved.ok && saved.commit, JSON.stringify(saved));
   const read = await call('neo.home.read', { path });
@@ -140,6 +142,9 @@ try {
   assert.equal(revised.reason, 'goal_preview_changed');
   const missingRevision = await call('goal.session.create', { ...request, mandateRev: null });
   assert.equal(missingRevision.reason, 'goal_preview_changed', 'A confirmed preview requires a saved revision');
+  assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
+  const outdated = await call('goal.session.create', { ...request, mandateRev: previous.commit });
+  assert.equal(outdated.reason, 'goal_preview_changed', 'An earlier revision does not contain the approved document');
   assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
   const [created, retry] = await Promise.all([call('goal.session.create', request), call('goal.session.create', request)]);
   assert.deepEqual(retry, created);
