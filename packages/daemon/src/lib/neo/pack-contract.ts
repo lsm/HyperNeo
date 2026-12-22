@@ -36,6 +36,7 @@ export interface NeoPackBrief {
 export interface NeoTodoCheckResult {
   done: boolean;
   evidence: string | null;
+  canPinPlanUrl?: true;
   failed?: string;
   blocked?: { reason: string; nextAction: string };
 }

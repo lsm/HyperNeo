@@ -948,7 +948,7 @@ export function createCodingTodoPack(
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>,
   readReviews?: (check: NeoTodoCheck) => Promise<readonly CodingReview[] | null>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
-  type CheckTarget = Pick<NeoTodo, 'id' | 'check'>;
+  type CheckTarget = Pick<NeoTodo, 'id' | 'check' | 'plan'>;
   const readFacts = async (todo: CheckTarget, persist = true): Promise<CodingTodoFacts | null> => {
     if (todo.check && todo.check.pack !== 'coding') return null;
     if (todo.check?.kind === 'pr_approved')
@@ -997,7 +997,15 @@ export function createCodingTodoPack(
     const facts = await readFacts(todo, persist);
     if (!facts) return null;
     if (facts.incomplete) return todo.check ? { done: false, evidence: null } : null;
-    return checked(todo, facts);
+    const result = checked(todo, facts);
+    return !persist &&
+      todo.plan &&
+      todo.check?.kind === 'pr_merged' &&
+      result?.done &&
+      codingNamedPrKeys(todo).length === 1 &&
+      facts.prs.filter((pr) => pr.state !== 'CLOSED').length === 1
+      ? { ...result, canPinPlanUrl: true as const }
+      : result;
   };
   return {
     readFacts,

@@ -18,7 +18,9 @@ stepped plan whose design PR is still open still needs its plan check. An
 unstarted stepped plan can pin its early-merged design PR with `neo.todo.edit`.
 It requires a passing check and button sign-off on the recovered revision.
 After sign-off, it refuses a combined edit adding an open PR and marking the
-plan done. The same plan then completes with `neo.todo.done`.
+plan done. The daemon check runner completes the signed merge even when the design has a
+bound doer who has yet to report what remains. Pinning an unrelated merged PR
+alongside an existing merged design is refused with `check_already_met`.
 Editing a design’s check to an open PR while its merged PR is still being read
 causes completion to return `todo_changed` and the design stays open.
 The baseline refuses the merged design with

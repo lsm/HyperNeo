@@ -581,6 +581,7 @@ export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJud
     reason &&
     facts.managed &&
     facts.subject &&
+    (facts.merged || !facts.steps.length) &&
     judgement.state === 'done' &&
     judgement.completesStandalonePlan
   )

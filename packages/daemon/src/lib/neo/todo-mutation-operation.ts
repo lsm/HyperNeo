@@ -187,7 +187,7 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
         input.addUrls &&
         !input.check &&
         plan.patch.check &&
-        plan.todo.plan &&
+        held?.canPinPlanUrl &&
         ['todo', 'doing', 'blocked'].includes(plan.todo.state)
           ? { value: plan }
           : requireNeoTodoCheckUnmet(plan, held, plan.todo.startedAt),
