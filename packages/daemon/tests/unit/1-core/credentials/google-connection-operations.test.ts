@@ -51,7 +51,10 @@ beforeEach(async () => {
         return {
           authorizeUrl: 'https://accounts.google.com/synthetic-consent',
           result: attempt.promise,
-          cancel: () => attempt.resolve({ ok: false, reason: 'cancelled' }),
+          cancel: () => {
+            attempt.resolve({ ok: false, reason: 'cancelled' });
+            return true;
+          },
         };
       },
     })
