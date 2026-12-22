@@ -297,6 +297,16 @@ describe('NeoGoals list', () => {
     expect(screen.queryByText('Ten paying users')).toBeNull();
     fireEvent.click(back);
     expect(await screen.findByText('Ten paying users')).toBeTruthy();
+    expect(document.activeElement).toBe(
+      screen.getByRole('button', { name: 'Open goal Clear the tax paperwork' })
+    );
+  });
+
+  it('returns to a linked finished goal without hiding it behind the group toggle', async () => {
+    render(<NeoGoals sessionId="root" initialGoalId="gone" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Back to goals' }));
+    const row = await screen.findByRole('button', { name: 'Open goal Learn the cello' });
+    expect(document.activeElement).toBe(row);
   });
 
   it('uses the actual running step and does not invent a percentage', async () => {

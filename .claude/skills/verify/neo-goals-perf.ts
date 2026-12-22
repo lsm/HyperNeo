@@ -15,7 +15,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 const [label, directory] = process.argv.slice(2);
 const run = resolve(directory);
 const report = label?.startsWith('summary-report-');
-const phone = label === 'summary-report-phone-n1';
+const phone = label.includes('-phone-');
 const count = Number(/-n(\d+)/.exec(label ?? '')?.[1] ?? 200);
 const refreshes = Number(process.env.PERF_REFRESHES ?? 20);
 const throttle = Number(process.env.PERF_CPU_THROTTLE ?? 4);
@@ -81,11 +81,12 @@ try {
           stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
         }));
     }
-    if (label === 'matter-link-n2' && i === 1) {
+    if (label.startsWith('matter-link-') && i === 1) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id:'linked-matter', title:'Improve recognition', sessionId:root, projectId:null,originMessageId:null,request:'Keep measuring',createdAt:now});
       assert(store.linkMatterGoal(matter.id, goal.id, now));
       store.askQuestion('check-evaluation', matter.id, { text:'Use the frozen dataset?', kind:'yesno', options:null,multiple:false,noLabel:null,yesLabel:null }, now);
+      if (label.includes('-closed-')) goals.update(goal, { status: 'archived' }, now);
       linked = goal.id;
     }
     for (let n = 1; n <= 3; n++) round.run(crypto.randomUUID(), goal.id, n, now - i * 60_000 - (3 - n) * 3_600_000, now - i * 60_000 - (3 - n) * 3_600_000 + 1000);
@@ -152,10 +153,14 @@ try {
   if (await work.first().isVisible()) await work.first().click();
   await page.waitForTimeout(1500);
   if (linked) {
-    await page.getByRole('button',{name:'View goal',exact:true}).first().click({timeout:5000});
+    await page.getByRole('button',{name:'View goal',exact:true}).first().press('Enter',{timeout:5000});
     await page.locator(`[data-neo-goal-page="${linked}"]:visible`).first().waitFor({timeout:5000});
     await page.screenshot({path:join(run,'evidence/linked-goal.png'), animations:'disabled'});
-    await page.getByRole('button',{name:'Back to goals'}).click();
+    await page.locator(`[data-neo-goal-page="${linked}"] h3:focus`).first().waitFor({timeout:5000});
+    await page.getByRole('button',{name:'Back to goals'}).press('Enter');
+    assert.equal(await cards.count(), 2, 'Back did not reveal both goals');
+    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-neo-goal]')?.getAttribute('data-neo-goal')), linked, 'Back lost the selected goal');
+    await page.screenshot({path:join(run,'evidence/return-goal.png'), animations:'disabled'});
     assert.equal(goals.list(root, true).length, 2);
     evidence.linkedGoal = linked;
   }
@@ -166,7 +171,7 @@ try {
     await cdp.send('Profiler.start');
   }
   const clickedAt = Date.now();
-  await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Goals$/ }).first().click();
+  if (!linked) await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Goals$/ }).first().click();
   await cards.first().waitFor({ timeout: 30_000 });
   await page.waitForFunction((n) => [...document.querySelectorAll('[data-neo-goal]')].filter((row) => row.checkVisibility()).length >= n, count, { timeout: 60_000 });
   evidence.openWallMs = Date.now() - clickedAt;
