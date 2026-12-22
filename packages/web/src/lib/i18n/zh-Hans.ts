@@ -91,6 +91,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'desktop.stopping': '正在停止…',
   'desktop.retry': '再试一次停止',
   'desktop.stopFailed': '停止请求没有成功，请再试一次。',
+  'goals.viewLinked': en['goals.viewLinked'],
+  'goals.missing': en['goals.missing'],
   'goals.title': '目标',
   'goals.reports': en['goals.reports'],
   'goals.reportsFailed': en['goals.reportsFailed'],

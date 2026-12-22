@@ -293,6 +293,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     workEntries.push(referenced.entry);
   const [workQuery, setWorkQuery] = useState('');
   const [workTab, setWorkTab] = useState<NeoWorkTab>('inbox');
+  const [goalTarget, setGoalTarget] = useState<{ id: string; visit: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const closeSearch = () => {
     setWorkQuery('');
@@ -315,6 +316,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setCardOpening(false);
     setWorkQuery('');
     setSearchOpen(false);
+    setGoalTarget(null);
     setWorkTab('inbox');
     setLoadingHistory(false);
     setChat(null);
@@ -425,6 +427,14 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       onReply={replyToQuestion}
       hideOpenCards={hideOpenCards}
       onDetails={(read) => setCardDetails((known) => ({ ...known, [read.ask.id]: read }))}
+      onOpenGoal={(id) => {
+        if (workBody.current) workBody.current.scrollTop = 0;
+        setCardTarget(null);
+        setWorkQuery('');
+        setSearchOpen(false);
+        setGoalTarget((prev) => ({ id, visit: (prev?.visit ?? 0) + 1 }));
+        setWorkTab('goals');
+      }}
       onReplyAsk={
         ready
           ? () =>
@@ -927,6 +937,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     referenceRequest.current = ticket;
     setWorkQuery('');
     setSearchOpen(false);
+    setGoalTarget(null);
     setWorkTab('inbox');
     setCardTarget(null);
     setClosedQuestion(null);
@@ -1355,6 +1366,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               sheet={sheet}
               onSelect={(tab) => {
                 if (workBody.current) workBody.current.scrollTop = 0;
+                setGoalTarget(null);
                 setWorkTab(tab);
                 setWorkQuery('');
                 setSearchOpen(false);
@@ -1443,6 +1455,8 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
             )}
             {showTab('goals') && (
               <NeoGoals
+                key={goalTarget?.visit ?? 0}
+                initialGoalId={goalTarget?.id}
                 sessionId={neo.sessionId}
                 disabled={!connected || !!neo.busyWork}
                 onAnswer={neo.answerQuestion}

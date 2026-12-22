@@ -1000,6 +1000,7 @@ export function NeoAskTodos({
   onDiscard,
   onReply,
   onHold,
+  onOpenGoal,
   onReplyAsk,
   onOpen,
   onSettle,
@@ -1023,6 +1024,7 @@ export function NeoAskTodos({
   onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onHold?: (questionId: string, held: boolean) => void;
+  onOpenGoal?: (id: string) => void;
   onReplyAsk?: () => void;
   onOpen?: (link: string, title: string) => void;
   onSettle?: (status: 'done' | 'dropped') => void | Promise<void>;
@@ -1073,6 +1075,7 @@ export function NeoAskTodos({
     }
   };
   const { ask, todos } = entry;
+  const linkedGoalId = received.ask.goalId;
   const topicLabel = neoTopicLabel(ask);
   const { expanded, setExpanded } = useExpandedTodos(ask.sessionId, ask.id);
   const latest = useRef({ onControl, onOpen, onDesktopControl, expanded, setExpanded });
@@ -1393,6 +1396,15 @@ export function NeoAskTodos({
         {todoCount > 0 && <span>· {t('ask.todoCount', { count: String(todoCount) })}</span>}
         {openQuestions > 0 && (
           <span>· {t('ask.questionsWaiting', { count: String(openQuestions) })}</span>
+        )}
+        {linkedGoalId && onOpenGoal && (
+          <button
+            type="button"
+            class="min-h-8 text-accent hover:underline"
+            onClick={() => onOpenGoal(linkedGoalId)}
+          >
+            {t('goals.viewLinked')}
+          </button>
         )}
       </p>
       {ask.focusedSession && (

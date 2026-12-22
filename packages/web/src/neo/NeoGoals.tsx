@@ -4,7 +4,7 @@ import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type MatterEntry, fromMatterOwner } from './matter-client.ts';
 import { memo } from 'preact/compat';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Dropdown } from '../components/ui/Dropdown.tsx';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
@@ -493,6 +493,10 @@ function GoalPage({
       setError(cause instanceof Error ? cause.message : t('goals.failed'));
     }
   };
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    heading.current?.focus();
+  }, [goal.id]);
   const closed = goal.status === 'completed' || goal.status === 'archived';
   return (
     <div class="mt-2 space-y-4 text-sm" data-neo-goal-page={goal.id}>
@@ -506,7 +510,9 @@ function GoalPage({
           ‹ {t('goals.title')}
         </button>
         <div class="flex items-start justify-between gap-2">
-          <h3 class="break-words text-base font-semibold text-fg">{goal.title}</h3>
+          <h3 ref={heading} tabIndex={-1} class="break-words text-base font-semibold text-fg">
+            {goal.title}
+          </h3>
           {!closed && (
             <Dropdown
               position="right"
@@ -603,16 +609,18 @@ function GoalPage({
 }
 
 function GoalList({
+  initialGoalId,
   sessionId,
   answer,
   onOpenTodo,
 }: {
+  initialGoalId?: string;
   sessionId: string;
   answer: Answer;
   onOpenTodo?: Open;
 }) {
   const [rows, setRows] = useState<GoalRow[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialGoalId ?? null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -691,6 +699,7 @@ function GoalList({
           </button>
         </p>
       )}
+      {selected && !page && !loading && !error && <p role="status">{t('goals.missing')}</p>}
       {page ? (
         <GoalPage
           row={page}
@@ -711,14 +720,22 @@ function GoalList({
 }
 
 export function NeoGoals({
+  initialGoalId,
   sessionId,
   onOpenTodo,
   ...answer
 }: {
+  initialGoalId?: string;
   sessionId: string | null;
   onOpenTodo?: Open;
 } & Answer) {
   return sessionId ? (
-    <GoalList key={sessionId} sessionId={sessionId} answer={answer} onOpenTodo={onOpenTodo} />
+    <GoalList
+      initialGoalId={initialGoalId}
+      key={sessionId}
+      sessionId={sessionId}
+      answer={answer}
+      onOpenTodo={onOpenTodo}
+    />
   ) : null;
 }

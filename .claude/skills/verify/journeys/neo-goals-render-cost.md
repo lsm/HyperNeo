@@ -31,3 +31,7 @@ Check the dated handoff in `summary-report-n1-detail.png`.
 Repeat with `summary-report-phone-n1` for the 390px dark view at 125% text.
 Press Enter to expand the reports. Verify the dated original and follow its
 task link to the highlighted deposit record in `report-todo.png`.
+
+Run the same helper with `matter-link-n2`. From Inbox, open View goal on
+the linked matter. Check the detail ID matches that link, then go back to
+Goals and verify both goals are present.
