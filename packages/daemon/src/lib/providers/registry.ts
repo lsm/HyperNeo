@@ -219,30 +219,6 @@ export class ProviderRegistry {
     throw new Error('No providers registered');
   }
 
-  async validateProviderSwitch(
-    providerId: ProviderId,
-    apiKey?: string
-  ): Promise<{ valid: boolean; error?: string }> {
-    const provider = this.get(providerId);
-    if (!provider) {
-      return { valid: false, error: `Unknown provider: ${providerId}` };
-    }
-
-    if (apiKey) {
-      return { valid: true };
-    }
-
-    const available = await provider.isAvailable();
-    if (!available) {
-      return {
-        valid: false,
-        error: `Provider ${providerId} is not available. Configure API key.`,
-      };
-    }
-
-    return { valid: true };
-  }
-
   clear(): void {
     this.providers.clear();
     this.curatedModels.clear();

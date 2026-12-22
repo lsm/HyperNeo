@@ -96,32 +96,8 @@ export class ProviderContextManager {
     );
   }
 
-  requiresQueryRestart(session: Session, newModelId: string, newProviderId: string): boolean {
-    let currentProvider: Provider;
-    try {
-      currentProvider = this.resolveProvider(session);
-    } catch {
-      return true;
-    }
-
-    const newProvider = this.registry.get(newProviderId);
-
-    if (!newProvider) {
-      return true;
-    }
-
-    return currentProvider.id !== newProvider.id;
-  }
-
   getProvider(providerId: ProviderId): Provider | undefined {
     return this.registry.get(providerId);
-  }
-
-  async validateProviderSwitch(
-    providerId: ProviderId,
-    apiKey?: string
-  ): Promise<{ valid: boolean; error?: string }> {
-    return this.registry.validateProviderSwitch(providerId, apiKey);
   }
 
   async getAvailableProviders(): Promise<Provider[]> {

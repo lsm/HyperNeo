@@ -372,37 +372,6 @@ describe('ProviderRegistry', () => {
     });
   });
 
-  describe('validateProviderSwitch', () => {
-    it('should validate available provider', async () => {
-      registry.register(new MockProvider(true));
-
-      const result = await registry.validateProviderSwitch('mock');
-      expect(result.valid).toBe(true);
-      expect(result.error).toBeUndefined();
-    });
-
-    it('should reject unavailable provider', async () => {
-      registry.register(new MockProvider(false));
-
-      const result = await registry.validateProviderSwitch('mock');
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('not available');
-    });
-
-    it('should accept unavailable provider with API key', async () => {
-      registry.register(new MockProvider(false));
-
-      const result = await registry.validateProviderSwitch('mock', 'test-key');
-      expect(result.valid).toBe(true);
-    });
-
-    it('should reject unknown provider', async () => {
-      const result = await registry.validateProviderSwitch('unknown');
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('Unknown provider');
-    });
-  });
-
   describe('clear', () => {
     it('should clear all providers', () => {
       registry.register(new MockProvider());

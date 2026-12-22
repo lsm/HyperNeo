@@ -564,15 +564,6 @@ export class KimiProvider extends CuratedModelsProvider implements Provider {
     );
   }
 
-  getDiscoveryEndpointFingerprint(discoveryBaseUrl?: string): string {
-    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
-    const explicitBaseUrl = discoveryBaseUrl ?? kimiBaseUrl;
-    return providerDiscoveryFingerprint({
-      ...(explicitBaseUrl === undefined ? { region: kimiRegion ?? this.defaultRegion } : {}),
-      baseUrl: this.resolveModelListBaseUrl(discoveryBaseUrl),
-    });
-  }
-
   protected discoveryFingerprint(): string {
     return providerDiscoveryFingerprint({
       region: getProviderConfig(this.env).kimiRegion ?? this.defaultRegion,

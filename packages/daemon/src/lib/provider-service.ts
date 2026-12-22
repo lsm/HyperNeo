@@ -136,52 +136,6 @@ export class ProviderService {
     return provider.id as Provider;
   }
 
-  getProviderApiKey(providerId: Provider): string | undefined {
-    const registry = this.getRegistry();
-    const provider = registry.get(providerId);
-
-    if (!provider) {
-      return undefined;
-    }
-
-    if (providerId === 'anthropic') {
-      return (
-        process.env.ANTHROPIC_API_KEY ||
-        process.env.CLAUDE_CODE_OAUTH_TOKEN ||
-        process.env.ANTHROPIC_AUTH_TOKEN
-      );
-    }
-    if (providerId === 'glm') {
-      return process.env.GLM_API_KEY || process.env.ZHIPU_API_KEY;
-    }
-    if (providerId === 'minimax') {
-      return process.env.MINIMAX_API_KEY;
-    }
-    if (providerId === 'opencode') {
-      return process.env.OPENCODE_API_KEY || process.env.OPENCODE_GO_API_KEY;
-    }
-    if (providerId === 'deepseek') {
-      return process.env.DEEPSEEK_API_KEY;
-    }
-    if (providerId === 'command-code') {
-      return process.env.COMMAND_CODE_API_KEY;
-    }
-    if (providerId === 'kimi') {
-      return process.env.KIMI_API_KEY || process.env.MOONSHOT_API_KEY;
-    }
-    if (providerId === 'openrouter') {
-      return process.env.OPENROUTER_API_KEY;
-    }
-    if (providerId === 'ollama') {
-      return process.env.OLLAMA_API_KEY;
-    }
-    if (providerId === 'ollama-cloud') {
-      return process.env.OLLAMA_CLOUD_API_KEY;
-    }
-
-    return undefined;
-  }
-
   async isProviderAvailable(providerId: string): Promise<boolean> {
     const registry = await this.getReadyRegistry();
     const provider = registry.get(providerId);
@@ -234,26 +188,6 @@ export class ProviderService {
     const registry = await this.getReadyRegistry();
     const newProviderInfos = await registry.getProviderInfo();
     return newProviderInfos.map(toLegacyProviderInfo);
-  }
-
-  async validateProviderSwitch(
-    providerId: Provider,
-    apiKey?: string
-  ): Promise<{ valid: boolean; error?: string }> {
-    const registry = await this.getReadyRegistry();
-    return await registry.validateProviderSwitch(providerId, apiKey);
-  }
-
-  async getDefaultModelForProvider(providerId: Provider): Promise<string> {
-    const registry = await this.getReadyRegistry();
-    const provider = registry.get(providerId);
-
-    if (!provider) {
-      return 'default';
-    }
-
-    const models = await provider.getModels();
-    return models[0]?.id || 'default';
   }
 
   async getTitleGenerationModels(
@@ -355,17 +289,6 @@ export class ProviderService {
     return { modelId, baseUrl, apiVersion };
   }
 
-  async isModelValidForProvider(providerId: Provider, model: string): Promise<boolean> {
-    const registry = await this.getReadyRegistry();
-    const provider = registry.get(providerId);
-
-    if (!provider) {
-      return false;
-    }
-
-    return provider.ownsModel(model);
-  }
-
   async getEnvVarsForModel(modelId: string, providerId: string): Promise<ProviderEnvVars> {
     await this.getReadyRegistry();
     const registry = this.getRegistry();
@@ -386,25 +309,6 @@ export class ProviderService {
     const envVars = sdkConfigToEnvVars(sdkConfig);
     await startProviderKeyBridge(provider.id, envVars);
     return shieldProviderKey(provider.id, envVars);
-  }
-
-  getProviderEnvVars(session: Session): ProviderEnvVars {
-    const registry = this.getRegistry();
-    const providerId = session.config.provider || 'anthropic';
-    const provider = registry.get(providerId);
-
-    if (!provider) {
-      return {};
-    }
-
-    const sessionConfig = providerSessionConfigForSession(session);
-
-    const modelId = session.config.model || 'default';
-    try {
-      return this.buildSessionEnvVars(provider, modelId, sessionConfig);
-    } catch {
-      return {};
-    }
   }
 
   async resolveSessionProviderEnvVars(session: Session): Promise<ProviderEnvVars> {
@@ -445,10 +349,6 @@ export class ProviderService {
       };
     }
     return shieldProviderKey(provider.id, sdkConfigToEnvVars(sdkConfig), sessionConfig.sessionId);
-  }
-
-  sessionProcessEnv(session: Session): NodeJS.ProcessEnv {
-    return this.providerProcessEnv(session, this.getProviderEnvVars(session));
   }
 
   providerProcessEnv(session: Session, envVars: ProviderEnvVars): NodeJS.ProcessEnv {

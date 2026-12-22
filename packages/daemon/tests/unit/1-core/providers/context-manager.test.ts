@@ -636,54 +636,6 @@ describe('ProviderContextManager', () => {
     });
   });
 
-  describe('requiresQueryRestart', () => {
-    const anthropicSession: Session = {
-      id: 'test-session',
-      title: 'Test',
-      workspacePath: '/test',
-      createdAt: new Date().toISOString(),
-      lastActiveAt: new Date().toISOString(),
-      status: 'active',
-      config: {
-        model: 'claude-3-opus',
-        maxTokens: 8192,
-        temperature: 1.0,
-        provider: 'anthropic',
-      },
-      metadata: {
-        messageCount: 0,
-        totalTokens: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        totalCost: 0,
-        toolCallCount: 0,
-      },
-    };
-
-    it('should return true for cross-provider switch', () => {
-      const requires = manager.requiresQueryRestart(anthropicSession, 'glm-4', 'glm');
-      expect(requires).toBe(true);
-    });
-
-    it('should return false for same-provider switch', () => {
-      const requires = manager.requiresQueryRestart(
-        anthropicSession,
-        'claude-3-sonnet',
-        'anthropic'
-      );
-      expect(requires).toBe(false);
-    });
-
-    it('should return true when the new provider is not registered', () => {
-      const requires = manager.requiresQueryRestart(
-        anthropicSession,
-        'unknown-model-xyz',
-        'unknown-provider-xyz'
-      );
-      expect(requires).toBe(true);
-    });
-  });
-
   describe('getProvider', () => {
     it('should return provider by ID', () => {
       const provider = manager.getProvider('anthropic');
@@ -694,36 +646,6 @@ describe('ProviderContextManager', () => {
     it('should return undefined for unknown provider', () => {
       const provider = manager.getProvider('unknown' as unknown as ProviderId);
       expect(provider).toBeUndefined();
-    });
-  });
-
-  describe('validateProviderSwitch', () => {
-    it('should validate available provider', async () => {
-      const result = await manager.validateProviderSwitch('anthropic');
-      expect(result.valid).toBe(true);
-    });
-
-    it('should reject unavailable provider', async () => {
-      registry.clear();
-      registry.register(new GlmMockProvider(false));
-
-      const result = await manager.validateProviderSwitch('glm');
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('not available');
-    });
-
-    it('should accept unavailable provider with API key', async () => {
-      registry.clear();
-      registry.register(new GlmMockProvider(false));
-
-      const result = await manager.validateProviderSwitch('glm', 'test-key');
-      expect(result.valid).toBe(true);
-    });
-
-    it('should reject unknown provider', async () => {
-      const result = await manager.validateProviderSwitch('unknown' as unknown as ProviderId);
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('Unknown provider');
     });
   });
 
@@ -830,62 +752,6 @@ describe('ProviderContextManager', () => {
       expect(options.env?.ANTHROPIC_BASE_URL).toBe('https://copilot.api.com');
       expect(options.env?.ANTHROPIC_AUTH_TOKEN).toBe('copilot-token');
     });
-
-    it('should return false for requiresQueryRestart within anthropic-copilot', () => {
-      const session: Session = {
-        id: 'test',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'claude-sonnet-4.6',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'anthropic-copilot',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      expect(manager.requiresQueryRestart(session, 'claude-opus-4.6', 'anthropic-copilot')).toBe(
-        false
-      );
-    });
-
-    it('should return true for requiresQueryRestart when switching from copilot to anthropic', () => {
-      const session: Session = {
-        id: 'test',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'claude-sonnet-4.6',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'anthropic-copilot',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      expect(manager.requiresQueryRestart(session, 'claude-opus-4.6', 'anthropic')).toBe(true);
-    });
   });
 
   describe('createContext — anthropic-codex provider', () => {
@@ -984,60 +850,6 @@ describe('ProviderContextManager', () => {
 
       expect(options.env?.ANTHROPIC_BASE_URL).toBe('https://codex.api.com');
       expect(options.env?.ANTHROPIC_AUTH_TOKEN).toBe('codex-token');
-    });
-
-    it('should return true for requiresQueryRestart when switching from codex to anthropic', () => {
-      const session: Session = {
-        id: 'test',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'gpt-5.3-codex',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'anthropic-codex',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      expect(manager.requiresQueryRestart(session, 'claude-opus-4.6', 'anthropic')).toBe(true);
-    });
-
-    it('should return false for requiresQueryRestart within anthropic-codex', () => {
-      const session: Session = {
-        id: 'test',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'gpt-5.3-codex',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'anthropic-codex',
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      expect(manager.requiresQueryRestart(session, 'gpt-5.6-luna', 'anthropic-codex')).toBe(false);
     });
   });
 
