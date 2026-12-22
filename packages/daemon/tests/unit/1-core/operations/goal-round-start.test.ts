@@ -134,6 +134,23 @@ describe('goal.round.start job', () => {
     });
   }
 
+  test('a pause while reading the brief prevents prompt delivery', async () => {
+    const { db, goal, startJob, deps, roundId } = await setup();
+    try {
+      await runGoalRoundStart(startJob, {
+        ...deps,
+        brief: async () => {
+          new SessionGoalRepository(db).update(goal, { status: 'paused' }, Date.now());
+          return 'Interrupted';
+        },
+      });
+      expect(deps.handoff).not.toHaveBeenCalled();
+      expect(deps.sessionExists(roundId)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
   test('pause during session creation releases the unused session without sending a prompt', async () => {
     const { db, goal, startJob, deps, roundId, questions } = await setup();
     try {
