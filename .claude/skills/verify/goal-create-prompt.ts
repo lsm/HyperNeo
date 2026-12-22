@@ -342,6 +342,11 @@ exec "${git}" "$@"
         console.log('Changed linked revision before dispatch');
       }
     }
+    if (process.argv.includes('legacy')) {
+      const edits = db.prepare("UPDATE goal_events SET detail = json_remove(detail, '$.revision') WHERE goal_id = ? AND kind = 'edit' AND json_type(detail, '$.mandateRev') IS NOT NULL").run(goalId);
+      assert(edits.changes > 0);
+      console.log('Restored pre-upgrade limit edits:', edits.changes);
+    }
     if (claim) {
       const item = store.getTodo('queued-step')!;
       const root = (await app.db.gateway.run(neoRootFolderRead, null)) ?? neoFolderPath();

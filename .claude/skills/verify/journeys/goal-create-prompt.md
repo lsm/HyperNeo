@@ -89,3 +89,7 @@ This checks dispatch deduplication, not actual provider execution.
 Use `fresh keep` with the creation script to link a newly approved document
 during the same round. Read the new brief before submitting. The queued
 step must create exactly one task under the updated limits.
+
+Add `legacy` to `fresh keep` to restore the pre-upgrade event format.
+Expect one task even on replay. Run `repin legacy` to check that an edit
+after submission still prevents dispatch.

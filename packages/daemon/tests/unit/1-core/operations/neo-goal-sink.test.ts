@@ -496,6 +496,26 @@ describe('Neo todo sink', () => {
     }
   );
 
+  test.each([3, 4, 5])('legacy approval edit at %i relative to step creation at 4', async (at) => {
+    const { db, store, goals, goal, step, sink } = setup(true);
+    try {
+      expect(store.linkMatterGoal('ask', goal.id, 2)).toBe(true);
+      const rounds = new GoalRoundRepository(db);
+      await rounds.place(goal.id, 'round', 2);
+      goals.update(goal, { doneTest: 'Changed' }, at);
+      db.prepare(
+        "UPDATE goal_events SET detail = json_remove(detail, '$.revision') WHERE kind = 'edit'"
+      ).run();
+      const waiting = await step('legacy', false, 'round');
+      db.prepare('UPDATE goal_steps SET created_at = 4 WHERE id = ?').run(waiting.stepId);
+      const receipt = await sink.submit(waiting);
+      if (at < 4) expect(receipt).toEqual({ ref: expect.any(String) });
+      else expect(receipt).toEqual({ reason: expect.stringContaining('goal_preview_changed') });
+    } finally {
+      db.close();
+    }
+  });
+
   test('submit refuses a step whose ask is settled', async () => {
     const { db, store, sink, step } = setup();
     try {
