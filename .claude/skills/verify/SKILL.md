@@ -817,3 +817,5 @@ follow the [voice draft slant journey](journeys/voice-draft-slant.md).
 For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).
 
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
+
+For a plan check on an implementation plan whose step PRs are still open, follow [the coverage rule journey](journeys/plan-check-coverage.md).
