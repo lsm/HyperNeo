@@ -1,10 +1,12 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalReadingSource } from '@hyperneo/shared';
 import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import { type MatterEntry, fromMatterOwner } from './matter-client.ts';
 import { memo } from 'preact/compat';
-import { useMemo, useRef, useState } from 'preact/hooks';
+import type { Ref } from 'preact';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { Dropdown } from '../components/ui/Dropdown.tsx';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { connectionManager } from '../lib/connection-manager.ts';
@@ -65,18 +67,45 @@ async function readCards(state: GoalState) {
   return cards.filter((card) => card !== null);
 }
 
-async function readRows(sessionId: string): Promise<GoalRow[]> {
-  const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
-    ownerSessionId: sessionId,
-    includeClosed: true,
-  });
-  return Promise.all(
-    goals.map(async (goal) => {
-      const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
-      return { goal, state, cards: await readCards(state) };
-    })
-  );
-}
+type LinkedGoal = { accepted: true; goal: SessionGoal } | OperationRejection;
+const readRows = (superpipe({})('neo-goal-rows') as PipelineAPI)
+  .input(['sessionId', 'linkedId'])
+  .pipe(
+    async (sessionId: string, linkedId: string | undefined) =>
+      linkedId
+        ? invokeOperation<LinkedGoal>(await connectionManager.getHub(), 'goal.session.get', {
+            ownerSessionId: sessionId,
+            goalId: linkedId,
+          })
+        : null,
+    ['sessionId', 'linkedId'],
+    'linked'
+  )
+  .pipe(
+    async (sessionId: string, linked: LinkedGoal | null) => {
+      if (linked && (linked.accepted || linked.reason !== 'goal_not_found'))
+        return [requireAccepted(linked).goal];
+      const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
+        ownerSessionId: sessionId,
+        includeClosed: true,
+      });
+      return goals;
+    },
+    ['sessionId', 'linked'],
+    'goals'
+  )
+  .pipe(
+    (goals: SessionGoal[]) =>
+      Promise.all(
+        goals.map(async (goal) => {
+          const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
+          return { goal, state, cards: await readCards(state) };
+        })
+      ),
+    'goals',
+    'rows'
+  )
+  .endAsync('rows') as (sessionId: string, linkedId?: string) => Promise<GoalRow[]>;
 
 async function readShownCards(rows: GoalRow[]) {
   return Promise.all(
@@ -188,10 +217,12 @@ function GoalCards({ cards, answer }: { cards: NeoQuestionEntry[]; answer: Answe
 }
 
 const GoalListRow = memo(function GoalListRow({
+  buttonRef,
   row,
   onOpen,
   answer,
 }: {
+  buttonRef?: Ref<HTMLButtonElement>;
   row: GoalRow;
   onOpen: (id: string) => void;
   answer: Answer;
@@ -204,6 +235,7 @@ const GoalListRow = memo(function GoalListRow({
     >
       <button
         type="button"
+        ref={buttonRef}
         aria-label={t('goals.openGoal', { title: row.goal.title })}
         class="flex w-full items-start justify-between gap-2 text-left"
         onClick={() => onOpen(row.goal.id)}
@@ -227,17 +259,34 @@ const groupLabels: Record<Exclude<Group, 'finished'>, Parameters<typeof t>[0]> =
 };
 
 function GoalGroups({
+  returnId,
   rows,
   onOpen,
   answer,
 }: {
+  returnId: string | null;
   rows: GoalRow[];
   onOpen: (id: string) => void;
   answer: Answer;
 }) {
-  const [finishedOpen, setFinishedOpen] = useState(false);
+  const target = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    target.current?.focus();
+  }, []);
   const by = (group: Group) => rows.filter((row) => groupOf(row) === group).sort(order[group]);
   const finished = by('finished');
+  const [finishedOpen, setFinishedOpen] = useState(() =>
+    finished.some((row) => row.goal.id === returnId)
+  );
+  const showRow = (row: GoalRow) => (
+    <GoalListRow
+      key={row.goal.id}
+      buttonRef={row.goal.id === returnId ? target : undefined}
+      row={row}
+      onOpen={onOpen}
+      answer={answer}
+    />
+  );
   const active = (['needs', 'progress', 'paused'] as const).filter((group) => by(group).length);
   return (
     <>
@@ -249,9 +298,7 @@ function GoalGroups({
         return (
           <section key={group} aria-label={label} class="mt-3 space-y-2">
             <h3 class="text-[11px] font-semibold uppercase tracking-wide text-fg-muted">{label}</h3>
-            {by(group).map((row) => (
-              <GoalListRow key={row.goal.id} row={row} onOpen={onOpen} answer={answer} />
-            ))}
+            {by(group).map(showRow)}
           </section>
         );
       })}
@@ -269,10 +316,7 @@ function GoalGroups({
             <span aria-hidden="true">{finishedOpen ? '▾ ' : '▸ '}</span>
             {t('goals.group.finished', { n: finished.length })}
           </button>
-          {finishedOpen &&
-            finished.map((row) => (
-              <GoalListRow key={row.goal.id} row={row} onOpen={onOpen} answer={answer} />
-            ))}
+          {finishedOpen && finished.map(showRow)}
         </section>
       )}
     </>
@@ -493,6 +537,10 @@ function GoalPage({
       setError(cause instanceof Error ? cause.message : t('goals.failed'));
     }
   };
+  const heading = useRef<HTMLHeadingElement>(null);
+  useLayoutEffect(() => {
+    heading.current?.focus();
+  }, [goal.id]);
   const closed = goal.status === 'completed' || goal.status === 'archived';
   return (
     <div class="mt-2 space-y-4 text-sm" data-neo-goal-page={goal.id}>
@@ -506,7 +554,9 @@ function GoalPage({
           ‹ {t('goals.title')}
         </button>
         <div class="flex items-start justify-between gap-2">
-          <h3 class="break-words text-base font-semibold text-fg">{goal.title}</h3>
+          <h3 ref={heading} tabIndex={-1} class="break-words text-base font-semibold text-fg">
+            {goal.title}
+          </h3>
           {!closed && (
             <Dropdown
               position="right"
@@ -603,16 +653,20 @@ function GoalPage({
 }
 
 function GoalList({
+  initialGoalId,
   sessionId,
   answer,
   onOpenTodo,
 }: {
+  initialGoalId?: string;
   sessionId: string;
   answer: Answer;
   onOpenTodo?: Open;
 }) {
   const [rows, setRows] = useState<GoalRow[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const returnId = useRef<string | null>(null);
+  const [selected, setSelected] = useState<string | null>(initialGoalId ?? null);
+  const linkedId = selected === initialGoalId ? initialGoalId : undefined;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -628,7 +682,7 @@ function GoalList({
     read: async () => {
       setError('');
       try {
-        return { source: shown.current, next: await readRows(sessionId) };
+        return { source: shown.current, next: await readRows(sessionId, linkedId) };
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t('goals.failed'));
         setLoading(false);
@@ -691,10 +745,16 @@ function GoalList({
           </button>
         </p>
       )}
+      {selected && !page && !loading && !error && <p role="status">{t('goals.missing')}</p>}
       {page ? (
         <GoalPage
           row={page}
           onBack={() => {
+            if (linkedId) {
+              show([]);
+              setLoading(true);
+            }
+            returnId.current = page.goal.id;
             setSelected(null);
             setVersion((value) => value + 1);
           }}
@@ -704,21 +764,36 @@ function GoalList({
         />
       ) : (
         !(loading && !rows.length) &&
-        !error && <GoalGroups rows={rows} onOpen={setSelected} answer={answered} />
+        !error && (
+          <GoalGroups
+            returnId={returnId.current}
+            rows={rows}
+            onOpen={setSelected}
+            answer={answered}
+          />
+        )
       )}
     </section>
   );
 }
 
 export function NeoGoals({
+  initialGoalId,
   sessionId,
   onOpenTodo,
   ...answer
 }: {
+  initialGoalId?: string;
   sessionId: string | null;
   onOpenTodo?: Open;
 } & Answer) {
   return sessionId ? (
-    <GoalList key={sessionId} sessionId={sessionId} answer={answer} onOpenTodo={onOpenTodo} />
+    <GoalList
+      initialGoalId={initialGoalId}
+      key={sessionId}
+      sessionId={sessionId}
+      answer={answer}
+      onOpenTodo={onOpenTodo}
+    />
   ) : null;
 }
