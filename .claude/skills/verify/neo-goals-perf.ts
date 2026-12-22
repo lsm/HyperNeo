@@ -67,6 +67,17 @@ try {
     const goal = goals.create(root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed` }, now - i * 60_000);
     for (let n = 1; n <= 3; n++) round.run(crypto.randomUUID(), goal.id, n, now - i * 60_000 - (3 - n) * 3_600_000, now - i * 60_000 - (3 - n) * 3_600_000 + 1000);
   }
+  const summary = label.startsWith('summary-');
+  const until = now + 86400000;
+  if (summary) {
+    db.prepare('UPDATE neo_goals SET planner = ? WHERE owner_session_id = ?').run(
+      JSON.stringify({ provider: 'anthropic', model: 'sonnet', effort: 'off' }), root
+    );
+    db.prepare(`UPDATE goal_rounds SET wait_until = ?, measure = ?,
+      observed_revision = (SELECT revision - 1 FROM neo_goals WHERE id = goal_rounds.goal_id),
+      event_cursor = (SELECT COALESCE(MAX(seq), 0) FROM goal_events WHERE goal_id = goal_rounds.goal_id)
+      WHERE number = 3`).run(until, JSON.stringify({ observed: 'Six invoices verified', verdict: 'near', from: [1] }));
+  }
   const dist = resolve('packages/web/dist');
   assert(existsSync(join(dist, 'neo/index.html')));
   front = Bun.serve({
@@ -144,6 +155,22 @@ try {
   const after = await metrics();
   evidence.perRefreshTaskMs = +((after.task - before.task) / refreshes).toFixed(2);
   await page.screenshot({ path: join(run, `evidence/${label}.png`) });
+  if (summary) {
+    const expected = new Date(until).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    const row = cards.first();
+    const list = await row.innerText();
+    evidence.list = list;
+    await row.getByRole('button', { name: /^Open goal/ }).click();
+    await page.getByRole('button', { name: 'Back to goals' }).waitFor();
+    const detail = await page.locator('[data-neo-goals]:visible').first().innerText();
+    evidence.detail = detail;
+    await page.screenshot({ path: join(run, `evidence/${label}-detail.png`) });
+    for (const view of [list, detail]) {
+      assert(view.includes('Six invoices verified'), view);
+      assert(view.includes('Next check: ' + expected), view);
+      assert(!view.includes('Deciding the next step'), view);
+    }
+  }
   evidence.passed = true;
 } finally {
   await browser?.close();

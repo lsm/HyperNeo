@@ -1,4 +1,4 @@
-import type { MessageHub } from '@hyperneo/shared';
+import type { GoalSummary, MessageHub } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
@@ -63,6 +63,7 @@ const base: SessionGoal = {
   sink: { id: 'neo.todo', settings: {} },
 };
 type State = {
+  summary?: GoalSummary;
   place: string | null;
   questions: {
     id: string;
@@ -216,6 +217,80 @@ afterEach(() => {
 });
 const group = (name: RegExp) => screen.getByRole('region', { name });
 describe('NeoGoals list', () => {
+  it('shows the same measured result and local check time in the list and detail', async () => {
+    const until = now + 86400000;
+    states.tax.summary = {
+      next: { kind: 'waiting_time', until, note: '' },
+      reading: {
+        observed: 'Six invoices verified',
+        verdict: 'near',
+        from: [1],
+        roundId: 't7',
+        endedAt: now,
+      },
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Clear the tax paperwork')).closest('article')!;
+    const time = new Date(until).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    expect(row.textContent).toContain('Six invoices verified');
+    expect(row.textContent).toContain('Next check: ' + time);
+    expect(row.textContent).not.toContain('Round 7');
+    fireEvent.click(within(row).getByRole('button'));
+    expect(screen.getByText('Six invoices verified')).toBeTruthy();
+    expect(screen.getByText('Next check: ' + time)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
+  });
+
+  it('uses the actual running step and does not invent a percentage', async () => {
+    states.users.summary = {
+      next: { kind: 'working', stepId: 's-offer', title: 'Write the offer page', count: 1 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Ten paying users')).closest('article')!;
+    expect(row.textContent).toContain('1 step running · Write the offer page');
+    expect(row.textContent).toContain('No measurement yet');
+    expect(row.textContent).not.toContain('30%');
+  });
+
+  it('shows only the current decision first even when an older question exists', async () => {
+    states.offsite.questions.push({
+      id: 'date',
+      cardId: 'q-date',
+      text: 'Which week?',
+      askedAt: now,
+      answer: null,
+      answeredAt: null,
+    });
+    states.offsite.summary = {
+      next: { kind: 'needs_answer', questionId: 'date', cardId: 'q-date', remaining: 1 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Book the June offsite')).closest('article')!;
+    expect(row.textContent).toContain('Which week?');
+    expect(row.textContent).toContain('+1 more');
+    expect(row.textContent).not.toContain('Which of the three venues');
+  });
+
+  it('keeps a missing action out of Needs you even with another open card', async () => {
+    states.offsite.summary = {
+      next: { kind: 'needs_answer', questionId: 'q-venue', cardId: 'missing', remaining: 0 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Book the June offsite');
+    expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+    expect(screen.getByText('Restoring the question')).toBeTruthy();
+  });
+
+  it('identifies limited status on older servers', async () => {
+    render(<NeoGoals sessionId="root" />);
+    expect((await screen.findByText('Ten paying users')).closest('article')!.textContent).toContain(
+      'Limited status'
+    );
+  });
+
   it('groups goals by what the human should do and reads goals, their state and open cards', async () => {
     render(<NeoGoals sessionId="root" />);
     await screen.findByText('Book the June offsite');
