@@ -53,6 +53,7 @@ import { createRelayHttp } from './lib/relay/relay-routes.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
 import { createUpgradeAuthenticator, type UpgradeIdentity } from './lib/pairing/upgrade-auth.ts';
+import { startPairingExpiry } from './lib/pairing/pairing-expiry.ts';
 import { ensureLocalCredential } from './lib/pairing/local-credential.ts';
 import { createMessageImageHandler } from './lib/rpc-handlers/message-image-route.ts';
 import {
@@ -1485,6 +1486,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const stopAttachmentSweep = await attachments.startSweep((error) =>
       logError('[Daemon] Could not sweep staged attachments:', error)
     );
+    const stopPairingExpiry = await startPairingExpiry(db.gateway);
 
     let server: ServerHandle | undefined;
     let removeRuntimeDescriptorFile = () => {};
@@ -1494,6 +1496,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       const extensionsStopped = extensions.stop();
       await releaseFailedStartup([
         stopAttachmentSweep,
+        stopPairingExpiry,
         () => relayEnrollment?.stop(),
         () => server?.stop(true),
         () => removeRuntimeDescriptorFile(),
@@ -1547,8 +1550,11 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         const req = new Request('http://relay/ws', {
           headers: { host: 'relay', authorization: `Bearer ${credential}` },
         });
-        const device = await authenticateUpgrade(req, null, true);
-        return device?.kind === 'human' && device.deviceId === pin.deviceId
+        const device = await authenticateUpgrade(req, null, true, {
+          deviceId: pin.deviceId,
+          credentialId: Buffer.from(pin.credential).toString('hex'),
+        });
+        return device
           ? { value: { connectionSessionId: 'global', device } }
           : { reason: 'refused' };
       },
@@ -1934,6 +1940,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
       isCleanedUp = true;
       relayEnrollment?.stop();
+      await stopPairingExpiry();
       await rpcHandlers.drainTodoStarts();
       await stopAttachmentSweep();
       db.stopSdkMessageColumnsBackfill();

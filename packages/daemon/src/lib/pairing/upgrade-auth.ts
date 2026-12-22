@@ -5,6 +5,7 @@ import { isDirectLoopbackBrowser } from './origin-host.ts';
 import {
   recordUnpaired,
   touchDevice,
+  type DeviceAuth,
   type DeviceKind,
 } from '../../storage/repositories/device-pairing-repository.ts';
 
@@ -52,20 +53,10 @@ export function readDeviceCredential(req: Request): string | null {
   return presentedDeviceCredential(req)?.value ?? null;
 }
 
-function resolveUpgradeIdentity(
-  device: { id: string; kind: DeviceKind } | null,
-  cookie: boolean,
-  allowAgentRead: boolean
-): UpgradeIdentity | null {
-  if (!device || (cookie && device.kind === 'daemon')) return null;
-  if (device.kind === 'agent' && !allowAgentRead) return null;
-  return { deviceId: device.id, kind: device.kind };
-}
-
-async function lookUpDevice(db: DbGateway, credential: string, host: string | null, at: number) {
+async function lookUpDevice(db: DbGateway, auth: DeviceAuth) {
   lookups += 1;
   try {
-    const device = await db.run(touchDevice, { credential, host, now: at });
+    const device = await db.run(touchDevice, auth);
     return device && !revokedDuringLookups.has(device.id) ? device : null;
   } finally {
     lookups -= 1;
@@ -84,21 +75,25 @@ export function createUpgradeAuthenticator({ db, now, agentRead = false }: Upgra
   return async (
     req: Request,
     remoteAddress: string | null,
-    propagateFailure = false
+    propagateFailure = false,
+    relay?: DeviceAuth['relay']
   ): Promise<UpgradeIdentity | null> => {
     try {
       const credential = presentedDeviceCredential(req);
       const host = req.headers.get('host');
       const at = now();
       const device = credential?.value
-        ? await lookUpDevice(db(), credential.value, host, at)
+        ? await lookUpDevice(db(), {
+            credential: credential.value,
+            host,
+            now: at,
+            cookie: credential.cookie,
+            allowAgentRead: agentRead && isAgentReadRequest(req),
+            relay,
+          })
         : null;
-      const identity = resolveUpgradeIdentity(
-        device,
-        credential?.cookie ?? false,
-        agentRead && isAgentReadRequest(req)
-      );
-      if (identity) {
+      if (device) {
+        const identity = { deviceId: device.id, kind: device.kind };
         return identity.kind === 'human' &&
           credential?.cookie &&
           isDirectLoopbackBrowser(req, remoteAddress)

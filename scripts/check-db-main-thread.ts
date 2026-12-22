@@ -79,6 +79,7 @@ const workers = new Set([
   'storage/repositories/goal-round-worker.ts',
   'storage/repositories/pairing-request-repository.ts',
   'storage/repositories/pairing-redeem-write.ts',
+  'storage/repositories/pairing-revoke-write.ts',
   'storage/repositories/relay-qr-repository.ts',
   'storage/repositories/browser-join-write.ts',
   'storage/repositories/neo-tracker-mirror.ts',

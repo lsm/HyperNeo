@@ -1,10 +1,11 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { DevicePairingRepository } from './device-pairing-repository.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
 import { isLocalUser } from '../../lib/operations/caller.ts';
 import { fromDoor, NEEDS_PAIRED_HUMAN, refused } from '../../lib/pairing/pairing-operations.ts';
+import { PAIRING_RECOVERY_MS } from '../../lib/pairing/pair-request.ts';
 
 type Caller = Pick<OperationCaller, 'source' | 'principal' | 'device'>;
 type Draft = { deviceId: string; caller: Caller; now: number };
@@ -53,3 +54,26 @@ export const pairingRevokeWrites = defineRepositoryOp(
   PairingRevoker,
   ['revoke'] as const
 );
+
+const expirePairingGrants = (superpipe({})('pairing.expire-grants') as PipelineAPI)
+  .input(['db', 'now'])
+  .pipe(
+    (db: Database, now: number) =>
+      db
+        .prepare(
+          `UPDATE paired_devices SET revoked_at = ?
+           WHERE revoked_at IS NULL AND pairing_attempt IS NOT NULL
+             AND last_seen_at IS NULL AND created_at <= ?
+           RETURNING id`
+        )
+        .all(now, now - PAIRING_RECOVERY_MS) as { id: string }[],
+    ['db', 'now'],
+    'devices'
+  )
+  .end('devices') as (db: Database, now: number) => { id: string }[];
+
+export const revokeExpiredPairingGrants = defineDbOp({
+  name: 'pairing.revokeExpiredGrants',
+  mode: 'write',
+  run: expirePairingGrants,
+});

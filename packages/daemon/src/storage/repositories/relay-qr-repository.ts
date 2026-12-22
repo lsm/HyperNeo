@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineDbOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { PAIRING_RECOVERY_MS } from '../../lib/pairing/pair-request.ts';
 
 export const RELAY_QR_LIMIT = 32;
 const DEVICE_INVITATION_TTL_MS = 10 * 60_000;
@@ -24,8 +25,6 @@ type Pin = Scope & {
   deviceInvitation?: boolean;
 };
 type Revocation = Pick<RelayQrPeer, 'host' | 'peerId'>;
-
-const PAIRING_RECOVERY_MS = 24 * 60 * 60_000;
 
 type Grant = { id: string; name: string; createdAt: number; owner: number };
 
