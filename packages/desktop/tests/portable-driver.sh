@@ -32,3 +32,7 @@ reply=$(printf '%s\n' "$request" | "$driver" __private-worker --generation smoke
 echo "$reply"
 [[ "$reply" == *invalid_initialization* ]]
 echo "PASS: staged worker rejected a mismatched generation"
+if [[ "$target" == *windows* && -n "${RUNNER_TEMP:-}" ]]; then
+    cp "$driver" "$RUNNER_TEMP/cua-driver.exe"
+    cp "cua-driver-uia-$target.exe" "$RUNNER_TEMP/cua-driver-uia.exe"
+fi
