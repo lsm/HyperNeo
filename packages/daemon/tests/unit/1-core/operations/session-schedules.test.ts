@@ -187,7 +187,9 @@ describe('session schedules', () => {
   });
 
   test('a later clock cannot reopen a settled local day across a time change', async () => {
-    reserveNeoConversation(db, 'root', 1);
+    const conversation = crypto.randomUUID();
+    reserveNeoConversation(db, conversation, 1);
+    const local = { ...draft, owner: 'neo:' + conversation };
     const now = Date.parse('2025-03-08T15:00Z');
     const clock = spyOn(Date, 'now').mockReturnValue(now);
     try {
@@ -197,8 +199,8 @@ describe('session schedules', () => {
           sourceKind: 'direct_reminder',
           sourceId: 'daily',
           note: 'Earlier',
-          target: { adapter: 'hyperneo', id: draft.owner },
-          createdBySession: draft.owner,
+          target: { adapter: 'hyperneo', id: local.owner },
+          createdBySession: local.owner,
           cadence: daily('0 9 * * *'),
           nudgeEvery: 1,
         },
@@ -221,15 +223,15 @@ describe('session schedules', () => {
         updatedAt: active.updatedAt,
         pendingJobId: active.pendingJobId,
       };
-      const changed = await call(preview, { ...draft, edit, cadence: daily('0 11 * * *') }, human);
+      const changed = await call(preview, { ...local, edit, cadence: daily('0 11 * * *') }, human);
       const next = Date.parse('2025-03-09T15:00Z');
       const equivalent = await call(
         preview,
-        { ...draft, edit, cadence: daily('0 11,11 * * *') },
+        { ...local, edit, cadence: daily('0 11,11 * * *') },
         human
       );
       expect(equivalent).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
-      const twice = await call(preview, { ...draft, edit, cadence: daily('0 9,11 * * *') }, human);
+      const twice = await call(preview, { ...local, edit, cadence: daily('0 9,11 * * *') }, human);
       expect(twice).toMatchObject({
         ok: true,
         preview: { dates: [Date.parse('2025-03-08T16:00Z'), Date.parse('2025-03-09T13:00Z')] },
