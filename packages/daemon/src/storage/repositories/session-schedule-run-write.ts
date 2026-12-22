@@ -35,7 +35,7 @@ function nextRunAfter(
     (sourceKind === 'reminder' || sourceKind === 'direct_reminder') && outcome !== 'progress'
       ? (latestIntervalAt(schedule, now) ?? now)
       : now;
-  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor);
+  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor, schedule.sourceKind);
   if (next === null || outcome !== 'skipped_unchanged') return next;
   const wait = next - anchor;
   const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);
