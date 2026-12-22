@@ -45,3 +45,7 @@ A real autonomous goal run and GUI are not exercised here. Before publishing,
 recheck migration-number 444 against dev and all open PRs and read live row counts
 only: if a legacy session goal/journal appears, preserve it and stop for an
 explicit migration decision. Never empty a table to make migration succeed.
+
+After restart the helper tries to finish the matter while the goal is active
+and drop it while paused. Both attempts must return `goal_outstanding`.
+Read the matter back as open, then stop the goal and verify dropping succeeds.

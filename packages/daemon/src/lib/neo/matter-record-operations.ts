@@ -1,3 +1,4 @@
+import { withMatterSettlement } from './goal-ask-link.ts';
 import { matterSchema, toMatter } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalCardRecord } from './proposal.ts';
 import { neoProposalCard } from './proposal-text.ts';
@@ -845,7 +846,12 @@ export function createNeoMatterRecordOperations(
       inputSchema: Settle.omit({ askId: true }).extend({ matterId: Text }),
       resultSchema: matterSchema(LegacyMatterResult),
       policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async (input, caller) => toMatter(await present(await settle(input, caller))),
+      execute: async (input, caller) =>
+        toMatter(
+          await present(
+            await withMatterSettlement(store, input.matterId, () => settle(input, caller))
+          )
+        ),
     }),
     merge,
   ];
