@@ -141,24 +141,24 @@ import {
 import {
   type AgentMessageDeliveryDeps,
   deliverAgentMessageToTarget,
-} from '../../../daemon/src/lib/messaging/delivery-pipeline.ts';
-import { AgentMessageRouter } from '../../../daemon/src/lib/messaging/agent-message-router.ts';
+} from '../messaging/delivery-pipeline.ts';
+import { AgentMessageRouter } from '../messaging/agent-message-router.ts';
 import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
 import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
-import type { NodeMessagingRuntime } from '../../../daemon/src/lib/messaging/node-messaging-context.ts';
-import { ChannelRouter } from '../../../daemon/src/lib/messaging/channel-router.ts';
+import type { NodeMessagingRuntime } from '../messaging/node-messaging-context.ts';
+import { ChannelRouter } from '../messaging/channel-router.ts';
 import {
   HookExecutor,
   type HookExecutorConfig,
 } from '../../../daemon/src/lib/hooks/hook-executor.ts';
-import type { InjectionDeliveryRowDeps } from '../../../daemon/src/lib/messaging/injection-delivery-steps.ts';
+import type { InjectionDeliveryRowDeps } from '../messaging/injection-delivery-steps.ts';
 import {
   flipDeliveryRowToDeferred,
   reopenFailedDeliveryRow,
   settleDeliveryRowStatus,
-} from '../../../daemon/src/lib/messaging/injection-delivery-steps.ts';
+} from '../messaging/injection-delivery-steps.ts';
 import { collectDispatchablePostApprovalRoutes } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
-import type { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
+import type { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import { decideRestoredWorkerAdmission } from '../tasks/restored-worker-admission-decision-pipeline.ts';
 import { isCanonicalTaskTerminalForSpawn } from '../../../daemon/src/lib/workflows/run-spawn-decisions.ts';
 import {
@@ -296,13 +296,11 @@ export interface TaskAgentManagerConfig {
     explicitMessageId?: string,
     options?: {
       onConsumed?: (settledSessionId: string) => void;
-      lateSettlement?: import('../../../daemon/src/lib/messaging/session-message-delivery.ts').SessionLateSettlementOwner;
+      lateSettlement?: import('../messaging/session-message-delivery.ts').SessionLateSettlementOwner;
       onLateFailure?: () => void;
       disposeSignal?: AbortSignal;
     }
-  ) => Promise<
-    import('../../../daemon/src/lib/messaging/session-message-delivery.ts').SessionInjectionOutcome
-  >;
+  ) => Promise<import('../messaging/session-message-delivery.ts').SessionInjectionOutcome>;
   scheduleService?: import('../../../daemon/src/lib/schedule/schedule-service.ts').ScheduleService;
   replyRoutingRegistry?: ReplyRoutingRegistry;
   memoryRepo?: AgentMemoryRepository;

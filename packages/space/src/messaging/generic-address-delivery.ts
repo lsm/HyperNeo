@@ -1,13 +1,13 @@
 import { generateUUID } from '@hyperneo/shared';
-import { parseAddress } from '../../../../messaging/src/address.ts';
-import type { MessageRecord } from '../../../../messaging/src/types.ts';
-import { Logger } from '../logger.ts';
+import { parseAddress } from '../../../messaging/src/address.ts';
+import type { MessageRecord } from '../../../messaging/src/types.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { gatherEnrichedPeers } from './agent-message-peers.ts';
 import type { AgentMessageRouterConfig } from './agent-message-router.ts';
-import { ChannelResolver } from './channel-resolver.ts';
+import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
 import { SpaceDeliveryFacade } from './delivery-facade.ts';
 import { buildDataAppendix, deliverSingleTarget } from './delivery-door.ts';
-import { formatAgentMessage } from './envelope.ts';
+import { formatAgentMessage } from '../../../daemon/src/lib/messaging/envelope.ts';
 import {
   type AgentMessageResult,
   decideGenericAddressRouting,

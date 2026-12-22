@@ -3,7 +3,7 @@ import {
   outboundSenderLevel,
   resolveOutboundSender,
   OUTBOUND_SENDER_REJECTION,
-} from '../../../../src/lib/messaging/outbound-sender-identity.ts';
+} from '../../../../../space/src/messaging/outbound-sender-identity.ts';
 import type { OperationCallerRole } from '../../../../src/lib/operations/registry.ts';
 
 describe('outboundSenderLevel', () => {

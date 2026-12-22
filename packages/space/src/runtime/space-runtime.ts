@@ -107,7 +107,7 @@ import type {
   InternalEventPayload,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import type { SpaceActorRegistryAdapter } from '../../../daemon/src/lib/messaging/actor-registry.ts';
+import type { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
 import { MAX_AGENT_SLOT_EVENT_INTERESTS } from '../../../daemon/src/lib/workflows/agent-slot-limits.ts';
 import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
@@ -164,7 +164,7 @@ import {
 import {
   type RequeuePendingDeliveryDeps,
   runRequeuePendingDelivery,
-} from '../../../daemon/src/lib/messaging/requeue-pending-delivery-pipeline.ts';
+} from '../messaging/requeue-pending-delivery-pipeline.ts';
 import {
   type RestoreIdleSessionsDeps,
   type RestoreIdleSessionsOutcome,

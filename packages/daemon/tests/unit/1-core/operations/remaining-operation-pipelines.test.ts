@@ -9,7 +9,7 @@ import {
   createNeoReorganizeOperation,
   type NeoReorganizeRuntime,
 } from '../../../../src/lib/neo/reorganize-operation';
-import { createSendSessionMessageOperation } from '../../../../src/lib/messaging/session-message-send';
+import { createSendSessionMessageOperation } from '../../../../../space/src/messaging/session-message-send';
 
 const entered = vi.hoisted(() => [] as string[]);
 vi.mock('superpipe', async (importOriginal) => {

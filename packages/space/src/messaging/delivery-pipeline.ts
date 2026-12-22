@@ -6,16 +6,22 @@ import {
   type AgentSession,
   ClearConversationCancelledError,
   ClearConversationUnsupportedError,
-} from '../agent/agent-session.ts';
-import type { MessageDeliveryOrigin } from '../agent/message-delivery.ts';
+} from '../../../daemon/src/lib/agent/agent-session.ts';
+import type { MessageDeliveryOrigin } from '../../../daemon/src/lib/agent/message-delivery.ts';
 import {
   acquireContextClearBoundary,
   type ContextClearBoundaryOwner,
-} from '../agent/message-delivery.ts';
-import { Logger } from '../logger.ts';
-import { renderAddress } from '../mailbox/address.ts';
-import type { MailboxHandoffArgs, MailboxHandoffOutcome } from '../mailbox/handoff.ts';
-import type { EnsureSessionOutcome, SessionTarget } from '../session-resolution/target.ts';
+} from '../../../daemon/src/lib/agent/message-delivery.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import { renderAddress } from '../../../daemon/src/lib/mailbox/address.ts';
+import type {
+  MailboxHandoffArgs,
+  MailboxHandoffOutcome,
+} from '../../../daemon/src/lib/mailbox/handoff.ts';
+import type {
+  EnsureSessionOutcome,
+  SessionTarget,
+} from '../../../daemon/src/lib/session-resolution/target.ts';
 import type { AgentMessageDeliveryOutcome } from './agent-message-router.ts';
 
 const log = new Logger('agent-message-delivery');

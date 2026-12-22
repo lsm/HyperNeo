@@ -82,7 +82,7 @@ import type {
   EnsureSessionOutcome,
   SessionTarget,
 } from '../../../daemon/src/lib/session-resolution/target.ts';
-import { SpaceActorRegistryAdapter } from '../../../daemon/src/lib/messaging/actor-registry.ts';
+import { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
 import type { OwnedAgentLookup } from '../../../daemon/src/lib/agents/unified-agent-events.ts';
 import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
 import {
@@ -92,11 +92,11 @@ import {
 import { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import { SpaceMessageResolver } from '../../../daemon/src/lib/messaging/space-adapter.ts';
+import { SpaceMessageResolver } from '../messaging/space-adapter.ts';
 import { agentMemoryCapabilityContribution } from '../tools/agent-memory-briefing.ts';
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
 import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
-import { ChannelRouter } from '../../../daemon/src/lib/messaging/channel-router.ts';
+import { ChannelRouter } from '../messaging/channel-router.ts';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
 import {
   type EnsureAgentSessionDeps,
@@ -109,7 +109,7 @@ import { selectWorkflowWithLlmDefault } from '../../../daemon/src/lib/workflows/
 import type { PostApprovalRouteResult } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
 import { createDirectKickoffReconciler } from '../tasks/reconcile-direct-kickoff.ts';
 import type { RenderPendingDigestOutcome } from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
-import type { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
+import type { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import {
   FAIL_CLOSED_LONG_HORIZON_AGENT_REPO,
   resolveSpaceMcpSessionPolicy,

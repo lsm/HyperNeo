@@ -4,7 +4,7 @@ import { parseAddress } from '../../../../messaging/src/address';
 import {
   canonicalAgentHandle,
   SpaceActorRegistryAdapter,
-} from '../../../src/lib/messaging/actor-registry';
+} from '../../../../space/src/messaging/actor-registry';
 import { longTermAgentSessionId } from '../helpers/legacy-agent-session-id';
 import { NodeExecutionRepository } from '../../../src/storage/repositories/node-execution-repository';
 import { SessionRepository } from '../../../src/storage/repositories/session-repository';

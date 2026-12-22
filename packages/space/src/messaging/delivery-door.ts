@@ -1,4 +1,4 @@
-import type { SessionTarget } from '../session-resolution/target.ts';
+import type { SessionTarget } from '../../../daemon/src/lib/session-resolution/target.ts';
 import type {
   AgentMessageDeliveryOutcome,
   AgentMessageRouterConfig,

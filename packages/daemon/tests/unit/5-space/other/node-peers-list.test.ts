@@ -4,8 +4,8 @@ import { ChannelResolver } from '../../../../src/lib/messaging/channel-resolver.
 import type {
   NodeMessagingDependencies,
   NodeMessagingRuntime,
-} from '../../../../src/lib/messaging/node-messaging-context.ts';
-import { createListNodePeersOperation } from '../../../../src/lib/messaging/node-peers-list.ts';
+} from '../../../../../space/src/messaging/node-messaging-context.ts';
+import { createListNodePeersOperation } from '../../../../../space/src/messaging/node-peers-list.ts';
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 

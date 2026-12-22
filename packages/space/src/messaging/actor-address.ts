@@ -1,6 +1,6 @@
 import type { WorkflowChannel, WorkflowNode } from '@hyperneo/shared';
-import type { ActorRef } from '../../../../messaging/src/types.ts';
-import { ChannelResolver } from './channel-resolver.ts';
+import type { ActorRef } from '../../../messaging/src/types.ts';
+import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
 
 export function workerTarget(workflowRunId: string, nodeName: string, agentName: string): string {
   return `@worker:${encodeURIComponent(workflowRunId)}/${encodeURIComponent(nodeName)}/${encodeURIComponent(agentName)}`;

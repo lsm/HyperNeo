@@ -19,7 +19,7 @@ import { WorkflowHookStateRepository } from '../../../daemon/src/storage/reposit
 import {
   deliverSpaceAgentMessage,
   type SessionInjectionOutcome,
-} from '../../../daemon/src/lib/messaging/session-message-delivery.ts';
+} from '../messaging/session-message-delivery.ts';
 import { resolveDeliverySession } from '../../../daemon/src/lib/session-resolution/resolve-delivery-session.ts';
 import { setupSpaceWorkflowRunHandlers } from './space-workflow-run-handlers.ts';
 import { setupNodeExecutionHandlers } from './space-node-execution-handlers.ts';
@@ -50,7 +50,7 @@ import { nameClonedAgent } from '../../../daemon/src/lib/agents/agent-identity.t
 import { nodeWorkspaceValidationIo } from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
 import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handlers/session-handlers.ts';
 import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
-import { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
+import { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
 import { CodingArtifactProfile } from '../../../daemon/src/lib/workflows/coding-artifact-profile.ts';
 import {
@@ -1092,7 +1092,7 @@ function setupSpaceTaskAgents(
     explicitMessageId?: string,
     injectorOptions?: {
       onConsumed?: (settledSessionId: string) => void;
-      lateSettlement?: import('../../../daemon/src/lib/messaging/session-message-delivery.ts').SessionLateSettlementOwner;
+      lateSettlement?: import('../messaging/session-message-delivery.ts').SessionLateSettlementOwner;
       onLateFailure?: () => void;
     }
   ): Promise<SessionInjectionOutcome> => {

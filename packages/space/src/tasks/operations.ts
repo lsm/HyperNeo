@@ -51,11 +51,11 @@ import {
   createSetPreferredWorkflowOperation,
   type SetPreferredWorkflowDependencies,
 } from './set-preferred-workflow.ts';
-import { createSendSessionMessageOperation } from '../../../daemon/src/lib/messaging/session-message-send.ts';
+import { createSendSessionMessageOperation } from '../messaging/session-message-send.ts';
 import {
   createSendTaskMessageOperation,
   type TaskMessageSendDependencies,
-} from '../../../daemon/src/lib/messaging/task-message-send.ts';
+} from '../messaging/task-message-send.ts';
 import { enqueueDirectOutcome } from './direct-outcome-jobs.ts';
 import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/message-send.ts';
 

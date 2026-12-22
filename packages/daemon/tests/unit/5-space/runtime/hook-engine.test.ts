@@ -2567,13 +2567,15 @@ describe('hook method coverage', () => {
     'approve_task',
   ];
 
-  const srcRoot = fileURLToPath(new URL('../../../../src', import.meta.url));
+  const packagesRoot = fileURLToPath(new URL('../../../../..', import.meta.url));
 
-  function readDaemonSources(): { path: string; text: string }[] {
-    const root = srcRoot;
-    return readdirSync(root, { recursive: true, encoding: 'utf8' })
-      .filter((entry) => entry.endsWith('.ts'))
-      .map((entry) => ({ path: entry, text: readFileSync(join(root, entry), 'utf8') }));
+  function readServerSources(): { path: string; text: string }[] {
+    return ['daemon/src', 'space/src'].flatMap((root) =>
+      readdirSync(join(packagesRoot, root), { recursive: true, encoding: 'utf8' })
+        .filter((entry) => entry.endsWith('.ts'))
+        .map((entry) => join(root, entry))
+        .map((path) => ({ path, text: readFileSync(join(packagesRoot, path), 'utf8') }))
+    );
   }
 
   test('send_message hooks fire: a configured hook blocks the wrapped handler', async () => {
@@ -2605,23 +2607,26 @@ describe('hook method coverage', () => {
   const drivenWith = (method: string) => new RegExp(`executeAction\\(\\s*'${method}'`);
 
   test('send_message is the only production action wrapped with hooks', () => {
-    const wrapping = readDaemonSources()
+    const wrapping = readServerSources()
       .filter(({ text }) => text.includes('wrapHandlerWithHooks'))
       .map(({ path }) => path.replaceAll('\\', '/'))
       .sort();
 
     expect(wrapping).toEqual([
-      'lib/hooks/hook-binding.ts',
-      'lib/hooks/hook-engine.ts',
-      'lib/messaging/node-send-message.ts',
+      'daemon/src/lib/hooks/hook-binding.ts',
+      'daemon/src/lib/hooks/hook-engine.ts',
+      'space/src/messaging/node-send-message.ts',
     ]);
-    const sendMessage = readFileSync(join(srcRoot, 'lib/messaging/node-send-message.ts'), 'utf8');
+    const sendMessage = readFileSync(
+      join(packagesRoot, 'space/src/messaging/node-send-message.ts'),
+      'utf8'
+    );
     expect(sendMessage).toMatch(wrappedWith('send_message'));
   });
 
   for (const method of inertMethods) {
     test(`configures but never fires: no ${method} handler reaches the hook engine`, () => {
-      for (const { text } of readDaemonSources()) {
+      for (const { text } of readServerSources()) {
         expect(text).not.toMatch(wrappedWith(method));
         expect(text).not.toMatch(drivenWith(method));
       }

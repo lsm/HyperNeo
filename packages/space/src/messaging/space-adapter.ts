@@ -1,14 +1,14 @@
-import { parseAddress } from '../../../../messaging/src/address.ts';
-import type { ParsedAddress, WorkerAddress } from '../../../../messaging/src/address.ts';
-import type { ActorRef, MessageRecord } from '../../../../messaging/src/types.ts';
+import { parseAddress } from '../../../messaging/src/address.ts';
+import type { ParsedAddress, WorkerAddress } from '../../../messaging/src/address.ts';
+import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
 import type {
   ActorResolver,
   ResolvedTarget,
   ResolveTargetsResult,
   UnresolvedTarget,
-} from '../../../../messaging/src/contracts.ts';
-import type { SpaceWorkflowRepository } from '../../storage/repositories/space-workflow-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../storage/repositories/space-workflow-run-repository.ts';
+} from '../../../messaging/src/contracts.ts';
+import type { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
 import {
   actorRole,
