@@ -708,7 +708,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const messageCount = publicConversation?.entries.length ?? 0;
   const lastPublicEntry = publicConversation?.entries.at(-1)?.key;
   const connected = connectionState.value === 'connected';
-  const showGoalDraft = showTab('goals') && draftingGoal && !goalTarget;
+  const showGoalDraft = !!publicConversation && workTab === 'goals' && draftingGoal && !goalTarget;
   const showGoals = showTab('goals') && !showGoalDraft;
   const canDraftGoal =
     connected &&
@@ -1493,7 +1493,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 onDraft={prepareGoalMessage}
               />
             )}
-            {showGoals && (
+            {publicConversation && showGoals && (
               <button
                 type="button"
                 class="mt-2 rounded-lg px-3 py-2 font-medium text-accent hover:bg-fill-soft"
