@@ -9,12 +9,11 @@ with an installed Playwright and Chromium.
 node .claude/skills/verify/device-pairing-cleanup.mjs "$PORT" "$RUN" device-cleanup.png
 ```
 
-The journey pairs a browser and issues real grants with typed codes. It seeds the
-recovery marker in the disposable database to reproduce a lost authorization
-reply. One device then authenticates over WebSocket. The desktop view uses the
-isolated daemon's local-device cookie. The desktop and CLI each remove one
-unconfirmed grant and cancel one typed request and one QR request with terminal
-approval off. A confirmed phone and an approved QR request remain in their
-original states. Require
-the 1/1 removal and 2/2 cancellation counts, exit 0, and a screenshot of the
-device list before clicking the actions.
+The journey pairs a browser and issues ordinary typed-code and non-Relay QR
+grants through the daemon. One device authenticates over WebSocket. The desktop
+view uses the isolated daemon's local-device cookie. With terminal approval off,
+the desktop removes the unconfirmed typed-code grant, the CLI removes the
+unconfirmed QR grant, and both cancel one typed request and one QR request. The
+confirmed phone, approved QR request, and internal credentials remain intact.
+Require the 1/1 removal and 2/2 cancellation counts, exit 0, and a screenshot of
+the device list before clicking the actions.

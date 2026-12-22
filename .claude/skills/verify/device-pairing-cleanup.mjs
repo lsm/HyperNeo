@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
-import { execFileSync, spawnSync } from 'node:child_process';
-import { generateKeyPairSync } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -40,18 +40,30 @@ try {
     const issued = await post('/pair2/request', {});
     assert.equal(issued.status(), 200);
     const { requestId, ticket } = await issued.json();
-    const { publicKey } = generateKeyPairSync('ed25519');
+    const { publicKey, privateKey } = generateKeyPairSync('ed25519');
     const phoneKey = publicKey.export({ type: 'spki', format: 'der' }).subarray(-32).toString('base64url');
-    assert.equal((await post('/pair2/bind', { ticket, phoneKey, name })).status(), 200);
-    return requestId;
+    const bound = await post('/pair2/bind', { ticket, phoneKey, name });
+    assert.equal(bound.status(), 200);
+    const { bindNonce } = await bound.json();
+    const signature = sign(null, Buffer.from(`${requestId}:${bindNonce}`), privateKey).toString('base64url');
+    return { requestId, phoneKey, signature };
   };
-  const browserTicket = await ticket('Desktop QR request');
-  const terminalTicket = await ticket('CLI QR request');
-  const approvedTicket = await ticket('Approved QR request');
+  const { requestId: browserTicket } = await ticket('Desktop QR request');
+  const { requestId: terminalTicket } = await ticket('CLI QR request');
+  const { requestId: approvedTicket } = await ticket('Approved QR request');
   assert.equal((await post('/pair2/approve', { requestId: approvedTicket })).status(), 200);
+  const qr = await ticket('CLI unconfirmed QR phone');
+  assert.equal((await post('/pair2/approve', { requestId: qr.requestId })).status(), 200);
+  const completedQr = await fetch(`${base}/pair2/complete`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base },
+    body: JSON.stringify(qr),
+  });
+  assert.equal(completedQr.status, 200);
+  const cliGrant = await completedQr.json();
 
   await page.goto(`${base}/settings?tab=devices`);
-  const makeGrant = async (name, index) => {
+  const makeGrant = async (name) => {
     const advanced = page.getByText('Advanced', { exact: true });
     if (!(await advanced.evaluate((node) => node.parentElement.open))) await advanced.click();
     await page.getByLabel('Name', { exact: true }).fill(name);
@@ -62,21 +74,16 @@ try {
     const response = await fetch(`${base}/pair`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ code, name, requestId: `pairing-cleanup-claim-${index}`, attempt: 0 }),
+      body: JSON.stringify({ code, name }),
     });
     assert.equal(response.status, 200);
     const grant = await response.json();
     assert.match(grant.deviceId, /^[0-9a-f-]{36}$/);
-    execFileSync('sqlite3', [
-      join(run, 'data', 'daemon.db'),
-      `UPDATE paired_devices SET pairing_attempt = 0, pairing_via_relay = 0 WHERE id = '${grant.deviceId}'`,
-    ]);
     await page.reload();
     return grant;
   };
-  const desktopGrant = await makeGrant('Desktop unconfirmed phone', 1);
-  const cliGrant = await makeGrant('CLI unconfirmed phone', 2);
-  const confirmed = await makeGrant('Confirmed phone', 3);
+  const desktopGrant = await makeGrant('Desktop unconfirmed phone');
+  const confirmed = await makeGrant('Confirmed phone');
   const socket = new WebSocket(`${base.replace('http:', 'ws:')}/ws`, {
     headers: { authorization: `Bearer ${confirmed.credential}` },
   });
@@ -116,7 +123,13 @@ try {
 
   const devices = cli(['devices']).devices;
   assert.equal(devices.find((device) => device.id === desktopGrant.deviceId).unconfirmed, true);
+  assert.equal(devices.find((device) => device.id === cliGrant.deviceId).unconfirmed, true);
   assert.equal(devices.find((device) => device.id === confirmed.deviceId).unconfirmed, false);
+  for (const prefix of ['local-rpc:', 'agent-read:']) {
+    const internal = devices.find((device) => device.id.startsWith(prefix));
+    assert.equal(internal?.unconfirmed, false, `${prefix} stays outside pairing cleanup`);
+    assert.match(cli(['devices', 'remove', internal.id], 1).reason, /^not_found/);
+  }
   const listed = cli(['devices', 'pending']);
   assert.deepEqual(listed.pending.map(({ id }) => id).sort(), [
     browserCode.codeId, terminalCode.codeId, browserTicket, terminalTicket,
