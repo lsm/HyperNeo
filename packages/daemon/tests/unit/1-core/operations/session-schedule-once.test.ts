@@ -140,6 +140,38 @@ describe('one-shot reminder cadence', () => {
     ]);
   });
 
+  test('a job reclaimed during status lookup can only deliver through the new claim', async () => {
+    const at = now + 60_000;
+    const created = await create(at);
+    const id: string = created.schedule.id;
+    now = at;
+    const [first] = jobs.dequeue('sessionSchedule.fire');
+    expect(first.claimToken).toBeTruthy();
+    let current = first;
+    const dispatch = createSessionScheduleFire({
+      scheduler,
+      status: async () => {
+        if (current === first) {
+          expect(jobs.requeue(first.id, now, first.claimToken)).toBeTruthy();
+          [current] = jobs.dequeue(first.queue);
+        }
+        return 'done';
+      },
+      deliver: async (_schedule, messageId) => {
+        sent.push(messageId);
+      },
+    });
+
+    expect(await dispatch(first)).toEqual({ outcome: 'superseded' });
+    expect(current.id).toBe(first.id);
+    expect(current.claimToken).not.toBe(first.claimToken);
+    expect(sent).toEqual([]);
+    expect(scheduler.repo.listRuns(id, 10)).toEqual([]);
+    expect(await dispatch(current)).toEqual({ outcome: 'fired' });
+    expect(sent).toEqual([`schedule:${id}:${at}`]);
+    expect(scheduler.repo.listRuns(id, 10)).toHaveLength(1);
+  });
+
   test('a time in the past is refused', async () => {
     expect(await create(now - 1)).toEqual({
       ok: false,
