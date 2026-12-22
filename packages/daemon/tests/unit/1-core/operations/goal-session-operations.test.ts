@@ -1,3 +1,4 @@
+import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
 import { describe, expect, spyOn, test } from 'bun:test';
 import { GOAL_PLACE } from '../../../../src/lib/goals/goal-round-admit.ts';
 import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
@@ -124,6 +125,122 @@ describe('goal creation from an ask', () => {
       createdAt: 1,
     });
   const draft = { title: 'Grow', doneTest: 'Public' };
+
+  test.each(['pending', 'declined', 'accepted', 'during start'])(
+    'checks the matter proposal before linking a goal: %s',
+    async (state) => {
+      const { db, call, started, released } = setup();
+      try {
+        openMatter(db, 'ask');
+        const store = new NeoAskTodoRepository(db);
+        const id = proposalQuestionId('ask');
+        const propose = () =>
+          store.askQuestion(
+            id,
+            'ask',
+            {
+              text: 'Start work?',
+              kind: 'yesno',
+              options: null,
+              multiple: false,
+              noLabel: null,
+              yesLabel: null,
+            },
+            2
+          );
+        if (state === 'during start') {
+          started.push = (...items) => {
+            propose();
+            return Array.prototype.push.apply(started, items);
+          };
+        } else {
+          propose();
+          if (state !== 'pending')
+            store.answerQuestion(
+              store.getQuestion(id)!,
+              state === 'accepted' ? 'yes' : 'no',
+              'button',
+              3
+            );
+        }
+        const result = await call('goal.session.create', {
+          ...draft,
+          askId: 'ask',
+          ownSession: true,
+        });
+        if (state === 'accepted') {
+          expect(result.accepted).toBe(true);
+          expect(store.getMatter('ask')?.goalId).toBe(result.goal.id);
+        } else {
+          expect(result).toMatchObject({
+            accepted: false,
+            reason: expect.stringContaining(
+              state === 'declined' ? 'ask_settled' : 'ask_not_accepted'
+            ),
+          });
+          expect(store.getMatter('ask')?.goalId).toBeNull();
+          if (state === 'during start') expect(released).toEqual(['goal-session-1']);
+          else expect(started).toHaveLength(0);
+        }
+      } finally {
+        db.close();
+      }
+    }
+  );
+
+  test('only the local user can start a new matter and retry one accepted goal', async () => {
+    const { db, call, audited, started, statusChanges } = setup();
+    try {
+      const local = { ...human, principal: 'local' };
+      const request = {
+        ...draft,
+        ownerSessionId: 'neo:root',
+        newMatterId: crypto.randomUUID(),
+        mandateRef: 'mandate.md#grow',
+        mandateRev: 'one',
+      };
+      const create = (extra: object = {}) =>
+        call('goal.session.create', { ...request, ...extra }, local);
+      expect((await call('goal.session.create', request)).accepted).toBe(false);
+      expect((await call('goal.session.create', request, human)).accepted).toBe(false);
+      for (const change of [
+        { askId: 'other' },
+        { ownerSessionId: 'plain' },
+        { ownSession: true },
+        { mandateRev: ' ' },
+        { mandateRef: '' },
+        { title: '  ' },
+        { title: 'x'.repeat(201) },
+        { doneTest: 'x'.repeat(4001) },
+      ]) {
+        expect((await create(change)).accepted).toBe(false);
+      }
+      const taken = crypto.randomUUID();
+      openMatter(db, taken);
+      expect((await create({ newMatterId: taken })).accepted).toBe(false);
+      const matters = new NeoAskTodoRepository(db);
+      expect(matters.getMatter(taken)?.goalId).toBeNull();
+      expect(matters.getMatter(request.newMatterId)).toBeNull();
+      expect(started).toHaveLength(0);
+      expect(audited).toHaveLength(0);
+      expect(statusChanges).toEqual([]);
+      const [first, second] = await Promise.all([create(), create()]);
+      expect(first.accepted).toBe(true);
+      expect(second).toEqual(first);
+      expect(statusChanges).toEqual([first.goal.status]);
+      expect(matters.getMatter(request.newMatterId)).toMatchObject({
+        goalId: first.goal.id,
+        sessionId: 'neo:root',
+        title: draft.title,
+        request: draft.doneTest,
+      });
+      expect((await create({ title: 'Changed' })).accepted).toBe(false);
+      expect((await create({ mandateRev: 'two' })).accepted).toBe(false);
+      expect(audited).toEqual(['goal.session.create']);
+    } finally {
+      db.close();
+    }
+  });
 
   test.each([false, true])('links the ask to the goal (own session: %s)', async (ownSession) => {
     const { db, call } = setup();

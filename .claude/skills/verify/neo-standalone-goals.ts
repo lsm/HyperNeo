@@ -1,4 +1,5 @@
 process.env.HYPERNEO_SPACE ??= 'on';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -114,13 +115,69 @@ try {
   const [original, duplicate] = await Promise.all([accept(), accept()]);
   assert(original.accepted);
   assert.deepEqual(duplicate, original, 'the second tap lost the original receipt');
+  const { askId: _existing, ...draft } = request;
+  const newMatterId = crypto.randomUUID();
+  const store = new NeoAskTodoRepository(app!.db.getDatabase());
+  const questionId = crypto.randomUUID();
+  store.askQuestion(questionId, { sessionId: ownerSessionId }, {
+    text: 'Track this change?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, Date.now());
+  assert(store.matterProposals.writeMatterProposal({
+    questionId,
+    draft: { projectId: null, goalId: null, sourcePlan: null, topic: null,
+      title: 'Review example/project#8', request: 'Track the review outcome' },
+  }));
+  const pending = await rpc('goal.session.create', {
+    ...draft, newMatterId: crypto.randomUUID(), title: 'Follow https://github.com/example/project/pull/8',
+  });
+  assert.match(pending.reason, /^ask_open:/);
+  assert.equal(store.getQuestion(questionId)?.state, 'open');
+  console.log('PASS: the pending proposal remained open and no goal was created for it');
+  draft.title = 'Follow https://github.com/example/project/pull/7';
+  const createNew = () => rpc('goal.session.create', { ...draft, newMatterId });
+  const observer = new MessageHub({ defaultSessionId: 'global' });
+  const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app!.server.port}/ws` });
+  observer.registerTransport(transport);
+  const first = await (async () => {
+    await transport.connect();
+    try {
+      await observer.request('system.health', {});
+      const reads: Promise<{ entry: { matter: { goalId: string } } }>[] = [];
+      observer.onEvent('neo.changed', () => {
+        reads.push(observer.request('operation.invoke', { name: 'neo.matter.read', input: { matterId: newMatterId } }));
+      });
+      const [created, duplicate] = await Promise.all([createNew(), createNew()]);
+      assert(created.accepted);
+      assert.deepEqual(created, duplicate);
+      await observer.request('system.health', {});
+      assert.equal(reads.length, 1, 'expected one neo.changed on the other client');
+      assert.equal((await reads[0]).entry.matter.goalId, created.goal.id);
+      console.log('PASS: the second client refreshed once and saw the committed goal link');
+      return created;
+    } finally {
+      await transport.close();
+    }
+  })();
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
+  assert.deepEqual(await createNew(), first);
+  const linked = (await rpc('neo.matter.read', { matterId: newMatterId })).entry.matter;
+  assert.equal(linked.goalId, first.goal.id);
+  assert.equal(linked.title, draft.title);
+  const other = await rpc('goal.session.create', {
+    ...draft, newMatterId: crypto.randomUUID(), title: 'Check example/project#7',
+  });
+  assert.equal(other.accepted, false, 'a second matter opened for the same work');
+  assert.match(other.reason, /^ask_open:/);
+  console.log('PASS: a different preview ID could not duplicate the same tracked work');
+  const conflict = await rpc('goal.session.create', { ...draft, newMatterId, title: 'Different' });
+  assert.match(conflict.reason, /^matter_taken:/);
+  console.log('PASS: one new matter and goal survived concurrent acceptance and restart');
   assert.deepEqual(await accept(), original);
   const changed = await rpc('goal.session.create', { ...request, mandateRev: 'revision-two' });
   assert.match(changed.reason, /^ask_has_goal:/);
   const after = await rpc('goal.session.list', { ownerSessionId, includeClosed: true });
-  assert.deepEqual(after.goals.map(({ id }: { id: string }) => id).sort(), [input.goalId, original.goal.id].sort());
+  assert.deepEqual(after.goals.map(({ id }: { id: string }) => id).sort(), [input.goalId, original.goal.id, first.goal.id].sort());
   console.log('PASS: two taps and a restart returned one goal, a revised mandate was refused');
   console.log(`PASS: standalone goal, retained journal, archive and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {

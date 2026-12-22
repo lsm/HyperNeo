@@ -1,0 +1,6 @@
+{
+  "bundle": {
+    "externalBin": ["binaries/hyperneo", "binaries/cua-driver", "binaries/cua-driver-uia"],
+    "resources": ["binaries/cua-driver-LICENSE", "binaries/cua-driver-THIRD_PARTY_NOTICES.md"]
+  }
+}

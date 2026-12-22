@@ -30,6 +30,11 @@ class SessionScheduleProgress {
     return id === null ? neo.defaultBinding()?.sessionId : `neo:${id}`;
   }
 
+  directOwner() {
+    const id = new NeoRepository(this.db).readConversationId();
+    return id ? 'neo:' + id : null;
+  }
+
   currentReminders() {
     const current = this.currentSession();
     return { current, rows: current ? this.listOwned(current) : [] };
@@ -101,6 +106,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'list',
     'listOwned',
     'currentReminders',
+    'directOwner',
     'dispatchCurrent',
     'access',
     'runs',

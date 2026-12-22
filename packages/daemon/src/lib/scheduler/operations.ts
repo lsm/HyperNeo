@@ -14,6 +14,7 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { nextScheduleRun } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -46,6 +47,55 @@ const Create = z.object({
     .default(1)
     .describe('Legacy compatibility only; never forces a turn when facts are unchanged.'),
 });
+const ReminderDraft = Create.pick({ note: true, cadence: true })
+  .extend({
+    owner: z
+      .string()
+      .regex(/^neo:[^:\s]+$/)
+      .meta({ examples: ['neo:example'] }),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .meta({ examples: ['America/New_York'] }),
+  })
+  .strict();
+const ReminderPreview = ReminderDraft.extend({
+  title: z.string(),
+  action: z.literal('direct_reminder'),
+  executor: z.literal('daemon'),
+  evidence: z.literal('notification_recorded'),
+  reporting: z.literal('conversation'),
+  requestId: z.string(),
+  previewAt: z.number(),
+  dates: z.array(z.number()).min(1).max(2),
+});
+
+function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now: number) {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: timezone });
+  } catch {
+    return fail('invalid_timezone: use an IANA time zone such as America/New_York.');
+  }
+  if (cadence.kind === 'cron' && cadence.timezone !== timezone)
+    return fail('timezone_mismatch: cadence.timezone must match timezone.');
+  if (cadence.kind === 'cron' && cadence.cron.trim().split(/\s+/).length !== 5)
+    return fail('invalid_cadence: a reminder cron must have exactly five fields.');
+  const valid = requireValidCadence(cadence, now);
+  if ('reason' in valid) return fail(valid.reason);
+  const dates: number[] = [];
+  let after = now;
+  for (let i = 0; i < (cadence.kind === 'once' ? 1 : 2); i++) {
+    const next = nextScheduleRun(cadence, after);
+    if (next === null || next <= after || !Number.isFinite(new Date(next).getTime()))
+      return fail('invalid_cadence: choose upcoming times within the supported date range.');
+    dates.push(next);
+    after = next;
+  }
+  return { value: { previewAt: now, dates } };
+}
+
 const SelfCreate = Create.pick({ cadence: true, note: true });
 const List = z.object({ target: WorkRefSchema.optional(), scope: z.literal('owner').optional() });
 const ById = z.object({ scheduleId: z.string().min(1) });
@@ -85,6 +135,12 @@ const RunsResult = z.union([
     ),
   }),
 ]);
+
+function reminderTitle(note: string) {
+  return Array.from(note.trim().split(/[\r\n]/, 1)[0])
+    .slice(0, 60)
+    .join('');
+}
 
 export function admitScheduleCaller(caller: OperationCaller): Gate<OperationCaller> {
   return isLocalUser(caller) || caller.role === 'neo'
@@ -171,6 +227,50 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         'result:outcome'
       );
 
+  const preview = (superpipe({})('schedule.reminder.preview') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
+    .pipe(
+      (caller: OperationCaller, { owner }: z.infer<typeof ReminderDraft>) =>
+        canReadOwner(caller, owner) ? { value: owner } : fail('owner_changed'),
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      async (owner: string) => {
+        const current = await gatewayFor(scheduler.db).call(
+          sessionScheduleProgressReads,
+          'directOwner'
+        );
+        return current === owner ? { value: owner } : fail('owner_changed');
+      },
+      'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      (input: z.infer<typeof ReminderDraft>) => previewTimes(input, Date.now()),
+      'input',
+      'result:outcome'
+    )
+    .pipe(
+      (draft: z.infer<typeof ReminderDraft>, times: { previewAt: number; dates: number[] }) => ({
+        ok: true,
+        preview: {
+          ...draft,
+          ...times,
+          requestId: generateUUID(),
+          title: reminderTitle(draft.note),
+          action: 'direct_reminder',
+          executor: 'daemon',
+          evidence: 'notification_recorded',
+          reporting: 'conversation',
+        },
+      }),
+      ['input', 'outcome'],
+      'outcome'
+    )
+    .endAsync('outcome');
+
   const create = (superpipe({})('schedule.session.create') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
@@ -242,8 +342,10 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         schedules: rows.map((schedule) => ({
           ...schedule,
           sourceLabel:
-            scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
-            null,
+            schedule.sourceKind === 'direct_reminder' && schedule.note
+              ? reminderTitle(schedule.note)
+              : (scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
+                null),
         })),
       }),
       ['outcome', 'input'],
@@ -445,6 +547,21 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     roles: ['universal_read' as const],
   });
   return [
+    defineOperation({
+      name: 'schedule.reminder.preview',
+      description:
+        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. No worker or model runs when the reminder fires.',
+      inputSchema: ReminderDraft,
+      resultSchema: z.union([
+        ListFailure,
+        z.object({ ok: z.literal(true), preview: ReminderPreview }),
+      ]),
+      policy: policy('read'),
+      execute: async (input, caller) =>
+        (preview as Run)(input, caller) as
+          | { ok: true; preview: z.infer<typeof ReminderPreview> }
+          | Rejection,
+    }),
     defineOperation({
       name: 'schedule.self.create',
       description:

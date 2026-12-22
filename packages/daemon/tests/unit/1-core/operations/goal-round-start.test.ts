@@ -62,6 +62,9 @@ async function setup() {
   const handoffs = new Map<string, unknown>();
   const deps = {
     rounds,
+    releaseSession: mock(async (id: string) => {
+      sessions.delete(id);
+    }),
     sessionExists: (id: string) => sessions.has(id),
     createSession: mock(async (params: { sessionId?: string }) => {
       sessions.add(params.sessionId!);
@@ -108,6 +111,65 @@ async function setup() {
 }
 
 describe('goal.round.start job', () => {
+  for (const status of ['paused', 'archived'] as const) {
+    test(`${status} withdraws a queued start even after reactivation`, async () => {
+      const { db, goal, startJob, deps, place, questions, jobs, roundId } = await setup();
+      try {
+        const goals = new SessionGoalRepository(db);
+        const stopped = goals.update(goal, { status }, Date.now());
+        goals.update(stopped, { status: 'active' }, Date.now());
+        await runGoalRoundStart(startJob, deps);
+        expect(deps.createSession).not.toHaveBeenCalled();
+        expect(deps.handoff).not.toHaveBeenCalled();
+        expect(questions()).toEqual([]);
+        await place();
+        const fresh = jobs.dequeue(GOAL_ROUND_START, 10);
+        expect(fresh).toHaveLength(1);
+        expect(fresh[0].payload.roundId).not.toBe(roundId);
+        await runGoalRoundStart(fresh[0], deps);
+        expect(deps.handoff).toHaveBeenCalledTimes(1);
+      } finally {
+        db.close();
+      }
+    });
+  }
+
+  test('a pause while reading the brief prevents prompt delivery', async () => {
+    const { db, goal, startJob, deps, roundId } = await setup();
+    try {
+      await runGoalRoundStart(startJob, {
+        ...deps,
+        brief: async () => {
+          new SessionGoalRepository(db).update(goal, { status: 'paused' }, Date.now());
+          return 'Interrupted';
+        },
+      });
+      expect(deps.handoff).not.toHaveBeenCalled();
+      expect(deps.sessionExists(roundId)).toBe(false);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('pause during session creation releases the unused session without sending a prompt', async () => {
+    const { db, goal, startJob, deps, roundId, questions } = await setup();
+    try {
+      await runGoalRoundStart(startJob, {
+        ...deps,
+        createSession: async (params) => {
+          const id = await deps.createSession(params);
+          new SessionGoalRepository(db).update(goal, { status: 'paused' }, Date.now());
+          return id;
+        },
+      });
+      expect(deps.sessionExists(roundId)).toBe(false);
+      expect(deps.handoff).not.toHaveBeenCalled();
+      expect(questions()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   test('starts one session with the planner settings and hands it the round prompt and brief', async () => {
     const { db, startJob, roundId, deps, handoffs, round } = await setup();
     try {

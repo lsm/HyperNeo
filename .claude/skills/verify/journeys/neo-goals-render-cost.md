@@ -24,3 +24,10 @@ Use the label `summary-n1` for the timed goal journey. It seeds a measured
 round with a future deadline, opens its detail from the list and checks both
 views show the same reading and local check time. Inspect `summary-n1.png`
 and `summary-n1-detail.png` alongside the JSON receipt.
+
+Run `summary-report-n1` to inspect a reading with a cited step report.
+The list omits the report text. Open the goal and expand Step reports.
+Check the dated handoff in `summary-report-n1-detail.png`.
+Repeat with `summary-report-phone-n1` for the 390px dark view at 125% text.
+Press Enter to expand the reports. Verify the dated original and follow its
+task link to the highlighted deposit record in `report-todo.png`.

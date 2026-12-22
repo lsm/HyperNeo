@@ -1,5 +1,10 @@
 import { z } from 'zod';
 
+export const matterText = z.object({
+  title: z.string().trim().min(1).max(200),
+  request: z.string().trim().min(1).max(4000),
+});
+
 function matterFields<T>(fields: Record<string, T>, mapProjection: (field: T) => T) {
   return Object.fromEntries(
     Object.entries(fields).map(([key, field]) => {

@@ -3,6 +3,8 @@ import { createConnection, Socket } from 'node:net';
 import { join } from 'node:path';
 import { addAbortSignal, type Duplex } from 'node:stream';
 
+export const WINDOWS_DESKTOP_OFFLINE = 'Open HyperNeo Desktop on this PC.';
+
 export function connectDesktopHost(dataDir: string, signal?: AbortSignal): Duplex {
   const endpoint = join(dataDir, 'desktop/control');
   if (process.platform !== 'win32')

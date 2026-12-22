@@ -16,6 +16,7 @@ import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { readProcessIdentity, type ProcessIdentity } from '../runtime-process-identity.ts';
 import { sleep } from '../utils/sleep.ts';
+import { ask } from './target-broker.ts';
 import { connectDesktopHost } from './host-transport.ts';
 
 const Record = z
@@ -132,6 +133,11 @@ function same(left: ProcessIdentity | null, right: ProcessIdentity): boolean {
 async function stopDriver(worker: string, options: Options) {
   try {
     const dataDir = options.dataDir ?? getDataDir();
+    if (process.platform === 'win32') {
+      const line = await ask(dataDir, { action: 'stop', worker }, 18000);
+      const reply = JSON.parse(line ?? 'null');
+      return reply?.ok === true && reply.result?.state === 'stopped' ? STOPPED : UNCONFIRMED;
+    }
     const directory = latch(dataDir, worker);
     await askApp(dataDir, worker);
     const driver = recorded(directory);
