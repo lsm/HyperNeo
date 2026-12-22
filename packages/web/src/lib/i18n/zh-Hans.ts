@@ -112,6 +112,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'goals.status.unscheduled': '尚未安排下次检查',
   'goals.status.nextCheck': '下次检查：{time}',
   'goals.status.unmeasured': '暂无测量结果',
+  'goals.status.noAction': '目前没有需要你回答的问题',
   'goals.status.limited': '仅显示部分状态',
   'goals.status.deciding': '正在决定下一步',
   'goals.status.running1': '{n} 个步骤进行中',

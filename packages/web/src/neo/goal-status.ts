@@ -60,10 +60,10 @@ export function groupOf(row: GoalRow): Group {
     if (next.kind === 'paused') return 'paused';
     return next.kind === 'needs_answer' ? 'needs' : 'progress';
   }
-  const { goal, state } = row;
+  const { goal } = row;
   if (goal.status === 'completed' || goal.status === 'archived') return 'finished';
   if (goal.status === 'paused') return 'paused';
-  return state.place === 'human' || openQuestions(state).length ? 'needs' : 'progress';
+  return row.cards.length ? 'needs' : 'progress';
 }
 
 export function statusOf(row: GoalRow): { text: string; label?: boolean; dot?: Dot } {
@@ -107,8 +107,9 @@ export function statusOf(row: GoalRow): { text: string; label?: boolean; dot?: D
   if (goal.status === 'archived') return { text: t('goals.status.stopped') };
   if (goal.status === 'paused') return { text: t('goals.status.paused') };
   if (!goal.planner) return { text: t('goals.status.legacy') };
+  if (row.cards.length) return { text: t('goals.status.needsAnswer'), label: true };
   if (state.place === 'human' || openQuestions(state).length)
-    return { text: t('goals.status.needsAnswer'), label: true };
+    return { text: t('goals.status.noAction') };
   const open = openSteps(state);
   if (state.place !== 'wait' || !open[0])
     return { text: t('goals.status.deciding'), dot: 'deciding' };

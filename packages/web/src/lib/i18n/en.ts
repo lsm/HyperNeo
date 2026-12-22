@@ -112,6 +112,7 @@ export const en = {
   'goals.status.unscheduled': 'No check scheduled',
   'goals.status.nextCheck': 'Next check: {time}',
   'goals.status.unmeasured': 'No measurement yet',
+  'goals.status.noAction': 'No question to answer right now',
   'goals.status.limited': 'Limited status',
   'goals.status.deciding': 'Deciding the next step',
   'goals.status.running1': '{n} step running',

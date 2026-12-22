@@ -99,12 +99,12 @@ function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
     return was && JSON.stringify(was) === JSON.stringify(row) ? was : row;
   });
 }
-function decisionTime({ state }: GoalRow) {
+function decisionTime({ state, cards }: GoalRow) {
   const next = state.summary?.next;
   return (
     (next?.kind === 'needs_answer'
       ? state.questions.find((q) => q.id === next.questionId)
-      : openQuestions(state)[0]
+      : state.questions.find((q) => (q.cardId ?? q.id) === cards[0]?.id)
     )?.askedAt ?? 0
   );
 }
@@ -141,7 +141,7 @@ function metaOf(row: GoalRow, page = false): string {
       ? t('goals.startingRound')
       : '';
   const progress = Object.keys(goal.metrics).length ? `${goal.progress}%` : '';
-  const more = openQuestions(state).length - 1;
+  const more = row.cards.length - 1;
   const extra = needs && !page && more > 0 ? t('goals.status.more', { n: more }) : '';
   return [round, progress, extra].filter(Boolean).join(' · ');
 }
@@ -460,7 +460,8 @@ function GoalPage({
           </p>
         )}
       </div>
-      {(open.length > 0 || (!state.summary && !needs)) && (
+      {(open.length > 0 ||
+        (!state.summary && !needs && state.place !== 'human' && !openQuestions(state).length)) && (
         <section aria-label={t('goals.now')} class="space-y-2">
           <h4 class={sectionHead}>{t('goals.now')}</h4>
           {open.length ? (
