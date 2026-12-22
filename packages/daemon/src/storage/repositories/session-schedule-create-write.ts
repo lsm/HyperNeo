@@ -1,3 +1,4 @@
+import { sessionScheduleProgressReads } from './session-schedule-progress-worker.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { NeoRepository } from './neo-repository.ts';
 import { reminderOwner } from './activity-marks-worker.ts';
@@ -19,6 +20,26 @@ export class SessionScheduleCreator {
     private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {}
 
+  journal(
+    input: {
+      owner: string;
+      goalId: string;
+      requestId: string;
+      title: string;
+      cadence: Exclude<SessionSchedule['cadence'], { kind: 'once' }>;
+      dates: number[];
+      previewAt: number;
+    },
+    now = Date.now()
+  ) {
+    const { owner, goalId, title, cadence, requestId, dates, previewAt } = input;
+    const reads = new sessionScheduleProgressReads.Repository(this.db);
+    if (reads.directOwner() !== owner) return { ok: false as const, reason: 'owner_changed' };
+    if (reads.journalTitle(owner, goalId) !== title)
+      return { ok: false as const, reason: 'source_changed' };
+    return this.savePlan({ owner, requestId, note: title, cadence, previewAt }, now, goalId, dates);
+  }
+
   direct(
     input: {
       owner: string;
@@ -26,11 +47,14 @@ export class SessionScheduleCreator {
       note: string;
       cadence: SessionSchedule['cadence'];
       previewAt: number;
-      revision?: { edit: Parameters<SessionScheduleRepository['editable']>[1]; next: number };
+      revision?: {
+        edit: Parameters<SessionScheduleRepository['editable']>[1];
+        next: number;
+      };
     },
     now = Date.now()
   ) {
-    const { owner, requestId, note, cadence, previewAt } = input;
+    const { owner, note, cadence, previewAt } = input;
     const current = new NeoRepository(this.db).readConversationId();
     if (!current || owner !== 'neo:' + current)
       return { ok: false as const, reason: 'owner_changed' };
@@ -55,8 +79,18 @@ export class SessionScheduleCreator {
         throw new Error('Reminder lost its revision');
       return { ok: true as const, created: false, schedule: schedules.get(edit.scheduleId)! };
     }
-    const sourceKind = 'direct_reminder';
-    const sourceId = JSON.stringify([owner, requestId]);
+    return this.savePlan(input, now);
+  }
+
+  private savePlan(
+    { owner, requestId, note, cadence, previewAt }: Parameters<SessionScheduleCreator['direct']>[0],
+    now: number,
+    goalId?: string,
+    dates?: number[]
+  ) {
+    const schedules = new SessionScheduleRepository(this.db, this.changes);
+    const sourceKind = goalId ? 'goal_journal_check' : 'direct_reminder';
+    const sourceId = JSON.stringify([goalId ?? owner, requestId]);
     const existing = schedules.getBySource(sourceKind, sourceId);
     if (existing) {
       if (
@@ -68,7 +102,12 @@ export class SessionScheduleCreator {
       return { ok: true as const, created: false, schedule: existing };
     }
     const next = nextScheduleRun(cadence, previewAt, sourceKind);
-    if (previewAt > now || next === null || next <= now)
+    if (
+      previewAt > now ||
+      next === null ||
+      next <= now ||
+      (dates && (next !== dates[0] || nextScheduleRun(cadence, next, sourceKind) !== dates[1]))
+    )
       return { ok: false as const, reason: 'preview_expired' };
     const plan = {
       sourceKind,
@@ -116,5 +155,5 @@ export const sessionScheduleCreateWrites = defineRepositoryOp(
   'session.schedule.create.write',
   'write',
   SessionScheduleCreator,
-  ['create', 'createWithStatus', 'direct'] as const
+  ['create', 'createWithStatus', 'direct', 'journal'] as const
 );

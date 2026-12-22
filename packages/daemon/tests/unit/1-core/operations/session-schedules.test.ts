@@ -1,3 +1,4 @@
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import {
@@ -58,6 +59,90 @@ describe('session schedules', () => {
     cadence: hourly,
     timezone: 'America/New_York',
   };
+
+  test('binds a journal check to the local owner, source and previewed dates', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const goals = new SessionGoalRepository(db);
+    const goal = goals.create(draft.owner, { title: 'Read the journal' }, 1);
+    const other = goals.create('neo:other', { title: 'Private' }, 1);
+    const show = 'schedule.check.preview';
+    const input = {
+      operation: 'goal.journal.list',
+      owner: draft.owner,
+      goalId: goal.id,
+      cadence: hourly,
+      timezone: 'UTC',
+    };
+    const save = 'schedule.check.save';
+    expect(await call(show, { ...input, operation: 'goal.session.update' }, human)).toMatchObject({
+      kind: 'failed',
+    });
+    expect(await call(show, { ...input, goalId: other.id }, human)).toMatchObject({ ok: false });
+    expect(
+      await call(show, { ...input, cadence: { kind: 'once', at: Date.now() + 60000 } }, human)
+    ).toMatchObject({ kind: 'failed' });
+    expect(await call(show, input, { ...neo, sessionId: 'neo:other' })).toMatchObject({
+      ok: false,
+    });
+    const result = (await call(show, input, neo)) as {
+      preview: { dates: number[]; requestId: string };
+    };
+    expect(result).toMatchObject({
+      ok: true,
+      preview: {
+        ...input,
+        title: goal.title,
+        action: 'goal_journal_check',
+        executor: 'daemon',
+        reporting: 'scheduled',
+        evidence: 'journal_cursor',
+      },
+    });
+    const { preview: issued } = result;
+    expect(issued.dates[1] - issued.dates[0]).toBe(hourly.everyMs);
+    const confirm = { preview: issued, confirmRecurring: true };
+    expect(await call(save, confirm, neo)).toMatchObject({
+      ok: false,
+      reason: 'confirmation_required',
+    });
+    expect(await call(save, { preview: issued }, human)).toMatchObject({
+      ok: false,
+      reason: 'confirmation_required',
+    });
+    for (const patch of [
+      { goalId: other.id },
+      { cadence: { ...hourly, everyMs: 60000 } },
+      { dates: issued.dates.map((at) => at + 1) },
+    ]) {
+      expect(
+        await call(save, { ...confirm, preview: { ...issued, ...patch } }, human)
+      ).toMatchObject({ ok: false, reason: 'preview_changed' });
+    }
+    expect(pending()).toEqual([]);
+    const saved = (await call(save, confirm, human)) as { schedule: { id: string } };
+    expect(saved).toMatchObject({
+      ok: true,
+      created: true,
+      schedule: {
+        sourceKind: 'goal_journal_check',
+        sourceId: JSON.stringify([goal.id, issued.requestId]),
+        createdBySession: draft.owner,
+        note: goal.title,
+        cadence: hourly,
+        target: { adapter: 'hyperneo', id: draft.owner },
+      },
+    });
+    expect(await call(save, confirm, human)).toMatchObject({
+      ok: true,
+      created: false,
+      schedule: { id: saved.schedule.id },
+    });
+    expect(pending()).toEqual([{ scheduleId: saved.schedule.id, runAt: issued.dates[0] }]);
+    db.exec('DELETE FROM neo_conversation');
+    reserveNeoConversation(db, 'other', Date.now());
+    expect(await call(save, confirm, human)).toMatchObject({ ok: false, reason: 'owner_changed' });
+    expect(pending()).toHaveLength(1);
+  });
 
   test('preview gives the same direct route to the owner and local client without scheduling', async () => {
     reserveNeoConversation(db, 'root', 1);

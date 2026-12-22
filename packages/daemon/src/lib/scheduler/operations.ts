@@ -93,6 +93,31 @@ const previewMac = (fields: z.infer<typeof PreviewFields>) =>
     .update(JSON.stringify(PreviewFields.parse(fields)))
     .digest();
 
+const JournalDraft = ReminderDraft.pick({ owner: true, timezone: true }).extend({
+  operation: z.literal('goal.journal.list'),
+  goalId: z.uuid(),
+  cadence: SessionScheduleCadenceSchema,
+});
+const JournalFields = JournalDraft.extend({
+  title: z.string(),
+  requestId: z.uuid(),
+  previewAt: z.number().int(),
+  dates: z.array(z.number().int()).length(2),
+  executor: z.literal('daemon'),
+  action: z.literal('goal_journal_check'),
+  evidence: z.literal('journal_cursor'),
+  reporting: z.literal('scheduled'),
+});
+const JournalPreview = JournalFields.extend({ proof: ReminderPreview.shape.proof });
+const JournalSave = z.strictObject({
+  preview: JournalPreview,
+  confirmRecurring: z.boolean().optional(),
+});
+const journalMac = (fields: z.infer<typeof JournalFields>) =>
+  createHmac('sha256', previewKey)
+    .update(JSON.stringify(JournalFields.parse(fields)))
+    .digest();
+
 const SaveReminder = z
   .object({
     preview: ReminderPreview.extend({
@@ -290,6 +315,69 @@ export function createSessionScheduleOperations(
         ['outcome', 'snapshot'],
         'result:outcome'
       );
+
+  const journalPreview = (superpipe({})('schedule.check.preview') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
+    .pipe(
+      async (input: z.infer<typeof JournalDraft>, caller: OperationCaller) => {
+        if (!canReadOwner(caller, input.owner)) return fail('owner_changed');
+        const title = await gatewayFor(scheduler.db).call(
+          sessionScheduleProgressReads,
+          'journalTitle',
+          input.owner,
+          input.goalId
+        );
+        if (!title) return fail('source_changed');
+        const times = previewTimes({ ...input, note: title }, Date.now());
+        if ('reason' in times) return times;
+        return {
+          value: {
+            ...input,
+            ...times.value,
+            title,
+            requestId: generateUUID(),
+            executor: 'daemon',
+            action: 'goal_journal_check',
+            evidence: 'journal_cursor',
+            reporting: 'scheduled',
+          },
+        };
+      },
+      ['input', 'outcome'],
+      'result:outcome'
+    )
+    .pipe(
+      (fields: z.infer<typeof JournalFields>) => ({
+        ok: true,
+        preview: { ...fields, proof: journalMac(fields).toString('hex') },
+      }),
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome');
+
+  const journalSave = (superpipe({})('schedule.check.save') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
+    .pipe(
+      ({ preview, confirmRecurring }: z.infer<typeof JournalSave>, caller: OperationCaller) => {
+        if (!isLocalUser(caller) || !confirmRecurring) return fail('confirmation_required');
+        const { proof, ...fields } = preview;
+        return timingSafeEqual(journalMac(fields), Buffer.from(proof, 'hex'))
+          ? { value: fields }
+          : fail('preview_changed');
+      },
+      ['input', 'outcome'],
+      'result:outcome'
+    )
+    .pipe(
+      (fields: z.infer<typeof JournalFields>) =>
+        gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'journal', fields),
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome');
 
   const preview = (superpipe({})('schedule.reminder.preview') as PipelineAPI)
     .input(['input', 'caller'])
@@ -740,6 +828,31 @@ export function createSessionScheduleOperations(
     roles: ['universal_read' as const],
   });
   return [
+    defineOperation({
+      name: 'schedule.check.preview',
+      description:
+        'Preview a registered read-only check in this conversation. Results stay in Scheduled without a model call.',
+      inputSchema: JournalDraft,
+      resultSchema: z.union([
+        ListFailure,
+        z.object({ ok: z.literal(true), preview: JournalPreview }),
+      ]),
+      policy: policy('read'),
+      execute: async (input, caller) =>
+        (journalPreview as Run)(input, caller) as
+          | { ok: true; preview: z.infer<typeof JournalPreview> }
+          | Rejection,
+    }),
+    defineOperation({
+      name: 'schedule.check.save',
+      description:
+        'Save an unchanged check preview after local user confirmation. Reuse the same preview on retry.',
+      inputSchema: JournalSave,
+      resultSchema: SavedReminder,
+      policy: policy('mutate'),
+      execute: async (input, caller) =>
+        (journalSave as Run)(input, caller) as z.infer<typeof SavedReminder>,
+    }),
     defineOperation({
       name: 'schedule.reminder.run',
       description:

@@ -1,4 +1,5 @@
 import { ownerOnlySchedule } from '../../lib/scheduler/session-schedule-cadence.ts';
+import { SessionGoalRepository } from './session-goal-repository.ts';
 import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -34,6 +35,12 @@ class SessionScheduleProgress {
   directOwner() {
     const id = new NeoRepository(this.db).readConversationId();
     return id ? 'neo:' + id : null;
+  }
+
+  journalTitle(owner: string, goalId: string) {
+    if (owner !== this.directOwner()) return null;
+    const goal = new SessionGoalRepository(this.db).get(goalId);
+    return goal?.ownerSessionId === owner ? goal.title : null;
   }
 
   editable(owner: string, edit: Parameters<SessionScheduleRepository['editable']>[1]) {
@@ -115,6 +122,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'currentReminders',
     'directOwner',
     'editable',
+    'journalTitle',
     'dispatchCurrent',
     'access',
     'runs',
