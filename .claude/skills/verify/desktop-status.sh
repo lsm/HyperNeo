@@ -35,9 +35,11 @@ SESSION=$("${ENVV[@]}" bun .claude/skills/verify/rpc.ts 'rpc:session.create' '{"
 sleep 900 &
 driver=$!
 bun .claude/skills/verify/desktop-takeover-seed.ts "$RUN" "$SESSION" "$driver" | tee "$OUT/seed.json"
-bun -e 'require("node:net").createServer(c=>c.on("data",()=>c.end("{\"ok\":true,\"result\":{\"state\":\"stopped\"}}\n"))).listen(process.argv[1])' "$RUN/data/desktop/control.sock" &
+endpoint="$RUN/data/desktop/control"
+if [[ "$(uname)" == Darwin ]]; then endpoint+=.sock; fi
+bun -e 'require("node:net").createServer(c=>c.on("data",()=>c.end(JSON.stringify({ok:true,result:{state:"stopped",version:"1",commit:"a".repeat(40)}})+"\n"))).listen(process.argv[1])' "$endpoint" &
 app=$!
-for _ in $(seq 50); do [[ -S "$RUN/data/desktop/control.sock" ]] && break; sleep 0.1; done
+for _ in $(seq 50); do [[ -S "$endpoint" ]] && break; sleep 0.1; done
 "${ENVV[@]}" bun .claude/skills/verify/rpc.ts desktop.status "{\"worker\":\"$SESSION\"}" | tee "$OUT/status-before.json"
 "${ENVV[@]}" bun .claude/skills/verify/rpc.ts desktop.status '{}' | tee "$OUT/status-list.json"
 "${ENVV[@]}" bun .claude/skills/verify/rpc.ts desktop.stop "{\"worker\":\"$SESSION\"}" | tee "$OUT/stop.json"

@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, expect, test } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:net';
@@ -27,7 +28,7 @@ async function app(reply: unknown) {
       socket.end(JSON.stringify(reply) + '\n');
     })
   );
-  await new Promise<void>((resolve) => server!.listen(join(root, 'desktop/control.sock'), resolve));
+  await new Promise<void>((resolve) => server!.listen(fixtureEndpoint(root), resolve));
   return requests;
 }
 

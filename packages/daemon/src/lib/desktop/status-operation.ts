@@ -9,6 +9,7 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { desktopAllowed, desktopTodosRead, type DesktopTodoRow } from './opt-in.ts';
 import { desktopPidGone, desktopRecordMissing, readDesktopDriverRecord } from './stop-operation.ts';
+import { readDesktopAppBuild } from './app-build.ts';
 import { connectDesktopHost } from './host-transport.ts';
 
 const State = z.enum(['off', 'unavailable', 'running', 'stopped', 'stop_unconfirmed']);
@@ -21,6 +22,10 @@ export type DesktopStatusOptions = {
 };
 
 function appListening(dataDir: string): Promise<boolean> {
+  if (process.platform !== 'darwin')
+    return readDesktopAppBuild(dataDir).then(
+      (build) => !!build?.commit && !build.features.includes('controlOnly')
+    );
   return new Promise((resolve) => {
     const client = connectDesktopHost(dataDir);
     const done = (open: boolean) => {

@@ -2574,6 +2574,7 @@ dependencies = [
  "cua-driver-sdk",
  "dirs 7.0.0",
  "dispatch2",
+ "getrandom 0.4.3",
  "libc",
  "log",
  "notify-rust",
@@ -2596,6 +2597,7 @@ dependencies = [
  "tempfile",
  "tokio",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
