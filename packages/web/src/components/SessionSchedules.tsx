@@ -245,34 +245,34 @@ const readSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI
 type ChangeResult = { ok: boolean; reason?: string };
 type Confirmation = { row: SessionScheduleView; at: number };
 const resumeSchedule = (superpipe({})('web.schedule.session.resume') as PipelineAPI)
-  .input(['row', 'now', 'confirmed'])
+  .input(['row', 'confirmed'])
   .pipe(
-    (row: SessionScheduleView, now: number, confirmed: number | undefined) =>
-      row.sourceKind === 'reminder' &&
-      row.cadence.kind === 'once' &&
-      row.cadence.at <= now &&
-      confirmed !== row.cadence.at
-        ? { reason: { row, at: row.cadence.at } }
-        : { value: row.id },
-    ['row', 'now', 'confirmed'],
-    'result:outcome'
-  )
-  .pipe(
-    (scheduleId: string, confirmed: number | undefined) => ({
-      scheduleId,
+    (row: SessionScheduleView, confirmed: number | undefined) => ({
+      scheduleId: row.id,
       ...(confirmed !== undefined && { confirmOverdueAt: confirmed }),
     }),
-    ['outcome', 'confirmed'],
+    ['row', 'confirmed'],
     'request'
   )
   .pipe(
-    (input: unknown) => call<ChangeResult>('schedule.session.resume', input),
+    (input: unknown) =>
+      call<ChangeResult & { overdueAt?: number }>('schedule.session.resume', input),
     'request',
+    'reply'
+  )
+  .pipe(
+    (row: SessionScheduleView, reply: ChangeResult & { overdueAt?: number }) =>
+      !reply.ok &&
+      reply.overdueAt !== undefined &&
+      row.cadence.kind === 'once' &&
+      row.cadence.at === reply.overdueAt
+        ? { row, at: reply.overdueAt }
+        : reply,
+    ['row', 'reply'],
     'outcome'
   )
   .endAsync('outcome') as (
   row: SessionScheduleView,
-  now: number,
   confirmed?: number
 ) => Promise<ChangeResult | Confirmation>;
 
@@ -343,7 +343,7 @@ function ScheduleStrip({
       const result =
         row.status === 'active'
           ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
-          : await resumeSchedule(row, Date.now(), confirmOverdueAt);
+          : await resumeSchedule(row, confirmOverdueAt);
       if ('row' in result) {
         setConfirmation(result);
         return;

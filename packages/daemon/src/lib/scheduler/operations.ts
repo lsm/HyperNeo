@@ -49,12 +49,17 @@ const Create = z.object({
 const SelfCreate = Create.pick({ cadence: true, note: true });
 const List = z.object({ target: WorkRefSchema.optional(), scope: z.literal('owner').optional() });
 const ById = z.object({ scheduleId: z.string().min(1) });
+const Resume = ById.extend({ confirmOverdueAt: z.number().int().optional() });
 const Runs = ById.extend({ limit: z.number().int().min(1).max(500).default(100) });
 
 const ScheduleShape = z.object({ id: z.string(), status: z.string() }).passthrough();
 const ScheduleResult = z.union([
   z.object({ ok: z.literal(false), reason: z.string() }),
   z.object({ ok: z.literal(true), schedule: ScheduleShape }),
+]);
+const ResumeResult = z.union([
+  ScheduleResult.options[0].extend({ overdueAt: z.number().optional() }),
+  ScheduleResult.options[1],
 ]);
 const ListFailure = z.object({ ok: z.literal(false), reason: z.string() });
 const Listed = z.object({
@@ -265,9 +270,39 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const pause = changed(superpipe({})('schedule.session.pause'), 'active', (s) =>
     scheduler.pause(s)
   );
-  const resume = changed(superpipe({})('schedule.session.resume'), 'paused', (s) =>
-    scheduler.resume(s)
-  );
+  const resume = byId(superpipe({})('schedule.session.resume'), 'paused')
+    .pipe(
+      (schedule: SessionSchedule, input: z.infer<typeof Resume>, caller: OperationCaller) => {
+        const now = Date.now();
+        const { cadence } = schedule;
+        if (
+          schedule.sourceKind === 'reminder' &&
+          cadence.kind === 'once' &&
+          cadence.at <= now &&
+          (!isLocalUser(caller) || input.confirmOverdueAt !== cadence.at)
+        ) {
+          return {
+            reason: {
+              ok: false as const,
+              reason: 'overdue: confirm this reminder before resuming.',
+              overdueAt: cadence.at,
+            },
+          };
+        }
+        return { value: { schedule, now } };
+      },
+      ['outcome', 'input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
+      ({ schedule, now }: { schedule: SessionSchedule; now: number }) => {
+        const resumed = scheduler.resume(schedule, now);
+        return resumed ? { ok: true as const, schedule: resumed } : BUSY;
+      },
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome');
   const deleteSchedule = (pipeline: PipelineAPI) =>
     pipeline
       .pipe(
@@ -476,12 +511,13 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     }),
     defineOperation({
       name: 'schedule.session.resume',
-      description: 'Resume a paused session schedule from now.',
-      inputSchema: ById,
-      resultSchema: ScheduleResult,
+      description:
+        'Resume a paused session schedule from now. Only a local user can confirm an overdue reminder with confirmOverdueAt matching its original time.',
+      inputSchema: Resume,
+      resultSchema: ResumeResult,
       policy: policy('mutate'),
       execute: async (input, caller) =>
-        (resume as Run)(input, caller) as z.infer<typeof ScheduleResult>,
+        (resume as Run)(input, caller) as z.infer<typeof ResumeResult>,
     }),
     defineOperation({
       name: 'schedule.session.delete',

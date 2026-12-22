@@ -174,7 +174,7 @@ describe('SessionSchedules', () => {
   it.each([true, false])(
     'confirms an overdue one-shot before resuming (inline %s)',
     async (inline) => {
-      const at = Date.now() - 60000;
+      const at = Date.now() + 3600000;
       rows = [
         {
           ...row,
@@ -186,7 +186,10 @@ describe('SessionSchedules', () => {
       ];
       render(<SessionSchedules sessionId="root" inline={inline} />);
       await open();
-      const resume = () => fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+      const resume = () => {
+        request.mockResolvedValueOnce({ ok: false, reason: 'overdue', overdueAt: at });
+        fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
+      };
       const changes = () =>
         request.mock.calls.filter(([, input]) => input.name === 'schedule.session.resume');
       resume();
@@ -194,16 +197,17 @@ describe('SessionSchedules', () => {
       expect(dialog.textContent).toContain('Ship guide');
       expect(dialog.textContent).toContain('Scheduled for');
       expect(dialog.textContent).toContain('Now');
-      expect(changes()).toHaveLength(0);
+      expect(changes()).toHaveLength(1);
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-      expect(changes()).toHaveLength(0);
+      expect(changes()).toHaveLength(1);
       resume();
       fireEvent.click(
         within(await screen.findByRole('dialog')).getByRole('button', { name: 'Resume' })
       );
-      await waitFor(() => expect(changes()).toHaveLength(1));
-      expect(changes()[0][1].input).toEqual({ scheduleId: row.id, confirmOverdueAt: at });
+      await waitFor(() => expect(changes()).toHaveLength(3));
+      expect(changes()[0][1].input).toEqual({ scheduleId: row.id });
+      expect(changes()[2][1].input).toEqual({ scheduleId: row.id, confirmOverdueAt: at });
     }
   );
 

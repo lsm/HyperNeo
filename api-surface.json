@@ -77477,6 +77477,11 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "confirmOverdueAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
           "scheduleId": {
             "minLength": 1,
             "type": "string"
@@ -77497,6 +77502,9 @@
               "ok": {
                 "const": false,
                 "type": "boolean"
+              },
+              "overdueAt": {
+                "type": "number"
               },
               "reason": {
                 "type": "string"
