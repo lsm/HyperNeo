@@ -1,3 +1,4 @@
+import type { GoalReadingSource } from '@hyperneo/shared';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
   GOAL_NEEDS_HUMAN,
@@ -516,6 +517,17 @@ export class GoalRoundRows {
     ).map(readRound);
   }
 
+  readingSources(goalId: string, seqs: readonly number[]): GoalReadingSource[] {
+    return this.db
+      .prepare(
+        `SELECT seq, at, json_extract(detail, '$.stepId') AS stepId,
+         json_extract(detail, '$.outcome') AS outcome, json_extract(detail, '$.handoff') AS handoff
+       FROM goal_events WHERE goal_id = ? AND kind = 'settle'
+         AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq`
+      )
+      .all(goalId, JSON.stringify(seqs)) as GoalReadingSource[];
+  }
+
   eventsAfter(goalId: string, seq: number, at = 0): GoalEvent[] {
     return (
       this.db
@@ -532,6 +544,7 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'get',
   'before',
   'eventsAfter',
+  'readingSources',
   'actFacts',
   'sink',
   'startFacts',
