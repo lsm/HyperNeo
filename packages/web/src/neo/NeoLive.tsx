@@ -17,6 +17,7 @@ import {
 } from '@hyperneo/shared/types/neo-snapshot';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { NeoWakeRow } from './NeoWakeRow.tsx';
+import { GoalPreviewEditor } from './GoalPreviewEditor.tsx';
 import { NeoGoals } from './NeoGoals.tsx';
 import { NeoWorkEmpty } from './NeoWorkEmpty.tsx';
 import { NeoWorkTabs, type NeoWorkTab } from './NeoWorkTabs.tsx';
@@ -291,8 +292,10 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     !workEntries.some((entry) => entry.ask.id === referenced.entry.ask.id)
   )
     workEntries.push(referenced.entry);
+  const [draftingGoal, setDraftingGoal] = useState(false);
   const [workQuery, setWorkQuery] = useState('');
   const [workTab, setWorkTab] = useState<NeoWorkTab>('inbox');
+  const [goalTarget, setGoalTarget] = useState<{ id: string; visit: number } | null>(null);
   const [searchOpen, setSearchOpen] = useState(false);
   const closeSearch = () => {
     setWorkQuery('');
@@ -313,8 +316,10 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setReferenced(null);
     referenceRequest.current = null;
     setCardOpening(false);
+    setDraftingGoal(false);
     setWorkQuery('');
     setSearchOpen(false);
+    setGoalTarget(null);
     setWorkTab('inbox');
     setLoadingHistory(false);
     setChat(null);
@@ -425,6 +430,14 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       onReply={replyToQuestion}
       hideOpenCards={hideOpenCards}
       onDetails={(read) => setCardDetails((known) => ({ ...known, [read.ask.id]: read }))}
+      onOpenGoal={(id) => {
+        if (workBody.current) workBody.current.scrollTop = 0;
+        setCardTarget(null);
+        setWorkQuery('');
+        setSearchOpen(false);
+        setGoalTarget((prev) => ({ id, visit: (prev?.visit ?? 0) + 1 }));
+        setWorkTab('goals');
+      }}
       onReplyAsk={
         ready
           ? () =>
@@ -695,6 +708,32 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const messageCount = publicConversation?.entries.length ?? 0;
   const lastPublicEntry = publicConversation?.entries.at(-1)?.key;
   const connected = connectionState.value === 'connected';
+  const showGoalDraft = !!publicConversation && workTab === 'goals' && draftingGoal && !goalTarget;
+  const showGoals = showTab('goals') && !showGoalDraft;
+  const chatReady = connected && ready && recoveryReady && draftLoadState === 'ready';
+  const canDraftGoal =
+    chatReady &&
+    !quote &&
+    !attachments.files.length &&
+    !attachments.reading &&
+    !previewContext &&
+    !previewCandidate &&
+    !draft &&
+    !inputDraft.content;
+  function prepareGoalMessage(text: string) {
+    if (
+      !canDraftGoal ||
+      liveDraft.current ||
+      inputDraft.content ||
+      currentScope.current !== sceneScope ||
+      liveSession.current !== neo.sessionId
+    )
+      return;
+    captureDraft(text, undefined);
+    setDraftingGoal(false);
+    setScenesOpen(false);
+    footer.current?.querySelector('textarea')?.focus();
+  }
   const firstConnect =
     !connected && getBannerLevel(connectionState.value, reconnectAttemptCount.value) === 'hidden';
 
@@ -927,6 +966,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     referenceRequest.current = ticket;
     setWorkQuery('');
     setSearchOpen(false);
+    setGoalTarget(null);
     setWorkTab('inbox');
     setCardTarget(null);
     setClosedQuestion(null);
@@ -1355,6 +1395,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               sheet={sheet}
               onSelect={(tab) => {
                 if (workBody.current) workBody.current.scrollTop = 0;
+                setGoalTarget(null);
                 setWorkTab(tab);
                 setWorkQuery('');
                 setSearchOpen(false);
@@ -1441,8 +1482,31 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 )}
               </>
             )}
-            {showTab('goals') && (
+            {draftingGoal && neo.sessionId && (
+              <GoalPreviewEditor
+                active={showGoalDraft}
+                sessionId={neo.sessionId}
+                disabled={!chatReady ? 'unavailable' : !canDraftGoal && 'busy'}
+                onCancel={() => setDraftingGoal(false)}
+                onDraft={prepareGoalMessage}
+              />
+            )}
+            {publicConversation && showGoals && (
+              <button
+                type="button"
+                class="mt-2 rounded-lg px-3 py-2 font-medium text-accent hover:bg-fill-soft"
+                onClick={() => {
+                  setGoalTarget(null);
+                  setDraftingGoal(true);
+                }}
+              >
+                {t(draftingGoal ? 'goals.preview.resume' : 'goals.preview.new')}
+              </button>
+            )}
+            {showGoals && (
               <NeoGoals
+                key={goalTarget?.visit ?? 0}
+                initialGoalId={goalTarget?.id}
                 sessionId={neo.sessionId}
                 disabled={!connected || !!neo.busyWork}
                 onAnswer={neo.answerQuestion}

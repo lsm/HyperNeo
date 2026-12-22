@@ -31,3 +31,30 @@ Check the dated handoff in `summary-report-n1-detail.png`.
 Repeat with `summary-report-phone-n1` for the 390px dark view at 125% text.
 Press Enter to expand the reports. Verify the dated original and follow its
 task link to the highlighted deposit record in `report-todo.png`.
+
+Run the same helper with `matter-link-n2` and `matter-link-closed-phone-n2`.
+From Inbox, press Enter on View goal. Check the linked detail ID and title
+focus. Press Enter on Back to goals. Without switching tabs, verify both
+goals are visible and the linked goal has keyboard focus, including the
+archived goal inside the expanded Finished group on a narrow screen.
+
+Repeat with `matter-link-other-n2`. The linked goal belongs to a separate
+session. View goal must still open it by ID. Back must show exactly the two
+original goals without adding the linked goal to this session's list.
+
+Run `editor-n1` and `editor-phone-n1` on a fresh daemon. Cancel a new
+goal, then start again. Switch to Inbox mid-answer and return to Goals.
+Expect the same text and keyboard focus in the unfinished answer.
+Review the target, evidence and limits from the top of the preview.
+Double-click Draft for review. Expect one unsent message, no new goal
+and no automatic work. Inspect `preview.png` at both widths.
+
+Repeat with `editor-linked-phone-n2`. Open View goal from Inbox while partway
+through an answer. Check that the detail takes focus and the editor is hidden.
+Resume draft must restore the unfinished answer and its keyboard focus.
+
+Run `editor-partial-phone-n1` to choose Just one run while typing a condition.
+The unsent task must include that condition. Run `editor-once-n1` to change
+a limit twice and abandon an intermediate edit. Expect focus to return to
+the edit button and the original limit to appear crossed out. The draft
+contains only the last saved limit and the evidence source. No goal starts.

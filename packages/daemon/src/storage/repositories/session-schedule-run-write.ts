@@ -2,7 +2,12 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
-import { MIN_EVERY_MS, nextScheduleRun } from '../../lib/scheduler/session-schedule-cadence.ts';
+import {
+  latestIntervalAt,
+  MIN_EVERY_MS,
+  nextScheduleRun,
+  scheduleRunPeriod,
+} from '../../lib/scheduler/session-schedule-cadence.ts';
 import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
@@ -25,16 +30,12 @@ function nextRunAfter(
   const settled =
     outcome === 'fired' || (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
-  const { cadence, nextRunAt } = schedule;
+  const { cadence, sourceKind } = schedule;
   const anchor =
-    (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder') &&
-    cadence.kind === 'every' &&
-    outcome !== 'progress' &&
-    nextRunAt !== null &&
-    now >= nextRunAt
-      ? now - ((now - nextRunAt) % cadence.everyMs)
+    (sourceKind === 'reminder' || sourceKind === 'direct_reminder') && outcome !== 'progress'
+      ? (latestIntervalAt(schedule, now) ?? now)
       : now;
-  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor);
+  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor, schedule.sourceKind);
   if (next === null || outcome !== 'skipped_unchanged') return next;
   const wait = next - anchor;
   const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);
@@ -151,7 +152,7 @@ export class SessionScheduleRunWriter {
         throw new Error('Direct reminder lost its claim');
       return { outcome: 'target_gone' as const };
     }
-    const slot = schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
+    const slot = scheduleRunPeriod(schedule, now) ?? schedule.nextRunAt;
     const messageId = neoDerivedId(JSON.stringify(['direct_reminder', conversationId, id, slot]));
     const receipt = new NeoPublicationRepository(this.db).append({
       conversationId,

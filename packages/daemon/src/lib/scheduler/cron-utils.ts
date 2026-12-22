@@ -1,4 +1,4 @@
-import { Cron } from 'croner';
+import { Cron, CronPattern } from 'croner';
 
 export function isValidCronExpression(expr: string): boolean {
   try {
@@ -9,12 +9,37 @@ export function isValidCronExpression(expr: string): boolean {
   }
 }
 
-export function getNextRunAt(expr: string, tz = 'UTC', afterMs?: number): number | null {
+function reminderCalendar(expr: string, timezone: string) {
+  const pattern = new CronPattern(expr, timezone, { mode: '5-part' });
+  const values = (field: number[]) =>
+    field.flatMap((enabled, index) => (enabled ? [index] : [])).join(',');
+  const date = expr.trim().split(/\s+/).slice(2);
+  const clock = [values(pattern.minute), values(pattern.hour), ...date].join(' ');
+  return new Cron(clock, { timezone, paused: true, fixedTimeRule: 'no-wildcard' });
+}
+
+export function getNextRunAt(
+  expr: string,
+  tz = 'UTC',
+  afterMs?: number,
+  calendar = false
+): number | null {
   const after = afterMs !== undefined ? new Date(afterMs) : new Date();
   try {
-    const job = new Cron(expr, { timezone: tz, startAt: after });
+    const job = calendar
+      ? reminderCalendar(expr, tz)
+      : new Cron(expr, { timezone: tz, startAt: after });
     const next = job.nextRun(after);
     return next ? next.getTime() : null;
+  } catch {
+    return null;
+  }
+}
+
+export function latestCronAt(expr: string, timezone: string, now: number): number | null {
+  try {
+    const job = reminderCalendar(expr, timezone);
+    return job.previousRuns(1, new Date(now + 1))[0]?.getTime() ?? null;
   } catch {
     return null;
   }
