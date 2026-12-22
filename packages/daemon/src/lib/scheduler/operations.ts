@@ -501,6 +501,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
 
   const remove = deleteSchedule(byId(superpipe({})('schedule.session.delete'), null));
 
+  const refreshReminder = fail('changed: refresh the reminder before ending it.');
   const endReminder = byId(superpipe({})('schedule.reminder.end'), null)
     .pipe(
       (
@@ -514,7 +515,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         schedule.updatedAt === input.updatedAt &&
         schedule.pendingJobId === input.pendingJobId
           ? { value: schedule }
-          : fail('changed: refresh the reminder before ending it.'),
+          : refreshReminder,
       ['outcome', 'input', 'snapshot'],
       'result:outcome'
     )
@@ -525,7 +526,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
           'endReminder',
           schedule
         );
-        return ended ? { ok: true as const, schedule: ended } : BUSY;
+        return ended ? { ok: true as const, schedule: ended } : refreshReminder.reason;
       },
       'outcome',
       'outcome'

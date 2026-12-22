@@ -374,7 +374,10 @@ describe('session schedules', () => {
     });
     expect(pending()).toEqual([]);
     expect(scheduler.repo.listRuns(row.id, 5)).toMatchObject([{ messageId: 'notice' }]);
-    expect(await call(endReminder, input, human)).toMatchObject({ ok: false });
+    expect(await call(endReminder, input, human)).toMatchObject({
+      ok: false,
+      reason: 'changed: refresh the reminder before ending it.',
+    });
     expect(await call('schedule.session.resume', { scheduleId: row.id }, human)).toMatchObject({
       ok: false,
     });
@@ -421,7 +424,10 @@ describe('session schedules', () => {
       expect(await call(endReminder, input, caller)).toMatchObject({ ok: false });
     }
     const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
-    expect(await call(endReminder, input, human)).toMatchObject({ ok: false });
+    expect(await call(endReminder, input, human)).toMatchObject({
+      ok: false,
+      reason: 'changed: refresh the reminder before ending it.',
+    });
     expect(jobs.isClaimCurrent(job.id, job.claimToken)).toBe(true);
     expect(scheduler.repo.get(row.id)?.status).toBe('active');
   });
