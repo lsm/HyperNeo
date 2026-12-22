@@ -159,6 +159,34 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toHaveLength(1);
   });
 
+  test('a failed interval commit leaves no publication when retry crosses slots', async () => {
+    const { schedule, job, post } = create('direct_reminder', owner, true);
+    db.exec(
+      "CREATE TRIGGER fail_next BEFORE UPDATE OF next_run_at ON session_schedules BEGIN SELECT RAISE(ABORT, 'advance failed'); END"
+    );
+    await expect(post()).rejects.toThrow('advance failed');
+    expect(publications()).toHaveLength(0);
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toHaveLength(0);
+    db.exec('DROP TRIGGER fail_next');
+    const slot = at + 300000;
+    const retry = () =>
+      gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        slot + 10000
+      );
+    expect(await retry()).toMatchObject({ outcome: 'fired', created: true });
+    expect(await retry()).toEqual({ outcome: 'superseded' });
+    const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
+    expect(publications()).toEqual([{ publication_id: id }]);
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
+      expect.objectContaining({ periodAt: slot, dueAt: at, messageId: id }),
+    ]);
+  });
+
   test('the previous owner cannot receive notifications after a conversation reset', async () => {
     const { post } = create();
     db.exec('DELETE FROM neo_conversation');
