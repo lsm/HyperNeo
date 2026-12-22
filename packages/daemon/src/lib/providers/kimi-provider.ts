@@ -2,7 +2,6 @@ import { getProviderConfig } from '../config-file.ts';
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
 import type {
-  CuratedModel,
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
@@ -13,9 +12,9 @@ import type {
   ProviderUsageResult,
   UsageWindow,
 } from '@hyperneo/shared/provider';
-import { ApiKeyProvider } from './shared/api-key-provider.ts';
+import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
 import { buildModelListUrl, fetchRemoteModelList } from './shared/model-list.js';
-import { ProviderDiscoveryCache, providerDiscoveryFingerprint } from './shared/discovery-cache.js';
+import { providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
 function normalizeBaseUrl(url: string): string {
@@ -204,7 +203,7 @@ function parseKimiUsageWindows(payload: unknown): UsageWindow[] {
   return windows.filter((window): window is UsageWindow => window !== null);
 }
 
-export class KimiProvider extends ApiKeyProvider implements Provider {
+export class KimiProvider extends CuratedModelsProvider implements Provider {
   readonly id = 'kimi';
   readonly displayName = 'Kimi (Moonshot AI)';
   protected readonly missingKeyMessage =
@@ -347,9 +346,6 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
   ];
 
   private defaultRegion: KimiRegion = 'china';
-  private curatedModels: CuratedModel[] | undefined;
-
-  private readonly discoveryCache = new ProviderDiscoveryCache();
 
   constructor(
     env: NodeJS.ProcessEnv = process.env,
@@ -369,10 +365,6 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
       this.discoveryCache.clear();
     }
     this.defaultRegion = region;
-  }
-
-  clearModelCache(): void {
-    this.discoveryCache.clear();
   }
 
   getDefaultRegion(): KimiRegion {
@@ -543,24 +535,13 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     };
   }
 
-  setCuratedModels(models: CuratedModel[] | undefined): void {
-    this.curatedModels = models;
-  }
-
-  isCuratedModelVisible(modelId: string): boolean {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    return !discovered?.length || discovered.some((model) => model.id === modelId);
-  }
-
   getServedModels(): ModelInfo[] {
     return this.forServingRegion(KimiProvider.MODELS);
   }
 
   getCachedModels(): ModelInfo[] | null {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    if (discovered?.length) return this.forServingRegion(discovered);
-    if (!this.curatedModels?.length) return null;
-    return this.forServingRegion(this.mergeCuratedModels(KimiProvider.KNOWN_MODELS));
+    const models = this.cachedModels(KimiProvider.KNOWN_MODELS);
+    return models && this.forServingRegion(models);
   }
 
   private static k2Point7Profile<T extends ModelInfo>(model: T): T {
@@ -583,21 +564,6 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     );
   }
 
-  private mergeCuratedModels(models: ModelInfo[]): ModelInfo[] {
-    if (!this.curatedModels?.length) return models;
-    const merged = [...models];
-    const present = new Set(merged.map((model) => model.id));
-    for (const curated of this.curatedModels) {
-      if (!this.ownsModel(curated.id)) continue;
-      const info = this.toRemoteModelInfo({ id: curated.id, name: curated.name });
-      if (info && !present.has(info.id)) {
-        merged.push(info);
-        present.add(info.id);
-      }
-    }
-    return merged;
-  }
-
   getDiscoveryEndpointFingerprint(discoveryBaseUrl?: string): string {
     const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
     const explicitBaseUrl = discoveryBaseUrl ?? kimiBaseUrl;
@@ -607,7 +573,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     });
   }
 
-  private discoveryFingerprint(): string {
+  protected discoveryFingerprint(): string {
     return providerDiscoveryFingerprint({
       region: getProviderConfig(this.env).kimiRegion ?? this.defaultRegion,
       baseUrl: this.resolveModelListBaseUrl(),
@@ -824,7 +790,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     return KimiProvider.getOpenAiBaseUrlForRegion(region);
   }
 
-  private toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo | null {
+  protected toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo | null {
     const normalized = KimiProvider.normalizeKimiModelId(model.id);
     const exactMatch = KimiProvider.KNOWN_MODELS.find((candidate) => {
       const identifiers = [

@@ -1,7 +1,6 @@
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
 import type {
-  CuratedModel,
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
@@ -10,17 +9,13 @@ import type {
   ProviderSessionConfig,
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
-import { ApiKeyProvider } from './shared/api-key-provider.ts';
+import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
 import { fetchRemoteModelList, type RemoteModel } from './shared/model-list.js';
-import {
-  mergeDiscoveredModels,
-  ProviderDiscoveryCache,
-  providerDiscoveryFingerprint,
-} from './shared/discovery-cache.js';
+import { mergeDiscoveredModels, providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { deepseekBalances } from './deepseek-balance.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
-export class DeepSeekProvider extends ApiKeyProvider implements Provider {
+export class DeepSeekProvider extends CuratedModelsProvider implements Provider {
   readonly id = 'deepseek';
   readonly displayName = 'DeepSeek';
   protected readonly missingKeyMessage = 'Set DEEPSEEK_API_KEY to enable DeepSeek models.';
@@ -68,13 +63,7 @@ export class DeepSeekProvider extends ApiKeyProvider implements Provider {
     },
   ];
 
-  private curatedModels: CuratedModel[] | undefined;
-  private readonly discoveryCache = new ProviderDiscoveryCache();
   private static readonly DISCOVERED_MODEL_CONTEXT_WINDOW = 128_000;
-
-  clearModelCache(): void {
-    this.discoveryCache.clear();
-  }
 
   protected envApiKey(): string | undefined {
     return this.env.DEEPSEEK_API_KEY;
@@ -107,38 +96,11 @@ export class DeepSeekProvider extends ApiKeyProvider implements Provider {
     return models;
   }
 
-  setCuratedModels(models: CuratedModel[] | undefined): void {
-    this.curatedModels = models;
-  }
-
-  isCuratedModelVisible(modelId: string): boolean {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    return !discovered?.length || discovered.some((model) => model.id === modelId);
-  }
-
   getCachedModels(): ModelInfo[] | null {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    if (discovered?.length) return discovered;
-    if (!this.curatedModels?.length) return null;
-    return this.mergeCuratedModels(DeepSeekProvider.MODELS);
+    return this.cachedModels(DeepSeekProvider.MODELS);
   }
 
-  private mergeCuratedModels(models: ModelInfo[]): ModelInfo[] {
-    if (!this.curatedModels?.length) return models;
-    const merged = [...models];
-    const present = new Set(merged.map((model) => model.id));
-    for (const curated of this.curatedModels) {
-      if (!this.ownsModel(curated.id)) continue;
-      const info = this.toRemoteModelInfo({ id: curated.id, name: curated.name });
-      if (info && !present.has(info.id)) {
-        merged.push(info);
-        present.add(info.id);
-      }
-    }
-    return merged;
-  }
-
-  private discoveryFingerprint(): string {
+  protected discoveryFingerprint(): string {
     return providerDiscoveryFingerprint({
       baseUrl: DeepSeekProvider.MODEL_LIST_URL,
       credentialKey: this.getApiKey(),
@@ -193,7 +155,7 @@ export class DeepSeekProvider extends ApiKeyProvider implements Provider {
     return this.mergeCuratedModels(discovered);
   }
 
-  private toRemoteModelInfo(model: RemoteModel): ModelInfo {
+  protected toRemoteModelInfo(model: RemoteModel): ModelInfo {
     const staticModel = DeepSeekProvider.MODELS.find(
       (candidate) => candidate.id === DeepSeekProvider.resolveModelId(model.id)
     );
