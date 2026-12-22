@@ -3,9 +3,27 @@ import { useRef, useState } from 'preact/hooks';
 import { t } from '../lib/i18n/index.ts';
 import { neoCardClass, neoFooterClass, neoPlainClass, neoPrimaryClass } from './NeoCardParts.tsx';
 
+export type GoalSuggestion = { source: string; title: string; doneTest?: string };
+
+export function goalFromMessage(source: string): GoalSuggestion | undefined {
+  const line = source.trim();
+  if (/[\r\n]/.test(line)) return;
+  const split = line.search(/ until /i);
+  if (split < 0) return;
+  const title = line.slice(0, split).trim();
+  const doneTest = line.slice(split + ' until '.length).trim();
+  const action = /^(?:please +)?keep +(.+)$/i.exec(title)?.[1];
+  if (!action || !doneTest) return;
+  if (/^(?:reminding|notifying|telling|alerting|pinging|sending|posting|emailing)\b/i.test(action))
+    return;
+  if (/^(?:(?:a|an|my|the) +)?(?:alarms?|reminders?|notifications?)\b/i.test(action)) return;
+  return { source, title, doneTest };
+}
+
 type Field = keyof GoalDraftFields;
 type Props = {
   sessionId: string;
+  suggestion?: GoalSuggestion;
   matter?: NonNullable<Parameters<typeof previewGoal>[0]['entry']>;
   progressChanged?: boolean;
   active: boolean;
@@ -22,6 +40,7 @@ const focus = (node: HTMLElement | null) => node?.focus();
 
 export function GoalPreviewEditor({
   sessionId,
+  suggestion,
   matter,
   progressChanged,
   active,
@@ -31,7 +50,8 @@ export function GoalPreviewEditor({
   onDraft,
 }: Props) {
   const [draft, setDraft] = useState<Partial<GoalDraftFields>>(() => ({
-    title: matter?.matter.title,
+    title: matter?.matter.title ?? suggestion?.title,
+    doneTest: suggestion?.doneTest,
     firstAction: t('goals.default.firstAction'),
     resources: t('goals.default.resources'),
     limits: t('goals.default.limits'),

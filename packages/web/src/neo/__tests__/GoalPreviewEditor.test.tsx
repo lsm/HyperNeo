@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { GoalPreviewEditor } from '../GoalPreviewEditor.tsx';
+import { GoalPreviewEditor, goalFromMessage } from '../GoalPreviewEditor.tsx';
 
 afterEach(cleanup);
 
@@ -26,6 +26,44 @@ function preview() {
 }
 
 describe('GoalPreviewEditor', () => {
+  it.each([
+    'Train one round',
+    'Tell me every morning',
+    'Keep reminding me every morning until Friday',
+    'Keep sending a reminder every morning until Friday',
+    'Keep sending weekly updates until December',
+    'Keep an alarm set until noon',
+    'Keep training until ',
+    'Keep training until the target holds\nDo not change data',
+  ])('does not offer a goal for %s', (message) => {
+    expect(goalFromMessage(message)).toBeUndefined();
+  });
+
+  it('keeps a real outcome when the metric concerns notifications', () => {
+    expect(goalFromMessage('Keep reducing notification lag until p95 is below 1s')?.doneTest).toBe(
+      'p95 is below 1s'
+    );
+  });
+
+  it('asks only for missing evidence when chat includes the finish condition', () => {
+    const source = 'Keep training until error falls below 5%';
+    const onDraft = vi.fn();
+    render(
+      <GoalPreviewEditor
+        active
+        sessionId="owner"
+        disabled={false}
+        suggestion={goalFromMessage(source)}
+        onCancel={vi.fn()}
+        onDraft={onDraft}
+      />
+    );
+    fill('Where to check the result', 'Evaluation log');
+    expect(screen.getByText('Keep training')).toBeTruthy();
+    expect(screen.getByText('error falls below 5%')).toBeTruthy();
+    expect(onDraft).not.toHaveBeenCalled();
+  });
+
   it('keeps the result and the limits in a single unsent draft', () => {
     const props = setup();
     preview();
