@@ -132,6 +132,11 @@ async function verify() {
     assert.equal(retained().outcome, null);
     assert.equal(parked()?.status, 'pending');
     console.log('PASS: 35 paused minutes left the unbound input pending');
+    const ended = await invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.session.update', { ownerSessionId: root, goalId: unbound.id, status: 'archived' }, caller);
+    assert(ended.kind === 'completed' && ended.value.accepted, JSON.stringify(ended));
+    await until(() => retained().outcome !== null, 'archiving refuses the unbound input without waiting for startup');
+    assert.deepEqual(JSON.parse(retained().outcome!), {failure: 'The goal has ended.', notSent: true});
+    console.log('PASS: archived goal refused pending input before worker startup');
     await app.jobProcessor.stop();
     await workerSession.stateManager.setIdle();
     const steps = new GoalStepRepository(db());

@@ -525,6 +525,21 @@ describe('queued goal follow-ups', () => {
       notSent: true,
     });
     expect(h.reports).toHaveLength(1);
+    for (const status of ['archived', 'completed'] as const) {
+      await h.delivery.accept(
+        { todoId: todo.id, message: status, continuation: true },
+        caller.sessionId,
+        caller
+      );
+      goals.update(goals.get(goal.id)!, { status }, Date.now());
+      await h.tick();
+      expect(
+        h.inputs.list(todo.id).find((input) => input.message === status)?.outcome
+      ).toMatchObject({
+        failure: 'The goal has ended.',
+        notSent: true,
+      });
+    }
   });
 
   test.each(['paused', 'archived', 'revised'])('%s before delivery', async (status) => {
