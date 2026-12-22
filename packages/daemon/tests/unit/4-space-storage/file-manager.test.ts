@@ -66,17 +66,13 @@ describe('FileManager (Unit)', () => {
     });
 
     it('should allow paths within workspace', async () => {
-      await expect(fileManager.pathExists('test.txt')).resolves.toBe(true);
+      expect((await fileManager.readFile('test.txt')).content).toBe('content');
     });
 
     it('should allow nested paths within workspace', async () => {
       await mkdir(join(testWorkspace, 'deep', 'nested', 'dir'), { recursive: true });
       await writeFile(join(testWorkspace, 'deep', 'nested', 'dir', 'file.txt'), 'content');
-      await expect(fileManager.pathExists('deep/nested/dir/file.txt')).resolves.toBe(true);
-    });
-
-    it('should handle pathExists for traversal attempt gracefully', async () => {
-      await expect(fileManager.pathExists('../../../etc/passwd')).resolves.toBe(false);
+      expect((await fileManager.readFile('deep/nested/dir/file.txt')).content).toBe('content');
     });
   });
 
@@ -288,175 +284,13 @@ describe('FileManager (Unit)', () => {
     });
   });
 
-  describe('getFileTree', () => {
-    beforeEach(async () => {
-      await writeFile(join(testWorkspace, 'file1.txt'), 'content1');
-      await writeFile(join(testWorkspace, 'file2.md'), 'content2');
-      await mkdir(join(testWorkspace, 'dir1'), { recursive: true });
-      await mkdir(join(testWorkspace, 'dir1', 'subdir'), { recursive: true });
-      await writeFile(join(testWorkspace, 'dir1', 'subdir', 'nested.txt'), 'nested');
-      await writeFile(join(testWorkspace, 'dir1', 'file.txt'), 'dirfile');
-    });
-
-    it('should return tree structure for directory', async () => {
-      const tree = await fileManager.getFileTree('.');
-
-      expect(tree.type).toBe('directory');
-      expect(tree.children).toBeDefined();
-      expect(tree.children!.length).toBeGreaterThan(0);
-    });
-
-    it('should return file node for file', async () => {
-      const tree = await fileManager.getFileTree('file1.txt');
-
-      expect(tree.type).toBe('file');
-      expect(tree.name).toBe('file1.txt');
-      expect(tree.children).toBeUndefined();
-    });
-
-    it('names and paths nested directories by their relative path', async () => {
-      const tree = await fileManager.getFileTree('.');
-
-      const dir1 = tree.children!.find((c) => c.name === 'dir1')!;
-      expect(dir1.path).toBe('dir1');
-      expect(dir1.children!.map((c) => [c.name, c.path, c.type])).toEqual([
-        ['subdir', join('dir1', 'subdir'), 'directory'],
-        ['file.txt', join('dir1', 'file.txt'), 'file'],
-      ]);
-      expect(dir1.children![0].children).toEqual([
-        { name: 'nested.txt', path: join('dir1', 'subdir', 'nested.txt'), type: 'file' },
-      ]);
-    });
-
-    it('should respect max depth', async () => {
-      const tree = await fileManager.getFileTree('.', 1);
-
-      const dir1 = tree.children?.find((c) => c.name === 'dir1');
-      expect(dir1).toBeDefined();
-
-      expect(dir1!.children).toEqual([]);
-    });
-
-    it('should skip hidden files', async () => {
-      await writeFile(join(testWorkspace, '.hidden'), 'secret');
-
-      const tree = await fileManager.getFileTree('.');
-      expect(tree.children?.some((c) => c.name === '.hidden')).toBe(false);
-    });
-
-    it('should skip common ignore patterns', async () => {
-      await mkdir(join(testWorkspace, 'node_modules'), { recursive: true });
-      await mkdir(join(testWorkspace, 'dist'), { recursive: true });
-      await mkdir(join(testWorkspace, 'build'), { recursive: true });
-      await mkdir(join(testWorkspace, 'coverage'), { recursive: true });
-
-      const tree = await fileManager.getFileTree('.');
-
-      expect(tree.children?.some((c) => c.name === 'node_modules')).toBe(false);
-      expect(tree.children?.some((c) => c.name === 'dist')).toBe(false);
-      expect(tree.children?.some((c) => c.name === 'build')).toBe(false);
-      expect(tree.children?.some((c) => c.name === 'coverage')).toBe(false);
-    });
-
-    it('should sort directories before files', async () => {
-      const tree = await fileManager.getFileTree('.');
-
-      const children = tree.children || [];
-      const types = children.map((c) => c.type);
-
-      const firstDirIdx = types.indexOf('directory');
-      const firstFileIdx = types.indexOf('file');
-
-      if (firstDirIdx !== -1 && firstFileIdx !== -1) {
-        expect(firstDirIdx).toBeLessThan(firstFileIdx);
-      }
-    });
-
-    it('should throw error for non-existent path', async () => {
-      await expect(fileManager.getFileTree('nonexistent')).rejects.toThrow('Path not found');
-    });
-
-    it('should handle nested directories with sufficient depth', async () => {
-      const tree = await fileManager.getFileTree('.', 5);
-
-      const dir1 = tree.children?.find((c) => c.name === 'dir1');
-      expect(dir1).toBeDefined();
-      expect(dir1!.type).toBe('directory');
-      expect(dir1!.children).toBeDefined();
-
-      const subdir = dir1!.children?.find((c) => c.name === 'subdir');
-      expect(subdir).toBeDefined();
-    });
-
-    it('should use workspace name for root directory', async () => {
-      const tree = await fileManager.getFileTree('.');
-      expect(tree.name).toBe(testWorkspace.split('/').pop());
-    });
-
-    it('should use default max depth of 3', async () => {
-      await mkdir(join(testWorkspace, 'a', 'b', 'c', 'd'), { recursive: true });
-      await writeFile(join(testWorkspace, 'a', 'b', 'c', 'd', 'deep.txt'), 'very deep');
-
-      const tree = await fileManager.getFileTree('.');
-
-      const a = tree.children?.find((c) => c.name === 'a');
-      expect(a).toBeDefined();
-
-      if (a?.children?.[0]?.children?.[0]?.children) {
-        expect(a.children[0].children[0].children).toEqual([]);
-      }
-    });
-
-    it('should handle currentDepth parameter internally', async () => {
-      const tree = await fileManager.getFileTree('.', 2);
-
-      const dir1 = tree.children?.find((c) => c.name === 'dir1');
-      expect(dir1).toBeDefined();
-
-      const subdir = dir1?.children?.find((c) => c.name === 'subdir');
-      expect(subdir).toBeDefined();
-
-      expect(subdir?.children).toEqual([]);
-    });
-  });
-
-  describe('pathExists', () => {
-    beforeEach(async () => {
-      await writeFile(join(testWorkspace, 'exists.txt'), 'content');
-      await mkdir(join(testWorkspace, 'dir'), { recursive: true });
-    });
-
-    it('should return true for existing file', async () => {
-      expect(await fileManager.pathExists('exists.txt')).toBe(true);
-    });
-
-    it('should return true for existing directory', async () => {
-      expect(await fileManager.pathExists('dir')).toBe(true);
-    });
-
-    it('should return false for non-existent path', async () => {
-      expect(await fileManager.pathExists('nonexistent.txt')).toBe(false);
-    });
-
-    it('should return false for path traversal attempts', async () => {
-      expect(await fileManager.pathExists('../../../etc/passwd')).toBe(false);
-    });
-
-    it('should return true for nested paths', async () => {
-      await mkdir(join(testWorkspace, 'dir', 'nested'), { recursive: true });
-      await writeFile(join(testWorkspace, 'dir', 'nested', 'file.txt'), 'content');
-
-      expect(await fileManager.pathExists('dir/nested/file.txt')).toBe(true);
-    });
-  });
-
   describe('edge cases', () => {
     it('should handle files with special characters in name', async () => {
       await writeFile(join(testWorkspace, 'file with spaces.txt'), 'content');
       await writeFile(join(testWorkspace, 'file-with-dashes.txt'), 'content');
 
-      expect(await fileManager.pathExists('file with spaces.txt')).toBe(true);
-      expect(await fileManager.pathExists('file-with-dashes.txt')).toBe(true);
+      expect((await fileManager.readFile('file with spaces.txt')).content).toBe('content');
+      expect((await fileManager.readFile('file-with-dashes.txt')).content).toBe('content');
     });
 
     it('should handle empty files', async () => {
@@ -488,8 +322,6 @@ describe('FileManager (Unit)', () => {
       const deepPath = join(testWorkspace, 'a', 'b', 'c', 'd', 'e');
       await mkdir(deepPath, { recursive: true });
       await writeFile(join(deepPath, 'deep.txt'), 'very deep');
-
-      expect(await fileManager.pathExists('a/b/c/d/e/deep.txt')).toBe(true);
 
       const result = await fileManager.readFile('a/b/c/d/e/deep.txt');
       expect(result.content).toBe('very deep');
@@ -524,31 +356,6 @@ describe('FileManager (Unit)', () => {
       expect(dir!.type).toBe('directory');
       expect(dir!.size).toBeUndefined();
       expect(dir!.mtime).toBeDefined();
-    });
-  });
-
-  describe('FileTree structure', () => {
-    beforeEach(async () => {
-      await writeFile(join(testWorkspace, 'file.txt'), 'content');
-      await mkdir(join(testWorkspace, 'dir'), { recursive: true });
-    });
-
-    it('should return correct FileTree for file', async () => {
-      const tree = await fileManager.getFileTree('file.txt');
-
-      expect(tree.name).toBe('file.txt');
-      expect(tree.path).toBe('file.txt');
-      expect(tree.type).toBe('file');
-      expect(tree.children).toBeUndefined();
-    });
-
-    it('should return correct FileTree for directory', async () => {
-      const tree = await fileManager.getFileTree('dir');
-
-      expect(tree.name).toBe('dir');
-      expect(tree.path).toBe('dir');
-      expect(tree.type).toBe('directory');
-      expect(tree.children).toEqual([]);
     });
   });
 });

@@ -3045,34 +3045,6 @@ describe('AgentSession', () => {
       expect(result).toEqual(mockResult);
     });
 
-    it('getMcpServerStatus should delegate to sdkRuntimeConfig', async () => {
-      const mockStatus = [{ name: 'server1', status: 'connected' }];
-      const getMcpServerStatusSpy = mock(async () => mockStatus);
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).sdkRuntimeConfig = {
-        getMcpServerStatus: getMcpServerStatusSpy,
-      };
-
-      const result = await agentSession.getMcpServerStatus();
-
-      expect(getMcpServerStatusSpy).toHaveBeenCalled();
-      expect(result).toEqual(mockStatus);
-    });
-
-    it('updateToolsConfig should delegate to sdkRuntimeConfig', async () => {
-      const mockResult = { success: true };
-      const updateToolsConfigSpy = mock(async () => mockResult);
-      // biome-ignore lint: test mock access
-      (agentSession as unknown as Record<string, unknown>).sdkRuntimeConfig = {
-        updateToolsConfig: updateToolsConfigSpy,
-      };
-
-      const result = await agentSession.updateToolsConfig({ allowedTools: ['tool1'] });
-
-      expect(updateToolsConfigSpy).toHaveBeenCalledWith({ allowedTools: ['tool1'] });
-      expect(result).toEqual(mockResult);
-    });
-
     it('handleQueryTrigger should delegate to queryModeHandler', async () => {
       const mockResult = { success: true, messageCount: 1 };
       const handleQueryTriggerSpy = mock(async () => mockResult);

@@ -276,7 +276,6 @@ export class FileIndex {
   private ready = false;
   private scanning = false;
   private pollTimer: ReturnType<typeof setInterval> | null = null;
-  private extraPatterns: IgnorePattern[] = [];
   private readonly pollInterval: number;
   private readonly caseSensitive: boolean;
 
@@ -318,8 +317,6 @@ export class FileIndex {
       return;
     }
 
-    const active = [...patterns, ...this.extraPatterns];
-
     for (const entry of entries) {
       const absPath = join(absDir, entry.name);
       const relPath = toPosix(relative(this.workspacePath!, absPath));
@@ -330,7 +327,7 @@ export class FileIndex {
         try {
           const targetStat = await stat(absPath);
           const symType = targetStat.isDirectory() ? 'folder' : 'file';
-          if (shouldIgnore(relPath, symType === 'folder', active)) continue;
+          if (shouldIgnore(relPath, symType === 'folder', patterns)) continue;
           seen.add(relPath);
           if (!this.cache.has(relPath)) {
             this.cache.set(relPath, { path: relPath, name: entry.name, type: symType });
@@ -340,7 +337,7 @@ export class FileIndex {
       }
 
       const isDir = entry.isDirectory();
-      if (shouldIgnore(relPath, isDir, active)) continue;
+      if (shouldIgnore(relPath, isDir, patterns)) continue;
 
       seen.add(relPath);
 
@@ -433,15 +430,6 @@ export class FileIndex {
 
   size(): number {
     return this.cache.size;
-  }
-
-  setIgnorePatterns(patterns: string[]): void {
-    this.extraPatterns = parseGitignoreLines(patterns, '', this.caseSensitive);
-    for (const [key, entry] of this.cache) {
-      if (shouldIgnore(entry.path, entry.type === 'folder', this.extraPatterns)) {
-        this.cache.delete(key);
-      }
-    }
   }
 
   dispose(): void {

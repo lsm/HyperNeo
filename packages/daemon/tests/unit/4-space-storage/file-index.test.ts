@@ -748,50 +748,6 @@ describe('FileIndex (Unit)', () => {
     });
   });
 
-  describe('setIgnorePatterns', () => {
-    it('applies extra patterns on subsequent init', async () => {
-      await writeFile(join(workspace, 'secret.key'), '');
-      await writeFile(join(workspace, 'app.ts'), '');
-
-      idx = new FileIndex(workspace, NO_POLL);
-      idx.setIgnorePatterns(['*.key']);
-      await idx.init();
-
-      expect(idx.search('secret.key')).toEqual([]);
-      expect(idx.search('app.ts').length).toBeGreaterThan(0);
-    });
-
-    it('immediately re-filters cache when called after init', async () => {
-      await writeFile(join(workspace, 'secret.key'), '');
-      await writeFile(join(workspace, 'app.ts'), '');
-
-      idx = new FileIndex(workspace, NO_POLL);
-      await idx.init();
-
-      expect(idx.search('secret.key').length).toBeGreaterThan(0);
-      expect(idx.search('app.ts').length).toBeGreaterThan(0);
-
-      idx.setIgnorePatterns(['*.key']);
-
-      expect(idx.search('secret.key')).toEqual([]);
-      expect(idx.search('app.ts').length).toBeGreaterThan(0);
-    });
-
-    it('refresh also removes entries matching patterns set after init', async () => {
-      await writeFile(join(workspace, 'secret.key'), '');
-      await writeFile(join(workspace, 'app.ts'), '');
-
-      idx = new FileIndex(workspace, NO_POLL);
-      await idx.init();
-
-      idx.setIgnorePatterns(['*.key']);
-
-      await (idx as unknown as { runRefresh(): Promise<void> }).runRefresh();
-
-      expect(idx.search('secret.key')).toEqual([]);
-    });
-  });
-
   describe('path traversal prevention', () => {
     it('does not index paths outside the workspace', async () => {
       await writeFile(join(workspace, 'safe.ts'), '');

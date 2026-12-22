@@ -31,12 +31,6 @@ interface ConfigUpdateResult {
   error?: string;
 }
 
-interface McpServerStatus {
-  name: string;
-  status: string;
-  error?: string;
-}
-
 export class SDKRuntimeConfig {
   constructor(private ctx: SDKRuntimeConfigContext) {}
 
@@ -128,49 +122,6 @@ export class SDKRuntimeConfig {
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
       logger.error('Failed to set permission mode:', error);
-      return { success: false, error: errorMessage };
-    }
-  }
-
-  async getMcpServerStatus(): Promise<McpServerStatus[]> {
-    const { logger, queryObject, firstMessageReceived } = this.ctx;
-
-    if (!queryObject || !firstMessageReceived) {
-      return [];
-    }
-
-    try {
-      if (queryObject.mcpServerStatus) {
-        const status = await queryObject.mcpServerStatus();
-        return status as McpServerStatus[];
-      }
-      return [];
-    } catch (error) {
-      logger.warn('Failed to get MCP server status:', error);
-      return [];
-    }
-  }
-
-  async updateToolsConfig(tools: Session['config']['tools']): Promise<ConfigUpdateResult> {
-    const { session, db, internalEventBus, logger } = this.ctx;
-
-    try {
-      const newConfig = { ...session.config, tools };
-      session.config = newConfig;
-      await db.updateSession(session.id, { config: newConfig });
-
-      await this.refreshContextUsage();
-
-      await internalEventBus.publish('session.updated', {
-        sessionId: session.id,
-        source: 'config',
-        session: { config: session.config },
-      });
-
-      return { success: true };
-    } catch (error) {
-      const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-      logger.error('Failed to update tools config:', error);
       return { success: false, error: errorMessage };
     }
   }
