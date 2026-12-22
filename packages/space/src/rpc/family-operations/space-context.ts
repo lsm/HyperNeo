@@ -26,7 +26,7 @@ import type { EvolutionEpisodeService } from '../../evolution/episode-service.ts
 import type { EvolutionScopeService } from '../../evolution/scope-service.ts';
 import type { GoalAutomationService } from '../../goals/automation-service.ts';
 import type { SpaceGoalService } from '../../goals/service.ts';
-import type { ReplyRoutingRegistry } from '../../../../daemon/src/lib/messaging/reply-routing-registry.ts';
+import type { ReplyRoutingRegistry } from '../../messaging/reply-routing-registry.ts';
 import type { ScheduleService } from '../../../../daemon/src/lib/schedule/schedule-service.ts';
 import type { SpaceRuntimeService } from '../../runtime/space-runtime-service.ts';
 import type { TaskAgentManager } from '../../runtime/task-agent-manager.ts';

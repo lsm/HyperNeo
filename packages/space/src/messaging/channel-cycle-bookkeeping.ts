@@ -1,8 +1,11 @@
 import {
   DEAD_LOOP_THRESHOLD,
   DEAD_LOOP_WINDOW_MS,
-} from '../../storage/repositories/channel-cycle-repository.ts';
-import type { DaemonInternalEventMap, InternalEventPayload } from '../internal-event-bus.ts';
+} from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import type {
+  DaemonInternalEventMap,
+  InternalEventPayload,
+} from '../../../daemon/src/lib/internal-event-bus.ts';
 import type { ChannelRouterConfig } from './channel-router.ts';
 
 export function isDeadLoopReached(

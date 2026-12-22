@@ -1,9 +1,12 @@
 import { generateUUID } from '@hyperneo/shared';
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { AgentSession } from '../agent/agent-session.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { wrapSessionContent } from './session-envelope.ts';
+import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { wrapSessionContent } from '../../../daemon/src/lib/messaging/session-envelope.ts';
 
 export interface SessionMessageSendRow {
   status: string;

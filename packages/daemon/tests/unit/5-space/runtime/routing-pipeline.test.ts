@@ -3,13 +3,13 @@ import {
   type ResolveNodeAgentTargetsInput,
   type ResolveNodeAgentTargetsOutcome,
   resolveNodeAgentTargets,
-} from '../../../../src/lib/messaging/routing-gates';
+} from '../../../../../space/src/messaging/routing-gates';
 import {
   type AgentMessageRoutingDecision,
   type AgentMessageRoutingInput,
   classifyAgentMessageRouting,
   isGenericAddress,
-} from '../../../../src/lib/messaging/routing-pipeline';
+} from '../../../../../space/src/messaging/routing-pipeline';
 
 const noPermittedReason = `No permitted targets for agent 'coder' in the declared channel topology.`;
 const unknownGhostReason =

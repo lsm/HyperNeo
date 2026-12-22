@@ -1,14 +1,14 @@
 import { generateUUID, type WorkflowChannel } from '@hyperneo/shared';
-import type { ActorResolver } from '../../../../messaging/src/contracts.ts';
-import type { ActorRef, MessageRecord } from '../../../../messaging/src/types.ts';
-import type { SessionTarget } from '../session-resolution/target.ts';
-import type { NodeExecutionRepository } from '../../storage/repositories/node-execution-repository.ts';
-import { Logger } from '../logger.ts';
+import type { ActorResolver } from '../../../messaging/src/contracts.ts';
+import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
+import type { SessionTarget } from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { gatherPeerSnapshot } from './agent-message-peers.ts';
-import { ChannelResolver } from './channel-resolver.ts';
+import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
 import { ActivationError, type ChannelRouter } from './channel-router.ts';
 import { buildDataAppendix, deliverSingleTarget } from './delivery-door.ts';
-import { formatAgentMessage } from './envelope.ts';
+import { formatAgentMessage } from '../../../daemon/src/lib/messaging/envelope.ts';
 import { deliverGenericMessage } from './generic-address-delivery.ts';
 import {
   type AgentMessageResult,

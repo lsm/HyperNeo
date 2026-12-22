@@ -190,9 +190,6 @@
   "packages/daemon/src/lib/mcp/mcp-import-service.ts": {
     "io": 4
   },
-  "packages/daemon/src/lib/messaging/session-message-delivery.ts": {
-    "db": 2
-  },
   "packages/daemon/src/lib/neo/folder.ts": {
     "io": 1
   },
@@ -833,6 +830,9 @@
   },
   "packages/space/src/managers/space-manager.ts": {
     "db": 8
+  },
+  "packages/space/src/messaging/session-message-delivery.ts": {
+    "db": 2
   },
   "packages/space/src/rpc/evolution-handlers.ts": {
     "db": 2
