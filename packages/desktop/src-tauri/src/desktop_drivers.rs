@@ -2198,6 +2198,44 @@ impl Drivers {
 mod peer_tests {
     use super::*;
 
+    #[tokio::test]
+    async fn shared_loop_checks_each_stream_before_dispatch() {
+        use tokio::io::{duplex, AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+
+        struct Handler(std::sync::atomic::AtomicUsize);
+        impl host::Handler<DuplexStream> for Handler {
+            fn admit(&self, _: &DuplexStream) -> bool {
+                self.0.fetch_add(1, Ordering::Relaxed) == 1
+            }
+
+            async fn request(&self, request: Request, _: Instant) -> Result<Value> {
+                assert_eq!(self.0.load(Ordering::Relaxed), 2);
+                Ok(json!(request.action))
+            }
+
+            fn disconnected(&self, _: (String, String)) {
+                panic!("build requests cannot revoke calls")
+            }
+        }
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let handler = Arc::new(Handler(Default::default()));
+        let task = tokio::spawn(host::serve(handler, async move || {
+            Ok(rx.recv().await.unwrap())
+        }));
+        for expected in [json!({"ok": false, "error": "not_daemon"}),
+                         json!({"ok": true, "result": "build"})] {
+            let (mut client, stream) = duplex(256);
+            client.write_all(b"{\"action\":\"build\"}\n").await.unwrap();
+            tx.send(stream).await.unwrap();
+            let mut line = String::new();
+            timeout(Duration::from_secs(2), BufReader::new(client).read_line(&mut line))
+                .await.unwrap().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), expected);
+        }
+        task.abort();
+    }
+
     #[test]
     fn shared_grants_bind_the_app_to_the_todo_and_verified_identity() {
         let request: host::Request = serde_json::from_value(json!({
