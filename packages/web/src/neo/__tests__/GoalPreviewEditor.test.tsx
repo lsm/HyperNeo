@@ -44,14 +44,74 @@ describe('GoalPreviewEditor', () => {
     expect(screen.queryByText(/Finish your current draft/)).toBeNull();
   });
 
-  it('keeps the draft action unavailable when the composer is occupied', () => {
+  it('can draft just one task without answering the remaining questions', () => {
+    const props = setup();
+    fill('What should Neo keep working toward?', 'Check a model');
+    click('Just one run');
+    expect(props.onDraft).toHaveBeenCalledWith('One task only: Check a model');
+  });
+
+  it('retains an unfinished answer when switching to one task', () => {
+    const props = setup();
+    fill('What should Neo keep working toward?', 'Check recognition');
+    fill('Done when', 'Under 5%');
+    fireEvent.input(screen.getByLabelText('Where to check the result'), {
+      target: { value: 'No new data' },
+    });
+    click('Just one run');
+    const text = props.onDraft.mock.calls[0][0];
+    expect(text).toContain('Under 5%');
+    expect(text).toContain('No new data');
+    expect(text).not.toContain('One check. No new spending.');
+  });
+
+  it('keeps the evidence and limits when switching a reviewed goal to one run', () => {
+    const props = setup();
+    preview();
+    click('Edit Time and spending limits');
+    fill('Time and spending limits', 'Use at most one hour', 'Update preview');
+    click('Just one run');
+    const text = props.onDraft.mock.calls[0][0];
+    expect(text).toContain('One task only: Improve recognition');
+    expect(text).toContain('Frozen data');
+    expect(text).toContain('Use at most one hour');
+    expect(text).not.toContain('Review this goal');
+  });
+
+  it('compares edits with the original and only drafts on a separate press', () => {
+    const props = setup();
+    preview();
+    for (const limit of ['Two runs', 'One run']) {
+      click('Edit Time and spending limits');
+      fill('Time and spending limits', limit, 'Update preview');
+    }
+    expect(screen.getByText('One check. No new spending.').tagName).toBe('DEL');
+    expect(props.onDraft).not.toHaveBeenCalled();
+    click('Draft for review');
+    const text = props.onDraft.mock.calls[0][0];
+    expect(text).toContain('One run');
+    expect(text).toContain('Frozen data');
+    expect(text).not.toContain('Two runs');
+  });
+
+  it('keeps both draft actions unavailable when the composer is occupied', () => {
     const props = setup('busy');
     preview();
     expect(screen.getByText(/Finish your current draft/)).toBeTruthy();
-    const name = 'Draft for review';
-    expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
+    for (const name of ['Just one run', 'Draft for review'])
+      expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     click('Cancel');
     expect(props.onCancel).toHaveBeenCalledOnce();
     expect(props.onDraft).not.toHaveBeenCalled();
+  });
+
+  it('keeps the old value when an edit is abandoned', () => {
+    setup();
+    preview();
+    click('Edit Done when');
+    fireEvent.input(screen.getByLabelText('Done when'), { target: { value: 'Abandoned' } });
+    click('Cancel edit');
+    expect(screen.getByText('Under 5%')).toBeTruthy();
+    expect(screen.queryByText('Abandoned')).toBeNull();
   });
 });
