@@ -336,7 +336,7 @@ try {
     assert(await editLimit.evaluate(node => node === document.activeElement));
     if (label.includes('-matter-edit-')) {
       await editLimit.evaluate(node => {
-        const draft = Array.from(node.closest('section')!.querySelectorAll('button')).find(button => button.textContent === 'Draft for review')!;
+        const draft = Array.from(node.closest('section')!.querySelectorAll('button')).find(button => button.textContent === 'Use in chat')!;
         draft.click();
         node.click();
       });
@@ -354,7 +354,7 @@ try {
       await button('Close work list').click();
       await composer.fill('Keep my new message intact');
       await page.locator('button[aria-controls="neo-preview-work-panel"]:visible').first().click();
-      assert(await button('Draft for review').isDisabled(), 'New chat text was not protected');
+      assert(await button('Use in chat').isDisabled(), 'New chat text was not protected');
       await button('Close work list').click();
       assert.equal(await composer.inputValue(), 'Keep my new message intact');
       await composer.fill(source);
@@ -381,7 +381,7 @@ try {
     const winner = goals.list(root, true)[0].id;
     if (race) assert(new NeoMatterRepository(db).linkMatterGoal('speech-matter', winner, Date.now()));
     const once = label.includes('-once-');
-    await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
+    await button(once ? 'Just one run' : 'Use in chat').evaluate(node => { node.click(); node.click(); });
     if (closed) {
       await page.getByText('Could not verify this open matter. Nothing was sent.').waitFor();
       assert.equal(await editor.isVisible(), false);
@@ -398,7 +398,7 @@ try {
       await editor.getByText('Evaluate next checkpoint').waitFor({timeout: 3000});
       assert(await editor.getByRole('alert').isVisible());
       await page.screenshot({path:join(run,'evidence/progress.png'), animations:'disabled'});
-      await button('Draft for review').click();
+      await button('Use in chat').click();
       evidence.changedWork = { reviewed: true };
     }
     await composer.waitFor();
@@ -406,6 +406,7 @@ try {
     const text = await composer.inputValue();
     if (fromMatter) await page.locator('.neo-composer-dock').getByText('Improve recognition', {exact:true}).first().waitFor();
     assert.equal(text.startsWith('One task only:'), once);
+    if (!once) assert(text.startsWith('Create this goal within the limits below:'));
     assert(text.includes('One run') && !text.includes('Two runs') && !text.includes('Discard me'), text);
     assert.equal(text.split(chat && !manual ? 'Keep training' : 'Improve recognition').length, 2);
     assert(!text.includes('{') && text.includes(chat && !manual ? 'word error rate falls below 5%' : 'Error below 5%') && text.includes('Evaluation dataset'));

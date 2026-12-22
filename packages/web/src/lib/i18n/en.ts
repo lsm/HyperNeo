@@ -102,9 +102,8 @@ export const en = {
   'goals.preview.name': 'Goal preview',
   'goals.preview.next': 'Continue',
   'goals.preview.note': 'This prepares a chat draft. Nothing is sent or started.',
-  'goals.preview.request':
-    'Review this goal with me before starting. Check existing work and permissions first.',
-  'goals.preview.review': 'Draft for review',
+  'goals.preview.request': 'Create this goal within the limits below:',
+  'goals.preview.review': 'Use in chat',
   'goals.preview.unavailable': 'Chat is unavailable. Try again later.',
   'goals.preview.busy': 'Finish your current draft before using the chat.',
   'goals.preview.update': 'Update preview',

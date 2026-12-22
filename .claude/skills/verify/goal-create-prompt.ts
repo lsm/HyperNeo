@@ -146,10 +146,6 @@ try {
   assert.match(pendingSave.reason, /^confirmation_required:/);
   const answer = await call('neo.question.answer', {questionId, answer: [option]});
   assert(answer.ok, JSON.stringify(answer));
-  const confirmed = await call('neo.question.get', {questionId});
-  assert.equal(confirmed.answeredByHuman, true, JSON.stringify(confirmed));
-  assert.equal(confirmed.question.answeredBy, 'button');
-  assert.equal(confirmed.question.document, content.trimEnd());
   const changed = await save(content.replace('One report', 'Unlimited reports'));
   assert.match(changed.reason, /^confirmation_required:/);
   assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);

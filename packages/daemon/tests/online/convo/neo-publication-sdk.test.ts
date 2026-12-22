@@ -904,7 +904,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
       'goal.session.create',
       'planner:{provider,model,effort}',
       'sink:{id:"neo.todo"',
-      'answeredByHuman',
+      'Only on success call goal.session.create',
     ])
       expect(sent[0].system).toContain(instruction);
     const human = (sent[0].human as { type: string; text?: string }[]).filter(

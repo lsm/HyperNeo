@@ -68,8 +68,9 @@ describe('GoalPreviewEditor', () => {
     const props = setup();
     preview();
     expect(props.onDraft).not.toHaveBeenCalled();
-    click('Draft for review');
+    click('Use in chat');
     const text = props.onDraft.mock.calls[0][0];
+    expect(text).toMatch(/^Create this goal within the limits below:/);
     expect(text).toContain('One check. No new spending.');
     expect(text).toContain('Frozen data');
     expect(text).toContain('Under 5%');
@@ -114,7 +115,7 @@ describe('GoalPreviewEditor', () => {
     expect(text).toContain('One task only: Improve recognition');
     expect(text).toContain('Frozen data');
     expect(text).toContain('Use at most one hour');
-    expect(text).not.toContain('Review this goal');
+    expect(text).not.toContain('Create this goal');
   });
 
   it('compares edits with the original and only drafts on a separate press', () => {
@@ -126,7 +127,7 @@ describe('GoalPreviewEditor', () => {
     }
     expect(screen.getByText('One check. No new spending.').tagName).toBe('DEL');
     expect(props.onDraft).not.toHaveBeenCalled();
-    click('Draft for review');
+    click('Use in chat');
     const text = props.onDraft.mock.calls[0][0];
     expect(text).toContain('One run');
     expect(text).toContain('Frozen data');
@@ -137,7 +138,7 @@ describe('GoalPreviewEditor', () => {
     const props = setup('busy');
     preview();
     expect(screen.getByText(/Finish your current draft/)).toBeTruthy();
-    for (const name of ['Just one run', 'Draft for review'])
+    for (const name of ['Just one run', 'Use in chat'])
       expect((screen.getByRole('button', { name }) as HTMLButtonElement).disabled).toBe(true);
     click('Cancel');
     expect(props.onCancel).toHaveBeenCalledOnce();

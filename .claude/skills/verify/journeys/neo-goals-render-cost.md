@@ -46,7 +46,7 @@ Run `editor-n1` and `editor-phone-n1` on a fresh daemon. Cancel a new
 goal, then start again. Switch to Inbox mid-answer and return to Goals.
 Expect the same text and keyboard focus in the unfinished answer.
 Review the target, evidence and limits from the top of the preview.
-Double-click Draft for review. Expect one unsent message, no new goal
+Double-click Use in chat. Expect one unsent message, no new goal
 and no automatic work. Inspect `preview.png` at both widths.
 
 Repeat with `editor-linked-phone-n2`. Open View goal from Inbox while partway
@@ -61,7 +61,7 @@ contains only the last saved limit and the evidence source. No goal starts.
 
 Run `editor-matter-n1`. Choose Follow as a goal from Matter actions.
 Check the existing comparison task and the last measured error in the preview.
-Draft for review should quote that matter in chat without starting work.
+Use in chat should quote that matter in chat without starting work.
 With `editor-matter-race-phone-n1`, another device links a goal before
 the double tap. Expect focus on that goal and no second goal. With
 `editor-matter-closed-n1`, the matter closes instead. Expect a refusal.

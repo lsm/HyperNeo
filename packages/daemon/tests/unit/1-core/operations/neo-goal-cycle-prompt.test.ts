@@ -23,9 +23,12 @@ describe('Neo goal guidance', () => {
       'sink:{id:"neo.todo"',
       'verb:"start"',
       'sha256',
-      'answeredByHuman',
+      'Only on success call goal.session.create',
     ])
       expect(NEO_ROOT_PROMPT).toContain(text);
+    expect(NEO_ROOT_PROMPT.split('Standing outcomes:')[1].split('\n')[0]).not.toContain(
+      'neo.question.get'
+    );
     for (const stale of ['900000', 'nudgeEvery', 'reviewCadence', 'ownSession:true'])
       expect(NEO_ROOT_PROMPT).not.toContain(stale);
   });
