@@ -18,6 +18,8 @@ import {
   recordRelayQr,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
+import { LOOPBACK_PEERS } from '../pairing/origin-host.ts';
+import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import { readRelayAccount, relayOrigin } from './relay-account.ts';
 import type { RelayLinkStatus } from './relay-link.ts';
 import type { RelayTunnelHandlers } from './relay-phone.ts';
@@ -90,6 +92,73 @@ export const RelayQrFieldsSchema = z.object({
 
 export type RelayQrFields = z.infer<typeof RelayQrFieldsSchema>;
 export type RelayInvitationIssuer = (target: RelayQrTarget) => Promise<RelayQrFields | undefined>;
+
+type EnrollmentRequest = {
+  request: Request;
+  peer: string | null;
+  allowedHosts: readonly string[];
+};
+type AuthenticateDevice = (
+  request: Request,
+  peer: string | null
+) => Promise<UpgradeIdentity | null>;
+
+function judgeEnrollmentTransport({ request, peer, allowedHosts }: EnrollmentRequest) {
+  const host = request.headers.get('host');
+  const proxyOrigin = host && URL.canParse(`https://${host}`) ? new URL(`https://${host}`) : null;
+  const origin = request.headers.get('origin');
+  return (
+    peer !== null &&
+    LOOPBACK_PEERS.includes(peer) &&
+    request.headers.get('x-forwarded-proto') === 'https' &&
+    proxyOrigin !== null &&
+    proxyOrigin.host === host?.toLowerCase().replace(/:443$/, '') &&
+    allowedHosts.some((name) => name.toLowerCase() === proxyOrigin.hostname) &&
+    (origin === null || origin === proxyOrigin.origin) &&
+    /^Bearer\s+\S+$/i.test(request.headers.get('authorization') ?? '')
+  );
+}
+
+const issueToDevice = (superpipe({})('relay.device.issue') as PipelineAPI)
+  .input(['input', 'authenticate', 'issue'])
+  .pipe(
+    (input: EnrollmentRequest) =>
+      judgeEnrollmentTransport(input) ? { value: input } : { reason: 'https_device_required' },
+    'input',
+    'result:relay'
+  )
+  .pipe(
+    async ({ request, peer }: EnrollmentRequest, authenticate: AuthenticateDevice) => {
+      const identity = await authenticate(request, peer);
+      return identity?.kind === 'human' && !identity.deviceId.startsWith('local-rpc:')
+        ? { value: identity.deviceId }
+        : { reason: 'paired_device_required' };
+    },
+    ['relay', 'authenticate'],
+    'result:relay'
+  )
+  .pipe(
+    (deviceId: string, issue: RelayInvitationIssuer | undefined) => issue?.({ deviceId }),
+    ['relay', 'issue'],
+    'relay'
+  )
+  .endAsync('relay') as (
+  input: EnrollmentRequest,
+  authenticate: AuthenticateDevice,
+  issue: RelayInvitationIssuer | undefined
+) => Promise<RelayQrFields | undefined | string>;
+
+export async function handleRelayDeviceEnrollment(
+  input: EnrollmentRequest,
+  authenticate: AuthenticateDevice,
+  issue: RelayInvitationIssuer | undefined
+) {
+  const relay = await issueToDevice(input, authenticate, issue).catch(() => undefined);
+  const headers = { 'cache-control': 'no-store' };
+  if (typeof relay === 'string') return Response.json({ error: relay }, { status: 403, headers });
+  if (!relay) return Response.json({ error: 'relay_unavailable' }, { status: 503, headers });
+  return Response.json({ relay }, { headers });
+}
 
 async function issueInvitation(
   endpoint: Endpoint,

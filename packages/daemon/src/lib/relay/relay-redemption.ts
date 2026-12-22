@@ -30,7 +30,14 @@ type Attempt = {
   confirmation: PromiseWithResolvers<Buffer | null>;
   started: boolean;
 };
-type Confirmation = { credential: string; peerId: string; responder: Responder; body: Buffer };
+type Confirmation = {
+  credential: string;
+  peerId: string;
+  responder: Responder;
+  body: Buffer;
+  deviceInvitation: boolean;
+};
+type Invitation = { secret: string; deviceInvitation: boolean };
 const pendingRecord = z.object({
   type: z.literal('pair_pending'),
   record: z.string().regex(/^[0-9a-f]{320}$/),
@@ -38,7 +45,7 @@ const pendingRecord = z.object({
 const log = new Logger('relay-redemption');
 const REVOCATION_RETRY_MS = 5_000;
 
-function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
+function confirmPeer({ credential, peerId, responder, body, deviceInvitation }: Confirmation) {
   try {
     const { peer, signature } = responder.confirm(body);
     return {
@@ -47,6 +54,7 @@ function confirmPeer({ credential, peerId, responder, body }: Confirmation) {
         peerId,
         peerKey: peer.toString('hex'),
         signature: signature.toString('hex'),
+        deviceInvitation,
       },
     };
   } catch {
@@ -79,6 +87,7 @@ export function startRelayRedemption<T>(
       let retry = false;
       for (const { peerId } of await db.run(readRelayRevocations, host)) {
         if (!activateOnLink) break;
+        stop.closePeer(peerId);
         if (await revoke(peerId).catch(() => false)) {
           await db.run(acknowledgeRelayRevocation, { host, peerId });
         } else {
@@ -117,7 +126,7 @@ export function startRelayRedemption<T>(
     dial: () => new WebSocket(socketUrl),
     pairing(send) {
       const attempts = new Map<string, Attempt>();
-      const invitations = new Map<string, string>();
+      const invitations = new Map<string, Invitation>();
       let scan: Promise<void> | undefined;
       let closed = false;
       const activate = (credential: string, peer: string, signature: string) =>
@@ -142,6 +151,7 @@ export function startRelayRedemption<T>(
           async (pin: NonNullable<ReturnType<typeof confirmPeer>['value']>) => {
             const saved = await db.run(commitRelayQrPin, { ...pin, host, now: Date.now() });
             if (saved) activateOnLink?.(pin.credential, pin.peerId, pin.signature);
+            if (pin.deviceInvitation) flushRevocations();
             return saved;
           },
           'pin',
@@ -161,11 +171,11 @@ export function startRelayRedemption<T>(
         const credential = record.slice(0, 64);
         const peerId = record.slice(128, 192);
         const attempt = attempts.get(peerId);
-        const secret = invitations.get(credential);
+        const invitation = invitations.get(credential);
         if (
           !attempt ||
           attempt.started ||
-          !secret ||
+          !invitation ||
           record.slice(64, 128) !== endpoint.toString('hex')
         )
           return;
@@ -177,7 +187,7 @@ export function startRelayRedemption<T>(
             pair: [Buffer.from(credential, 'hex'), endpoint, peer],
             staticSeed,
             signingKey,
-            psk: Buffer.from(secret, 'hex'),
+            psk: Buffer.from(invitation.secret, 'hex'),
             pendingSignature: Buffer.from(record.slice(192), 'hex'),
           },
           attempt.body
@@ -186,7 +196,14 @@ export function startRelayRedemption<T>(
           if (!responder || attempts.get(peerId) !== attempt) return;
           send(relayEnvelope(endpoint, peer, 1, responder.message2));
           const body = await attempt.confirmation.promise;
-          if (body) await redeem({ credential, peerId, responder, body });
+          if (body)
+            await redeem({
+              credential,
+              peerId,
+              responder,
+              body,
+              deviceInvitation: invitation.deviceInvitation,
+            });
         } finally {
           responder?.close();
           discard(peerId, attempt);
@@ -201,7 +218,10 @@ export function startRelayRedemption<T>(
             invitations.clear();
             for (const join of joins) {
               if (join.psk && attempts.size) {
-                invitations.set(join.credential_id, join.psk);
+                invitations.set(join.credential_id, {
+                  secret: join.psk,
+                  deviceInvitation: join.device_id !== null,
+                });
                 send(JSON.stringify({ type: 'get_pair', credential_id: join.credential_id }));
               } else if (recover && join.peer_id && join.signature) {
                 activate(join.credential_id, join.peer_id, join.signature);

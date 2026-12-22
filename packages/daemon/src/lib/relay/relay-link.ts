@@ -148,8 +148,8 @@ export function startRelayLink(options: Options) {
           const message = JSON.parse(data);
           if (
             message.type === 'error' &&
-            (message.code === 'revoked' ||
-              (!ready && ['authentication_failed', 'pair_not_allowed'].includes(message.code)))
+            !ready &&
+            ['revoked', 'authentication_failed', 'pair_not_allowed'].includes(message.code)
           ) {
             stopped = true;
             options.onStatus?.({
@@ -217,6 +217,7 @@ export function startRelayLink(options: Options) {
       socket?.close();
     },
     {
+      closePeer: (id: string) => peers.get(id)?.close(),
       notify: (peer: Buffer, body: Uint8Array) => sendNotice?.(peer, body),
       isStopped: () => stopped,
     }

@@ -198,6 +198,22 @@ try {
   assert.match(addressOnly.value.code, /^[A-Z2-9]+$/);
   await writeFile(tokenFile, token);
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
+  if (options.includes('--device')) {
+    const { verifyRelayDevice } = await import('./verify-relay-device.ts');
+    await verifyRelayDevice({
+      origin: String(origin),
+      base: () => base,
+      dbPath,
+      run,
+      ticket: first.ticket,
+      door,
+      async restart() {
+        await app?.cleanup();
+        app = await launch();
+        base = `http://127.0.0.1:${app.server.port}`;
+      },
+    });
+  }
   if (tunnel) {
     const { verifyRelayPhone } = await import('./verify-relay-phone.ts');
     await verifyRelayPhone({

@@ -29,7 +29,7 @@ type Auth = { ok?: boolean; refused?: boolean };
 type HttpReply = { id: string; status: number; contentType?: string; body?: string };
 type Frame = { type: 1 | 2 | 3 | 4; body: string };
 
-async function connect(phone: Phone) {
+export async function connectProofPhone(phone: Phone) {
   const tunnel = await phone.openTunnel();
   let authenticated = false;
   const inbox: Frame[] = [];
@@ -162,7 +162,7 @@ export async function verifyRelayPhone({
     owned.push(peer.close);
     await checkActivation(peer);
     const reopen = async () => {
-      const link = await connect(peer);
+      const link = await connectProofPhone(peer);
       owned.push(link.close);
       return link;
     };
@@ -174,7 +174,7 @@ export async function verifyRelayPhone({
     return (await response.json()) as Ticket;
   };
   const bind = async (
-    link: Awaited<ReturnType<typeof connect>>,
+    link: Awaited<ReturnType<typeof connectProofPhone>>,
     invitation: Ticket,
     name: string
   ) => {
@@ -190,7 +190,7 @@ export async function verifyRelayPhone({
     return key.complete(requestId, bindNonce);
   };
   const grant = async (
-    link: Awaited<ReturnType<typeof connect>>,
+    link: Awaited<ReturnType<typeof connectProofPhone>>,
     claim: ReturnType<ReturnType<typeof phoneKey>['complete']>
   ) => {
     const response = await link.http('POST', '/pair2/complete', claim);

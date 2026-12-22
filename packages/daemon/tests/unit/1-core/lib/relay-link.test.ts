@@ -94,15 +94,19 @@ describe('startRelayLink', () => {
     connections[0].receive({ type: 'challenge', challenge: randomBytes(32).toString('hex') });
     connections[0].receive({ type: 'ready' });
     connections[0].receive({ type: 'error', code: 'pair_not_allowed' });
+    connections[0].receive({ type: 'error', code: 'revoked' });
     await vi.advanceTimersByTimeAsync(500);
     expect(connections).toHaveLength(1);
-    connections[0].receive({ type: 'error', code: 'revoked' });
+    expect(onStatus).toHaveBeenLastCalledWith({ state: 'connected' });
+    connections[0].close();
+    await vi.advanceTimersByTimeAsync(500);
+    connections[1].receive({ type: 'error', code: 'revoked' });
     expect(onStatus).toHaveBeenLastCalledWith({
       state: 'offline',
       lastError: 'The Relay endpoint was revoked.',
     });
     await vi.advanceTimersByTimeAsync(30_000);
-    expect(connections).toHaveLength(1);
+    expect(connections).toHaveLength(2);
     stop();
   });
 
