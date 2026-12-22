@@ -1,3 +1,6 @@
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { createNeoTodoAccountsOperation } from '../../../../src/lib/neo/todo-accounts-operation.ts';
 import { readDriverOutcome } from '../../../../src/lib/neo/driver-work.ts';
@@ -392,6 +395,67 @@ describe('queued notices keep their delivery behavior', () => {
       report: message,
     });
     expect(h.sent).toHaveLength(1);
+  });
+});
+
+describe('queued goal follow-ups', () => {
+  test.each(['paused', 'archived', 'revised'])('%s before delivery', async (status) => {
+    const h = fixture();
+    const { store, todo, sessions } = h.seedTodo();
+    const goals = new SessionGoalRepository(h.db);
+    const goal = goals.create(
+      caller.sessionId,
+      {
+        title: 'Check',
+        doneTest: 'Invoice paid',
+        planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+      },
+      1
+    );
+    await new GoalRoundRepository(h.db).place(goal.id, 'round', 2);
+    await new GoalStepRepository(h.db).create({
+      id: 'step',
+      goalId: goal.id,
+      roundId: 'round',
+      title: 'Read',
+      instruction: 'Read',
+      doneWhen: 'Read',
+      createdAt: 3,
+    });
+    sessions.recordRef(todo.id, h.ref, 3);
+    store.updateTodo(
+      todo,
+      {
+        state: 'doing',
+        check: { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Read' } },
+      },
+      3
+    );
+    await h.delivery.accept(
+      { todoId: todo.id, ref: h.ref, message: 'Continue', continuation: true },
+      caller.sessionId,
+      caller
+    );
+    await h.tick();
+    const changed = goals.update(
+      goal,
+      status === 'revised'
+        ? { doneTest: 'Updated' }
+        : { status: status === 'paused' ? 'paused' : 'archived' },
+      4
+    );
+    h.setStatus('done');
+    await h.tick();
+    expect(h.sent).toEqual([]);
+    if (status === 'paused') {
+      goals.update(changed, { status: 'active' }, 5);
+      await h.tick();
+      await h.tick();
+      expect(h.sent).toEqual(['Continue']);
+    } else {
+      expect(h.jobs.listJobs({ queue: 'worker_input' })[0].status).toBe('completed');
+      expect(h.reports).toHaveLength(1);
+    }
   });
 });
 

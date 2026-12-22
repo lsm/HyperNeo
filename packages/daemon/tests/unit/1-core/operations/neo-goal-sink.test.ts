@@ -198,6 +198,37 @@ describe('goal.step.handoff', () => {
 });
 
 describe('Neo todo sink', () => {
+  for (const status of ['paused', 'archived', 'completed'] as const) {
+    test(`${status} holds a queued step without losing a prior receipt`, async () => {
+      const { db, store, sink, step, steps } = setup();
+      try {
+        const taken = await step('taken');
+        const prior = await sink.submit(taken);
+        expect(prior).toEqual({ ref: expect.any(String) });
+        const pending = await step('queued');
+        const goals = new SessionGoalRepository(db);
+        const stopped = goals.update(goals.get(pending.goalId)!, { status }, 3);
+        expect(await sink.submit(taken)).toEqual(prior);
+        expect(await sink.submit(pending)).toEqual({
+          held: expect.stringContaining('goal_inactive'),
+        });
+        expect(store.listTodos('ask')).toHaveLength(1);
+        expect(await steps.get('queued')).toMatchObject({
+          status: 'open',
+          sinkRef: null,
+          note: expect.stringContaining('goal_inactive'),
+        });
+        goals.update(stopped, { status: 'active' }, 4);
+        const resumed = await sink.submit(pending);
+        expect(resumed).toEqual({ ref: expect.any(String) });
+        expect(await sink.submit(pending)).toEqual(resumed);
+        expect(store.listTodos('ask')).toHaveLength(2);
+      } finally {
+        db.close();
+      }
+    });
+  }
+
   test('submit adds one todo on the goal ask and a retry returns the same ref', async () => {
     const { db, store, sink, step } = setup();
     try {

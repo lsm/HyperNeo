@@ -142,6 +142,15 @@ try {
     return entry;
   }));
   app.sessionManager.setOperationRegistryProvider(() => scripted);
+  const changeStatus = (status: string) => call('goal.session.update', { ownerSessionId: sessionId, goalId, status });
+  assert((await changeStatus('paused')).accepted);
+  const pausedFollowUp = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
+  console.log('Follow-up sends while paused:', sends, JSON.stringify(pausedFollowUp));
+  assert.equal(sends, 0);
+  assert.match(pausedFollowUp.reason, /^goal_inactive:/);
+  assert.deepEqual(await stepRows.get(taken.id), settled);
+  evidence.pausedFollowUp = { sends, pausedFollowUp };
+  assert((await changeStatus('active')).accepted);
   const continued = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
   const restored = await stepRows.get(taken.id);
   evidence.refusedFollowUp = { sends, continued, restored, settlesBefore, settlesAfter: settleCount() };
@@ -180,6 +189,15 @@ try {
   assert.equal(afterPending?.status, 'settled');
   assert.equal(afterPending?.handoff, pendingReport.handoff);
   assert.equal(settleCount(), settlesBefore + 1);
+
+  const edited = await call('goal.session.update', { ownerSessionId: sessionId, goalId, doneTest: 'Twelve invoices paid' });
+  assert(edited.accepted, JSON.stringify(edited));
+  const staleFollowUp = await call('neo.todo.continue', { todoId: todo.id, message: 'Use the old standard.' });
+  console.log('Follow-up sends after a standard change:', sends - 2, JSON.stringify(staleFollowUp));
+  assert.equal(sends, 2);
+  assert.match(staleFollowUp.reason, /^goal_preview_changed/);
+  assert.deepEqual(await stepRows.get(taken.id), afterPending);
+  evidence.staleFollowUp = staleFollowUp;
 
   db.prepare('DELETE FROM goal_steps WHERE id = ?').run(taken.id);
   const missing = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });

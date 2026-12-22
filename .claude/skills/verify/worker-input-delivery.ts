@@ -1,3 +1,4 @@
+import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoWorkerQuestionWriter } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
@@ -40,7 +41,7 @@ const until = async (condition: () => boolean, label: string) => {
   while (!condition() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 25));
   assert(condition(), `${label}: ${JSON.stringify(db().prepare("SELECT queue,status,error,result,payload FROM job_queue WHERE queue = 'worker_input'").all())}`);
 };
-try {
+async function verify() {
   assert(![8399, 8499].includes(app.server.port));
   for (const id of [root, worker]) await app.db.createSession({ id, title: 'Synthetic delivery proof', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(db()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
@@ -53,7 +54,11 @@ try {
   const deliverySessions = new NeoTodoSessionRepository(db());
   const startedAt = Date.now();
   deliveryTodos.openMatter({ id: 'queued-follow-up-ask', title: 'Synthetic worker delivery', request: 'Prove worker delivery', sessionId: root, projectId: null, originMessageId: null, createdAt: startedAt });
-  const deliveryTodo = deliveryTodos.addTodo('queued-follow-up-todo', 'queued-follow-up-ask', { title: 'Synthetic worker delivery', doneWhen: 'Both follow-ups reach the worker', instruction: 'Wait for follow-ups', check: null, named: null }, startedAt);
+  const goals = new SessionGoalRepository(db());
+  const tracked = goals.create(root, { title: 'Delivery', doneTest: 'Both inputs received.' }, startedAt);
+  assert(deliveryTodos.linkMatterGoal('queued-follow-up-ask', tracked.id, startedAt));
+  db().prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('queued-step', tracked.id, 'Send', 'Delivered', 'Send follow-up', startedAt);
+  const deliveryTodo = deliveryTodos.addTodo('queued-follow-up-todo', 'queued-follow-up-ask', { title: 'Synthetic worker delivery', doneWhen: 'Both follow-ups reach the worker', instruction: 'Wait for follow-ups', check: { pack: 'core', kind: 'goal_step', params: {stepId: 'queued-step', doneWhen: 'Delivered'} }, named: null }, startedAt);
   deliverySessions.bind(deliveryTodo.id, { ...ref, name: 'Synthetic worker', label: 'Synthetic worker', provider: 'Synthetic', link: null }, startedAt);
   deliveryTodos.updateTodo(deliveryTodo, { state: 'doing', startedAt }, startedAt);
   const first = await invokeOperation(registry, 'work.send', { ref, notice: true, message: 'First retained follow-up' }, caller);
@@ -68,6 +73,7 @@ try {
   assert(inputs().every((input) => input.outcome === null && input.deadline > Date.now() + 60000));
   assert.equal(messages().length, 0);
   evidence.beforeRestart = inputs();
+  goals.update(tracked, {status:'paused'}, Date.now());
   await app.cleanup();
   app = await start();
   assert(![8399, 8499].includes(app.server.port));
@@ -86,6 +92,14 @@ try {
   await until(() => inputs()[0].outcome !== null, 'first input dispatches after restart and turn completion');
   await until(() => messages().some((text) => text.includes('First retained follow-up')), 'first input reaches the SDK receiver');
   await workerSession.stateManager.setIdle();
+  wakeInputs();
+  const deferred = () => app.jobQueue.listJobs({queue:'worker_input'}).find(j => j.payload.inputId === inputs()[1].id);
+  await until(() => inputs()[1].outcome !== null || !!deferred()?.error?.includes('goal_inactive'), 'goal pause or delivery');
+  evidence.paused = {outcome: inputs()[1].outcome, reason: deferred()?.error};
+  assert.equal(inputs()[1].outcome, null);
+  assert(!messages().some(text => text.includes('Second retained follow-up')));
+  const resumed = await invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.session.update', { ownerSessionId: root, goalId: tracked.id, status: 'active' }, caller);
+  assert(resumed.kind === 'completed' && resumed.value.accepted, JSON.stringify(resumed));
   await until(() => inputs()[1].outcome !== null, 'second input dispatches');
   await until(() => messages().some((text) => text.includes('Second retained follow-up')), 'second input reaches the SDK receiver');
   const received = messages().filter((text) => text.includes('retained follow-up'));
@@ -95,6 +109,11 @@ try {
   assert(inputs().every((input) => input.deadline < Date.now() + 31000));
   evidence.afterRestart = inputs();
   evidence.received = received;
+  if (process.argv.includes('--goal-pause')) {
+    evidence.passed = true;
+    console.log(JSON.stringify({ passed: true, received: received.length, restartRecovered: true }));
+    return;
+  }
   await app.jobProcessor.stop();
   const uncertain = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.send', { ref, notice: true, message: 'Retain the interrupted dispatch' }, { ...caller, sessionId: recoveringNeo });
   assert(uncertain.kind === 'completed' && SendWorkResultSchema.parse(uncertain.value).ok);
@@ -258,6 +277,9 @@ try {
   evidence.port = app.server.port;
   evidence.passed = true;
   console.log(JSON.stringify({ passed: true, accepted: inputs().length, received: received.length, uncertaintyReports: uncertaintyReports.length, notificationRecovered: true, questionAccepted: true, restartRecovered: true, waitingReports: waitingReports.length, refusalReports: refusalReports.length, exhaustedReports: exhaustedReports.length, initialBindings: 1, changedRefusalReports: changedRefusalReports.length, ordinaryWaitReports: ordinaryWaitReports.length, unkeyedWaitNotices: 2 }));
+}
+try {
+  await verify();
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

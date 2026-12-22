@@ -6,10 +6,14 @@ Use SKILL.md's isolated proof wrapper with a fresh evidence directory.
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/worker-input-delivery.ts
 ```
 
+Pass `--goal-pause` after the script name to run just the restart and pause scenario.
+
 The helper sends two follow-ups through the registered `work.send` and
 `neo.todo.continue` operations to a busy synthetic HyperNeo session. It requires durable input rows,
 parked jobs, retained message text and deferred deadlines, then restarts its own
-daemon against that synthetic database. It interrupts the worker through
+daemon against that synthetic database. A paused goal holds the second input
+after the worker becomes idle. Resume the goal through `goal.session.update` without manually waking the job.
+Only then may the second input reach the worker. It interrupts the worker through
 `client.interrupt` and observes both messages, in order and once each, through
 the real SDK input reader before the previous retry deadline. The daemon retains
 both native adapter outcomes. It also recovers a persisted dispatch marker,
