@@ -75,6 +75,20 @@ describe('GoalPreviewEditor', () => {
     expect(text).toContain('Under 5%');
   });
 
+  it('preserves zero steps through a cancelled edit and includes it in the draft', () => {
+    const props = setup();
+    preview();
+    click('Edit Time and spending limits');
+    fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '0' } });
+    click('Update preview');
+    expect(screen.getByText('Step limit: 0')).toBeTruthy();
+    click('Edit Time and spending limits');
+    fireEvent.input(screen.getByRole('spinbutton'), { target: { value: '2' } });
+    click('Cancel edit');
+    click('Draft for review');
+    expect(props.onDraft.mock.calls[0][0]).toContain('Step limit: 0');
+  });
+
   it('does not claim there is a draft while chat is unavailable', () => {
     setup('unavailable');
     preview();

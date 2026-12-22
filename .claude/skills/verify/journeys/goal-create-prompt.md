@@ -7,6 +7,9 @@ TMPDIR=/tmp bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
   .claude/skills/verify/goal-create-prompt.ts
 ```
 
+Pass `cap` to approve a one-step limit. Omitting it or changing it to two
+must create no goals. Two matching accepts must return one goal with that limit.
+
 The helper reads the shipped `NEO_ROOT_PROMPT`. Its `goal.session.create`
 instruction must name the human's done-when, a planner and a `neo.todo` sink with a `start` target on
 `hyperneo`, and must not name `cadence` or `nudgeEvery`. It then starts a real

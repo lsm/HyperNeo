@@ -89,6 +89,7 @@ try {
   const step = store.addTodo(crypto.randomUUID(), askId, {
     title: 'Count payments', doneWhen: 'Report ready', check: null, instruction: null, named: null,
   }, Date.now());
+  const bounded = process.argv.includes('cap');
   const preview = async () => {
     const { entry } = await call('neo.matter.read', { matterId: askId });
     return previewGoal({
@@ -99,6 +100,7 @@ try {
         title: 'Ten paying users', doneTest: 'Ten invoices paid',
         evidence: 'Paid invoices', firstAction: 'Count existing payments',
         resources: 'Read-only invoice report', limits: 'One report',
+        ...(bounded ? { stepLimit: 1 } : {}),
         stopConditions: 'Ask before contacting anyone', reporting: 'When met or blocked',
       },
     });
@@ -112,6 +114,7 @@ try {
   const home = await call('neo.home.init');
   assert(home.ok, JSON.stringify(home));
   const path = `goals/${askId}/mandate.md`;
+  if (bounded) assert.equal(before.preview.fields.stepLimit, 1);
   const content = JSON.stringify(before.preview, null, 2) + '\n';
   const sha256 = createHash('sha256').update(content).digest('hex');
   const option = 'Approve these goal limits';
@@ -160,7 +163,16 @@ try {
   const read = await call('neo.home.read', { path });
   assert.equal(read.content, content);
   assert.equal(read.sha256, sha256);
-  const request = { ownerSessionId, askId, title, doneTest, planner, sink, mandateRef: path, mandateRev: saved.commit };
+  const base = { ownerSessionId, askId, title, doneTest, planner, sink, mandateRef: path, mandateRev: saved.commit };
+  if (bounded) {
+    for (const input of [base, { ...base, stepLimit: 2 }]) {
+      const refused = await call('goal.session.create', input);
+      assert.equal(refused.reason, 'goal_preview_changed', JSON.stringify(refused));
+    }
+    assert.deepEqual((await call('goal.session.list', {ownerSessionId})).goals, []);
+    console.log('PASS: omitted and increased step limits created zero goals');
+  }
+  const request = bounded ? { ...base, stepLimit: 1 } : base;
   const revised = await call('goal.session.create', { ...request, doneTest: 'Twenty invoices paid' });
   const revisedCount = (await call('goal.session.list', { ownerSessionId })).goals.length;
   console.log('Goals created after changing the approved finish condition:', revisedCount);
@@ -202,6 +214,7 @@ try {
   if (editAtStart) await app.jobProcessor.stop();
   const [created, retry] = await Promise.all([call('goal.session.create', current), call('goal.session.create', current)]);
   assert.deepEqual(retry, created);
+  if (bounded) assert.equal(created.goal?.stepLimit, 1, JSON.stringify(created));
   assert.equal(created.goal?.mandateRev, restored.commit, JSON.stringify(created));
   assert.equal(created.goal.mandateRef, current.mandateRef);
   evidence.mandate = { questionId, sha256, saved, pendingSave, changed, goalId: created.goal.id };

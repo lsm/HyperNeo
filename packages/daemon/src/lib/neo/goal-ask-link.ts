@@ -30,7 +30,8 @@ export async function withMatterSettlement<T>(
   }
 }
 
-type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef' | 'mandateRev'>;
+type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef' | 'mandateRev'> &
+  Pick<SessionGoal, 'stepLimit'>;
 
 const preview = z.object({
   destination: z.object({ kind: z.literal('existing'), matterId: z.string() }),
@@ -41,6 +42,7 @@ const preview = z.object({
     firstAction: z.string().trim().min(1),
     resources: z.string().trim().min(1),
     limits: z.string().trim().min(1),
+    stepLimit: z.int().nonnegative().optional(),
     stopConditions: z.string().trim().min(1),
     reporting: z.string().trim().min(1),
   }),
@@ -89,6 +91,7 @@ function approvedOutcome(
     draft.mandateRev?.trim() &&
     destination.matterId === askId &&
     fields.title === draft.title &&
+    fields.stepLimit === draft.stepLimit &&
     fields.doneTest === draft.doneTest
     ? { fields }
     : { reason: 'goal_preview_changed' };
