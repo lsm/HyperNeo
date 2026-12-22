@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
+import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
@@ -48,6 +49,45 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return { post, schedule, job };
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  test('createSessionScheduleFire posts without waking a worker and signals only after commit', async () => {
+    const { schedule, job } = create();
+    const seen: [string, number, number][] = [];
+    const fire = createSessionScheduleFire({
+      scheduler,
+      status: async () => {
+        throw new Error('unexpected worker lookup');
+      },
+      deliver: async () => {
+        throw new Error('unexpected worker delivery');
+      },
+      notified: (id) => {
+        seen.push([id, publications().length, scheduler.repo.listRuns(schedule.id, 5).length]);
+      },
+    });
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    expect(await fire(job)).toEqual({ outcome: 'superseded' });
+    expect(seen).toEqual([[conversation, 1, 1]]);
+  });
+
+  test('recover preserves the due period even when the replacement job runs later', async () => {
+    const { schedule, job } = create('direct_reminder', owner, true);
+    jobs.deleteJob(job.id);
+    expect(scheduler.recover(now)).toBe(1);
+    expect(scheduler.repo.get(schedule.id)?.nextRunAt).toBe(at);
+    const [replacement] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(replacement.runAt).toBe(now);
+    const fire = createSessionScheduleFire({
+      scheduler,
+      status: async () => 'running',
+      deliver: async () => {
+        throw new Error('unexpected worker delivery');
+      },
+    });
+    expect(await fire(replacement)).toEqual({ outcome: 'fired' });
+    expect(scheduler.repo.listRuns(schedule.id, 5)[0]?.dueAt).toBe(at);
+    expect(scheduler.repo.get(schedule.id)?.nextRunAt).toBe(at + 60000);
+  });
 
   test('one claimed slot leaves exactly one durable notification and one linked receipt', async () => {
     const { post, schedule } = create();

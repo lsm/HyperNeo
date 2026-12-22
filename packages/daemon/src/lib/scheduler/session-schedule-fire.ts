@@ -11,6 +11,7 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
+  notified?(conversationId: string): void;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
     schedule: SessionSchedule,
@@ -74,6 +75,23 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         return schedule ? { value: schedule } : { reason: { outcome: 'superseded' } };
       },
       'job',
+      'result:run'
+    )
+    .pipe(
+      async (schedule: SessionSchedule, job: Job): Promise<Gate<SessionSchedule>> => {
+        if (schedule.sourceKind !== 'direct_reminder') return { value: schedule };
+        const result = await gatewayFor(scheduler.db).call(
+          sessionScheduleRunWrites,
+          'notify',
+          schedule.id,
+          job.id,
+          job.claimToken,
+          Date.now()
+        );
+        if (result.outcome === 'fired') deps.notified?.(result.conversationId);
+        return { reason: { outcome: result.outcome } };
+      },
+      ['run', 'job'],
       'result:run'
     )
     .pipe(
