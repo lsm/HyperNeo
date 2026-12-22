@@ -284,6 +284,20 @@ describe('NeoGoals list', () => {
     expect(screen.getByText('Restoring the question')).toBeTruthy();
   });
 
+  it('keeps a held question out of Needs you on an older server', async () => {
+    const open = cards['card-venue-reopened']!;
+    cards[open.id] = card(open.id, open.text, { heldAt: now });
+    try {
+      render(<NeoGoals sessionId="root" />);
+      await screen.findByText('Book the June offsite');
+      expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+      expect(screen.queryByText('Needs your answer')).toBeNull();
+      expect(screen.queryByText(open.text)).toBeNull();
+    } finally {
+      cards[open.id] = open;
+    }
+  });
+
   it('identifies limited status on older servers', async () => {
     render(<NeoGoals sessionId="root" />);
     expect((await screen.findByText('Ten paying users')).closest('article')!.textContent).toContain(
