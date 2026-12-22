@@ -291,9 +291,11 @@ const unresolved = new Set([
 
 function scheduleSections(rows: SessionScheduleView[], now: number) {
   const day = new Date(now);
-  const today = day.setHours(0, 0, 0, 0);
-  const tomorrow = day.setDate(day.getDate() + 1);
-  const later = day.setDate(day.getDate() + 1);
+  const midnight = (offset: number) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset).getTime();
+  const today = midnight(0);
+  const tomorrow = midnight(1);
+  const later = midnight(2);
   const section = (row: SessionScheduleView): Section => {
     if (row.lastOutcome && unresolved.has(row.lastOutcome)) return 'attention';
     if (row.status === 'done') return 'finished';

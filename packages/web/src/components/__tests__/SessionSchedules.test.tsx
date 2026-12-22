@@ -72,6 +72,20 @@ async function open() {
 }
 
 describe('SessionSchedules', () => {
+  it('resets the following midnight when tomorrow starts with a clock gap', async () => {
+    vi.stubEnv('TZ', 'America/Santiago');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2024, 8, 7, 12).getTime());
+    try {
+      rows = [{ ...row, lastOutcome: null, nextRunAt: new Date(2024, 8, 9, 0, 30).getTime() }];
+      render(<SessionSchedules sessionId="root" inline />);
+      await open();
+      expect(screen.getByRole('heading', { name: 'Later · 1' })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('keeps unresolved outcomes visible and folds settled groups in local day order', async () => {
     const day = new Date(2026, 2, 8);
     const clock = vi.spyOn(Date, 'now').mockReturnValue(day.getTime());
