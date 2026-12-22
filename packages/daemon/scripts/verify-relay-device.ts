@@ -136,6 +136,7 @@ export async function verifyRelayDevice({
         id
       );
     const stale = await issue();
+    for (let attempt = 0; attempt < 3; attempt++) await issue();
     const before = Date.now();
     const first = await issue();
     const draft = invitationRow(first.credential_id) as {
@@ -146,6 +147,9 @@ export async function verifyRelayDevice({
     assert(draft.device_expires_at >= before + 600_000);
     assert(draft.device_expires_at <= Date.now() + 600_000);
     assert.equal(invitationRow(stale.credential_id), null);
+    const limited = await post(hub, '/relay/enroll', {}, credential);
+    assert.equal(limited.status, 429);
+    assert.equal(limited.headers.get('retry-after'), '60');
 
     const track = async (qr: RelayQrFields, beforeConfirm?: () => Promise<void>) => {
       const phone = await verifyRelayRedemption(origin, qr, beforeConfirm);

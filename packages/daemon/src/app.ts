@@ -45,7 +45,10 @@ import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts'
 import { createLaterLinks } from './lib/pairing/later-device-link.ts';
 import { createPair2Route } from './lib/pairing/pair2-route.ts';
 import { createJoinRoute, judgeJoinTransport } from './lib/pairing/join-route.ts';
-import { handleRelayDeviceEnrollment, relayEnrollmentFor } from './lib/relay/relay-enrollment.ts';
+import {
+  createRelayDeviceEnrollmentHandler,
+  relayEnrollmentFor,
+} from './lib/relay/relay-enrollment.ts';
 import { createRelayHttp } from './lib/relay/relay-routes.ts';
 import { createAskMarkdownHandler } from './lib/neo/ask-markdown.ts';
 import { createRequestGuard } from './lib/pairing/origin-host.ts';
@@ -1426,6 +1429,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const relayEnrollment = relayEnrollmentFor(db);
     const issueRelayInvitation = relayEnrollment?.issue;
+    const handleRelayDeviceEnrollment = createRelayDeviceEnrollmentHandler(
+      authenticateUpgrade,
+      issueRelayInvitation
+    );
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
@@ -1626,15 +1633,11 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         const joined = await handleJoin(req, client?.remoteAddress ?? null);
         if (joined) return joined;
         if (url.pathname === '/relay/enroll' && req.method === 'POST')
-          return handleRelayDeviceEnrollment(
-            {
-              request: req,
-              peer: client?.remoteAddress ?? null,
-              allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
-            },
-            authenticateUpgrade,
-            issueRelayInvitation
-          );
+          return handleRelayDeviceEnrollment({
+            request: req,
+            peer: client?.remoteAddress ?? null,
+            allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
+          });
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')

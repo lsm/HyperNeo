@@ -19,6 +19,7 @@ import {
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
 import { LOOPBACK_PEERS } from '../pairing/origin-host.ts';
+import { minuteBudget } from '../pairing/pairing-limiter.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import { readRelayAccount, relayOrigin } from './relay-account.ts';
 import type { RelayLinkStatus } from './relay-link.ts';
@@ -120,7 +121,7 @@ function judgeEnrollmentTransport({ request, peer, allowedHosts }: EnrollmentReq
 }
 
 const issueToDevice = (superpipe({})('relay.device.issue') as PipelineAPI)
-  .input(['input', 'authenticate', 'issue'])
+  .input(['input', 'authenticate', 'issue', 'admit'])
   .pipe(
     (input: EnrollmentRequest) =>
       judgeEnrollmentTransport(input) ? { value: input } : { reason: 'https_device_required' },
@@ -138,6 +139,12 @@ const issueToDevice = (superpipe({})('relay.device.issue') as PipelineAPI)
     'result:relay'
   )
   .pipe(
+    (deviceId: string, admit: ReturnType<typeof minuteBudget>) =>
+      admit(deviceId, Date.now()) ? { value: deviceId } : { reason: 'enrollment_rate_limited' },
+    ['relay', 'admit'],
+    'result:relay'
+  )
+  .pipe(
     (deviceId: string, issue: RelayInvitationIssuer | undefined) => issue?.({ deviceId }),
     ['relay', 'issue'],
     'relay'
@@ -145,19 +152,27 @@ const issueToDevice = (superpipe({})('relay.device.issue') as PipelineAPI)
   .endAsync('relay') as (
   input: EnrollmentRequest,
   authenticate: AuthenticateDevice,
-  issue: RelayInvitationIssuer | undefined
+  issue: RelayInvitationIssuer | undefined,
+  admit: ReturnType<typeof minuteBudget>
 ) => Promise<RelayQrFields | undefined | string>;
 
-export async function handleRelayDeviceEnrollment(
-  input: EnrollmentRequest,
+export function createRelayDeviceEnrollmentHandler(
   authenticate: AuthenticateDevice,
   issue: RelayInvitationIssuer | undefined
 ) {
-  const relay = await issueToDevice(input, authenticate, issue).catch(() => undefined);
-  const headers = { 'cache-control': 'no-store' };
-  if (typeof relay === 'string') return Response.json({ error: relay }, { status: 403, headers });
-  if (!relay) return Response.json({ error: 'relay_unavailable' }, { status: 503, headers });
-  return Response.json({ relay }, { headers });
+  const admit = minuteBudget(5);
+  return async (input: EnrollmentRequest) => {
+    const relay = await issueToDevice(input, authenticate, issue, admit).catch(() => undefined);
+    const headers = { 'cache-control': 'no-store' };
+    if (relay === 'enrollment_rate_limited')
+      return Response.json(
+        { error: relay },
+        { status: 429, headers: { ...headers, 'retry-after': '60' } }
+      );
+    if (typeof relay === 'string') return Response.json({ error: relay }, { status: 403, headers });
+    if (!relay) return Response.json({ error: 'relay_unavailable' }, { status: 503, headers });
+    return Response.json({ relay }, { headers });
+  };
 }
 
 async function issueInvitation(

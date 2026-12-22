@@ -12,7 +12,8 @@ VERIFY_PROOF_PREFIX=rhd- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 A handset pairs through a local TLS proxy and posts to `/relay/enroll` with its
 existing device bearer. The daemon refuses plaintext, missing and invalid
 credentials, ignores a device ID in the body, and gives the authenticated device
-one ten-minute invitation at a time.
+one ten-minute invitation at a time. A sixth request from the same device
+within one minute receives a rate-limit response with retry guidance.
 
 Drop the first activation and restart the isolated daemon. Retry the original
 redemption with the same handset keys, verify the active record, and
