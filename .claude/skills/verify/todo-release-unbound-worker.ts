@@ -1,0 +1,58 @@
+process.env.HYPERNEO_SPACE ??= 'on';
+import assert from 'node:assert/strict';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { recordWorkerStarted } from '../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts';
+
+const run = resolve(process.argv.at(-1)!);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+mkdirSync(join(run, 'evidence'), { recursive: true });
+const app = await createDaemonApp({ config: { ...getConfig({ host: '127.0.0.1', port: 0,
+  dbPath: join(run, 'data/daemon.db'), workspaceRoot: join(run, 'home') }), disableWorktrees: true, disableGoalProcessing: true }, verbose: false });
+await app.spaceRuntimeService.ready();
+const raw = app.db.getDatabase();
+const evidence: Record<string, unknown> = {};
+try {
+  assert.notEqual(app.server.port, 8399);
+  const now = new Date().toISOString();
+  const old = Date.now() - 30 * 24 * 60 * 60_000;
+  const workers = { unbound: crypto.randomUUID(), live: crypto.randomUUID() };
+  for (const id of Object.values(workers)) await app.db.createSession({ id, title: 'Unbound release proof', workspacePath: run,
+    createdAt: now, lastActiveAt: now, status: 'active', config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
+    metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
+  const todos = new NeoAskTodoRepository(raw);
+  const sessions = new NeoTodoSessionRepository(raw);
+  const ask = todos.openMatter({ id: 'unbound', sessionId: `neo:${crypto.randomUUID()}`, projectId: null, originMessageId: null,
+    title: 'Unbound release proof', request: 'Unbound release proof', createdAt: old });
+  const finished = (key: string) => todos.updateTodo(todos.addTodo(`todo-${key}`, ask.id,
+    { title: `Finished ${key}`, doneWhen: 'Done', instruction: null, named: null, check: null }, old),
+    { state: 'done', finishedAt: old }, old);
+  for (const [key, id] of Object.entries(workers)) {
+    recordWorkerStarted(raw, { adapter: 'hyperneo', id }, { startedBy: 'neo', todoId: `todo-${key}`, machine: 'synthetic', harness: 'hyperneo' });
+    finished(key);
+  }
+  const live = todos.addTodo('todo-follow-up', ask.id, { title: 'Follow up', doneWhen: 'Done', instruction: null, named: null, check: null }, old);
+  sessions.create(live.id, { verb: 'send', ref: { adapter: 'hyperneo', id: workers.live } });
+  todos.updateTodo(live, { state: 'doing', startedAt: Date.now() }, Date.now());
+  evidence.bindingRows = raw.prepare("SELECT todo_id FROM neo_todo_sessions WHERE todo_id LIKE 'todo-%' ORDER BY todo_id").all();
+  assert.deepEqual((evidence.bindingRows as { todo_id: string }[]).map((row) => row.todo_id), ['todo-follow-up']);
+  raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
+  const status = async (id: string) => (await app.db.getSession(id))?.status;
+  const deadline = Date.now() + 60_000;
+  while ((await status(workers.unbound)) !== 'archived' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
+  evidence.unboundStatus = await status(workers.unbound);
+  evidence.liveStatus = await status(workers.live);
+  evidence.releasedFacts = raw.prepare("SELECT todo_id FROM pack_facts WHERE pack = 'core' AND key LIKE 'released%' ORDER BY todo_id").all();
+  assert.equal(evidence.unboundStatus, 'archived', 'a finished todo with no session binding still archives its worker');
+  assert.equal(evidence.liveStatus, 'active', 'a worker a live todo is bound to stays open');
+  console.log('PASS: the daemon refresh archived the worker of a finished todo that has no session binding and kept the worker a live todo is bound to.');
+} finally {
+  writeFileSync(join(run, 'evidence/todo-release-unbound.json'), JSON.stringify(evidence, null, 2));
+  await app.cleanup();
+}

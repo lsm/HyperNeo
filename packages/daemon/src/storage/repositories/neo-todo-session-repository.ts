@@ -1020,12 +1020,12 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                       AND (f.key IN ('release_kept', 'release_pending')
                         OR (f.key = 'released' AND json_extract(f.value_json, '$.kept') = 'manual_archive'))))
               UNION ALL
-              SELECT w.todo_id, s.target, json_object('adapter', w.adapter, 'id', w.id),
+              SELECT w.todo_id, COALESCE(s.target, '{"verb":"start"}'), json_object('adapter', w.adapter, 'id', w.id),
                 ':' || json_array(w.adapter, w.id), 1, w.archived_at
               FROM work_started_sessions w
               JOIN neo_todos t ON t.id = w.todo_id
-              JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
-              WHERE t.state IN ('done', 'removed') AND w.kind = 'worker' AND s.ref IS NOT NULL
+              LEFT JOIN neo_todo_sessions s ON s.todo_id = w.todo_id
+              WHERE t.state IN ('done', 'removed') AND w.kind = 'worker'
                 AND json_array(w.adapter, w.id) NOT IN (SELECT worker FROM bound_workers)
                 AND NOT EXISTS (SELECT 1 FROM neo_todos claimant
                   WHERE claimant.id = w.claimed_by

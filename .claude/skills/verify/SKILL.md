@@ -789,6 +789,8 @@ For first authentication and expiry, run [pairing grant confirmation](journeys/p
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).
 
+For a finished todo that has no session binding, check [unbound todo release](journeys/finished-todo-without-binding-archives-its-worker.md).
+
 For notes sent during worker startup, check [paired follow-ups](journeys/paired-worker-follow-up.md).
 
 For compaction before a new todo, check [paired worker compaction](journeys/paired-worker-compaction.md).
