@@ -117,6 +117,16 @@ async function windowsInput() {
     process.env.HYPERNEO_DATA_DIR = root;
     const { resolveDesktopApps } = await import('../../daemon/src/lib/desktop/app-scope.ts');
     assert.ok('value' in (await resolveDesktopApps([app])));
+    const { createDesktopAccessOperation } = await import(
+      '../../daemon/src/lib/desktop/access-operation.ts'
+    );
+    const access = createDesktopAccessOperation({ dataDir: root });
+    const neo = { source: 'mcp', role: 'neo' } as const;
+    assert.deepEqual(await access.execute({ app }, neo), { ok: true, bundleId: app });
+    assert.match(
+      JSON.stringify(await access.execute({ app: app + '1' }, neo)),
+      /target_unverified/
+    );
     const call = (tool: string, fields: Record<string, unknown>, apps = [app]) =>
       dispatchDesktopCall(root, {
         worker: 'probe',
@@ -136,6 +146,11 @@ async function windowsInput() {
     assert.equal(
       (await call('get_window_state', { ...args, pid: process.pid })).reason,
       'target_unverified'
+    );
+    assert.equal((await call('launch_app', { bundle_id: app })).reason, 'tool_not_allowed');
+    assert.equal(
+      (await call('get_window_state', { ...args, since: 'latest' })).reason,
+      'since_unsupported'
     );
     assert.equal((await call('click', args)).reason, 'stale_revision');
     const list = await call('list_windows', {});
@@ -295,6 +310,11 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
                 max_elements: 600,
                 verbose: true,
                 session: 'read',
+                query: 'ProofInput',
+                max_depth: 3,
+                timeout_ms: 5000,
+                max_image_dimension: 800,
+                capture_mode: 'ax',
               };
               const parallel = await ask(
                 dir,
