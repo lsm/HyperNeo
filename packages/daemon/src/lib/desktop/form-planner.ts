@@ -40,6 +40,7 @@ function checkedResult(frame: string, line: string) {
       tokens.add(e.element_token);
       if (e.subrole?.includes('Secure')) continue;
       const label = e.label ?? '';
+      if (typeof label !== 'string') return mismatch;
       const text = e.value ?? label;
       if (text && ['AXStaticText', 'AXCell', 'AXImage', 'AXTextField'].includes(e.role))
         visible.push([w.id, label, text]);
@@ -56,25 +57,17 @@ function checkedResult(frame: string, line: string) {
     if (!item?.value || fields.get(item.target) !== item.value) return mismatch;
   if (result.kind === 'plan') {
     const expected = args.attempts?.length ? args.strong : args.primary;
-    const view = result.view;
-    if (
-      !args.local_plan &&
-      equal(expected, result.model) &&
-      equal(view.reads, visible) &&
-      equal(view.completed, completed) &&
-      equal([...view.targets].sort(), [...eligible.keys()].sort())
-    )
-      return result;
+    const { reads, targets, completed: done } = result.view;
+    if (args.local_plan || !equal(expected, result.model)) return mismatch;
+    if (!equal(reads, visible) || !equal(done, completed)) return mismatch;
+    if (equal([...targets].sort(), [...eligible.keys()].sort())) return result;
   } else if (result.kind === 'readback_ok') {
     if (args.failure === 'verify' && completed.length === result.count) return result;
   } else {
     const first = args.plan?.writes?.[0];
-    if (
-      first?.value === result.arguments.value &&
-      eligible.get(first.target) === result.arguments.element_token &&
-      JSON.parse(first.target)[0] === result.window
-    )
-      return result;
+    if (first?.value !== result.arguments.value) return mismatch;
+    if (eligible.get(first.target) !== result.arguments.element_token) return mismatch;
+    if (JSON.parse(first.target)[0] === result.window) return result;
   }
   return mismatch;
 }
@@ -86,19 +79,24 @@ export async function requestFormPlan(dataDir: string, frame: string, current: (
     if (current()) client.write(frame);
     else client.destroy();
   });
+  let text = '';
   try {
-    let text = '';
     for await (const chunk of client) {
       if (!current()) return { error: 'turn_stopped' } as const;
       text += chunk;
       if (Buffer.byteLength(text) > 1 << 20) return { error: 'planner_reply_too_large' } as const;
-      const end = text.indexOf('\n');
-      if (end !== -1) return checkedResult(frame, text.slice(0, end));
+      if (text.includes('\n')) break;
     }
   } catch {
     return { error: 'planner_unavailable' } as const;
   } finally {
     client.destroy();
   }
-  return { error: 'planner_disconnected' } as const;
+  const end = text.indexOf('\n');
+  if (end < 0) return { error: 'planner_disconnected' } as const;
+  try {
+    return checkedResult(frame, text.slice(0, end));
+  } catch {
+    return { error: 'planner_rejected' } as const;
+  }
 }

@@ -1015,12 +1015,8 @@ const view = {
   reason: 'start',
 };
 const planned = { kind: 'plan', model: planner, view };
-const proposal = {
-  kind: 'propose',
-  window: 'form',
-  name: 'set_value',
-  arguments: { element_token: field.element_token, value: 'X1' },
-};
+const edit = { element_token: field.element_token, value: 'X1' };
+const proposal = { kind: 'propose', window: 'form', name: 'set_value', arguments: edit };
 const planningInput = {
   primary: planner,
   windows: [
@@ -1090,6 +1086,10 @@ test('planning fails closed on mismatched proposals and unsupported drivers', as
     expect(await plan({ ...planningInput, windows })).toEqual({ error: 'planner_mismatch' });
   }
   expect(await plan({ primary: planner })).toEqual({ error: 'planner_mismatch' });
+  const windows = [{ id: 'form', writable: true, elements: [{ role: 'AXTextField', label: 42 }] }];
+  expect(await plan({ ...planningInput, windows })).toEqual({ error: 'planner_mismatch' });
+  malformedReply = 'invalid';
+  expect(await plan(planningInput)).toEqual({ error: 'planner_rejected' });
   malformedReply = null;
   hostError = 'Unknown Desktop control action';
   expect(await plan(planningInput)).toHaveProperty('error');
