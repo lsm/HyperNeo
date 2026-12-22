@@ -31,6 +31,12 @@ callback is `/callback`.
    request finish. Verify that only a fresh Retry can save credentials and
    start the Relay connection. Once the credential commit starts, let it
    finish before allowing another attempt.
+8. Open the sign-in window, then close it and reload Settings. Retry must
+   open a fresh authorization page immediately, without the old callback
+   being able to save credentials.
+9. Configure a Relay account token file that is missing. Verify desktop
+   sign-in explains the override and cannot open an authorization page or
+   create a saved account.
 
 Without a configured provider, use Core to check authorization page
 compatibility and window-close recovery. A separate loopback protocol fixture
