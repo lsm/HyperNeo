@@ -100,7 +100,7 @@ export class GoalStepRows {
         `SELECT 1 FROM goal_steps s JOIN goal_rounds r ON r.id = s.round_id
        JOIN goal_events e ON e.goal_id = r.goal_id AND e.seq > r.event_cursor
        WHERE s.id = ? AND e.kind = 'edit'
-       AND COALESCE(json_extract(e.detail, '$.revision') > r.observed_revision, 1)
+       AND COALESCE(json_extract(e.detail, '$.revision') > r.observed_revision, e.at >= s.created_at)
        AND (
          json_type(e.detail, '$.mandateRef') IS NOT NULL OR
          json_type(e.detail, '$.mandateRev') IS NOT NULL OR
