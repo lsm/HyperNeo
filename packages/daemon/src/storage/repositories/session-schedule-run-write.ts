@@ -7,6 +7,7 @@ import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
+import { reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
@@ -145,13 +146,7 @@ export class SessionScheduleRunWriter {
     )
       return { outcome: 'superseded' as const };
     const conversationId = new NeoRepository(this.db).readConversationId();
-    if (
-      !conversationId ||
-      schedule.target.adapter !== 'hyperneo' ||
-      schedule.target.daemon !== undefined ||
-      schedule.target.id !== 'neo:' + conversationId ||
-      schedule.createdBySession !== schedule.target.id
-    ) {
+    if (!conversationId || reminderOwner(schedule) !== 'neo:' + conversationId) {
       if (!this.skip(schedule, 'target_gone', jobId, claimToken, now))
         throw new Error('Direct reminder lost its claim');
       return { outcome: 'target_gone' as const };
