@@ -14,8 +14,9 @@ The helper owns an ephemeral loopback daemon, stops background jobs, refuses all
 GitHub calls with a stub and uses no model or keys. It calls the public WebSocket
 operation door to create and read a goal, read ten journal rows seeded in its
 synthetic DB, and archive and reopen the goal. It restarts only its own isolated daemon and reads the same
-goal and journal again. One goal-linked ask is a synthetic repository fixture;
-its association must survive the restart. It is not an agent-created ask proof.
+goal and journal again. The matter is a synthetic fixture. Race two real create requests on it.
+Exactly one links the goal. The other request and a retry after restart must
+return `ask_has_goal`, and the list must contain only the original goal.
 
 Pass: `evidence/neo-standalone-goals.json` retains the RPC receipts, zero Space
 goals/events, ten journal rows, the same reopened goal,

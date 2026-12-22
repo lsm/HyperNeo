@@ -137,6 +137,23 @@ describe('goal creation from an ask', () => {
     }
   });
 
+  test('competing requests on one matter leave exactly one linked goal', async () => {
+    const { db, call } = setup();
+    try {
+      openMatter(db, 'ask');
+      const create = () => call('goal.session.create', { ...draft, askId: 'ask' });
+      const replies = await Promise.all([create(), create()]);
+      const accepted = replies.filter((reply) => reply.accepted);
+      expect(accepted).toHaveLength(1);
+      expect(replies.find((reply) => !reply.accepted)?.reason).toMatch(/^ask_has_goal:/);
+      const { goals } = await call('goal.session.list', {});
+      expect(goals).toEqual([accepted[0]!.goal]);
+      expect(new NeoAskTodoRepository(db).getMatter('ask')?.goalId).toBe(goals[0].id);
+    } finally {
+      db.close();
+    }
+  });
+
   test.each([
     ['missing', 'ask_not_found'],
     ['settled', 'ask_settled'],
