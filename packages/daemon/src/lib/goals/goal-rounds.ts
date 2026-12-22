@@ -1,4 +1,4 @@
-import { summarizeGoal } from '@hyperneo/shared';
+import { type GoalSummary, summarizeGoal } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -85,7 +85,15 @@ export function buildRoundBrief(
 }
 
 const Brief = z.object({ roundId: z.string().min(1) }).strict();
-const State = z.object({ goalId: z.string().min(1) }).strict();
+const State = z
+  .object({
+    goalId: z.string().min(1),
+    includeSources: z
+      .boolean()
+      .optional()
+      .describe('Include original step reports cited by the current reading.'),
+  })
+  .strict();
 type Rejection = { accepted: false; reason: string };
 const refuse = (reason: string): { reason: Rejection } => ({ reason: { accepted: false, reason } });
 
@@ -189,6 +197,18 @@ export function createGoalRoundOperations({
         };
       },
       ['outcome', 'place', 'recent', 'steps', 'questions'],
+      'outcome'
+    )
+    .pipe(
+      async (state: { summary: GoalSummary }, input: z.infer<typeof State>) => {
+        const { reading } = state.summary;
+        if (!input.includeSources || !reading) return state;
+        const sources = reading.from.length
+          ? await rounds.readingSources(input.goalId, reading.from)
+          : [];
+        return { ...state, summary: { ...state.summary, reading: { ...reading, sources } } };
+      },
+      ['outcome', 'input'],
       'outcome'
     )
     .endAsync('outcome');

@@ -19,6 +19,10 @@ export class GoalRoundRepository {
     return this.gateway.call(goalRoundReads, 'before', ...args);
   }
 
+  readingSources(goalId: string, seqs: readonly number[]) {
+    return this.gateway.call(goalRoundReads, 'readingSources', goalId, seqs);
+  }
+
   eventsAfter(...args: Parameters<GoalRoundRows['eventsAfter']>) {
     return this.gateway.call(goalRoundReads, 'eventsAfter', ...args);
   }
