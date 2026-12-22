@@ -56,7 +56,9 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     complete(outcome);
   };
   const cancel = () => {
-    if (!committing) finish({ ok: false, reason: 'cancelled' });
+    if (committing) return false;
+    finish({ ok: false, reason: 'cancelled' });
+    return true;
   };
   const beginCommit = () => {
     controller.signal.throwIfAborted();

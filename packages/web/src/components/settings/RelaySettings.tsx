@@ -81,12 +81,11 @@ export function RelaySettings() {
       return;
     }
     browser.opener = null;
-    const previous = popup.current;
+    popup.current?.window.close();
     const active: Popup = { window: browser };
     popup.current = active;
     setOpening(true);
     try {
-      if (previous?.attempt) await relay({ action: 'cancel', attempt: previous.attempt });
       setWindowUnavailable(false);
       const result = await relay({ action: 'start' });
       if (result.kind !== 'authorization') {
@@ -105,15 +104,19 @@ export function RelaySettings() {
       browser.close();
       setProblem('Relay could not start sign-in.');
     } finally {
+      if (popup.current === active && !active.attempt) popup.current = undefined;
       setOpening(false);
     }
   }
 
-  const state = windowUnavailable && status?.state === 'authorizing' ? 'signed-out' : status?.state;
+  const lostPopup = status?.local && (windowUnavailable || !popup.current);
+  const state = lostPopup && status?.state === 'authorizing' ? 'signed-out' : status?.state;
   const detail =
     state === 'signed-out'
       ? (problem ??
-        (windowUnavailable ? 'The sign-in window is no longer available.' : status?.detail))
+        (lostPopup && status?.state === 'authorizing'
+          ? 'The sign-in window is no longer available.'
+          : status?.detail))
       : status?.detail;
   return (
     <SettingsGroup>

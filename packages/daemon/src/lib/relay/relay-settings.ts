@@ -105,7 +105,7 @@ const exchange = (superpipe({})('relay.account.exchange') as PipelineAPI)
   .endAsync('result') as (grant: Exchange) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
 export function createRelaySettings(db: Database) {
-  let pending: { id: string; controller: AbortController } | undefined;
+  let pending: { id: string; cancel(): boolean } | undefined;
   let detail: string | undefined;
   async function run({
     request,
@@ -115,22 +115,32 @@ export function createRelaySettings(db: Database) {
     local: boolean;
   }): Promise<Reply | Snapshot> {
     const relay = relayEnrollmentFor(db);
-    if (request.action === 'cancel' && pending?.id === request.attempt) pending.controller.abort();
+    if (request.action === 'cancel' && pending?.id === request.attempt) pending.cancel();
     if (request.action !== 'start') {
       const status = await relay?.status();
       return { kind: 'snapshot', local, pending: !!pending, status, detail };
     }
     const clientId = process.env.HYPERNEO_RELAY_CLIENT_ID?.trim();
+    if (relay?.usesTokenFile)
+      return { kind: 'refused', detail: 'Relay already uses HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE.' };
     if (!relay || !clientId)
       return { kind: 'refused', detail: 'Relay sign-in is not configured on this daemon.' };
-    if (pending) return { kind: 'refused', detail: 'A Relay sign-in is already open.' };
-    const attempt = { id: randomUUID(), controller: new AbortController() };
+    if (pending && !pending.cancel())
+      return { kind: 'refused', detail: 'Relay sign-in is finishing. Wait for it to complete.' };
+    const controller = new AbortController();
+    const attempt = {
+      id: randomUUID(),
+      cancel() {
+        controller.abort();
+        return true;
+      },
+    };
     pending = attempt;
     detail = undefined;
     try {
       const { origin } = relay;
       const login = await startLoopbackLogin({
-        signal: AbortSignal.any([attempt.controller.signal, db.gateway.closeSignal]),
+        signal: AbortSignal.any([controller.signal, db.gateway.closeSignal]),
         redirect: (port) => `http://127.0.0.1:${port}/callback`,
         authorize: (redirect_uri, { state, challenge }) => {
           const url = new URL('/oauth/authorize', origin);
@@ -147,7 +157,9 @@ export function createRelaySettings(db: Database) {
         exchange: (code, verifier, redirect, _nonce, signal, beginCommit) =>
           exchange({ relay, clientId, code, verifier, redirect, signal, beginCommit }),
       });
+      attempt.cancel = login.cancel;
       void login.result.then((result) => {
+        if (pending !== attempt) return;
         pending = undefined;
         if (result.ok) {
           void relay.connectAccount();
@@ -164,6 +176,7 @@ export function createRelaySettings(db: Database) {
       });
       return { kind: 'authorization', attempt: attempt.id, url: login.authorizeUrl };
     } catch {
+      if (pending !== attempt) return { kind: 'refused', detail: 'A newer Relay sign-in is open.' };
       pending = undefined;
       detail = failed;
       return { kind: 'refused', detail };

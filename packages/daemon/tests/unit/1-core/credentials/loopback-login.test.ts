@@ -93,7 +93,7 @@ test('a callback that has begun committing keeps its outcome when cancelled', as
   });
   const response = callback(redirect.host);
   await committing.promise;
-  login.cancel();
+  expect(login.cancel()).toBe(false);
   finish.resolve();
   expect(await response).toBe(200);
   expect(await login.result).toEqual(success);

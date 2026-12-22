@@ -214,6 +214,7 @@ function createRelayEnrollment(db: Database, directory: string) {
   return {
     issue,
     origin,
+    usesTokenFile: Boolean(tokenFile),
     async status() {
       const signedIn = await accountToken().then(
         () => true,
