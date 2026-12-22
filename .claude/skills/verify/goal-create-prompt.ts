@@ -146,11 +146,35 @@ try {
   const outdated = await call('goal.session.create', { ...request, mandateRev: previous.commit });
   assert.equal(outdated.reason, 'goal_preview_changed', 'An earlier revision does not contain the approved document');
   assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
+  const approveRevision = async (document: string) => {
+    const digest = createHash('sha256').update(document).digest('hex');
+    const card = await call('neo.question.ask', {
+      askId, kind: 'choice', options: [option], confirm: { path, sha256: digest }, document,
+      text: `Confirm the revised limits?\nPath: ${path}\nSHA-256: ${digest}`,
+      retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'unused') } },
+    });
+    assert(card.question?.id, JSON.stringify(card));
+    const questionId = card.question.id;
+    assert((await call('neo.question.answer', { questionId, answer: [option] })).ok);
+    return () => call('neo.home.save', { path, content: document, questionId, message: 'Revise goal limits' });
+  };
+  const narrowed = await approveRevision(content.replace('One report', 'No reports'));
+  const newLimits = await narrowed();
+  assert(newLimits.ok && newLimits.commit !== saved.commit, JSON.stringify(newLimits));
+  const restore = await approveRevision(content);
+  const stale = await call('goal.session.create', request);
+  assert.equal(stale.reason, 'goal_preview_changed', 'The approved file differs from the current committed limits');
+  assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  const restored = await restore();
+  assert(restored.ok && restored.commit !== newLimits.commit, JSON.stringify(restored));
+  evidence.revision = { changed: newLimits.commit, refused: stale.reason, restored: restored.commit };
+  console.log('PASS: an earlier approved revision could not start work under different committed limits');
   const unrelated = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Checked', message: 'Check baseline' });
   assert(unrelated.ok && unrelated.commit !== saved.commit);
-  const [created, retry] = await Promise.all([call('goal.session.create', request), call('goal.session.create', request)]);
+  const current = { ...request, mandateRev: restored.commit };
+  const [created, retry] = await Promise.all([call('goal.session.create', current), call('goal.session.create', current)]);
   assert.deepEqual(retry, created);
-  assert.equal(created.goal?.mandateRev, saved.commit, JSON.stringify(created));
+  assert.equal(created.goal?.mandateRev, restored.commit, JSON.stringify(created));
   assert.equal(created.goal.mandateRef, path);
   evidence.mandate = { questionId, sha256, saved, pendingSave, changed, goalId: created.goal.id };
   console.log('PASS: open and changed mandate saves refused, one confirmed revision read back and linked on two accepts');

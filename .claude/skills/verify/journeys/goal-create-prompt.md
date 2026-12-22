@@ -39,5 +39,8 @@ test browser rendering or enforce the mandate at worker dispatch.
 After confirming ten invoices, submit a changed finish condition of twenty.
 Try the original condition with the revision omitted and with a commit
 from before the document existed. Each refusal should return
-`goal_preview_changed` and leave the matter unlinked. Save an unrelated
-note and use the approved revision twice. Expect a single linked goal.
+`goal_preview_changed` and leave the matter unlinked. Approve and save tighter
+limits, then approve restoring the original limits without saving yet.
+The original revision must still be refused while the committed limits
+differ. Save the restoration, change an unrelated note and submit the
+restored revision twice. Expect one linked goal and one round.
