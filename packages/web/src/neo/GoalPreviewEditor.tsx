@@ -7,7 +7,7 @@ type Field = keyof GoalDraftFields;
 type Props = {
   sessionId: string;
   active: boolean;
-  disabled: boolean;
+  disabled: false | 'busy' | 'unavailable';
   onCancel: () => void;
   onDraft: (text: string) => void;
 };
@@ -86,7 +86,7 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
             <button
               type="button"
               class={neoPrimaryClass}
-              disabled={disabled}
+              disabled={!!disabled}
               onClick={() => draftMessage(result.preview.fields)}
             >
               {t('goals.preview.review')}
@@ -94,7 +94,7 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
           </>
         )
       )}
-      {disabled && <p role="status">{t('goals.preview.busy')}</p>}
+      {disabled && <p role="status">{t(`goals.preview.${disabled}`)}</p>}
       <div class={neoFooterClass}>
         <button type="button" class={neoPlainClass} onClick={onCancel}>
           {t('question.cancel')}

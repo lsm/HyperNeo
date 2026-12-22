@@ -105,6 +105,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'goals.preview.note': en['goals.preview.note'],
   'goals.preview.request': en['goals.preview.request'],
   'goals.preview.review': en['goals.preview.review'],
+  'goals.preview.unavailable': en['goals.preview.unavailable'],
   'goals.preview.busy': en['goals.preview.busy'],
   'goals.preview.resume': en['goals.preview.resume'],
   'goals.preview.new': en['goals.preview.new'],

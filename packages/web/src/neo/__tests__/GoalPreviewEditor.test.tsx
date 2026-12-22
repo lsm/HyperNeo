@@ -4,8 +4,8 @@ import { GoalPreviewEditor } from '../GoalPreviewEditor.tsx';
 
 afterEach(cleanup);
 
-function setup(disabled = false, unavailable = false) {
-  const props = { sessionId: 'owner', disabled, unavailable, onDraft: vi.fn(), onCancel: vi.fn() };
+function setup(disabled: false | 'busy' | 'unavailable' = false) {
+  const props = { sessionId: 'owner', disabled, onDraft: vi.fn(), onCancel: vi.fn() };
   render(<GoalPreviewEditor active {...props} />);
   return props;
 }
@@ -38,14 +38,14 @@ describe('GoalPreviewEditor', () => {
   });
 
   it('does not claim there is a draft while chat is unavailable', () => {
-    setup(true, true);
+    setup('unavailable');
     preview();
     expect(screen.getByText('Chat is unavailable. Try again later.')).toBeTruthy();
     expect(screen.queryByText(/Finish your current draft/)).toBeNull();
   });
 
   it('keeps the draft action unavailable when the composer is occupied', () => {
-    const props = setup(true);
+    const props = setup('busy');
     preview();
     expect(screen.getByText(/Finish your current draft/)).toBeTruthy();
     const name = 'Draft for review';

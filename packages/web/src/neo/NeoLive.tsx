@@ -710,11 +710,9 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const connected = connectionState.value === 'connected';
   const showGoalDraft = !!publicConversation && workTab === 'goals' && draftingGoal && !goalTarget;
   const showGoals = showTab('goals') && !showGoalDraft;
+  const chatReady = connected && ready && recoveryReady && draftLoadState === 'ready';
   const canDraftGoal =
-    connected &&
-    ready &&
-    recoveryReady &&
-    draftLoadState === 'ready' &&
+    chatReady &&
     !quote &&
     !attachments.files.length &&
     !attachments.reading &&
@@ -1488,7 +1486,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               <GoalPreviewEditor
                 active={showGoalDraft}
                 sessionId={neo.sessionId}
-                disabled={!canDraftGoal}
+                disabled={!chatReady ? 'unavailable' : !canDraftGoal && 'busy'}
                 onCancel={() => setDraftingGoal(false)}
                 onDraft={prepareGoalMessage}
               />

@@ -105,6 +105,7 @@ export const en = {
   'goals.preview.request':
     'Review this goal with me before starting. Check existing work and permissions first.',
   'goals.preview.review': 'Draft for review',
+  'goals.preview.unavailable': 'Chat is unavailable. Try again later.',
   'goals.preview.busy': 'Finish your current draft before using the chat.',
   'goals.preview.resume': 'Resume draft',
   'goals.preview.new': '+ New goal',
