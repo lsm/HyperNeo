@@ -1,3 +1,4 @@
+import { workerInputWrites } from '../../../../src/storage/repositories/worker-input-worker.ts';
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
@@ -218,8 +219,15 @@ function fixture(
         attend: async () => {},
         changed: () => {},
         limits: () => ({ running: 1, perGroup: 1 }),
-        queueFollowUp: (todoId, message, origin, ref) =>
-          delivery.accept({ todoId, message, ref, continuation: true }, origin, caller),
+        queueFollowUp: (todoId, message, origin, ref, continuation = true, reopen) =>
+          gatewayFor(db).call(
+            workerInputWrites,
+            'accept',
+            { todoId, message, ref, continuation },
+            origin,
+            caller,
+            reopen
+          ),
       });
       return { store, sessions, todo, runner };
     },

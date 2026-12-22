@@ -1,3 +1,4 @@
+import type { GoalStepReopen } from '../../storage/repositories/goal-step-worker.ts';
 import { createNeoPlanSignoffCard } from './plan-signoff-card.ts';
 import { setTimeout as delay } from 'node:timers/promises';
 import { observeTodoStart } from './todo-start-observation.ts';
@@ -163,7 +164,8 @@ export interface NeoTodoRunnerDeps {
     message: string,
     origin: string,
     ref?: WorkRef,
-    continuation?: boolean
+    continuation?: boolean,
+    reopen?: GoalStepReopen
   ) => Promise<string>;
   workerTemplate?: (ref: WorkRef) => string | undefined;
   memories?: (query: string) => Promise<readonly NeoMemory[]>;
@@ -2215,7 +2217,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   const continuingGoalSteps = new Set<string>();
   const withGoalStepReopened = async <Receipt extends { ok: boolean }>(
     todo: NeoTodo,
-    send: () => Promise<Receipt>
+    send: (reopen?: GoalStepReopen) => Promise<Receipt>
   ) => {
     if (!neoGoalStepId(todo)) return send();
     if (continuingGoalSteps.has(todo.id))
@@ -2226,7 +2228,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       if ('reason' in reopened) return fail(reopened.reason).reason;
       let accepted = false;
       try {
-        const receipt = await send();
+        const receipt = await send(reopened.value ?? undefined);
         accepted = receipt.ok;
         return receipt;
       } finally {
@@ -2265,8 +2267,15 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       !pending.ref
     ) {
       const { todo, ask } = pending;
-      return withGoalStepReopened(todo, async () => {
-        const inputId = await queueFollowUp(todoId, message, ask.sessionId);
+      return withGoalStepReopened(todo, async (reopen) => {
+        const inputId = await queueFollowUp(
+          todoId,
+          message,
+          ask.sessionId,
+          undefined,
+          true,
+          reopen
+        );
         return {
           ok: true as const,
           todo,
@@ -2288,8 +2297,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         'needs_you: its session is waiting on the human; ask them to answer it there, then continue.'
       ).reason;
     if (queueFollowUp && ref.adapter !== 'space')
-      return withGoalStepReopened(todo, async () => {
-        const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref, continuation);
+      return withGoalStepReopened(todo, async (reopen) => {
+        const inputId = await queueFollowUp(todoId, text, ask.sessionId, ref, continuation, reopen);
         return {
           ok: true as const,
           todo,

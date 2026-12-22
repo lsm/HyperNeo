@@ -1,3 +1,5 @@
+import { restoreNeoGoalStep } from '../../lib/neo/goal-sink.ts';
+import type { GoalStepReopen } from './goal-step-worker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { waitProbeExpired, waitProbeTodoId } from '../../lib/neo/wait-probe.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
@@ -34,6 +36,7 @@ export type WorkerInputPayload = {
   initial?: boolean;
   dispatched?: boolean;
   waitReported?: boolean;
+  reopen?: GoalStepReopen;
 };
 
 export class WorkerInputJobs {
@@ -42,13 +45,24 @@ export class WorkerInputJobs {
     private readonly reactiveDb?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {}
 
-  private recordOutcome(input: Parameters<typeof recordWorkDeliveryOutcome.run>[1]): void {
+  private recordOutcome(
+    job: Job,
+    input: Parameters<typeof recordWorkDeliveryOutcome.run>[1]
+  ): void {
     const recorded = new ChangeRecorder();
     recordWorkDeliveryOutcome.run(this.db, input, recorded);
+    const { reopen } = job.payload as WorkerInputPayload;
+    if (reopen && input.outcome.notSent)
+      restoreNeoGoalStep(this.db, reopen, this.read(job).todo, input.now, this.reactiveDb);
     for (const { table, scope } of recorded.changes) this.reactiveDb?.notifyChange(table, scope);
   }
 
-  accept(input: WorkerInput, from: string, caller: OperationCaller): string {
+  accept(
+    input: WorkerInput,
+    from: string,
+    caller: OperationCaller,
+    reopen?: GoalStepReopen
+  ): string {
     const id = crypto.randomUUID();
     const now = Date.now();
     const sessions = new NeoTodoSessionRepository(this.db);
@@ -77,6 +91,7 @@ export class WorkerInputJobs {
       queue: 'worker_input',
       payload: {
         inputId: id,
+        ...(reopen ? { reopen } : {}),
         from,
         caller,
         sessionId: neoWorkerKey(ref) ?? `todo:${input.todoId}`,
@@ -164,7 +179,26 @@ export class WorkerInputJobs {
         : null;
     const failure = outcome && 'failure' in outcome ? outcome.failure : null;
     const goal = todo && todos.goalForStep(todo.check);
-    return { ...row, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome, goal };
+    const timing = {
+      goal,
+      ...row,
+      pausedMs:
+        goal && !ref && !payload.initial ? this.pausedDuringStartup(goal.id, row.acceptedAt) : 0,
+    };
+    return { ...timing, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome };
+  }
+
+  private pausedDuringStartup(goalId: string, acceptedAt: number): number {
+    const result = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(ended - MAX(at, ?)), 0) AS duration FROM (
+         SELECT at, json_extract(detail, '$.status') AS status, LEAD(at) OVER (ORDER BY seq) AS ended
+         FROM goal_events
+         WHERE goal_id = ? AND kind = 'edit' AND json_type(detail, '$.status') IS NOT NULL
+       ) WHERE status = 'paused' AND ended > ? AND ended > at`
+      )
+      .get(acceptedAt, goalId, acceptedAt) as { duration: number };
+    return result.duration;
   }
 
   wait(
@@ -220,7 +254,7 @@ export class WorkerInputJobs {
     const current = new JobQueueRepository(this.db).getJob(job.id);
     if (current?.status !== 'processing' || current.claimToken !== job.claimToken) return false;
     if (!this.read(job).outcome)
-      this.recordOutcome({ id: job.payload.inputId as string, outcome, now: Date.now() });
+      this.recordOutcome(job, { id: job.payload.inputId as string, outcome, now: Date.now() });
     return true;
   }
 
@@ -229,7 +263,7 @@ export class WorkerInputJobs {
     if (current?.status !== 'dead') return;
     if (!this.read(current).outcome) {
       const detail = `Worker input delivery failed after infrastructure retries: ${current.error}`;
-      this.recordOutcome({
+      this.recordOutcome(current, {
         id: current.payload.inputId as string,
         outcome: {
           failure:
@@ -253,7 +287,7 @@ export class WorkerInputJobs {
     const jobs = new JobQueueRepository(this.db);
     if (!jobs.complete(job.id, {}, job.claimToken!)) return;
     if (!this.read(job).outcome)
-      this.recordOutcome({ id: job.payload.inputId as string, outcome, now: Date.now() });
+      this.recordOutcome(job, { id: job.payload.inputId as string, outcome, now: Date.now() });
     if (job.payload.continuation && 'ref' in outcome && !outcome.delivery?.unconfirmed) {
       new NeoTodoSessionRepository(this.db).completeFollowUp(
         this.read(job).todoId!,

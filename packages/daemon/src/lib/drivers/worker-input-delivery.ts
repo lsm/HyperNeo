@@ -132,7 +132,13 @@ export function createWorkerInputDelivery(
       };
     if (facts.closed) return { action: 'fail', detail: 'The todo or its ask is no longer open.' };
     if (facts.initialOutcome) return { action: 'confirm', detail: '' };
-    if (!facts.ref && !facts.payload.initial && now - facts.acceptedAt >= TODO_START_WINDOW_MS)
+    if (!facts.ref && facts.goal?.status === 'paused')
+      return { action: 'wait', detail: 'goal_inactive: this goal is paused.' };
+    if (
+      !facts.ref &&
+      !facts.payload.initial &&
+      now - facts.acceptedAt - facts.pausedMs >= TODO_START_WINDOW_MS
+    )
       return {
         action: 'fail',
         detail: `The todo's worker did not start within ${TODO_START_WINDOW_MS / 60_000} minutes, so this input was not sent. Check what holds the todo, then send it again.`,
