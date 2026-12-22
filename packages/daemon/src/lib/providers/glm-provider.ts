@@ -2,17 +2,14 @@ import type {
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
-  ProviderAuthStatusInfo,
   ProviderCapabilities,
-  ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
-import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
-import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { fetchRemoteModelList } from './shared/model-list.js';
 import {
   mergeDiscoveredModels,
@@ -21,11 +18,11 @@ import {
 } from './shared/discovery-cache.js';
 import { glmUsageWindows } from './glm-usage.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
-import { fetchUsageJson } from './shared/usage-request.ts';
 
-export class GlmProvider implements Provider {
+export class GlmProvider extends ApiKeyProvider implements Provider {
   readonly id = 'glm';
   readonly displayName = 'Z.ai';
+  protected readonly missingKeyMessage = 'Set GLM_API_KEY or ZHIPU_API_KEY to enable GLM models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -162,107 +159,32 @@ export class GlmProvider implements Provider {
     'glm-5.3-flashx': 1_000_000,
   };
 
-  private credentials: ProviderCredentials | null = null;
-  private credentialsVersion = 0;
-  private credentialSignature: string | undefined;
-
-  private readonly probeCache = new Map<string, { at: number; result: Promise<void> }>();
   private readonly discoveryCache = new ProviderDiscoveryCache();
-  private static readonly PROBE_TTL_MS = 30_000;
   private static readonly DISCOVERED_MODEL_CONTEXT_WINDOW = 128_000;
-
-  constructor(
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly fetchImpl: typeof fetch = fetch
-  ) {}
-
-  setCredentials(credentials: ProviderCredentials): void {
-    const signature = JSON.stringify(credentials);
-    if (signature !== this.credentialSignature) {
-      this.credentialsVersion++;
-      this.probeCache.clear();
-      this.clearModelCache();
-    }
-    this.credentialSignature = signature;
-    this.credentials = credentials;
-  }
 
   clearModelCache(): void {
     this.discoveryCache.clear();
   }
 
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
+  protected envApiKey(): string | undefined {
+    return this.env.GLM_API_KEY || this.env.ZHIPU_API_KEY;
   }
 
-  isAvailable(): boolean {
-    return !!this.getApiKey();
-  }
-
-  getApiKey(): string | undefined {
-    return (
-      this.env.GLM_API_KEY ||
-      this.env.ZHIPU_API_KEY ||
-      (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
+  getUsage(): Promise<ProviderUsageResult> {
+    return this.readUsage(
+      async (apiKey) => [await this.fetchUsage(GlmProvider.USAGE_URL, { Authorization: apiKey })],
+      (payload) => ({ windows: glmUsageWindows(payload) })
     );
-  }
-
-  async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
-    const apiKey = this.getApiKey();
-    return applyRecordedFailureToAuthStatus(this.id, {
-      isAuthenticated: !!apiKey,
-      method: 'api_key',
-      credentialVersion: this.credentialsVersion,
-      error: apiKey ? undefined : 'Set GLM_API_KEY or ZHIPU_API_KEY to enable GLM models.',
-    });
-  }
-
-  async getUsage(): Promise<ProviderUsageResult> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('Z.ai API key not configured');
-    const credentialsVersion = this.credentialsVersion;
-    const payload = await fetchUsageJson({
-      url: GlmProvider.USAGE_URL,
-      headers: { Authorization: apiKey },
-      providerName: 'Z.ai',
-      fetchImpl: this.fetchImpl,
-    });
-    if (credentialsVersion !== this.credentialsVersion) {
-      throw new Error('Z.ai API key changed while reading the usage.');
-    }
-    if (payload === null) {
-      return { supported: false, provider: this.id, reason: 'not_supported' };
-    }
-    return { supported: true, provider: this.id, windows: glmUsageWindows(payload) };
-  }
-
-  private async verifyCredentials(baseUrl: string, apiKey: string): Promise<void> {
-    const cacheKey = `${baseUrl}::${apiKey}`;
-    const cached = this.probeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < GlmProvider.PROBE_TTL_MS) {
-      await cached.result;
-      return;
-    }
-    const result = probeAnthropicCompatCredentials({
-      baseUrl,
-      apiKey,
-      model: 'glm-5-turbo',
-      providerName: 'Z.ai',
-      fetchImpl: this.fetchImpl,
-    })
-      .then(() => undefined)
-      .catch((err) => {
-        this.probeCache.delete(cacheKey);
-        throw err;
-      });
-    this.probeCache.set(cacheKey, { at: Date.now(), result });
-    await result;
   }
 
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return [];
-    await this.verifyCredentials(GlmProvider.BASE_URL, apiKey);
+    await this.verifyCredentials({
+      baseUrl: GlmProvider.BASE_URL,
+      apiKey,
+      model: 'glm-5-turbo',
+    });
     try {
       const discovered = await this.listRemoteModels();
       const staticBaseIds = new Set(GlmProvider.MODELS.map((m) => GlmProvider.baseModelId(m.id)));
