@@ -100,6 +100,28 @@ try {
   assert((await rpc('goal.session.update', { ...input, status: 'archived' })).accepted);
   assert.equal((await settle('dropped')).matter.status, 'dropped');
   console.log('PASS: outstanding goal settlement refusals=2, closed after stopping=1');
+  const retryMatter = new NeoAskTodoRepository(app!.db.getDatabase()).openMatter({
+    id: 'retry-matter', sessionId: ownerSessionId, projectId: null, originMessageId: null,
+    title: 'Follow adoption', request: 'Reach ten users', createdAt: Date.now(),
+  });
+  const request = {
+    ownerSessionId, askId: retryMatter.id, title: 'Adoption', doneTest: 'Ten active users',
+    mandateRef: 'mandate.md#adoption', mandateRev: 'revision-one',
+    planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+    sink: { id: 'neo.todo', settings: {} },
+  };
+  const accept = () => rpc('goal.session.create', request);
+  const [original, duplicate] = await Promise.all([accept(), accept()]);
+  assert(original.accepted);
+  assert.deepEqual(duplicate, original, 'the second tap lost the original receipt');
+  ws!.close(); await app!.cleanup(); app = undefined;
+  await open();
+  assert.deepEqual(await accept(), original);
+  const changed = await rpc('goal.session.create', { ...request, mandateRev: 'revision-two' });
+  assert.match(changed.reason, /^ask_has_goal:/);
+  const after = await rpc('goal.session.list', { ownerSessionId, includeClosed: true });
+  assert.deepEqual(after.goals.map(({ id }: { id: string }) => id).sort(), [input.goalId, original.goal.id].sort());
+  console.log('PASS: two taps and a restart returned one goal, a revised mandate was refused');
   console.log(`PASS: standalone goal, retained journal, archive and reopen, and daemon restart. ${run}/evidence/neo-standalone-goals.json`);
 } finally {
   writeFileSync(join(run, 'evidence/neo-standalone-goals.json'), JSON.stringify(evidence, null, 2));

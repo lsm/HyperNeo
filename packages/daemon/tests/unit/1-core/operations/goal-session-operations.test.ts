@@ -137,6 +137,65 @@ describe('goal creation from an ask', () => {
     }
   });
 
+  test.each([false, true])(
+    'an identical mandate retry returns one goal (own session: %s)',
+    async (ownSession) => {
+      const { db, call, started, released, audited } = setup();
+      try {
+        openMatter(db, 'ask');
+        const request = {
+          ...draft,
+          askId: 'ask',
+          ownSession,
+          mandateRef: 'mandate.md#grow',
+          mandateRev: 'first',
+        };
+        const create = (patch = {}) => call('goal.session.create', { ...request, ...patch });
+        const [first, second] = await Promise.all([create(), create()]);
+        expect(first.accepted).toBe(true);
+        expect(second).toEqual(first);
+        expect(started.length - released.length).toBe(ownSession ? 1 : 0);
+        expect(audited.filter((name) => name === 'goal.session.create')).toHaveLength(1);
+        const sessions = started.length;
+        expect(await create()).toEqual(first);
+        expect(started).toHaveLength(sessions);
+        for (const patch of [
+          { mandateRev: 'second' },
+          { mandateRef: 'other' },
+          { ownSession: !ownSession },
+          { doneTest: 'Changed' },
+          { sink: { id: 'neo.todo', settings: { budget: 2 } } },
+        ]) {
+          expect((await create(patch)).reason).toMatch(/^ask_has_goal:/);
+        }
+        expect(
+          (await call('goal.session.create', request, { ...neo, sessionId: 'neo:other' })).reason
+        ).toMatch(/^ask_not_found:/);
+      } finally {
+        db.close();
+      }
+    }
+  );
+
+  test('retrying the original request cannot revive a stopped goal or reuse a changed mandate', async () => {
+    const { db, call } = setup();
+    try {
+      openMatter(db, 'ask');
+      const input = { ...draft, askId: 'ask', mandateRef: 'mandate.md#grow', mandateRev: 'first' };
+      const { goal } = await call('goal.session.create', input);
+      await call('goal.session.update', { goalId: goal.id, status: 'archived' });
+      const retry = await call('goal.session.create', input);
+      expect(retry.goal).toMatchObject({ id: goal.id, status: 'archived' });
+      await call('goal.session.update', { goalId: goal.id, mandateRev: 'second' });
+      expect((await call('goal.session.create', input)).reason).toMatch(/^ask_has_goal:/);
+      expect(
+        (await call('goal.session.create', { ...input, mandateRev: 'second' })).reason
+      ).toMatch(/^ask_has_goal:/);
+    } finally {
+      db.close();
+    }
+  });
+
   test('competing requests on one matter leave exactly one linked goal', async () => {
     const { db, call } = setup();
     try {
