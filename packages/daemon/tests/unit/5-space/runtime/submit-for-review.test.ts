@@ -1,6 +1,6 @@
 import type { CallContext } from '@hyperneo/shared';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
-import { createSpaceOperationRegistryProvider } from '../../../../src/lib/tasks/operations';
+import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
 import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';

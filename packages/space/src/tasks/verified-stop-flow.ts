@@ -1,8 +1,8 @@
-import { errorMessage as describeError } from '../utils/error-message.ts';
+import { errorMessage as describeError } from '../../../daemon/src/lib/utils/error-message.ts';
 import type { AgentProcessingState } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { AgentSession } from '../agent/agent-session.ts';
-import type { FlowOutcome } from './flow-outcome.ts';
+import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
+import type { FlowOutcome } from '../../../daemon/src/lib/tasks/flow-outcome.ts';
 import {
   assembleVerifiedStopResult,
   decideStopVerification,
@@ -10,7 +10,7 @@ import {
   type SessionLivenessSnapshot,
   type StopVerificationDecision,
   type VerifiedSessionStop,
-} from './stop-verification-gates.ts';
+} from '../../../daemon/src/lib/tasks/stop-verification-gates.ts';
 
 export interface VerifiedStopFlowDeps {
   claimSession(sessionId: string): AgentSession | null;

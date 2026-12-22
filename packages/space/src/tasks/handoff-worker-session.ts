@@ -1,9 +1,12 @@
 import type { SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
-import { awaitsWorkerHandoff } from './transitions.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { awaitsWorkerHandoff } from '../../../daemon/src/lib/tasks/transitions.ts';
 
 const inputSchema = z.object({ taskId: z.string().min(1) }).strict();
 type Input = z.infer<typeof inputSchema>;

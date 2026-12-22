@@ -1,10 +1,10 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { createHandoffWorkerSessionOperation } from '../../../../src/lib/tasks/handoff-worker-session';
-import { createListTaskMembersOperation } from '../../../../src/lib/tasks/list-task-members';
-import { createRetryTaskOperation } from '../../../../src/lib/tasks/retry-task';
+import { createHandoffWorkerSessionOperation } from '../../../../../space/src/tasks/handoff-worker-session';
+import { createListTaskMembersOperation } from '../../../../../space/src/tasks/list-task-members';
+import { createRetryTaskOperation } from '../../../../../space/src/tasks/retry-task';
 import { createSetPreferredWorkflowOperation } from '../../../../src/lib/tasks/set-preferred-workflow';
-import { createStartTaskOperation } from '../../../../src/lib/tasks/start-task';
+import { createStartTaskOperation } from '../../../../../space/src/tasks/start-task';
 import { createInactivityOperations } from '../../../../../space/src/agents/inactivity-operations';
 
 const entered = vi.hoisted(() => [] as string[]);

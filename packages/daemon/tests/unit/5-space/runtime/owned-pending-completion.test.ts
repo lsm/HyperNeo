@@ -11,7 +11,7 @@ import {
   requireCompletionTarget,
   resolveCompletionActor,
   restageOrphanedCheckpoint,
-} from '../../../../src/lib/tasks/owned-pending-completion';
+} from '../../../../../space/src/tasks/owned-pending-completion';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';

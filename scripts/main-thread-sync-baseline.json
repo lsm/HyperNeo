@@ -379,14 +379,8 @@
   "packages/daemon/src/lib/tasks/direct-kickoff-intent.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/tasks/direct-mailbox-admission.ts": {
-    "db": 2
-  },
   "packages/daemon/src/lib/tasks/direct-outcome-jobs.ts": {
     "db": 8
-  },
-  "packages/daemon/src/lib/tasks/direct-query-start-guard.ts": {
-    "db": 2
   },
   "packages/daemon/src/lib/tasks/direct-start-request.ts": {
     "db": 6
@@ -398,9 +392,6 @@
     "db": 2
   },
   "packages/daemon/src/lib/tasks/metadata.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/lib/tasks/operations.ts": {
     "db": 2
   },
   "packages/daemon/src/lib/tasks/reconcile-direct-kickoff.ts": {
@@ -893,5 +884,14 @@
   },
   "packages/space/src/runtime/task-agent-manager.ts": {
     "db": 18
+  },
+  "packages/space/src/tasks/direct-mailbox-admission.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/direct-query-start-guard.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/operations.ts": {
+    "db": 2
   }
 }

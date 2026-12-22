@@ -1,6 +1,6 @@
 import type { SpaceTask } from '@hyperneo/shared';
 import type { TaskRecoveryExecutor } from './recover-task-execution.ts';
-import type { TaskTransitionExpectation } from './task-manager.ts';
+import type { TaskTransitionExpectation } from '../../../daemon/src/lib/tasks/task-manager.ts';
 
 export type WorkflowTaskRecoveryOptions = {
   workflowNodeId?: string;

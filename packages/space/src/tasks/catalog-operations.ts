@@ -1,30 +1,33 @@
-import type { Database } from '../../storage/database.ts';
-import { transitionStandaloneTask } from '../../storage/tasks/transition-task.ts';
-import { listTaskCores } from '../../storage/tasks/list-tasks.ts';
+import type { Database } from '../../../daemon/src/storage/database.ts';
+import { transitionStandaloneTask } from '../../../daemon/src/storage/tasks/transition-task.ts';
+import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
 import {
   createStandaloneTask,
   type CreateStandaloneTaskInput,
-} from '../../storage/tasks/create-task.ts';
-import type { TransitionStandaloneTaskInput } from '../../storage/tasks/transition-task.ts';
-import { readTaskCore } from '../../storage/tasks/task-reader.ts';
-import type { OperationDefinition } from '../operations/registry.ts';
-import { FAIL_CLOSED_LONG_HORIZON_AGENT_REPO } from '../session-resolution/space-mcp-session-policy.ts';
+} from '../../../daemon/src/storage/tasks/create-task.ts';
+import type { TransitionStandaloneTaskInput } from '../../../daemon/src/storage/tasks/transition-task.ts';
+import { readTaskCore } from '../../../daemon/src/storage/tasks/task-reader.ts';
+import type { OperationDefinition } from '../../../daemon/src/lib/operations/registry.ts';
+import { FAIL_CLOSED_LONG_HORIZON_AGENT_REPO } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import {
   createAgentReferenceLookups,
   createAgentSessionResolver,
   createResolveAgentOperation,
   type EnsureReferencedAgentSession,
-} from '../agents/agent-reference.ts';
-import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
-import type { SessionReportHandler } from '../messaging/message-send.ts';
-import { createTransitionTaskOperation } from './transition-operation.ts';
-import { createUpdateTaskOperation } from './update-operation.ts';
-import { createListTasksOperation } from './list-operation.ts';
-import { createCreateTaskOperation } from './create-operation.ts';
-import { createGetTaskOperation } from './get-operation.ts';
-import { createStandaloneTaskMetadataEditor } from './metadata-standalone.ts';
-import { listScopedTasks, readScopedTask } from './scoped-task-reads.ts';
+} from '../../../daemon/src/lib/agents/agent-reference.ts';
+import { createDatabaseOperationCatalog } from '../../../daemon/src/lib/operations/database-catalog.ts';
+import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
+import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/message-send.ts';
+import { createTransitionTaskOperation } from '../../../daemon/src/lib/tasks/transition-operation.ts';
+import { createUpdateTaskOperation } from '../../../daemon/src/lib/tasks/update-operation.ts';
+import { createListTasksOperation } from '../../../daemon/src/lib/tasks/list-operation.ts';
+import { createCreateTaskOperation } from '../../../daemon/src/lib/tasks/create-operation.ts';
+import { createGetTaskOperation } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { createStandaloneTaskMetadataEditor } from '../../../daemon/src/lib/tasks/metadata-standalone.ts';
+import {
+  listScopedTasks,
+  readScopedTask,
+} from '../../../daemon/src/lib/tasks/scoped-task-reads.ts';
 
 export interface TaskOperationDependencies {
   members?: OperationDefinition;

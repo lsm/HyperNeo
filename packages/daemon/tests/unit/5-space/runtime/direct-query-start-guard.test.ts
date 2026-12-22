@@ -10,7 +10,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { recordDirectKickoffAtomically } from '../../../../src/lib/tasks/direct-kickoff-intent';
 import { createDirectKickoffReconciler } from '../../../../src/lib/tasks/reconcile-direct-kickoff';
-import { createDirectQueryStartGuard } from '../../../../src/lib/tasks/direct-query-start-guard';
+import { createDirectQueryStartGuard } from '../../../../../space/src/tasks/direct-query-start-guard';
 import { planMailboxAdmission } from '../../../../src/lib/mailbox/admission-plan';
 import { ensurePromptInTransaction as ensurePrompt } from '../../../../src/lib/agent/message-delivery-outbox';
 import type { MailboxEntry } from '../../../../src/lib/mailbox/entry';

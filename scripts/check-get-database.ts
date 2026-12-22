@@ -1,7 +1,8 @@
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 
-const baselinePath = 'scripts/get-database-baseline.json';
+const baselinePath = 'scripts/server-get-database-baseline.json';
+const sources = ['packages/daemon/src', 'packages/space/src'];
 const pattern = /\bgetDatabase\s*\(/g;
 
 function parseBaseline(text: string): number {
@@ -43,7 +44,7 @@ try {
   const previous = git('ls-tree', base, '--', baselinePath).trim()
     ? parseBaseline(git('show', `${base}:${baselinePath}`))
     : null;
-  const current = count(join(root, 'packages/daemon/src'));
+  const current = sources.reduce((total, dir) => total + count(join(root, dir)), 0);
   console.log(`getDatabase: ${current} (baseline ${baseline})`);
   const errors: string[] = [];
   if (previous !== null && baseline > previous) {

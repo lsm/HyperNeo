@@ -13,7 +13,7 @@ import {
   requireHandoffBeforeReopen,
   type SpaceTransitionTaskDependencies,
   writeStatus,
-} from '../../../../src/lib/tasks/transition-task';
+} from '../../../../../space/src/tasks/transition-task';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';

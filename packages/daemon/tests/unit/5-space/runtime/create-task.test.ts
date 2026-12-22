@@ -6,7 +6,7 @@ import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
 import {
   createSpaceCreateTaskOperation,
   type SpaceCreateTaskDependencies,
-} from '../../../../src/lib/tasks/create-task';
+} from '../../../../../space/src/tasks/create-task';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
