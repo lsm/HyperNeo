@@ -136,6 +136,54 @@ describe('SessionSchedules', () => {
     }
   );
 
+  it('undo ends only the newly saved revision and stays disabled offline', async () => {
+    const saved = {
+      ...row,
+      sourceKind: 'direct_reminder',
+      sourceLabel: 'Call home',
+      lastRunAt: null,
+    };
+    const ends: unknown[] = [];
+    rows = [];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: rows };
+      if (name === 'schedule.reminder.preview')
+        return { ok: true, preview: { ...input, title: input.note, dates: [1000] } };
+      if (name === 'schedule.reminder.save') {
+        rows = [saved];
+        return { ok: true, created: true, schedule: saved };
+      }
+      if (name === 'schedule.reminder.end') {
+        ends.push(input);
+        rows = [{ ...saved, status: 'done', pendingJobId: null }];
+        return { ok: true };
+      }
+      throw new Error(name);
+    });
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+    fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
+    fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save reminder' }));
+    const undo = await screen.findByRole('button', { name: 'Undo' });
+    act(() => {
+      connectionState.value = 'disconnected';
+    });
+    expect(undo.hasAttribute('disabled')).toBe(true);
+    fireEvent.click(undo);
+    expect(ends).toEqual([]);
+    act(() => {
+      connectionState.value = 'connected';
+    });
+    await waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(undo);
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    expect(ends).toEqual([
+      { scheduleId: saved.id, updatedAt: saved.updatedAt, pendingJobId: saved.pendingJobId },
+    ]);
+  });
+
   it('keeps target-only lists read-only for reminder creation', async () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     await open();
@@ -360,6 +408,81 @@ describe('SessionSchedules', () => {
     fireEvent.click(summary);
     expect(summary.getAttribute('aria-expanded')).toBe('true');
     expect(history.querySelector('ol ol')!.textContent).toContain('Session busy');
+  });
+
+  it('discards end confirmation on disconnect', async () => {
+    request.mockResolvedValueOnce({
+      ok: true,
+      scope: 'owner',
+      schedules: [{ ...row, sourceKind: 'direct_reminder' }],
+    });
+    render(<SessionSchedules sessionId="neo:root" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End reminder' }));
+    await screen.findByRole('dialog');
+    act(() => {
+      connectionState.value = 'reconnecting';
+    });
+    await screen.findByText(/Offline/);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('button', { name: 'End reminder' }).hasAttribute('disabled')).toBe(
+      true
+    );
+    expect(request.mock.calls.some(([, op]) => op.name === 'schedule.reminder.end')).toBe(false);
+  });
+
+  it('ends only the confirmed revision and keeps its history available', async () => {
+    const reminder = { ...row, sourceKind: 'reminder', createdBySession: 'neo:root' };
+    let current = reminder;
+    request.mockImplementation(async (_method, { name }) => {
+      if (name === 'schedule.session.list')
+        return { ok: true, scope: 'owner', schedules: [current] };
+      if (name === 'schedule.session.runs') return { ok: true, runs: [] };
+      if (name === 'schedule.reminder.end') {
+        current = { ...current, status: 'done', nextRunAt: null, pendingJobId: null };
+        return { ok: true, schedule: current };
+      }
+      throw new Error(name);
+    });
+    render(<SessionSchedules sessionId="neo:root" inline />);
+    const history = 'Run history for Ship guide';
+    fireEvent.click(await screen.findByRole('button', { name: history }));
+    const end = () => fireEvent.click(screen.getByRole('button', { name: 'End reminder' }));
+    const writes = () => request.mock.calls.filter(([, op]) => op.name === 'schedule.reminder.end');
+    end();
+    const dialog = await screen.findByRole('dialog');
+    expect(dialog.textContent).toContain('Ship guide');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes()).toHaveLength(0);
+    end();
+    current = { ...current, pendingJobId: 'new-job', updatedAt: current.updatedAt + 1 };
+    fireEvent(window, new Event('focus'));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(writes()).toHaveLength(0);
+    end();
+    fireEvent.click(
+      within(await screen.findByRole('dialog')).getByRole('button', { name: 'End reminder' })
+    );
+    await waitFor(() => expect(writes()).toHaveLength(1));
+    expect(writes()[0][1].input).toEqual({
+      scheduleId: row.id,
+      updatedAt: row.updatedAt + 1,
+      pendingJobId: 'new-job',
+    });
+    await screen.findByText('Finished · 1');
+    expect(screen.getByRole('button', { name: history })).toBeTruthy();
+    expect(screen.queryByText('End reminder')).toBeNull();
+  });
+
+  it.each([
+    ['target', 'reminder'],
+    ['owner', 'goal'],
+  ])('hides end for %s scope and %s rows', async (scope, sourceKind) => {
+    request.mockResolvedValueOnce({ ok: true, scope, schedules: [{ ...row, sourceKind }] });
+    render(<SessionSchedules sessionId="neo:root" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+    expect(screen.queryByText('End reminder')).toBeNull();
   });
 
   it('refreshes delegated reminders in the work tab when the owner changes', async () => {
