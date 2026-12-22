@@ -604,6 +604,72 @@ describe('session schedules', () => {
     expect(pending()).toHaveLength(1);
   });
 
+  function dueReminder() {
+    const conversation = crypto.randomUUID();
+    const owner = 'neo:' + conversation;
+    reserveNeoConversation(db, conversation, 1);
+    return scheduler.create(
+      {
+        target: { adapter: 'hyperneo', id: owner },
+        sourceKind: 'direct_reminder',
+        sourceId: 'manual',
+        note: 'Call',
+        cadence: { kind: 'every', everyMs: 60000 },
+        nudgeEvery: 1,
+        createdBySession: owner,
+      },
+      Date.now() - 120000
+    );
+  }
+
+  test('pause preserves an existing claim and its right to finish', async () => {
+    const schedule = dueReminder();
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(schedule.pendingJobId).toBe(job.id);
+    expect(await call('schedule.session.pause', { scheduleId: schedule.id }, human)).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^busy:/),
+    });
+    expect(jobs.isClaimCurrent(job.id, job.claimToken)).toBe(true);
+    expect(scheduler.repo.get(schedule.id)?.status).toBe('active');
+    expect(
+      await gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        Date.now()
+      )
+    ).toMatchObject({ outcome: 'fired' });
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toHaveLength(1);
+    expect(await call('schedule.session.pause', { scheduleId: schedule.id }, human)).toMatchObject({
+      ok: true,
+    });
+    expect(pending()).toHaveLength(0);
+  });
+
+  test('a queue deletion failure rolls back the pause', async () => {
+    const schedule = dueReminder();
+    db.exec(
+      "CREATE TRIGGER fail_pause BEFORE DELETE ON job_queue BEGIN SELECT RAISE(ABORT, 'cannot remove'); END"
+    );
+    await expect(gatewayFor(db).call(sessionScheduleRunWrites, 'pause', schedule)).rejects.toThrow(
+      'cannot remove'
+    );
+    expect(scheduler.repo.get(schedule.id)).toEqual(schedule);
+    expect(pending()).toHaveLength(1);
+  });
+
+  test('pause rechecks current ownership inside its write transaction', async () => {
+    const schedule = dueReminder();
+    db.exec('DELETE FROM neo_conversation');
+    reserveNeoConversation(db, 'other', 2);
+    expect(await gatewayFor(db).call(sessionScheduleRunWrites, 'pause', schedule)).toBeNull();
+    expect(scheduler.repo.get(schedule.id)).toEqual(schedule);
+    expect(pending()).toHaveLength(1);
+  });
+
   test('pause drops the queued wake, resume queues one from now, delete removes both', async () => {
     reserveNeoConversation(db, 'root', 1);
     const { schedule } = (await call('schedule.session.create', {

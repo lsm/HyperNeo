@@ -373,6 +373,32 @@ describe('NeoAskTodos', () => {
     }
   });
 
+  it.each([
+    ['open', undefined, true],
+    ['open', 'existing', false],
+    ['done', undefined, false],
+    ['dropped', undefined, false],
+  ] as const)(
+    'offers a preview only on an unlinked open matter (%s, %s)',
+    (status, goalId, visible) => {
+      locale.value = 'en';
+      const data = entry({});
+      const follow = vi.fn();
+      const app = render(
+        <NeoAskTodos
+          entry={{ ...data, ask: { ...data.ask, status, goalId } }}
+          onAnswer={vi.fn()}
+          onFollowGoal={follow}
+        />
+      );
+      fireEvent.click(app.getByRole('button', { name: 'Matter actions' }));
+      const action = app.queryByRole('menuitem', { name: 'Follow as a goal' });
+      expect(!!action).toBe(visible);
+      if (action) fireEvent.click(action);
+      expect(follow).toHaveBeenCalledTimes(visible ? 1 : 0);
+    }
+  );
+
   it('opens only the goal linked to this matter', () => {
     locale.value = 'en';
     const data = entry({});
