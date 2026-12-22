@@ -30,6 +30,9 @@ mod record;
 mod tabs;
 #[path = "desktop_target.rs"]
 mod target;
+#[path = "desktop_host.rs"]
+mod host;
+use host::Request;
 use locked_use::Call;
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -215,56 +218,11 @@ impl Drop for Settle<'_> {
         }
     }
 }
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Request {
-    action: String,
-    #[serde(default)]
-    worker: String,
-    call_ids: Option<Vec<String>>,
-    work_dir: Option<PathBuf>,
-    tool: Option<String>,
-    arguments: Option<Value>,
-    instance: Option<Value>,
-    call_id: Option<String>,
-    approved_card: Option<String>,
-    step_plan: Option<Value>,
-    card_compare: Option<action_guard::CardCompare>,
-    dispatch_by_ms: Option<u64>,
-    /// What the approved clipboard card showed; sent by the daemon, never by the worker.
-    expected_change_count: Option<isize>,
-    destination: Option<PathBuf>,
-    /// Bundle ids the daemon's human approved for this worker's todo. A dispatch may act only on these.
-    apps: Option<Vec<String>>,
-    /// The todo this call works for, and every todo that may still use the desktop.
-    todo: Option<String>,
-    todos: Option<Vec<String>>,
-    /// Todos the daemon ended since it last confirmed them.
-    ended: Option<Vec<String>>,
-    /// The call's matter, and the apps the daemon recorded a payment method for in it.
-    matter: Option<String>,
-    payment_seen: Option<Vec<String>>,
-    /// What an approved payment card showed; the input is sent only while the page still shows it.
-    payment_facts: Option<Value>,
-    /// The effect the worker stated for its input, and the kind of card a human approved.
-    effect: Option<commitment::Effect>,
-    card_kind: Option<commitment::Card>,
-    /// Whole task: the sites each browser may act on, by bundle id; sent by the daemon, never by the worker.
-    task_grant: Option<BTreeMap<String, Vec<String>>>,
-}
-
 pub(crate) struct Control {
     drivers: Arc<Drivers>,
     task: StdMutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
     lock: File,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Advert {
-    pid: u64,
-    started_at: u64,
 }
 
 /// The guardian ships as its own helper app so privacy settings show its name and icon.
@@ -620,34 +578,11 @@ fn peer_pid(stream: &tokio::net::UnixStream) -> Option<u32> {
 
 impl Drivers {
     fn authorized(&self, peer: u32) -> bool {
-        if self
-            .sidecar
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|child| child.id() == peer)
-        {
-            return true;
-        }
-        self.daemon(peer)
+        host::authorized(peer, &self.sidecar, &self.descriptor, |pid| {
+            record::identity(pid).ok().map(|process| process.seconds)
+        })
     }
 
-    fn daemon(&self, peer: u32) -> bool {
-        let Ok(raw) = std::fs::read(&self.descriptor) else {
-            return false;
-        };
-        let Ok(advert) = serde_json::from_slice::<Advert>(&raw) else {
-            return false;
-        };
-        if advert.pid != u64::from(peer) {
-            return false;
-        }
-        let advertised = advert.started_at / 1000;
-        let Ok(process) = record::identity(peer) else {
-            return false;
-        };
-        process.seconds <= advertised && process.seconds + 60 >= advertised
-    }
     async fn request(&self, request: Request, read_by: Instant) -> Result<Value> {
         #[cfg(test)]
         let deadline = if request

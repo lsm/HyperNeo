@@ -1,6 +1,7 @@
 use super::{
     aim::{self, Frame},
     channel::Channel,
+    host::CardCompare,
     commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
 use core_foundation::base::{CFType, TCFType};
@@ -289,14 +290,6 @@ fn unchanged(before: &Value, current: &Value, target: &Value) -> bool {
                     }
                 })
         })
-}
-
-/// Which part of the page a step, delete or account card approved, as the daemon compares it.
-#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum CardCompare {
-    View,
-    Values,
 }
 
 const FIELDS: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
