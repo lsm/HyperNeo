@@ -472,6 +472,11 @@ describe('queued goal follow-ups', () => {
         );
       goals.update(goal, { doneTest: 'Two receipts' }, 6);
       h.setStatus('done');
+      if (count > 1) {
+        h.db.prepare("UPDATE job_queue SET run_at = 0 WHERE queue = 'worker_input'").run();
+        await h.delivery.run(h.jobs.dequeue('worker_input', 1)[0]);
+        expect(h.jobs.cleanupCompleted('worker_input', Date.now() + 1)).toBe(1);
+      }
       await h.tick();
       expect(h.sent).toEqual([]);
       expect(h.inputs.list(todo.id)).toHaveLength(count);
