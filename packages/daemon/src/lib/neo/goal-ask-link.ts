@@ -1,3 +1,7 @@
+import { createHash } from 'node:crypto';
+import { z } from 'zod';
+import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import { homeConfirmationOption } from './home/confirmation.ts';
 import { matterText } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
 import type { NeoPack } from './pack-contract.ts';
@@ -24,6 +28,55 @@ export async function withMatterSettlement<T>(
   } finally {
     settling.delete(matterId);
   }
+}
+
+type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef'>;
+
+const preview = z.object({
+  destination: z.object({ kind: z.literal('existing'), matterId: z.string() }),
+  fields: z.object({ title: z.string(), doneTest: z.string() }),
+});
+
+function approvedOutcomeProblem(
+  askId: string,
+  questions: readonly NeoQuestion[],
+  draft: GoalOutcome
+) {
+  const path = `goals/${askId}/mandate.md`;
+  let latest = -1;
+  let problem = null;
+  for (const q of questions) {
+    if (
+      q.askId !== askId ||
+      q.confirm?.path !== path ||
+      !q.document ||
+      q.state !== 'answered' ||
+      q.answeredBy !== 'button' ||
+      q.answeredAt === null ||
+      q.answeredAt < latest ||
+      homeConfirmationOption(q) !== [q.answer].flat().join('\n')
+    )
+      continue;
+    let document: unknown;
+    try {
+      document = JSON.parse(q.document);
+    } catch {
+      continue;
+    }
+    const parsed = preview.safeParse(document);
+    if (!parsed.success) continue;
+    const { destination, fields } = parsed.data;
+    latest = q.answeredAt;
+    problem =
+      createHash('sha256').update(q.document).digest('hex') === q.confirm.sha256 &&
+      draft.mandateRef === path &&
+      destination.matterId === askId &&
+      fields.title === draft.title &&
+      fields.doneTest === draft.doneTest
+        ? null
+        : { reason: 'goal_preview_changed' };
+  }
+  return problem;
 }
 
 export class NeoGoalAskLink {
@@ -79,7 +132,11 @@ export class NeoGoalAskLink {
     });
   }
 
-  goalAskProblem(askId: string, owner: string): { reason: string; goalId?: string } | null {
+  goalAskProblem(
+    askId: string,
+    owner: string,
+    draft: GoalOutcome
+  ): { reason: string; goalId?: string } | null {
     const ask = this.matters.getMatter(askId);
     if (!ask || ask.sessionId !== this.neoSession(owner))
       return { reason: 'ask_not_found: no such ask of this Neo.' };
@@ -94,12 +151,14 @@ export class NeoGoalAskLink {
       questions,
       this.matters.listTodos(ask.id)
     );
-    return 'reason' in approval ? { reason: approval.reason.reason } : null;
+    return 'reason' in approval
+      ? { reason: approval.reason.reason }
+      : approvedOutcomeProblem(askId, questions, draft);
   }
 
-  linkAsk(askId: string, goalId: string, owner: string): void {
+  linkAsk(askId: string, goalId: string, owner: string, draft: GoalOutcome): void {
     if (
-      this.goalAskProblem(askId, owner) ||
+      this.goalAskProblem(askId, owner, draft) ||
       !this.matters.linkMatterGoal(askId, goalId, Date.now())
     )
       throw new Error('The ask changed before the goal was created');

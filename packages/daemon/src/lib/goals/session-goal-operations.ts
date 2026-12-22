@@ -430,7 +430,7 @@ export function createSessionGoalOperations({
     const problem = input.newMatterId
       ? askLink.newMatterProblem(input.newMatterId, parent, input)
       : input.askId
-        ? askLink.goalAskProblem(input.askId, parent)
+        ? askLink.goalAskProblem(input.askId, parent, input)
         : null;
     if (!problem) return null;
     if (problem.goalId && requestHash) {
@@ -513,7 +513,7 @@ export function createSessionGoalOperations({
             Date.now(),
             (created) => {
               if (newMatterId) askLink.openGoalMatter(newMatterId, created);
-              else if (askId) askLink.linkAsk(askId, created.id, parent);
+              else if (askId) askLink.linkAsk(askId, created.id, parent, created);
             },
             requestHash ?? undefined
           );
