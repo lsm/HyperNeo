@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../../../packages/daemon/tests/unit/1-core/desktop/fixture-endpoint.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -120,7 +121,7 @@ try {
   const row = optIn.readDesktopTodos(db, 'worker-a').find((entry) => entry.id === todo.id);
   assert(row, 'the worker reads its todo');
   mkdirSync(join(data, 'desktop'), { recursive: true });
-  host.listen(join(data, 'desktop/control.sock'));
+  host.listen(fixtureEndpoint(data));
   await once(host, 'listening');
   await dispatchAuditedDesktopCall(
     data,

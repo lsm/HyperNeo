@@ -1,3 +1,4 @@
+import { answerBuild, fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { EventEmitter, once } from 'node:events';
@@ -52,8 +53,8 @@ afterEach(async () => {
 });
 
 async function openApp() {
-  app = createServer((connection) => connection.end());
-  app.listen(join(root, 'desktop/control.sock'));
+  app = createServer(answerBuild);
+  app.listen(fixtureEndpoint(root));
   await once(app, 'listening');
 }
 

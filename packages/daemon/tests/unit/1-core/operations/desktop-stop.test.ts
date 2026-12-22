@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -67,7 +68,7 @@ beforeEach(async () => {
         connection.end(JSON.stringify({ ok: true, result: { state: 'stopped' } }) + '\n');
     });
   });
-  app.listen(join(root, 'desktop/control.sock'));
+  app.listen(fixtureEndpoint(root));
   await once(app, 'listening');
 });
 afterEach(async () => {

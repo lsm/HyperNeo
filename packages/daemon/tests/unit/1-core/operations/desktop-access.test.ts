@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -39,7 +40,7 @@ beforeEach(async () => {
       socket.end(JSON.stringify(reply(body.callId)) + '\n');
     });
   });
-  server.listen(join(root, 'desktop/control.sock'));
+  server.listen(fixtureEndpoint(root));
   await once(server, 'listening');
 });
 afterEach(async () => {

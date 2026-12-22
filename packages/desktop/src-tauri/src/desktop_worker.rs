@@ -1,5 +1,10 @@
-// Build the private worker transport before enabling a host on this platform.
 #![allow(dead_code)]
+
+#[cfg(any(windows, target_os = "linux"))]
+#[path = "desktop_control.rs"]
+mod control;
+#[cfg(any(windows, target_os = "linux"))]
+pub use control::Control;
 
 #[path = "desktop_aim.rs"]
 mod aim;
