@@ -129,7 +129,7 @@ function daemon(state: {
       pending = [];
       return { ok: true };
     }
-    if (name === 'device.pair.deny') {
+    if (name === 'device.pair.cancel') {
       pending = [];
       return { ok: true };
     }
@@ -228,9 +228,9 @@ describe('DevicesSettings', () => {
     expect(
       (screen.getByRole('button', { name: 'Allow Phone' }) as HTMLButtonElement).disabled
     ).toBe(true);
-    expect((screen.getByRole('button', { name: 'Deny Phone' }) as HTMLButtonElement).disabled).toBe(
-      false
-    );
+    expect(
+      (screen.getByRole('button', { name: 'Cancel Phone' }) as HTMLButtonElement).disabled
+    ).toBe(false);
   });
   it('asks for the phone code before allowing a confirmed two-way request', async () => {
     daemon({
@@ -330,19 +330,19 @@ describe('DevicesSettings', () => {
     expect(view.container.querySelector('browser')).toBeNull();
   });
 
-  it('denies a pending code from a button left of Allow', async () => {
+  it('cancels a pending code from a button left of Allow', async () => {
     daemon({
       paired: true,
       pending: [{ id: 'code-1', kind: 'human', name: 'Laptop', expiresAt: Date.now() + 300_000 }],
     });
     render(<DevicesSettings />);
-    const deny = await screen.findByRole('button', { name: 'Deny Laptop' });
+    const cancel = await screen.findByRole('button', { name: 'Cancel Laptop' });
     const allow = screen.getByRole('button', { name: 'Allow Laptop' });
-    expect(deny.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    fireEvent.click(deny);
+    expect(cancel.compareDocumentPosition(allow) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(cancel);
     await waitFor(() => screen.getByText('No codes are waiting for Allow.'));
-    expect(invoked('device.pair.deny')).toEqual([
-      { name: 'device.pair.deny', input: { codeId: 'code-1' } },
+    expect(invoked('device.pair.cancel')).toEqual([
+      { name: 'device.pair.cancel', input: { id: 'code-1' } },
     ]);
     expect(invoked('device.pair.approve')).toEqual([]);
   });

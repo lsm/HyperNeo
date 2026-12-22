@@ -22,6 +22,7 @@ import { pairingStateReads } from './pairing-state-read.ts';
 import type { RelayQrPeer } from './relay-qr-repository.ts';
 
 export type DeviceKind = 'human' | 'relay' | 'daemon' | 'agent';
+export const UNCONFIRMED_PAIRING_GRANT = 'pairing_attempt IS NOT NULL AND last_seen_at IS NULL';
 
 export interface PairedDevice {
   id: string;
@@ -229,14 +230,14 @@ export class DevicePairingRepository {
     return gatewayFor(this.db).call(pairingStateReads, 'isActiveDevice', id);
   }
 
-  revokeAsync(id: string, caller: PairingCodeCaller, now: number) {
+  revokeAsync(id: string, caller: PairingCodeCaller, now: number, unconfirmedOnly: boolean) {
     const { source, principal, device } = caller;
     const actor = {
       source,
       principal,
       device: device && { deviceId: device.deviceId, kind: device.kind },
     };
-    return gatewayFor(this.db).call(pairingRevokeWrites, 'revoke', id, actor, now);
+    return gatewayFor(this.db).call(pairingRevokeWrites, 'revoke', id, actor, now, unconfirmedOnly);
   }
 
   listWouldRefuseAsync() {
@@ -271,22 +272,26 @@ export class DevicePairingRepository {
     return gatewayFor(this.db).call(pairingStateReads, 'listDevices');
   }
 
-  listDevices(): {
-    id: string;
-    name: string;
-    kind: DeviceKind;
-    createdAt: number;
-    lastSeenAt: number | null;
-    lastSeenHost: string | null;
-    revokedAt: number | null;
-  }[] {
-    return this.db
+  listDevices() {
+    type Device = {
+      id: string;
+      name: string;
+      kind: DeviceKind;
+      createdAt: number;
+      lastSeenAt: number | null;
+      lastSeenHost: string | null;
+      revokedAt: number | null;
+      unconfirmed: number;
+    };
+    const rows = this.db
       .prepare(
         `SELECT id, name, kind, created_at AS createdAt, last_seen_at AS lastSeenAt,
-           last_seen_host AS lastSeenHost, revoked_at AS revokedAt
+           last_seen_host AS lastSeenHost, revoked_at AS revokedAt,
+           (revoked_at IS NULL AND ${UNCONFIRMED_PAIRING_GRANT}) AS unconfirmed
          FROM paired_devices ORDER BY created_at, rowid`
       )
-      .all() as ReturnType<DevicePairingRepository['listDevices']>;
+      .all() as Device[];
+    return rows.map((row) => ({ ...row, unconfirmed: row.unconfirmed === 1 }));
   }
 
   listUnpairedAsync() {
@@ -320,11 +325,14 @@ export class DevicePairingRepository {
     ).map((row) => ({ ...row, credentialRejected: row.credentialRejected === 1 }));
   }
 
-  revokeDevice(id: string, now: number): boolean {
+  revokeDevice(id: string, now: number, unconfirmedOnly = false): boolean {
     return (
       this.db
-        .prepare('UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
-        .run(now, id).changes > 0
+        .prepare(
+          `UPDATE paired_devices SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL
+           AND (? = 0 OR (${UNCONFIRMED_PAIRING_GRANT}))`
+        )
+        .run(now, id, Number(unconfirmedOnly)).changes > 0
     );
   }
 
@@ -375,8 +383,8 @@ export class DevicePairingRepository {
     return { id, code, expiresAt };
   }
 
-  listPendingAsync(now: number) {
-    return gatewayFor(this.db).call(pairingStateReads, 'listPending', now);
+  listPendingAsync(now: number, forManagement = false) {
+    return gatewayFor(this.db).call(pairingStateReads, 'listPending', now, forManagement);
   }
 
   listPending(now: number): {
@@ -465,8 +473,8 @@ export class DevicePairingRepository {
     );
   }
 
-  denyAsync(codeId: string, deviceId: string, now: number) {
-    return gatewayFor(this.db).run(pairingDenyWrite, { codeId, deviceId, now });
+  denyAsync(codeId: string, deviceId: string, now: number, includeTickets = false) {
+    return gatewayFor(this.db).run(pairingDenyWrite, { codeId, deviceId, now, includeTickets });
   }
 
   deny(id: string, now: number): boolean {

@@ -9,6 +9,7 @@ const inputs: Record<string, unknown> = {
   'device.pair.create': { kind: 'human' },
   'device.pair.pending': {},
   'device.pair.approve': { codeId: 'code-1' },
+  'device.pair.cancel': { id: 'code-1' },
   'device.pair.terminal_approval.get': {},
   'device.pair.terminal_approval.set': { enabled: false },
   'device.pair.deny': { codeId: 'code-1' },

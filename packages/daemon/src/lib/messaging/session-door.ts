@@ -22,6 +22,7 @@ const DOOR_OPERATIONS = new Set([
   'system.restart.reserve',
   'device.pair.create',
   'device.pair.pending',
+  'device.pair.cancel',
   'device.pair.approve',
   'device.pair.join.approve',
   'device.pair.join.pending',

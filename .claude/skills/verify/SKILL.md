@@ -784,6 +784,7 @@ For the Neo pack default session lookup at idle, check [Neo pack session](journe
 For the Neo memory review schedule session lookup, check [Neo memory review session](journeys/neo-memory-review-session-reads.md).
 
 For the paired device list, check [device history](journeys/paired-device-list.md).
+For pairing cleanup in settings and the CLI, run [device and request cleanup](journeys/device-pairing-cleanup.md).
 For first authentication and expiry, run [pairing grant confirmation](journeys/pairing-grant-confirmation.md).
 
 For finished work across a pairing, check [paired todo release](journeys/paired-todo-release.md).

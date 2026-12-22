@@ -25,12 +25,17 @@ export function createDeviceRevoker(
   notify: (id: string) => void
 ) {
   return (superpipe({})('device.revoke') as PipelineAPI)
-    .input(['id', 'caller'])
+    .input(['id', 'caller', 'unconfirmedOnly'])
     .pipe(() => repo(), 'id', 'repo')
     .pipe(
-      async (state: DevicePairingRepository, id: string, caller: OperationCaller) => {
+      async (
+        state: DevicePairingRepository,
+        id: string,
+        caller: OperationCaller,
+        unconfirmedOnly: boolean
+      ) => {
         try {
-          return await state.revokeAsync(id, caller, now());
+          return await state.revokeAsync(id, caller, now(), unconfirmedOnly);
         } catch (error) {
           if ((await reconcile(state, id)) && !state.closeSignal.aborted) {
             try {
@@ -42,7 +47,7 @@ export function createDeviceRevoker(
           throw error;
         }
       },
-      ['repo', 'id', 'caller'],
+      ['repo', 'id', 'caller', 'unconfirmedOnly'],
       'receipt'
     )
     .pipe(
@@ -53,5 +58,9 @@ export function createDeviceRevoker(
       ['receipt', 'id'],
       'receipt'
     )
-    .endAsync('receipt') as (id: string, caller: OperationCaller) => Promise<Receipt>;
+    .endAsync('receipt') as (
+    id: string,
+    caller: OperationCaller,
+    unconfirmedOnly: boolean
+  ) => Promise<Receipt>;
 }

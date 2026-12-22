@@ -76,6 +76,7 @@ export function planPairingCode(
 type Refusal = z.infer<typeof Refused>;
 type Gate<T> = { value: T } | { reason: Refusal };
 type Run<Result> = (input: unknown, caller: OperationCaller) => Promise<Awaited<Result> | Refusal>;
+type PendingInput = { forManagement?: boolean };
 type CreateCodeInput = {
   kind: DeviceKind;
   name?: string;
@@ -187,22 +188,27 @@ export function createDevicePairingOperations({
     .pipe(createCode, ['created', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
-  const listPending = async () => ({
+  const listPending = async ({ forManagement }: PendingInput) => ({
     ok: true as const,
-    pending: await pairing().listPendingAsync(now()),
+    pending: await pairing().listPendingAsync(now(), forManagement),
   });
+  const mayListPending = (caller: OperationCaller, { forManagement }: PendingInput) => {
+    const terminal = isLocal(caller) && caller.device?.kind === 'human';
+    return forManagement
+      ? isPairedHuman(caller) || (terminal && fromDoor(caller))
+      : isPhone(caller) || (terminal && pairing().terminalMayApprove());
+  };
   const pending = (superpipe({})('device.pair.pending') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(
-      (caller: OperationCaller): Gate<OperationCaller> =>
-        isPhone(caller) ||
-        (isLocal(caller) && caller.device?.kind === 'human' && pairing().terminalMayApprove())
+      (caller: OperationCaller, input: PendingInput): Gate<OperationCaller> =>
+        mayListPending(caller, input)
           ? { value: caller }
           : { reason: { ok: false, reason: NEEDS_PAIRED_HUMAN } },
-      'caller',
+      ['caller', 'input'],
       'result:pending'
     )
-    .pipe(listPending, 'caller', 'pending')
+    .pipe(listPending, 'input', 'pending')
     .endAsync('pending') as Run<ReturnType<typeof listPending>>;
 
   const approve = (superpipe({})('device.pair.approve') as PipelineAPI)
@@ -255,16 +261,19 @@ export function createDevicePairingOperations({
     )
     .endAsync('approval') as Run<{ ok: true; enabled: boolean }>;
 
+  const declineCode = (includeTickets: boolean) => (deviceId: string, input: { codeId: string }) =>
+    pairing().denyAsync(input.codeId, deviceId, now(), includeTickets);
   const deny = (superpipe({})('device.pair.deny') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitDecision(DENY_NEEDS_PAIRED_HUMAN, false), 'caller', 'result:denied')
-    .pipe(
-      (deviceId: string, input: { codeId: string }) =>
-        pairing().denyAsync(input.codeId, deviceId, now()),
-      ['denied', 'input'],
-      'decided'
-    )
+    .pipe(declineCode(false), ['denied', 'input'], 'decided')
     .pipe(settleDecision(DENY_NEEDS_PAIRED_HUMAN), ['decided', 'input'], 'denied')
+    .endAsync('denied') as Run<{ ok: true }>;
+  const cancel = (superpipe({})('device.pair.cancel') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitDecision(NEEDS_PAIRED_HUMAN, true), 'caller', 'result:denied')
+    .pipe(declineCode(true), ['denied', 'input'], 'decided')
+    .pipe(settleDecision(NEEDS_PAIRED_HUMAN), ['decided', 'input'], 'denied')
     .endAsync('denied') as Run<{ ok: true }>;
 
   const listDevices = async (caller: OperationCaller) => ({
@@ -352,9 +361,9 @@ export function createDevicePairingOperations({
     defineOperation({
       name: 'device.pair.pending',
       description:
-        'List issued codes waiting for Allow by an active paired human, or by the terminal while it may approve (never the codes themselves). Two-way codes report only whether the phone has confirmed; no confirmation code is returned.',
+        'List codes waiting for Allow. Management mode includes unapproved QR requests and is available locally with terminal approval off. The list contains metadata only.',
       policy: { safetyClass: 'human_only' },
-      inputSchema: z.object({}).strict(),
+      inputSchema: z.object({ forManagement: z.boolean().optional() }).strict(),
       resultSchema: z.union([
         z.object({
           ok: z.literal(true),
@@ -367,6 +376,7 @@ export function createDevicePairingOperations({
               expiresAt: z.number(),
               twoWay: z.boolean(),
               phoneConfirmed: z.boolean(),
+              ticket: z.literal(true).optional(),
             })
           ),
         }),
@@ -415,6 +425,14 @@ export function createDevicePairingOperations({
       execute: (input, caller) => deny(input, caller),
     }),
     defineOperation({
+      name: 'device.pair.cancel',
+      description: 'Cancel an unapproved pairing code or QR request by its listed id.',
+      policy: { safetyClass: 'human_only' },
+      inputSchema: z.object({ id: z.string().min(1) }).strict(),
+      resultSchema: z.union([z.object({ ok: z.literal(true) }), Refused]),
+      execute: (input, caller) => cancel({ codeId: input.id }, caller),
+    }),
+    defineOperation({
       name: 'device.list',
       description:
         'List paired devices with their kind, last sighting and whether they were revoked; never a credential.',
@@ -433,6 +451,7 @@ export function createDevicePairingOperations({
               lastSeenHost: z.string().nullable(),
               revokedAt: z.number().nullable(),
               current: z.boolean(),
+              unconfirmed: z.boolean(),
             })
           ),
         }),
@@ -494,11 +513,13 @@ export function createDevicePairingOperations({
     defineOperation({
       name: 'device.revoke',
       description:
-        'Revoke a paired device: its credential stops working and its open connections close. Ordinary revocation never reopens pairing without Allow; the explicit lost-phone reset does.',
+        'Revoke a paired device and close its connections. Set unconfirmedOnly to remove a pairing grant only if it has never authenticated. Revocation does not reopen pairing without Allow.',
       policy: { safetyClass: 'human_only' },
-      inputSchema: z.object({ deviceId: z.string().min(1) }).strict(),
+      inputSchema: z
+        .object({ deviceId: z.string().min(1), unconfirmedOnly: z.boolean().optional() })
+        .strict(),
       resultSchema: z.union([z.object({ ok: z.literal(true) }), Refused]),
-      execute: async (input, caller) => revoke(input.deviceId, caller),
+      execute: (input, caller) => revoke(input.deviceId, caller, input.unconfirmedOnly ?? false),
     }),
     defineOperation({
       name: 'device.pair.reset_lockout',

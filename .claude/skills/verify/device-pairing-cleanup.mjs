@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 
@@ -88,13 +89,30 @@ try {
 
   await page.getByText('Desktop unconfirmed phone', { exact: true }).waitFor();
   await page.screenshot({ path: join(run, 'evidence', shot), fullPage: true, animations: 'disabled' });
-  const button = (name) => page.getByRole('button', { name, exact: true });
+  const button = (name, on = page) => on.getByRole('button', { name, exact: true });
   assert.equal(await button('Remove Desktop unconfirmed phone').count(), 1, 'desktop Remove is missing');
   assert.equal(await button('Cancel Desktop typed request').count(), 1);
   assert.equal(await button('Cancel Desktop QR request').count(), 1);
   assert.equal(await button('Cancel Approved QR request').count(), 0);
   assert.equal(await button('Revoke Confirmed phone').count(), 1);
   assert.equal(await button('Remove Confirmed phone').count(), 0);
+
+  await page.getByText('Advanced', { exact: true }).click();
+  const terminalApproval = page.getByRole('switch', { name: 'Allow from the terminal' });
+  assert.equal(await terminalApproval.getAttribute('aria-checked'), 'true');
+  await terminalApproval.click();
+  await page.locator('[role="switch"][aria-label="Allow from the terminal"][aria-checked="false"]').waitFor();
+  const desktop = await browser.newContext();
+  await desktop.addCookies([{
+    url: base,
+    name: 'hyperneo_device',
+    value: readFileSync(join(run, 'data', 'local-rpc.credential'), 'utf8').trim(),
+    httpOnly: true,
+  }]);
+  const desktopPage = await desktop.newPage();
+  await desktopPage.goto(`${base}/settings?tab=devices`);
+  await button('Cancel Desktop typed request', desktopPage).waitFor();
+  assert.equal(await button('Allow Desktop typed request', desktopPage).count(), 0);
 
   const devices = cli(['devices']).devices;
   assert.equal(devices.find((device) => device.id === desktopGrant.deviceId).unconfirmed, true);
@@ -106,12 +124,12 @@ try {
   assert.match(cli(['devices', 'cancel', approvedTicket], 1).reason, /^not_pending/);
   assert.match(cli(['devices', 'remove', confirmed.deviceId], 1).reason, /^not_found/);
 
-  await button('Remove Desktop unconfirmed phone').click();
-  await button('Confirm remove Desktop unconfirmed phone').click();
-  await button('Cancel Desktop typed request').click();
-  await button('Cancel Desktop typed request').waitFor({ state: 'detached' });
-  await button('Cancel Desktop QR request').click();
-  await button('Cancel Desktop QR request').waitFor({ state: 'detached' });
+  await button('Remove Desktop unconfirmed phone', desktopPage).click();
+  await button('Confirm remove Desktop unconfirmed phone', desktopPage).click();
+  await button('Cancel Desktop typed request', desktopPage).click();
+  await button('Cancel Desktop typed request', desktopPage).waitFor({ state: 'detached' });
+  await button('Cancel Desktop QR request', desktopPage).click();
+  await button('Cancel Desktop QR request', desktopPage).waitFor({ state: 'detached' });
 
   for (const args of [
     ['remove', cliGrant.deviceId], ['cancel', terminalCode.codeId], ['cancel', terminalTicket],

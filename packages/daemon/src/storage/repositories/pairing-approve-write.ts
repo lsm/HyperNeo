@@ -2,6 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { DevicePairingRepository } from './device-pairing-repository.ts';
+import { PairingRequestRepository } from './pairing-request-repository.ts';
 import {
   decidePairApproval,
   type PairApprovalFacts,
@@ -72,14 +73,17 @@ export const pairingTerminalApprovalWrites = defineRepositoryOp(
 );
 
 export const pairingDenyWrite = defineDbOp<
-  { codeId: string; deviceId: string; now: number },
+  { codeId: string; deviceId: string; now: number; includeTickets?: boolean },
   PairingDenial
 >({
   name: 'pairing.denyCode.write',
   mode: 'write',
-  run: (db, { codeId, deviceId, now }) => {
+  run: (db, { codeId, deviceId, now, includeTickets }) => {
     const repo = new DevicePairingRepository(db);
     if (!repo.isActiveDevice(deviceId)) return 'not_paired';
-    return repo.deny(codeId, now) ? 'denied' : 'not_pending';
+    const denied =
+      repo.deny(codeId, now) ||
+      (includeTickets && new PairingRequestRepository(db).cancelRequest(codeId, now, true));
+    return denied ? 'denied' : 'not_pending';
   },
 });
