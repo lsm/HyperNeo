@@ -460,7 +460,8 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         ) {
           if (!isLocalUser(caller))
             return fail('overdue: only the local user can confirm this reminder.');
-          if (input.confirmOverdueAt === cadence.at) return { value: { schedule, now } };
+          if (input.confirmOverdueAt === cadence.at)
+            return { value: { schedule, confirmedAt: cadence.at } };
           return {
             reason: {
               ok: false as const,
@@ -469,14 +470,25 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
             },
           };
         }
-        return { value: { schedule, now } };
+        return { value: { schedule, confirmedAt: null } };
       },
       ['outcome', 'input', 'caller'],
       'result:outcome'
     )
     .pipe(
-      ({ schedule, now }: { schedule: SessionSchedule; now: number }) => {
-        const resumed = scheduler.resume(schedule, now);
+      async ({
+        schedule,
+        confirmedAt,
+      }: {
+        schedule: SessionSchedule;
+        confirmedAt: number | null;
+      }) => {
+        const resumed = await gatewayFor(scheduler.db).call(
+          sessionScheduleRunWrites,
+          'resume',
+          schedule,
+          confirmedAt
+        );
         return resumed ? { ok: true as const, schedule: resumed } : BUSY;
       },
       'outcome',

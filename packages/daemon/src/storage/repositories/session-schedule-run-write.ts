@@ -6,6 +6,7 @@ import {
   latestIntervalAt,
   MIN_EVERY_MS,
   nextScheduleRun,
+  requireNextRun,
   scheduleRunPeriod,
 } from '../../lib/scheduler/session-schedule-cadence.ts';
 import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
@@ -14,6 +15,7 @@ import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
+import { sessionScheduleProgressReads } from './session-schedule-progress-worker.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
 
 const MAX_BACKOFF_MS = 28_800_000;
@@ -194,6 +196,36 @@ export class SessionScheduleRunWriter {
     return true;
   }
 
+  resume(observed: SessionSchedule, confirmedAt: number | null): SessionSchedule | null {
+    const { id } = observed;
+    const { schedule, owner, current, reminder } = new sessionScheduleProgressReads.Repository(
+      this.db
+    ).access(id);
+    if (
+      schedule?.status !== 'paused' ||
+      observed.status !== 'paused' ||
+      schedule.pendingJobId !== null ||
+      schedule.updatedAt !== observed.updatedAt ||
+      schedule.sourceKind !== observed.sourceKind ||
+      owner !== reminderOwner(observed) ||
+      (owner && owner !== current)
+    )
+      return null;
+    const now = Date.now();
+    const { cadence } = schedule;
+    if (reminder && cadence.kind === 'once' && cadence.at <= now && confirmedAt !== cadence.at)
+      return null;
+    const nextRunAt = requireNextRun(cadence, now, schedule.sourceKind);
+    const job = this.jobs.enqueue({
+      queue: SESSION_SCHEDULE_FIRE,
+      payload: { scheduleId: id },
+      runAt: nextRunAt,
+    });
+    if (!this.schedules.setStatus(id, 'paused', 'active', null, { jobId: job.id, nextRunAt }))
+      throw new Error('Schedule lost its paused revision');
+    return this.schedules.get(id);
+  }
+
   progress(id: string, jobId: string, now: number): boolean {
     const schedule = this.schedules.get(id);
     if (
@@ -214,5 +246,5 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
   'session.schedule.run.write',
   'write',
   SessionScheduleRunWriter,
-  ['start', 'skip', 'finish', 'progress', 'remove', 'notify'] as const
+  ['start', 'skip', 'finish', 'progress', 'resume', 'remove', 'notify'] as const
 );
