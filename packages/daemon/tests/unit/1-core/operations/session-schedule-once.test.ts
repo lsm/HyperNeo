@@ -140,6 +140,40 @@ describe('one-shot reminder cadence', () => {
     ]);
   });
 
+  test('a claim lost before start cannot mark a run or query the target', async () => {
+    const at = now + 60_000;
+    const created = await create(at);
+    const id: string = created.schedule.id;
+    now = at;
+    const [first] = jobs.dequeue('sessionSchedule.fire');
+    expect(first.claimToken).toBeTruthy();
+    expect(jobs.requeue(first.id, at, first.claimToken)).toBeTruthy();
+    const [current] = jobs.dequeue(first.queue);
+    expect(current.id).toBe(first.id);
+    expect(current.claimToken).not.toBe(first.claimToken);
+    const before = scheduler.repo.get(id);
+    let checks = 0;
+    const dispatch = createSessionScheduleFire({
+      scheduler,
+      status: async () => {
+        checks++;
+        return 'done';
+      },
+      deliver: async (_schedule, messageId) => {
+        sent.push(messageId);
+      },
+    });
+
+    expect(await dispatch(first)).toEqual({ outcome: 'superseded' });
+    expect(scheduler.repo.get(id)).toEqual(before);
+    expect(checks).toBe(0);
+    expect(sent).toEqual([]);
+    expect(await dispatch(current)).toEqual({ outcome: 'fired' });
+    expect(checks).toBe(1);
+    expect(sent).toEqual([`schedule:${id}:${at}`]);
+    expect(scheduler.repo.get(id)?.lastRunAt).toBe(at);
+  });
+
   test('a job reclaimed during status lookup can only deliver through the new claim', async () => {
     const at = now + 60_000;
     const created = await create(at);
