@@ -10,43 +10,6 @@ export interface WebhookParseResult {
   error?: string;
 }
 
-export interface PollingConfig {
-  token: string;
-  interval: number;
-  baseUrl?: string;
-  userAgent?: string;
-}
-
-export interface GitHubApiIssue {
-  id: number;
-  number: number;
-  title: string;
-  body: string | null;
-  state: 'open' | 'closed';
-  labels: Array<{ name: string }>;
-  user: {
-    login: string;
-    type: 'User' | 'Bot' | 'Organization';
-  };
-  updated_at: string;
-  created_at: string;
-  pull_request?: {
-    url: string;
-  };
-}
-
-export interface GitHubApiComment {
-  id: number;
-  body: string | null;
-  user: {
-    login: string;
-    type: 'User' | 'Bot' | 'Organization';
-  };
-  updated_at: string;
-  created_at: string;
-  issue_url: string;
-}
-
 export interface GitHubWebhookIssuesPayload {
   action: 'opened' | 'reopened' | 'closed' | 'edited';
   issue: {

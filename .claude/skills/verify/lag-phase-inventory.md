@@ -49,8 +49,7 @@ stall; a delayed synthetic settings FIFO reproduces a separate concrete hazard.
 Other 10 minute constants are deadlines, not repeating work: event-loop watchdog
 startup grace (only arms detection), ACP request timeout and native folder-picker
 timeout. TTLs, suppression windows and retry caps do not establish a periodic
-loop. The older GitHubPollingService has a 60 s configuration value but owns no
-timer; its registered durable job is covered by `job:<queue>`.
+loop.
 
 The GC observer records native start time, duration and kind on runtimes that
 advertise `gc`. Bun 1.4.3 does not advertise it, even though `observe(gc)` accepts

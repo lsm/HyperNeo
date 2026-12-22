@@ -399,7 +399,6 @@
 4	packages/daemon/tests/unit/2-handlers/github/github-reaction-fields.test.ts
 4	packages/daemon/tests/unit/2-handlers/github/github-self-echo.test.ts
 3215	packages/daemon/tests/unit/2-handlers/github/github-session-repo-watch.test.ts
-9	packages/daemon/tests/unit/2-handlers/github/polling-service.test.ts
 12	packages/daemon/tests/unit/2-handlers/github/security-agent.test.ts
 14	packages/daemon/tests/unit/2-handlers/github/webhook-admission-pipeline.test.ts
 4	packages/daemon/tests/unit/2-handlers/github/webhook-routing.test.ts
