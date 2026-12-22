@@ -166,9 +166,6 @@
   "packages/daemon/src/lib/file-manager.ts": {
     "io": 2
   },
-  "packages/daemon/src/lib/github/filter-config-manager.ts": {
-    "db": 16
-  },
   "packages/daemon/src/lib/github/gh-lookup-helpers.ts": {
     "io": 3
   },
