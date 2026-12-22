@@ -275,7 +275,11 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       (schedule: SessionSchedule, input: z.infer<typeof Resume>, caller: OperationCaller) => {
         const now = Date.now();
         const { cadence } = schedule;
-        if (schedule.sourceKind === 'reminder' && cadence.kind === 'once' && cadence.at <= now) {
+        if (
+          (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder') &&
+          cadence.kind === 'once' &&
+          cadence.at <= now
+        ) {
           if (!isLocalUser(caller))
             return fail('overdue: only the local user can confirm this reminder.');
           if (input.confirmOverdueAt === cadence.at) return { value: { schedule, now } };
