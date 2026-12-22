@@ -268,9 +268,9 @@ describe('NeoGoals list', () => {
     };
     render(<NeoGoals sessionId="root" />);
     const row = (await screen.findByText('Book the June offsite')).closest('article')!;
-    expect(row.textContent).toContain('Which week?');
+    expect(row.querySelector('[data-ask-question="q-date"]')).toBeTruthy();
     expect(row.textContent).toContain('+1 more');
-    expect(row.textContent).not.toContain('Which of the three venues');
+    expect(row.querySelector('[data-ask-question="card-venue-reopened"]')).toBeNull();
   });
 
   it('keeps a missing action out of Needs you even with another open card', async () => {
