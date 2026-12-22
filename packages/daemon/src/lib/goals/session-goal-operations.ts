@@ -358,7 +358,7 @@ function syncGoalCards(
     goalActor(caller)
   );
   if (status) cardSync.changed?.(updated);
-  if (status === 'active') cardSync.resumed?.();
+  if (status === 'active') cardSync.resumed?.(goal.id);
   return done(updated);
 }
 

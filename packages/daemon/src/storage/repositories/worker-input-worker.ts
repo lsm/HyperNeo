@@ -125,6 +125,19 @@ export class WorkerInputJobs {
     return { todo, queued };
   }
 
+  wakeGoalInputs(goalId: string): void {
+    this.db
+      .prepare(`UPDATE job_queue SET run_at = 0
+      WHERE queue = 'worker_input' AND status = 'pending'
+      AND json_extract(payload, '$.inputId') IN (
+        SELECT i.id FROM work_delivery_inputs i
+        JOIN neo_todos t ON t.id = i.todo_id
+        JOIN neo_matters m ON m.id = t.matter_id
+        WHERE m.goal_id = ? AND i.outcome IS NULL
+      )`)
+      .run(goalId);
+  }
+
   read(job: Job) {
     const payload = job.payload as WorkerInputPayload;
     const row = this.db
@@ -303,7 +316,7 @@ export const workerInputWrites = defineRepositoryOp(
   'work.workerInput.write',
   'write',
   WorkerInputJobs,
-  ['accept', 'wait', 'dispatch', 'recordFailure', 'retireDead', 'settle']
+  ['accept', 'wakeGoalInputs', 'wait', 'dispatch', 'recordFailure', 'retireDead', 'settle']
 );
 
 export const workerInputReads = defineRepositoryOp(

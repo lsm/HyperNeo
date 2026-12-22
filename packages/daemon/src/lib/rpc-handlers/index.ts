@@ -1,3 +1,4 @@
+import { workerInputWrites } from '../../storage/repositories/worker-input-worker.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import {
   neoExternalEventAttention,
@@ -555,7 +556,12 @@ export async function setupRPCHandlers<SpaceServices = never>(
     defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
-    goalResumed: () => void neoService.todoRunner.advance(),
+    goalResumed: (goalId) => {
+      void neoService.todoRunner.advance();
+      void deps.db.gateway
+        .call(workerInputWrites, 'wakeGoalInputs', goalId)
+        .catch((error) => log.warn('Goal inputs will resume on their next queue tick', error));
+    },
     neoSessionLinkChanged: neoService.notifySessionLinkChanged,
     ensureNeo: () => neoService.openDefault(),
     executionPreparations: () => neoService.packs(),
