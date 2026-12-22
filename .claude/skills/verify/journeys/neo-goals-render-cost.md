@@ -58,3 +58,14 @@ The unsent task must include that condition. Run `editor-once-n1` to change
 a limit twice and abandon an intermediate edit. Expect focus to return to
 the edit button and the original limit to appear crossed out. The draft
 contains only the last saved limit and the evidence source. No goal starts.
+
+Run `editor-matter-n1`. Choose Follow as a goal from Matter actions.
+Check the existing comparison task and the last measured error in the preview.
+Draft for review should quote that matter in chat without starting work.
+With `editor-matter-race-phone-n1`, another device links a goal before
+the double tap. Expect focus on that goal and no second goal. With
+`editor-matter-closed-n1`, the matter closes instead. Expect a refusal.
+With `editor-matter-progress-phone-n1`, a new task arrives before drafting.
+Expect the updated preview to show it and require a second deliberate press.
+With `editor-matter-resume-phone-n2`, open another goal from Inbox mid-edit.
+Resume the draft and check that both the original matter and edited limit remain.

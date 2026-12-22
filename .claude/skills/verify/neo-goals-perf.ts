@@ -64,6 +64,15 @@ try {
   });
   const db = app.db.getDatabase();
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  const fromMatter = label.startsWith('editor-matter');
+  if (fromMatter) {
+    const store = new NeoMatterRepository(db);
+    const matter = store.openMatter({id: 'speech-matter', sessionId: root, title: 'Improve recognition', request: 'Check accuracy', projectId: null, originMessageId: null, createdAt: now - 9000});
+    const todo = store.addTodo('baseline', matter.id, {title: 'Evaluate baseline', doneWhen: 'Baseline observed', check: null, instruction: null, named: null}, now - 8000);
+    store.updateTodo(todo, {state: 'done', report: 'Baseline is 8%', evidence: 'Evaluation log'}, now - 5000);
+    store.addTodo('measure', matter.id, {title: 'Compare checkpoints', doneWhen: 'Compared', check: null, instruction: null, named: null}, now - 1000);
+    store.askQuestion('dataset', matter.id, {text:'Which evaluation set?',kind:'yesno',options:null,multiple:false,noLabel:null,yesLabel:null},now);
+  }
   const goals = new SessionGoalRepository(db);
   const round = db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, started_at, ended_at, observed_revision, event_cursor, outcome, note) VALUES (?, ?, ?, ?, ?, 0, 0, 'wait', '')`);
   let linked: string | undefined;
@@ -82,7 +91,7 @@ try {
           stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
         }));
     }
-    if ((label.startsWith('matter-link-') || label.startsWith('editor-linked-')) && i === (outside ? count : 1)) {
+    if ((label.startsWith('matter-link-') || label.startsWith('editor-linked-') || label.startsWith('editor-matter-resume-')) && i === (outside ? count : 1)) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id:'linked-matter', title:'Improve recognition', sessionId:root, projectId:null,originMessageId:null,request:'Keep measuring',createdAt:now});
       assert(store.linkMatterGoal(matter.id, goal.id, now));
@@ -251,12 +260,20 @@ try {
     const editor = page.getByRole('region', { name: 'Goal preview' });
     const fields = ['Improve recognition', 'Error below 5%', 'Evaluation dataset'];
     const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    if (fromMatter) {
+      await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Inbox/ }).first().click();
+      await page.locator('[data-ask="speech-matter"]:visible').getByRole('button',{name:'Matter actions'}).first().click();
+      await page.getByText('Follow as a goal', {exact:true}).first().click();
+      await editor.getByText('Matter: Improve recognition').waitFor();
+
+    } else {
     await button('+ New goal').click();
     await editor.getByRole('textbox').fill('Discard this draft');
     await editor.getByRole('button', { name: 'Cancel' }).click();
     await button('+ New goal').click();
     assert.equal(await editor.getByRole('textbox').inputValue(), '');
-    for (const text of fields) {
+    }
+    for (const text of fromMatter ? fields.slice(1) : fields) {
       await editor.getByRole('textbox').fill(text);
       if (text === fields[0]) {
         const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
@@ -273,6 +290,10 @@ try {
       }
       await editor.getByRole('button', { name: 'Continue' }).click();
     }
+    if (fromMatter) {
+      await editor.getByText('Compare checkpoints').waitFor();
+      await editor.getByText('Baseline is 8%').waitFor();
+    }
     const editLimit = button('Edit Time and spending limits');
     await editLimit.click();
     await editor.getByRole('textbox').fill('Two runs');
@@ -287,16 +308,58 @@ try {
     await button('Update preview').click();
     assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
     await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    if (fromMatter && linked) {
+      await page.locator('[data-work-tabs]:visible button').filter({hasText:/^Inbox/}).first().click();
+      await button('View goal').press('Enter');
+      await page.locator(`[data-neo-goal-page="${linked}"] h3:focus`).first().waitFor();
+      await button('Resume draft').press('Enter');
+      await editor.getByText('Matter: Improve recognition').waitFor();
+      const updated = await editor.locator('dd').filter({has:page.locator('del')}).innerText();
+      assert(updated.endsWith('One run'), updated);
+      evidence.resumed = { matterRetained:true, editsRetained:true };
+    }
+    const closed = label.includes('-closed-');
+    if (closed) {
+      const store = new NeoMatterRepository(db);
+      store.settleMatter(store.getMatter('speech-matter')!, 'done', 'Result accepted', Date.now());
+    }
+    const progress = label.includes('-progress-');
+    if (progress) new NeoMatterRepository(db).addTodo('second', 'speech-matter', {title: 'Evaluate next checkpoint', doneWhen: 'Evaluated', check: null, instruction: null, named: null}, Date.now());
+    const race = label.includes('-race-');
+    const winner = goals.list(root, true)[0].id;
+    if (race) assert(new NeoMatterRepository(db).linkMatterGoal('speech-matter', winner, Date.now()));
     const once = label.includes('-once-');
     await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
+    if (closed) {
+      await page.getByText('Could not verify this open matter. Nothing was sent.').waitFor();
+      assert.equal(await editor.isVisible(), false);
+      assert.equal(goals.list(root, true).length, count);
+      evidence.closed = { refused:true, goalsCreated: 0 };
+    } else if (race) {
+      await page.locator(`[data-neo-goal-page="${winner}"] h3:focus`).first().waitFor();
+      assert.equal(await editor.isVisible(), false);
+      assert.equal(goals.list(root, true).length, count);
+      await page.screenshot({path:join(run,'evidence/race.png'), animations:'disabled'});
+      evidence.race = { openedExisting: true, goalsCreated: 0 };
+    } else {
+    if (progress) {
+      await editor.getByText('Evaluate next checkpoint').waitFor({timeout: 3000});
+      assert(await editor.getByRole('alert').isVisible());
+      await page.screenshot({path:join(run,'evidence/progress.png'), animations:'disabled'});
+      await button('Draft for review').click();
+      evidence.changedWork = { reviewed: true };
+    }
     await composer.waitFor();
+    await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLTextAreaElement>('.neo-composer-dock textarea')).some(node => node.offsetWidth && node.value.includes('One run')));
     const text = await composer.inputValue();
+    if (fromMatter) await page.locator('.neo-composer-dock').getByText('Improve recognition', {exact:true}).first().waitFor();
     assert.equal(text.startsWith('One task only:'), once);
     assert(text.includes('One run') && !text.includes('Two runs') && !text.includes('Discard me'), text);
     assert.equal(text.split('Improve recognition').length, 2);
     assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
     assert.equal(goals.list(root, true).length, count);
     evidence.preview = { goalsCreated: 0, drafts: 1 };
+    }
   }
   evidence.passed = true;
 } finally {

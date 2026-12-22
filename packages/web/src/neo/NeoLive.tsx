@@ -106,6 +106,21 @@ import { useNeoApprovalBanner } from './useNeoApprovalBanner.ts';
 
 import { readSearchQuestion, type SearchQuestion } from './standalone-search-question.ts';
 const inboxLogger = new Logger('hyperneo:web:inbox');
+function goalProgress({ ask, todos }: NeoAskEntry) {
+  return JSON.stringify([
+    ask.title,
+    ask.outcome,
+    todos.map(({ id, title, state, report, evidence, finishedAt }) => [
+      id,
+      title,
+      state,
+      report,
+      evidence,
+      finishedAt,
+    ]),
+  ]);
+}
+
 const NO_ASKS: NeoAskEntry[] = [];
 const NO_QUESTIONS: NeoQuestionEntry[] = [];
 const NO_ASKS_ENTRIES: NeoPublicEntry[] = [];
@@ -292,7 +307,11 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     !workEntries.some((entry) => entry.ask.id === referenced.entry.ask.id)
   )
     workEntries.push(referenced.entry);
-  const [draftingGoal, setDraftingGoal] = useState(false);
+  const [draftingGoal, setDraftingGoal] = useState<{ matterId?: string } | null>(null);
+  const [progressChanged, setProgressChanged] = useState(false);
+  const [goalReadFailed, setGoalReadFailed] = useState(false);
+  const [goalMatter, setGoalMatter] = useState<NeoAskEntry | null | undefined>();
+  const matterId = draftingGoal?.matterId;
   const [workQuery, setWorkQuery] = useState('');
   const [workTab, setWorkTab] = useState<NeoWorkTab>('inbox');
   const [goalTarget, setGoalTarget] = useState<{ id: string; visit: number } | null>(null);
@@ -316,7 +335,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setReferenced(null);
     referenceRequest.current = null;
     setCardOpening(false);
-    setDraftingGoal(false);
+    setDraftingGoal(null);
     setWorkQuery('');
     setSearchOpen(false);
     setGoalTarget(null);
@@ -430,6 +449,20 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       onReply={replyToQuestion}
       hideOpenCards={hideOpenCards}
       onDetails={(read) => setCardDetails((known) => ({ ...known, [read.ask.id]: read }))}
+      onFollowGoal={
+        ready && publicConversation && !draftingGoal
+          ? () => {
+              setGoalTarget(null);
+              setGoalMatter(undefined);
+              setProgressChanged(false);
+              setGoalReadFailed(false);
+              setDraftingGoal({ matterId: entry.ask.id });
+              setSearchOpen(false);
+              setWorkTab('goals');
+              if (workBody.current) workBody.current.scrollTop = 0;
+            }
+          : undefined
+      }
       onOpenGoal={(id) => {
         if (workBody.current) workBody.current.scrollTop = 0;
         setCardTarget(null);
@@ -708,7 +741,8 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const messageCount = publicConversation?.entries.length ?? 0;
   const lastPublicEntry = publicConversation?.entries.at(-1)?.key;
   const connected = connectionState.value === 'connected';
-  const showGoalDraft = !!publicConversation && workTab === 'goals' && draftingGoal && !goalTarget;
+  const showGoalDraft =
+    !!publicConversation && workTab === 'goals' && !!draftingGoal && !goalTarget;
   const showGoals = showTab('goals') && !showGoalDraft;
   const chatReady = connected && ready && recoveryReady && draftLoadState === 'ready';
   const canDraftGoal =
@@ -720,7 +754,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     !previewCandidate &&
     !draft &&
     !inputDraft.content;
-  function prepareGoalMessage(text: string) {
+  function prepareGoalMessage(text: string, matter?: NeoAskEntry) {
     if (
       !canDraftGoal ||
       liveDraft.current ||
@@ -729,11 +763,57 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       liveSession.current !== neo.sessionId
     )
       return;
+    if (matterId) {
+      if (matter?.ask.id !== matterId) return;
+      replyInComposer({
+        author: 'Neo',
+        text: matter.ask.title,
+        anchor: `neo-ref-ask-${matterId}`,
+        replyTo: { kind: 'ask', id: matterId },
+      });
+    }
     captureDraft(text, undefined);
-    setDraftingGoal(false);
+    setDraftingGoal(null);
     setScenesOpen(false);
     footer.current?.querySelector('textarea')?.focus();
   }
+  const prepareCurrent = useRef(prepareGoalMessage);
+  prepareCurrent.current = prepareGoalMessage;
+  const currentRead = useRef<object | null>(null);
+  async function refreshGoalMatter(text?: string) {
+    if (!matterId) return;
+    const request = {};
+    currentRead.current = request;
+    const entry = await loadNeoAskDetails(matterId).catch(() => null);
+    if (currentRead.current !== request) return;
+    setGoalReadFailed(!entry);
+    if (!entry) return;
+    if (
+      entry.ask.id !== matterId ||
+      entry.ask.sessionId !== sceneScope ||
+      entry.ask.status !== 'open'
+    ) {
+      setGoalMatter(null);
+      return;
+    }
+    if (entry.ask.goalId) {
+      setGoalTarget({ id: entry.ask.goalId, visit: 1 });
+      setDraftingGoal(null);
+      return;
+    }
+    setGoalMatter(entry);
+    if (goalMatter && goalProgress(goalMatter) !== goalProgress(entry)) {
+      setProgressChanged(true);
+      return;
+    }
+    if (text) prepareCurrent.current(text, entry);
+  }
+  useLayoutEffect(() => {
+    if (matterId && showGoalDraft) void refreshGoalMatter();
+    return () => {
+      currentRead.current = null;
+    };
+  }, [matterId, showGoalDraft, sceneScope]);
   const firstConnect =
     !connected && getBannerLevel(connectionState.value, reconnectAttemptCount.value) === 'hidden';
 
@@ -1482,13 +1562,42 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 )}
               </>
             )}
-            {draftingGoal && neo.sessionId && (
+            {showGoalDraft && matterId && (!goalMatter || goalReadFailed) && (
+              <div role="status">
+                {goalReadFailed && (
+                  <button type="button" onClick={() => void refreshGoalMatter()}>
+                    {t('chat.retry')}
+                  </button>
+                )}
+                {t(
+                  goalMatter === null || goalReadFailed
+                    ? 'goals.preview.missing'
+                    : 'goals.preview.loading'
+                )}
+                <button type="button" onClick={() => setDraftingGoal(null)}>
+                  {t('question.cancel')}
+                </button>
+              </div>
+            )}
+            {draftingGoal && neo.sessionId && (!matterId || goalMatter?.ask.id === matterId) && (
               <GoalPreviewEditor
-                active={showGoalDraft}
+                matter={
+                  matterId && goalMatter
+                    ? {
+                        matter: goalMatter.ask,
+                        todos: goalMatter.todos.map(({ askId, ...todo }) => ({
+                          ...todo,
+                          matterId: askId,
+                        })),
+                      }
+                    : undefined
+                }
+                progressChanged={progressChanged && !!matterId}
+                active={showGoalDraft && !(matterId && goalReadFailed)}
                 sessionId={neo.sessionId}
                 disabled={!chatReady ? 'unavailable' : !canDraftGoal && 'busy'}
-                onCancel={() => setDraftingGoal(false)}
-                onDraft={prepareGoalMessage}
+                onCancel={() => setDraftingGoal(null)}
+                onDraft={matterId ? (text) => void refreshGoalMatter(text) : prepareGoalMessage}
               />
             )}
             {publicConversation && showGoals && (
@@ -1497,7 +1606,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 class="mt-2 rounded-lg px-3 py-2 font-medium text-accent hover:bg-fill-soft"
                 onClick={() => {
                   setGoalTarget(null);
-                  setDraftingGoal(true);
+                  if (!draftingGoal) setDraftingGoal({});
                 }}
               >
                 {t(draftingGoal ? 'goals.preview.resume' : 'goals.preview.new')}

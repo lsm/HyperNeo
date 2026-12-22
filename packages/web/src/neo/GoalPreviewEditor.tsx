@@ -6,6 +6,8 @@ import { neoCardClass, neoFooterClass, neoPlainClass, neoPrimaryClass } from './
 type Field = keyof GoalDraftFields;
 type Props = {
   sessionId: string;
+  matter?: NonNullable<Parameters<typeof previewGoal>[0]['entry']>;
+  progressChanged?: boolean;
   active: boolean;
   disabled: false | 'busy' | 'unavailable';
   onCancel: () => void;
@@ -17,8 +19,17 @@ const label = (key: Field) =>
 
 const focus = (node: HTMLElement | null) => node?.focus();
 
-export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDraft }: Props) {
+export function GoalPreviewEditor({
+  sessionId,
+  matter,
+  progressChanged,
+  active,
+  disabled,
+  onCancel,
+  onDraft,
+}: Props) {
   const [draft, setDraft] = useState<Partial<GoalDraftFields>>(() => ({
+    title: matter?.matter.title,
     firstAction: t('goals.default.firstAction'),
     resources: t('goals.default.resources'),
     limits: t('goals.default.limits'),
@@ -29,11 +40,13 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
   const returnField = useRef<Field>('title');
   const [edit, setEdit] = useState<Field>();
   const [before, setBefore] = useState<GoalDraftFields>();
-  const destination = { kind: 'new' as const };
+  const destination = matter
+    ? { kind: 'existing' as const, matterId: matter.matter.id }
+    : { kind: 'new' as const };
   const result = previewGoal({
     sessionId,
     destination,
-    entry: null,
+    entry: matter ?? null,
     draft,
     previous: before && { destination, fields: before },
   });
@@ -57,6 +70,34 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
       hidden={!active}
       aria-label={t('goals.preview.name')}
     >
+      {progressChanged && (
+        <p role="alert" ref={active ? focus : undefined} tabIndex={-1}>
+          {t('goals.preview.progressChanged')}
+        </p>
+      )}
+      {matter && <p>{t('goals.preview.matter', { title: matter.matter.title })}</p>}
+      {result.kind === 'preview' && result.matter && (
+        <div class="space-y-1 rounded-xl bg-fill-soft p-3">
+          {result.matter.open.length > 0 && (
+            <>
+              <h3>{t('goals.preview.open')}</h3>
+              <ul>
+                {result.matter.open.map((item) => (
+                  <li key={item.id}>{item.title}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {result.matter.latest && (
+            <>
+              <h3>{t('goals.preview.latest')}</h3>
+              <p>{result.matter.latest.report}</p>
+              <p>{result.matter.latest.evidence}</p>
+            </>
+          )}
+          {result.matter.outcome && <p>{result.matter.outcome}</p>}
+        </div>
+      )}
       {field ? (
         <form
           ref={form}
