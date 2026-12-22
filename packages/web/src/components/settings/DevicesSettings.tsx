@@ -20,10 +20,12 @@ interface Device {
   lastSeenHost: string | null;
   revokedAt: number | null;
   current: boolean;
+  unconfirmed?: boolean;
 }
 interface Pending {
   twoWay?: boolean;
   phoneConfirmed?: boolean;
+  ticket?: true;
   requestedName?: string | null;
   id: string;
   kind: Kind;
@@ -95,7 +97,7 @@ async function loadView(): Promise<View> {
       ? { kind: 'unpaired' }
       : { kind: 'failed', reason: devices.reason };
   const [pending, unpaired, wouldRefuse, terminal] = await Promise.all([
-    call<{ pending: Pending[] }>('device.pair.pending'),
+    call<{ pending: Pending[] }>('device.pair.pending', { forManagement: true }),
     call<{ connections: Unpaired[] }>('device.unpaired.list'),
     call<{ requests: WouldRefuse[] }>('device.would_refuse.list'),
     call<{ enabled: boolean }>('device.pair.terminal_approval.get'),
@@ -118,10 +120,11 @@ const deviceKind = (device: Device) =>
       : KIND_LABEL[device.kind];
 
 const seen = (at: number | null) => (at ? formatRelativeTime(new Date(at)) : 'Never');
+const revokeLabel = (device: Device) => (device.unconfirmed ? 'Remove' : 'Revoke');
 
 export function DevicesSettings() {
   const [view, setView] = useState<View>({ kind: 'loading' });
-  const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirming, setConfirming] = useState<Pick<Device, 'id' | 'unconfirmed'> | null>(null);
   const [code, setCode] = useState<Code | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [newKind, setNewKind] = useState<Kind>('human');
@@ -174,7 +177,13 @@ export function DevicesSettings() {
     if (made.ok) setCode({ code: made.code, kind, expiresAt: made.expiresAt });
     return made;
   };
-  const revoke = (device: Device) => act(() => call('device.revoke', { deviceId: device.id }));
+  const revoke = (device: Device) =>
+    act(() =>
+      call('device.revoke', {
+        deviceId: device.id,
+        ...(device.unconfirmed ? { unconfirmedOnly: true } : {}),
+      })
+    );
   const repair = (device: Device) =>
     act(async () => {
       const made = await makeCode(device.kind, device.name);
@@ -209,6 +218,7 @@ export function DevicesSettings() {
   const canEnableTerminal = view.devices.some(
     (device) => device.current && device.kind === 'human' && !device.id.startsWith('local-rpc:')
   );
+  const canAllowCodes = canEnableTerminal || view.terminalApproval;
   return (
     <>
       {error && <div class="px-1 text-xs text-danger">{error}</div>}
@@ -216,7 +226,11 @@ export function DevicesSettings() {
       {view.pending.length > 0 && (
         <SettingsSection
           title="Waiting for Allow"
-          description="Codes made on the Mac's CLI pair only after a paired device allows them."
+          description={
+            canAllowCodes
+              ? 'Allow a typed code here. Approve a QR request on a paired phone.'
+              : 'Approve pairing on a paired phone.'
+          }
         >
           <SettingsGroup>
             {view.pending.map((item) => (
@@ -225,37 +239,43 @@ export function DevicesSettings() {
                   <div class="truncate text-sm font-medium text-fg-soft">
                     {item.requestedName ?? item.name ?? 'Unnamed device'}
                   </div>
-                  <div class="text-xs text-fg-faint">{KIND_LABEL[item.kind]}</div>
+                  <div class="text-xs text-fg-faint">
+                    {item.ticket ? 'QR pairing request' : KIND_LABEL[item.kind]}
+                  </div>
                 </div>
-                <PairConfirmInput
-                  pending={item}
-                  name={item.requestedName ?? item.name ?? 'Unnamed device'}
-                  value={confirmCodes[item.id] ?? ''}
-                  onInput={(value) => setConfirmCodes({ ...confirmCodes, [item.id]: value })}
-                />
+                {canAllowCodes && (
+                  <PairConfirmInput
+                    pending={item}
+                    name={item.requestedName ?? item.name ?? 'Unnamed device'}
+                    value={confirmCodes[item.id] ?? ''}
+                    onInput={(value) => setConfirmCodes({ ...confirmCodes, [item.id]: value })}
+                  />
+                )}
                 <Button
                   size="sm"
                   variant="secondary"
-                  aria-label={`Deny ${item.requestedName ?? item.name ?? 'Unnamed device'}`}
-                  onClick={() => act(() => call('device.pair.deny', { codeId: item.id }))}
+                  aria-label={`Cancel ${item.requestedName ?? item.name ?? 'Unnamed device'}`}
+                  onClick={() => act(() => call('device.pair.cancel', { id: item.id }))}
                 >
-                  Deny
+                  Cancel
                 </Button>
-                <Button
-                  size="sm"
-                  aria-label={`Allow ${item.requestedName ?? item.name ?? 'Unnamed device'}`}
-                  disabled={!pairApprovalReady(item, confirmCodes[item.id] ?? '')}
-                  onClick={() =>
-                    act(() =>
-                      call('device.pair.approve', {
-                        codeId: item.id,
-                        ...(item.twoWay ? { confirmCode: confirmCodes[item.id] } : {}),
-                      })
-                    )
-                  }
-                >
-                  Allow
-                </Button>
+                {canAllowCodes && !item.ticket && (
+                  <Button
+                    size="sm"
+                    aria-label={`Allow ${item.requestedName ?? item.name ?? 'Unnamed device'}`}
+                    disabled={!pairApprovalReady(item, confirmCodes[item.id] ?? '')}
+                    onClick={() =>
+                      act(() =>
+                        call('device.pair.approve', {
+                          codeId: item.id,
+                          ...(item.twoWay ? { confirmCode: confirmCodes[item.id] } : {}),
+                        })
+                      )
+                    }
+                  >
+                    Allow
+                  </Button>
+                )}
               </div>
             ))}
           </SettingsGroup>
@@ -286,7 +306,10 @@ export function DevicesSettings() {
               <div class="min-w-0 flex-1">
                 <div class="truncate text-sm font-medium text-fg-soft">{device.name}</div>
                 <div class="text-xs text-fg-faint">
-                  {deviceKind(device)} · seen {seen(device.lastSeenAt)}
+                  {deviceKind(device)} ·{' '}
+                  {device.unconfirmed
+                    ? 'Waiting for first connection'
+                    : `seen ${seen(device.lastSeenAt)}`}
                   {device.lastSeenHost && (
                     <>
                       {' '}
@@ -301,19 +324,21 @@ export function DevicesSettings() {
                 <span class="text-xs text-fg-faint">Revoked</span>
               ) : (
                 <div class="flex gap-2">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    aria-label={`Re-pair ${device.name}`}
-                    onClick={() => repair(device)}
-                  >
-                    Re-pair
-                  </Button>
-                  {confirming === device.id ? (
+                  {!device.unconfirmed && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      aria-label={`Re-pair ${device.name}`}
+                      onClick={() => repair(device)}
+                    >
+                      Re-pair
+                    </Button>
+                  )}
+                  {confirming?.id === device.id && confirming.unconfirmed === device.unconfirmed ? (
                     <Button
                       size="sm"
                       variant="danger"
-                      aria-label={`Confirm revoke ${device.name}`}
+                      aria-label={`Confirm ${revokeLabel(device).toLowerCase()} ${device.name}`}
                       onClick={() => {
                         setConfirming(null);
                         void revoke(device);
@@ -325,10 +350,10 @@ export function DevicesSettings() {
                     <Button
                       size="sm"
                       variant="secondary"
-                      aria-label={`Revoke ${device.name}`}
-                      onClick={() => setConfirming(device.id)}
+                      aria-label={`${revokeLabel(device)} ${device.name}`}
+                      onClick={() => setConfirming(device)}
                     >
-                      Revoke
+                      {revokeLabel(device)}
                     </Button>
                   )}
                 </div>

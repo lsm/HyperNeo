@@ -221,10 +221,24 @@ export function planSessionCommand(
     };
   if (command === 'pair') return planPairCommand(args.slice(1));
   if (command === 'devices' && !target) return { value: { name: 'device.list', input: {} } };
+  if (command === 'devices' && target === 'pending' && !rest.length)
+    return { value: { name: 'device.pair.pending', input: { forManagement: true } } };
+  if (command === 'devices' && target === 'cancel' && rest.length === 1 && rest[0])
+    return { value: { name: 'device.pair.cancel', input: { id: rest[0] } } };
   if (command === 'devices' && target === 'reset-human' && !rest.length)
     return { value: { name: 'device.reset_human', input: {} } };
-  if (command === 'devices' && target === 'revoke' && rest.length === 1 && rest[0])
-    return { value: { name: 'device.revoke', input: { deviceId: rest[0] } } };
+  if (
+    command === 'devices' &&
+    (target === 'revoke' || target === 'remove') &&
+    rest.length === 1 &&
+    rest[0]
+  )
+    return {
+      value: {
+        name: 'device.revoke',
+        input: { deviceId: rest[0], ...(target === 'remove' ? { unconfirmedOnly: true } : {}) },
+      },
+    };
   if (command === 'question' && target && !rest.length)
     return { value: { name: 'neo.question.get', input: { questionId: target } } };
   if (command === 'wake') return planWakeCommand(target, rest, now);

@@ -1,6 +1,7 @@
 export const DEVICE_OPERATION_NAMES = [
   'device.list',
   'device.pair.approve',
+  'device.pair.cancel',
   'device.pair.create',
   'device.pair.deny',
   'device.pair.join.approve',

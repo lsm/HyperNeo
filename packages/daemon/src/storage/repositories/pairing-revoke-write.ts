@@ -8,7 +8,7 @@ import { fromDoor, NEEDS_PAIRED_HUMAN, refused } from '../../lib/pairing/pairing
 import { PAIRING_RECOVERY_MS } from '../../lib/pairing/pair-request.ts';
 
 type Caller = Pick<OperationCaller, 'source' | 'principal' | 'device'>;
-type Draft = { deviceId: string; caller: Caller; now: number };
+type Draft = { deviceId: string; caller: Caller; now: number; unconfirmedOnly: boolean };
 type Receipt = { ok: true } | { ok: false; reason: string };
 
 const commitRevocation = (superpipe({})('pairing.device.revoke') as PipelineAPI)
@@ -32,9 +32,14 @@ const commitRevocation = (superpipe({})('pairing.device.revoke') as PipelineAPI)
   )
   .pipe(
     (repo: DevicePairingRepository, draft: Draft): Receipt =>
-      repo.revokeDevice(draft.deviceId, draft.now)
+      repo.revokeDevice(draft.deviceId, draft.now, draft.unconfirmedOnly)
         ? { ok: true }
-        : { ok: false, reason: 'not_found: no paired device with that id.' },
+        : {
+            ok: false,
+            reason: draft.unconfirmedOnly
+              ? 'not_found: no unconfirmed paired device with that id.'
+              : 'not_found: no paired device with that id.',
+          },
     ['repo', 'receipt'],
     'receipt'
   )
@@ -43,8 +48,8 @@ const commitRevocation = (superpipe({})('pairing.device.revoke') as PipelineAPI)
 class PairingRevoker {
   constructor(private readonly db: Database) {}
 
-  revoke(deviceId: string, caller: Caller, now: number) {
-    return commitRevocation(this.db, { deviceId, caller, now });
+  revoke(deviceId: string, caller: Caller, now: number, unconfirmedOnly = false) {
+    return commitRevocation(this.db, { deviceId, caller, now, unconfirmedOnly });
   }
 }
 
@@ -62,8 +67,8 @@ const expirePairingGrants = (superpipe({})('pairing.expire-grants') as PipelineA
       db
         .prepare(
           `UPDATE paired_devices SET revoked_at = ?
-           WHERE revoked_at IS NULL AND pairing_attempt IS NOT NULL
-             AND last_seen_at IS NULL AND created_at <= ?
+           WHERE revoked_at IS NULL AND pairing_attempt IS NOT NULL AND last_seen_at IS NULL
+             AND created_at <= ?
            RETURNING id`
         )
         .all(now, now - PAIRING_RECOVERY_MS) as { id: string }[],

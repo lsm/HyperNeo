@@ -241,16 +241,28 @@ export class PairingRequestRepository {
     );
   }
 
-  cancelRequest(requestId: string, now: number): boolean {
+  cancelRequest(requestId: string, now: number, unapprovedOnly = false): boolean {
     return (
       this.db
         .prepare(
           `UPDATE pairing_requests SET cancelled_at = ?, expires_at = ?
            WHERE id = ? AND browser_join = 0 AND granted_at IS NULL AND denied_at IS NULL
-             AND cancelled_at IS NULL`
+             AND cancelled_at IS NULL
+             AND (? = 0 OR (approved_at IS NULL AND first_device = 0 AND expires_at > ?))`
         )
-        .run(now, now, requestId).changes > 0
+        .run(now, now, requestId, Number(unapprovedOnly), now).changes > 0
     );
+  }
+
+  listCancellableRequests(now: number) {
+    return this.db
+      .prepare(
+        `SELECT id, name, expires_at AS expiresAt FROM pairing_requests
+         WHERE browser_join = 0 AND first_device = 0 AND expires_at > ?
+           AND approved_at IS NULL AND granted_at IS NULL AND denied_at IS NULL AND cancelled_at IS NULL
+         ORDER BY created_at, id`
+      )
+      .all(now) as { id: string; name: string | null; expiresAt: number }[];
   }
 
   cancelBoundRequest(
