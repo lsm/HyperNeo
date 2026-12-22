@@ -4,11 +4,12 @@ import type {
 } from '@hyperneo/shared/types/session-schedule';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { useEffect, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { isMessageKey, locale, t } from '../lib/i18n/index.ts';
 import { cachedDateFormat } from '../lib/date-format.ts';
+import { connectionState } from '../lib/state.ts';
 import { activityStore } from '../lib/activity-store.ts';
 import { useActivityRefresh } from '../hooks/useActivityRefresh.ts';
 import { useVisibleTick } from '../hooks/useVisibleTick.ts';
@@ -349,19 +350,39 @@ function ScheduleStrip({
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
+  const connected = connectionState.value === 'connected';
+  const epoch = useRef(0);
+  const [fresh, setFresh] = useState(false);
+  const locked = readonly || !connected || !fresh || loading || !!busy;
+  useEffect(
+    () =>
+      connectionState.subscribe((state) => {
+        if (state === 'connected') return;
+        epoch.current++;
+        setFresh(false);
+        setConfirmation(null);
+        setBusy('');
+      }),
+    []
+  );
   useVisibleTick(60_000, owned);
   const refresh = useActivityRefresh({
     kind: 'schedule',
+    scope: connected ? String(epoch.current) : 'offline',
     match: (mark) =>
       mark.kind === 'schedule.changed' &&
       ((owned && mark.ownerSessionId === sessionId) ||
         (mark.target.adapter === 'hyperneo' && mark.target.id === sessionId)),
     read: async () => {
+      if (!connected) return null;
       setLoading(true);
       setError('');
       return readSchedules(sessionId, owned);
     },
-    apply: ({ schedules, targetOnly }) => {
+    apply: (result) => {
+      if (!result) return;
+      const { schedules, targetOnly } = result;
+      setFresh(true);
       setTargetOnly(targetOnly);
       setConfirmation((current) =>
         current &&
@@ -386,6 +407,7 @@ function ScheduleStrip({
       setVersion((value) => value + 1);
     },
     onError: (cause) => {
+      setFresh(false);
       setError(errorText(cause));
       setLoading(false);
     },
@@ -396,7 +418,8 @@ function ScheduleStrip({
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
   async function change(row: SessionScheduleView, confirmOverdueAt?: number) {
-    if (readonly || busy || loading) return;
+    if (locked || connectionState.peek() !== 'connected') return;
+    const started = epoch.current;
     setConfirmation(null);
     setBusy(row.id);
     setError('');
@@ -405,6 +428,7 @@ function ScheduleStrip({
         row.status === 'active'
           ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
           : await resumeSchedule(row, confirmOverdueAt);
+      if (started !== epoch.current) return;
       if ('row' in result) {
         setConfirmation(result);
         return;
@@ -418,12 +442,17 @@ function ScheduleStrip({
         setExpanded((prev) => ({ ...prev, paused: true }));
       if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
-      setError(errorText(cause));
+      if (started === epoch.current) setError(errorText(cause));
     } finally {
-      setBusy('');
+      if (started === epoch.current) setBusy('');
     }
   }
-  const prompt = confirmation && !readonly && (
+  const offline = !connected && (
+    <p role="status" class="py-2 text-fg-muted">
+      {t('schedules.offline')}
+    </p>
+  );
+  const prompt = confirmation && !readonly && connected && (
     <ConfirmModal
       isOpen
       title={confirmation.row.sourceLabel ?? t('schedules.resume')}
@@ -437,7 +466,7 @@ function ScheduleStrip({
       cancelText={t('artifact.cancel')}
       confirmText={t('schedules.resume')}
       confirmButtonVariant="primary"
-      isLoading={loading || !!busy}
+      isLoading={locked}
       onClose={() => setConfirmation(null)}
       onConfirm={() => void change(confirmation.row, confirmation.at)}
     />
@@ -449,9 +478,10 @@ function ScheduleStrip({
         class="mt-2 text-sm"
         data-session-schedules={sessionId}
       >
+        {offline}
         {prompt}
         {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
-        {error && (
+        {connected && error && (
           <p role="alert" class="py-3 text-danger">
             {error}{' '}
             <button type="button" class="text-accent hover:underline" onClick={refresh}>
@@ -459,12 +489,12 @@ function ScheduleStrip({
             </button>
           </p>
         )}
-        {loading && !rows.length && (
+        {connected && loading && !rows.length && (
           <p role="status" class="py-3 text-fg-muted">
             {t('schedules.loading')}
           </p>
         )}
-        {!loading && !error && !rows.length && (
+        {connected && !loading && !error && !rows.length && (
           <NeoWorkEmpty icon="clock" title={t('schedules.empty')} hint={t('schedules.emptyHint')} />
         )}
         {scheduleSections(rows, Date.now()).map(({ key, collapsible, items }) => {
@@ -518,7 +548,7 @@ function ScheduleStrip({
                             <button
                               type="button"
                               class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
-                              disabled={readonly || loading || !!busy}
+                              disabled={locked}
                               onClick={() => void change(row)}
                             >
                               {row.status === 'active'
@@ -533,6 +563,7 @@ function ScheduleStrip({
                           title: row.sourceLabel ?? t('schedules.unavailable'),
                         })}
                         aria-expanded={history === row.id}
+                        disabled={!connected && history !== row.id}
                         class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
                         onClick={() => setHistory(history === row.id ? null : row.id)}
                       >
@@ -582,18 +613,24 @@ function ScheduleStrip({
       class="space-y-2 text-xs text-fg-muted"
       data-session-schedules={sessionId}
     >
+      {offline}
       {prompt}
       <div class="space-y-2">
-        <Button variant="ghost" size="xs" disabled={loading || !!busy} onClick={refresh}>
+        <Button
+          variant="ghost"
+          size="xs"
+          disabled={!connected || loading || !!busy}
+          onClick={refresh}
+        >
           {t('schedules.refresh')}
         </Button>
-        {error && (
+        {connected && error && (
           <p role="alert" class="text-danger">
             {error}
           </p>
         )}
-        {loading && <p role="status">{t('schedules.loading')}</p>}
-        {!loading && !error && !rows.length && <p>{t('schedules.empty')}</p>}
+        {connected && loading && <p role="status">{t('schedules.loading')}</p>}
+        {connected && !loading && !error && !rows.length && <p>{t('schedules.empty')}</p>}
         {rows.map((row) => (
           <article key={row.id} data-schedule={row.id} class="border-t border-line py-2">
             <div class="flex items-start justify-between gap-3">
@@ -604,7 +641,7 @@ function ScheduleStrip({
                 <Button
                   variant="ghost"
                   size="xs"
-                  disabled={readonly || loading || !!busy}
+                  disabled={locked}
                   onClick={() => void change(row)}
                 >
                   {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
