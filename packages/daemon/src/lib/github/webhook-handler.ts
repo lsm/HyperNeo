@@ -195,10 +195,3 @@ export async function handleGitHubWebhook(
     }
   );
 }
-
-export function createWebhookHandler(
-  secret: string,
-  onEvent?: (event: GitHubEvent) => Promise<void> | void
-): (req: Request) => Promise<Response> {
-  return (req: Request) => handleGitHubWebhook(req, secret, onEvent);
-}

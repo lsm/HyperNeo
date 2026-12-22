@@ -337,10 +337,3 @@ export class GitHubEventFilter {
     return actualLevel >= requiredLevel;
   }
 }
-
-export function createEventFilter(
-  config: GitHubFilterConfig,
-  options?: GitHubEventFilterOptions
-): GitHubEventFilter {
-  return new GitHubEventFilter(config, options);
-}
