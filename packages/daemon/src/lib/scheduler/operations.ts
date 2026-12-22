@@ -16,6 +16,7 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { hasSingleReminderTime } from './cron-utils.ts';
 import { nextScheduleRun } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
@@ -128,7 +129,7 @@ function previewTimes(
   if (
     previous?.settled != null &&
     cadence.kind === 'cron' &&
-    /^\d+\s+\d+\s+\*\s+\*\s+\*$/.test(cadence.cron.trim())
+    hasSingleReminderTime(cadence.cron, timezone)
   ) {
     const day = new Intl.DateTimeFormat('en', { timeZone: timezone });
     const first = nextScheduleRun(cadence, after, 'direct_reminder');

@@ -223,6 +223,17 @@ describe('session schedules', () => {
       };
       const changed = await call(preview, { ...draft, edit, cadence: daily('0 11 * * *') }, human);
       const next = Date.parse('2025-03-09T15:00Z');
+      const equivalent = await call(
+        preview,
+        { ...draft, edit, cadence: daily('0 11,11 * * *') },
+        human
+      );
+      expect(equivalent).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
+      const twice = await call(preview, { ...draft, edit, cadence: daily('0 9,11 * * *') }, human);
+      expect(twice).toMatchObject({
+        ok: true,
+        preview: { dates: [Date.parse('2025-03-08T16:00Z'), Date.parse('2025-03-09T13:00Z')] },
+      });
       expect(changed).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
       expect(
         await call(
