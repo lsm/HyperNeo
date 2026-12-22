@@ -6,6 +6,7 @@ import type {
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import type { JobQueueRepository } from './job-queue-repository.ts';
 import { markActivity } from './activity-marks-worker.ts';
 
 export type {
@@ -99,6 +100,14 @@ export class SessionScheduleRepository {
     }, 'immediate')();
     if (changed) this.changes?.notifyChange('activity_marks');
     return changed;
+  }
+
+  dispatchCurrent(jobs: JobQueueRepository, id: string, jobId: string, claimToken: string | null) {
+    const schedule = this.get(id);
+    if (schedule?.status !== 'active' || schedule.pendingJobId !== jobId) return false;
+    return claimToken === null
+      ? jobs.getJob(jobId)?.status === 'pending'
+      : jobs.isClaimCurrent(jobId, claimToken);
   }
 
   recordRun(
