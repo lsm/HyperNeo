@@ -285,6 +285,7 @@ function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalP
 export interface SessionGoalDependencies {
   readonly goals: SessionGoalRepository;
   readonly cardSync: GoalCardSyncStore;
+  readonly committedHomeDocument?: (path: string, revision: string) => Promise<string | null>;
   readonly askLink: Pick<
     NeoGoalAskLink,
     'goalAskProblem' | 'linkAsk' | 'newMatterProblem' | 'openGoalMatter'
@@ -394,6 +395,7 @@ export function createSessionGoalOperations({
   goals,
   cardSync,
   askLink,
+  committedHomeDocument,
   sessionExists,
   parentProblem,
   canReturn,
@@ -425,12 +427,13 @@ export function createSessionGoalOperations({
   const linkedResult = (
     parent: string,
     input: z.infer<typeof Create>,
-    requestHash: string | null
+    requestHash: string | null,
+    saved?: string | null
   ) => {
     const problem = input.newMatterId
       ? askLink.newMatterProblem(input.newMatterId, parent, input)
       : input.askId
-        ? askLink.goalAskProblem(input.askId, parent, input)
+        ? askLink.goalAskProblem(input.askId, parent, input, saved)
         : null;
     if (!problem) return null;
     if (problem.goalId && requestHash) {
@@ -498,11 +501,29 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
+      async (input: z.infer<typeof Create>) => {
+        const path = input.askId && `goals/${input.askId}/mandate.md`;
+        if (!path || input.mandateRef !== path) return { checked: false, content: null };
+        const content =
+          input.mandateRev && committedHomeDocument
+            ? await committedHomeDocument(path, input.mandateRev)
+            : null;
+        return { checked: true, content };
+      },
+      'input',
+      'savedMandate'
+    )
+    .pipe(
       async (
         { parent, draft: input }: { parent: string; draft: z.infer<typeof Create> },
         caller: OperationCaller,
-        requestHash: string | null
+        requestHash: string | null,
+        { checked, content: saved }: { checked: boolean; content: string | null }
       ) => {
+        if (checked) {
+          const existing = linkedResult(parent, input, requestHash, saved);
+          if (existing) return existing;
+        }
         const { ownerSessionId: _owner, ownSession, askId, newMatterId, ...draft } = input;
         const owned = ownSession ? await startSession(parent, `Goal: ${input.title}`) : parent;
         let goal: SessionGoal;
@@ -513,13 +534,13 @@ export function createSessionGoalOperations({
             Date.now(),
             (created) => {
               if (newMatterId) askLink.openGoalMatter(newMatterId, created);
-              else if (askId) askLink.linkAsk(askId, created.id, parent, created);
+              else if (askId) askLink.linkAsk(askId, created.id, parent, created, saved);
             },
             requestHash ?? undefined
           );
         } catch (error) {
           if (ownSession) await releaseSession(owned);
-          const existing = linkedResult(parent, input, requestHash);
+          const existing = linkedResult(parent, input, requestHash, saved);
           if (existing) return existing;
           throw error;
         }
@@ -527,7 +548,7 @@ export function createSessionGoalOperations({
         audit(caller, 'goal.session.create', { goalId: goal.id, ownerSessionId: owned });
         return done(goal);
       },
-      ['outcome', 'caller', 'requestHash'],
+      ['outcome', 'caller', 'requestHash', 'savedMandate'],
       'outcome'
     )
     .endAsync('outcome');

@@ -146,6 +146,8 @@ try {
   const outdated = await call('goal.session.create', { ...request, mandateRev: previous.commit });
   assert.equal(outdated.reason, 'goal_preview_changed', 'An earlier revision does not contain the approved document');
   assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
+  const unrelated = await call('neo.home.save', { path: 'notes/baseline.md', content: 'Checked', message: 'Check baseline' });
+  assert(unrelated.ok && unrelated.commit !== saved.commit);
   const [created, retry] = await Promise.all([call('goal.session.create', request), call('goal.session.create', request)]);
   assert.deepEqual(retry, created);
   assert.equal(created.goal?.mandateRev, saved.commit, JSON.stringify(created));

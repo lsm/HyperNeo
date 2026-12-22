@@ -46,7 +46,7 @@ describe('ask goal-link upgrade', () => {
   });
 });
 
-function setup() {
+function setup(committedHomeDocument?: (path: string, revision: string) => Promise<string | null>) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -70,6 +70,7 @@ function setup() {
   const ops = createSessionGoalOperations({
     goals,
     cardSync: { store, jobs, db, changed: (goal) => statusChanges.push(goal.status) },
+    committedHomeDocument,
     askLink: new NeoGoalAskLink(store),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,
@@ -130,7 +131,10 @@ describe('goal creation from an ask', () => {
   test.each(['title', 'doneTest', 'missing revision', 'old revision', 'during start', 'matching'])(
     'keeps goal creation aligned with the confirmed preview: %s',
     async (change) => {
-      const { db, call, started, released, goals } = setup();
+      let saved: string | null = null;
+      const { db, call, started, released, goals } = setup(async (_path, revision) =>
+        revision === 'first' ? saved : null
+      );
       try {
         openMatter(db, 'ask');
         const store = new NeoAskTodoRepository(db);
@@ -149,6 +153,7 @@ describe('goal creation from an ask', () => {
               reporting: 'When ready',
             },
           });
+          saved ??= document;
           const sha256 = createHash('sha256').update(document).digest('hex');
           store.askQuestion(
             sha256,

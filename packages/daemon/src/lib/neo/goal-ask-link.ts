@@ -40,7 +40,8 @@ const preview = z.object({
 function approvedOutcomeProblem(
   askId: string,
   questions: readonly NeoQuestion[],
-  draft: GoalOutcome
+  draft: GoalOutcome,
+  saved?: string | null
 ) {
   const path = `goals/${askId}/mandate.md`;
   let latest = -1;
@@ -67,9 +68,11 @@ function approvedOutcomeProblem(
     if (!parsed.success) continue;
     const { destination, fields } = parsed.data;
     latest = q.answeredAt;
-    const confirmedBytes = [q.document, q.document + '\n'].some(
-      (bytes) => createHash('sha256').update(bytes).digest('hex') === q.confirm?.sha256
-    );
+    const confirmedBytes =
+      saved === undefined ||
+      (saved !== null &&
+        saved.trim() === q.document &&
+        createHash('sha256').update(saved).digest('hex') === q.confirm.sha256);
     problem =
       confirmedBytes &&
       draft.mandateRef === path &&
@@ -139,7 +142,8 @@ export class NeoGoalAskLink {
   goalAskProblem(
     askId: string,
     owner: string,
-    draft: GoalOutcome
+    draft: GoalOutcome,
+    saved?: string | null
   ): { reason: string; goalId?: string } | null {
     const ask = this.matters.getMatter(askId);
     if (!ask || ask.sessionId !== this.neoSession(owner))
@@ -157,12 +161,18 @@ export class NeoGoalAskLink {
     );
     return 'reason' in approval
       ? { reason: approval.reason.reason }
-      : approvedOutcomeProblem(askId, questions, draft);
+      : approvedOutcomeProblem(askId, questions, draft, saved);
   }
 
-  linkAsk(askId: string, goalId: string, owner: string, draft: GoalOutcome): void {
+  linkAsk(
+    askId: string,
+    goalId: string,
+    owner: string,
+    draft: GoalOutcome,
+    saved: string | null
+  ): void {
     if (
-      this.goalAskProblem(askId, owner, draft) ||
+      this.goalAskProblem(askId, owner, draft, saved) ||
       !this.matters.linkMatterGoal(askId, goalId, Date.now())
     )
       throw new Error('The ask changed before the goal was created');

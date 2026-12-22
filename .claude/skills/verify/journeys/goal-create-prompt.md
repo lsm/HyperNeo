@@ -37,6 +37,7 @@ This exercises the normal approval path in an isolated home. It does not
 test browser rendering or enforce the mandate at worker dispatch.
 
 After confirming ten invoices, submit a changed finish condition of twenty.
-Try the original condition with the saved revision omitted, too. Expect
-`goal_preview_changed` in both cases, no goal, and the original proposal
-still usable with its saved revision.
+Try the original condition with the revision omitted and with a commit
+from before the document existed. Each refusal should return
+`goal_preview_changed` and leave the matter unlinked. Save an unrelated
+note and use the approved revision twice. Expect a single linked goal.
