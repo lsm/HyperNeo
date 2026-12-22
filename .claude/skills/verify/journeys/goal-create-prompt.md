@@ -49,3 +49,7 @@ The original revision must still be refused while the committed limits
 differ. Save the restoration, change an unrelated note and submit the
 restored revision twice with `#adoption` appended to the mandate path.
 Expect one linked goal retaining that section reference and one round.
+
+Read the first round brief and compare every field with the accepted
+preview. Approve new limits without relinking the goal. Before and after
+saving, expect a review notice and neither set of limits in the brief.
