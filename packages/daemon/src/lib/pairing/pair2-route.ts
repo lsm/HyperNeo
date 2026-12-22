@@ -9,6 +9,7 @@ import { pairingStateReads } from '../../storage/repositories/pairing-state-read
 import type { PairingLimiter } from './pairing-limiter.ts';
 import type { RelayInvitationIssuer } from '../relay/relay-enrollment.ts';
 import type { RelayQrPeer } from '../../storage/repositories/relay-qr-repository.ts';
+import { pairingAttempt } from './pair-request.ts';
 
 export interface Pair2Identity {
   deviceId: string;
@@ -40,6 +41,7 @@ const RequestBody = z.object({
 const CompleteBody = RequestBody.extend({
   phoneKey: z.string().trim().min(16).max(80),
   signature: z.string().trim().min(16).max(200),
+  attempt: pairingAttempt,
 });
 const JoinCancelBody = RequestBody.extend({
   signature: z.string().trim().min(16).max(200),
@@ -234,7 +236,8 @@ export function createPair2Route({
         body.phoneKey,
         body.signature,
         now(),
-        peer
+        peer,
+        body.attempt
       );
       if (outcome.ok) return answer(200, outcome);
       if (outcome.reason === 'used') return answer(409, { error: outcome.reason });

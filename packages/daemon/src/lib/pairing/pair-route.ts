@@ -4,11 +4,13 @@ import type { DevicePairingRepository } from '../../storage/repositories/device-
 import type { PairingLimiter } from './pairing-limiter.ts';
 import type { RelayQrPeer } from '../../storage/repositories/relay-qr-repository.ts';
 import { PAIR_HOLD_MS, type PairWaits } from './pair-waits.ts';
+import { pairingAttempt } from './pair-request.ts';
 
 const PairRequest = z.object({
   code: z.string().trim().min(1).max(40),
   name: z.string().trim().min(1).max(80),
   requestId: z.string().trim().min(16).max(80).optional(),
+  attempt: pairingAttempt,
 });
 
 export interface PairRouteDeps {

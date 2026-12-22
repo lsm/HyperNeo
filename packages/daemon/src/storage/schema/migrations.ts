@@ -1,4 +1,5 @@
 import { runMigration600 } from './m600-relay-device-invitations.ts';
+import { runMigration601 } from './m601-pairing-recovery.ts';
 import { runMigration599 } from './m599-schedule-run-period.ts';
 import { runMigration598 } from './m598-retire-transcript-jobs.ts';
 import { migrationAppliedAt, NEO_PLAN_SIGNOFF_ROLLOUT } from './migration-marker-time.ts';
@@ -1236,6 +1237,7 @@ export function runMigrations(
   run(migrationMarkerKey(598), () => runMigration598(db));
   run(migrationMarkerKey(599), () => runMigration599(db));
   run(migrationMarkerKey(600), () => runMigration600(db));
+  run(migrationMarkerKey(601), () => runMigration601(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);

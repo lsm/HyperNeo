@@ -18,7 +18,7 @@ import {
   type PairingRequestState,
 } from '../../lib/pairing/pair-request-v2.ts';
 import { laterLinkGeneration } from '../../lib/pairing/later-device-link.ts';
-import { readRelayQrTarget, type RelayQrPeer } from './relay-qr-repository.ts';
+import { readRelayQrTarget, recoverPairingGrant, type RelayQrPeer } from './relay-qr-repository.ts';
 
 const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
@@ -185,19 +185,22 @@ export class PairingRequestRepository {
       if (peer && !target) return null;
       return this.db
         .prepare(
-          `UPDATE pairing_requests SET bound_at = ?, phone_key = ?, bind_nonce = ?, name = ?
-         WHERE ticket_hash = ? AND browser_join = 0 AND bound_at IS NULL AND granted_at IS NULL
+          `UPDATE pairing_requests SET bound_at = COALESCE(bound_at, ?), phone_key = ?,
+           bind_nonce = COALESCE(bind_nonce, ?), name = CASE WHEN bound_at IS NULL THEN ? ELSE name END
+         WHERE ticket_hash = ? AND browser_join = 0 AND (bound_at IS NULL OR phone_key = ?)
+           AND granted_at IS NULL
            AND denied_at IS NULL AND cancelled_at IS NULL AND expires_at > ?
            AND (? IS NULL OR id = ?)
-         RETURNING id, expires_at`
+         RETURNING id, bind_nonce, expires_at`
         )
-        .get(now, phoneKey, bindNonce, name, ticketHash(ticket), now, target, target) as {
+        .get(now, phoneKey, bindNonce, name, ticketHash(ticket), phoneKey, now, target, target) as {
         id: string;
+        bind_nonce: string;
         expires_at: number;
       } | null;
     })();
     return bound
-      ? { ok: true, requestId: bound.id, bindNonce, expiresAt: bound.expires_at }
+      ? { ok: true, requestId: bound.id, bindNonce: bound.bind_nonce, expiresAt: bound.expires_at }
       : { ok: false };
   }
 
@@ -337,7 +340,7 @@ export class PairingRequestRepository {
     phoneKey: string | null;
     name: string | null;
   } | null {
-    if (peer && readRelayQrTarget(this.db, peer, now)?.requestId !== requestId) return null;
+    if (peer && readRelayQrTarget(this.db, peer, now, true)?.requestId !== requestId) return null;
     const row = this.rowById(requestId);
     return (
       row && {
@@ -354,16 +357,34 @@ export class PairingRequestRepository {
     phoneKey: string,
     signature: string,
     now: number,
-    peer?: RelayQrPeer
+    peer?: RelayQrPeer,
+    attempt?: number
   ): PairingCompleteResult {
     const credential = randomBytes(32).toString('base64url');
     const deviceId = randomUUID();
     return this.db.transaction(() => {
-      if (peer && readRelayQrTarget(this.db, peer, now)?.requestId !== requestId)
+      if (peer && readRelayQrTarget(this.db, peer, now, true)?.requestId !== requestId)
         return { ok: false as const, reason: 'not_found' as const };
       const row = this.rowById(requestId);
       if (!row) return { ok: false as const, reason: 'not_found' as const };
-      if (row.grantedAt !== null) return { ok: false as const, reason: 'used' as const };
+      if (row.grantedAt !== null) {
+        const recovered =
+          row.deviceId &&
+          row.bindNonce &&
+          row.phoneKey === phoneKey &&
+          attempt !== undefined &&
+          verifyPhoneProof(phoneKey, requestId, row.bindNonce, signature)
+            ? recoverPairingGrant(this.db, row.deviceId, attempt, now, peer)
+            : null;
+        return recovered
+          ? {
+              ok: true as const,
+              deviceId: recovered.device.id,
+              credential: recovered.credential,
+              owner: Boolean(recovered.device.owner),
+            }
+          : { ok: false as const, reason: 'used' as const };
+      }
       const step = decidePairingComplete(row, phoneKey, this.grantedFirstDevice(), now);
       if (step.action === 'refuse') return { ok: false as const, reason: step.reason };
       if (step.action === 'supersede') {
@@ -394,10 +415,14 @@ export class PairingRequestRepository {
         devices.unapproveHumanCodes();
       }
       devices.closeHumanRecovery(now);
+      const recoverable = this.db
+        .prepare('SELECT 1 FROM relay_qr_joins WHERE request_id = ?')
+        .get(requestId);
       this.db
         .prepare(
-          `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner, relay_credential_id)
-           VALUES (?, ?, 'human', ?, ?, ?, ?)`
+          `INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner,
+             relay_credential_id, pairing_attempt, pairing_via_relay)
+           VALUES (?, ?, 'human', ?, ?, ?, ?, ?, ?)`
         )
         .run(
           deviceId,
@@ -405,7 +430,9 @@ export class PairingRequestRepository {
           hash(credential),
           now,
           step.owner ? 1 : 0,
-          peer?.credential ?? null
+          peer?.credential ?? null,
+          recoverable ? (attempt ?? 0) : null,
+          recoverable ? Number(Boolean(peer)) : null
         );
       this.db
         .prepare(`UPDATE pairing_requests SET device_id = ? WHERE id = ?
