@@ -174,7 +174,9 @@ describe('goal creation from an ask', () => {
         } else {
           expect(result).toMatchObject({
             accepted: false,
-            reason: expect.stringContaining('ask_not_accepted'),
+            reason: expect.stringContaining(
+              state === 'declined' ? 'ask_settled' : 'ask_not_accepted'
+            ),
           });
           expect(store.getMatter('ask')?.goalId).toBeNull();
           if (state === 'during start') expect(released).toEqual(['goal-session-1']);
