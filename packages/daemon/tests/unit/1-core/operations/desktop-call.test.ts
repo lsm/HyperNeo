@@ -45,6 +45,7 @@ let worktree: string | undefined;
 let mismatchedReply: boolean;
 let malformedReply: string | null;
 let hostError: string | null;
+let onPlan: (() => unknown) | undefined;
 let workerB: 'active' | 'archived' | 'ended' | 'deleted';
 let body: {
   occupied?: number;
@@ -80,6 +81,7 @@ beforeEach(async () => {
     INSERT INTO neo_matters(id, status, desktop_apps) VALUES('ask','open','[{"bundleId":"org.example.app","name":"app","seen":"all"}]');
     INSERT INTO neo_todos(id, matter_id, title, state, approved_at, named) VALUES('todo','ask','Synthetic action','doing',1,'{"desktopControl":true}');
     INSERT INTO neo_todo_sessions VALUES('todo','{"adapter":"hyperneo","id":"worker-a"}');`);
+  onPlan = undefined;
   requests = [];
   reason = null;
   dispatched = true;
@@ -102,6 +104,10 @@ beforeEach(async () => {
       }
       if (hostError !== null) {
         socket.end(JSON.stringify({ ok: false, error: hostError }) + '\n');
+        return;
+      }
+      if (request.action === 'planForm') {
+        socket.end(JSON.stringify({ ok: !!onPlan, result: onPlan?.() }) + '\n');
         return;
       }
       socket.end(
@@ -1100,4 +1106,79 @@ test('ordinary desktop turns cannot send form data to the planner', async () => 
   const identity = { ...caller, desktopTurn: turn };
   expect(await turn.planForm(root, identity, planningInput)).toEqual({ error: 'turn_stopped' });
   expect(requests).toHaveLength(0);
+});
+
+const scopedTest = test.skipIf(windows);
+function scopedForm(patch = {}) {
+  const args = { pid: 123, window_id: 7, capture_mode: 'ax' };
+  const grant = JSON.stringify({
+    worker: 'worker-a',
+    todo: 'todo',
+    bundle: 'org.example.app',
+    pid: 123,
+    window_id: 7,
+    ...patch,
+  });
+  const turn = DesktopTurn.forSession('worker-a', 'desktop', planner, grant);
+  const input = { tool: 'get_window_state', args };
+  const elements = [field, { ...field, element_token: 's00000001:2', value: 'occupied' }];
+  body = { structuredContent: { ...args, ui_tree_revision: 5, elements, tree_markdown: 'form' } };
+  const handler = createOperationMcpHandler(registry(), () => ({ ...caller, desktopTurn: turn }));
+  return { turn, read: () => handler({ name: 'desktop.call', input }) };
+}
+const formPlan = {
+  ...planned,
+  view: { ...view, reads: [], targets: [JSON.stringify(['7', field.label, null])] },
+};
+scopedTest(
+  'granted observations yield hints without sending input or occupied values',
+  async () => {
+    const { read } = scopedForm();
+    onPlan = () => formPlan;
+    const result = await read();
+    expect(result.content).toContainEqual({
+      type: 'text',
+      text: 'Empty fields in this revision: ' + field.element_token,
+    });
+    expect(requests.map((r) => r.action)).toEqual(['dispatch', 'planForm']);
+    expect(requests[0].arguments).toMatchObject({ tree_format: 'both' });
+    expect(JSON.stringify(requests[1])).not.toContain('occupied');
+    expect(audit()).toHaveLength(1);
+  }
+);
+scopedTest('other tasks and windows keep ordinary reads', async () => {
+  for (const patch of [{ worker: 'other' }, { todo: 'other' }, { pid: 456 }, { window_id: 9 }]) {
+    await scopedForm(patch).read();
+  }
+  expect(requests).toHaveLength(4);
+  for (const r of requests) expect(r.arguments).not.toHaveProperty('tree_format');
+});
+scopedTest('wrong bundle, refused or incomplete observations never reach planning', async () => {
+  await scopedForm({ bundle: 'other' }).read();
+  const { read } = scopedForm();
+  body.structuredContent = { ...(body.structuredContent as object), truncated: true };
+  await read();
+  reason = 'turn_stopped';
+  await scopedForm().read();
+  expect(requests.map((r) => r.action)).toEqual(['dispatch', 'dispatch', 'dispatch']);
+});
+scopedTest('unavailable planner and cancelled or ended tasks cannot offer hints', async () => {
+  const { turn, read } = scopedForm();
+  const unavailable = await read();
+  expect(unavailable.content).toHaveLength(1);
+  expect(JSON.parse(unavailable.content[0].text)).toMatchObject({
+    ok: true,
+    structuredContent: { tree_markdown: 'form' },
+  });
+  onPlan = () => {
+    turn.stopped = true;
+    return formPlan;
+  };
+  expect((await read()).content).toHaveLength(1);
+  onPlan = () => {
+    db.exec("UPDATE neo_todos SET state='done'");
+    return formPlan;
+  };
+  expect((await scopedForm().read()).content).toHaveLength(1);
+  expect(requests.filter((r) => r.action === 'planForm')).toHaveLength(3);
 });
