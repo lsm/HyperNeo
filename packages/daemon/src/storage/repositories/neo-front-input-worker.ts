@@ -328,7 +328,6 @@ export class NeoFrontInputRepository {
               {
                 sessionId: prompt.sessionId,
                 messageDbId: stored.dbId,
-                mode: 'remove',
                 ...(status === 'deferred' ? { expectedStatus: 'deferred' as const } : {}),
               },
               changes

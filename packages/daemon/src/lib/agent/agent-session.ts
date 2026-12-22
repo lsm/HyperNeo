@@ -1408,7 +1408,6 @@ export class AgentSession
 
   async revokePendingDelivery(
     messageDbId: string,
-    mode: 'remove' | 'defer',
     expectedStatus?: 'deferred',
     withdrawalJobId?: string
   ): Promise<
@@ -1419,7 +1418,6 @@ export class AgentSession
       const result = await messages.runWrite(sdkPendingRemoval, {
         sessionId: this.session.id,
         messageDbId,
-        mode,
         expectedStatus,
         withdrawalJobId,
       });

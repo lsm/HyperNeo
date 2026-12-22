@@ -2650,7 +2650,7 @@ describe('AgentSession', () => {
     it('revokePendingDelivery removes deferred input and cancels its delivery through the op', async () => {
       const testDb = pendingRemovalFixture();
       try {
-        const result = await agentSession.revokePendingDelivery(testDb.id, 'remove');
+        const result = await agentSession.revokePendingDelivery(testDb.id);
         expect(result.changed).toBe(true);
         expect(testDb.fixture.sdkRows()).toEqual([]);
         expect(testDb.fixture.jobQueue.getJob(testDb.delivery.id)).toBeNull();
@@ -2661,7 +2661,7 @@ describe('AgentSession', () => {
     it('revokePendingDelivery can require a still-deferred input before cancelling delivery', async () => {
       const testDb = pendingRemovalFixture('enqueued');
       try {
-        expect(await agentSession.revokePendingDelivery(testDb.id, 'remove', 'deferred')).toEqual({
+        expect(await agentSession.revokePendingDelivery(testDb.id, 'deferred')).toEqual({
           changed: false,
         });
         expect(testDb.fixture.sdkRows()[0].send_status).toBe('enqueued');
@@ -2681,7 +2681,7 @@ describe('AgentSession', () => {
       });
       try {
         await expect(
-          agentSession.revokePendingDelivery(testDb.id, 'remove', 'deferred', job.id)
+          agentSession.revokePendingDelivery(testDb.id, 'deferred', job.id)
         ).rejects.toThrow('cleanup interrupted');
         expect(testDb.fixture.sdkRows()).toEqual([]);
         expect(testDb.fixture.jobQueue.getJob(job.id)?.error).toBe('driver_input_withdrawn');
@@ -2689,13 +2689,13 @@ describe('AgentSession', () => {
         await testDb.close();
       }
     });
-    it('revokePendingDelivery replays the delivery feeds after defer and cancellation', async () => {
+    it('revokePendingDelivery replays the delivery feeds after cancellation', async () => {
       const testDb = pendingRemovalFixture('enqueued');
       const notifySpy = mock(() => {});
       mockDb.notifyChange = notifySpy;
       try {
-        await agentSession.revokePendingDelivery(testDb.id, 'defer');
-        expect(testDb.fixture.sdkRows()[0].send_status).toBe('deferred');
+        await agentSession.revokePendingDelivery(testDb.id);
+        expect(testDb.fixture.sdkRows()).toEqual([]);
         expect(testDb.fixture.jobQueue.getJob(testDb.delivery.id)).toBeNull();
         expect(notifySpy.mock.calls).toEqual([
           ['sdk_messages', { sessionId: mockSession.id }],

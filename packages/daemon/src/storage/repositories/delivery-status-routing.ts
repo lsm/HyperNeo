@@ -20,22 +20,6 @@ const DELIVERY_TRANSITION_RULES: Readonly<
   defer: { acceptedFrom: ['enqueued'], target: 'deferred' },
 };
 
-export interface DeliveryTransitionRouting {
-  accepted: boolean;
-  targetStatus: SendStatus;
-}
-
-export function routeDeliveryTransition(
-  currentStatus: string | null | undefined,
-  action: DeliveryTransitionAction
-): DeliveryTransitionRouting {
-  const rule = DELIVERY_TRANSITION_RULES[action];
-  return {
-    accepted: rule.acceptedFrom.includes(currentStatus as SendStatus),
-    targetStatus: rule.target,
-  };
-}
-
 export function deliveryTransitionRule(action: DeliveryTransitionAction): DeliveryTransitionRule {
   return DELIVERY_TRANSITION_RULES[action];
 }

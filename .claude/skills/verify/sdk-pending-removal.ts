@@ -37,8 +37,8 @@ for (const sideOnly of [false, true]) {
     main.prepare("UPDATE job_queue SET status='completed' WHERE id=?").run(withdrawal.id);
     return { dbId, delivery: delivery.id, withdrawal: withdrawal.id };
   };
-  const removed = seed('remove', 'deferred'), deferred = seed('defer', 'enqueued'), rollback = seed('rollback', 'deferred');
-  const body = messages.getStoredPromptsByUuid(sid, 'defer');
+  const removed = seed('remove', 'deferred'), rollback = seed('rollback', 'deferred');
+  const body = messages.getStoredPromptsByUuid(sid, 'rollback');
   main.exec(`CREATE TRIGGER fail_synthetic_tombstone BEFORE UPDATE ON job_queue WHEN NEW.id='${rollback.withdrawal}' AND NEW.error='driver_input_withdrawn' BEGIN SELECT RAISE(ABORT,'synthetic tombstone fault'); END`);
   main.exec('PRAGMA query_only=ON');
   const seen: string[] = [];
@@ -56,22 +56,17 @@ for (const sideOnly of [false, true]) {
     } catch (error) { replayErrors.push(String(error)); }
   };
   try {
-    const receipt = await gateway.run(sdkPendingRemoval, { sessionId: sid, messageDbId: removed.dbId, mode: 'remove', expectedStatus: 'deferred', withdrawalJobId: removed.withdrawal });
+    const receipt = await gateway.run(sdkPendingRemoval, { sessionId: sid, messageDbId: removed.dbId, expectedStatus: 'deferred', withdrawalJobId: removed.withdrawal });
     assert.equal(receipt?.uuid, 'remove');
     assert.equal(seen.length, 1);
-    const held = await gateway.run(sdkPendingRemoval, { sessionId: sid, messageDbId: deferred.dbId, mode: 'defer' });
-    assert.equal(held?.uuid, 'defer');
-    assert.equal(jobs.getJob(deferred.delivery), null);
-    assert.deepEqual(messages.getStoredPromptsByUuid(sid, 'defer'), body);
-    assert.equal(messages.getDeliveryContent(sid, 'defer')?.sendStatus, 'deferred');
-    assert.equal(seen.length, 2);
-    await assert.rejects(gateway.run(sdkPendingRemoval, { sessionId: sid, messageDbId: rollback.dbId, mode: 'remove', expectedStatus: 'deferred', withdrawalJobId: rollback.withdrawal }), /synthetic tombstone fault/);
+    await assert.rejects(gateway.run(sdkPendingRemoval, { sessionId: sid, messageDbId: rollback.dbId, expectedStatus: 'deferred', withdrawalJobId: rollback.withdrawal }), /synthetic tombstone fault/);
+    assert.deepEqual(messages.getStoredPromptsByUuid(sid, 'rollback'), body);
     assert.equal(messages.getDeliveryContent(sid, 'rollback')?.sendStatus, 'deferred');
     assert.equal(jobs.getJob(rollback.delivery)?.status, 'pending');
     assert.equal(jobs.getJob(rollback.withdrawal)?.status, 'completed');
-    assert.equal(seen.length, 2);
+    assert.equal(seen.length, 1);
     assert.equal((main.prepare('PRAGMA query_only').get() as { query_only: number }).query_only, 1);
-    assert.equal((main.prepare('SELECT sdk_message FROM sdk_messages WHERE id=?').get(deferred.dbId) as { sdk_message: string }).sdk_message === '', sideOnly);
+    assert.equal((main.prepare('SELECT sdk_message FROM sdk_messages WHERE id=?').get(rollback.dbId) as { sdk_message: string }).sdk_message === '', sideOnly);
     assert.deepEqual(replayErrors, []);
     evidence[sideOnly ? 'sideOnly' : 'dualWrite'] = { mainQueryOnly: true, atomicRemoval: true, retainedBody: true, rollback: true, scopedCommits: seen.length };
   } finally {

@@ -185,7 +185,7 @@ describe('SDKMessageRepository body reads', () => {
       content: 'original task',
       inputKind: 'task',
     });
-    expect(repo.deferEnqueuedUserMessage('s', queued)).toEqual({ dbId: queued, uuid: 'queued' });
+    expect(repo.markDeliveryDeferredByUuid('s', 'queued')).toBe(queued);
     expect(repo.deletePendingUserMessage('s', legacy, 'enqueued')).toEqual({
       dbId: legacy,
       uuid: 'legacy',
@@ -232,7 +232,7 @@ test('a deferred message cannot be consumed from an earlier enqueued snapshot', 
   db.exec(`INSERT INTO job_queue(id,queue,payload,created_at,run_at)
     VALUES ('job','message_delivery','{"sessionId":"s","messageUuid":"queued"}',1,1)`);
   expect(await settle()).toBe('owned');
-  expect(repo.deferEnqueuedUserMessage('s', queued)).not.toBeNull();
+  expect(repo.markDeliveryDeferredByUuid('s', 'queued')).toBe(queued);
   expect(await settle()).toBe('cancelled');
   expect(repo.getMessageByStatusAndUuid('s', 'deferred', 'queued')?.dbId).toBe(queued);
 });

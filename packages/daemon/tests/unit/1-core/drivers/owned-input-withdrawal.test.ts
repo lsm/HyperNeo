@@ -40,7 +40,6 @@ describe('owned deferred input withdrawal', () => {
           await db.sdkMessageRepo.runWrite(sdkPendingRemoval, {
             sessionId,
             messageDbId,
-            mode: 'remove',
             expectedStatus: 'deferred',
             withdrawalJobId,
           })

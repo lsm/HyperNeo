@@ -119,23 +119,11 @@ export interface GetAuthStatusResponse {
   authStatus: AuthStatus;
 }
 
-export interface RuntimeMcpServerEntry {
-  name: string;
-}
-
-export interface ListRuntimeMcpServersRequest {
-  sessionId: string;
-}
-
 export interface GetSessionToolInventoryRequest {
   sessionId: string;
 }
 
 export type GetSessionToolInventoryResponse = SessionToolInventory;
-
-export interface ListRuntimeMcpServersResponse {
-  servers: RuntimeMcpServerEntry[];
-}
 
 export interface SpaceMcpEntry {
   serverId: string;

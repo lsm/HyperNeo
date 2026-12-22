@@ -52,7 +52,6 @@ import {
 import {
   type DeliveryTransitionAction,
   deliveryTransitionRule,
-  routeDeliveryTransition,
 } from './delivery-status-routing.ts';
 import type { MessageSearchEligibilityRow } from './message-search-admission.ts';
 import { decideMessageSearchAdmission } from './message-search-admission.ts';
@@ -1950,34 +1949,6 @@ export class SDKMessageRepository {
       uuid: message.uuid ?? '',
       status: row.send_status,
     };
-  }
-
-  deferEnqueuedUserMessage(
-    sessionId: string,
-    messageId: string
-  ): { dbId: string; uuid: string } | null {
-    const row = this.db
-      .prepare(
-        hydrateSdkMessageBodies(`SELECT id, rowid AS body_seq, send_status FROM sdk_messages
-          WHERE session_id = ? AND id = ? AND message_type = 'user'
-          LIMIT 1`)
-      )
-      .get(sessionId, messageId) as
-      | { id: string; sdk_message: string; send_status: string | null }
-      | undefined;
-    if (!row) return null;
-    const routing = routeDeliveryTransition(row.send_status, 'defer');
-    if (!routing.accepted) return null;
-    const changed = this.db
-      .prepare(
-        `UPDATE sdk_messages SET send_status = ?
-          WHERE session_id = ? AND id = ? AND message_type = 'user'
-            AND send_status = ?`
-      )
-      .run(routing.targetStatus, sessionId, messageId, row.send_status).changes;
-    if (changed === 0) return null;
-    const message = JSON.parse(row.sdk_message) as { uuid?: string };
-    return { dbId: row.id, uuid: message.uuid ?? '' };
   }
 
   private deleteMessagesFromTimestamp(
