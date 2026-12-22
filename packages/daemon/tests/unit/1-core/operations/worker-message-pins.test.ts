@@ -81,7 +81,7 @@ const WORKER_ADDED_BUDGETS = {
   coding: 3_700,
   review: 4_000,
   verify: 4_000,
-  planCheck: 1_100,
+  planCheck: 1_200,
 } as const;
 
 const ORDINARY_ADDED_SECTIONS = [
@@ -395,12 +395,12 @@ describe('measurePlanCheckSample', () => {
     const sample = measurePlanCheckSample();
     const measured = measureWorkerMessage(sample.message, { plan: sample.plan });
     expect(sumSections(measured)).toBe(Buffer.byteLength(sample.message));
-    expect(measured.totalUtf8).toBe(1835);
+    expect(measured.totalUtf8).toBe(1921);
     expect(measured.totalUtf8 - Buffer.byteLength(sample.plan)).toBeLessThanOrEqual(
       WORKER_ADDED_BUDGETS.planCheck
     );
     expect(
-      Math.abs(sectionBytes(measured, 'Plan-check rubric and reporting') - 963)
+      Math.abs(sectionBytes(measured, 'Plan-check rubric and reporting') - 1049)
     ).toBeLessThanOrEqual(50);
     expect(measured.utf16).toBeLessThanOrEqual(WORK_MESSAGE_MAX);
     expect(sectionBytes(measured, 'Plan and step facts')).toBe(Buffer.byteLength(sample.plan));

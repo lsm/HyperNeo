@@ -558,8 +558,8 @@ describe('neoPlanCheckBrief coverage rule', () => {
       2
     );
     const brief = neoPlanCheckBrief(h.plan, [step], 'implementation', 'Check coverage.', []);
-    expect(brief).toContain('Judge only whether the recorded steps cover the plan');
-    expect(brief).toContain('never fail a step because its work or pull request is unfinished');
+    expect(brief).toContain('Judge only coverage');
+    expect(brief).toContain('never fail a step for unfinished work or an open or missing PR');
   });
 });
 

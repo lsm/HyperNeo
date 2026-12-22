@@ -8,7 +8,7 @@ From `packages/daemon`, print the brief as the checker receives it and assert
 the rule is present:
 
 ```bash
-bun -e "import {NEO_WORK_PLAN_CHECK} from '@hyperneo/prompts'; const t=String(NEO_WORK_PLAN_CHECK); console.log(t.includes('Judge only whether the recorded steps cover the plan'))"
+bun -e "import {NEO_WORK_PLAN_CHECK} from '@hyperneo/prompts'; const t=String(NEO_WORK_PLAN_CHECK); console.log(t.includes('Judge only coverage'))"
 bun test tests/unit/1-core/operations/neo-todo-follow-up.test.ts -t "coverage rule"
 ```
 

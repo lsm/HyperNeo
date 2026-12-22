@@ -5,7 +5,7 @@ Check whether the recorded steps cover the recorded plan. Review its evidence an
 
 Use `scope` to assess design or implementation and derive order from `dependsOn` IDs. If a prerequisite path reaches the plan `id`, count its design PR merge `check` when present.
 
-Judge only whether the recorded steps cover the plan. Steps run after the plan is done, so never fail a step because its work or pull request is unfinished, open or not yet started.
+Judge only coverage: never fail a step for unfinished work or an open or missing PR.
 
 Fail if any step’s done condition can pass before that step’s work is done, such as an issue closed before its PR merges or a check on the first of several PRs.
 
