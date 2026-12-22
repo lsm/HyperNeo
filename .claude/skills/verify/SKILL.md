@@ -769,6 +769,7 @@ For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
 For the headless Relay sign-in command, check [device authorization](journeys/relay-device-login.md).
 For desktop Relay sign-in and connection recovery, check [desktop Relay settings](journeys/relay-desktop-login.md).
 For an address-paired phone adding Relay, check [device enrollment over HTTPS](journeys/relay-device-enrollment.md).
+For the same enrollment through the CLI server, check [Relay enrollment through the CLI server](journeys/relay-enroll-cli-server.md).
 For Relay sign-in polling at expiry, check [device code expiry](journeys/relay-device-login-expiry.md).
 For a pairing invitation using the account issued at CLI sign-in, check [issue an invitation after sign-in](journeys/relay-device-login-invitation.md).
 

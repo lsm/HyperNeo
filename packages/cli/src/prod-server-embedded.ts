@@ -148,6 +148,8 @@ export async function startProdServer(config: Config) {
         return daemonContext.handleSetup(req);
       const joined = await daemonContext.handleJoin(req, client?.remoteAddress ?? null);
       if (joined) return joined;
+      const enrolled = await daemonContext.handleRelayEnroll(req, client?.remoteAddress ?? null);
+      if (enrolled) return enrolled;
       if (daemonContext.handlePair2 && url.pathname.startsWith('/pair2/'))
         return daemonContext.handlePair2(req, client?.remoteAddress ?? null);
 
