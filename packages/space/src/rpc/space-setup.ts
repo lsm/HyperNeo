@@ -31,11 +31,11 @@ import type { createNeoCodingReaders } from '../../../daemon/src/lib/neo/packs/r
 
 type CodingPrStateReader = ReturnType<typeof createNeoCodingReaders>['readPrState'];
 import { spaceTaskViews } from '../../../daemon/src/storage/repositories/space-task-view.ts';
-import { registerDirectStartJobs } from '../../../daemon/src/lib/tasks/direct-start-jobs.ts';
+import { registerDirectStartJobs } from '../tasks/direct-start-jobs.ts';
 import {
   createDirectOutcomeRequester,
   registerDirectOutcomeJobs,
-} from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
+} from '../tasks/direct-outcome-jobs.ts';
 import { settleTaskDependents } from '../tasks/settle-dependents.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
 import { createSpaceOperationRegistryProvider } from '../tasks/operations.ts';
@@ -58,7 +58,7 @@ import {
   checkBuiltInWorkflowDriftOnStartup,
   restampBuiltInWorkflowsOnStartup,
 } from './space-workflow-handlers.ts';
-import { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
+import { SpaceTaskManager } from '../tasks/task-manager.ts';
 import {
   SpaceWorkflowManager,
   createSpaceAgentLookup,

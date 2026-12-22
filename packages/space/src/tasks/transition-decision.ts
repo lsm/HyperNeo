@@ -1,7 +1,7 @@
 import { isWorkflowRecoveryTransition, type SpaceTaskStatus } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { OperationCaller } from '../operations/registry.ts';
-import { isValidTaskTransition } from './transitions.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
+import { isValidTaskTransition } from '../../../daemon/src/lib/tasks/transitions.ts';
 import {
   routeTaskUpdate,
   type TaskUpdateRejectReason,

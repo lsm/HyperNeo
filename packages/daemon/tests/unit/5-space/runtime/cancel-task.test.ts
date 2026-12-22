@@ -1,13 +1,13 @@
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { admitSubmission } from '../../../../src/lib/tasks/submit-for-review';
+import { admitSubmission } from '../../../../../space/src/tasks/submit-for-review';
 import type { CallContext, UpdateSpaceTaskParams, Session } from '@hyperneo/shared';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../src/lib/tasks/direct-task-worker-identity';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
-import { SpaceTaskManager, StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager, StaleTaskGuardError } from '../../../../../space/src/tasks/task-manager';
 import { TaskRejection } from '../../../../src/lib/tasks/transitions';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
@@ -26,8 +26,8 @@ import {
   type CancelPolicyContext,
 } from '../../../../../space/src/tasks/cancel-task';
 import { createSpaceTransitionTaskOperation } from '../../../../../space/src/tasks/transition-task';
-import { SpaceTransitionTaskInputSchema } from '../../../../src/lib/tasks/transition-task-admission';
-import { enqueueDirectOutcome } from '../../../../src/lib/tasks/direct-outcome-jobs';
+import { SpaceTransitionTaskInputSchema } from '../../../../../space/src/tasks/transition-task-admission';
+import { enqueueDirectOutcome } from '../../../../../space/src/tasks/direct-outcome-jobs';
 import {
   createOperationRegistry,
   type OperationCaller,
@@ -35,7 +35,7 @@ import {
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { readDirectFinalizationRequest } from '../../../../src/lib/tasks/finalize-direct-attempt';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
-import { createDirectOutcomeHandler } from '../../../../src/lib/tasks/direct-outcome-jobs';
+import { createDirectOutcomeHandler } from '../../../../../space/src/tasks/direct-outcome-jobs';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { runDbOpOn } from '../../helpers/run-db-op';
 

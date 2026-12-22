@@ -1,6 +1,6 @@
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
-import { createUpdateTaskOperation } from '../../../../src/lib/tasks/update-operation';
+import { createUpdateTaskOperation } from '../../../../../space/src/tasks/update-operation';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { NodeExecution, Session, SpaceTask } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -13,7 +13,7 @@ import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
 import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import {
@@ -21,7 +21,7 @@ import {
   isActiveSessionInSpace,
   requireMetadataCallerScope,
   resolveMetadataSessionSpace,
-} from '../../../../src/lib/tasks/metadata';
+} from '../../../../../space/src/tasks/metadata';
 import { fixtureChanges, runDbOpOn } from '../../helpers/run-db-op';
 
 let db: Database;

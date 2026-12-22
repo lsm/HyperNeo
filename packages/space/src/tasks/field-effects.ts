@@ -1,6 +1,6 @@
 import type { SpaceTask, UpdateSpaceTaskParams } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { arraysEqual } from '../utils/array-utils.ts';
+import { arraysEqual } from '../../../daemon/src/lib/utils/array-utils.ts';
 import type { SpaceTaskManager } from './task-manager.ts';
 import { requireDependencyExecutionBlock } from './update-task-fields.ts';
 

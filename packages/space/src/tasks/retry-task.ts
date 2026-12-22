@@ -15,16 +15,13 @@ import {
   isRetryableTaskStatus,
   retryTargetStatus,
 } from '../../../daemon/src/lib/tasks/transitions.ts';
-import {
-  isActiveSessionInSpace,
-  resolveSpaceTaskOwner,
-} from '../../../daemon/src/lib/tasks/metadata.ts';
+import { isActiveSessionInSpace, resolveSpaceTaskOwner } from './metadata.ts';
 import { guardTaskSlot } from '../../../daemon/src/lib/tasks/capacity.ts';
 import {
   type SpaceTaskManager,
   staleTaskGuardRejection,
   type TaskTransitionExpectation,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
+} from './task-manager.ts';
 
 const inputSchema = z
   .object({ taskId: z.string().min(1), description: z.string().optional() })

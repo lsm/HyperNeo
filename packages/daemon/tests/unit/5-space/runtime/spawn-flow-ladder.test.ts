@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { NodeExecution, SpaceTask } from '@hyperneo/shared';
-import type { SpawnExecutionFlowInput } from '../../../../src/lib/tasks/spawn-flow-contract';
+import type { SpawnExecutionFlowInput } from '../../../../../space/src/tasks/spawn-flow-contract';
 import {
   activatePoolAssignment,
   attachNodeAgent,
@@ -13,7 +13,7 @@ import {
   reserveTaskSpawn,
   unwindCompensations,
   type SpawnFlowState,
-} from '../../../../src/lib/tasks/spawn-flow-ladder';
+} from '../../../../../space/src/tasks/spawn-flow-ladder';
 
 const TASK_ID = 'task-1240';
 const RUN_ID = 'run-1240';

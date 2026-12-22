@@ -9,7 +9,7 @@ import {
 } from '../../../daemon/src/lib/operations/registry.ts';
 import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
 import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
-import type { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
+import type { SpaceTaskManager } from './task-manager.ts';
 import {
   FAIL_CLOSED_LONG_HORIZON_AGENT_REPO,
   resolveSpaceMcpSessionPolicy,
@@ -29,7 +29,7 @@ import {
   readPendingCompletionResult,
   type PendingCompletionInput,
   type PendingCompletionDependencies,
-} from '../../../daemon/src/lib/tasks/pending-completion.ts';
+} from './pending-completion.ts';
 
 const log = new Logger('OwnedPendingCompletion');
 

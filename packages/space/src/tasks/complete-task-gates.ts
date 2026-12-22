@@ -1,6 +1,6 @@
 import type { SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
 import { createPrMergedGate } from '../../../daemon/src/lib/workflows/end-node-handlers.ts';
-import type { CompleteTaskDependencies } from '../../../daemon/src/lib/tasks/complete-task.ts';
+import type { CompleteTaskDependencies } from './complete-task.ts';
 
 export function createCompletionGateBindings(deps: {
   resolveWorkflowForTask: (task: SpaceTask) => SpaceWorkflow | null;

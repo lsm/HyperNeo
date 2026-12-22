@@ -1,9 +1,9 @@
 import type { SpaceTask } from '@hyperneo/shared';
-import type { Database } from '../../storage/sqlite-compat.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 
 export type CancellationRoute =
   | { kind: 'workflow' }

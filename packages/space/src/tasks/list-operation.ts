@@ -1,8 +1,15 @@
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { ListTasksInput, TaskListPage } from '../../storage/tasks/list-tasks.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { BlockReasonSchema, TaskCoreSchema, TaskWithSpaceFieldsSchema } from './get-operation.ts';
+import type { ListTasksInput, TaskListPage } from '../../../daemon/src/storage/tasks/list-tasks.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import {
+  BlockReasonSchema,
+  TaskCoreSchema,
+  TaskWithSpaceFieldsSchema,
+} from '../../../daemon/src/lib/tasks/get-operation.ts';
 import type { TaskListDenial } from './scoped-task-reads.ts';
 
 const cursorSchema = z.object({ createdAt: z.number(), id: z.string().min(1) }).strict();

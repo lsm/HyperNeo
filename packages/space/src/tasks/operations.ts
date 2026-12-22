@@ -1,15 +1,12 @@
 import { createStartTaskOperation, type DirectStartOperationDependencies } from './start-task.ts';
 import type { CancelPolicyContext } from './cancel-task.ts';
 import { createSpaceCreateTaskOperation, type SpaceCreateTaskDependencies } from './create-task.ts';
-import {
-  createTaskCompletion,
-  type CompleteTaskDependencies,
-} from '../../../daemon/src/lib/tasks/complete-task.ts';
+import { createTaskCompletion, type CompleteTaskDependencies } from './complete-task.ts';
 import {
   createOwnedPendingCompletionOperations,
   type OwnedPendingCompletionDependencies,
 } from './owned-pending-completion.ts';
-import type { SpaceTaskDependencyDependencies } from '../../../daemon/src/lib/tasks/dependencies.ts';
+import type { SpaceTaskDependencyDependencies } from './dependencies.ts';
 import {
   createSpaceTransitionTaskOperation,
   type SpaceTransitionTaskDependencies,
@@ -29,10 +26,7 @@ import type {
   OperationDefinition,
   OperationRegistry,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  createSpaceTaskMetadataEditor,
-  type SpaceTaskMetadataDependencies,
-} from '../../../daemon/src/lib/tasks/metadata.ts';
+import { createSpaceTaskMetadataEditor, type SpaceTaskMetadataDependencies } from './metadata.ts';
 import {
   createListTaskMembersOperation,
   type TaskMemberRepositories,
@@ -48,7 +42,7 @@ import {
   listScopedTasks,
   readScopedTask,
   readScopedTaskByNumber,
-} from '../../../daemon/src/lib/tasks/scoped-task-reads.ts';
+} from './scoped-task-reads.ts';
 import {
   stampActiveAttempt,
   stampActiveAttempts,
@@ -56,13 +50,13 @@ import {
 import {
   createSetPreferredWorkflowOperation,
   type SetPreferredWorkflowDependencies,
-} from '../../../daemon/src/lib/tasks/set-preferred-workflow.ts';
+} from './set-preferred-workflow.ts';
 import { createSendSessionMessageOperation } from '../../../daemon/src/lib/messaging/session-message-send.ts';
 import {
   createSendTaskMessageOperation,
   type TaskMessageSendDependencies,
 } from '../../../daemon/src/lib/messaging/task-message-send.ts';
-import { enqueueDirectOutcome } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
+import { enqueueDirectOutcome } from './direct-outcome-jobs.ts';
 import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/message-send.ts';
 
 interface RetryTaskCapability {

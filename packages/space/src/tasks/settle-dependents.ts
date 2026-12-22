@@ -2,12 +2,9 @@ import { isRateOrUsageLimited, type SpaceTask, type SpaceTaskStatus } from '@hyp
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DirectTaskAttempt } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import type { DirectOutcomeAcknowledgement } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
+import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
 import type { DirectFinalizationInput } from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
-import {
-  StaleTaskGuardError,
-  type SpaceTaskManager,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
+import { StaleTaskGuardError, type SpaceTaskManager } from './task-manager.ts';
 
 const log = new Logger('settle-task-dependents');
 

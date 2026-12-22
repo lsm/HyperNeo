@@ -17,7 +17,7 @@ import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import type { DirectTaskWorkerIdentity } from '../../../../src/lib/tasks/direct-task-worker-identity';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import {
   contributeDefaultOperations,
@@ -28,7 +28,7 @@ import { createSpaceDefaultOperations } from '../../../../../space/src/tasks/cat
 contributeDefaultOperations('space', createSpaceDefaultOperations);
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
-import { DIRECT_TASK_OUTCOME } from '../../../../src/lib/tasks/direct-outcome-jobs';
+import { DIRECT_TASK_OUTCOME } from '../../../../../space/src/tasks/direct-outcome-jobs';
 import { fixtureChanges, runDbOpOn } from '../../helpers/run-db-op';
 
 let db: Database;

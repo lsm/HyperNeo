@@ -6,28 +6,22 @@ import { SessionRepository } from '../../../daemon/src/storage/repositories/sess
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
-import {
-  StaleTaskGuardError,
-  type SpaceTaskManager,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
+import { StaleTaskGuardError, type SpaceTaskManager } from './task-manager.ts';
 import { taskRejectionKind } from '../../../daemon/src/lib/tasks/transitions.ts';
-import { isActiveSessionInSpace } from '../../../daemon/src/lib/tasks/metadata.ts';
+import { isActiveSessionInSpace } from './metadata.ts';
 import {
   resolveCancellationRoute,
   supersedeReservedAttempt,
   type CancellationRoute,
-} from '../../../daemon/src/lib/tasks/cancel-route.ts';
-import type { SpaceTaskDependencyDependencies } from '../../../daemon/src/lib/tasks/dependencies.ts';
+} from './cancel-route.ts';
+import type { SpaceTaskDependencyDependencies } from './dependencies.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   readDirectFinalizationRequest,
   type DirectFinalizationInput,
 } from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
-import type { DirectOutcomeAcknowledgement } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
-import {
-  stopTaskExecution,
-  type TaskStoppingExecutor,
-} from '../../../daemon/src/lib/tasks/stop-task-execution.ts';
+import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
+import { stopTaskExecution, type TaskStoppingExecutor } from './stop-task-execution.ts';
 
 const log = new Logger('CancelTask');
 type Input = { taskId: string; expectedStatus?: SpaceTask['status'] };

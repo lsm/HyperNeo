@@ -9,8 +9,8 @@ import {
   createCreateTaskOperation,
   type CreatedTask,
   type CreateTaskRejection,
-} from '../../../daemon/src/lib/tasks/create-operation.ts';
-import type { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
+} from './create-operation.ts';
+import type { SpaceTaskManager } from './task-manager.ts';
 import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import {
   resolveCreatedBy,
@@ -18,14 +18,11 @@ import {
   type SpaceCreateTaskInput,
   SpaceCreateTaskInputSchema,
 } from './create-task-target.ts';
-import {
-  requireActiveMetadataCallerSession,
-  resolveMetadataSessionSpace,
-} from '../../../daemon/src/lib/tasks/metadata.ts';
+import { requireActiveMetadataCallerSession, resolveMetadataSessionSpace } from './metadata.ts';
 import {
   validateWorkflowSelection,
   type SetPreferredWorkflowDependencies,
-} from '../../../daemon/src/lib/tasks/set-preferred-workflow.ts';
+} from './set-preferred-workflow.ts';
 
 const log = new Logger('SpaceCreateTask');
 export interface SpaceCreateTaskDependencies extends SpaceMcpSessionPolicyContext {

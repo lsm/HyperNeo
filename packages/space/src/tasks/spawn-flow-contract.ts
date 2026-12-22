@@ -7,7 +7,7 @@ import type {
   WorkflowNode,
   WorkflowNodeAgent,
 } from '@hyperneo/shared';
-import type { WorkflowNodeSlotResolution } from './spawn-slot-resolution.ts';
+import type { WorkflowNodeSlotResolution } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
 
 export interface IndexedSessionInspection {
   sessionId: string | null;

@@ -13,7 +13,7 @@ import {
   readScopedTask,
   readScopedTaskByNumber,
   type TaskReadAdmission,
-} from '../../../../src/lib/tasks/scoped-task-reads';
+} from '../../../../../space/src/tasks/scoped-task-reads';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';

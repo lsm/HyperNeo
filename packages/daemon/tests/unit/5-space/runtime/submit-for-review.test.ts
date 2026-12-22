@@ -2,7 +2,7 @@ import type { CallContext } from '@hyperneo/shared';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
@@ -23,15 +23,15 @@ import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-
 import {
   admitManagedSubmission,
   admitSubmission,
-} from '../../../../src/lib/tasks/submit-for-review';
+} from '../../../../../space/src/tasks/submit-for-review';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { SpaceTransitionTaskInputSchema } from '../../../../src/lib/tasks/transition-task-admission';
+import { SpaceTransitionTaskInputSchema } from '../../../../../space/src/tasks/transition-task-admission';
 import { readDirectFinalizationRequest } from '../../../../src/lib/tasks/finalize-direct-attempt';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import {
   createDirectOutcomeHandler,
   enqueueDirectOutcome,
-} from '../../../../src/lib/tasks/direct-outcome-jobs';
+} from '../../../../../space/src/tasks/direct-outcome-jobs';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { runDbOpOn } from '../../helpers/run-db-op';
 

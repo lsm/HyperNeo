@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { publishTask, requireDraftTask } from '../../../../src/lib/tasks/publication.ts';
+import { publishTask, requireDraftTask } from '../../../../../space/src/tasks/publication.ts';
 
 test.each(['draft', 'open', 'done', 'cancelled', 'archived', undefined])(
   'publication admission for %s',

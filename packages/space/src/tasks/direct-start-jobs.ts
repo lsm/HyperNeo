@@ -1,24 +1,24 @@
-import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
-import { isTerminalTaskStatus } from './status-preparation.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import { SpaceRepository } from '../../storage/repositories/space-repository.ts';
+import type { JobQueueProcessor } from '../../../daemon/src/storage/job-queue-processor.ts';
+import { isTerminalTaskStatus } from '../../../daemon/src/lib/tasks/status-preparation.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import {
   createDirectAttemptStopper,
   type DirectAttemptStopDependencies,
-} from './stop-direct-attempt.ts';
+} from '../../../daemon/src/lib/tasks/stop-direct-attempt.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import {
   jobQueueWrites,
   type JobQueueRepository,
   type Job,
-} from '../../storage/repositories/job-queue-repository.ts';
-import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+} from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
+import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import type { SpaceTask } from '@hyperneo/shared';
 import {
   createDirectTaskStarter,
@@ -26,21 +26,21 @@ import {
   directTaskStartIdentity,
   type DirectTaskStartInput,
   type DirectTaskStartResult,
-} from './start-direct-task.ts';
+} from '../../../daemon/src/lib/tasks/start-direct-task.ts';
 import {
   DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
   parkAdmissionInput,
-} from '../job-handlers/park-budget.ts';
+} from '../../../daemon/src/lib/job-handlers/park-budget.ts';
 import {
   DIRECT_TASK_START,
   readDirectStartRequest,
   reviveDirectStartJob,
-} from './direct-start-request.ts';
-import { Logger } from '../logger.ts';
+} from '../../../daemon/src/lib/tasks/direct-start-request.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 
 const log = new Logger('DirectStartJobs');
-import { DIRECT_ACTIVATION_WAITS } from './activate-direct-attempt.ts';
+import { DIRECT_ACTIVATION_WAITS } from '../../../daemon/src/lib/tasks/activate-direct-attempt.ts';
 
 export type DirectStartAcknowledgement =
   { accepted: true; jobId: string | null } | { accepted: false; reason: string };

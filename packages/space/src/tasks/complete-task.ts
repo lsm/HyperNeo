@@ -1,11 +1,11 @@
 import type { SpaceApprovalSource, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { SessionRepository } from '../../storage/repositories/session-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { OperationCaller } from '../operations/registry.ts';
+import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceTaskManager } from './task-manager.ts';
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { normalizeMeaningfulTaskResult } from './result-utils.ts';
 
 const log = new Logger('CompleteTask');

@@ -1,7 +1,7 @@
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { createPendingCompletionOperation } from '../../../../src/lib/tasks/pending-completion';
+import { createPendingCompletionOperation } from '../../../../../space/src/tasks/pending-completion';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
 import { createStartTaskOperation } from '../../../../../space/src/tasks/start-task';
@@ -30,7 +30,7 @@ import {
   createDirectStartRequester,
   createDirectStartDeadHandler,
   createDirectStartJobHandler,
-} from '../../../../src/lib/tasks/direct-start-jobs';
+} from '../../../../../space/src/tasks/direct-start-jobs';
 import {
   expediteDirectStart,
   readDirectStartRequest,

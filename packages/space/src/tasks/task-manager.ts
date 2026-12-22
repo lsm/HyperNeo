@@ -1,13 +1,13 @@
-import { DirectTaskExecutionRepository } from '../../storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { reopenDirectCompletion } from './reopen-pending-completion.ts';
+import { reopenDirectCompletion } from '../../../daemon/src/lib/tasks/reopen-pending-completion.ts';
 import type { PendingCompletionReopenResult } from './pending-completion.ts';
 import {
   prepareSpaceTaskStatusUpdate,
   prepareSpaceTaskReviewSubmission,
   isTerminalTaskStatus,
-} from './status-preparation.ts';
-import { PendingCompletionSupersededError } from './pending-completion-guard.ts';
+} from '../../../daemon/src/lib/tasks/status-preparation.ts';
+import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
 import { publishTask } from './publication.ts';
 import {
   VALID_TASK_TRANSITIONS as VALID_SPACE_TASK_TRANSITIONS,
@@ -16,7 +16,7 @@ import {
   isRetryableTaskStatus,
   TaskRejection,
   retryTargetStatus,
-} from './transitions.ts';
+} from '../../../daemon/src/lib/tasks/transitions.ts';
 
 export { VALID_SPACE_TASK_TRANSITIONS, isValidSpaceTaskTransition, assertValidSpaceTaskTransition };
 
@@ -62,8 +62,8 @@ import {
   dependencyRejectionMessage,
   planNewTaskDependencies,
   planTaskDependencies,
-} from './dependency-plan.ts';
-import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
+} from '../../../daemon/src/lib/tasks/dependency-plan.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type {
   InternalCreateSpaceTaskParams,
   SpaceApprovalSource,
@@ -73,17 +73,17 @@ import type {
   UpdateSpaceTaskParams,
 } from '@hyperneo/shared';
 import { isRateOrUsageLimited } from '@hyperneo/shared';
-import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
-import { SpaceRepository } from '../../storage/repositories/space-repository.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
+import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import {
   SpaceTaskRepository,
   spaceTaskWrites,
-} from '../../storage/repositories/space-task-repository.ts';
-import { spaceTaskLaneFor } from '../../storage/db-gateway/db-gateway.ts';
-import { SpaceWorktreeRepository } from '../../storage/repositories/space-worktree-repository.ts';
-import { ChannelCycleRepository } from '../../storage/repositories/channel-cycle-repository.ts';
-import { Logger } from '../logger.ts';
-import { arraysEqual } from '../utils/array-utils.ts';
+} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { SpaceWorktreeRepository } from '../../../daemon/src/storage/repositories/space-worktree-repository.ts';
+import { ChannelCycleRepository } from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import { arraysEqual } from '../../../daemon/src/lib/utils/array-utils.ts';
 
 export type TaskExecutionPointers = Pick<
   UpdateSpaceTaskParams,

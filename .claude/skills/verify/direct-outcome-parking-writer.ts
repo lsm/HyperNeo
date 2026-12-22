@@ -7,7 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../packages/daemon/src/storage/repositories/space-task-repository.ts';
 import { DirectTaskExecutionRepository } from '../../../packages/daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { createDirectOutcomeRequester, createDirectOutcomeHandler, DIRECT_TASK_OUTCOME } from '../../../packages/daemon/src/lib/tasks/direct-outcome-jobs.ts';
+import { createDirectOutcomeRequester, createDirectOutcomeHandler, DIRECT_TASK_OUTCOME } from '../../../packages/space/src/tasks/direct-outcome-jobs.ts';
 
 const [mode, directory] = process.argv.slice(2), run = resolve(directory);
 assert.equal(mode, 'verify');

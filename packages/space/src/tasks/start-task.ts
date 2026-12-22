@@ -11,7 +11,7 @@ import {
   defineOperation,
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { isActiveSessionInSpace } from '../../../daemon/src/lib/tasks/metadata.ts';
+import { isActiveSessionInSpace } from './metadata.ts';
 import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import {
   claimDirectStart,
@@ -19,10 +19,7 @@ import {
   type DirectTaskStartInput,
 } from '../../../daemon/src/lib/tasks/start-direct-task.ts';
 import { readDirectStartRequest } from '../../../daemon/src/lib/tasks/direct-start-request.ts';
-import {
-  acknowledgeDirectStart,
-  type DirectStartAcknowledgement,
-} from '../../../daemon/src/lib/tasks/direct-start-jobs.ts';
+import { acknowledgeDirectStart, type DirectStartAcknowledgement } from './direct-start-jobs.ts';
 
 const inputSchema = z
   .object({

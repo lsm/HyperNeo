@@ -1,4 +1,4 @@
-import type { TaskMutationDenial } from '../../../daemon/src/lib/tasks/mutation-denial.ts';
+import type { TaskMutationDenial } from './mutation-denial.ts';
 import type { SpaceTask, SpaceTaskStatus, UpdateSpaceTaskParams } from '@hyperneo/shared';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -11,21 +11,18 @@ import {
   StaleTaskGuardError,
   staleTaskGuardRejection,
   type TaskTransitionExpectation,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
-import { decideSpaceTaskTransition } from '../../../daemon/src/lib/tasks/transition-decision.ts';
+} from './task-manager.ts';
+import { decideSpaceTaskTransition } from './transition-decision.ts';
 import { awaitsWorkerHandoff } from '../../../daemon/src/lib/tasks/transitions.ts';
-import { createTransitionTaskOperation } from '../../../daemon/src/lib/tasks/transition-operation.ts';
-import type { DirectOutcomeAcknowledgement } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
-import {
-  admitManagedSubmission,
-  admitSubmission,
-} from '../../../daemon/src/lib/tasks/submit-for-review.ts';
+import { createTransitionTaskOperation } from './transition-operation.ts';
+import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
+import { admitManagedSubmission, admitSubmission } from './submit-for-review.ts';
 import {
   admitCancellation,
   admitManagedCancellation,
   type CancelPolicyContext,
 } from './cancel-task.ts';
-import type { TaskCompletion } from '../../../daemon/src/lib/tasks/complete-task.ts';
+import type { TaskCompletion } from './complete-task.ts';
 import {
   admitCaller,
   type Gate,
@@ -37,7 +34,7 @@ import {
   type SpaceTransitionAdmissionDependencies,
   type SpaceTransitionTaskInput,
   SpaceTransitionTaskInputSchema,
-} from '../../../daemon/src/lib/tasks/transition-task-admission.ts';
+} from './transition-task-admission.ts';
 
 const log = new Logger('SpaceTransitionTask');
 type In = SpaceTransitionTaskInput;
