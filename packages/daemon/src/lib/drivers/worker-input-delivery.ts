@@ -32,6 +32,8 @@ import {
 
 const log = new Logger('worker-input-delivery');
 
+const TODO_START_WINDOW_MS = 30 * 60_000;
+
 type NoticeFacts = {
   todoId: string | null;
   todo: { state: string } | null;
@@ -129,6 +131,11 @@ export function createWorkerInputDelivery(
       };
     if (facts.closed) return { action: 'fail', detail: 'The todo or its ask is no longer open.' };
     if (facts.initialOutcome) return { action: 'confirm', detail: '' };
+    if (!facts.ref && !facts.payload.initial && now - facts.acceptedAt >= TODO_START_WINDOW_MS)
+      return {
+        action: 'fail',
+        detail: `The todo's worker did not start within ${TODO_START_WINDOW_MS / 60_000} minutes, so this input was not sent. Check what holds the todo, then send it again.`,
+      };
     if (!facts.ref || !facts.head || facts.payload.initial)
       return {
         action: 'wait',
