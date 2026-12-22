@@ -708,6 +708,8 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const messageCount = publicConversation?.entries.length ?? 0;
   const lastPublicEntry = publicConversation?.entries.at(-1)?.key;
   const connected = connectionState.value === 'connected';
+  const showGoalDraft = showTab('goals') && draftingGoal && !goalTarget;
+  const showGoals = showTab('goals') && !showGoalDraft;
   const canDraftGoal =
     connected &&
     ready &&
@@ -1484,35 +1486,35 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
             )}
             {draftingGoal && neo.sessionId && (
               <GoalPreviewEditor
-                active={showTab('goals')}
+                active={showGoalDraft}
                 sessionId={neo.sessionId}
                 disabled={!canDraftGoal}
                 onCancel={() => setDraftingGoal(false)}
                 onDraft={prepareGoalMessage}
               />
             )}
-            {showTab('goals') && (!draftingGoal || goalTarget) && (
-              <>
-                <button
-                  type="button"
-                  class="mt-2 rounded-lg px-3 py-2 font-medium text-accent hover:bg-fill-soft"
-                  onClick={() => {
-                    setGoalTarget(null);
-                    setDraftingGoal(true);
-                  }}
-                >
-                  {t(draftingGoal ? 'goals.preview.resume' : 'goals.preview.new')}
-                </button>
-                <NeoGoals
-                  key={goalTarget?.visit ?? 0}
-                  initialGoalId={goalTarget?.id}
-                  sessionId={neo.sessionId}
-                  disabled={!connected || !!neo.busyWork}
-                  onAnswer={neo.answerQuestion}
-                  onReply={replyToQuestion}
-                  onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
-                />
-              </>
+            {showGoals && (
+              <button
+                type="button"
+                class="mt-2 rounded-lg px-3 py-2 font-medium text-accent hover:bg-fill-soft"
+                onClick={() => {
+                  setGoalTarget(null);
+                  setDraftingGoal(true);
+                }}
+              >
+                {t(draftingGoal ? 'goals.preview.resume' : 'goals.preview.new')}
+              </button>
+            )}
+            {showGoals && (
+              <NeoGoals
+                key={goalTarget?.visit ?? 0}
+                initialGoalId={goalTarget?.id}
+                sessionId={neo.sessionId}
+                disabled={!connected || !!neo.busyWork}
+                onAnswer={neo.answerQuestion}
+                onReply={replyToQuestion}
+                onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
+              />
             )}
             {showTab('inbox') && (
               <>
