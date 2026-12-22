@@ -388,6 +388,31 @@ describe('coding todo PR ownership through add and edit', () => {
     }
   });
 
+  test('does not fail an unsigned plan with a merged design and another open revision', async () => {
+    const { db, store, runner, repo } = setup(undefined, true);
+    try {
+      const plan = store.addTodo('plan', 'ask', { ...draft([url(1)]), plan: true }, 1);
+      store.addTodo('step', 'ask', { ...draft(), dependsOn: [plan.id] }, 2);
+      repo.record(
+        plan.id,
+        [
+          { url: url(1), state: 'MERGED', checks: 'passing', review: 'none', head: 'a'.repeat(40) },
+          { url: url(2), state: 'OPEN', checks: 'passing', review: 'none', head: 'b'.repeat(40) },
+        ],
+        3
+      );
+      const result = await runner.recompute(plan, {}, 4, {
+        state: 'done',
+        evidence: '#1 merged',
+        completesStandalonePlan: true,
+      });
+      expect(result.state).not.toBe('done');
+      expect(store.getTodo(plan.id)?.blockedBy).not.toBe('failure');
+    } finally {
+      db.close();
+    }
+  });
+
   test('rejects adding an open PR and completing the plan in one edit', async () => {
     const { db, store, wired } = setup(undefined, true);
     try {

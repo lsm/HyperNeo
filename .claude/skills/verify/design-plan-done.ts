@@ -8,6 +8,8 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -106,8 +108,11 @@ try {
   const combined = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/5'], done: 'met', evidence: 'The first PR merged' });
   assert.match(combined.reason ?? '', /^plan_check_edit_with_done:/);
   assert.deepEqual(store.getTodo(mergedEarly)?.check?.params, { urls: ['https://github.com/synthetic/design/pull/2'] });
-  const recovered = await call('neo.todo.done', { todoId: mergedEarly });
-  assert(recovered.ok && recovered.todo?.state === 'done', `early-merged plan closes: ${JSON.stringify(recovered)}`);
+  new NeoTodoSessionRepository(db).bind(mergedEarly, { adapter: 'hyperneo', id: 'synthetic-design-worker' }, Date.now());
+  const service = createNeoService(app.db, app.sessionManager, app.messageHub, app.internalEventBus);
+  await service.todoRunner.checkNow([mergedEarly], (message, error) => { throw new Error(message, { cause: error }); });
+  const recovered = store.getTodo(mergedEarly);
+  assert.equal(recovered?.state, 'done', `the signed merge completes with a bound doer: ${JSON.stringify(recovered)}`);
   const raced = design('raced', 4);
   const racing = call('neo.todo.done', { todoId: raced });
   await new Promise((done) => setTimeout(done, 500));
@@ -117,7 +122,11 @@ try {
   const stale = await racing;
   assert(!stale.ok && stale.reason?.startsWith('todo_changed'), `a check edited while judging refuses: ${JSON.stringify(stale)}`);
   assert.notEqual(store.getTodo(raced)?.state, 'done');
-  console.log('PASS: 2 merged designs closed and 7 unsafe completions refused; exit_code=0');
+  const other = design('unrelated-url', 7);
+  db.prepare(`UPDATE neo_todos SET state='todo', started_at=NULL, remaining_json=NULL, blocked_by=NULL, blocked_reason=NULL WHERE id=?`).run(other);
+  const extra = await call('neo.todo.edit', { todoId: other, addUrls: ['https://github.com/synthetic/design/pull/6'] });
+  assert.match(extra.reason ?? '', /^check_already_met:/);
+  console.log('PASS: 2 merged designs closed, 7 unsafe completions and 1 unrelated URL refused; exit_code=0');
 } catch (error) {
   observed.error = String(error);
   throw error;
