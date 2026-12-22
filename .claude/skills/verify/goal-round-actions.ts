@@ -29,6 +29,8 @@ const until = async <T>(read: () => T | null | undefined | false, what: string):
   for (let i = 0; i < 100; i++) { const value = read(); if (value) return value; await new Promise((r) => setTimeout(r, 100)); }
   throw new Error(`timed out waiting for ${what}`);
 };
+const network = globalThis.fetch;
+globalThis.fetch = (() => { throw new Error('External HTTP disabled'); }) as typeof fetch;
 try {
   app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableGoalProcessing: true, disableWorktrees: true }, verbose: false });
   assert.notEqual(app.server.port, 8399);
@@ -38,7 +40,7 @@ try {
   for (const name of ['goal.round.step', 'goal.round.ask', 'goal.round.wait', 'goal.round.complete']) assert((await call('operations.describe', { name })).found, `${name} is not registered`);
   const sessionId = (await call('neo.open')).sessionId; assert(sessionId);
   const db = app.db.getDatabase();
-  const { id: goalId } = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' }, Date.now());
+  const { id: goalId } = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.', stepLimit: 1 }, Date.now());
   const schedules = () => db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId);
   const schedulesAtStart = schedules();
   const asks = new NeoAskTodoRepository(db);
@@ -70,8 +72,13 @@ try {
   });
   evidence.unconfirmed = unconfirmed;
   assert(!unconfirmed.accepted && unconfirmed.reason.startsWith('met_needs_confirm:'), JSON.stringify(unconfirmed));
-  const handed = await roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
-  assert(handed.accepted, JSON.stringify(handed));
+  const submit = () => roundCall('goal.round.step', { roundId: r1, revision, note: 'Price the plan first.', summary: 'Three users pay; pricing next.', measure: unknown, steps: [draft('Price the paid plan')] });
+  const attempts = await Promise.all([submit(), submit(), submit()]);
+  evidence.attempts = attempts;
+  assert.equal(attempts.filter(reply => reply.accepted).length, 1, JSON.stringify(attempts));
+  assert.equal(attempts.filter(reply => !reply.accepted && reply.reason.startsWith('round_closed:')).length, 2);
+  assert.equal(steps().length, 1);
+  const handed = attempts.find(reply => reply.accepted);
   const again = await roundCall('goal.round.ask', { roundId: r1, revision, note: 'x', summary: 'x', question: 'x', measure: unknown });
   assert(!again.accepted && again.reason.startsWith('round_closed'), JSON.stringify(again));
   const held = await until(() => steps()[0]?.note.startsWith('ask_not_accepted') && steps()[0], 'the held submit');
@@ -84,11 +91,19 @@ try {
   assert(!stale.accepted && stale.reason.startsWith('goal_changed'), JSON.stringify(stale));
   const cap = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision, note: 'x', summary: 'x', measure: unknown, steps: [draft('A'), draft('B'), draft('C')] });
   assert(!cap.accepted && cap.reason.startsWith('too_many_open_steps'), JSON.stringify(cap));
+  const extra = await roundCall('goal.round.step', { roundId: r2, revision: read2.revision, note: 'Try another step.', summary: 'Two steps.', measure: unknown, steps: [draft('Extra')] });
+  evidence.extra = extra;
+  assert(!extra.accepted && extra.reason.startsWith('step_limit:'), JSON.stringify(extra));
+  assert.equal(steps().length, 1);
+  assert.match(read2.brief, /Steps remaining: 0 of 1/);
+  console.log('PASS: a held step reserved the only slot; a second round could not add another');
   const answered = await call('neo.question.answer', { questionId: proposalQuestionId('goal-ask'), answer: 'yes' });
   evidence.answered = answered;
   const taken = await until(() => steps()[0]?.sinkRef && steps()[0], 'the re-run submit after yes');
   const todo = asks.getTodo(taken.sinkRef);
   assert.equal(todo?.check?.params.stepId, taken.id);
+  assert.equal(asks.listTodos('goal-ask').length, 1);
+  console.log('PASS: three concurrent calls produced one step and one todo');
   evidence.taken = { step: taken, todo: { id: todo?.id, title: todo?.title, check: todo?.check } };
 
   const asked = await roundCall('goal.round.ask', { roundId: r2, revision: read2.revision, note: 'Which city?', summary: 'Three users pay; pricing is out.', question: 'Which city do we sell in first?', measure: unknown });
@@ -151,6 +166,14 @@ try {
   assert.deepEqual(await stepRows.get(taken.id), settled);
   evidence.pausedFollowUp = { sends, pausedFollowUp };
   assert((await changeStatus('active')).accepted);
+  const resumed = await brief(r3);
+  assert.match(resumed.brief, /Steps remaining: 0 of 1/);
+  const another = await roundCall('goal.round.step', { roundId: r3, revision: resumed.revision, note: 'Resume after settlement.', summary: 'Check budget.', measure: unknown, steps: [draft('Extra after resume')] });
+  assert(!another.accepted && another.reason.startsWith('step_limit:'), JSON.stringify(another));
+  assert.equal(steps().length, 1);
+  assert.equal(asks.listTodos('goal-ask').length, 1);
+  evidence.afterResume = another;
+  console.log('PASS: settling, pausing and resuming did not replenish the allowance');
   const continued = await call('neo.todo.continue', { todoId: todo.id, message: 'Check another receipt.' });
   const restored = await stepRows.get(taken.id);
   evidence.refusedFollowUp = { sends, continued, restored, settlesBefore, settlesAfter: settleCount() };
@@ -210,4 +233,5 @@ try {
 } finally {
   writeFileSync(join(run, 'evidence/goal-round-actions.json'), JSON.stringify(evidence, null, 2));
   await transport?.close(); await app?.cleanup();
+  globalThis.fetch = network;
 }

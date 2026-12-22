@@ -577,6 +577,14 @@ function GoalPage({
         <StatusLine row={row} />
         {needs && <GoalCards cards={row.cards} answer={answer} />}
         <p class="text-xs text-fg-muted">{metaOf(row, true)}</p>
+        {goal.stepLimit !== undefined && (
+          <p class="text-xs text-fg-muted">
+            {t('goals.stepsRemaining', {
+              remaining: Math.max(0, goal.stepLimit - state.steps.length),
+              limit: goal.stepLimit,
+            })}
+          </p>
+        )}
         {!!state.summary?.reading?.from.length && (
           <StepReports
             key={state.summary.reading.roundId}

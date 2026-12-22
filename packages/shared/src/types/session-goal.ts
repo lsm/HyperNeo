@@ -17,6 +17,7 @@ export interface SessionGoal {
   mandateRef: string | null;
   mandateRev: string | null;
   dailyRunLimit: number;
+  stepLimit?: number;
   createdAt: number;
   updatedAt: number;
   completedAt: number | null;

@@ -134,7 +134,7 @@ try {
   assert.equal(store.getQuestion(questionId)?.state, 'open');
   console.log('PASS: the pending proposal remained open and no goal was created for it');
   draft.title = 'Follow https://github.com/example/project/pull/7';
-  const createNew = () => rpc('goal.session.create', { ...draft, newMatterId });
+  const createNew = (stepLimit = 1) => rpc('goal.session.create', { ...draft, newMatterId, stepLimit });
   const observer = new MessageHub({ defaultSessionId: 'global' });
   const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app!.server.port}/ws` });
   observer.registerTransport(transport);
@@ -161,6 +161,11 @@ try {
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
   assert.deepEqual(await createNew(), first);
+  assert.equal(first.goal.stepLimit, 1);
+  assert.match((await createNew(2)).reason, /^matter_taken:/);
+  const persisted = await rpc('goal.session.get', { ownerSessionId, goalId: first.goal.id });
+  assert.equal(persisted.goal.stepLimit, 1);
+  console.log('PASS: the step limit survived restart and could not increase on retry');
   const linked = (await rpc('neo.matter.read', { matterId: newMatterId })).entry.matter;
   assert.equal(linked.goalId, first.goal.id);
   assert.equal(linked.title, draft.title);
@@ -170,7 +175,7 @@ try {
   assert.equal(other.accepted, false, 'a second matter opened for the same work');
   assert.match(other.reason, /^ask_open:/);
   console.log('PASS: a different preview ID could not duplicate the same tracked work');
-  const conflict = await rpc('goal.session.create', { ...draft, newMatterId, title: 'Different' });
+  const conflict = await rpc('goal.session.create', { ...draft, newMatterId, stepLimit: 1, title: 'Different' });
   assert.match(conflict.reason, /^matter_taken:/);
   console.log('PASS: one new matter and goal survived concurrent acceptance and restart');
   assert.deepEqual(await accept(), original);

@@ -61,6 +61,9 @@ export function buildRoundBrief(
   return [
     ...goalAimLines(goal),
     ...context,
+    ...(goal.stepLimit === undefined
+      ? []
+      : [`Steps remaining: ${Math.max(0, goal.stepLimit - steps.length)} of ${goal.stepLimit}`]),
     `Revision: ${goal.revision}`,
     '',
     `This is round ${round.number}. Recent rounds, newest first:`,
