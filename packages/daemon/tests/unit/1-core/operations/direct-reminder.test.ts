@@ -1,7 +1,10 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
-import { nextScheduleRun } from '../../../../src/lib/scheduler/session-schedule-cadence';
+import {
+  nextScheduleRun,
+  scheduleRunPeriod,
+} from '../../../../src/lib/scheduler/session-schedule-cadence';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
@@ -51,6 +54,78 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return { post, schedule, job };
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  test.each([
+    [
+      '0,30 1 * * *',
+      '2025-10-30T05:30Z',
+      '2025-11-02T06:05Z',
+      '2025-11-02T05:30Z',
+      '2025-11-03T06:00Z',
+    ],
+    [
+      '15,45 2 * * *',
+      '2025-03-06T07:15Z',
+      '2025-03-09T07:15Z',
+      '2025-03-09T07:00Z',
+      '2025-03-10T06:15Z',
+    ],
+    [
+      '0 9 * * 1-5',
+      '2025-09-05T13:00Z',
+      '2025-09-09T12:59Z',
+      '2025-09-08T13:00Z',
+      '2025-09-09T13:00Z',
+    ],
+    [
+      '0 9 * * *',
+      '2025-09-05T13:00Z',
+      '2025-09-09T13:00Z',
+      '2025-09-09T13:00Z',
+      '2025-09-10T13:00Z',
+    ],
+  ])('recovers only the last local slot of %s after %s', async (cron, due, fired, period, next) => {
+    const cadence = { kind: 'cron', timezone: 'America/New_York', cron } as const;
+    const schedule = await scheduler.createAsync(
+      {
+        sourceKind: 'direct_reminder',
+        sourceId: 'morning',
+        createdBySession: owner,
+        note: 'Call',
+        target: { adapter: 'hyperneo', id: owner },
+        cadence,
+        nudgeEvery: 1,
+      },
+      Date.parse(due) - 60000
+    );
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(schedule.pendingJobId).toBe(job.id);
+    const now = Date.parse(fired);
+    const slot = Date.parse(period);
+    const post = () =>
+      gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        now
+      );
+    expect(await post()).toMatchObject({ outcome: 'fired', created: true });
+    expect(await post()).toEqual({ outcome: 'superseded' });
+    const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
+    expect(publications()).toEqual([{ publication_id: id }]);
+    expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
+      expect.objectContaining({
+        periodAt: slot,
+        dueAt: Date.parse(due),
+        firedAt: now,
+        messageId: id,
+      }),
+    ]);
+    expect(scheduler.repo.get(schedule.id)?.nextRunAt).toBe(Date.parse(next));
+    expect(scheduleRunPeriod({ ...schedule, sourceKind: 'reminder' }, now)).toBeNull();
+  });
 
   test.each([
     ['0,30 1 * * *', '2024-11-03T05:30Z', '2024-11-04T06:00Z'],

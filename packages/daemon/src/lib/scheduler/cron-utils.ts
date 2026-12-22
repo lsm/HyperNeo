@@ -35,3 +35,12 @@ export function getNextRunAt(
     return null;
   }
 }
+
+export function latestCronAt(expr: string, timezone: string, now: number): number | null {
+  try {
+    const job = reminderCalendar(expr, timezone);
+    return job.previousRuns(1, new Date(now + 1))[0]?.getTime() ?? null;
+  } catch {
+    return null;
+  }
+}
