@@ -213,6 +213,17 @@ try {
   evidence.roundBrief = { missing, text: brief.brief };
   console.log('Confirmed fields missing from first planner brief:', missing.join(', ') || 'none');
   assert.deepEqual(missing, []);
+  const delivery = db.prepare(`SELECT json_extract(payload, '$.message.message.content') AS prompt
+    FROM job_queue WHERE queue = 'mailbox' AND json_extract(payload, '$.to.sessionId') = ?
+    AND json_extract(payload, '$.messageUuid') = ?`);
+  const prompt = await until(
+    () => (delivery.get(first.id, 'goal-round:' + first.id) as { prompt: string } | null)?.prompt,
+    'the first isolated planner prompt'
+  );
+  assert(prompt.includes(brief.brief), 'The planner did not receive the confirmed brief');
+  evidence.planner = { isolated: first.id !== ownerSessionId, confirmed: true };
+  assert.notEqual(first.id, ownerSessionId);
+  console.log('PASS: the isolated planner mailbox received the complete confirmed brief');
   const newer = await approveRevision(content.replace('One report', 'Three reports'));
   const staleBrief = await call('goal.round.brief', { roundId: first.id });
   assert(staleBrief.accepted);
