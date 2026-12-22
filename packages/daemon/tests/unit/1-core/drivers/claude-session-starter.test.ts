@@ -102,7 +102,18 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
 }
 
 describe('createClaudeSessionStarter', () => {
-  test('archive leaves a stopped starter alone and creates no replacement', async () => {
+  test('archive wakes a stopped starter itself and starts the helper through it', async () => {
+    const f = fixture();
+    f.register('old');
+    f.addSpare('helper');
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    expect(result).toHaveProperty('value');
+    expect(f.opened).toEqual(['old']);
+    expect(f.made).toEqual([]);
+    expect(f.started).toEqual(['ccd_session_mgmt.send_message helper']);
+  });
+
+  test('archive refuses at once when Desktop will not wake the stopped starter', async () => {
     const f = fixture();
     f.addDeadStarter('old');
     const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
@@ -110,22 +121,19 @@ describe('createClaudeSessionStarter', () => {
     expect(
       (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
     ).toBe(true);
-    expect(f.opened).toEqual([]);
     expect(f.made).toEqual([]);
     expect(f.started).toEqual([]);
   });
 
-  test('a starter Desktop holds only as a spare is not running', async () => {
+  test('a starter Desktop holds as an idle spare still runs the start hook', async () => {
     const f = fixture();
-    f.addDeadStarter('idle');
+    f.register('idle');
     f.addSpare('idle');
+    f.addSpare('helper');
     const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
-    expect(result).toMatchObject({ reason: { reason: 'not_delivered' } });
-    expect(
-      (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
-    ).toBe(true);
+    expect(result).toHaveProperty('value');
     expect(f.opened).toEqual([]);
-    expect(f.started).toEqual([]);
+    expect(f.started).toEqual(['ccd_session_mgmt.send_message helper']);
   });
 
   test('starts each session once through one reused starter and leaves its hook off', async () => {
