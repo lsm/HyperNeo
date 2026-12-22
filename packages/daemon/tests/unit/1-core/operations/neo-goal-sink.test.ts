@@ -1,3 +1,4 @@
+import { neoTodoRunnerWrites } from '../../../../src/storage/repositories/neo-todo-runner-state.ts';
 import { describe, expect, test } from 'bun:test';
 import { GOAL_STEP_SUBMIT } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { createGoalStepOperations } from '../../../../src/lib/goals/goal-steps.ts';
@@ -32,7 +33,7 @@ import { createTodoCheckPacks, existingTodoTarget } from '../../helpers/todo-che
 
 const target = { verb: 'start' as const, adapter: 'claude-desktop' };
 
-function setup() {
+function setup(planned = false) {
   const db = new Database(':memory:');
   runMigrations(db, () => {});
   createTables(db);
@@ -87,7 +88,20 @@ function setup() {
   const invoke = (name: string, input: unknown, caller: Parameters<typeof invokeOperation>[3]) =>
     invokeOperation(registry, name, input, caller);
   const startPlace = neoAskStartPlace(store, new NeoTodoSessionRepository(db), packs);
-  const goal = goals.create('neo-a', { title: 'Ten paying users', summary: 'Three pay.' }, 1);
+  const goal = goals.create(
+    'neo-a',
+    {
+      title: 'Ten paying users',
+      summary: 'Three pay.',
+      ...(planned
+        ? {
+            planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+            sink: { id: 'neo.todo', settings: {} },
+          }
+        : {}),
+    },
+    1
+  );
   const sink = createNeoTodoSink(
     { askId: 'ask', sessionId: 'neo-a', target },
     { invoke, todos: async (askId) => store.listTodos(askId), startPlace }
@@ -102,9 +116,10 @@ function setup() {
     for (const job of jobs.dequeue(NEO_GOAL_STEP_REPORT, 100))
       await runNeoGoalStepReport(job, invoke);
   };
-  const step = async (id: string, plan = false) => {
+  const step = async (id: string, plan = false, roundId?: string) => {
     await steps.create({
       id,
+      roundId,
       goalId: goal.id,
       title: 'Price the paid plan',
       doneWhen: 'The pricing page lists the paid plan',
@@ -121,7 +136,7 @@ function setup() {
       plan,
     };
   };
-  return { db, store, steps, sink, step, reports, deliver, jobs, invoke, startPlace };
+  return { db, store, goals, goal, steps, sink, step, reports, deliver, jobs, invoke, startPlace };
 }
 
 describe('goal.step.handoff', () => {
@@ -427,6 +442,102 @@ describe('Neo todo sink', () => {
       expect(taken).toEqual({ ref: expect.any(String) });
       expect(new NeoTodoSessionRepository(db).get((taken as { ref: string }).ref)).toBeFalsy();
       expect(store.listTodos('ask')).toMatchObject([{ instruction: expect.any(String) }]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each(['doneTest', 'mandateRev', 'summary'])(
+    'an edit to %s after task creation is checked at worker claim',
+    async (field) => {
+      const { db, store, goals, goal, step, sink, steps, deliver } = setup(true);
+      try {
+        expect(store.linkMatterGoal('ask', goal.id, 2)).toBe(true);
+        const rounds = new GoalRoundRepository(db);
+        expect(await rounds.place(goal.id, 'round', 3)).toMatchObject({ roundId: 'round' });
+        const taken = await sink.submit(await step('s1', false, 'round'));
+        if (!('ref' in taken)) throw new Error(JSON.stringify(taken));
+        goals.update(goal, { [field]: 'Changed' }, 4);
+        const result = await gatewayFor(db).call(neoTodoRunnerWrites, 'claim', taken.ref, 5);
+        if (field === 'summary') {
+          expect(result).toMatchObject({ ok: true });
+          expect(store.getTodo(taken.ref)?.startedAt).toBe(5);
+        } else {
+          expect(result).toMatchObject({ ok: false, reason: 'goal_preview_changed' });
+          expect(store.getTodo(taken.ref)).toMatchObject({
+            state: 'blocked',
+            blockedBy: 'failure',
+            startedAt: null,
+            blockedReason: expect.stringContaining('goal limits'),
+          });
+          const queued = new NeoTodoSessionRepository(db).queueFacts().candidates;
+          expect(queued.map((todo) => todo.id)).not.toContain(taken.ref);
+          await deliver();
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'settled',
+            outcome: 'failed',
+            handoff: expect.stringContaining('goal limits'),
+          });
+        }
+      } finally {
+        db.close();
+      }
+    }
+  );
+
+  test('saving the same limits leaves a queued step eligible', async () => {
+    const { db, goals, goal, step, sink } = setup(true);
+    try {
+      const limits = { mandateRef: 'mandate.md', mandateRev: 'first' };
+      const current = goals.update(goal, limits, 2);
+      await new GoalRoundRepository(db).place(goal.id, 'round', 3);
+      const waiting = await step('s1', false, 'round');
+      goals.update(current, { ...limits, summary: 'New summary' }, 4);
+      expect(await sink.submit(waiting)).toEqual({ ref: expect.any(String) });
+    } finally {
+      db.close();
+    }
+  });
+
+  test.each(['doneTest', 'mandateRev', 'summary'])(
+    'queued work checks changes to %s',
+    async (field) => {
+      const { db, store, goals, goal, step, sink } = setup(true);
+      try {
+        expect(store.linkMatterGoal('ask', goal.id, 2)).toBe(true);
+        const rounds = new GoalRoundRepository(db);
+        expect(await rounds.place(goal.id, 'round', 3)).toMatchObject({ roundId: 'round' });
+        const waiting = await step('s1', false, 'round');
+        goals.update(goal, { [field]: 'Changed' }, 4);
+        const receipt = await sink.submit(waiting);
+        if (field === 'summary') {
+          expect(receipt).toEqual({ ref: expect.any(String) });
+          expect(store.listTodos('ask')).toHaveLength(1);
+        } else {
+          expect(receipt).toEqual({ reason: expect.stringContaining('goal_preview_changed') });
+          expect(store.listTodos('ask')).toHaveLength(0);
+        }
+      } finally {
+        db.close();
+      }
+    }
+  );
+
+  test.each([3, 4, 5])('legacy approval edit at %i relative to step creation at 4', async (at) => {
+    const { db, store, goals, goal, step, sink } = setup(true);
+    try {
+      expect(store.linkMatterGoal('ask', goal.id, 2)).toBe(true);
+      const rounds = new GoalRoundRepository(db);
+      await rounds.place(goal.id, 'round', 2);
+      goals.update(goal, { doneTest: 'Changed' }, at);
+      db.prepare(
+        "UPDATE goal_events SET detail = json_remove(detail, '$.revision') WHERE kind = 'edit'"
+      ).run();
+      const waiting = await step('legacy', false, 'round');
+      db.prepare('UPDATE goal_steps SET created_at = 4 WHERE id = ?').run(waiting.stepId);
+      const receipt = await sink.submit(waiting);
+      if (at < 4) expect(receipt).toEqual({ ref: expect.any(String) });
+      else expect(receipt).toEqual({ reason: expect.stringContaining('goal_preview_changed') });
     } finally {
       db.close();
     }

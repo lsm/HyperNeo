@@ -340,8 +340,8 @@ export async function recordNeoTodo(
   input: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[]
 ): Promise<{ ok: true; todo?: NeoTodo; records?: string[] } | Rejection> {
-  const result = todos.inTransaction(() =>
-    writeNeoTodo(todos, sessions, destination, input, packs)
+  const result = await todos.withStepMandate(input.check, (saved) =>
+    todos.inTransaction(() => writeNeoTodo(todos, sessions, destination, input, packs, saved))
   );
   if (!result.ok) return result;
   if (input.target && input.target.verb !== 'bind') await controls.advance();
@@ -353,7 +353,8 @@ function writeNeoTodo(
   sessions: NeoTodoSessionRepository,
   destination: NeoTodoDestination,
   input: ResolvedNeoTodoDraft,
-  packs: readonly NeoPack[]
+  packs: readonly NeoPack[],
+  saved: string | null
 ): { ok: true; todo: NeoTodo; records?: string[] } | Rejection {
   const id = crypto.randomUUID();
   const now = Date.now();
@@ -397,6 +398,8 @@ function writeNeoTodo(
   if (frozen) return { ok: false, reason: frozen };
   const unfinished = neoTodoBindRefusal(draft.target, family, dependsOn);
   if (unfinished) return { ok: false, reason: unfinished };
+  const invalid = todos.stepMandateProblem(draft.check, ask, saved);
+  if (invalid) return { ok: false, reason: invalid };
   if (opens) todos.openMatter(ask);
   const inserted = todos.addTodo(id, ask.id, { ...draft, dependsOn, approvedAt: now }, now, repo);
   const added = draft.target
