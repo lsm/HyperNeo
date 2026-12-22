@@ -5,7 +5,7 @@ import {
   type ActivationRoutingInput,
   decideActivationRouting,
   selectWorkflowNodeForAgent,
-} from '../../../../src/lib/tasks/activation-routing';
+} from '../../../../../space/src/tasks/activation-routing';
 
 const ALL_STATUSES: NodeExecutionStatus[] = [
   'pending',

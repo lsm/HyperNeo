@@ -23,7 +23,7 @@ import {
 } from '../../../helpers/database';
 import { operationInvoke, operationInvokeTool } from '../../../helpers/operation-mcp';
 import { contributeDefaultOperations } from '../../../../src/lib/operations/database-catalog';
-import { createSpaceDefaultOperations } from '../../../../src/lib/tasks/catalog-operations';
+import { createSpaceDefaultOperations } from '../../../../../space/src/tasks/catalog-operations';
 
 contributeDefaultOperations('space', createSpaceDefaultOperations);
 

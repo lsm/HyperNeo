@@ -1,9 +1,12 @@
 import type { NodeExecution, Space, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { validateExecutionAgainstWorkflow } from '../workflows/node-execution-validation.ts';
-import { readRestartRecoveryNote } from './restart-recovery-note.ts';
-import { decideSpawnExecutionAdmissionViaPipeline } from './spawn-admission-decision-pipeline.ts';
-import type { SpawnExecutionFlowDeps, SpawnExecutionFlowInput } from './spawn-flow-contract.ts';
+import { validateExecutionAgainstWorkflow } from '../../../daemon/src/lib/workflows/node-execution-validation.ts';
+import { readRestartRecoveryNote } from '../../../daemon/src/lib/tasks/restart-recovery-note.ts';
+import { decideSpawnExecutionAdmissionViaPipeline } from '../../../daemon/src/lib/tasks/spawn-admission-decision-pipeline.ts';
+import type {
+  SpawnExecutionFlowDeps,
+  SpawnExecutionFlowInput,
+} from '../../../daemon/src/lib/tasks/spawn-flow-contract.ts';
 import {
   activatePoolAssignment,
   attachNodeAgent,
@@ -19,7 +22,7 @@ import {
   type SpawnFlowOutcome,
   type SpawnFlowSettled,
   type SpawnFlowState,
-} from './spawn-flow-ladder.ts';
+} from '../../../daemon/src/lib/tasks/spawn-flow-ladder.ts';
 
 export function gatherSpawnFlowFacts(
   getFreshTask: SpawnExecutionFlowDeps['getFreshTask'],

@@ -8,7 +8,7 @@ import {
   settleTaskDependents,
   type DependentEvidence,
   type DependentSettlementDeps,
-} from '../../../../src/lib/tasks/settle-dependents';
+} from '../../../../../space/src/tasks/settle-dependents';
 import { StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager';
 
 const task = (id: string, extra: Partial<SpaceTask> = {}) =>

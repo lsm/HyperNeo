@@ -1,35 +1,44 @@
 import { createStartTaskOperation, type DirectStartOperationDependencies } from './start-task.ts';
 import type { CancelPolicyContext } from './cancel-task.ts';
 import { createSpaceCreateTaskOperation, type SpaceCreateTaskDependencies } from './create-task.ts';
-import { createTaskCompletion, type CompleteTaskDependencies } from './complete-task.ts';
+import {
+  createTaskCompletion,
+  type CompleteTaskDependencies,
+} from '../../../daemon/src/lib/tasks/complete-task.ts';
 import {
   createOwnedPendingCompletionOperations,
   type OwnedPendingCompletionDependencies,
 } from './owned-pending-completion.ts';
-import type { SpaceTaskDependencyDependencies } from './dependencies.ts';
+import type { SpaceTaskDependencyDependencies } from '../../../daemon/src/lib/tasks/dependencies.ts';
 import {
   createSpaceTransitionTaskOperation,
   type SpaceTransitionTaskDependencies,
 } from './transition-task.ts';
-import type { Database } from '../../storage/database.ts';
-import type { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
-import type { NodeExecutionRepository } from '../../storage/repositories/node-execution-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../storage/repositories/space-workflow-run-repository.ts';
-import type { SessionManager } from '../session/session-manager.ts';
-import { listTaskCores } from '../../storage/tasks/list-tasks.ts';
-import { readTaskCore } from '../../storage/tasks/task-reader.ts';
+import type { Database } from '../../../daemon/src/storage/database.ts';
+import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
+import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { SessionManager } from '../../../daemon/src/lib/session/session-manager.ts';
+import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
+import { readTaskCore } from '../../../daemon/src/storage/tasks/task-reader.ts';
 import { listTasksWithSpaceFields, spaceTaskBatchReader } from './list-tasks-with-space-fields.ts';
 import { createSpaceOperationCatalog } from './catalog-operations.ts';
-import type { OperationDefinition, OperationRegistry } from '../operations/registry.ts';
-import { createSpaceTaskMetadataEditor, type SpaceTaskMetadataDependencies } from './metadata.ts';
+import type {
+  OperationDefinition,
+  OperationRegistry,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import {
+  createSpaceTaskMetadataEditor,
+  type SpaceTaskMetadataDependencies,
+} from '../../../daemon/src/lib/tasks/metadata.ts';
 import {
   createListTaskMembersOperation,
   type TaskMemberRepositories,
 } from './list-task-members.ts';
 import { createRetryTaskOperation, type RetryTaskDependencies } from './retry-task.ts';
-import { expediteDirectStart } from './direct-start-request.ts';
+import { expediteDirectStart } from '../../../daemon/src/lib/tasks/direct-start-request.ts';
 import {
   createHandoffWorkerSessionOperation,
   type HandoffWorkerSessionDependencies,
@@ -39,19 +48,22 @@ import {
   listScopedTasks,
   readScopedTask,
   readScopedTaskByNumber,
-} from './scoped-task-reads.ts';
-import { stampActiveAttempt, stampActiveAttempts } from './direct-attempt-flag.ts';
+} from '../../../daemon/src/lib/tasks/scoped-task-reads.ts';
+import {
+  stampActiveAttempt,
+  stampActiveAttempts,
+} from '../../../daemon/src/lib/tasks/direct-attempt-flag.ts';
 import {
   createSetPreferredWorkflowOperation,
   type SetPreferredWorkflowDependencies,
-} from './set-preferred-workflow.ts';
-import { createSendSessionMessageOperation } from '../messaging/session-message-send.ts';
+} from '../../../daemon/src/lib/tasks/set-preferred-workflow.ts';
+import { createSendSessionMessageOperation } from '../../../daemon/src/lib/messaging/session-message-send.ts';
 import {
   createSendTaskMessageOperation,
   type TaskMessageSendDependencies,
-} from '../messaging/task-message-send.ts';
-import { enqueueDirectOutcome } from './direct-outcome-jobs.ts';
-import type { SessionReportHandler } from '../messaging/message-send.ts';
+} from '../../../daemon/src/lib/messaging/task-message-send.ts';
+import { enqueueDirectOutcome } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
+import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/message-send.ts';
 
 interface RetryTaskCapability {
   getTaskManager: RetryTaskDependencies['getTaskManager'];

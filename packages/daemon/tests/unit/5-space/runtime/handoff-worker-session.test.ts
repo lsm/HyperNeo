@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpaceTask } from '@hyperneo/shared';
-import { createHandoffWorkerSessionOperation } from '../../../../src/lib/tasks/handoff-worker-session.ts';
+import { createHandoffWorkerSessionOperation } from '../../../../../space/src/tasks/handoff-worker-session.ts';
 
 const task = {
   id: 'task-1',

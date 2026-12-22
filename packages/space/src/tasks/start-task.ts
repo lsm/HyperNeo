@@ -1,22 +1,28 @@
 import { isDirectRerunStatus } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
-import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
-import { SessionRepository } from '../../storage/repositories/session-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import { DirectTaskExecutionRepository } from '../../storage/repositories/direct-task-execution-repository.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { isActiveSessionInSpace } from './metadata.ts';
-import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
+import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
+import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { isActiveSessionInSpace } from '../../../daemon/src/lib/tasks/metadata.ts';
+import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import {
   claimDirectStart,
   directTaskStartIdentity,
   type DirectTaskStartInput,
-} from './start-direct-task.ts';
-import { readDirectStartRequest } from './direct-start-request.ts';
-import { acknowledgeDirectStart, type DirectStartAcknowledgement } from './direct-start-jobs.ts';
+} from '../../../daemon/src/lib/tasks/start-direct-task.ts';
+import { readDirectStartRequest } from '../../../daemon/src/lib/tasks/direct-start-request.ts';
+import {
+  acknowledgeDirectStart,
+  type DirectStartAcknowledgement,
+} from '../../../daemon/src/lib/tasks/direct-start-jobs.ts';
 
 const inputSchema = z
   .object({

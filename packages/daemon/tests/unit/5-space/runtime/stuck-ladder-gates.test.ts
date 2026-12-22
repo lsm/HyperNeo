@@ -6,7 +6,7 @@ import {
   decideStuckLadderAction,
   observeExecutionProgress,
   type AgentStuckRecoveryState,
-} from '../../../../src/lib/tasks/stuck-ladder-gates';
+} from '../../../../../space/src/tasks/stuck-ladder-gates';
 
 const NOW = 10_000;
 const THRESHOLD_MS = 15 * 60 * 1000;

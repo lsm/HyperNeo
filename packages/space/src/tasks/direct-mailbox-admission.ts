@@ -1,22 +1,22 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import { DirectTaskExecutionRepository } from '../../storage/repositories/direct-task-execution-repository.ts';
-import { SDKMessageRepository } from '../../storage/repositories/sdk-message-repository.ts';
-import { canonicalJson } from '../agent/prompt-comparison.ts';
-import { mailboxEntryExpired, type MailboxEntry } from '../mailbox/entry.ts';
-import { readDirectKickoffIntent } from './direct-kickoff-intent.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
+import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
+import { mailboxEntryExpired, type MailboxEntry } from '../../../daemon/src/lib/mailbox/entry.ts';
+import { readDirectKickoffIntent } from '../../../daemon/src/lib/tasks/direct-kickoff-intent.ts';
 import type {
   DirectTaskWorkerEvidence,
   DirectTaskWorkerIdentity,
-} from './direct-task-worker-identity.ts';
+} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
 import {
   createRunningDirectQueryReader,
   requireRunningDirectQuery,
   databaseDirectTaskQueryLookups,
   type DirectTaskQueryState,
   type RunningDirectQuery,
-} from './direct-task-query-admission.ts';
-import { directTaskWorkspace } from './direct-task-workspace.ts';
+} from '../../../daemon/src/lib/tasks/direct-task-query-admission.ts';
+import { directTaskWorkspace } from '../../../daemon/src/lib/tasks/direct-task-workspace.ts';
 
 export type DirectMailboxAdmission = 'admit' | 'settled' | 'blocked';
 interface BoundMailbox {
