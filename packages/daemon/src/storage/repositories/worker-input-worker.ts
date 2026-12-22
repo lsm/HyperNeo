@@ -71,9 +71,32 @@ export class WorkerInputJobs {
     const recorded = new ChangeRecorder();
     recordWorkDeliveryOutcome.run(this.db, input, recorded);
     const { reopen } = job.payload as WorkerInputPayload;
-    if (reopen && input.outcome.notSent)
-      restoreNeoGoalStep(this.db, reopen, this.read(job).todo, input.now, this.reactiveDb);
+    if (reopen && input.outcome.notSent) {
+      const { todo } = this.read(job);
+      const original =
+        todo && reopen.step.status === 'open' ? this.beforeRefusals(todo.id, reopen) : reopen;
+      restoreNeoGoalStep(this.db, original, todo, input.now, this.reactiveDb);
+    }
     for (const { table, scope } of recorded.changes) this.reactiveDb?.notifyChange(table, scope);
+  }
+
+  private beforeRefusals(todoId: string, reopen: GoalStepReopen): GoalStepReopen {
+    const prior = this.db
+      .prepare(`SELECT json_extract(j.payload, '$.reopen') AS snapshot
+      FROM work_delivery_inputs i JOIN job_queue j ON json_extract(j.payload, '$.inputId') = i.id
+      WHERE i.todo_id = ? AND j.queue = 'worker_input' AND json_extract(i.outcome, '$.notSent') = 1
+        AND json_extract(j.payload, '$.reopen.step.id') = ?
+        AND json_extract(j.payload, '$.reopen.revision') <= ?
+      ORDER BY json_extract(j.payload, '$.reopen.revision') DESC`)
+      .all(todoId, reopen.step.id, reopen.step.reportRevision) as { snapshot: string }[];
+    let original = reopen;
+    for (const row of prior) {
+      const previous = JSON.parse(row.snapshot) as GoalStepReopen;
+      if (previous.revision !== original.step.reportRevision) break;
+      original = previous;
+      if (original.step.status === 'settled') break;
+    }
+    return { ...original, revision: reopen.revision };
   }
 
   accept(
