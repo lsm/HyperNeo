@@ -1,0 +1,192 @@
+import { goalPreviewFields, previewGoal, type GoalDraftFields } from '@hyperneo/shared';
+import { useRef, useState } from 'preact/hooks';
+import { t } from '../lib/i18n/index.ts';
+import { neoCardClass, neoFooterClass, neoPlainClass, neoPrimaryClass } from './NeoCardParts.tsx';
+
+type Field = keyof GoalDraftFields;
+type Props = {
+  sessionId: string;
+  source?: string;
+  matter?: NonNullable<Parameters<typeof previewGoal>[0]['entry']>;
+  disabled: boolean;
+  onCancel: () => void;
+  onDraft: (text: string) => void;
+};
+
+const label = (key: Field) =>
+  key === 'doneTest' ? t('goals.doneWhen') : t(`goals.preview.${key}`);
+
+const focus = (node: HTMLElement | null) => node?.focus();
+
+export function GoalPreviewEditor({
+  sessionId,
+  source,
+  matter,
+  disabled,
+  onCancel,
+  onDraft,
+}: Props) {
+  const [draft, setDraft] = useState<Partial<GoalDraftFields>>(() => ({
+    title: matter?.matter.title ?? source?.trim(),
+    firstAction: t('goals.default.firstAction'),
+    resources: t('goals.default.resources'),
+    limits: t('goals.default.limits'),
+    stopConditions: t('goals.default.stopConditions'),
+    reporting: t('goals.default.reporting'),
+  }));
+  const returnField = useRef<Field>('title');
+  const [edit, setEdit] = useState<Field>();
+  const [before, setBefore] = useState<GoalDraftFields>();
+  const destination = matter
+    ? { kind: 'existing' as const, matterId: matter.matter.id }
+    : { kind: 'new' as const };
+  const result = previewGoal({
+    sessionId,
+    destination,
+    entry: matter ?? null,
+    draft,
+    previous: before && { destination, fields: before },
+  });
+  const field = edit ?? (result.kind === 'clarify' ? result.field : null);
+  function draftMessage(firstLine: string) {
+    const fields: Partial<GoalDraftFields> =
+      result.kind === 'preview' ? result.preview.fields : { doneTest: draft.doneTest };
+    const lines = goalPreviewFields.slice(1).flatMap((key) => {
+      const value = fields[key];
+      return value ? [label(key) + ' — ' + value] : [];
+    });
+    onDraft([firstLine, ...lines].join('\n'));
+  }
+  return (
+    <section
+      class={`${neoCardClass} mx-auto mt-3 max-w-xl space-y-3 text-sm text-fg [overflow-wrap:anywhere]`}
+      aria-label={t('goals.preview.name')}
+    >
+      {matter && (
+        <p class="text-xs text-fg-muted">
+          {t('goals.preview.matter', { title: matter.matter.title })}
+        </p>
+      )}
+      {(result.kind === 'matter_unavailable' || result.kind === 'open_goal') && (
+        <p role="status">{t('goals.preview.unavailable')}</p>
+      )}
+      {result.kind === 'preview' && result.matter && (
+        <div class="space-y-1 rounded-xl bg-fill-soft p-3">
+          {result.matter.open.length > 0 && (
+            <>
+              <h3 class="font-medium">{t('goals.preview.open')}</h3>
+              <ul>
+                {result.matter.open.map((item) => (
+                  <li key={item.id}>{item.title}</li>
+                ))}
+              </ul>
+            </>
+          )}
+          {result.matter.latest && (
+            <>
+              <h3 class="font-medium">{t('goals.preview.latest')}</h3>
+              <p>{result.matter.latest.report}</p>
+              <p>{result.matter.latest.evidence}</p>
+            </>
+          )}
+          {result.matter.outcome && <p>{result.matter.outcome}</p>}
+        </div>
+      )}
+      {field ? (
+        <form
+          key={field}
+          onSubmit={(event) => {
+            event.preventDefault();
+            const value = String(new FormData(event.currentTarget).get('value') ?? '').trim();
+            if (!value) return;
+            setDraft({ ...draft, [field]: value });
+            setEdit(undefined);
+          }}
+        >
+          {field !== 'title' && <h3 class="mb-3 font-semibold">{draft.title}</h3>}
+          <label class="block">
+            {label(field)}
+            <textarea
+              required
+              name="value"
+              ref={focus}
+              rows={2}
+              defaultValue={draft[field]}
+              class="mt-2 block w-full rounded-xl border border-line bg-control-fill p-3 text-base focus-visible:outline-accent"
+            />
+          </label>
+          <div class={neoFooterClass}>
+            <button type="submit" class={neoPrimaryClass}>
+              {edit ? t('goals.preview.update') : t('goals.preview.next')}
+            </button>
+            {edit && (
+              <button type="button" class={neoPlainClass} onClick={() => setEdit(undefined)}>
+                {t('goals.preview.keep')}
+              </button>
+            )}
+          </div>
+        </form>
+      ) : (
+        result.kind === 'preview' && (
+          <>
+            <dl class="divide-y divide-line">
+              {goalPreviewFields.map((key) => (
+                <div key={key} class="py-2">
+                  <dt class="flex items-baseline justify-between gap-2 text-xs text-fg-muted">
+                    {key === 'title' ? t('goals.aim') : label(key)}
+                    <button
+                      type="button"
+                      class={neoPlainClass}
+                      ref={key === returnField.current ? focus : undefined}
+                      aria-label={t('goals.preview.edit', { field: label(key) })}
+                      onClick={() => {
+                        returnField.current = key;
+                        setBefore(before ?? result.preview.fields);
+                        setEdit(key);
+                      }}
+                    >
+                      {t('chat.edit')}
+                    </button>
+                  </dt>
+                  <dd class={key === 'title' ? 'text-lg font-semibold' : 'whitespace-pre-wrap'}>
+                    {result.changed.includes(key) && (
+                      <del class="block text-fg-muted">{before?.[key]}</del>
+                    )}
+                    {result.preview.fields[key]}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <p class="text-xs text-fg-muted">{t('goals.preview.note')}</p>
+            <button
+              type="button"
+              class={neoPrimaryClass}
+              disabled={disabled}
+              onClick={() =>
+                draftMessage(t('goals.preview.request') + '\n' + result.preview.fields.title)
+              }
+            >
+              {t('goals.preview.review')}
+            </button>
+          </>
+        )
+      )}
+      {disabled && <p role="status">{t('goals.preview.busy')}</p>}
+      <div class={neoFooterClass}>
+        {draft.title && !edit && (result.kind === 'preview' || result.kind === 'clarify') && (
+          <button
+            type="button"
+            class={neoPlainClass}
+            disabled={disabled}
+            onClick={() => draftMessage(t('goals.preview.task', { title: draft.title! }))}
+          >
+            {t('goals.preview.once')}
+          </button>
+        )}
+        <button type="button" class={neoPlainClass} onClick={onCancel}>
+          {t('question.cancel')}
+        </button>
+      </div>
+    </section>
+  );
+}

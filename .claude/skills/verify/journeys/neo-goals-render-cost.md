@@ -50,3 +50,6 @@ until the target is reached offers Preview as goal. Cancel preserves the
 original message. Change the chat draft mid-preview and check both draft
 actions are disabled. Cancel again and confirm the new text survives.
 Inspect `chat-goal.png` and `preview.png` for the suggestion and edited limit.
+
+Use Enter to save a limit and then to abandon a second edit. Focus must
+return to the same Edit button both times, so Enter can reopen the limit.
