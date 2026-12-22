@@ -5,9 +5,12 @@ on:
     paths:
       - '.github/workflows/portable-driver.yml'
       - 'packages/desktop/prepare-portable-driver.sh'
+      - 'packages/desktop/build-bundle.sh'
+      - 'packages/desktop/windows-driver-bundle.json'
       - 'packages/desktop/tests/portable-driver.sh'
       - 'packages/desktop/tests/portable-control.*'
       - 'packages/desktop/src-tauri/src/desktop_control.rs'
+      - 'packages/desktop/src-tauri/src/desktop_windows.rs'
       - 'packages/daemon/src/lib/desktop/host-transport.ts'
 
 concurrency:
@@ -46,7 +49,7 @@ jobs:
       - uses: ./.github/actions/setup-bun
         with:
           bun-version: 1.5.0
-      - name: Read host build and check input refusal
+      - name: Exercise authenticated desktop calls
         shell: bash
         run: |
           bun install --ignore-scripts --frozen-lockfile

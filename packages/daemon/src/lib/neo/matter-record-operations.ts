@@ -414,6 +414,7 @@ export function createNeoMatterRecordOperations(
         const resolved = input.desktopApps
           ? await resolveDesktopApps(input.desktopApps, controls.desktopAppName)
           : null;
+        if (resolved && 'reason' in resolved) return { ok: false, reason: resolved.reason };
         if (resolved && 'missing' in resolved)
           return {
             ok: false,

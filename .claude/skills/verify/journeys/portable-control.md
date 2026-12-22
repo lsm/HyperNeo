@@ -8,6 +8,6 @@ The fixture starts the same Control listener as the desktop app in a fresh data
 directory. A second listener must fail. The daemon connector must receive
 `not_daemon` for a stale process start before writing any request. With a valid
 runtime record the app health read must report the current commit. Aborting
-an open connection must destroy it within one second. A click must return
-`guards_unavailable` with no dispatch. Expect `stale=refused build=matched aborted=true clicks=0`
-and exit zero. This does not exercise native app identity or grant adapters.
+an open connection must destroy it within one second. An unscoped click must be refused
+on both systems. Expect `stale=refused build=matched aborted=true unauthorized_clicks=0`
+and exit zero. Windows also exercises [native field input](windows-desktop-input.md).

@@ -11,7 +11,7 @@
     "build:macos": "bun run build:sidecar && bash build-bundle.sh aarch64-apple-darwin",
     "build:macos-intel": "bun run build:sidecar && bash build-bundle.sh x86_64-apple-darwin",
     "build:macos-universal": "bun run build:sidecar && bash build-bundle.sh universal-apple-darwin",
-    "build:windows": "bun run build:sidecar && cargo tauri build --target x86_64-pc-windows-msvc",
+    "build:windows": "bun run build:sidecar && bash build-bundle.sh x86_64-pc-windows-msvc",
     "build:linux": "bun run build:sidecar && cargo tauri build --target x86_64-unknown-linux-gnu",
     "build:linux-arm": "bun run build:sidecar && cargo tauri build --target aarch64-unknown-linux-gnu",
     "tauri": "cargo tauri"
