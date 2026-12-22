@@ -154,13 +154,16 @@ async function admitNeoTodo(
     const { recordNeoTodo } = await import('./todo-operations.ts');
     return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
-  const receipt = await store.commitAdd({
+  const input = {
     ...('ask' in destination ? { askId: destination.ask.id } : destination),
     todoId: crypto.randomUUID(),
     draft,
     now: Date.now(),
     userFolder: controls.userFolder ?? neoUserFolder(),
-  });
+  };
+  const receipt = await store.withStepMandate(draft.check, (saved) =>
+    store.commitAdd({ ...input, saved })
+  );
   if (!receipt.ok) return receipt;
   const { start, ...result } = receipt;
   if (start) await controls.advance();

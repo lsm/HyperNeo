@@ -1089,9 +1089,10 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       'result:outcome'
     )
     .pipe(awaitFreeWorker, 'todoId', 'result:outcome')
+    .pipe((id: string) => store.read('getTodo', id), 'todoId', 'pending')
     .pipe(
-      async (id: string) => {
-        const binding = (await store.read('getTodo', id))?.breakdown;
+      async (todo: NeoTodo | null) => {
+        const binding = todo?.breakdown;
         if (!binding) return { value: null };
         const plan = await store.read('breakdownPlan', binding.planId);
         const ready = await readBreakdownReadiness(plan);
@@ -1099,16 +1100,23 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           ? { value: null }
           : fail('breakdown_design_not_ready');
       },
-      'todoId',
+      'pending',
       'result:outcome'
     )
     .pipe(
-      (todoId: string, hold: string | null, chosen: Awaited<ReturnType<typeof chooseTarget>>) =>
-        deps.write(neoTodoRunnerWrites, {
-          method: 'claim',
-          args: [todoId, Date.now(), hold, chosen.promotion],
-        }),
-      ['todoId', 'hold', 'chosen'],
+      (
+        todoId: string,
+        hold: string | null,
+        chosen: Awaited<ReturnType<typeof chooseTarget>>,
+        pending: NeoTodo | null
+      ) =>
+        store.withStepMandate(pending?.check ?? null, (saved) =>
+          deps.write(neoTodoRunnerWrites, {
+            method: 'claim',
+            args: [todoId, Date.now(), hold, chosen.promotion, saved],
+          })
+        ),
+      ['todoId', 'hold', 'chosen', 'pending'],
       'receipt'
     )
     .pipe(

@@ -26,6 +26,7 @@ import type { NeoTodoPlacementWrite } from './neo-todo-placement.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
 type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
+  saved?: string | null;
   todoId: string;
   draft: ResolvedNeoTodoDraft;
   now: number;
@@ -141,6 +142,8 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       changes: ChangeRecorder
     ): Receipt => {
       const { draft } = plan;
+      const invalid = store.stepMandateProblem(draft.check, plan.ask, input.saved ?? null);
+      if (invalid) return { ok: false, reason: invalid };
       if (plan.opens) store.openMatter(plan.ask);
       const inserted = store.addTodo(
         input.todoId,
