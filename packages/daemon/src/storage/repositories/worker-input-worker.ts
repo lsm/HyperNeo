@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { restoreNeoGoalStep } from '../../lib/neo/goal-sink.ts';
 import type { GoalStepReopen } from './goal-step-worker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
@@ -38,6 +39,24 @@ export type WorkerInputPayload = {
   waitReported?: boolean;
   reopen?: GoalStepReopen;
 };
+
+function releasePendingInputs(db: Database, goalId: string): number {
+  return db
+    .prepare(`UPDATE job_queue SET run_at = 0
+      WHERE queue = 'worker_input' AND status = 'pending'
+      AND json_extract(payload, '$.inputId') IN (
+        SELECT i.id FROM work_delivery_inputs i
+        JOIN neo_todos t ON t.id = i.todo_id
+        JOIN neo_matters m ON m.id = t.matter_id
+        WHERE m.goal_id = ? AND i.outcome IS NULL
+      )`)
+    .run(goalId).changes;
+}
+
+const resumeGoalInputs = (superpipe({})('goal.resumeInputs') as PipelineAPI)
+  .input(['db', 'goalId'])
+  .pipe(releasePendingInputs, ['db', 'goalId'], 'count')
+  .end('count') as (db: Database, goalId: string) => number;
 
 export class WorkerInputJobs {
   constructor(
@@ -126,16 +145,7 @@ export class WorkerInputJobs {
   }
 
   wakeGoalInputs(goalId: string): void {
-    this.db
-      .prepare(`UPDATE job_queue SET run_at = 0
-      WHERE queue = 'worker_input' AND status = 'pending'
-      AND json_extract(payload, '$.inputId') IN (
-        SELECT i.id FROM work_delivery_inputs i
-        JOIN neo_todos t ON t.id = i.todo_id
-        JOIN neo_matters m ON m.id = t.matter_id
-        WHERE m.goal_id = ? AND i.outcome IS NULL
-      )`)
-      .run(goalId);
+    resumeGoalInputs(this.db, goalId);
   }
 
   read(job: Job) {
