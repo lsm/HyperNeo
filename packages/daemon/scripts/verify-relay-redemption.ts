@@ -32,19 +32,21 @@ export async function verifyRelayRedemption(
   const proof = sign(null, record, signing.privateKey);
   const binding = Buffer.concat([Buffer.from('relay-v0/key-binding\0'), encryptionKey]);
   const signal = AbortSignal.timeout(12_000);
-  const redeemed = await fetch(`${origin}/v1/join-credentials/redeem`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    signal,
-    body: JSON.stringify({
-      credential_id: qr.credential_id,
-      r: qr.r,
-      signing_public_key: signingKey.toString('hex'),
-      encryption_public_key: encryptionKey.toString('hex'),
-      key_binding_signature: sign(null, binding, signing.privateKey).toString('hex'),
-      p_signature: proof.toString('hex'),
-    }),
-  });
+  const redeem = () =>
+    fetch(`${origin}/v1/join-credentials/redeem`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      signal,
+      body: JSON.stringify({
+        credential_id: qr.credential_id,
+        r: qr.r,
+        signing_public_key: signingKey.toString('hex'),
+        encryption_public_key: encryptionKey.toString('hex'),
+        key_binding_signature: sign(null, binding, signing.privateKey).toString('hex'),
+        p_signature: proof.toString('hex'),
+      }),
+    });
+  const redeemed = await redeem();
   assert.equal(redeemed.status, 201, 'phone redeems the QR with the relay');
   await redeemed.body?.cancel();
 
@@ -135,6 +137,15 @@ export async function verifyRelayRedemption(
       peerId: local.toString('hex'),
       peerKey: encryptionKey.toString('hex'),
       signal,
+      async repeatRedemption() {
+        const response = await redeem();
+        if (response.status === 409) {
+          assert.equal((await response.json()).code, 'credential_used');
+        } else {
+          assert.equal(response.status, 201);
+          await response.body?.cancel();
+        }
+      },
       async readPair() {
         socket.send(JSON.stringify({ type: 'get_pair', credential_id: qr.credential_id }));
         const answer = await readControl();

@@ -193,6 +193,7 @@ describe('relayEnrollmentFor', () => {
     ).toEqual([
       {
         credential_id: replacement.credential_id,
+        device_id: null,
         peer_id: peer.peerId,
         psk: null,
         signature: peer.signature,

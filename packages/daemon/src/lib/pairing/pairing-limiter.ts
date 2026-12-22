@@ -39,3 +39,15 @@ export function createPairingLimiter(): PairingLimiter {
 }
 
 export const daemonPairingLimiter = createPairingLimiter();
+
+export function minuteBudget(limit: number) {
+  const seen = new Map<string, number[]>();
+  return (key: string, now: number) => {
+    for (const [name, times] of seen)
+      if (times.every((at) => now - at >= MINUTE)) seen.delete(name);
+    const recent = (seen.get(key) ?? []).filter((at) => now - at < MINUTE);
+    if (recent.length >= limit) return false;
+    seen.set(key, [...recent, now]);
+    return true;
+  };
+}

@@ -5,9 +5,9 @@ import { browserJoinWrites } from '../../storage/repositories/browser-join-write
 import { answerPaired, readBoundedText } from './pair-route.ts';
 import type { Pair2Identity } from './pair2-route.ts';
 import { isDirectLoopbackBrowser, LOOPBACK_PEERS } from './origin-host.ts';
+import { minuteBudget } from './pairing-limiter.ts';
 import { pairingRequestState, verifyJoinPoll } from './pair-request-v2.ts';
 
-const MINUTE = 60_000;
 const POLLS_PER_MINUTE = 60;
 const COMPLETIONS_PER_MINUTE = 20;
 export interface JoinRouteDeps {
@@ -55,18 +55,6 @@ export function judgeJoinTransport(
   if (!trusted || origin !== https.origin) return null;
   const client = req.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim();
   return { clientAddress: client || 'proxy' };
-}
-
-function minuteBudget(limit: number) {
-  const seen = new Map<string, number[]>();
-  return (key: string, now: number) => {
-    for (const [name, times] of seen)
-      if (times.every((at) => now - at >= MINUTE)) seen.delete(name);
-    const recent = (seen.get(key) ?? []).filter((at) => now - at < MINUTE);
-    if (recent.length >= limit) return false;
-    seen.set(key, [...recent, now]);
-    return true;
-  };
 }
 
 async function readBody<T>(req: Request, schema: z.ZodType<T>): Promise<T | null> {
