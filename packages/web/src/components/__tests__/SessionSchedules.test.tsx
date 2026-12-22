@@ -534,18 +534,29 @@ describe('SessionSchedules', () => {
     const periodAt = Date.now() + 3600000;
     const current = { ...row, sourceKind: 'direct_reminder', nextRunAt: periodAt };
     const calls: unknown[] = [];
+    let release!: () => void;
+    const preview = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const other = { ...row, id: 'other', sourceLabel: 'Unrelated plan' };
     request.mockImplementation(async (_method, { name, input }) => {
       if (name === 'schedule.session.list')
-        return { ok: true, scope: 'owner', schedules: [{ ...current }] };
+        return { ok: true, scope: 'owner', schedules: [{ ...current }, { ...other }] };
       if (name === 'schedule.session.runs') return { ok: true, runs: [] };
       if (name !== 'schedule.reminder.run') throw new Error(name);
       calls.push(input);
+      await preview;
       return { ok: true, periodAt, recorded: input.confirmPeriodAt === periodAt };
     });
     render(<SessionSchedules sessionId="neo:root" inline />);
     fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
     const run = () => fireEvent.click(screen.getByRole('button', { name: 'Remind now' }));
     run();
+    await waitFor(() => expect(calls).toHaveLength(1));
+    other.sourceLabel = 'Changed elsewhere';
+    fireEvent(window, new Event('focus'));
+    await screen.findByText('Changed elsewhere');
+    release();
     const dialog = await screen.findByRole('dialog');
     expect(dialog.textContent).toContain('instead of');
     expect(calls).toEqual([{ scheduleId: row.id, updatedAt: row.updatedAt, pendingJobId: 'job' }]);

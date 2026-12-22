@@ -292,7 +292,11 @@ const canEnd = (row: SessionScheduleView) =>
   (row.sourceKind === 'reminder' || row.sourceKind === 'direct_reminder') &&
   (row.status === 'active' || row.status === 'paused');
 
-const canRunEarly = (row: SessionScheduleView) =>
+const canRunEarly = (row: SessionScheduleView, selected = row) =>
+  row.id === selected.id &&
+  row.updatedAt === selected.updatedAt &&
+  row.pendingJobId === selected.pendingJobId &&
+  row.nextRunAt === selected.nextRunAt &&
   row.sourceKind === 'direct_reminder' &&
   row.status === 'active' &&
   !!row.pendingJobId &&
@@ -303,16 +307,16 @@ type EarlyReply = ChangeResult & { recorded?: boolean; periodAt?: number };
 const runEarly = (superpipe({})('web.schedule.reminder.run') as PipelineAPI)
   .input(['row', 'period'])
   .pipe(
-    ({ id, updatedAt, pendingJobId }: SessionScheduleView, period?: number) => ({
-      scheduleId: id,
-      updatedAt,
-      pendingJobId,
-      ...(period !== undefined && { confirmPeriodAt: period }),
-    }),
+    ({ id, updatedAt, pendingJobId }: SessionScheduleView, confirmPeriodAt?: number) =>
+      call<EarlyReply>('schedule.reminder.run', {
+        scheduleId: id,
+        updatedAt,
+        pendingJobId,
+        ...(confirmPeriodAt === undefined ? {} : { confirmPeriodAt }),
+      }),
     ['row', 'period'],
-    'request'
+    'reply'
   )
-  .pipe((input: unknown) => call<EarlyReply>('schedule.reminder.run', input), 'request', 'reply')
   .pipe(
     (row: SessionScheduleView, period: number | undefined, reply: EarlyReply) => {
       if (
@@ -452,7 +456,7 @@ function ScheduleStrip({
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
   const connected = connectionState.value === 'connected';
   const epoch = useRef(0);
-  const revision = useRef(0);
+  const latest = useRef<SessionScheduleView[]>([]);
   const [fresh, setFresh] = useState(false);
   const locked = readonly || !connected || !fresh || loading || !!busy;
   useEffect(
@@ -483,7 +487,7 @@ function ScheduleStrip({
     apply: (result) => {
       if (!result) return;
       const { schedules, targetOnly } = result;
-      revision.current++;
+      latest.current = targetOnly ? [] : schedules;
       setFresh(true);
       setTargetOnly(targetOnly);
       setConfirmation((current) =>
@@ -493,10 +497,7 @@ function ScheduleStrip({
             item.id === current.row.id &&
             item.updatedAt === current.row.updatedAt &&
             (typeof current.at === 'object'
-              ? !targetOnly &&
-                canRunEarly(item) &&
-                item.nextRunAt === current.at.periodAt &&
-                item.pendingJobId === current.row.pendingJobId
+              ? !targetOnly && canRunEarly(item, current.row)
               : current.at === 'end'
                 ? !targetOnly &&
                   canEnd(item) &&
@@ -519,6 +520,7 @@ function ScheduleStrip({
       setVersion((value) => value + 1);
     },
     onError: (cause) => {
+      latest.current = [];
       setFresh(false);
       setError(errorText(cause));
       setLoading(false);
@@ -532,7 +534,6 @@ function ScheduleStrip({
   async function change(row: SessionScheduleView, action?: Confirmation['at'] | 'preview') {
     if (locked || connectionState.peek() !== 'connected') return;
     const started = epoch.current;
-    const versionAtStart = revision.current;
     setConfirmation(null);
     setBusy(row.id);
     setError('');
@@ -547,19 +548,13 @@ function ScheduleStrip({
               : await resumeSchedule(row, action);
       if (started !== epoch.current) return;
       if ('row' in result) {
-        if (
-          typeof result.at === 'object' &&
-          (revision.current !== versionAtStart || !canRunEarly(row))
-        )
+        if (typeof result.at === 'object' && !latest.current.some((item) => canRunEarly(item, row)))
           throw new Error(t('schedules.runStale'));
         setConfirmation(result);
         return;
       }
       if (!result.ok) throw new Error(result.reason);
-      if (typeof action === 'object') {
-        refresh();
-        return;
-      }
+      if (typeof action === 'object') return refresh();
       if (action === 'end') {
         setExpanded((prev) => ({ ...prev, finished: true }));
         refresh();
