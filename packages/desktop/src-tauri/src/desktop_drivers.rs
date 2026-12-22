@@ -2275,6 +2275,35 @@ impl Drivers {
 #[cfg(test)]
 mod peer_tests {
     use super::*;
+    #[tokio::test]
+    async fn private_worker_stdio_checks_version_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("worker");
+        std::fs::write(&binary, r#"#!/usr/bin/python3
+import json, os, sys
+assert sys.argv[1:3] == ["__private-worker", "--generation"] and len(sys.argv) == 4
+for index, line in enumerate(sys.stdin):
+    req = json.loads(line)
+    assert req["generation"] == sys.argv[3] and req["request_id"] == index
+    assert req["protocol_version"] == 1
+    if index == 0:
+        assert req["operation"] == "initialize"
+        result = {"metadata": {"driver_version": os.environ["VERSION"]}}
+    else:
+        assert req["operation"] == "call"
+        result = {"tool": req["name"]}
+    print(json.dumps(dict(protocol_version=1, request_id=index, generation=sys.argv[3],
+                          ok=True, completion="completed", result=result)), flush=True)
+"#).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let open = async |version: &str| { channel::Channel::open_stdio(&binary, &[("VERSION", version)]).await };
+        assert!(matches!(open("0.83.0").await, Err(e) if e.to_string() == "Driver version validation failed"));
+        let mut worker = open("0.77.0").await.unwrap();
+        assert_eq!(worker.call("list_windows", None).await.unwrap()["tool"], "list_windows");
+        worker.close().await.unwrap();
+        assert!(!worker.running());
+    }
+
     #[test]
     fn system_panel_notice_does_not_disclose_or_target_the_panel() {
         let listing = json!({
