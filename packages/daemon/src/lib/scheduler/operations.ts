@@ -429,25 +429,20 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     )
     .endAsync('outcome');
 
-  const changed = (
-    pipeline: ReturnType<SuperPipeFactory>,
-    status: SessionSchedule['status'] | null,
-    act: (s: SessionSchedule) => SessionSchedule | null
-  ) =>
-    byId(pipeline, status)
-      .pipe(
-        (schedule: SessionSchedule) => {
-          const changedTo = act(schedule);
-          return changedTo ? { ok: true as const, schedule: changedTo } : BUSY;
-        },
-        'outcome',
-        'outcome'
-      )
-      .endAsync('outcome');
-
-  const pause = changed(superpipe({})('schedule.session.pause'), 'active', (s) =>
-    scheduler.pause(s)
-  );
+  const pause = byId(superpipe({})('schedule.session.pause'), 'active')
+    .pipe(
+      async (schedule: SessionSchedule) => {
+        const paused = await gatewayFor(scheduler.db).call(
+          sessionScheduleRunWrites,
+          'pause',
+          schedule
+        );
+        return paused ? { ok: true as const, schedule: paused } : BUSY;
+      },
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome');
   const resume = byId(superpipe({})('schedule.session.resume'), 'paused')
     .pipe(
       (schedule: SessionSchedule, input: z.infer<typeof Resume>, caller: OperationCaller) => {
