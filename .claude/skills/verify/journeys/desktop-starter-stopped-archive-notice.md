@@ -16,4 +16,4 @@ Use it when the release sweep or the starter refusal changes.
 Before step 1 with real Desktop: leave the unarchived starter stopped (no
 process in `claude agents`). Archive of a finished Desktop worker must import
 the starter again, fire its start hook and archive the worker with no human
-word; the notice above appears only when Desktop does not wake the starter.
+word; the notice above appears when no starter is running at that moment (a starter made in the same call is refused at once); the 10-minute retry then wakes it.

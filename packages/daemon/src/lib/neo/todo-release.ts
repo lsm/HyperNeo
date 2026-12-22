@@ -154,7 +154,7 @@ const pendingNoticeText = (
   daemon?: string
 ) =>
   notice === 'starter'
-    ? `cannot be archived: no Claude Desktop starter is running${daemon ? ` on ${daemon}` : ''}, so Desktop workers stay open and the human must send the HyperNeo starter in Claude Desktop one word; the daemon then archives every waiting Desktop worker by itself`
+    ? `cannot be archived: no Claude Desktop starter is running${daemon ? ` on ${daemon}` : ''}. The daemon retries every 10 minutes and archives every waiting Desktop worker by itself once a starter runs; if it stays stopped, the human must send the HyperNeo starter in Claude Desktop one word`
     : notice === 'delay'
       ? `has been pending release for 24 hours: ${outcome.pending}`
       : `cannot be archived yet (${outcome.pending}). ${
