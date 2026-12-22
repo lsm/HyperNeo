@@ -21,6 +21,14 @@ printf '#!/bin/sh\necho "cua-driver 0.77.0"\n' > "$driver"
 chmod +x "$driver"
 
 failed=0
+mkdir "$fixture/build"
+cp "$desktop/prepare-cua-driver.sh" "$fixture/build/"
+prepare="$fixture/build/prepare-cua-driver.sh"
+refuses 'an empty evaluation archive setting cannot select the stock driver' 'expected the Sprint evaluation archive' \
+    env HYPERNEO_SPRINT_ARCHIVE= bash "$prepare" || failed=1
+refuses 'a corrupt evaluation archive stops staging' 'cua-driver archive SHA-256 mismatch' \
+    env HYPERNEO_SPRINT_ARCHIVE="$driver" bash "$prepare" || failed=1
+[[ ! -e "$fixture/build/src-tauri/binaries/cua-driver" ]] || failed=1
 refuses 'refuses a bundled driver that fails the pin' 'cua-driver SHA-256 mismatch' \
     bash "$desktop/prepare-cua-driver.sh" --verify "$driver" || failed=1
 refuses 'refuses a bundle whose nested driver is unsigned' 'cua-driver signature verification failed' \
