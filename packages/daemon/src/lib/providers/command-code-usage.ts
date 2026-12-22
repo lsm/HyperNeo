@@ -57,10 +57,15 @@ function resetTime(at: number | string | null | undefined): string | null {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function balance(label: string, amounts: readonly (number | undefined)[]): UsageBalance[] {
+function balance(
+  label: string,
+  amounts: readonly (number | undefined)[],
+  extra?: true
+): UsageBalance[] {
   const known = amounts.filter((amount) => amount !== undefined);
   if (known.length !== amounts.length) return [];
-  return [{ label, amount: known.reduce((sum, amount) => sum + amount, 0), currency: 'USD' }];
+  const amount = known.reduce((sum, value) => sum + value, 0);
+  return [{ label, amount, currency: 'USD', ...(extra ? { extra } : {}) }];
 }
 
 function planCredits(planId: string | null | undefined): number | undefined {
@@ -72,20 +77,27 @@ function planCredits(planId: string | null | undefined): number | undefined {
 function monthlyWindow(
   left: number | undefined,
   planId: string | null | undefined,
-  subscription: z.infer<typeof SubscriptionSchema>
+  subscription: z.infer<typeof SubscriptionSchema>,
+  extra: number
 ): UsageWindow[] {
   const active = subscription?.status === 'active' ? subscription : null;
   const total = planCredits(active?.planId ?? planId);
   if (left === undefined || total === undefined) return [];
-  const limit = Math.max(total, left);
+  const plan = Math.max(total, left);
   return [
-    { label: 'Monthly', used: limit - left, limit, resetAt: resetTime(active?.currentPeriodEnd) },
+    {
+      label: 'Monthly',
+      used: plan - left,
+      limit: plan + Math.max(0, extra),
+      resetAt: resetTime(active?.currentPeriodEnd),
+    },
   ];
 }
 
 export function commandCodeUsage(
   payload: unknown,
-  subscriptionPayload: unknown = null
+  subscriptionPayload: unknown = null,
+  useExtraCredits = false
 ): {
   windows: UsageWindow[];
   balances: UsageBalance[];
@@ -93,6 +105,7 @@ export function commandCodeUsage(
   const parsed = BillingSchema.safeParse(payload);
   if (!parsed.success) throw new Error('Command Code usage response was malformed.');
   const { credits, windowLimits } = parsed.data;
+  const extra = balance('Extra credits', [credits?.purchasedCredits, credits?.freeCredits], true);
   const windows = [
     ...WINDOWS.flatMap(([key, label]) => {
       const window = windowLimits?.[key];
@@ -102,13 +115,11 @@ export function commandCodeUsage(
     ...monthlyWindow(
       credits?.monthlyCredits,
       credits?.planId,
-      SubscriptionSchema.parse(subscriptionPayload)
+      SubscriptionSchema.parse(subscriptionPayload),
+      useExtraCredits ? (extra[0]?.amount ?? 0) : 0
     ),
   ];
-  const balances = [
-    ...balance('Plan credits', [credits?.monthlyCredits]),
-    ...balance('Extra credits', [credits?.purchasedCredits, credits?.freeCredits]),
-  ];
+  const balances = [...balance('Plan credits', [credits?.monthlyCredits]), ...extra];
   if (balances.length === 0 && windows.length === 0) {
     throw new Error('Command Code usage response had no usable balances or windows.');
   }

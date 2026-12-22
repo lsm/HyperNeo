@@ -491,6 +491,35 @@ describe('createModelRoutingPack', () => {
     ]);
   });
 
+  test('changing whether extra credits count reads the usage again', async () => {
+    let extra = false;
+    const owner = {
+      isAvailable: async () => true,
+      getAuthStatus: async () => ({ isAuthenticated: true }),
+      usesExtraCredits: () => extra,
+      getUsage: async () => ({
+        supported: true,
+        provider: 'x',
+        windows: [{ label: 'Monthly', used: 30, limit: extra ? 55 : 30, resetAt: null }],
+      }),
+    } as unknown as Provider;
+    const pack = createModelRoutingPack({
+      judge: judgeMedium,
+      database: () => db,
+      provider: () => owner,
+      now: () => NOW,
+    });
+    expect((await pack.rankLines!('coding.write', [A], {})).skipped).toEqual([
+      { line: A, reason: 'usage exhausted' },
+    ]);
+    extra = true;
+    expect((await pack.rankLines!('coding.write', [A], {})).skipped).toEqual([]);
+    extra = false;
+    expect((await pack.rankLines!('coding.write', [A], {})).skipped).toEqual([
+      { line: A, reason: 'usage exhausted' },
+    ]);
+  });
+
   test('a late usage read for a replaced provider cannot repopulate the cache', async () => {
     let settleOld: (value: ProviderUsageResult) => void = () => {};
     const slow = {

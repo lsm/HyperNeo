@@ -22,6 +22,8 @@ const commands = {
   question: `  hyperneo question <question-id>     Read a Neo question and whether the human answered it`,
   build: `  hyperneo build                      Read daemon build and health through the owner-only session socket`,
   open: '  hyperneo open [--print]             Sign in a browser on this machine (owner setup, then a 60 s link), or print the link',
+  remote:
+    '  hyperneo remote login              Sign the daemon in to Relay from a browser on another device',
   pair: `  hyperneo pair [--kind human|relay|daemon|agent] [--name <name>]
                                       Make a 10-minute pairing code; after the first device, it waits for Allow on a paired device
   hyperneo pair --qr [--name <name>] [--address <tailnet origin>]

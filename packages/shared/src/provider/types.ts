@@ -89,6 +89,7 @@ export interface UsageBalance {
   label: string;
   amount: number;
   currency: string;
+  extra?: boolean;
 }
 
 export type ProviderUsageResult =
@@ -172,6 +173,10 @@ export interface Provider {
   clearModelCache?(): void;
 
   setCuratedModels?(models: CuratedModel[] | undefined): void;
+
+  setUseExtraCredits?(use: boolean): void;
+
+  usesExtraCredits?(): boolean;
 
   getModelThinkingMode?(
     modelId: string,
