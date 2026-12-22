@@ -5,7 +5,8 @@ import { execFileSync, execSync } from 'child_process';
 import { createDaemonServer, type DaemonServerContext } from '../../helpers/daemon-server';
 
 const IS_MOCK = !!process.env.HYPERNEO_USE_DEV_PROXY;
-const SETUP_TIMEOUT = IS_MOCK ? 10000 : 30000;
+const SETUP_TIMEOUT = 30000;
+const TEARDOWN_TIMEOUT = IS_MOCK ? 10000 : 30000;
 const TEST_TIMEOUT = IS_MOCK ? 30000 : 90000;
 
 const TMP_DIR = process.env.TMPDIR || '/tmp';
@@ -20,7 +21,7 @@ describe('Archive Session', () => {
   afterEach(async () => {
     if (!daemon) return;
     await daemon.waitForExit();
-  }, SETUP_TIMEOUT);
+  }, TEARDOWN_TIMEOUT);
 
   async function createSession(workspacePath: string): Promise<string> {
     const { sessionId } = (await daemon.messageHub.request('session.create', {
