@@ -163,10 +163,15 @@ describe('goal.round.brief', () => {
   test('the first round sees every goal event', async () => {
     const { db, call, round, edit } = setup();
     try {
+      db.prepare("UPDATE goal_events SET detail = ? WHERE kind = 'create'").run(
+        JSON.stringify({ requestHash: 'internal-receipt' })
+      );
       edit('Two pay now.');
       round(1, '', null);
       const read = await call('goal.round.brief', { roundId: 'r1' });
       expect(read.brief).toContain('No earlier rounds.');
+      expect(read.brief).toContain('Goal created by neo:root');
+      expect(read.brief).not.toContain('internal-receipt');
       expect(read.brief).toContain('Two pay now.');
     } finally {
       db.close();
