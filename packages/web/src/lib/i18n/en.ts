@@ -153,6 +153,7 @@ export const en = {
   'schedules.runsFailed': 'Could not read run history.',
   'schedules.runsEmpty': 'No runs yet',
   'schedules.due': 'Scheduled for',
+  'schedules.offline': 'Offline · Schedules may be out of date.',
   'schedules.loading': 'Loading schedules…',
   'schedules.failed': 'Could not read schedules',
   'schedules.section.attention': 'Needs attention',

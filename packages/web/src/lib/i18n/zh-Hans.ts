@@ -153,6 +153,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'schedules.runsFailed': '无法读取运行记录。',
   'schedules.runsEmpty': '还没有运行记录',
   'schedules.due': '原定时间',
+  'schedules.offline': '已离线，定时列表可能不是最新的。',
   'schedules.loading': '正在读取定时检查…',
   'schedules.failed': '无法读取定时检查',
   'schedules.section.attention': '需要处理',
