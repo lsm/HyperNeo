@@ -52,6 +52,8 @@ function everyText(ms: number) {
   return t('schedules.every', { minutes });
 }
 function cadenceText(row: SessionScheduleView, inWorkTab = false) {
+  if (inWorkTab && row.cadence.kind === 'once' && row.cadence.at === row.nextRunAt)
+    return t('schedules.once');
   if (inWorkTab && row.cadence.kind === 'cron') {
     const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(row.cadence.cron);
     if (daily) {

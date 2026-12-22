@@ -340,6 +340,16 @@ describe('SessionSchedules', () => {
     expect(screen.getByText(/Session closed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });
+  it('shows a one-shot time once unless the retry differs from the original slot', async () => {
+    const at = row.nextRunAt!;
+    const once = { ...row, cadence: { kind: 'once' as const, at }, lastRunAt: null };
+    rows = [once, { ...once, id: 'retry', sourceLabel: 'Retry', nextRunAt: at + 60000 }];
+    const { container } = render(<SessionSchedules sessionId="root" inline />);
+    await open();
+    expect(container.querySelectorAll('[data-schedule="s1"] time')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-schedule="retry"] time')).toHaveLength(2);
+  });
+
   it('shows a one-shot reminder as once at its time', async () => {
     rows = [
       {
