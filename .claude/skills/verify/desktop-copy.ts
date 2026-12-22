@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../../../packages/daemon/tests/unit/1-core/desktop/fixture-endpoint.ts';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -81,7 +82,7 @@ const host = createServer((socket) => {
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  host.listen(join(run, 'data/desktop/control.sock'));
+  host.listen(fixtureEndpoint(join(run, 'data')));
   await once(host, 'listening');
   const worker = await app.sessionManager.createSession({ workspacePath: run, title: 'Copy fixture' });
   const neo = `neo:${crypto.randomUUID()}`;

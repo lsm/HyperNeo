@@ -259,7 +259,6 @@ export const sdkPendingRemoval = defineDbOp({
     args: {
       sessionId: string;
       messageDbId: string;
-      mode: 'remove' | 'defer';
       expectedStatus?: 'deferred';
       withdrawalJobId?: string;
     },
@@ -268,10 +267,11 @@ export const sdkPendingRemoval = defineDbOp({
     applySdkBodyWriteMode(db, args);
     const deps = sdkDependencies(db, changes);
     const { sessionId, messageDbId } = args;
-    const removed =
-      args.mode === 'remove'
-        ? deps.sdkMessageRepo.deletePendingUserMessage(sessionId, messageDbId, args.expectedStatus)
-        : deps.sdkMessageRepo.deferEnqueuedUserMessage(sessionId, messageDbId);
+    const removed = deps.sdkMessageRepo.deletePendingUserMessage(
+      sessionId,
+      messageDbId,
+      args.expectedStatus
+    );
     if (removed?.uuid) {
       deps.changes.notifyChange('sdk_messages', { sessionId });
       if (

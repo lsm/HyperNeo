@@ -15,8 +15,15 @@ ask and makes that call with its own session's provider, model and thinking
 level. No provider or model is called.
 
 - Omitting the standard, planner or sink returns a field-specific error and creates no goal.
+- While the matter proposal is pending, creation returns `ask_not_accepted`
+  and leaves the matter unlinked. Answer the same card with the human button.
 - The goal keeps the standard, planner and sink, and the ask is linked to the goal.
 - The goal opens round 1 and its place is `think` or `thinking`.
 
 This does not show a live model following the prompt. Inspect
 `goal-create-prompt.json` for the instruction and the created goal.
+
+The helper also passes the live `neo.matter.read` result to the shared preview
+before and after creation. Check `preview` in the evidence. The first preview
+shows the matter and its existing step without starting work. The second points to the existing
+goal. This checks the contract only, without a browser or mandate approval.

@@ -15,7 +15,9 @@ class SessionScheduleProgress {
   }
 
   list(target?: SessionSchedule['target']): SessionSchedule[] {
-    return new SessionScheduleRepository(this.db).list(target);
+    return new SessionScheduleRepository(this.db)
+      .list(target)
+      .filter((row) => row.sourceKind !== 'direct_reminder');
   }
 
   listOwned(sessionId: string): SessionSchedule[] {
@@ -26,6 +28,11 @@ class SessionScheduleProgress {
     const neo = new NeoRepository(this.db);
     const id = neo.readConversationId();
     return id === null ? neo.defaultBinding()?.sessionId : `neo:${id}`;
+  }
+
+  directOwner() {
+    const id = new NeoRepository(this.db).readConversationId();
+    return id ? 'neo:' + id : null;
   }
 
   currentReminders() {
@@ -51,10 +58,11 @@ class SessionScheduleProgress {
   }
 
   access(id: string) {
-    const schedule = this.get(id);
-    const owner = schedule ? reminderOwner(schedule) : undefined;
+    const row = this.get(id);
+    const owner = row ? reminderOwner(row) : undefined;
+    const schedule = row?.sourceKind === 'direct_reminder' && !owner ? null : row;
     return {
-      reminder: schedule?.sourceKind === 'reminder',
+      reminder: schedule?.sourceKind === 'reminder' || schedule?.sourceKind === 'direct_reminder',
       owner,
       current: owner ? this.currentSession() : undefined,
       schedule,
@@ -98,6 +106,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'list',
     'listOwned',
     'currentReminders',
+    'directOwner',
     'dispatchCurrent',
     'access',
     'runs',

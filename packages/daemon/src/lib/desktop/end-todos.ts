@@ -1,4 +1,3 @@
-import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { readDesktopAppBuild } from './app-build.ts';
 import { liveDesktopTodos, type DesktopTodoRow } from './opt-in.ts';
@@ -38,7 +37,7 @@ async function sendEndTodos(dataDir: string, { ended, send, live }: EndPlan) {
   if (!send) return false;
   if (!(await readDesktopAppBuild(dataDir))?.features.includes('endTodos')) return false;
   const line = await ask(
-    join(dataDir, 'desktop/control.sock'),
+    dataDir,
     { action: 'endTodos', ended: ended.map(([todo]) => todo), todos: live },
     5000
   );

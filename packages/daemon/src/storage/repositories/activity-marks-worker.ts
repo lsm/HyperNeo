@@ -18,6 +18,10 @@ type Mark = { key: string; at: number } & (
 
 export function reminderOwner({ sourceKind, createdBySession, target }: ScheduleIdentity) {
   const local = target.adapter === 'hyperneo' && target.daemon === undefined;
+  if (sourceKind === 'direct_reminder')
+    return local && createdBySession === target.id && /^neo:[^:\s]+$/.test(target.id)
+      ? target.id
+      : undefined;
   const session = createdBySession ?? (local ? target.id : undefined);
   return sourceKind === 'reminder' && session && /^neo:[^:\s]+$/.test(session)
     ? session

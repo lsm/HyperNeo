@@ -3,14 +3,18 @@ use cua_driver_sdk::worker::{
 };
 use cua_driver_sdk::{ConfiguredDriverOptions, RuntimeAuthorizationOptions, SessionPermissionMode};
 use serde_json::Value;
-use std::{os::fd::AsRawFd, path::Path, process::Stdio, time::Duration};
+#[cfg(target_os = "macos")]
+use std::os::fd::AsRawFd;
+use std::{path::Path, process::Stdio, time::Duration};
+#[cfg(target_os = "macos")]
+use tokio::net::UnixStream;
 use tokio::{
     io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
-    net::UnixStream,
     process::{Child, Command},
     time::timeout,
 };
 
+#[cfg(target_os = "macos")]
 /// macOS has no atomic close-on-exec socketpair, so a process spawned
 /// between a driver's socketpair and its spawn would inherit the host end and
 /// hold the channel open after we close ours. Driver launches, the
@@ -23,12 +27,16 @@ pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+#[cfg(target_os = "macos")]
 const TRANSPORT_FD: i32 = 3;
 pub(super) const DRIVER_VERSION: &str = "0.77.0";
 
+trait Transport: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + Sync {}
+impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + Sync> Transport for T {}
+
 pub(super) struct Channel {
     child: Child,
-    stream: Option<BufReader<UnixStream>>,
+    stream: Option<BufReader<Box<dyn Transport>>>,
     generation: String,
     next: u64,
     pub(super) pid: u32,
@@ -38,13 +46,7 @@ pub(super) struct Channel {
 }
 
 impl Channel {
-    pub(super) async fn open(
-        binary: &Path,
-        machine: &std::fs::File,
-        environment: &[(&str, &str)],
-    ) -> Result<Self> {
-        let launch = spawn_lock();
-        let (host, inherited) = std::os::unix::net::UnixStream::pair()?;
+    fn command(binary: &Path, environment: &[(&str, &str)]) -> Result<(Command, String)> {
         let clock = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?;
         let generation = format!("{}-{}", std::process::id(), clock.as_nanos());
         let mut command = Command::new(binary);
@@ -52,13 +54,38 @@ impl Channel {
             .arg("__private-worker")
             .arg("--generation")
             .arg(&generation)
-            .arg(format!("--transport-fd={TRANSPORT_FD}"))
             .env_clear()
             .envs(environment.iter().copied())
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .kill_on_drop(true);
+        Ok((command, generation))
+    }
+
+    #[cfg(any(test, not(target_os = "macos")))]
+    pub(super) async fn open_stdio(binary: &Path, environment: &[(&str, &str)]) -> Result<Self> {
+        let (mut command, generation) = Self::command(binary, environment)?;
+        let mut child = command
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let reader = child.stdout.take().ok_or("Missing worker stdout")?;
+        let writer = child.stdin.take().ok_or("Missing worker stdin")?;
+        Self::initialize(child, generation, tokio::io::join(reader, writer)).await
+    }
+
+    #[cfg(target_os = "macos")]
+    pub(super) async fn open(
+        binary: &Path,
+        machine: &std::fs::File,
+        environment: &[(&str, &str)],
+    ) -> Result<Self> {
+        let launch = spawn_lock();
+        let (host, inherited) = std::os::unix::net::UnixStream::pair()?;
+        let (mut command, generation) = Self::command(binary, environment)?;
+        command
+            .arg(format!("--transport-fd={TRANSPORT_FD}"))
+            .stdin(Stdio::null())
+            .stdout(Stdio::null());
         let source = inherited.as_raw_fd();
         let lock = machine.as_raw_fd();
         unsafe {
@@ -78,10 +105,18 @@ impl Channel {
         drop(inherited);
         drop(launch);
         host.set_nonblocking(true)?;
+        Self::initialize(child, generation, UnixStream::from_std(host)?).await
+    }
+
+    async fn initialize(
+        child: Child,
+        generation: String,
+        stream: impl Transport + 'static,
+    ) -> Result<Self> {
         let pid = child.id().ok_or("Driver exited at launch")?;
         let mut channel = Self {
             child,
-            stream: Some(BufReader::new(UnixStream::from_std(host)?)),
+            stream: Some(BufReader::new(Box::new(stream))),
             generation,
             next: 0,
             sent: false,
@@ -187,16 +222,23 @@ impl Channel {
         self.stream.take();
     }
 
+    #[cfg(windows)]
+    pub(super) async fn terminate(mut self) {
+        self.stream.take();
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
+    }
+
     pub(super) async fn close(&mut self) -> Result<()> {
         self.stream.take();
-        if timeout(Duration::from_secs(2), self.child.wait())
-            .await
-            .is_err()
-        {
-            self.child.start_kill()?;
-            timeout(Duration::from_secs(2), self.child.wait())
-                .await
-                .map_err(|_| "stop_unconfirmed: driver did not exit")??;
+        match timeout(Duration::from_secs(2), self.child.wait()).await {
+            Ok(status) => { status?; }
+            Err(_) => {
+                self.child.start_kill()?;
+                timeout(Duration::from_secs(2), self.child.wait())
+                    .await
+                    .map_err(|_| "stop_unconfirmed: driver did not exit")??;
+            }
         }
         Ok(())
     }

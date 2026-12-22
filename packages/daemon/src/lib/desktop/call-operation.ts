@@ -136,15 +136,6 @@ export function createDesktopCallOperation(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof Input>, binding: Binding) =>
-        (input.tool === 'clipboard_clear' || input.tool === 'clipboard_save') &&
-        process.platform !== 'darwin'
-          ? refuse('unverifiable')
-          : { value: binding },
-      ['input', 'outcome'],
-      'result:outcome'
-    )
-    .pipe(
       (binding: Binding) => {
         noteDesktopTodoSent(binding.todo);
         return gateway.run(desktopTodosRead, { worker: binding.worker, includeActive: true });

@@ -1,5 +1,4 @@
 import { readdirSync } from 'node:fs';
-import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -10,6 +9,8 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { desktopAllowed, desktopTodosRead, type DesktopTodoRow } from './opt-in.ts';
 import { desktopPidGone, desktopRecordMissing, readDesktopDriverRecord } from './stop-operation.ts';
+import { readDesktopAppBuild } from './app-build.ts';
+import { connectDesktopHost } from './host-transport.ts';
 
 const State = z.enum(['off', 'unavailable', 'running', 'stopped', 'stop_unconfirmed']);
 export const DesktopStatusResult = z.object({
@@ -20,9 +21,13 @@ export type DesktopStatusOptions = {
   readIdentity?: (pid: number) => Promise<ProcessIdentity | null>;
 };
 
-function appListening(path: string): Promise<boolean> {
+function appListening(dataDir: string): Promise<boolean> {
+  if (process.platform !== 'darwin')
+    return readDesktopAppBuild(dataDir).then(
+      (build) => !!build?.commit && !build.features.includes('controlOnly')
+    );
   return new Promise((resolve) => {
-    const client = createConnection(path);
+    const client = connectDesktopHost(dataDir);
     const done = (open: boolean) => {
       clearTimeout(timer);
       client.destroy();
@@ -43,7 +48,7 @@ async function driverState(
   const directory = join(dataDir, 'desktop/workers', worker);
   const recorded = !desktopRecordMissing(join(directory, 'driver.json'));
   if (!optedIn && !recorded) return 'off';
-  if (optedIn && !(await appListening(join(dataDir, 'desktop/control.sock')))) return 'unavailable';
+  if (optedIn && !(await appListening(dataDir))) return 'unavailable';
   const stopped = !desktopRecordMissing(join(directory, 'stopped'));
   if (!recorded) return stopped ? 'stopped' : 'running';
   try {

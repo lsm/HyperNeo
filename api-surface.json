@@ -1199,7 +1199,6 @@
     "spaceWorkflow.created",
     "spaceWorkflow.deleted",
     "spaceWorkflow.updated",
-    "state.sdkMessages",
     "state.sdkMessages.delta",
     "state.session",
     "state.settings",
@@ -19712,6 +19711,12 @@
             },
             "type": "object"
           },
+          "newMatterId": {
+            "description": "Local user only. A fresh matter ID reused for retries of one accepted mandate revision.",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "type": "string"
+          },
           "ownSession": {
             "default": false,
             "description": "Start a dedicated session to own the goal.",
@@ -21007,6 +21012,10 @@
           "goalId": {
             "minLength": 1,
             "type": "string"
+          },
+          "includeSources": {
+            "description": "Include original step reports cited by the current reading.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -76899,6 +76908,279 @@
               "ok",
               "reason",
               "message"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "cadence": {
+            "oneOf": [
+              {
+                "properties": {
+                  "everyMs": {
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "every",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "everyMs"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "cron": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "kind": {
+                    "const": "cron",
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "default": "UTC",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "cron"
+                ],
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "at": {
+                    "description": "Epoch milliseconds",
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  },
+                  "kind": {
+                    "const": "once",
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "at"
+                ],
+                "type": "object"
+              }
+            ]
+          },
+          "note": {
+            "maxLength": 2000,
+            "minLength": 1,
+            "type": "string"
+          },
+          "owner": {
+            "examples": [
+              "neo:example"
+            ],
+            "pattern": "^neo:[^:\\s]+$",
+            "type": "string"
+          },
+          "timezone": {
+            "examples": [
+              "America/New_York"
+            ],
+            "maxLength": 100,
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "note",
+          "cadence",
+          "owner",
+          "timezone"
+        ],
+        "type": "object"
+      },
+      "name": "schedule.reminder.preview",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "preview": {
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "const": "direct_reminder",
+                    "type": "string"
+                  },
+                  "cadence": {
+                    "oneOf": [
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "everyMs": {
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "every",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "everyMs"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "cron": {
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "kind": {
+                            "const": "cron",
+                            "type": "string"
+                          },
+                          "timezone": {
+                            "default": "UTC",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "cron",
+                          "timezone"
+                        ],
+                        "type": "object"
+                      },
+                      {
+                        "additionalProperties": false,
+                        "properties": {
+                          "at": {
+                            "description": "Epoch milliseconds",
+                            "maximum": 9007199254740991,
+                            "minimum": -9007199254740991,
+                            "type": "integer"
+                          },
+                          "kind": {
+                            "const": "once",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "kind",
+                          "at"
+                        ],
+                        "type": "object"
+                      }
+                    ]
+                  },
+                  "dates": {
+                    "items": {
+                      "type": "number"
+                    },
+                    "maxItems": 2,
+                    "minItems": 1,
+                    "type": "array"
+                  },
+                  "evidence": {
+                    "const": "notification_recorded",
+                    "type": "string"
+                  },
+                  "executor": {
+                    "const": "daemon",
+                    "type": "string"
+                  },
+                  "note": {
+                    "maxLength": 2000,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "owner": {
+                    "examples": [
+                      "neo:example"
+                    ],
+                    "pattern": "^neo:[^:\\s]+$",
+                    "type": "string"
+                  },
+                  "previewAt": {
+                    "type": "number"
+                  },
+                  "reporting": {
+                    "const": "conversation",
+                    "type": "string"
+                  },
+                  "requestId": {
+                    "type": "string"
+                  },
+                  "timezone": {
+                    "examples": [
+                      "America/New_York"
+                    ],
+                    "maxLength": 100,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "note",
+                  "cadence",
+                  "owner",
+                  "timezone",
+                  "title",
+                  "action",
+                  "executor",
+                  "evidence",
+                  "reporting",
+                  "requestId",
+                  "previewAt",
+                  "dates"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "ok",
+              "preview"
             ],
             "type": "object"
           }

@@ -5,7 +5,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 const SESSION = 'session-1';
 const KICKOFF = 'kickoff-1';
 
-describe('claim-fenced status transitions + admission reservation primitives', () => {
+describe('claim-fenced status transitions', () => {
   let db: Database;
   let repository: JobQueueRepository;
 
@@ -30,12 +30,6 @@ describe('claim-fenced status transitions + admission reservation primitives', (
     const [job] = repository.dequeue('message_delivery');
     return { jobId: job.id, claimToken: job.claimToken as string };
   };
-
-  const payloadOf = (jobId: string): Record<string, unknown> =>
-    JSON.parse(
-      (db.prepare(`SELECT payload FROM job_queue WHERE id = ?`).get(jobId) as { payload: string })
-        .payload
-    ) as Record<string, unknown>;
 
   const statusOf = (uuid: string): string =>
     (
@@ -141,53 +135,5 @@ describe('claim-fenced status transitions + admission reservation primitives', (
     expect(restored).toEqual(['m1']);
     expect(statusOf('m1')).toBe('enqueued');
     expect(statusOf('m2')).toBe('consumed');
-  });
-
-  it('reserves admission once per uuid and reports the owning claim on retry', () => {
-    const { jobId, claimToken } = claimDeliveryJob([KICKOFF]);
-    const args = { sessionId: SESSION, kickoffUuid: KICKOFF, claimToken, messageUuid: KICKOFF };
-    expect(repository.reserveDeliveryAdmission(args)).toEqual({ status: 'reserved' });
-    expect(repository.reserveDeliveryAdmission(args)).toEqual({
-      status: 'alreadyReserved',
-      reservedByClaimToken: claimToken,
-    });
-    expect(payloadOf(jobId).__admissionReservations).toEqual({ [KICKOFF]: claimToken });
-  });
-
-  it('keeps the reservation durable across a crash replay under a new claim', () => {
-    const { jobId, claimToken } = claimDeliveryJob([KICKOFF]);
-    expect(
-      repository.reserveDeliveryAdmission({
-        sessionId: SESSION,
-        kickoffUuid: KICKOFF,
-        claimToken,
-        messageUuid: KICKOFF,
-      })
-    ).toEqual({ status: 'reserved' });
-    repository.requeue(jobId, Date.now() - 1000, claimToken);
-    const [replay] = repository.dequeue('message_delivery');
-    const replayToken = replay.claimToken as string;
-    expect(replayToken).not.toBe(claimToken);
-    expect(
-      repository.reserveDeliveryAdmission({
-        sessionId: SESSION,
-        kickoffUuid: KICKOFF,
-        claimToken: replayToken,
-        messageUuid: KICKOFF,
-      })
-    ).toEqual({ status: 'alreadyReserved', reservedByClaimToken: claimToken });
-  });
-
-  it('reports a stale claim without writing a reservation', () => {
-    const { jobId } = claimDeliveryJob([KICKOFF]);
-    expect(
-      repository.reserveDeliveryAdmission({
-        sessionId: SESSION,
-        kickoffUuid: KICKOFF,
-        claimToken: 'superseded-claim',
-        messageUuid: KICKOFF,
-      })
-    ).toEqual({ status: 'staleClaim' });
-    expect(payloadOf(jobId).__admissionReservations).toBeUndefined();
   });
 });

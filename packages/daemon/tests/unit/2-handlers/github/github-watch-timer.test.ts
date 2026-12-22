@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import {
   listGitHubPollingRepos,
   listGitHubPollingConfiguredRepos,
@@ -146,32 +141,6 @@ describe('Public watch timer callback reader wiring', () => {
         lightweight: true,
       })
     ).polling.active;
-  test('reviewed timer boundary pins the complete query interfaces', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'watch-reader-measure-'));
-    try {
-      const output = join(dir, 'boundary.json');
-      execFileSync(
-        process.execPath,
-        ['.claude/skills/verify/lane-c-github-watch-measure.cjs', output],
-        { cwd: fileURLToPath(new URL('../../../../../../', import.meta.url)) }
-      );
-      const report = JSON.parse(readFileSync(output, 'utf8'));
-      expect(report).toMatchObject({
-        fresh: 160,
-        excludedLines: 63,
-        knownTotal: 223,
-        caller: { name: 'space.github.watchRepo', lines: 86, reviewedWatchBridgesOnly: true },
-      });
-      expect(
-        report.data.filter((row: { auditedStable: boolean }) => row.auditedStable)
-      ).toMatchObject([
-        { lines: 25, sha256: '220a093bb172a2d4c160242c862a1fa310384dffbc422180a8055fed56f2d8e9' },
-        { lines: 38, sha256: 'f41326de1acc9416d313230f3144405d21638e8c6d846149431558a26f883165' },
-      ]);
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
   test('audited query and mapper preserve scope, orphan selection, cursor data and parse errors', async () => {
     await request(true);
     extension.repo.upsertWatchedRepo({

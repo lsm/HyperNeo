@@ -12,7 +12,11 @@ import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import { choiceCard } from '../../../../src/lib/neo/human-card.ts';
 import { neoLegacyFinishedAskUuids } from '../../../../src/lib/neo/stalled-asks.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
-import { neoMatterTodosVersion } from '../../../../src/storage/repositories/neo-matter-settlement.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
+import {
+  neoMatterSettlementWrites,
+  neoMatterTodosVersion,
+} from '../../../../src/storage/repositories/neo-matter-settlement.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -146,6 +150,50 @@ describe('Auto-settle after a consumed stalled-ask turn', () => {
   };
   const touchMatter = (ms: number) =>
     db.prepare('UPDATE neo_matters SET updated_at = ? WHERE id = ?').run(ms, 'ask');
+
+  test('finishing a step keeps its matter available until the goal ends', async () => {
+    const goals = new SessionGoalRepository(db);
+    const goal = goals.create('neo', { title: 'Finish migration' }, 2);
+    store.linkMatterGoal('ask', goal.id, 3);
+    add('first', 'done');
+    consumedWake('ask');
+    expect(await sweep()).toEqual([]);
+    expect(store.getMatter('ask')?.status).toBe('open');
+    const paused = goals.update(goal, { status: 'paused' }, 4);
+    expect(await sweep()).toEqual([]);
+    goals.update(paused, { status: 'completed' }, 5);
+    expect(await sweep()).toEqual(['ask']);
+    expect(store.getMatter('ask')?.status).toBe('done');
+  });
+
+  test('manual settlement rechecks the goal at commit time', async () => {
+    const goals = new SessionGoalRepository(db);
+    const goal = goals.create('neo', { title: 'Finish migration' }, 2);
+    store.linkMatterGoal('ask', goal.id, 3);
+    const settle = (status: 'done' | 'dropped') =>
+      gateway.call(
+        neoMatterSettlementWrites,
+        'settle',
+        {
+          matterId: 'ask',
+          status,
+          outcome: 'One page migrated',
+        },
+        6
+      );
+    expect(await settle('done')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('goal_outstanding'),
+    });
+    const paused = goals.update(goal, { status: 'paused' }, 4);
+    expect(await settle('dropped')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('goal_outstanding'),
+    });
+    expect(store.getMatter('ask')?.status).toBe('open');
+    goals.update(paused, { status: 'archived' }, 5);
+    expect(await settle('dropped')).toMatchObject({ ok: true, matter: { status: 'dropped' } });
+  });
 
   test('settles done with Neo’s written outcome once the wake turn ends', async () => {
     add('first', 'done');

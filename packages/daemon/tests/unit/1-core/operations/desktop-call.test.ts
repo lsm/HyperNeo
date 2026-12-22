@@ -1,4 +1,5 @@
 import { DesktopTurn } from '../../../../src/lib/desktop/host-dispatch.ts';
+import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -119,7 +120,7 @@ beforeEach(async () => {
       );
     });
   });
-  server.listen(join(root, 'desktop/control.sock'));
+  server.listen(fixtureEndpoint(root));
   await once(server, 'listening');
 });
 afterEach(async () => {
@@ -575,7 +576,7 @@ test('the tab sweep sends closeEnded with the live list desktop.call sends', asy
     error: 'desktop_app_not_connected',
   });
   server = createServer();
-  server.listen(join(root, 'desktop/control.sock'));
+  server.listen(fixtureEndpoint(root));
   await once(server, 'listening');
 });
 

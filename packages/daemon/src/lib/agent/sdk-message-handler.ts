@@ -293,10 +293,6 @@ export class SDKMessageHandler {
     });
   }
 
-  getContextFetcher(): ContextFetcher {
-    return this.contextFetcher;
-  }
-
   resetCircuitBreaker(): void {
     this.circuitBreaker.reset();
     this.lastRateLimitInfo = null;
@@ -882,14 +878,6 @@ export class SDKMessageHandler {
           `delay ${message.retry_delay_ms}ms, status ${message.error_status ?? 'n/a'}, ` +
           `error ${message.error}`
       );
-      await this.ctx.internalEventBus.publish('session.retryAttempt', {
-        sessionId: session.id,
-        attempt: message.attempt,
-        max_retries: message.max_retries,
-        delay_ms: message.retry_delay_ms,
-        error_status: message.error_status,
-        error: message.error,
-      });
       if (isProviderAuthRejection(message.error_status))
         await this.ctx.onProviderAuthRejected?.(
           `HTTP ${message.error_status}: ${message.error}`,
@@ -1992,14 +1980,6 @@ export class SDKMessageHandler {
     return this.ctx.stateManager.setCompacting(false).catch((error) => {
       this.logger.warn('Failed to clear compacting state:', error);
     });
-  }
-
-  private isDaemonCompactionPending(): boolean {
-    const { session, messageQueue, stateManager } = this.ctx;
-    const providerId = session.config.provider;
-    if (!providerId) return false;
-    if (NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(providerId)) return false;
-    return messageQueue.hasOutstandingInternalCompaction() || stateManager.getIsCompacting();
   }
 
   private refreshContextUsage(

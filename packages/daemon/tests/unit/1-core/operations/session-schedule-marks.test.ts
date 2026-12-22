@@ -50,6 +50,70 @@ describe('createSessionScheduleOperations', () => {
     )) as Page;
   };
 
+  test('direct reminders require their current local owner and overdue confirmation', async () => {
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const human: OperationCaller = { source: 'rpc', principal: 'local' };
+    const root = { adapter: 'hyperneo', id: 'neo:root' };
+    const at = Date.now() - 60000;
+    const { cursor } = await read({});
+    const create = (id: string, createdBySession: string | null, destination = root) =>
+      scheduler.create(
+        {
+          target: destination,
+          createdBySession,
+          sourceKind: 'direct_reminder',
+          sourceId: id,
+          note: 'Call back',
+          cadence: { kind: 'once', at },
+          nudgeEvery: 1,
+        },
+        at - 60000
+      );
+    const valid = create('local', root.id);
+    const remote = { ...root, daemon: 'remote' };
+    const invalid = [
+      create('foreign', 'neo:other', { ...root, id: 'neo:other' }),
+      create('conflict', root.id, target),
+      create('remote', root.id, remote),
+      create('missing', null),
+    ];
+    const list = (input: unknown) => call(registry, 'schedule.session.list', input, human);
+    expect(await list({ scope: 'owner', target: root })).toMatchObject({
+      schedules: [{ id: valid.id }],
+    });
+    expect(await list({})).toMatchObject({ schedules: [] });
+    expect(await list({ target: root })).toMatchObject({ schedules: [] });
+    expect((await read({ cursor })).marks).toContainEqual({
+      kind: 'schedule.changed',
+      at: expect.any(Number),
+      scheduleId: valid.id,
+      target: root,
+      ownerSessionId: root.id,
+    });
+    const missing = { ok: false, reason: 'not_found: no such schedule.' };
+    for (const row of invalid) {
+      for (const op of ['runs', 'pause', 'delete']) {
+        expect(
+          await call(registry, 'schedule.session.' + op, { scheduleId: row.id }, human)
+        ).toMatchObject(missing);
+      }
+    }
+    const input = { scheduleId: valid.id };
+    expect(
+      await call(registry, 'schedule.session.runs', input, { ...neo, sessionId: 'neo:other' })
+    ).toMatchObject(missing);
+    expect(await call(registry, 'schedule.session.pause', input, human)).toMatchObject({
+      ok: true,
+    });
+    expect(await call(registry, 'schedule.session.resume', input, human)).toMatchObject({
+      ok: false,
+      overdueAt: at,
+    });
+    expect(
+      await call(registry, 'schedule.session.resume', { ...input, confirmOverdueAt: at }, human)
+    ).toMatchObject({ ok: true });
+  });
+
   test('a remote reminder retains the full delivery target on its activity mark', async () => {
     const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     const remote = { ...target, daemon: 'remote' };

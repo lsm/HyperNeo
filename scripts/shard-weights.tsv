@@ -4,7 +4,6 @@
 # scripts/lib/shard-split.sh packs listed files by measured duration; files absent
 # here keep the stableHash assignment (regenerate to pick up new files).
 40793	packages/daemon/tests/online/features/auto-title.test.ts
-4583	packages/daemon/tests/online/features/github-poll-job.test.ts
 31201	packages/daemon/tests/online/features/message-delivery-mode-queue.test.ts
 34487	packages/daemon/tests/online/features/message-persistence.test.ts
 95399	packages/daemon/tests/online/rewind/rewind-feature.test.ts
@@ -195,10 +194,8 @@
 5	packages/daemon/tests/unit/1-core/lib/vector-similarity.test.ts
 32	packages/daemon/tests/unit/1-core/lib/websocket-server-transport.test.ts
 175	packages/daemon/tests/unit/1-core/lib/workflow-manager.test.ts
-17	packages/daemon/tests/unit/1-core/lib/worktree-git-output.test.ts
 40	packages/daemon/tests/unit/1-core/lib/worktree-manager.test.ts
 10	packages/daemon/tests/unit/1-core/lib/worktree-path-utils.test.ts
-317	packages/daemon/tests/unit/1-core/lib/worktree-review-patches.test.ts
 18	packages/daemon/tests/unit/1-core/mailbox/acceptance-contract.test.ts
 11	packages/daemon/tests/unit/1-core/mailbox/address.test.ts
 12	packages/daemon/tests/unit/1-core/mailbox/admission-plan.test.ts
@@ -386,11 +383,8 @@
 11	packages/daemon/tests/unit/2-handlers/db-query/sql-validator-table-refs.test.ts
 35	packages/daemon/tests/unit/2-handlers/db-query/sql-validator.test.ts
 107	packages/daemon/tests/unit/2-handlers/db-query/tools.test.ts
-7	packages/daemon/tests/unit/2-handlers/github/event-filter.test.ts
-11	packages/daemon/tests/unit/2-handlers/github/event-normalizer.test.ts
 5	packages/daemon/tests/unit/2-handlers/github/event-urgency.test.ts
 458	packages/daemon/tests/unit/2-handlers/github/external-event-essence-contract.test.ts
-62	packages/daemon/tests/unit/2-handlers/github/filter-config-manager.test.ts
 6	packages/daemon/tests/unit/2-handlers/github/github-check-run-fields.test.ts
 33874	packages/daemon/tests/unit/2-handlers/github/github-event-extension-health.test.ts
 4823	packages/daemon/tests/unit/2-handlers/github/github-event-extension-rate-limit.test.ts
@@ -401,15 +395,11 @@
 4	packages/daemon/tests/unit/2-handlers/github/github-pr-row-state.test.ts
 4	packages/daemon/tests/unit/2-handlers/github/github-reaction-fields.test.ts
 4	packages/daemon/tests/unit/2-handlers/github/github-self-echo.test.ts
-15	packages/daemon/tests/unit/2-handlers/github/github-service-polling.test.ts
 3215	packages/daemon/tests/unit/2-handlers/github/github-session-repo-watch.test.ts
-9	packages/daemon/tests/unit/2-handlers/github/polling-service.test.ts
-12	packages/daemon/tests/unit/2-handlers/github/security-agent.test.ts
 14	packages/daemon/tests/unit/2-handlers/github/webhook-admission-pipeline.test.ts
 4	packages/daemon/tests/unit/2-handlers/github/webhook-routing.test.ts
 49	packages/daemon/tests/unit/2-handlers/github/webhook.test.ts
 10	packages/daemon/tests/unit/2-handlers/job-handlers/cleanup-handler.test.ts
-7	packages/daemon/tests/unit/2-handlers/job-handlers/github-poll-handler.test.ts
 434	packages/daemon/tests/unit/2-handlers/job-handlers/long-horizon-agent-reminder-fire.handler.test.ts
 13	packages/daemon/tests/unit/2-handlers/job-handlers/mailbox-expire.handler.test.ts
 9	packages/daemon/tests/unit/2-handlers/job-handlers/memory-consolidation.handler.test.ts
@@ -458,7 +448,6 @@
 82	packages/daemon/tests/unit/2-handlers/rpc/app-mcp-handlers.test.ts
 5	packages/daemon/tests/unit/2-handlers/rpc/custom-endpoint-problem.test.ts
 11	packages/daemon/tests/unit/2-handlers/rpc/external-event-extension-handlers.test.ts
-3	packages/daemon/tests/unit/2-handlers/rpc/git-session-view.test.ts
 8	packages/daemon/tests/unit/2-handlers/rpc/mcp-handlers.test.ts
 19	packages/daemon/tests/unit/2-handlers/rpc/message-handlers.test.ts
 15	packages/daemon/tests/unit/2-handlers/rpc/question-handlers.test.ts

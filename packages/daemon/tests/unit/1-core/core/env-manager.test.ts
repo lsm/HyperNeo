@@ -107,38 +107,6 @@ describe('EnvManager', () => {
     });
   });
 
-  describe('hasCredentials', () => {
-    it('should return false when no credentials are set', () => {
-      expect(envManager.hasCredentials()).toBe(false);
-    });
-
-    it('should return true when API key is set', () => {
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
-      expect(envManager.hasCredentials()).toBe(true);
-    });
-
-    it('should return true when OAuth token is set', () => {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = 'oauth-token';
-      expect(envManager.hasCredentials()).toBe(true);
-    });
-
-    it('should return true when both credentials are set', () => {
-      process.env.ANTHROPIC_API_KEY = 'sk-ant-test-key';
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = 'oauth-token';
-      expect(envManager.hasCredentials()).toBe(true);
-    });
-
-    it('should handle empty string credentials as falsy', () => {
-      process.env.ANTHROPIC_API_KEY = '';
-      expect(envManager.hasCredentials()).toBe(false);
-    });
-
-    it('should return true when ANTHROPIC_AUTH_TOKEN is set', () => {
-      process.env.ANTHROPIC_AUTH_TOKEN = 'auth-token';
-      expect(envManager.hasCredentials()).toBe(true);
-    });
-  });
-
   describe('constructor', () => {
     it('should accept optional envPath parameter for backward compatibility', () => {
       expect(() => new EnvManager('/some/path/.env')).not.toThrow();
@@ -151,14 +119,12 @@ describe('EnvManager', () => {
 
   describe('read-only behavior', () => {
     it('should reflect environment changes immediately', () => {
-      expect(envManager.hasCredentials()).toBe(false);
+      expect(envManager.getApiKey()).toBeUndefined();
 
       process.env.ANTHROPIC_API_KEY = 'new-key';
-      expect(envManager.hasCredentials()).toBe(true);
       expect(envManager.getApiKey()).toBe('new-key');
 
       delete process.env.ANTHROPIC_API_KEY;
-      expect(envManager.hasCredentials()).toBe(false);
       expect(envManager.getApiKey()).toBeUndefined();
     });
 

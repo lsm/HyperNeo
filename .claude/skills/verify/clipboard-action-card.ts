@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../../../packages/daemon/tests/unit/1-core/desktop/fixture-endpoint.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -88,7 +89,7 @@ const observed: unknown[] = [];
 try {
   await app.spaceRuntimeService.ready();
   await app.jobProcessor.stop();
-  host.listen(join(run, 'data/desktop/control.sock'));
+  host.listen(fixtureEndpoint(join(run, 'data')));
   await once(host, 'listening');
   const db = app.db.getDatabase();
   for (const id of [neo, worker])

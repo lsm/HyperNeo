@@ -3,16 +3,15 @@ import type {
   Provider,
   ProviderAuthStatusInfo,
   ProviderCapabilities,
-  ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
   ModelTier,
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
 import type { ModelInfo } from '@hyperneo/shared';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { openrouterBalances, openrouterUsageWindows } from './openrouter-usage.ts';
-import { fetchUsageJson } from './shared/usage-request.ts';
 
 interface OpenRouterModel {
   id: string;
@@ -30,18 +29,6 @@ interface OpenRouterModelsResponse {
 }
 
 class OpenRouterModelAuthError extends Error {}
-
-const CURATED_PROVIDER_PREFIXES = [
-  'anthropic/',
-  'openai/',
-  'google/',
-  'deepseek/',
-  'meta-llama/',
-  'mistralai/',
-  'xai/',
-  'cohere/',
-  'qwen/',
-] as const;
 
 const SYSTEM_MODEL_PREFIXES = ['~', 'openrouter/'] as const;
 
@@ -71,9 +58,10 @@ function releaseDateFromCreated(created?: number): string {
   return new Date(created * 1000).toISOString().slice(0, 10);
 }
 
-export class OpenRouterProvider implements Provider {
+export class OpenRouterProvider extends ApiKeyProvider implements Provider {
   readonly id = 'openrouter';
   readonly displayName = 'OpenRouter';
+  protected readonly missingKeyMessage = 'Set OPENROUTER_API_KEY to enable OpenRouter models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -140,31 +128,9 @@ export class OpenRouterProvider implements Provider {
 
   private modelCache: ModelInfo[] | null = null;
   private lastAuthError: string | undefined;
-  private credentials: ProviderCredentials | null = null;
-  private credentialsVersion = 0;
-  private credentialSignature: string | undefined;
 
   clearModelCache(): void {
     this.modelCache = null;
-  }
-
-  constructor(
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly fetchImpl: typeof fetch = fetch
-  ) {}
-
-  setCredentials(credentials: ProviderCredentials): void {
-    const signature = JSON.stringify(credentials);
-    if (signature !== this.credentialSignature) {
-      this.credentialsVersion++;
-      this.clearModelCache();
-    }
-    this.credentialSignature = signature;
-    this.credentials = credentials;
-  }
-
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
   }
 
   isAvailable(): boolean {
@@ -172,9 +138,8 @@ export class OpenRouterProvider implements Provider {
     return !!apiKey && isProbablyOpenRouterKey(apiKey);
   }
 
-  getApiKey(): string | undefined {
-    const apiKey = this.env.OPENROUTER_API_KEY?.trim();
-    return apiKey || (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined);
+  protected envApiKey(): string | undefined {
+    return this.env.OPENROUTER_API_KEY?.trim();
   }
 
   private getAllowedModelIds(): Set<string> | null {
@@ -299,31 +264,20 @@ export class OpenRouterProvider implements Provider {
     return 'default';
   }
 
-  async getUsage(): Promise<ProviderUsageResult> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('OpenRouter API key not configured');
-    const credentialsVersion = this.credentialsVersion;
-    const read = (url: string) =>
-      fetchUsageJson({
-        url,
-        headers: { Authorization: `Bearer ${apiKey}` },
-        providerName: 'OpenRouter',
-        fetchImpl: this.fetchImpl,
-      });
-    const [key, credits] = await Promise.all([
-      read(OpenRouterProvider.KEY_URL),
-      read(OpenRouterProvider.CREDITS_URL),
-    ]);
-    if (credentialsVersion !== this.credentialsVersion) {
-      throw new Error('OpenRouter API key changed while reading the usage.');
-    }
-    if (key === null) return { supported: false, provider: this.id, reason: 'not_supported' };
-    return {
-      supported: true,
-      provider: this.id,
-      windows: openrouterUsageWindows(key),
-      balances: openrouterBalances(credits),
-    };
+  getUsage(): Promise<ProviderUsageResult> {
+    return this.readUsage(
+      (apiKey) => {
+        const headers = { Authorization: `Bearer ${apiKey}` };
+        return Promise.all([
+          this.fetchUsage(OpenRouterProvider.KEY_URL, headers),
+          this.fetchUsage(OpenRouterProvider.CREDITS_URL, headers),
+        ]);
+      },
+      (key, credits) => ({
+        windows: openrouterUsageWindows(key),
+        balances: openrouterBalances(credits),
+      })
+    );
   }
 
   async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
@@ -332,7 +286,7 @@ export class OpenRouterProvider implements Provider {
       return {
         isAuthenticated: false,
         method: 'api_key',
-        error: 'Set OPENROUTER_API_KEY to enable OpenRouter models.',
+        error: this.missingKeyMessage,
       };
     }
     if (!isProbablyOpenRouterKey(apiKey)) {
@@ -400,15 +354,5 @@ export class OpenRouterProvider implements Provider {
       available: true,
       preferContextWindowMetadata: true,
     };
-  }
-
-  private static curateApiModels(models: ModelInfo[]): ModelInfo[] {
-    const curated = models.filter((model) => {
-      const id = model.id.toLowerCase();
-      return CURATED_PROVIDER_PREFIXES.some((prefix) => id.startsWith(prefix));
-    });
-
-    const candidates = curated.length > 0 ? curated : models;
-    return candidates.slice(0, OpenRouterProvider.MAX_API_MODELS);
   }
 }

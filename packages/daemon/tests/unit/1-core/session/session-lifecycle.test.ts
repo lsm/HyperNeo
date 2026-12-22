@@ -80,7 +80,6 @@ mock.module('@hyperneo/shared/sdk/type-guards', () => ({
 mock.module('../../../../src/lib/provider-service', () => ({
   getProviderService: () => ({
     getDefaultProvider: async () => 'anthropic',
-    getProviderApiKey: (_provider: string) => process.env.ANTHROPIC_API_KEY || undefined,
     isProviderAvailable: async () => false,
     getIsolatedEnvForModel: async (provider: string, modelId: string) => ({
       ...process.env,

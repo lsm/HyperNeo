@@ -1,32 +1,24 @@
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
 import type {
-  CuratedModel,
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
-  ProviderAuthStatusInfo,
   ProviderCapabilities,
-  ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
-import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
-import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
+import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
 import { fetchRemoteModelList, type RemoteModel } from './shared/model-list.js';
-import {
-  mergeDiscoveredModels,
-  ProviderDiscoveryCache,
-  providerDiscoveryFingerprint,
-} from './shared/discovery-cache.js';
+import { mergeDiscoveredModels, providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { deepseekBalances } from './deepseek-balance.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
-import { fetchUsageJson } from './shared/usage-request.ts';
 
-export class DeepSeekProvider implements Provider {
+export class DeepSeekProvider extends CuratedModelsProvider implements Provider {
   readonly id = 'deepseek';
   readonly displayName = 'DeepSeek';
+  protected readonly missingKeyMessage = 'Set DEEPSEEK_API_KEY to enable DeepSeek models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -71,105 +63,19 @@ export class DeepSeekProvider implements Provider {
     },
   ];
 
-  private credentials: ProviderCredentials | null = null;
-  private curatedModels: CuratedModel[] | undefined;
-  private credentialsVersion = 0;
-  private credentialSignature: string | undefined;
-  private readonly probeCache = new Map<string, { at: number; result: Promise<void> }>();
-  private readonly discoveryCache = new ProviderDiscoveryCache();
-  private static readonly PROBE_TTL_MS = 30_000;
   private static readonly DISCOVERED_MODEL_CONTEXT_WINDOW = 128_000;
 
-  constructor(
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly fetchImpl: typeof fetch = fetch
-  ) {}
-
-  setCredentials(credentials: ProviderCredentials): void {
-    const signature = JSON.stringify(credentials);
-    if (signature !== this.credentialSignature) {
-      this.credentialsVersion++;
-      this.probeCache.clear();
-      this.clearModelCache();
-    }
-    this.credentialSignature = signature;
-    this.credentials = credentials;
+  protected envApiKey(): string | undefined {
+    return this.env.DEEPSEEK_API_KEY;
   }
 
-  clearModelCache(): void {
-    this.discoveryCache.clear();
-  }
-
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
-  }
-
-  getApiKey(): string | undefined {
-    return (
-      this.env.DEEPSEEK_API_KEY ||
-      (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
+  getUsage(): Promise<ProviderUsageResult> {
+    return this.readUsage(
+      async (apiKey) => [
+        await this.fetchUsage(DeepSeekProvider.BALANCE_URL, { Authorization: `Bearer ${apiKey}` }),
+      ],
+      (payload) => ({ windows: [], balances: deepseekBalances(payload) })
     );
-  }
-
-  isAvailable(): boolean {
-    return !!this.getApiKey();
-  }
-
-  async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
-    const apiKey = this.getApiKey();
-    return applyRecordedFailureToAuthStatus(this.id, {
-      isAuthenticated: !!apiKey,
-      method: 'api_key',
-      credentialVersion: this.credentialsVersion,
-      error: apiKey ? undefined : 'Set DEEPSEEK_API_KEY to enable DeepSeek models.',
-    });
-  }
-
-  async getUsage(): Promise<ProviderUsageResult> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('DeepSeek API key not configured');
-    const credentialsVersion = this.credentialsVersion;
-    const payload = await fetchUsageJson({
-      url: DeepSeekProvider.BALANCE_URL,
-      headers: { Authorization: `Bearer ${apiKey}` },
-      providerName: 'DeepSeek',
-      fetchImpl: this.fetchImpl,
-    });
-    if (credentialsVersion !== this.credentialsVersion) {
-      throw new Error('DeepSeek API key changed while reading the usage.');
-    }
-    if (payload === null) {
-      return { supported: false, provider: this.id, reason: 'not_supported' };
-    }
-    return {
-      supported: true,
-      provider: this.id,
-      windows: [],
-      balances: deepseekBalances(payload),
-    };
-  }
-
-  private async verifyCredentials(baseUrl: string, apiKey: string, model: string): Promise<void> {
-    const cacheKey = `${baseUrl}::${apiKey}::${model}`;
-    const cached = this.probeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < DeepSeekProvider.PROBE_TTL_MS) {
-      await cached.result;
-      return;
-    }
-    const result = probeAnthropicCompatCredentials({
-      baseUrl,
-      apiKey,
-      model,
-      providerName: 'DeepSeek',
-      fetchImpl: this.fetchImpl,
-    })
-      .then(() => undefined)
-      .catch((err) => {
-        this.probeCache.delete(cacheKey);
-        throw err;
-      });
-    this.probeCache.set(cacheKey, { at: Date.now(), result });
-    await result;
   }
 
   async getModels(): Promise<ModelInfo[]> {
@@ -182,46 +88,19 @@ export class DeepSeekProvider implements Provider {
     } catch {
       models = this.mergeCuratedModels(DeepSeekProvider.MODELS);
     }
-    await this.verifyCredentials(
-      DeepSeekProvider.BASE_URL,
+    await this.verifyCredentials({
+      baseUrl: DeepSeekProvider.BASE_URL,
       apiKey,
-      this.getModelForTier('opus') ?? DeepSeekProvider.DEFAULT_MODEL
-    );
+      model: this.getModelForTier('opus') ?? DeepSeekProvider.DEFAULT_MODEL,
+    });
     return models;
   }
 
-  setCuratedModels(models: CuratedModel[] | undefined): void {
-    this.curatedModels = models;
-  }
-
-  isCuratedModelVisible(modelId: string): boolean {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    return !discovered?.length || discovered.some((model) => model.id === modelId);
-  }
-
   getCachedModels(): ModelInfo[] | null {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    if (discovered?.length) return discovered;
-    if (!this.curatedModels?.length) return null;
-    return this.mergeCuratedModels(DeepSeekProvider.MODELS);
+    return this.cachedModels(DeepSeekProvider.MODELS);
   }
 
-  private mergeCuratedModels(models: ModelInfo[]): ModelInfo[] {
-    if (!this.curatedModels?.length) return models;
-    const merged = [...models];
-    const present = new Set(merged.map((model) => model.id));
-    for (const curated of this.curatedModels) {
-      if (!this.ownsModel(curated.id)) continue;
-      const info = this.toRemoteModelInfo({ id: curated.id, name: curated.name });
-      if (info && !present.has(info.id)) {
-        merged.push(info);
-        present.add(info.id);
-      }
-    }
-    return merged;
-  }
-
-  private discoveryFingerprint(): string {
+  protected discoveryFingerprint(): string {
     return providerDiscoveryFingerprint({
       baseUrl: DeepSeekProvider.MODEL_LIST_URL,
       credentialKey: this.getApiKey(),
@@ -276,7 +155,7 @@ export class DeepSeekProvider implements Provider {
     return this.mergeCuratedModels(discovered);
   }
 
-  private toRemoteModelInfo(model: RemoteModel): ModelInfo {
+  protected toRemoteModelInfo(model: RemoteModel): ModelInfo {
     const staticModel = DeepSeekProvider.MODELS.find(
       (candidate) => candidate.id === DeepSeekProvider.resolveModelId(model.id)
     );

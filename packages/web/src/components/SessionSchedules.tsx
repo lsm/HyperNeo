@@ -52,6 +52,8 @@ function everyText(ms: number) {
   return t('schedules.every', { minutes });
 }
 function cadenceText(row: SessionScheduleView, inWorkTab = false) {
+  if (inWorkTab && row.cadence.kind === 'once' && row.cadence.at === row.nextRunAt)
+    return t('schedules.once');
   if (inWorkTab && row.cadence.kind === 'cron') {
     const daily = /^(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(row.cadence.cron);
     if (daily) {
@@ -276,6 +278,58 @@ const resumeSchedule = (superpipe({})('web.schedule.session.resume') as Pipeline
   confirmed?: number
 ) => Promise<ChangeResult | Confirmation>;
 
+const order = ['attention', 'waiting', 'today', 'tomorrow', 'later', 'paused', 'finished'] as const;
+type Section = (typeof order)[number];
+const unresolved = new Set([
+  'skipped_delivery_unconfirmed',
+  'target_gone',
+  'source_gone',
+  'skipped_needs_you',
+  'skipped_budget',
+  'failed',
+]);
+
+function statusSection(row: SessionScheduleView) {
+  if (row.lastOutcome && unresolved.has(row.lastOutcome)) return 'attention';
+  if (row.status === 'done') return 'finished';
+  if (row.status === 'paused') return 'paused';
+  return null;
+}
+
+function scheduleSections(rows: SessionScheduleView[], now: number) {
+  const day = new Date(now);
+  const midnight = (offset: number) =>
+    new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset).getTime();
+  const today = midnight(0);
+  const tomorrow = midnight(1);
+  const later = midnight(2);
+  const section = (row: SessionScheduleView): Section => {
+    const key = statusSection(row);
+    if (key) return key;
+    if (row.nextRunAt === null) return 'attention';
+    if (row.lastOutcome === 'skipped_busy' || row.nextRunAt < today) return 'waiting';
+    return row.nextRunAt < tomorrow ? 'today' : row.nextRunAt < later ? 'tomorrow' : 'later';
+  };
+  const buckets = new Map<Section, SessionScheduleView[]>();
+  for (const row of rows) {
+    const key = section(row);
+    const items = buckets.get(key);
+    if (items) items.push(row);
+    else buckets.set(key, [row]);
+  }
+  return order.flatMap((key) => {
+    const items = buckets.get(key);
+    if (!items) return [];
+    const collapsible = key === 'paused' || key === 'finished';
+    items.sort((a, b) =>
+      collapsible
+        ? (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0)
+        : (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity)
+    );
+    return [{ key, collapsible, items }];
+  });
+}
+
 function ScheduleStrip({
   sessionId,
   readonly,
@@ -294,6 +348,8 @@ function ScheduleStrip({
   const [version, setVersion] = useState(0);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
+  const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
+  useVisibleTick(60_000, owned);
   const refresh = useActivityRefresh({
     kind: 'schedule',
     match: (mark) =>
@@ -320,6 +376,11 @@ function ScheduleStrip({
           ? current
           : null
       );
+      const current = schedules.find((row) => row.id === history);
+      const key = current && statusSection(current);
+      if (key === 'paused' || key === 'finished') {
+        setExpanded((prev) => ({ ...prev, [key]: true }));
+      }
       setRows(schedules);
       setLoading(false);
       setVersion((value) => value + 1);
@@ -349,6 +410,12 @@ function ScheduleStrip({
         return;
       }
       if (!result.ok) throw new Error(result.reason);
+      if (
+        owned &&
+        row.status === 'active' &&
+        statusSection({ ...row, status: 'paused' }) === 'paused'
+      )
+        setExpanded((prev) => ({ ...prev, paused: true }));
       if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
       setError(errorText(cause));
@@ -400,79 +467,113 @@ function ScheduleStrip({
         {!loading && !error && !rows.length && (
           <NeoWorkEmpty icon="clock" title={t('schedules.empty')} hint={t('schedules.emptyHint')} />
         )}
-        <ul class="space-y-2">
-          {rows.map((row) => (
-            <li
-              key={row.id}
-              data-schedule={row.id}
-              class="rounded-xl border border-line bg-surface px-3 py-3"
-            >
-              <div class="flex items-start justify-between gap-2">
-                <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
-                <div class="min-w-0 flex-1 break-words font-medium text-fg">
-                  {row.sourceLabel ?? t('schedules.unavailable')}
-                  <p class="mt-1 text-xs font-normal text-fg-muted">
-                    {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
-                      <>{factLabel('kind', row.sourceKind)} · </>
-                    )}
-                    {cadenceText(row, true)}
-                  </p>
-                </div>
-                {row.status !== 'done' &&
-                  row.target.adapter === 'hyperneo' &&
-                  row.target.id === sessionId &&
-                  !row.target.daemon && (
-                    <button
-                      type="button"
-                      class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
-                      disabled={readonly || loading || !!busy}
-                      onClick={() => void change(row)}
-                    >
-                      {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
-                    </button>
-                  )}
-              </div>
-              <button
-                type="button"
-                aria-label={t('schedules.runHistoryFor', {
-                  title: row.sourceLabel ?? t('schedules.unavailable'),
-                })}
-                aria-expanded={history === row.id}
-                class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
-                onClick={() => setHistory(history === row.id ? null : row.id)}
-              >
-                <span class="flex flex-wrap gap-x-3 gap-y-1 pl-4">
-                  <span>{factLabel('status', row.status)}</span>
-                  {row.nextRunAt !== null && (
-                    <span>
-                      {t('schedules.next')} <RunTime at={row.nextRunAt} />
-                    </span>
-                  )}
-                  {row.lastRunAt !== null && (
-                    <span>
-                      {t('schedules.last')} <RunTime at={row.lastRunAt} />
-                    </span>
-                  )}
-                  {row.lastOutcome && (
-                    <span>
-                      {row.lastOutcome.startsWith('skipped_')
-                        ? t('schedules.skipped')
-                        : factLabel('outcome', row.lastOutcome)}
-                      {row.lastSkipReason && <> · {factLabel('reason', row.lastSkipReason)}</>}
-                    </span>
-                  )}
-                </span>
-                <NeoIcon
-                  name="chevron"
-                  class={`!h-4 !w-4 ${history === row.id ? '' : 'rotate-180'}`}
-                />
-              </button>
-              {history === row.id && (
-                <ScheduleRunHistory key={row.id} scheduleId={row.id} version={version} />
+        {scheduleSections(rows, Date.now()).map(({ key, collapsible, items }) => {
+          const open = !collapsible || expanded[key] === true;
+          const label = t(`schedules.section.${key}`) + ' · ' + items.length;
+          return (
+            <section key={key} class="mb-4">
+              {collapsible ? (
+                <button
+                  type="button"
+                  aria-expanded={open}
+                  class="flex min-h-10 w-full items-center gap-2 text-xs font-medium text-fg-muted hover:text-fg"
+                  onClick={() => {
+                    if (open && items.some((row) => row.id === history)) setHistory(null);
+                    setExpanded((prev) => ({ ...prev, [key]: !open }));
+                  }}
+                >
+                  {label}
+                  <NeoIcon name="chevron" class={`!h-3 !w-3 ${open ? '' : 'rotate-180'}`} />
+                </button>
+              ) : (
+                <h3
+                  class={`mb-2 text-xs font-medium ${key === 'attention' ? 'text-danger' : 'text-fg-muted'}`}
+                >
+                  {label}
+                </h3>
               )}
-            </li>
-          ))}
-        </ul>
+              {open && (
+                <ul class="space-y-2">
+                  {items.map((row) => (
+                    <li
+                      key={row.id}
+                      data-schedule={row.id}
+                      class="rounded-xl border border-line bg-surface px-3 py-3"
+                    >
+                      <div class="flex items-start justify-between gap-2">
+                        <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
+                        <div class="min-w-0 flex-1 break-words font-medium text-fg">
+                          {row.sourceLabel ?? t('schedules.unavailable')}
+                          <p class="mt-1 text-xs font-normal text-fg-muted">
+                            {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
+                              <>{factLabel('kind', row.sourceKind)} · </>
+                            )}
+                            {cadenceText(row, true)}
+                          </p>
+                        </div>
+                        {row.status !== 'done' &&
+                          row.target.adapter === 'hyperneo' &&
+                          row.target.id === sessionId &&
+                          !row.target.daemon && (
+                            <button
+                              type="button"
+                              class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
+                              disabled={readonly || loading || !!busy}
+                              onClick={() => void change(row)}
+                            >
+                              {row.status === 'active'
+                                ? t('schedules.pause')
+                                : t('schedules.resume')}
+                            </button>
+                          )}
+                      </div>
+                      <button
+                        type="button"
+                        aria-label={t('schedules.runHistoryFor', {
+                          title: row.sourceLabel ?? t('schedules.unavailable'),
+                        })}
+                        aria-expanded={history === row.id}
+                        class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
+                        onClick={() => setHistory(history === row.id ? null : row.id)}
+                      >
+                        <span class="flex flex-wrap gap-x-3 gap-y-1 pl-4">
+                          <span>{factLabel('status', row.status)}</span>
+                          {row.nextRunAt !== null && (
+                            <span>
+                              {t('schedules.next')} <RunTime at={row.nextRunAt} />
+                            </span>
+                          )}
+                          {row.lastRunAt !== null && (
+                            <span>
+                              {t('schedules.last')} <RunTime at={row.lastRunAt} />
+                            </span>
+                          )}
+                          {row.lastOutcome && (
+                            <span>
+                              {row.lastOutcome.startsWith('skipped_')
+                                ? t('schedules.skipped')
+                                : factLabel('outcome', row.lastOutcome)}
+                              {row.lastSkipReason && (
+                                <> · {factLabel('reason', row.lastSkipReason)}</>
+                              )}
+                            </span>
+                          )}
+                        </span>
+                        <NeoIcon
+                          name="chevron"
+                          class={`!h-4 !w-4 ${history === row.id ? '' : 'rotate-180'}`}
+                        />
+                      </button>
+                      {history === row.id && (
+                        <ScheduleRunHistory key={row.id} scheduleId={row.id} version={version} />
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          );
+        })}
       </section>
     );
   return (

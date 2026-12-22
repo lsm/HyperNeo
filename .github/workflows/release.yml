@@ -240,6 +240,10 @@ jobs:
       - name: Compile binary
         run: bun build --compile --compile-autoload-package-json --root=packages --target=${{ matrix.target }} --define 'process.env.HYPERNEO_BUILD_COMMIT="${{ github.sha }}"' ${{ matrix.external }} --outfile=dist/bin/${{ matrix.binary }} ${{ matrix.entry }} $(bun scripts/compiled-worker-entrypoints.ts)
 
+      - name: Verify compiled Mac embeddings
+        if: runner.os == 'macOS' && !matrix.daemon
+        run: bun .claude/skills/verify/compiled-embedding-load.ts "$RUNNER_TEMP/embedding-${{ github.run_attempt }}" ${{ matrix.target }}
+
       - name: Smoke test
         if: matrix.smoke
         run: bun run scripts/smoke-test.ts ./dist/bin/${{ matrix.binary }} ${{ matrix.daemon && '--daemon' || '' }}
@@ -350,7 +354,7 @@ jobs:
             librsvg2-dev \
             libssl-dev \
             libwebkit2gtk-4.1-dev \
-            libxdo-dev \
+            libxdo-dev libxi-dev libxtst-dev \
             patchelf \
             rpm \
             wget

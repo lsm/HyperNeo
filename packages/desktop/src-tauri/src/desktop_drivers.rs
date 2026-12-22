@@ -30,6 +30,9 @@ mod record;
 mod tabs;
 #[path = "desktop_target.rs"]
 mod target;
+#[path = "desktop_host.rs"]
+mod host;
+use host::{Request, CONTROL_READ};
 use locked_use::Call;
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -46,11 +49,10 @@ use std::{
 use tabs::profile;
 use tempfile::TempDir;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixListener,
     process::Command,
-    sync::{watch, Mutex, OwnedMutexGuard, Semaphore},
-    task::{JoinHandle, JoinSet},
+    sync::{watch, Mutex, OwnedMutexGuard},
+    task::JoinHandle,
     time::{timeout, timeout_at, Instant},
 };
 
@@ -77,7 +79,6 @@ pub(crate) fn inject_accept_failure() {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const CONTROL_READ: Duration = Duration::from_secs(3);
 const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"];
 /// Where the host keeps the todos the daemon ended, so a restarted host still refuses their calls.
 const ENDED_TODOS: &str = "ended-todos.json";
@@ -215,56 +216,11 @@ impl Drop for Settle<'_> {
         }
     }
 }
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct Request {
-    action: String,
-    #[serde(default)]
-    worker: String,
-    call_ids: Option<Vec<String>>,
-    work_dir: Option<PathBuf>,
-    tool: Option<String>,
-    arguments: Option<Value>,
-    instance: Option<Value>,
-    call_id: Option<String>,
-    approved_card: Option<String>,
-    step_plan: Option<Value>,
-    card_compare: Option<action_guard::CardCompare>,
-    dispatch_by_ms: Option<u64>,
-    /// What the approved clipboard card showed; sent by the daemon, never by the worker.
-    expected_change_count: Option<isize>,
-    destination: Option<PathBuf>,
-    /// Bundle ids the daemon's human approved for this worker's todo. A dispatch may act only on these.
-    apps: Option<Vec<String>>,
-    /// The todo this call works for, and every todo that may still use the desktop.
-    todo: Option<String>,
-    todos: Option<Vec<String>>,
-    /// Todos the daemon ended since it last confirmed them.
-    ended: Option<Vec<String>>,
-    /// The call's matter, and the apps the daemon recorded a payment method for in it.
-    matter: Option<String>,
-    payment_seen: Option<Vec<String>>,
-    /// What an approved payment card showed; the input is sent only while the page still shows it.
-    payment_facts: Option<Value>,
-    /// The effect the worker stated for its input, and the kind of card a human approved.
-    effect: Option<commitment::Effect>,
-    card_kind: Option<commitment::Card>,
-    /// Whole task: the sites each browser may act on, by bundle id; sent by the daemon, never by the worker.
-    task_grant: Option<BTreeMap<String, Vec<String>>>,
-}
-
 pub(crate) struct Control {
     drivers: Arc<Drivers>,
     task: StdMutex<Option<JoinHandle<()>>>,
     socket: PathBuf,
     lock: File,
-}
-
-#[derive(serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct Advert {
-    pid: u64,
-    started_at: u64,
 }
 
 /// The guardian ships as its own helper app so privacy settings show its name and icon.
@@ -453,98 +409,13 @@ impl Control {
             sightings: StdMutex::default(),
             ended: StdMutex::new(ended),
         });
-        let state = drivers.clone();
-        let task = tokio::spawn(async move {
-            let mut requests = JoinSet::new();
-            // Keep room at the control socket for a stop while dispatches wait on worker slots.
-            let work = Arc::new(Semaphore::new(16));
-            loop {
-                #[cfg(not(test))]
-                let accepted = listener.accept().await;
-                #[cfg(test)]
-                let accepted = if FAIL_NEXT_ACCEPT.swap(false, Ordering::Relaxed) {
-                    Err(std::io::Error::from(std::io::ErrorKind::ConnectionAborted))
-                } else {
-                    listener.accept().await
-                };
-                let (mut stream, _) = match accepted {
-                    Ok(connection) => connection,
-                    Err(error) => {
-                        log::warn!("Desktop control accept failed: {error}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                        continue;
-                    }
-                };
-                while requests.try_join_next().is_some() {}
-                if requests.len() >= 32 {
-                    let _ = timeout(
-                        Duration::from_secs(2),
-                        stream.write_all(b"{\"ok\": false, \"error\": \"desktop_busy\"}\n"),
-                    )
-                    .await;
-                    continue;
-                }
-                let state = state.clone();
-                let work = work.clone();
-                let read_by = Instant::now() + CONTROL_READ;
-                requests.spawn(async move {
-                    let authorized = peer_pid(&stream).is_some_and(|pid| state.authorized(pid));
-                    let (input, mut output) = stream.into_split();
-                    if !authorized {
-                        let _ = timeout(
-                            Duration::from_secs(2),
-                            output.write_all(b"{\"ok\": false, \"error\": \"not_daemon\"}\n"),
-                        )
-                        .await;
-                        return;
-                    }
-                    let mut line = String::new();
-                    let mut reader = BufReader::new(input.take(1 << 20));
-                    let read = timeout_at(read_by, reader.read_line(&mut line)).await;
-                    if !matches!(read, Ok(Ok(_))) {
-                        return;
-                    }
-                    let result = if !line.ends_with('\n') && line.len() == 1 << 20 {
-                        Err("request_too_large".into())
-                    } else if !line.ends_with('\n') {
-                        return;
-                    } else {
-                        match serde_json::from_str::<Request>(&line) {
-                            Ok(request) if matches!(request.action.as_str(), "cancelTurn" | "endTodos") => {
-                                state.request(request, read_by).await
-                            }
-                            Ok(request) => match work.try_acquire() {
-                                Ok(_permit) => {
-                                    // A daemon that closed the connection, or restarted, no longer waits for this call.
-                                    let key = request.call_id.clone().filter(|_| request.action == "dispatch").map(|id| (request.worker.clone(), id));
-                                    let run = state.request(request, read_by);
-                                    tokio::pin!(run);
-                                    let mut rest = [0u8; 1];
-                                    tokio::select! {
-                                        result = &mut run => result,
-                                        _ = reader.read(&mut rest), if key.is_some() => {
-                                            revoke(&mut state.calls.lock().unwrap(), key.unwrap(), Instant::now());
-                                            run.await
-                                        }
-                                    }
-                                }
-                                Err(_) => Err("desktop_busy".into()),
-                            },
-                            Err(error) => Err(error.into()),
-                        }
-                    };
-                    let response = match result {
-                        Ok(result) => json!({"ok": true, "result": result}),
-                        Err(error) => json!({"ok": false, "error": error.to_string()}),
-                    };
-                    let _ = timeout(
-                        Duration::from_secs(2),
-                        output.write_all(format!("{response}\n").as_bytes()),
-                    )
-                    .await;
-                });
+        let task = tokio::spawn(host::serve(drivers.clone(), async move || {
+            #[cfg(test)]
+            if FAIL_NEXT_ACCEPT.swap(false, Ordering::Relaxed) {
+                return Err(std::io::ErrorKind::ConnectionAborted.into());
             }
-        });
+            listener.accept().await.map(|(stream, _)| stream)
+        }));
         Ok(Some(Self {
             drivers,
             task: StdMutex::new(Some(task)),
@@ -618,36 +489,27 @@ fn peer_pid(stream: &tokio::net::UnixStream) -> Option<u32> {
     (read == 0 && pid > 1).then_some(pid as u32)
 }
 
-impl Drivers {
-    fn authorized(&self, peer: u32) -> bool {
-        if self
-            .sidecar
-            .lock()
-            .unwrap()
-            .as_ref()
-            .is_some_and(|child| child.id() == peer)
-        {
-            return true;
-        }
-        self.daemon(peer)
+impl host::Handler<tokio::net::UnixStream> for Drivers {
+    fn admit(&self, stream: &tokio::net::UnixStream) -> bool {
+        peer_pid(stream).is_some_and(|pid| self.authorized(pid))
     }
 
-    fn daemon(&self, peer: u32) -> bool {
-        let Ok(raw) = std::fs::read(&self.descriptor) else {
-            return false;
-        };
-        let Ok(advert) = serde_json::from_slice::<Advert>(&raw) else {
-            return false;
-        };
-        if advert.pid != u64::from(peer) {
-            return false;
-        }
-        let advertised = advert.started_at / 1000;
-        let Ok(process) = record::identity(peer) else {
-            return false;
-        };
-        process.seconds <= advertised && process.seconds + 60 >= advertised
+    async fn request(&self, request: Request, read_by: Instant) -> Result<Value> {
+        Drivers::request(self, request, read_by).await
     }
+
+    fn disconnected(&self, key: (String, String)) {
+        revoke(&mut self.calls.lock().unwrap(), key, Instant::now());
+    }
+}
+
+impl Drivers {
+    fn authorized(&self, peer: u32) -> bool {
+        host::authorized(peer, &self.sidecar, &self.descriptor, |pid| {
+            record::identity(pid).ok().map(|process| process.seconds)
+        })
+    }
+
     async fn request(&self, request: Request, read_by: Instant) -> Result<Value> {
         #[cfg(test)]
         let deadline = if request
@@ -1034,18 +896,10 @@ impl Drivers {
             observed = resolved["value"].clone();
             bundle = observed["bundle_id"].clone();
             class = resolved["value"]["class"].clone();
-            let in_scope = bundle.as_str().is_some_and(|id| {
-                request
-                    .apps
-                    .as_ref()
-                    .is_some_and(|apps| apps.iter().any(|app| app.eq_ignore_ascii_case(id)))
-            });
             let reason = if let Some(reason) = resolved["reason"].as_str() {
                 json!(reason)
-            } else if bundle == "io.hyperneo.app" {
-                json!("app_not_grantable")
-            } else if !in_scope {
-                json!("app_not_in_todo_scope")
+            } else if let Err(reason) = request.check_scope(&bundle) {
+                json!(reason)
             } else {
                 let requirement = resolved["value"]["requirement"]
                     .as_str()
@@ -1461,12 +1315,7 @@ impl Drivers {
                     let aims = request.approved_card.is_none();
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
                     let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
-                    let paid_site = request.payment_facts.as_ref()
-                        .filter(|_| request.card_kind == Some(commitment::Card::Payment))
-                        .and_then(|facts| commitment::https_origin(facts["address"].as_str()?));
-                    let sites: Option<Vec<String>> = request.task_grant.iter().flatten()
-                        .find(|(app, _)| bundle.as_str().is_some_and(|id| app.eq_ignore_ascii_case(id)))
-                        .map(|(_, sites)| sites.iter().cloned().chain(paid_site).collect());
+                    let sites = request.sites(&bundle);
                     let sites = sites.as_deref();
                     let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
                     if let Some(args) = arguments.as_ref() {
@@ -1495,7 +1344,7 @@ impl Drivers {
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(active, args, approval.as_ref(), request.card_compare, facts, by).await {
+                        if let Err(reason) = action_guard::revision(&mut active.channel, &mut active.views, args, approval.as_ref(), request.card_compare, facts, by).await {
                             acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
@@ -1678,7 +1527,7 @@ impl Drivers {
                                 if (request.approved_card.is_some() || used_step)
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
                                 {
-                                    action_guard::revision(active, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                    action_guard::revision(&mut active.channel, &mut active.views, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_some() && !used_step {
                                     return Ok(());
@@ -2275,6 +2124,136 @@ impl Drivers {
 #[cfg(test)]
 mod peer_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shared_loop_checks_each_stream_before_dispatch() {
+        use tokio::io::{duplex, AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+
+        struct Handler(std::sync::atomic::AtomicUsize);
+        impl host::Handler<DuplexStream> for Handler {
+            fn admit(&self, _: &DuplexStream) -> bool {
+                self.0.fetch_add(1, Ordering::Relaxed) == 1
+            }
+
+            async fn request(&self, request: Request, _: Instant) -> Result<Value> {
+                assert_eq!(self.0.load(Ordering::Relaxed), 2);
+                Ok(json!(request.action))
+            }
+
+            fn disconnected(&self, _: (String, String)) {
+                panic!("build requests cannot revoke calls")
+            }
+        }
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let handler = Arc::new(Handler(Default::default()));
+        let task = tokio::spawn(host::serve(handler, async move || {
+            Ok(rx.recv().await.unwrap())
+        }));
+        for expected in [json!({"ok": false, "error": "not_daemon"}),
+                         json!({"ok": true, "result": "build"})] {
+            let (mut client, stream) = duplex(256);
+            client.write_all(b"{\"action\":\"build\"}\n").await.unwrap();
+            tx.send(stream).await.unwrap();
+            let mut line = String::new();
+            timeout(Duration::from_secs(2), BufReader::new(client).read_line(&mut line))
+                .await.unwrap().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), expected);
+        }
+        task.abort();
+    }
+
+    #[test]
+    fn shared_grants_bind_the_app_to_the_todo_and_verified_identity() {
+        let request: host::Request = serde_json::from_value(json!({
+            "action": "dispatch", "apps": ["Editor"], "taskGrant": {"EDITOR": ["https://example.org"]}
+        })).unwrap();
+        assert_eq!(request.check_scope(&json!("editor")), Ok(()));
+        assert_eq!(request.check_scope(&json!("other")), Err("app_not_in_todo_scope"));
+        assert_eq!(request.check_scope(&json!("io.hyperneo.app")), Err("app_not_grantable"));
+        assert_eq!(request.sites(&json!("editor")).unwrap(), ["https://example.org"]);
+        assert!(request.sites(&json!("other")).is_none());
+
+        let stored = |account: &str, app: &str| Ok((account, app) == ("all\nverified", "editor"));
+        assert_eq!(host::check_grant("editor", "verified", false, stored), Ok(()));
+        assert_eq!(host::check_grant("editor", "changed", false, stored), Err("app_action_not_authorized"));
+        assert_eq!(host::check_grant("editor", "verified", true, |_, _| Err("guards_unavailable")), Err("guards_unavailable"));
+        let wildcard = |account: &str, app: &str| Ok(account == "*" && app == "*");
+        assert_eq!(host::check_grant("editor", "verified", false, wildcard), Err("app_action_not_authorized"));
+        assert_eq!(host::check_grant("editor", "verified", true, wildcard), Ok(()));
+    }
+
+    #[test]
+    fn shared_request_keeps_todo_scope_and_rejects_peer_claims() {
+        let mut body = json!({
+            "action": "dispatch", "worker": "worker-a", "todo": "one",
+            "todos": ["one"], "apps": ["editor"], "cardCompare": "values"
+        });
+        let request: host::Request = serde_json::from_value(body.clone()).unwrap();
+        assert_eq!(request.todo.as_deref(), Some("one"));
+        assert_eq!(request.todos.unwrap(), ["one"]);
+        assert_eq!(request.apps.unwrap(), ["editor"]);
+        assert!(matches!(request.card_compare, Some(host::CardCompare::Values)));
+        body["peer"] = json!(42);
+        assert!(serde_json::from_value::<host::Request>(body).is_err());
+    }
+
+    #[test]
+    fn shared_peer_requires_matching_pid_and_process_start() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("runtime.json");
+        let sidecar = StdMutex::new(None);
+        std::fs::write(&path, br#"{"pid":42,"startedAt":160999}"#).unwrap();
+        let accepted = |pid, seconds| {
+            host::authorized(pid, &sidecar, &path, |observed| {
+                assert_eq!(observed, 42);
+                seconds
+            })
+        };
+        assert!(accepted(42, Some(100)));
+        assert!(accepted(42, Some(160)));
+        assert!(!accepted(42, Some(99)));
+        assert!(!accepted(42, Some(161)));
+        assert!(!accepted(42, None));
+        assert!(!accepted(43, Some(100)));
+        std::fs::write(&path, b"{}").unwrap();
+        assert!(!accepted(42, Some(100)));
+    }
+
+    #[tokio::test]
+    async fn private_worker_stdio_checks_version_and_round_trips() {
+        let dir = tempfile::tempdir().unwrap();
+        let binary = dir.path().join("worker");
+        std::fs::write(&binary, r#"#!/usr/bin/python3
+import json, os, sys
+assert sys.argv[1:3] == ["__private-worker", "--generation"] and len(sys.argv) == 4
+for index, line in enumerate(sys.stdin):
+    req = json.loads(line)
+    assert req["generation"] == sys.argv[3] and req["request_id"] == index
+    assert req["protocol_version"] == 1
+    if index == 0:
+        assert req["operation"] == "initialize"
+        result = {"metadata": {"driver_version": os.environ["VERSION"]}}
+    else:
+        assert req["operation"] == "call"
+        result = {"tool": req["name"]}
+    print(json.dumps(dict(protocol_version=1, request_id=index, generation=sys.argv[3],
+                          ok=True, completion="completed", result=result)), flush=True)
+"#).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let open = async |version: &str| { channel::Channel::open_stdio(&binary, &[("VERSION", version)]).await };
+        assert!(matches!(open("0.83.0").await, Err(e) if e.to_string() == "Driver version validation failed"));
+        let mut worker = open("0.77.0").await.unwrap();
+        assert_eq!(worker.call("list_windows", None).await.unwrap()["tool"], "list_windows");
+        let by = Instant::now() + Duration::from_secs(2);
+        let mut views = BTreeMap::new();
+        let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
+        assert_eq!(action_guard::revision(&mut worker, &mut views, &mut args, None, None, None, by).await, Err("stale_revision"));
+        assert_eq!(action_guard::preflight(&mut worker, "type_text", &json!({"text":"send\n"}), by, None).await, Err("action_needs_card"));
+        worker.close().await.unwrap();
+        assert!(!worker.running());
+    }
+
     #[test]
     fn system_panel_notice_does_not_disclose_or_target_the_panel() {
         let listing = json!({

@@ -16,7 +16,6 @@ import { NON_DELEGATING_GENERAL_AGENT } from '../../../../src/lib/agent/non-dele
 import { LONG_HORIZON_SCHEDULING_GUARDRAIL } from '../../../../src/lib/agents/long-horizon-tools.ts';
 import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents.ts';
 import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '../../../helpers/system-contracts.ts';
-import { SECURITY_AGENT_SYSTEM_PROMPT } from '../../../../src/lib/github/prompts/security-prompt.ts';
 import { buildPromptTooLongContinueNag } from '../../../../src/lib/session/prompt-too-long-recovery.ts';
 import { buildTitleGenerationPrompt } from '../../../../src/lib/session/session-lifecycle.ts';
 import {
@@ -85,7 +84,6 @@ const GOLDEN: Record<string, string> = {
   QA_SYSTEM_CONTRACT: '7075de8fef82bd84a06c5345c2b5ed6118e374709ca6ca8ef3d5ec1563e0e2bc',
   REVIEWER_SYSTEM_CONTRACT: '5a357b5ad027c15d6e8ae262c28a1192cf3ee4f58e4026bba86549062861912c',
   COORDINATOR_PROMPT: '28f30cf29ed5764a703a90029dc468c5e905dc8eb057abf1779e3e5ce9e25487',
-  GITHUB_SECURITY_SYSTEM_PROMPT: '486aff88bf9a9c66ac69abe074270c5c538a1433c81dc126228f97de5f65c9bd',
   SUBAGENT_CODER_PROMPT: '5f01cfb2266c6f8a2d154da7aea4162e2297236545bcad2248447a974d6a1dac',
   SUBAGENT_DEBUGGER_PROMPT: '844cd806780d789b9d24466d7157be365e87a55064fa1108681ec7510b12aed1',
   SUBAGENT_REVIEWER_PROMPT: '3d62ec5b500028f9513df1c9d4cd6dad24a8e956026a12969fc59c7117c76d8d',
@@ -148,7 +146,6 @@ const VALUES: Record<string, string> = {
   POST_APPROVAL_COMPLETION_INSTRUCTIONS,
   PROMPT_TOO_LONG_CONTINUE_NAG: buildPromptTooLongContinueNag(),
   TITLE_GENERATION_PROMPT: buildTitleGenerationPrompt('').slice(0, -1),
-  GITHUB_SECURITY_SYSTEM_PROMPT: SECURITY_AGENT_SYSTEM_PROMPT,
 };
 
 describe('prompt extraction golden hashes', () => {

@@ -5,7 +5,6 @@ import type {
   QuestionDraftResponse,
   Session,
 } from '@hyperneo/shared';
-import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { Database } from '../../storage/database.ts';
 import type {
   CanUseTool,
@@ -22,7 +21,6 @@ export interface AskUserQuestionHandlerContext {
   readonly session: Session;
   readonly db: Database;
   readonly stateManager: ProcessingStateManager;
-  readonly internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   readonly messageQueue: MessageQueue;
   ensureQueryStarted?(): Promise<void>;
 }
@@ -83,7 +81,7 @@ export class AskUserQuestionHandler {
     attemptToken: { isLive(): boolean },
     inputOrigin?: QuestionInputOriginSource
   ): Promise<PermissionResult> {
-    const { session, stateManager, internalEventBus } = this.ctx;
+    const { stateManager } = this.ctx;
 
     const askInput = input as unknown as AskUserQuestionInput;
     const isHook = viaChannel === 'pre_tool_use_hook';
@@ -125,20 +123,6 @@ export class AskUserQuestionHandler {
       this.logger.info(
         `AskUserQuestion ${toolUseID}: consuming queued answer (behavior=${queued.behavior})`
       );
-      void internalEventBus
-        .publish('question.injected_as_tool_result', {
-          sessionId: session.id,
-          toolUseId: toolUseID,
-          mode: queued.behavior === 'allow' ? 'submitted' : 'cancelled',
-          via: viaChannel,
-        })
-        .catch((publishError: unknown) => {
-          this.logger.warn(
-            `AskUserQuestion ${toolUseID}: question.injected_as_tool_result publish failed (${
-              publishError instanceof Error ? publishError.message : String(publishError)
-            })`
-          );
-        });
       return merged;
     }
 
@@ -253,19 +237,6 @@ export class AskUserQuestionHandler {
         await this.rollbackStaleWaitingState(toolUseID);
       }
       return pending;
-    }
-
-    try {
-      await internalEventBus.publish('question.asked', {
-        sessionId: session.id,
-        pendingQuestion,
-      });
-    } catch (publishError) {
-      this.logger.warn(
-        `AskUserQuestion ${toolUseID}: question.asked publish failed (${
-          publishError instanceof Error ? publishError.message : String(publishError)
-        })`
-      );
     }
 
     return pending;
@@ -583,7 +554,7 @@ export class AskUserQuestionHandler {
   async markQuestionOrphaned(
     telemetryReason: 'agent_session_terminated' | 'rehydrate_failed' = 'agent_session_terminated'
   ): Promise<boolean> {
-    const { stateManager, internalEventBus, session } = this.ctx;
+    const { stateManager } = this.ctx;
     const currentState = stateManager.getState();
     if (currentState.status !== 'waiting_for_input') {
       return false;
@@ -608,20 +579,6 @@ export class AskUserQuestionHandler {
     this.queuedAnswers.delete(pendingQuestion.toolUseId);
 
     await stateManager.setIdle();
-
-    try {
-      await internalEventBus.publish('question.orphaned', {
-        sessionId: session.id,
-        toolUseId: pendingQuestion.toolUseId,
-        reason: telemetryReason,
-      });
-    } catch (publishError) {
-      this.logger.warn(
-        `AskUserQuestion ${pendingQuestion.toolUseId}: question.orphaned publish failed (${
-          publishError instanceof Error ? publishError.message : String(publishError)
-        })`
-      );
-    }
 
     this.logger.info(
       `AskUserQuestion ${pendingQuestion.toolUseId} orphaned (telemetryReason=${telemetryReason}); UI card cleaned up`
@@ -678,7 +635,7 @@ export class AskUserQuestionHandler {
     pendingQuestion: PendingUserQuestion,
     result: PermissionResult
   ): Promise<void> {
-    const { stateManager, internalEventBus, session, messageQueue, ensureQueryStarted } = this.ctx;
+    const { stateManager, messageQueue, ensureQueryStarted } = this.ctx;
 
     this.queuedAnswers.set(toolUseId, result);
 
@@ -697,20 +654,6 @@ export class AskUserQuestionHandler {
               {},
           })
         : result.message;
-
-    const mode: 'submitted' | 'cancelled' = result.behavior === 'allow' ? 'submitted' : 'cancelled';
-
-    try {
-      await internalEventBus.publish('question.injected_as_tool_result', {
-        sessionId: session.id,
-        toolUseId,
-        mode,
-        via: 'tool_result',
-      });
-    } catch (publishError) {
-      stateManager.releaseIdleWaiters();
-      throw publishError;
-    }
 
     if (!ensureQueryStarted) {
       this.logger.warn(

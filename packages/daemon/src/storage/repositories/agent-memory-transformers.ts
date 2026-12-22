@@ -1,3 +1,4 @@
+import { loadTransformersRuntime } from '../../lib/runtime-transformers.ts';
 import { getDataDir } from '../../lib/data-dir.ts';
 import { Logger } from '../../lib/logger.ts';
 import { access, constants, mkdir, readFile, rename, unlink } from 'node:fs/promises';
@@ -193,7 +194,7 @@ export function resetAgentMemoryEmbedderStateForTests(): void {
 }
 
 function loadTransformers(): Promise<TransformersModule> {
-  modulePromise ??= import('@huggingface/transformers').then((transformers) => {
+  modulePromise ??= loadTransformersRuntime().then((transformers) => {
     configureTransformersEnv(transformers.env, DEFAULT_TRANSFORMERS_CACHE_DIR);
     return transformers;
   });

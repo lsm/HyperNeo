@@ -104,6 +104,7 @@ export function registerSessionGoalOperations(
     (job) =>
       runGoalRoundStart(job, {
         rounds,
+        releaseSession,
         sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
         workspacePath: (owner) =>
           (owner && context.deps.db.getSession(owner)?.workspacePath) ||
@@ -168,7 +169,7 @@ export function registerSessionGoalOperations(
     context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined);
   return createSessionGoalOperations({
     goals,
-    askLink: new NeoGoalAskLink(asks, neoSession),
+    askLink: new NeoGoalAskLink(asks, neoSession, context.neoPacks),
     cardSync: { store: asks, jobs: new JobQueueRepository(db), db, changed: context.neoChanged },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,

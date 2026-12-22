@@ -282,7 +282,6 @@ export interface AgentRuntimeGateway {
   interrupt(sessionId: string, reason?: string): Promise<RuntimeInterruptResult>;
   updateConfig(sessionId: string, patch: RuntimeConfigPatch): Promise<RuntimeConfigResult>;
   getStatus(sessionId: string): Promise<AgentRuntimeStatus>;
-  listRuntimeMcpServers(sessionId: string): Promise<RuntimeMcpServerInventory>;
   stopSession(sessionId: string): Promise<void>;
 }
 ```
@@ -332,7 +331,6 @@ The gateway should expose fabric commands and events over time:
 | `agentRuntime.messages.search` | query | Search persisted message history across sessions. |
 | `agentRuntime.session.export` | query | Export a session transcript in supported formats. |
 | `agentRuntime.message.output.remove` | command | Remove noisy persisted tool output while preserving message history. |
-| `agentRuntime.mcpServers.list` | query | Read runtime-attached MCP servers visible to tool panels. |
 | `agentRuntime.session.mcp.list` | query | Read effective configured MCP entries and skill linkage for a session. |
 | `agentRuntime.agentMemory.write` | command | Store an agent-memory item for memory management/debug callers. |
 | `agentRuntime.agentMemory.search` | query | Search agent memory entries by query/scope. |
@@ -347,7 +345,6 @@ The gateway should expose fabric commands and events over time:
 | `agentRuntime.capabilities.resolve` | query | Validate runtime/provider/model compatibility. |
 | `agentRuntime.event.stream` | event | Normalized output, tool, status, and error events. |
 | `agentRuntime.context.updated` | event | Fast context-window/context-source update for chat indicators. |
-| `agentRuntime.retryAttempt` | event | Runtime retry-attempt state for SDK retry UI. |
 
 The session collection contracts preserve top-level chat lifecycle RPCs while runtime execution moves
 behind Agent Runtime. The compatibility gateway maps `session.create`, `session.list`, `session.get`,
@@ -364,13 +361,12 @@ contracts until the chat view and session collection stores migrate. `agent.getS
 alias for `agentRuntime.session.agentState.get` so callers that subscribe to `agent.state` can still
 hydrate the initial processing snapshot before moving to the unified state contract.
 
-Session-scoped event aliases must also survive cleanup until the chat store migrates. `context.updated`
-maps to `agentRuntime.context.updated` for fast context indicator refreshes, and
-`session.retryAttempt` maps to `agentRuntime.retryAttempt` for SDK retry-attempt UI state. These aliases
+The session-scoped `context.updated` event must also survive cleanup until the chat store migrates. It
+maps to `agentRuntime.context.updated` for fast context indicator refreshes. This alias
 can later collapse into `agentRuntime.event.stream` only after the client has typed reducers for the
 equivalent event payloads.
 
-`agentRuntime.mcpServers.list` preserves the current `session.listRuntimeMcpServers` surface. It returns in-process runtime SDK MCP servers and Space/task tool servers attached to the selected session; it should not be folded into coarse status if tool panels need names, scopes, and capability metadata without polling the full runtime state. `agentRuntime.session.mcp.list` separately preserves `session.mcp.list`, which returns effective configured MCP entries, enablement state, and skill linkage for the selected session. `agentRuntime.session.skillMcpServers.list` preserves `session.getSkillMcpServers` for diagnostics and online MCP verification that need the raw SDK server configs injected by enabled skill-backed AppMcpServers.
+`agentRuntime.session.mcp.list` preserves `session.mcp.list`, which returns effective configured MCP entries, enablement state, and skill linkage for the selected session. `agentRuntime.session.skillMcpServers.list` preserves `session.getSkillMcpServers` for diagnostics and online MCP verification that need the raw SDK server configs injected by enabled skill-backed AppMcpServers.
 
 Agent memory remains a supported management and diagnostics surface while memory/context sources move into
 `AgentBehaviorResolver`. The compatibility gateway maps `agentMemory.write`, `agentMemory.search`,
@@ -398,8 +394,8 @@ hover preview callers migrate.
 Workspace, folder-picking, and Git utility RPCs stay outside the Agent Runtime boundary but must remain
 contract-backed during MessageHub cleanup. `dialog.pickFolder` maps to a platform dialog contract,
 `workspace.history`, `workspace.add`, and `workspace.remove` map to workspace-history queries/commands,
-`session.setWorkspace` remains a session workspace-assignment command, and `git.branches` plus
-`git.sessionStatus` remain Git workspace queries. `worktree.cleanup` remains an operational cleanup
+`session.setWorkspace` remains a session workspace-assignment command, and `git.branches`
+remains a Git workspace query. `worktree.cleanup` remains an operational cleanup
 command for removing orphaned worktrees until that maintenance surface moves to the target utility
 namespace. These aliases must be preserved until sidebar, Sessions page, WorkspaceSelector,
 SpaceCreateDialog, and branch/status UI callers migrate.
@@ -412,7 +408,7 @@ target namespace.
 The pending-message and rewind contracts preserve current chat controls while the session gateway moves
 behind Agent Runtime. The compatibility gateway maps `session.messages.byStatus`,
 `session.messages.countByStatus`, `session.messages.removePending`, `session.messages.promotePending`,
-`session.messages.deferPending`, `rewind.checkpoints`, `rewind.preview`, `rewind.execute`,
+`rewind.checkpoints`, `rewind.preview`, `rewind.execute`,
 `rewind.previewSelective`, and `rewind.executeSelective` to these target contracts until the UI calls the
 Agent Runtime namespace directly. Selective rewind must keep a dry-run query so callers can inspect
 affected messages and files before executing the destructive mutation.

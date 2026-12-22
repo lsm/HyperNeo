@@ -109,7 +109,6 @@ import { connectedDeviceReads } from './storage/repositories/connected-device-re
 import { applyProviderModelAllowlistsToEnv } from './lib/rpc-handlers/settings-handlers.ts';
 import { WebSocketServerTransport } from './lib/websocket-server-transport.ts';
 import { createWebSocketHandlers } from './routes/setup-websocket.ts';
-import { createGitHubService, type GitHubService } from './lib/github/github-service.ts';
 import {
   ExternalEventService,
   routeExternalEventPublisher,
@@ -236,11 +235,7 @@ import { OXAP_REOPEN_DELIVERY_FAILURE } from './lib/oxap/oxap-reopen.ts';
 import { settleMessageDeliveryDeadLetter } from './lib/job-handlers/message-delivery-dead-letter.ts';
 import { asMessageDeliveryPayload } from './lib/agent/message-delivery.ts';
 import { deliveryMetrics } from './lib/agent/message-delivery-metrics.ts';
-import {
-  AppMcpLifecycleManager,
-  McpImportService,
-  seedDefaultMcpEntries,
-} from './lib/mcp/index.ts';
+import { McpImportService, seedDefaultMcpEntries } from './lib/mcp/index.ts';
 import { FileIndex } from './lib/file-index.ts';
 import { Logger, installConsoleLogCapture, subscribeToStructuredLogs } from './lib/logger.ts';
 import { createStartupPhaseTimer } from './lib/startup-phase-timer.ts';
@@ -437,6 +432,7 @@ export interface DaemonAppContext {
   handleSetup: (req: Request) => Promise<Response>;
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
   handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
+  handleRelayEnroll: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -455,7 +451,6 @@ export interface DaemonAppContext {
   internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   commandBus: InternalCommandBus<DaemonCommandMap>;
   queryBus: ReturnType<typeof createInternalQueryBus<DaemonQueryMap>>;
-  gitHubService: GitHubService | null;
   externalEventStore?: ExternalEventStore;
   externalEventService?: ExternalEventService;
   extensionManager: ExternalEventExtensionManager;
@@ -469,7 +464,6 @@ export interface DaemonAppContext {
   workflowHookRuntimeService: WorkflowHookRuntimeService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
-  appMcpManager: AppMcpLifecycleManager;
   skillsManager: SkillsManager;
   fileIndex: FileIndex;
   flushStructuredLogs: () => Promise<void>;
@@ -841,7 +835,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     const queryBus = createInternalQueryBus<DaemonQueryMap>();
 
-    const appMcpManager = new AppMcpLifecycleManager(db);
     seedDefaultMcpEntries(db);
 
     const mcpImportService = new McpImportService(db);
@@ -1020,39 +1013,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         getGitHubPollingIntervalSeconds() * 1000
       ).collectExternalEventPage(...args);
     startupTimer.start('github + external event setup');
-    let gitHubService: GitHubService | null = null;
-    const shouldEnableGitHub = config.githubWebhookSecret || getGitHubPollingIntervalSeconds() > 0;
-
-    if (anthropicProvider instanceof AnthropicProvider) {
-      const sdkEnv = () =>
-        anthropicProvider.isAvailable() ? anthropicProvider.buildSdkConfig().envVars : null;
-      if (hasAnthropicAuth) {
-        gitHubService = createGitHubService({
-          db,
-          internalEventBus,
-          config,
-          sdkEnv,
-          githubToken: process.env.GITHUB_TOKEN,
-          collectPollPage: collectGitHubPollPage,
-          jobQueue,
-          jobProcessor,
-          getPollingIntervalSeconds: getGitHubPollingIntervalSeconds,
-        });
-
-        if (shouldEnableGitHub) {
-          logInfo('[Daemon] GitHub integration enabled', {
-            webhook: !!config.githubWebhookSecret,
-            polling: getGitHubPollingIntervalSeconds() > 0,
-          });
-        } else {
-          logInfo('[Daemon] GitHub integration initialized; polling disabled by settings');
-        }
-      } else {
-        logInfo('[Daemon] GitHub integration disabled - no API key available for AI agents');
-      }
-    } else if (shouldEnableGitHub) {
-      logInfo('[Daemon] GitHub integration disabled - authentication required');
-    }
 
     const fileIndex = new FileIndex(config.workspaceRoot);
     void fileIndex.init();
@@ -1236,7 +1196,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           );
           await githubEventExtension?.refreshPollingInterval();
         })();
-        await gitHubService?.refreshPolling({ reschedulePending: true });
         lastGitHubPollingIntervalSeconds = nextGitHubPollingIntervalSeconds;
       },
       { subscriberName: 'github-polling-settings' }
@@ -1321,7 +1280,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         internalEventBus,
         commandBus,
         db,
-        gitHubService: gitHubService ?? undefined,
         externalEventExtensionManager: extensionManager,
         externalEventExtensionConfigStore: extensionConfigStore,
         externalEventExtensionContext: extensionContext,
@@ -1430,10 +1388,18 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     });
     const relayEnrollment = relayEnrollmentFor(db);
     const issueRelayInvitation = relayEnrollment?.issue;
-    const handleRelayDeviceEnrollment = createRelayDeviceEnrollmentHandler(
+    const enrollRelayDevice = createRelayDeviceEnrollmentHandler(
       authenticateUpgrade,
       issueRelayInvitation
     );
+    const handleRelayEnroll = async (req: Request, remoteAddress: string | null) =>
+      new URL(req.url).pathname === '/relay/enroll' && req.method === 'POST'
+        ? enrollRelayDevice({
+            request: req,
+            peer: remoteAddress,
+            allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
+          })
+        : null;
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
@@ -1527,7 +1493,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => rpcHandlerCleanup(),
         () => space?.spaceRuntimeService.stop(),
         () => liveQueries.dispose(),
-        () => gitHubService?.stop(),
         ...extensionManager
           .getAll()
           .map((extension) => () => extensionManager.stopExtension(extension.sourceId)),
@@ -1638,12 +1603,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           return handleSetup(req);
         const joined = await handleJoin(req, client?.remoteAddress ?? null);
         if (joined) return joined;
-        if (url.pathname === '/relay/enroll' && req.method === 'POST')
-          return handleRelayDeviceEnrollment({
-            request: req,
-            peer: client?.remoteAddress ?? null,
-            allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
-          });
+        const enrolled = await handleRelayEnroll(req, client?.remoteAddress ?? null);
+        if (enrolled) return enrolled;
         if (handlePair2 && url.pathname.startsWith('/pair2/'))
           return handlePair2(req, client?.remoteAddress ?? null);
         if (url.pathname === '/neo-peer/message' && req.method === 'POST')
@@ -1715,11 +1676,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       void spaceRuntimeReadyPromise.then(() => {
         logInfo('[Daemon] Space runtime startup provisioning complete');
       });
-    if (gitHubService && shouldEnableGitHub) {
-      await gitHubService.start();
-      logInfo('[Daemon] GitHub service started');
-    }
-
     jobProcessor.register(
       SKILL_VALIDATE,
       createSkillValidateHandler(skillsManager, db.appMcpServers)
@@ -1868,6 +1824,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
+        notified: (conversationId) => {
+          messageHub.event('neo.publications.changed', { conversationId });
+        },
         ...createScheduleDelivery(
           db,
           () => sessionManager.getOperationRegistry(),
@@ -2050,10 +2009,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
         liveQueries.dispose();
 
-        if (gitHubService) {
-          gitHubService.stop();
-          logInfo('[Daemon] GitHub service stopped');
-        }
         for (const extension of extensionManager.getAll()) {
           await extensionManager.stopExtension(extension.sourceId);
         }
@@ -2119,6 +2074,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handleSetup,
       handlePair2,
       handleJoin,
+      handleRelayEnroll,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,
@@ -2134,7 +2090,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       commandBus,
       queryBus,
-      gitHubService,
       externalEventStore: spaceExternalEvents?.store,
       externalEventService: spaceExternalEvents?.service,
       extensionManager,
@@ -2148,7 +2103,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       workflowHookRuntimeService,
       jobQueue,
       jobProcessor,
-      appMcpManager,
       skillsManager,
       fileIndex,
       flushStructuredLogs: () => structuredLogSink?.flush() ?? Promise.resolve(),

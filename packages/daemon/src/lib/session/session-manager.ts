@@ -14,10 +14,9 @@ import type {
   MessageDeliveryMode,
   MessageHub,
   MessageImage,
-  MessageOrigin,
   Session,
 } from '@hyperneo/shared';
-import { generateUUID, matchesDraftOrComposition } from '@hyperneo/shared';
+import { matchesDraftOrComposition } from '@hyperneo/shared';
 import type { Database } from '../../storage/database.ts';
 import type { SessionInputDraftSnapshot } from '../../storage/repositories/session-input-draft-write.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
@@ -280,7 +279,6 @@ export class SessionManager {
     session: Session;
     restartQuery: boolean;
   }): Promise<void> {
-    await this.internalEventBus.publish('session.reset', event);
     for (const subscriber of this.sessionResetSubscribers) {
       await subscriber(event);
     }
@@ -765,21 +763,6 @@ export class SessionManager {
     }
     if (expected && this.getCachedSession(sessionId) !== expected) return;
     this.sessionCache.remove(sessionId);
-  }
-
-  async injectMessage(
-    sessionId: string,
-    message: string,
-    opts?: { deliveryMode?: MessageDeliveryMode; origin?: MessageOrigin }
-  ): Promise<void> {
-    await this.messagePersistence.persist({
-      sessionId,
-      messageId: generateUUID(),
-      content: message,
-      deliveryMode: opts?.deliveryMode,
-      origin: opts?.origin,
-      mailboxOrigin: 'space_inject',
-    });
   }
 
   async sendUserMessage(data: {

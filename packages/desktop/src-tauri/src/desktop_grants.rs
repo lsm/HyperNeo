@@ -37,7 +37,7 @@ const SERVICE: &str = "io.hyperneo.desktop.grant";
 const SERVICE: &str = "io.hyperneo.desktop.grant.fixture";
 const NOT_FOUND: i32 = -25300;
 
-const WILDCARD: &str = "*";
+use super::host::{check_grant, WILDCARD};
 
 fn allows_wildcard(bundle_id: &str) -> bool {
     let id = bundle_id.to_ascii_lowercase();
@@ -113,16 +113,7 @@ fn has_grant(account: &str, value: &str) -> Result<bool, &'static str> {
 }
 
 pub(super) fn check(bundle_id: &str, requirement: &str, _class: &str) -> Result<(), &'static str> {
-    if bundle_id.eq_ignore_ascii_case("io.hyperneo.app") {
-        return Err("app_not_grantable");
-    }
-    if has_grant(&format!("all\n{requirement}"), bundle_id)?
-        || (allows_wildcard(bundle_id) && has_grant(WILDCARD, WILDCARD)?)
-    {
-        Ok(())
-    } else {
-        Err("app_action_not_authorized")
-    }
+    check_grant(bundle_id, requirement, allows_wildcard(bundle_id), has_grant)
 }
 
 fn write_grant(account: &str, value: &str, keep: bool) -> Result<(), String> {

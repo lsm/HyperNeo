@@ -1,11 +1,10 @@
 import { execFile } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { createConnection } from 'node:net';
-import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation } from '../operations/registry.ts';
+import { connectDesktopHost, WINDOWS_DESKTOP_OFFLINE } from './host-transport.ts';
 
 const run = promisify(execFile);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
@@ -18,15 +17,24 @@ type Outcome = z.infer<typeof Result>;
 
 const explanations: Record<string, string> = {
   app_not_found:
-    'No installed app has that name. Pass its bundle id, or its English name as Finder shows it.',
+    process.platform === 'win32'
+      ? 'Pass the running app ID as windows.<pid>.<creation FILETIME>.'
+      : 'No installed app has that name. Pass its bundle id, or its English name as Finder shows it.',
   desktop_app_not_connected:
-    'HyperNeo Desktop is not running on this Mac; ask the human to open it.',
+    process.platform === 'win32'
+      ? WINDOWS_DESKTOP_OFFLINE
+      : 'HyperNeo Desktop is not running on this Mac; ask the human to open it.',
   waiting_for_owner:
-    'The Mac is still showing the dialog. Tell the human it may be behind other windows, then call again.',
+    process.platform === 'win32'
+      ? 'HyperNeo Desktop did not respond to the process check.'
+      : 'The Mac is still showing the dialog. Tell the human it may be behind other windows, then call again.',
   owner_declined:
     'The human declined this app; it will not be asked again for 10 minutes. Take another route or hand the step to the human.',
   app_not_grantable: 'HyperNeo cannot be given control of its own app.',
-  target_unverified: 'The app is not signed by Apple, the Mac App Store or a Developer ID.',
+  target_unverified:
+    process.platform === 'win32'
+      ? 'The running process could not be verified. Check its PID and creation time.'
+      : 'The app is not signed by Apple, the Mac App Store or a Developer ID.',
   guards_unavailable:
     'HyperNeo Desktop could not read or store its grants; ask the human to check it.',
 };
@@ -46,10 +54,10 @@ async function bundleIdFor(app: string): Promise<string | null> {
   return BUNDLE_ID.test(bundleId) ? bundleId : null;
 }
 
-function askDesktop(socket: string, bundleId: string): Promise<string> {
+function askDesktop(dataDir: string, bundleId: string): Promise<string> {
   const callId = randomUUID();
   return new Promise((resolve) => {
-    const client = createConnection(socket);
+    const client = connectDesktopHost(dataDir);
     let text = '';
     const timer = setTimeout(() => finish('waiting_for_owner'), 50000);
     function finish(reason: string) {
@@ -75,6 +83,12 @@ function askDesktop(socket: string, bundleId: string): Promise<string> {
         const reply = JSON.parse(text.slice(0, text.indexOf('\n')));
         if (reply?.ok === false) return finish(String(reply.error ?? 'guards_unavailable'));
         const result = reply?.result;
+        if (
+          process.platform === 'win32' &&
+          result?.value &&
+          (result.call_id !== callId || result.value.bundle_id !== bundleId)
+        )
+          return finish('target_unverified');
         finish(result?.value ? 'allowed' : String(result?.reason ?? 'guards_unavailable'));
       } catch {
         finish('guards_unavailable');
@@ -97,7 +111,9 @@ export function createDesktopAccessOperation(
   return defineOperation({
     name: 'desktop.access.request',
     description:
-      'Ask the human, through a dialog on this Mac, to let HyperNeo workers control one app. Tell the human a dialog is coming before you call. Returns ok when the app is allowed, already or now.',
+      process.platform === 'win32'
+        ? 'Verify a running Windows app by windows.<pid>.<creation FILETIME> for a desktop todo. The todo still requires its own app grant.'
+        : 'Ask the human, through a dialog on this Mac, to let HyperNeo workers control one app. Tell the human a dialog is coming before you call. Returns ok when the app is allowed, already or now.',
     inputSchema: Input,
     resultSchema: Result,
     policy: { safetyClass: 'mutate', roles: ['neo'] },
@@ -110,9 +126,7 @@ export function createDesktopAccessOperation(
       const bundleId = await bundleIdFor(app);
       if (!bundleId) return { ok: false, reason: `app_not_found: ${explanations.app_not_found}` };
       const answer = await (
-        options.ask ??
-        ((id: string) =>
-          askDesktop(join(options.dataDir ?? getDataDir(), 'desktop/control.sock'), id))
+        options.ask ?? ((id: string) => askDesktop(options.dataDir ?? getDataDir(), id))
       )(bundleId);
       if (answer === 'allowed') return { ok: true, bundleId };
       return {

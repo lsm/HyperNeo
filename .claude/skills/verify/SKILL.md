@@ -10,6 +10,8 @@ its web UI. Lint, types and unit tests are not proof. Every helper named here
 lives next to this file in `.claude/skills/verify/`. Run commands from the repo
 root of your worktree.
 
+For standalone Mac builds, check [native embeddings and desktop health](journeys/mac-release-embeddings.md).
+
 Check `bun --version` before proof jobs. Select the pinned Bun 1.5.0 binary's
 directory on PATH when the host default differs. The wrapper carries that PATH
 into its isolated child environment and CLI subprocesses.
@@ -55,6 +57,17 @@ record](journeys/desktop-payment-seen.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
+For shared desktop grants and input checks, follow [app scope and input](journeys/desktop-shared-input.md).
+For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
+For Windows and Linux host startup, check the [control endpoint](journeys/portable-control.md).
+For a Windows todo, check [native field input](journeys/windows-desktop-input.md).
+On an unlocked Windows desktop, verify [visible focus and text](journeys/windows-desktop-focus.md).
+For Windows and Linux driver builds, check the [staged worker](journeys/portable-driver.md).
+
+For daemon and sidecar access, check [desktop peers](journeys/desktop-peers.md).
+For the Desktop host connection and private worker pipes, follow
+[desktop transport](journeys/desktop-transport.md).
+
 For a todo that ends while its desktop call waits, check [the host's end of the
 todo](journeys/desktop-end-todos.md).
 
@@ -194,6 +207,10 @@ For Desktop reads under Locked Use, follow [Read a covered browser window](journ
 For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window](journeys/desktop-window-reopen.md).
 
 For a Neo reply while the relay phone is offline, use [relay reply push](journeys/relay-reply-push.md).
+
+For goal replies without a summary, check [limited goal status](journeys/goal-limited-status.md).
+
+For overlapping goal and card updates, follow [goal card refresh](journeys/goal-card-refresh.md).
 
 ## Launch
 
@@ -760,6 +777,7 @@ For pairing approvals, check [pending requests](journeys/pending-pair-list.md).
 For the headless Relay sign-in command, check [device authorization](journeys/relay-device-login.md).
 For desktop Relay sign-in and connection recovery, check [desktop Relay settings](journeys/relay-desktop-login.md).
 For an address-paired phone adding Relay, check [device enrollment over HTTPS](journeys/relay-device-enrollment.md).
+For the same enrollment through the CLI server, check [Relay enrollment through the CLI server](journeys/relay-enroll-cli-server.md).
 For Relay sign-in polling at expiry, check [device code expiry](journeys/relay-device-login-expiry.md).
 For a pairing invitation using the account issued at CLI sign-in, check [issue an invitation after sign-in](journeys/relay-device-login-invitation.md).
 
@@ -822,3 +840,5 @@ For investigation settlement, removal and attention, follow [investigation build
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
 
 For a plan check on an implementation plan whose step PRs are still open, follow [the coverage rule journey](journeys/plan-check-coverage.md).
+
+For a relay peer whose pairing target was denied or expired, follow [the refusal reasons journey](journeys/relay-refusal-reasons.md).

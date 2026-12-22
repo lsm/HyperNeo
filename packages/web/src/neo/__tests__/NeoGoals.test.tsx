@@ -1,4 +1,4 @@
-import type { MessageHub } from '@hyperneo/shared';
+import type { GoalSummary, MessageHub } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
@@ -63,6 +63,7 @@ const base: SessionGoal = {
   sink: { id: 'neo.todo', settings: {} },
 };
 type State = {
+  summary?: GoalSummary;
   place: string | null;
   questions: {
     id: string;
@@ -138,7 +139,7 @@ beforeEach(() => {
       progress: 30,
       summary: 'Lisbon first. Three cafés paid after a demo.',
     },
-    { ...base, id: 'tax', title: 'Clear the tax paperwork' },
+    { ...base, id: 'tax', title: 'Clear the tax paperwork', updatedAt: now },
     { ...base, id: 'jlpt', title: 'Pass JLPT N4', status: 'paused' },
     { ...base, id: 'old', title: 'Ship the beta', status: 'completed' },
     { ...base, id: 'gone', title: 'Learn the cello', status: 'archived' },
@@ -216,6 +217,143 @@ afterEach(() => {
 });
 const group = (name: RegExp) => screen.getByRole('region', { name });
 describe('NeoGoals list', () => {
+  it('shows the same measured result and local check time in the list and detail', async () => {
+    const until = now + 86400000;
+    states.tax.summary = {
+      next: { kind: 'waiting_time', until, note: '' },
+      reading: {
+        observed: 'Six invoices verified',
+        verdict: 'near',
+        from: [1],
+        roundId: 't7',
+        endedAt: now,
+      },
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Clear the tax paperwork')).closest('article')!;
+    const time = new Date(until).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    expect(row.textContent).toContain('Six invoices verified');
+    expect(row.textContent).toContain('Next check: ' + time);
+    expect(row.textContent).not.toContain('Round 7');
+    fireEvent.click(within(row).getByRole('button'));
+    expect(screen.getByText('Six invoices verified')).toBeTruthy();
+    expect(screen.getByText('Next check: ' + time)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
+  });
+
+  it('loads cited reports on demand and rejects a response for a newer round', async () => {
+    const reading = {
+      observed: 'Six invoices verified',
+      verdict: 'near' as const,
+      from: [2],
+      roundId: 't7',
+      endedAt: now,
+    };
+    states.tax.summary = { next: { kind: 'thinking' }, reading };
+    states.tax.steps.push(
+      step('invoice', 't6', 'Compare deposits', {
+        status: 'settled',
+        working: false,
+        outcome: 'done',
+        handoff: 'Later revision',
+      })
+    );
+    const onOpenTodo = vi.fn();
+    render(<NeoGoals sessionId="root" onOpenTodo={onOpenTodo} />);
+    const row = (await screen.findByText('Clear the tax paperwork')).closest('article')!;
+    fireEvent.click(within(row).getByRole('button'));
+    expect(request.mock.calls.some(([, data]) => data.input.includeSources)).toBe(false);
+    const reports = (roundId: string) => ({
+      accepted: true,
+      summary: {
+        reading: {
+          ...reading,
+          roundId,
+          sources: [
+            { seq: 2, stepId: 'invoice', at: now, outcome: 'done', handoff: 'Bank export matched' },
+          ],
+        },
+      },
+    });
+    request.mockResolvedValueOnce(reports('t8'));
+    fireEvent.click(screen.getByText('Step reports'));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByText('Bank export matched')).toBeNull();
+    request.mockResolvedValueOnce(reports('t7'));
+    fireEvent.click(retry);
+    expect(await screen.findByText('Bank export matched')).toBeTruthy();
+    expect(request.mock.calls.at(-1)?.[1].input).toEqual({ goalId: 'tax', includeSources: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Open the todo — Compare deposits' }));
+    expect(onOpenTodo).toHaveBeenCalledWith('todo-invoice');
+    fireEvent.click(screen.getByText('Step reports'));
+    expect(screen.queryByText('Bank export matched')).toBeNull();
+  });
+
+  it('uses the actual running step and does not invent a percentage', async () => {
+    states.users.summary = {
+      next: { kind: 'working', stepId: 's-offer', title: 'Write the offer page', count: 1 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Ten paying users')).closest('article')!;
+    expect(row.textContent).toContain('1 step running · Write the offer page');
+    expect(row.textContent).toContain('No measurement yet');
+    expect(row.textContent).not.toContain('30%');
+  });
+
+  it('shows only the current decision first even when an older question exists', async () => {
+    states.offsite.questions.push({
+      id: 'date',
+      cardId: 'q-date',
+      text: 'Which week?',
+      askedAt: now,
+      answer: null,
+      answeredAt: null,
+    });
+    states.offsite.summary = {
+      next: { kind: 'needs_answer', questionId: 'date', cardId: 'q-date', remaining: 1 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Book the June offsite')).closest('article')!;
+    expect(row.querySelector('[data-ask-question="q-date"]')).toBeTruthy();
+    expect(row.textContent).toContain('+1 more');
+    expect(row.querySelector('[data-ask-question="card-venue-reopened"]')).toBeNull();
+  });
+
+  it('keeps a missing action out of Needs you even with another open card', async () => {
+    states.offsite.summary = {
+      next: { kind: 'needs_answer', questionId: 'q-venue', cardId: 'missing', remaining: 0 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Book the June offsite');
+    expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+    expect(screen.getByText('Restoring the question')).toBeTruthy();
+  });
+
+  it('keeps a held question out of Needs you on an older server', async () => {
+    const open = cards['card-venue-reopened']!;
+    cards[open.id] = card(open.id, open.text, { heldAt: now });
+    try {
+      render(<NeoGoals sessionId="root" />);
+      await screen.findByText('Book the June offsite');
+      expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+      expect(screen.queryByText('Needs your answer')).toBeNull();
+      expect(screen.queryByText(open.text)).toBeNull();
+    } finally {
+      cards[open.id] = open;
+    }
+  });
+
+  it('identifies limited status on older servers', async () => {
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Ten paying users')).closest('article')!;
+    expect(row.textContent).toContain('Limited status');
+    expect(row.textContent).not.toMatch(/Round|30%|step running|Waiting on/);
+    expect(within(row).queryByTestId('goal-dot')).toBeNull();
+  });
+
   it('groups goals by what the human should do and reads goals, their state and open cards', async () => {
     render(<NeoGoals sessionId="root" />);
     await screen.findByText('Book the June offsite');
@@ -244,18 +382,19 @@ describe('NeoGoals list', () => {
     expect(screen.getByText('Stopped')).toBeTruthy();
   });
   it('shows the waiting step and its reason when no step is running', async () => {
-    states.users.steps = [
-      step('reply', 'u4', 'Confirm the order', { working: false, note: 'Awaiting a signature' }),
-    ];
+    states.users.summary = {
+      next: {
+        kind: 'waiting_step',
+        stepId: 'reply',
+        title: 'Confirm the order',
+        note: 'Awaiting a signature',
+      },
+      reading: null,
+    };
     render(<NeoGoals sessionId="root" />);
     expect(
       await screen.findByText('Waiting on Confirm the order: Awaiting a signature')
     ).toBeTruthy();
-  });
-  it('counts only active work when several steps run together', async () => {
-    states.users.steps.push(step('demo', 'u4', 'Prepare a demo'));
-    render(<NeoGoals sessionId="root" />);
-    expect(await screen.findByText('2 steps running · Email 20 cafés in Lisbon')).toBeTruthy();
   });
   it('keeps a decision visible while another step runs', async () => {
     states.offsite.steps.push(step('budget', 'o3', 'Check the budget'));
@@ -274,21 +413,6 @@ describe('NeoGoals list', () => {
     expect(screen.getByText('Stopped')).toBeTruthy();
     expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
     expect(screen.queryByText('Needs your answer')).toBeNull();
-  });
-  it('shows one status line and one meta line per row', async () => {
-    render(<NeoGoals sessionId="root" />);
-    await screen.findByText('Ten paying users');
-    const users = screen
-      .getByRole('button', { name: 'Open goal Ten paying users' })
-      .closest('article')!;
-    expect(users.textContent).toContain('1 step running · Email 20 cafés in Lisbon');
-    expect(users.textContent).toContain('Round 4 · 1 hour ago · 30%');
-    expect(within(users).getByTestId('goal-dot').getAttribute('data-working')).toBe('true');
-    const tax = screen
-      .getByRole('button', { name: 'Open goal Clear the tax paperwork' })
-      .closest('article')!;
-    expect(tax.textContent).toContain('Deciding the next step');
-    expect(tax.textContent).toContain('Round 7 · just now');
   });
   it('a goal that needs the human shows its card inline and answers through it', async () => {
     states.offsite.questions.push({
@@ -310,7 +434,7 @@ describe('NeoGoals list', () => {
     );
     await within(row).findByText('Which of the three venues do we take?');
     expect(row.textContent).toContain('Needs your answer');
-    expect(row.lastElementChild?.textContent).toBe('Round 3 · +1 more');
+    expect(row.lastElementChild?.textContent).toBe('+1 more');
     expect(row.textContent).not.toContain('Which week?');
     expect(within(row).queryByRole('textbox')).toBeNull();
     expect(within(row).queryByRole('button', { name: 'Open the card' })).toBeNull();
@@ -326,15 +450,17 @@ describe('NeoGoals list', () => {
     expect(onReply).toHaveBeenCalledWith(expect.objectContaining({ id: 'card-venue-reopened' }));
     expect(screen.queryByRole('button', { name: 'Back to goals' })).toBeNull();
   });
-  it('a new goal with no round yet is deciding and starting round 1', async () => {
+  it('does not infer a decision before the first round', async () => {
     goals = [{ ...base, id: 'fresh', title: 'Fresh goal' }];
     states = { fresh: { place: 'think', questions: [], rounds: [], steps: [] } };
     render(<NeoGoals sessionId="root" />);
     const row = (await screen.findByRole('button', { name: 'Open goal Fresh goal' })).closest(
       'article'
     )!;
-    expect(row.textContent).toContain('Deciding the next step');
-    expect(row.textContent).toContain('Starting round 1');
+    expect(row.textContent).not.toMatch(/Deciding|Starting round/);
+    fireEvent.click(within(row).getByRole('button'));
+    expect(screen.getByText('Limited status')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
   });
   it('a goal without a planner says it is not running, not that a round starts', async () => {
     goals = [{ ...base, id: 'legacy', title: 'Legacy goal', planner: null }];
@@ -528,6 +654,71 @@ describe('NeoGoals refresh', () => {
     );
     await screen.findByText('Plan the launch');
     expect(reads('goal.session.list')).toBe(1);
+  });
+
+  it('restores a delivered card without reloading the goal list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    states.offsite.summary = { next: { kind: 'recovering' }, reading: null };
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Restoring the question');
+    request.mockClear();
+    states.offsite.summary = {
+      next: {
+        kind: 'needs_answer',
+        questionId: 'q-venue',
+        cardId: 'card-venue-reopened',
+        remaining: 0,
+      },
+      reading: null,
+    };
+    await act(async () => hubEvents.get('neo.changed')?.({}));
+    await screen.findByText('Which of the three venues do we take?');
+    expect(reads('goal.session.list')).toBe(0);
+    expect(reads('goal.state.get')).toBe(1);
+  });
+
+  it.each(['goal', 'card'])('keeps a retired card hidden when %s finishes first', async (first) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    render(<NeoGoals sessionId="root" />);
+    const open = cards['card-venue-reopened']!;
+    await screen.findByText(open.text);
+    const goal = Promise.withResolvers<void>();
+    const card = Promise.withResolvers<void>();
+    const read = request.getMockImplementation()!;
+    let count = 0;
+    request.mockImplementation(async (...args) => {
+      const result = await read(...args);
+      if (args[1].name === 'neo.matter.read') {
+        count++;
+        if (count === 1) await goal.promise;
+        if (count === 2) await card.promise;
+      }
+      return result;
+    });
+    goals = goals.map((g) => (g.id === 'offsite' ? { ...g, title: 'New venue' } : g));
+    await act(async () =>
+      hubEvents.get('work.activity')?.({
+        from: 'a',
+        cursor: 'b',
+        events: [],
+        marks: [{ kind: 'goal.changed', goalId: 'offsite', at: 1 }],
+      })
+    );
+    await waitFor(() => expect(count).toBe(1));
+    cards[open.id] = { ...open, state: 'answered' };
+    try {
+      await act(async () => hubEvents.get('neo.changed')?.({}));
+      await waitFor(() => expect(count).toBe(2));
+      await act(async () => (first === 'goal' ? goal : card).resolve());
+      await act(async () => (first === 'goal' ? card : goal).resolve());
+      await screen.findByText('New venue');
+      await waitFor(() => expect(screen.queryByText(open.text)).toBeNull());
+      expect(count).toBe(3);
+    } finally {
+      cards[open.id] = open;
+    }
   });
 
   it('re-reads only the cards on neo.changed', async () => {

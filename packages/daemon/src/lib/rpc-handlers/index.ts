@@ -67,7 +67,6 @@ import {
   WORK_TURN_EMBED,
 } from '../drivers/turn-embedding.ts';
 import { ensureNeoProject, fileNeoSessions, neoFolder } from '../neo/folder.ts';
-import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { createNeoOperations, neoReorganizeRuntime } from '../neo/operations.ts';
 import { createNeoProjectsReorganizer } from '../neo/reorganize-operation.ts';
 import {
@@ -106,7 +105,6 @@ import { createVoiceSetPartOperation } from '../voice/set-part-operation.ts';
 import { setupProviderHandlers } from './provider-handlers.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { setupRewindHandlers } from './rewind-handlers.ts';
-import type { GitHubService } from '../github/github-service.ts';
 import { Logger } from '../logger.ts';
 import { setupDialogHandlers } from './dialog-handlers.ts';
 import { setupQuestionHandlers } from './question-handlers.ts';
@@ -151,7 +149,6 @@ export interface RPCHandlerDependencies {
   externalEventExtensionConfigStore: ExternalEventExtensionConfigStore;
   externalEventExtensionContext: ExternalEventExtensionContext;
   db: Database;
-  gitHubService?: GitHubService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   restartCutSessionIds?: readonly string[];
@@ -388,12 +385,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     deps.internalEventBus
   );
 
-  setupGitHandlers(
-    deps.messageHub,
-    deps.sessionManager.getWorktreeManager(),
-    deps.sessionManager,
-    (sessionId) => !!neoCoordinatorBinding(deps.db, sessionId)
-  );
+  setupGitHandlers(deps.messageHub, deps.sessionManager.getWorktreeManager());
 
   space = await spaceRpc?.(deps, {
     readGithubPr: (url, workspacePath) => neoService.readConnectorPr(url, workspacePath),

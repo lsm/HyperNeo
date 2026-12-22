@@ -1,6 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, readFileSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceGitHubTables } from '../../../../src/storage/schema/space-github';
@@ -64,27 +63,7 @@ describe('GitHub watched repository UPSERT extraction', () => {
     vi.restoreAllMocks();
     db.close();
   });
-  test('audited stable module hashes and constructor-free interfaces stay pinned', () => {
-    const hashes = {
-      'github-watched-update-persist.ts':
-        '193d6426e2c4bc6e70449a6ca53f75b2a18375a1f07d12215816617978f4b5c4',
-      'github-watched-repo-lookups.ts':
-        'ed10d2284643624e608b22eff1c17f50c0848c567681b41d11ff7f0345c438df',
-      'github-watched-repos-read.ts':
-        'f41326de1acc9416d313230f3144405d21638e8c6d846149431558a26f883165',
-      'github-space-settings-read.ts':
-        'b81f7c1ec84794b804f5308cc3a0c90306e3c60405fdddfd0dde70111a751752',
-      'github-cursor-persist.ts':
-        'fcef214c6ba43ee94d34e8ed44fcaa913ab0bf9761fd61404b4328eab70744f4',
-    };
-    for (const [name, sha] of Object.entries(hashes))
-      expect(
-        createHash('sha256')
-          .update(
-            readFileSync(new URL('../../../../src/storage/repositories/' + name, import.meta.url))
-          )
-          .digest('hex')
-      ).toBe(sha);
+  test('watched repository reads and writes keep their results and roll back', () => {
     insertWatchedRow(db, { id: 'synthetic-first', owner: 'OwnerA', repo: 'repo-a' });
     db.exec('PRAGMA query_only=ON');
     expect(mapGitHubWatchedRepo(watchedRow)).toEqual(mappedWatchedRow);

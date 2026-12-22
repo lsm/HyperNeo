@@ -36,10 +36,4 @@ The polling-intent decision and snapshot reads use the next writer command.
 Its data is returned to the existing config-store effect.
 This journey continues to exercise the validation reader.
 
-Run github-watch-validation-measure.cjs. It includes the entire current callback,
-admission gate and complete reader/lookup/mapper modules, with zero exclusions.
-It compares extension bytes outside the separately reviewed config callback with
-a full-source hash from the config slice's fresh base, without invoking Git.
-The regression uses an explicitly refusing Git stub, so shallow CI checkouts
-need no historical objects. The command prints the current line count.
 Keep native JSON and wrapper status outside the worktree before cleanup.

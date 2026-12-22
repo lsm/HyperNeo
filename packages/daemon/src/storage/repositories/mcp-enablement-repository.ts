@@ -67,17 +67,6 @@ export class McpEnablementRepository {
     return rows.map(rowToOverride);
   }
 
-  listForServer(serverId: string): McpEnablementOverride[] {
-    const rows = this.db
-      .prepare(
-        `SELECT * FROM mcp_enablement
-				 WHERE server_id = ?
-				 ORDER BY scope_type ASC, scope_id ASC`
-      )
-      .all(serverId) as EnablementRow[];
-    return rows.map(rowToOverride);
-  }
-
   listAll(): McpEnablementOverride[] {
     const rows = this.db
       .prepare(`SELECT * FROM mcp_enablement ORDER BY scope_type ASC, scope_id ASC`)

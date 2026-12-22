@@ -520,7 +520,7 @@ export class QueryLifecycleManager {
     episodeGeneration?: number,
     options?: { prepend?: boolean; queryGeneration?: number }
   ): Promise<'started' | 'aborted'> {
-    const { session, messageQueue, stateManager, internalEventBus } = this.ctx;
+    const { session, messageQueue, stateManager } = this.ctx;
     const querySuperseded = (): boolean =>
       options?.queryGeneration !== undefined &&
       this.ctx.getQueryGeneration?.() !== options.queryGeneration;
@@ -584,9 +584,6 @@ export class QueryLifecycleManager {
         .catch((handlerError) => {
           this.logger.warn('Failed to handle queued message delivery error', handlerError);
         });
-      internalEventBus.publish('message.sent', { sessionId: session.id }).catch((error) => {
-        this.logger.warn('Failed to emit message.sent event', error);
-      });
       return 'started';
     }
 
@@ -618,9 +615,6 @@ export class QueryLifecycleManager {
       throw error;
     }
 
-    internalEventBus.publish('message.sent', { sessionId: session.id }).catch((error) => {
-      this.logger.warn('Failed to emit message.sent event', error);
-    });
     return 'started';
   }
 

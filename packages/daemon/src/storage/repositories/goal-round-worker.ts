@@ -1,3 +1,4 @@
+import type { GoalReadingSource } from '@hyperneo/shared';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
   GOAL_NEEDS_HUMAN,
@@ -47,6 +48,12 @@ export interface GoalEvent {
   by: string;
   detail: Record<string, unknown>;
 }
+
+const WITHDRAWN = `EXISTS (
+  SELECT 1 FROM goal_events e
+  WHERE e.goal_id = goal_rounds.goal_id AND e.seq > goal_rounds.event_cursor
+    AND e.kind = 'edit' AND json_extract(e.detail, '$.status') IN ('paused', 'completed', 'archived')
+)`;
 
 const ROUND = `SELECT id, goal_id AS goalId, number, session_id AS sessionId, started_at AS startedAt,
   ended_at AS endedAt, observed_revision AS observedRevision, event_cursor AS eventCursor, outcome,
@@ -305,6 +312,12 @@ export class GoalRoundRows {
     roundId: string,
     now: number
   ): { place: GoalPlace | null; roundId?: string } {
+    this.db
+      .prepare(
+        `UPDATE goal_rounds SET ended_at = ?, outcome = 'none', note = 'Stopped before dispatch.'
+       WHERE goal_id = ? AND ended_at IS NULL AND session_id IS NULL AND ${WITHDRAWN}`
+      )
+      .run(now, goalId);
     const read = this.placeFacts(goalId);
     if (!read) return { place: null };
     const { revision, last, facts } = read;
@@ -331,9 +344,11 @@ export class GoalRoundRows {
     const goal = round
       ? (this.db
           .prepare(
-            'SELECT planner, owner_session_id AS ownerSessionId, title FROM neo_goals WHERE id = ?'
+            `SELECT planner, owner_session_id AS ownerSessionId, title FROM neo_goals
+             WHERE id = ? AND status = 'active' AND EXISTS (
+               SELECT 1 FROM goal_rounds WHERE id = ? AND NOT ${WITHDRAWN})`
           )
-          .get(round.goalId) as {
+          .get(round.goalId, roundId) as {
           planner: string | null;
           ownerSessionId: string | null;
           title: string;
@@ -348,15 +363,17 @@ export class GoalRoundRows {
     };
   }
 
-  link(roundId: string, sessionId: string): void {
+  link(roundId: string, sessionId: string): boolean {
     const row = this.db
       .prepare(
-        'UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL RETURNING goal_id AS goalId'
+        `UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL
+         AND NOT ${WITHDRAWN} RETURNING goal_id AS goalId`
       )
       .get(sessionId, roundId) as { goalId: string } | null;
-    if (!row) return;
+    if (!row) return false;
     markGoalActivity(this.db, row.goalId);
     this.changes?.notifyChange('activity_marks');
+    return true;
   }
 
   openLinked(): { id: string; sessionId: string }[] {
@@ -516,6 +533,17 @@ export class GoalRoundRows {
     ).map(readRound);
   }
 
+  readingSources(goalId: string, seqs: readonly number[]): GoalReadingSource[] {
+    return this.db
+      .prepare(
+        `SELECT seq, at, json_extract(detail, '$.stepId') AS stepId,
+         json_extract(detail, '$.outcome') AS outcome, json_extract(detail, '$.handoff') AS handoff
+       FROM goal_events WHERE goal_id = ? AND kind = 'settle'
+         AND seq IN (SELECT value FROM json_each(?)) ORDER BY seq`
+      )
+      .all(goalId, JSON.stringify(seqs)) as GoalReadingSource[];
+  }
+
   eventsAfter(goalId: string, seq: number, at = 0): GoalEvent[] {
     return (
       this.db
@@ -532,6 +560,7 @@ export const goalRoundReads = defineRepositoryOp('goal_rounds.read', 'read', Goa
   'get',
   'before',
   'eventsAfter',
+  'readingSources',
   'actFacts',
   'sink',
   'startFacts',

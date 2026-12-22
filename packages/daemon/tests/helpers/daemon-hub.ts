@@ -27,8 +27,6 @@ export interface DaemonEventMap extends Record<string, BaseEventData> {
     processingState?: AgentProcessingState;
   };
   'session.deleted': { sessionId: string };
-  'session.reset': { sessionId: string; session: Session; restartQuery: boolean };
-
   'sdk.message': { sessionId: string; message: SDKMessage & { timestamp?: number | string } };
 
   'auth.changed': {
@@ -55,38 +53,11 @@ export interface DaemonEventMap extends Record<string, BaseEventData> {
   'session.error': { sessionId: string; error: string; details?: unknown };
   'session.errorClear': { sessionId: string };
 
-  'session.retryAttempt': {
-    sessionId: string;
-    attempt: number;
-    max_retries: number;
-    delay_ms: number;
-    error_status: number | null;
-    error: string;
-  };
-
-  'message.sent': { sessionId: string };
-
   'title.generated': { sessionId: string; title: string };
   'title.generationFailed': {
     sessionId: string;
     error: Error;
     attempts: number;
-  };
-
-  'question.asked': {
-    sessionId: string;
-    pendingQuestion: PendingUserQuestion;
-  };
-  'question.orphaned': {
-    sessionId: string;
-    toolUseId: string;
-    reason: 'agent_session_terminated' | 'rehydrate_failed';
-  };
-  'question.injected_as_tool_result': {
-    sessionId: string;
-    toolUseId: string;
-    mode: 'submitted' | 'cancelled';
-    via: 'can_use_tool' | 'pre_tool_use_hook' | 'tool_result';
   };
 
   'userMessage.persisted': {
@@ -131,24 +102,6 @@ export interface DaemonEventMap extends Record<string, BaseEventData> {
     sessionId: string;
     messageIds: string[];
     status: 'deferred' | 'enqueued' | 'consumed' | 'failed';
-  };
-
-  'rewind.started': {
-    sessionId: string;
-    checkpointId: string;
-    mode: RewindMode;
-  };
-  'rewind.completed': {
-    sessionId: string;
-    checkpointId: string;
-    mode: RewindMode;
-    result: RewindResult;
-  };
-  'rewind.failed': {
-    sessionId: string;
-    checkpointId: string;
-    mode: RewindMode;
-    error: string;
   };
 
   'room.created': { sessionId: string; roomId: string; room: Room };
@@ -197,31 +150,6 @@ export interface DaemonEventMap extends Record<string, BaseEventData> {
       images?: MessageImage[];
       timestamp: string;
     };
-  };
-
-  'github.filterConfigUpdated': {
-    sessionId: string;
-    repository?: string;
-    config: import('@hyperneo/shared').GitHubFilterConfig;
-  };
-  'github.eventReceived': {
-    sessionId: string;
-    event: import('../../src/lib/github/types').GitHubEvent;
-  };
-  'github.eventFiltered': {
-    sessionId: string;
-    eventId: string;
-    reason?: string;
-  };
-  'github.eventSecurityFailed': {
-    sessionId: string;
-    eventId: string;
-    securityResult: import('@hyperneo/shared').SecurityCheckResult;
-  };
-  'github.eventError': {
-    sessionId: string;
-    eventId: string;
-    error: string;
   };
 
   'mcp.registry.changed': {

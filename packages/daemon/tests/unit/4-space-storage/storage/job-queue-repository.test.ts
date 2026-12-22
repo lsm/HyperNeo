@@ -705,44 +705,6 @@ describe('JobQueueRepository', () => {
     });
   });
 
-  describe('countByStatus', () => {
-    it('returns counts for each status', () => {
-      repository.enqueue({ queue: 'test', payload: {} });
-      repository.enqueue({ queue: 'test', payload: {} });
-      const [job] = repository.dequeue('test', 1);
-      repository.complete(job.id);
-
-      const counts = repository.countByStatus('test');
-
-      expect(counts.pending).toBe(1);
-      expect(counts.completed).toBe(1);
-      expect(counts.processing).toBe(0);
-    });
-
-    it('returns 0 for statuses with no jobs', () => {
-      repository.enqueue({ queue: 'test', payload: {} });
-
-      const counts = repository.countByStatus('test');
-
-      expect(counts.processing).toBe(0);
-      expect(counts.completed).toBe(0);
-      expect(counts.failed).toBe(0);
-      expect(counts.dead).toBe(0);
-    });
-
-    it('only counts jobs in the specified queue', () => {
-      repository.enqueue({ queue: 'q1', payload: {} });
-      repository.enqueue({ queue: 'q1', payload: {} });
-      repository.enqueue({ queue: 'q2', payload: {} });
-
-      const q1counts = repository.countByStatus('q1');
-      const q2counts = repository.countByStatus('q2');
-
-      expect(q1counts.pending).toBe(2);
-      expect(q2counts.pending).toBe(1);
-    });
-  });
-
   describe('cleanup', () => {
     it('deletes completed jobs older than threshold', () => {
       repository.enqueue({ queue: 'test', payload: {} });

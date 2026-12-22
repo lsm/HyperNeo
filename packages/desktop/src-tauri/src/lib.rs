@@ -4,7 +4,7 @@ mod desktop_join;
 mod desktop_permissions;
 #[cfg(all(target_os = "macos", not(debug_assertions)))]
 mod permissions_page;
-#[cfg(target_os = "macos")]
+#[cfg_attr(not(target_os = "macos"), path = "desktop_worker.rs")]
 mod desktop_drivers;
 #[cfg(target_os = "macos")]
 mod locked_use_install;
@@ -137,7 +137,7 @@ struct RuntimeDescriptor {
 }
 
 fn kill_sidecar<R: Runtime>(app: &tauri::AppHandle<R>) {
-	#[cfg(target_os = "macos")]
+	#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 	if let Some(control) = app.try_state::<desktop_drivers::Control>() {
 		tauri::async_runtime::block_on(control.shutdown());
 	}
@@ -601,6 +601,14 @@ pub fn run() {
 					},
 				)) {
 					app.manage(control);
+				}
+			}
+
+			#[cfg(any(windows, target_os = "linux"))]
+			if let Ok(settings) = &settings {
+				match tauri::async_runtime::block_on(desktop_drivers::Control::setup(&settings.data_dir)) {
+					Ok(control) => { app.manage(control); }
+					Err(error) => log::warn!("Desktop control unavailable: {error}"),
 				}
 			}
 

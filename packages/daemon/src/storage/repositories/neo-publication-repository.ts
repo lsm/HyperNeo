@@ -5,7 +5,6 @@ import { neoPublicationPageWrites } from './neo-publication-page-db.ts';
 import type { readNeoPublicationPage } from '../../lib/neo/publication-read-operation.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { NeoInputOrigin } from '@hyperneo/shared/types/neo-message';
-import type { NeoAsk } from '@hyperneo/shared/types/neo-snapshot';
 import type {
   NeoPublication,
   NeoPublicationAppendResult,
@@ -56,18 +55,6 @@ function decode(row: Row): NeoPublication {
 function withoutNeoSession(payloadJson: string): string {
   const { session, ...stored } = JSON.parse(payloadJson) as NeoPublicationInput;
   return workerSession(session) ? payloadJson : JSON.stringify(stored);
-}
-
-function hasTrigger(
-  db: Database,
-  conversationId: string,
-  triggerId: string,
-  publicationId: string
-): boolean {
-  return !!db
-    .prepare(`SELECT 1 FROM neo_publications WHERE conversation_id = ?
-      AND json_extract(payload_json, '$.triggerId') = ? AND publication_id <> ? LIMIT 1`)
-    .get(conversationId, triggerId, publicationId);
 }
 
 function findCardReply(
@@ -409,36 +396,6 @@ export class NeoPublicationRepository {
     return publication.revisions?.find(({ revisionId }) => revisionId === publicationId) ?? null;
   }
 
-  toldForAsk(
-    conversationId: string,
-    ask: Pick<NeoAsk, 'id' | 'originSessionId' | 'originMessageId'>
-  ): NeoPublication[] {
-    return (
-      this.db
-        .prepare(
-          `SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
-            AND (json_extract(payload_json, '$.triggerId') LIKE ?
-              OR (json_extract(payload_json, '$.askOrigin.sessionId') = ?
-                AND json_extract(payload_json, '$.askOrigin.messageId') = ?))
-          ORDER BY sequence`
-        )
-        .all(
-          conversationId,
-          `%:${ask.id}:%`,
-          ask.originSessionId,
-          ask.originMessageId ?? ''
-        ) as Row[]
-    ).map(decode);
-  }
-
-  byTrigger(conversationId: string, triggerId: string): NeoPublication | null {
-    const row = this.db
-      .prepare(`SELECT ${columns} FROM neo_publications WHERE conversation_id = ?
-        AND json_extract(payload_json, '$.triggerId') = ? ORDER BY sequence LIMIT 1`)
-      .get(conversationId, triggerId) as Row | null;
-    return row ? decode(row) : null;
-  }
-
   toldSince(conversationId: string, askOrigin: NeoInputOrigin, since: string): boolean {
     return !!this.db
       .prepare(`SELECT 1 FROM neo_publications WHERE conversation_id = ?
@@ -455,10 +412,6 @@ export class NeoPublicationRepository {
         askOrigin.messageId,
         since
       );
-  }
-
-  hasTrigger(conversationId: string, triggerId: string, publicationId: string): boolean {
-    return hasTrigger(this.db, conversationId, triggerId, publicationId);
   }
 
   list(conversationId: string, after = 0, limit = 50, before?: number): NeoPublication[] | null {

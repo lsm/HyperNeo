@@ -4,15 +4,12 @@ import type {
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
-  ProviderAuthStatusInfo,
   ProviderCapabilities,
-  ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
   ProviderUsageResult,
 } from '@hyperneo/shared/provider';
-import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
-import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { fetchRemoteModelList } from './shared/model-list.js';
 import {
   createOpenAIChatBridgeServer,
@@ -37,7 +34,6 @@ import {
 import { opencodeUsageWindows } from './opencode-usage.ts';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
-import { fetchUsageJson } from './shared/usage-request.ts';
 
 export interface OpencodeProviderOptions {
   bridgeFactory?: (
@@ -45,9 +41,11 @@ export interface OpencodeProviderOptions {
   ) => OpenAIChatBridgeServer | Promise<OpenAIChatBridgeServer>;
 }
 
-export class OpencodeProvider implements Provider {
+export class OpencodeProvider extends ApiKeyProvider implements Provider {
   readonly id = 'opencode';
   readonly displayName = 'OpenCode Go';
+  protected readonly missingKeyMessage =
+    'Set OPENCODE_API_KEY with an OpenCode Go key to enable OpenCode Go models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -98,10 +96,6 @@ export class OpencodeProvider implements Provider {
     };
   }
 
-  private credentials: ProviderCredentials | null = null;
-  private credentialSignature: string | undefined;
-  private credentialEpoch = 0;
-  private readonly probeCache = new Map<string, { at: number; result: Promise<void> }>();
   private readonly discoveryCache = new ProviderDiscoveryCache();
   private readonly bridges = new Map<string, OpenAIChatBridgeServer>();
   private readonly bridgePromises = new Map<string, Promise<OpenAIChatBridgeServer>>();
@@ -109,24 +103,18 @@ export class OpencodeProvider implements Provider {
   private catalog: { at: number; models: Map<string, OpencodeModelMetadata> } | null = null;
   private catalogLoad: Promise<void> | null = null;
   private shutdownStarted = false;
-  private static readonly PROBE_TTL_MS = 30_000;
 
   constructor(
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly fetchImpl: typeof fetch = fetch,
+    env?: NodeJS.ProcessEnv,
+    fetchImpl?: typeof fetch,
     private readonly options: OpencodeProviderOptions = {}
-  ) {}
+  ) {
+    super(env, fetchImpl);
+  }
 
-  setCredentials(credentials: ProviderCredentials): void {
-    const signature = JSON.stringify(credentials);
-    if (signature !== this.credentialSignature) {
-      this.credentialEpoch += 1;
-      this.stopBridges();
-      this.probeCache.clear();
-      this.clearModelCache();
-    }
-    this.credentialSignature = signature;
-    this.credentials = credentials;
+  protected override credentialsChanged(): void {
+    this.stopBridges();
+    super.credentialsChanged();
   }
 
   clearModelCache(): void {
@@ -134,32 +122,8 @@ export class OpencodeProvider implements Provider {
     this.discoveredModelIds = new Set<string>();
   }
 
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
-  }
-
-  isAvailable(): boolean {
-    return !!this.getApiKey();
-  }
-
-  getApiKey(): string | undefined {
-    return (
-      this.env.OPENCODE_API_KEY ||
-      this.env.OPENCODE_GO_API_KEY ||
-      (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
-    );
-  }
-
-  async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
-    const apiKey = this.getApiKey();
-    return applyRecordedFailureToAuthStatus(this.id, {
-      isAuthenticated: !!apiKey,
-      method: 'api_key',
-      credentialVersion: this.credentialEpoch,
-      error: apiKey
-        ? undefined
-        : 'Set OPENCODE_API_KEY with an OpenCode Go key to enable OpenCode Go models.',
-    });
+  protected envApiKey(): string | undefined {
+    return this.env.OPENCODE_API_KEY || this.env.OPENCODE_GO_API_KEY;
   }
 
   static clientHeaders(sessionId?: string): Record<string, string> {
@@ -255,30 +219,6 @@ export class OpencodeProvider implements Provider {
     return baked?.context ?? DEFAULT_CONTEXT_WINDOW;
   }
 
-  private async verifyCredentials(baseUrl: string, apiKey: string): Promise<void> {
-    const cacheKey = `${baseUrl}::${apiKey}`;
-    const cached = this.probeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < OpencodeProvider.PROBE_TTL_MS) {
-      await cached.result;
-      return;
-    }
-    const result = probeAnthropicCompatCredentials({
-      baseUrl,
-      apiKey,
-      model: 'minimax-m3',
-      providerName: 'OpenCode Go',
-      headers: OpencodeProvider.clientHeaders(),
-      fetchImpl: this.fetchImpl,
-    })
-      .then(() => undefined)
-      .catch((err) => {
-        this.probeCache.delete(cacheKey);
-        throw err;
-      });
-    this.probeCache.set(cacheKey, { at: Date.now(), result });
-    await result;
-  }
-
   private catalogueModels(): ModelInfo[] {
     const catalogued = this.catalogView();
     if (catalogued.size === 0) return OpencodeProvider.MODELS;
@@ -297,7 +237,12 @@ export class OpencodeProvider implements Provider {
     if (!apiKey) return [];
     this.ensureCatalogLoading();
     try {
-      await this.verifyCredentials(OpencodeProvider.BASE_URL, apiKey);
+      await this.verifyCredentials({
+        baseUrl: OpencodeProvider.BASE_URL,
+        apiKey,
+        model: 'minimax-m3',
+        headers: OpencodeProvider.clientHeaders(),
+      });
     } catch {
       return OpencodeProvider.MODELS;
     }
@@ -346,23 +291,16 @@ export class OpencodeProvider implements Provider {
     return discovered;
   }
 
-  async getUsage(): Promise<ProviderUsageResult> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('OpenCode Go API key not configured');
-    const credentialEpoch = this.credentialEpoch;
-    const payload = await fetchUsageJson({
-      url: OpencodeProvider.USAGE_URL,
-      headers: { Authorization: `Bearer ${apiKey}`, ...OpencodeProvider.clientHeaders() },
-      providerName: 'OpenCode Go',
-      fetchImpl: this.fetchImpl,
-    });
-    if (credentialEpoch !== this.credentialEpoch) {
-      throw new Error('OpenCode Go API key changed while reading the usage.');
-    }
-    if (payload === null) {
-      return { supported: false, provider: this.id, reason: 'not_supported' };
-    }
-    return { supported: true, provider: this.id, windows: opencodeUsageWindows(payload) };
+  getUsage(): Promise<ProviderUsageResult> {
+    return this.readUsage(
+      async (apiKey) => [
+        await this.fetchUsage(OpencodeProvider.USAGE_URL, {
+          Authorization: `Bearer ${apiKey}`,
+          ...OpencodeProvider.clientHeaders(),
+        }),
+      ],
+      (payload) => ({ windows: opencodeUsageWindows(payload) })
+    );
   }
 
   private toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo {
@@ -422,7 +360,7 @@ export class OpencodeProvider implements Provider {
       await inFlight;
       return;
     }
-    const epoch = this.credentialEpoch;
+    const epoch = this.credentialsVersion;
     const factory = this.options.bridgeFactory ?? createOpenAIChatBridgeServer;
     const ready = Promise.resolve(
       factory({
@@ -438,7 +376,7 @@ export class OpencodeProvider implements Provider {
     ).then(
       (bridge) => {
         this.bridgePromises.delete(key);
-        if (this.shutdownStarted || this.credentialEpoch !== epoch) {
+        if (this.shutdownStarted || this.credentialsVersion !== epoch) {
           bridge.stop();
           throw new Error('OpenCode Go credentials changed while the bridge was starting');
         }

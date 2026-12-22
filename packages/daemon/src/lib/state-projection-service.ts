@@ -19,7 +19,6 @@ import type {
   GlobalSystemSnapshot,
   SessionState,
   SDKMessagesState,
-  SDKMessagesUpdate,
 } from '@hyperneo/shared';
 import type { Session } from '@hyperneo/shared';
 import { ClientEventGateway, STATE_CHANNELS } from '@hyperneo/shared';
@@ -489,25 +488,5 @@ export class StateProjectionService {
         }
       }
     }
-  }
-
-  async broadcastSDKMessagesChange(sessionId: string): Promise<void> {
-    const version = this.incrementVersion(`${STATE_CHANNELS.SESSION_SDK_MESSAGES}:${sessionId}`);
-    const state = { ...(await this.getSDKMessagesState(sessionId)), version };
-
-    this.messageHub.event(STATE_CHANNELS.SESSION_SDK_MESSAGES, state, {
-      channel: `session:${sessionId}`,
-    });
-  }
-
-  async broadcastSDKMessagesDelta(sessionId: string, update: SDKMessagesUpdate): Promise<void> {
-    const version = this.incrementVersion(
-      `${STATE_CHANNELS.SESSION_SDK_MESSAGES}.delta:${sessionId}`
-    );
-    this.messageHub.event(
-      `${STATE_CHANNELS.SESSION_SDK_MESSAGES}.delta`,
-      { ...update, version },
-      { channel: `session:${sessionId}` }
-    );
   }
 }

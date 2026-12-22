@@ -1,7 +1,6 @@
-import { createConnection } from 'node:net';
-import { join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { liveDesktopTodos, type DesktopTodoRow } from './opt-in.ts';
+import { connectDesktopHost } from './host-transport.ts';
 
 export type DesktopSweepReply = {
   ok: boolean;
@@ -14,10 +13,7 @@ export type DesktopSweepReply = {
 };
 
 async function sendCloseEnded(dataDir: string, todos: string[]) {
-  const client = createConnection({
-    path: join(dataDir, 'desktop/control.sock'),
-    signal: AbortSignal.timeout(105_000),
-  });
+  const client = connectDesktopHost(dataDir, AbortSignal.timeout(105_000));
   client.once('connect', () =>
     client.write(`${JSON.stringify({ action: 'closeEnded', todos })}\n`)
   );

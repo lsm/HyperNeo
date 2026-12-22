@@ -47,7 +47,6 @@ function createMockAgentSession(overrides: Partial<AgentSession> = {}): {
   agentSession: AgentSession;
   mocks: {
     getSessionData: ReturnType<typeof mock>;
-    updateToolsConfig: ReturnType<typeof mock>;
   };
 } {
   const sessionData: Session = {
@@ -65,7 +64,6 @@ function createMockAgentSession(overrides: Partial<AgentSession> = {}): {
 
   const mocks = {
     getSessionData: mock(() => sessionData),
-    updateToolsConfig: mock(async () => ({ success: true })),
   };
 
   const agentSession = {

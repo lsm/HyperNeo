@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
@@ -123,28 +118,6 @@ describe('Public polling timer callback reader wiring', () => {
         lightweight: true,
       })
     ).polling.active;
-  test('complete timer caller and auth fit the measured scope without caller exclusions', () => {
-    const dir = mkdtempSync(join(tmpdir(), 'timer-reader-measure-'));
-    try {
-      const output = join(dir, 'boundary.json');
-      execFileSync(
-        process.execPath,
-        ['.claude/skills/verify/lane-c-github-timer-measure.cjs', output],
-        { cwd: fileURLToPath(new URL('../../../../../../', import.meta.url)) }
-      );
-      expect(JSON.parse(readFileSync(output, 'utf8'))).toMatchObject({
-        fullOwnedGraphLines: 165,
-        excludedLines: 0,
-        caller: {
-          name: 'space.github.setPollingEnabled',
-          lines: 28,
-          onlyAwaitedTimerCallChanged: true,
-        },
-      });
-    } finally {
-      rmSync(dir, { recursive: true, force: true });
-    }
-  });
   test('public polling disable awaits the reader and avoids the legacy main query', async () => {
     await request(true);
     expect(await active()).toBe(true);

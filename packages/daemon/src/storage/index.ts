@@ -689,13 +689,6 @@ export class Database {
     return this.writeSDKMessage('deletePendingUserMessage', sessionId, messageId, expectedStatus);
   }
 
-  async deferEnqueuedUserMessage(
-    sessionId: string,
-    messageId: string
-  ): Promise<{ dbId: string; uuid: string } | null> {
-    return this.writeSDKMessage('deferEnqueuedUserMessage', sessionId, messageId);
-  }
-
   beginTransaction?(): void;
   commitTransaction?(): void;
   abortTransaction?(): void;

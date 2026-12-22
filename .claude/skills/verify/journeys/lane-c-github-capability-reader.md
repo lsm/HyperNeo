@@ -26,14 +26,6 @@ Reader rejection propagates after its known write, with no fallback, notificatio
 or automatic replay. Preserve the command's configured/intent/session precedence
 and parsing errors; command contracts are pinned by the construction journey.
 
-Count complete reader/query/mapper modules, both touched capability helpers and
-the queue owner and tail field. Count and pin the same existing global-config getter/setter
-interface roots separately as not audited transitively. No new dependency
-exclusions. Keep the scope at most 200 lines; timer callers have separate scoped proofs.
-`lane-c-github-capability-measure.cjs` records 175 owned lines, the same get/set config interface roots, now 10
-lines after #9663 and one smoke registration: 186 known, with no data exclusions.
-Refresh the two existing capability interface pins and contracts in the writer
-journey; the eleven retained interface roots now total 67 lines after helper retirement and the getGlobalConfig delegation. No new interface root is added.
 Record RPC/read latency, clone bytes, loop lag, RSS and WAL. Held requests are not
 latency-target passes; separate queue/SQL/clone timing is unavailable. Retain
 `github-capability-reader.json` before shared cleanup. GUI, real GitHub, deployment,

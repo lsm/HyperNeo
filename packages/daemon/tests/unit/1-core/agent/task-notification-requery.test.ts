@@ -811,7 +811,7 @@ describe('AgentSession task-notification requery (incident replay)', () => {
 
     activeDeliveryUuids.clear();
     revokedPendingMessage = { dbId: 'db-pending', uuid: 'queued-follow-up-uuid' };
-    await agentSession.revokePendingDelivery('db-pending', 'remove');
+    await agentSession.revokePendingDelivery('db-pending');
     await settleRequery();
     expect(continueCalls()).toBe(0);
 
@@ -883,7 +883,7 @@ describe('AgentSession task-notification requery (incident replay)', () => {
 
     activeDeliveryUuids.clear();
     revokedPendingMessage = { dbId: 'db-pending', uuid: 'queued-follow-up-uuid' };
-    await agentSession.revokePendingDelivery('db-pending', 'remove');
+    await agentSession.revokePendingDelivery('db-pending');
     await settleRequery();
     expect(continueCalls()).toBe(1);
   });
@@ -902,7 +902,7 @@ describe('AgentSession task-notification requery (incident replay)', () => {
 
     activeDeliveryUuids.clear();
     revokedPendingMessage = { dbId: 'db-pending', uuid: 'queued-follow-up-uuid' };
-    await agentSession.revokePendingDelivery('db-pending', 'remove');
+    await agentSession.revokePendingDelivery('db-pending');
     await settleRequery();
     expect(continueCalls()).toBe(0);
     expect(needsAttentionPublishes()).toBe(1);

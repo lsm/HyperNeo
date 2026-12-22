@@ -48,9 +48,19 @@ type Next =
   | { kind: 'waiting_step'; stepId: string; title: string; note: string }
   | { kind: 'waiting_time'; until: number; note: string };
 
+export interface GoalReadingSource {
+  seq: number;
+  at: number;
+  stepId: string;
+  outcome: 'done' | 'failed' | 'dropped';
+  handoff: string;
+}
+
 export interface GoalSummary {
   next: Next;
-  reading: (Reading & { roundId: string; endedAt: number | null }) | null;
+  reading:
+    | (Reading & { roundId: string; endedAt: number | null; sources?: GoalReadingSource[] })
+    | null;
 }
 
 function nextAction(facts: Facts): Next {

@@ -155,16 +155,8 @@ export class ContextUsageStore {
     return snapshot;
   }
 
-  getForSession(session: object): BridgeContextUsageSnapshot | undefined {
-    return this.bySession.get(session);
-  }
-
   getForRequestKey(requestKey: string): BridgeContextUsageSnapshot | undefined {
     return this.byRequestKey.get(requestKey);
-  }
-
-  deleteRequestKey(requestKey: string): void {
-    this.byRequestKey.delete(requestKey);
   }
 }
 

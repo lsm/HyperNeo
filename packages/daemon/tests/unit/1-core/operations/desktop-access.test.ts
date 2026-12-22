@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
 import { afterEach, beforeEach, expect, test } from 'vitest';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -28,7 +29,10 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'desktop-access-'));
   await mkdir(join(root, 'desktop'));
   requests = [];
-  reply = (callId) => ({ ok: true, result: { call_id: callId, value: { bundle_id: 'x' } } });
+  reply = (callId) => ({
+    ok: true,
+    result: { call_id: callId, value: { bundle_id: 'com.apple.Safari' } },
+  });
   server = createServer((socket) => {
     let line = '';
     socket.on('data', (chunk) => {
@@ -39,7 +43,7 @@ beforeEach(async () => {
       socket.end(JSON.stringify(reply(body.callId)) + '\n');
     });
   });
-  server.listen(join(root, 'desktop/control.sock'));
+  server.listen(fixtureEndpoint(root));
   await once(server, 'listening');
 });
 afterEach(async () => {

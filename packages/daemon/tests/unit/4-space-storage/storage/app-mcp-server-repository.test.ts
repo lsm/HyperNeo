@@ -28,6 +28,19 @@ describe('AppMcpServerRepository', () => {
   });
 
   describe('create', () => {
+    test('leaves empty fields out of the server instead of returning them undefined', () => {
+      const created = repo.create({ name: 'bare', sourceType: 'stdio' });
+      expect(Object.keys(created).sort()).toEqual([
+        'createdAt',
+        'enabled',
+        'id',
+        'name',
+        'source',
+        'sourceType',
+        'updatedAt',
+      ]);
+    });
+
     test('creates a stdio server entry and returns it', () => {
       const server = repo.create({
         name: 'test-search',

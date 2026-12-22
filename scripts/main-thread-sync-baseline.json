@@ -73,6 +73,9 @@
   "packages/daemon/src/lib/desktop/stop-operation.ts": {
     "io": 13
   },
+  "packages/daemon/src/lib/drivers/acp-turns.ts": {
+    "io": 1
+  },
   "packages/daemon/src/lib/drivers/antigravity-adapter.ts": {
     "io": 1
   },
@@ -81,9 +84,6 @@
   },
   "packages/daemon/src/lib/drivers/antigravity-desktop-control.ts": {
     "io": 3
-  },
-  "packages/daemon/src/lib/drivers/antigravity-start.ts": {
-    "io": 1
   },
   "packages/daemon/src/lib/drivers/claude-desktop-adapter.ts": {
     "io": 1
@@ -122,9 +122,6 @@
     "io": 5
   },
   "packages/daemon/src/lib/drivers/cursor-discovery.ts": {
-    "io": 1
-  },
-  "packages/daemon/src/lib/drivers/cursor-start.ts": {
     "io": 1
   },
   "packages/daemon/src/lib/drivers/desktop-app-connection.ts": {
@@ -167,10 +164,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/file-manager.ts": {
-    "io": 4
-  },
-  "packages/daemon/src/lib/github/filter-config-manager.ts": {
-    "db": 16
+    "io": 2
   },
   "packages/daemon/src/lib/github/gh-lookup-helpers.ts": {
     "io": 3
@@ -370,9 +364,6 @@
   "packages/daemon/src/lib/session/space-session-reads.ts": {
     "db": 6
   },
-  "packages/daemon/src/lib/settings-manager.ts": {
-    "io": 2
-  },
   "packages/daemon/src/lib/short-id-allocator.ts": {
     "db": 4
   },
@@ -486,7 +477,7 @@
     "db": 54
   },
   "packages/daemon/src/storage/repositories/app-mcp-server-repository.ts": {
-    "db": 30
+    "db": 10
   },
   "packages/daemon/src/storage/repositories/artifact-file-identity.ts": {
     "db": 4
@@ -582,13 +573,13 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/job-queue-repository.ts": {
-    "db": 136
+    "db": 120
   },
   "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
     "db": 22
   },
   "packages/daemon/src/storage/repositories/mcp-enablement-repository.ts": {
-    "db": 14
+    "db": 12
   },
   "packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts": {
     "db": 20
@@ -615,7 +606,7 @@
     "db": 28
   },
   "packages/daemon/src/storage/repositories/neo-publication-repository.ts": {
-    "db": 24
+    "db": 18
   },
   "packages/daemon/src/storage/repositories/neo-question-answer-repository.ts": {
     "db": 2
@@ -666,7 +657,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
-    "db": 217
+    "db": 205
   },
   "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
     "db": 15
@@ -687,7 +678,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 84
+    "db": 78
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 42

@@ -3,9 +3,7 @@ import type {
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
-  ProviderAuthStatusInfo,
   ProviderCapabilities,
-  ProviderCredentials,
   ProviderSdkConfig,
   ProviderSessionConfig,
   ProviderUsageResult,
@@ -16,12 +14,11 @@ import {
   type OpenAIChatBridgeConfig,
   type OpenAIChatBridgeServer,
 } from './openai-chat-bridge/server.js';
-import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
 import { PROVIDER_DISCOVERY_CACHE_TTL_MS } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
-import { fetchUsageJson } from './shared/usage-request.ts';
 import { commandCodeUsage } from './command-code-usage.ts';
 
 type Wire = 'anthropic-messages' | 'openai-chat';
@@ -106,9 +103,10 @@ function toModelInfo(entry: CatalogEntry): ModelInfo {
   };
 }
 
-export class CommandCodeProvider implements Provider {
+export class CommandCodeProvider extends ApiKeyProvider implements Provider {
   readonly id = 'command-code';
   readonly displayName = 'Command Code';
+  protected readonly missingKeyMessage = 'Set COMMAND_CODE_API_KEY to enable Command Code models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -127,10 +125,7 @@ export class CommandCodeProvider implements Provider {
   static readonly DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
   private static readonly DAEMON_SESSION_ID = 'hyperneo-daemon';
 
-  private credentials: ProviderCredentials | null = null;
   private useExtraCredits = false;
-  private credentialSignature: string | undefined;
-  private credentialsVersion = 0;
   private verified: { apiKey: string; at: number } | null = null;
   private catalog: { at: number; entries: CatalogEntry[] } | null = null;
   private listFailedAt = 0;
@@ -138,10 +133,17 @@ export class CommandCodeProvider implements Provider {
   private shutdownStarted = false;
 
   constructor(
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly fetchImpl: typeof fetch = fetch,
+    env?: NodeJS.ProcessEnv,
+    fetchImpl?: typeof fetch,
     private readonly options: CommandCodeProviderOptions = {}
-  ) {}
+  ) {
+    super(env, fetchImpl);
+  }
+
+  protected override credentialsChanged(): void {
+    this.stopBridges();
+    super.credentialsChanged();
+  }
 
   static sessionHeaders(sessionId?: string): Record<string, string> {
     return {
@@ -157,74 +159,30 @@ export class CommandCodeProvider implements Provider {
     return this.useExtraCredits;
   }
 
-  setCredentials(credentials: ProviderCredentials): void {
-    const signature = JSON.stringify(credentials);
-    if (signature !== this.credentialSignature) {
-      this.credentialsVersion++;
-      this.stopBridges();
-      this.clearModelCache();
-    }
-    this.credentialSignature = signature;
-    this.credentials = credentials;
-  }
-
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
-  }
-
   clearModelCache(): void {
     this.catalog = null;
     this.verified = null;
     this.listFailedAt = 0;
   }
 
-  getApiKey(): string | undefined {
-    return (
-      this.env.COMMAND_CODE_API_KEY ||
-      (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
+  protected envApiKey(): string | undefined {
+    return this.env.COMMAND_CODE_API_KEY;
+  }
+
+  getUsage(): Promise<ProviderUsageResult> {
+    return this.readUsage(
+      (apiKey) => {
+        const headers = {
+          Authorization: `Bearer ${apiKey}`,
+          ...CommandCodeProvider.sessionHeaders(),
+        };
+        return Promise.all([
+          this.fetchUsage(CommandCodeProvider.USAGE_URL, headers),
+          this.fetchUsage(CommandCodeProvider.SUBSCRIPTION_URL, headers).catch(() => null),
+        ]);
+      },
+      (payload, subscription) => commandCodeUsage(payload, subscription, this.useExtraCredits)
     );
-  }
-
-  isAvailable(): boolean {
-    return !!this.getApiKey();
-  }
-
-  async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
-    const apiKey = this.getApiKey();
-    return applyRecordedFailureToAuthStatus(this.id, {
-      isAuthenticated: !!apiKey,
-      method: 'api_key',
-      credentialVersion: this.credentialsVersion,
-      error: apiKey ? undefined : 'Set COMMAND_CODE_API_KEY to enable Command Code models.',
-    });
-  }
-
-  async getUsage(): Promise<ProviderUsageResult> {
-    const apiKey = this.getApiKey();
-    if (!apiKey) throw new Error('Command Code API key not configured');
-    const credentialsVersion = this.credentialsVersion;
-    const read = (url: string) =>
-      fetchUsageJson({
-        url,
-        headers: { Authorization: `Bearer ${apiKey}`, ...CommandCodeProvider.sessionHeaders() },
-        providerName: 'Command Code',
-        fetchImpl: this.fetchImpl,
-      });
-    const [payload, subscription] = await Promise.all([
-      read(CommandCodeProvider.USAGE_URL),
-      read(CommandCodeProvider.SUBSCRIPTION_URL).catch(() => null),
-    ]);
-    if (credentialsVersion !== this.credentialsVersion) {
-      throw new Error('Command Code API key changed while reading the usage.');
-    }
-    if (payload === null) {
-      return { supported: false, provider: this.id, reason: 'not_supported' };
-    }
-    return {
-      supported: true,
-      provider: this.id,
-      ...commandCodeUsage(payload, subscription, this.useExtraCredits),
-    };
   }
 
   private probeModel(): string {
@@ -243,7 +201,7 @@ export class CommandCodeProvider implements Provider {
     });
   }
 
-  private async verifyCredentials(apiKey: string): Promise<void> {
+  private async verifyKey(apiKey: string): Promise<void> {
     const verified = this.verified;
     if (verified?.apiKey === apiKey && Date.now() - verified.at < PROVIDER_DISCOVERY_CACHE_TTL_MS) {
       return;
@@ -264,14 +222,14 @@ export class CommandCodeProvider implements Provider {
     const apiKey = this.getApiKey();
     if (!apiKey) return [];
     await this.refreshCatalog();
-    await this.verifyCredentials(apiKey);
+    await this.verifyKey(apiKey);
     return this.entries().map(toModelInfo);
   }
 
   async listRemoteModels(options: ListRemoteModelsOptions = {}): Promise<ModelInfo[]> {
     const models = await this.loadCatalog(options.force);
     const apiKey = this.getApiKey();
-    if (apiKey) await this.verifyCredentials(apiKey);
+    if (apiKey) await this.verifyKey(apiKey);
     return models;
   }
 

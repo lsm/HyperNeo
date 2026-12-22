@@ -1,3 +1,6 @@
+import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
+import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
+import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
@@ -57,7 +60,10 @@ function setup(language?: 'en' | 'zh-Hans') {
       {
         resolveTarget: existingTodoTarget,
         desktopAppName: async (bundleId: string) =>
-          ({ 'com.google.Chrome': 'Google Chrome', 'com.apple.mail': 'Mail' })[bundleId] ?? null,
+          bundleId === 'windows.123.456'
+            ? { reason: 'desktop_busy' as const }
+            : ({ 'com.google.Chrome': 'Google Chrome', 'com.apple.mail': 'Mail' }[bundleId] ??
+              null),
         advance: async () => {
           if (refuse.value) return;
           for (const ask of store.listOpenMatters())
@@ -71,7 +77,7 @@ function setup(language?: 'en' | 'zh-Hans') {
         retry: async () => ({ ok: false, reason: 'unused' }),
         stop: async (todo) => {
           stopped.push(todo.id);
-          onStop.value?.(todo);
+          await onStop.value?.(todo);
           return stopFails.value ? 'stop_failed: offline' : null;
         },
       },
@@ -407,6 +413,17 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       ok: false,
       reason: expect.stringContaining('desktop_apps_need_new_card'),
     });
+    const busy = await call(
+      'neo.matter.propose',
+      {
+        sourcePlan: null,
+        title: 'Check the report',
+        request: 'Check the report',
+        desktopApps: ['windows.123.456'],
+      },
+      turn('apps-busy')
+    );
+    expect(busy).toMatchObject({ ok: false, reason: 'desktop_busy' });
     const unknown = await call(
       'neo.matter.propose',
       {
@@ -950,6 +967,66 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     if (!opened.ok) throw new Error(opened.reason);
     expect(started).toEqual([opened.todos[0].id]);
   });
+
+  test.each([false, true])(
+    'settlement prevents a concurrent goal change during stops (linked: %s)',
+    async (linked) => {
+      const { legacyCall, db, store, goals, onStop, stopFails } = setup();
+      const goal = goals.create('neo-a', { title: 'Ship', doneTest: 'Released' }, 1);
+      goals.update(goal, { status: 'archived' }, 2);
+      const opened = await legacyCall(
+        'neo.matter.propose',
+        { ...opening, goalId: linked ? goal.id : null },
+        turn('m6')
+      );
+      if (!opened.ok) throw new Error(opened.reason);
+      const ops = createSessionGoalOperations({
+        goals,
+        cardSync: { store, jobs: new JobQueueRepository(db), db },
+        askLink: new NeoGoalAskLink(store, (id) => id),
+        sessionExists: () => true,
+        parentProblem: async () => null,
+        canReturn: () => true,
+        startSession: async () => 'unused',
+        releaseSession: async () => {},
+        audit: () => {},
+      });
+      const op = ops.find(
+        (o) => o.name === (linked ? 'goal.session.update' : 'goal.session.create')
+      )!;
+      const change = () =>
+        op.execute(
+          op.inputSchema.parse(
+            linked
+              ? { goalId: goal.id, status: 'active' }
+              : {
+                  askId: opened.matter.id,
+                  title: 'Ship',
+                  doneTest: 'Released',
+                  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+                  sink: { id: 'neo.todo', settings: {} },
+                }
+          ),
+          turn('m6')
+        );
+      let result: unknown;
+      onStop.value = async () => {
+        result = await change();
+      };
+      stopFails.value = true;
+      const settled = await legacyCall(
+        'neo.matter.settle',
+        { matterId: opened.matter.id, status: 'dropped', outcome: 'x' },
+        turn('m6')
+      );
+      expect(result).toMatchObject({
+        accepted: false,
+        reason: expect.stringContaining('matter_settling'),
+      });
+      expect(settled).toMatchObject({ ok: false, reason: expect.stringContaining('stop_failed') });
+      expect(await change()).toMatchObject({ accepted: true });
+    }
+  );
 
   test('a start that lands while settle stops other sessions is stopped after the ask settles', async () => {
     const { legacyCall: call, sessions, stopped, onStop } = setup();

@@ -38,6 +38,7 @@ import * as fs from 'fs/promises';
 import * as path from 'path';
 import * as os from 'os';
 import * as http from 'http';
+import { CredentialProbeCache } from './shared/credential-probe.js';
 import { sessionThinkingForLevel } from './shared/session-thinking.ts';
 import * as crypto from 'crypto';
 
@@ -224,8 +225,7 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     success: boolean;
   } | null = null;
 
-  private readonly probeCache = new Map<string, { at: number; result: Promise<void> }>();
-  private static readonly PROBE_TTL_MS = 30_000;
+  private readonly probes = new CredentialProbeCache();
   private static readonly PROBE_TIMEOUT_MS = 5000;
   private static readonly NEGATIVE_AUTH_CACHE_TTL_MS = 5 * 60 * 1000;
 
@@ -745,21 +745,8 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     }
   }
 
-  private async verifyCredentials(auth: OpenAIResponsesBridgeAuth): Promise<void> {
-    const cacheKey = this.bridgeAuthCacheKey(auth);
-    const cached = this.probeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < AnthropicToCodexBridgeProvider.PROBE_TTL_MS) {
-      await cached.result;
-      return;
-    }
-    const result = this.probeUpstream(auth)
-      .then(() => undefined)
-      .catch((err) => {
-        this.probeCache.delete(cacheKey);
-        throw err;
-      });
-    this.probeCache.set(cacheKey, { at: Date.now(), result });
-    await result;
+  private verifyCredentials(auth: OpenAIResponsesBridgeAuth): Promise<void> {
+    return this.probes.run(this.bridgeAuthCacheKey(auth), () => this.probeUpstream(auth));
   }
 
   private async probeUpstream(auth: OpenAIResponsesBridgeAuth): Promise<void> {
@@ -1029,10 +1016,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     this.cachedBridgeAuth = undefined;
     this.cachedBridgeAuthMissExpiresAt = 0;
     this.cachedApiKey = undefined;
-  }
-
-  stopBridgeServer(): void {
-    this.stopAllBridgeServers();
   }
 
   getSignInState(): ProviderSignInState | undefined {

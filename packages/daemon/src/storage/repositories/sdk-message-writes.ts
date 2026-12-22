@@ -22,7 +22,6 @@ const SDK_MESSAGE_WRITE_METHODS = [
   'updateMessageTimestamp',
   'transitionMessageSendStatus',
   'deletePendingUserMessage',
-  'deferEnqueuedUserMessage',
   'deleteMessagesAfter',
   'deleteMessagesAtAndAfter',
   'recomputeVisibleMessageCount',

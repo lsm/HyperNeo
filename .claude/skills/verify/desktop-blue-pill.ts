@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../../../packages/daemon/tests/unit/1-core/desktop/fixture-endpoint.ts';
 import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
@@ -174,7 +175,7 @@ const until = async <T>(what: string, read: () => T | undefined | false, ms = 30
 };
 const evidence: Record<string, unknown> = {};
 try {
-  host.listen(join(run, 'data/desktop/control.sock'));
+  host.listen(fixtureEndpoint(join(run, 'data')));
   await once(host, 'listening');
   await transport.connect();
   await hub.request('customEndpoints.add', { endpoint: {

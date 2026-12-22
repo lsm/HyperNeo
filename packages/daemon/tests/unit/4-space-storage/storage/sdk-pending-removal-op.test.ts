@@ -49,7 +49,6 @@ const remove = (id: string, withdrawalJobId?: string) =>
   gateway.run(sdkPendingRemoval, {
     sessionId: sid,
     messageDbId: id,
-    mode: 'remove',
     expectedStatus: 'deferred',
     withdrawalJobId,
   });
@@ -77,16 +76,6 @@ describe('SDK pending removal transactions', () => {
     ]);
     expect(changes).toContainEqual({ table: 'job_queue', scope: { sessionId: sid } });
     expect(await remove(id, withdrawal)).toBeNull();
-  });
-  test('defers enqueued input without changing its body and cancels delivery', async () => {
-    const { id, delivery } = seed('enqueued');
-    const body = fixture.sdkRows()[0].sdk_message;
-    expect(
-      await gateway.run(sdkPendingRemoval, { sessionId: sid, messageDbId: id, mode: 'defer' })
-    ).toEqual({ dbId: id, uuid: 'input' });
-    expect(fixture.sdkRows()[0]).toMatchObject({ sdk_message: body, send_status: 'deferred' });
-    expect(fixture.jobQueue.getJob(delivery)).toBeNull();
-    expect(changes.filter((change) => change.table === 'sdk_messages')).toHaveLength(1);
   });
   test('a superseded withdrawal rolls back SDK deletion and delivery cancellation', async () => {
     const { id, delivery, withdrawal } = seed();
@@ -162,14 +151,14 @@ test('the pending removal op commits and rolls back on a real worker with read-o
         atomicRemoval: true,
         retainedBody: true,
         rollback: true,
-        scopedCommits: 2,
+        scopedCommits: 1,
       },
       sideOnly: {
         mainQueryOnly: true,
         atomicRemoval: true,
         retainedBody: true,
         rollback: true,
-        scopedCommits: 2,
+        scopedCommits: 1,
       },
     });
   } finally {

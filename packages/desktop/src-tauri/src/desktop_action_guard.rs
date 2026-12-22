@@ -1,13 +1,18 @@
 use super::{
     aim::{self, Frame},
     channel::Channel,
+    host::CardCompare,
     commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
+#[cfg(target_os = "macos")]
 use core_foundation::base::{CFType, TCFType};
+#[cfg(target_os = "macos")]
 use platform_macos::{
     ax::{bindings as ax, exact_target},
     capture, windows,
 };
+#[cfg(not(target_os = "macos"))]
+use super::{document, native};
 use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
@@ -37,11 +42,13 @@ fn activation_key(tool: &str, args: &Value) -> Option<Key> {
     }
 }
 
+#[cfg(target_os = "macos")]
 unsafe fn take(element: ax::AXUIElementRef) -> CFType {
     CFType::wrap_under_create_rule(element.cast())
 }
 
 /// The element's role and names, or `None` when a read failed; a name it does not have is no failure.
+#[cfg(target_os = "macos")]
 unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
     let mut row = json!({"role": ax::copy_string_attr(element, "AXRole")});
     for (key, attr) in [("title", "AXTitle"), ("description", "AXDescription")] {
@@ -55,6 +62,7 @@ unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
 }
 
 /// The window's default button, `null` when it has none, or `None` when that could not be read.
+#[cfg(target_os = "macos")]
 unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
     let windows = match window {
         Some(id) => ax::copy_ax_windows_including_or_error(app, pid, id).0,
@@ -81,6 +89,7 @@ fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
         && (args["modifiers"].is_null() || args["modifiers"].as_array().is_some_and(Vec::is_empty))
 }
 
+#[cfg(any(test, target_os = "macos"))]
 fn chrome_address(
     parents: impl Iterator<Item = impl AsRef<str>>,
     value: impl FnOnce() -> Option<String>,
@@ -108,6 +117,7 @@ fn chrome_address(
     false
 }
 
+#[cfg(target_os = "macos")]
 unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
     let focus = node;
     let mut owned = Vec::new();
@@ -122,6 +132,7 @@ unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
 /// What macOS itself reports for an input: the default button Return may press, the element under
 /// a point, and whether Chrome's address field has focus. `None` when the app, the default button
 /// or the element under the point could not be read.
+#[cfg(target_os = "macos")]
 fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Option<Value> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
@@ -164,6 +175,7 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
     }
 }
 
+#[cfg(target_os = "macos")]
 fn screen_point(args: &Value, window: Option<u32>, frame: Option<Frame>) -> Option<(f64, f64)> {
     let (x, y) = (args["x"].as_f64()?, args["y"].as_f64()?);
     let Some(window) = window else {
@@ -291,14 +303,6 @@ fn unchanged(before: &Value, current: &Value, target: &Value) -> bool {
         })
 }
 
-/// Which part of the page a step, delete or account card approved, as the daemon compares it.
-#[derive(serde::Deserialize, Clone, Copy, PartialEq)]
-#[serde(rename_all = "camelCase")]
-pub(super) enum CardCompare {
-    View,
-    Values,
-}
-
 const FIELDS: [&str; 3] = ["AXTextField", "AXTextArea", "AXComboBox"];
 const CHOICES: [&str; 4] = [
     "AXRadioButton",
@@ -394,7 +398,8 @@ fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompa
 }
 
 pub(super) async fn revision(
-    worker: &mut super::Worker,
+    channel: &mut Channel,
+    views: &mut std::collections::BTreeMap<u64, (Value, Value)>,
     args: &mut Value,
     approval: Option<&Value>,
     compare: Option<CardCompare>,
@@ -403,7 +408,7 @@ pub(super) async fn revision(
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
     let id = args["window_id"].as_u64().ok_or("stale_revision")?;
-    let (revision, previous) = worker.views.get_mut(&id).ok_or("stale_revision")?;
+    let (revision, previous) = views.get_mut(&id).ok_or("stale_revision")?;
     if *revision != args["ui_tree_revision"] {
         return Err("stale_revision");
     }
@@ -431,7 +436,7 @@ pub(super) async fn revision(
         }
         lookup["locate"] = json!({"element_token":row["element_token"], "session":args["session"]});
     }
-    let body = read(&mut worker.channel, lookup, by).await?;
+    let body = read(channel, lookup, by).await?;
     let current = &body["structuredContent"];
     if body["isError"] == true || current["window_id"] != id {
         return Err("stale_revision");
@@ -664,6 +669,7 @@ pub(super) struct Grant {
     pub until: Instant,
 }
 
+#[cfg(target_os = "macos")]
 fn document(pid: i32, window: u32) -> Option<String> {
     #[cfg(test)]
     if !super::delivery::live_proof() {

@@ -3,13 +3,11 @@ import {
   type GlobalSettingsCommit,
   type GlobalSettingsRollback,
 } from '../storage/repositories/global-settings-writes.ts';
-import { readFileSync, existsSync } from 'node:fs';
 import { readFile, mkdir, stat, open, rename, unlink } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { join, dirname } from 'node:path';
 import { homedir } from 'node:os';
 import type { GlobalSettings, VoiceSettings } from '@hyperneo/shared';
-import type { McpServerConfig } from '@hyperneo/shared/types/sdk-config';
 
 import type { Database } from '../storage/database.ts';
 import { Logger } from './logger.ts';
@@ -149,42 +147,5 @@ export class SettingsManager {
       await unlink(temporary).catch(() => {});
       throw error;
     }
-  }
-
-  getEnabledMcpServersConfig(): Record<string, McpServerConfig> {
-    const globalSettings = this.getGlobalSettings();
-    const enabledSources = globalSettings.settingSources || ['user', 'project', 'local'];
-
-    const readRawMcpServers = (filePath: string): Record<string, McpServerConfig> => {
-      try {
-        if (!existsSync(filePath)) return {};
-        const content = readFileSync(filePath, 'utf-8');
-        const settings = JSON.parse(content) as Record<string, unknown>;
-        const mcpServers = settings.mcpServers;
-        if (!mcpServers || typeof mcpServers !== 'object') return {};
-        return mcpServers as Record<string, McpServerConfig>;
-      } catch {
-        return {};
-      }
-    };
-
-    const result: Record<string, McpServerConfig> = {};
-
-    if (enabledSources.includes('user')) {
-      const userBaseDir = process.env.TEST_USER_SETTINGS_DIR || join(homedir(), '.claude');
-      Object.assign(result, readRawMcpServers(join(userBaseDir, 'settings.json')));
-      const userMcpDir = process.env.TEST_USER_SETTINGS_DIR || homedir();
-      Object.assign(result, readRawMcpServers(join(userMcpDir, '.mcp.json')));
-    }
-
-    if (enabledSources.includes('project') && this.workspacePath) {
-      Object.assign(
-        result,
-        readRawMcpServers(join(this.workspacePath, '.claude', 'settings.json'))
-      );
-      Object.assign(result, readRawMcpServers(join(this.workspacePath, '.mcp.json')));
-    }
-
-    return result;
   }
 }

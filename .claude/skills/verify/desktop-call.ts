@@ -1,3 +1,4 @@
+import { fixtureEndpoint } from '../../../packages/daemon/tests/unit/1-core/desktop/fixture-endpoint.ts';
 import { approveStandaloneProposal } from './accepted-ask-fixtures.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import assert from 'node:assert/strict';
@@ -192,7 +193,7 @@ const transport = new WebSocketClientTransport({
 hub.registerTransport(transport);
 try {
   await app.jobProcessor.stop();
-  host.listen(join(run, 'data/desktop/control.sock'));
+  host.listen(fixtureEndpoint(join(run, 'data')));
   await once(host, 'listening');
   await transport.connect();
   const { servers } = await hub.request<{ servers: { id: string }[] }>('mcp.registry.list', {});

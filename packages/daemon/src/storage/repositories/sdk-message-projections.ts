@@ -185,20 +185,6 @@ export function extractVisibleText(msg: Record<string, unknown>): string {
   return parts.join('\n\n').trim();
 }
 
-export function extractToolCallNames(msg: Record<string, unknown>): string[] {
-  const names: string[] = [];
-  const message = msg.message as Record<string, unknown> | undefined;
-  const content = message?.content;
-  if (Array.isArray(content)) {
-    for (const block of content as Array<Record<string, unknown>>) {
-      if (block.type === 'tool_use' && typeof block.name === 'string') {
-        names.push(block.name);
-      }
-    }
-  }
-  return names;
-}
-
 export function extractFirstTextBlockContent(message: SDKMessage): string {
   return (
     extractTextBlockContents(

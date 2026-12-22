@@ -28,13 +28,6 @@ beforeEach(async () => {
 afterEach(() => db.close());
 
 describe('Neo human prompt times from stored prompts', () => {
-  test('a waiting reminder reads the asked time of the human message it answers', () => {
-    prompt(root, 'ask-1', 1_000, 'human');
-    prompt(root, 'note-1', 2_000);
-    expect(db.getSDKMessageRepo().getHumanPrompt(root, 'ask-1')?.at).toBe(1_000);
-    expect(db.getSDKMessageRepo().getHumanPrompt(root, 'note-1')).toBeNull();
-  });
-
   test('the continue gate reads the last human prompt of the asking session only', () => {
     prompt(root, 'ask-1', 1_000, 'human');
     prompt(root, 'ask-2', 3_000, 'human');

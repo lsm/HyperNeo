@@ -1,3 +1,4 @@
+import type { GoalReadingSource } from '@hyperneo/shared';
 import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
@@ -48,12 +49,19 @@ async function readCard(question: GoalQuestion): Promise<NeoQuestionEntry | null
     { questionId: id }
   );
   if (!result.ok) return null;
-  const card = result.entry.questions.find((card) => card.id === id && card.state === 'open');
+  const card = result.entry.questions.find(
+    (card) => card.id === id && card.state === 'open' && !card.heldAt
+  );
   return card ? fromMatterOwner(card) : null;
 }
 
 async function readCards(state: GoalState) {
-  const cards = await Promise.all(openQuestions(state).map(readCard));
+  const next = state.summary?.next;
+  if (next && next.kind !== 'needs_answer') return [];
+  const questions = openQuestions(state);
+  if (next?.kind === 'needs_answer')
+    questions.sort((a, b) => Number(b.cardId === next.cardId) - Number(a.cardId === next.cardId));
+  const cards = await Promise.all(questions.map(readCard));
   return cards.filter((card) => card !== null);
 }
 
@@ -71,13 +79,17 @@ async function readRows(sessionId: string): Promise<GoalRow[]> {
 }
 
 async function readShownCards(rows: GoalRow[]) {
-  return new Map(
-    await Promise.all(rows.map(async (row) => [row.goal.id, await readCards(row.state)] as const))
+  return Promise.all(
+    rows.map(async (row) => {
+      if (!openQuestions(row.state).length) return row;
+      const state = row.state.summary
+        ? await read<GoalState>('goal.state.get', { goalId: row.goal.id })
+        : row.state;
+      return { ...row, state, cards: await readCards(state) };
+    })
   );
 }
 
-const withCards = (rows: GoalRow[], cards: ReadonlyMap<string, NeoQuestionEntry[]>) =>
-  rows.map((row) => ({ ...row, cards: cards.get(row.goal.id) ?? row.cards }));
 function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
   const before = new Map(current.map((row) => [row.goal.id, row]));
   return next.map((row) => {
@@ -85,12 +97,19 @@ function keepUnchanged(current: GoalRow[], next: GoalRow[]) {
     return was && JSON.stringify(was) === JSON.stringify(row) ? was : row;
   });
 }
-const lastRoundAt = ({ goal, state }: GoalRow) => state.rounds[0]?.startedAt ?? goal.updatedAt;
+function decisionTime({ state, cards }: GoalRow) {
+  const next = state.summary?.next;
+  return (
+    (next?.kind === 'needs_answer'
+      ? state.questions.find((q) => q.id === next.questionId)
+      : state.questions.find((q) => (q.cardId ?? q.id) === cards[0]?.id)
+    )?.askedAt ?? 0
+  );
+}
 const order: Record<Group, (a: GoalRow, b: GoalRow) => number> = {
-  needs: (a, b) =>
-    (openQuestions(a.state)[0]?.askedAt ?? 0) - (openQuestions(b.state)[0]?.askedAt ?? 0),
-  progress: (a, b) => lastRoundAt(b) - lastRoundAt(a),
-  paused: (a, b) => lastRoundAt(b) - lastRoundAt(a),
+  needs: (a, b) => decisionTime(a) - decisionTime(b),
+  progress: (a, b) => b.goal.updatedAt - a.goal.updatedAt,
+  paused: (a, b) => b.goal.updatedAt - a.goal.updatedAt,
   finished: (a, b) =>
     (b.goal.completedAt ?? b.goal.updatedAt) - (a.goal.completedAt ?? a.goal.updatedAt),
 };
@@ -100,20 +119,13 @@ function when(at: number) {
 }
 
 function metaOf(row: GoalRow, page = false): string {
-  const { goal, state } = row;
-  const needs = groupOf(row) === 'needs';
-  const last = state.rounds[0];
-  const round = last
-    ? needs
-      ? t('goals.round', { n: last.number })
-      : `${t('goals.round', { n: last.number })} · ${when(last.startedAt)}`
-    : goal.status === 'active' && goal.planner
-      ? t('goals.startingRound')
+  const { next, reading } = row.state.summary ?? {};
+  const remaining = next?.kind === 'needs_answer' ? next.remaining : row.cards.length - 1;
+  const more =
+    !page && groupOf(row) === 'needs' && remaining > 0
+      ? t('goals.status.more', { n: remaining })
       : '';
-  const progress = Object.keys(goal.metrics).length ? `${goal.progress}%` : '';
-  const more = openQuestions(state).length - 1;
-  const extra = needs && !page && more > 0 ? t('goals.status.more', { n: more }) : '';
-  return [round, progress, extra].filter(Boolean).join(' · ');
+  return [reading?.endedAt && when(reading.endedAt), more].filter(Boolean).join(' · ');
 }
 
 function GoalDot({ dot }: { dot?: Dot }) {
@@ -131,11 +143,29 @@ function GoalDot({ dot }: { dot?: Dot }) {
 
 function StatusLine({ row }: { row: GoalRow }) {
   const status = statusOf(row);
+  const summary = row.state.summary;
   return (
-    <p class="break-words text-xs text-fg">
-      <GoalDot dot={status.dot} />
-      {status.label ? <span class="font-semibold text-accent">{status.text}</span> : status.text}
-    </p>
+    <>
+      {summary?.reading?.observed ? (
+        <p class="break-words text-sm font-medium text-fg">{summary.reading.observed}</p>
+      ) : (
+        row.goal.status === 'active' && (
+          <p class="text-xs text-fg-muted">
+            {t(summary ? 'goals.status.unmeasured' : 'goals.status.limited')}
+          </p>
+        )
+      )}
+      {status && (
+        <p class="break-words text-xs text-fg">
+          <GoalDot dot={status.dot} />
+          {status.label ? (
+            <span class="font-semibold text-accent">{status.text}</span>
+          ) : (
+            status.text
+          )}
+        </p>
+      )}
+    </>
   );
 }
 
@@ -348,6 +378,91 @@ function History({ state }: { state: GoalState }) {
   );
 }
 
+function StepReports({
+  row,
+  roundId,
+  onOpenTodo,
+}: {
+  row: GoalRow;
+  roundId: string;
+  onOpenTodo?: Open;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [reports, setReports] = useState<GoalReadingSource[] | 'loading' | 'failed'>();
+  const load = async () => {
+    setReports('loading');
+    try {
+      const state = await read<GoalState>('goal.state.get', {
+        goalId: row.goal.id,
+        includeSources: true,
+      });
+      const reading = state.summary?.reading;
+      setReports(reading?.roundId === roundId && reading.sources ? reading.sources : 'failed');
+    } catch {
+      setReports('failed');
+    }
+  };
+  return (
+    <div class="text-xs text-fg-muted">
+      <button
+        type="button"
+        class="min-h-11 rounded-md py-2 text-accent hover:underline focus-visible:outline-accent"
+        aria-expanded={expanded}
+        onClick={() => {
+          setExpanded(!expanded);
+          if (!reports) void load();
+        }}
+      >
+        {t('goals.reports')} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+      </button>
+      {expanded && (
+        <div aria-live="polite" class="mt-2 space-y-3">
+          {reports === 'loading' && t('goals.loading')}
+          {reports === 'failed' && (
+            <p>
+              {t('goals.reportsFailed')}{' '}
+              <button type="button" class="text-accent hover:underline" onClick={() => void load()}>
+                {t('chat.retry')}
+              </button>
+            </p>
+          )}
+          {Array.isArray(reports) &&
+            (reports.length === 0
+              ? t('goals.noReports')
+              : reports.map((report) => {
+                  const step = row.state.steps.find((item) => item.id === report.stepId);
+                  const date = new Date(report.at).toLocaleString(locale.value, {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  });
+                  return (
+                    <div key={report.seq} class="space-y-1 border-l-2 border-line pl-3">
+                      {step && <div class="break-words font-medium text-fg">{step.title}</div>}
+                      <div>
+                        {date} · {t(`goals.step.${report.outcome}`)}
+                      </div>
+                      <p class="whitespace-pre-wrap break-words text-sm text-fg">
+                        {report.handoff}
+                      </p>
+                      {step?.sinkRef && onOpenTodo && (
+                        <button
+                          type="button"
+                          aria-label={`${t('goals.openTodo')} — ${step.title}`}
+                          class="py-2 text-accent hover:underline"
+                          onClick={() => onOpenTodo(step.sinkRef!)}
+                        >
+                          {t('goals.openTodo')}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GoalPage({
   row,
   onBack,
@@ -412,38 +527,42 @@ function GoalPage({
         <StatusLine row={row} />
         {needs && <GoalCards cards={row.cards} answer={answer} />}
         <p class="text-xs text-fg-muted">{metaOf(row, true)}</p>
+        {!!state.summary?.reading?.from.length && (
+          <StepReports
+            key={state.summary.reading.roundId}
+            roundId={state.summary.reading.roundId}
+            row={row}
+            onOpenTodo={onOpenTodo}
+          />
+        )}
         {error && (
           <p role="alert" class="text-xs text-danger">
             {error}
           </p>
         )}
       </div>
-      {!(needs && !open.length) && (
+      {open.length > 0 && (
         <section aria-label={t('goals.now')} class="space-y-2">
           <h4 class={sectionHead}>{t('goals.now')}</h4>
-          {open.length ? (
-            open.map((step) => (
-              <div key={step.id} class={`${neoCardClass} px-3 py-2.5 text-xs`}>
-                <p class="font-semibold text-fg">
-                  <GoalDot dot={step.working ? 'working' : 'idle'} />
-                  {step.title}
-                </p>
-                {step.note && <p class="mt-0.5 break-words text-fg-muted">{step.note}</p>}
-                {step.sinkRef && onOpenTodo && (
-                  <button
-                    type="button"
-                    aria-label={`${t('goals.openTodo')} — ${step.title}`}
-                    class="mt-1 text-accent hover:underline"
-                    onClick={() => onOpenTodo(step.sinkRef!)}
-                  >
-                    {t('goals.openTodo')} ›
-                  </button>
-                )}
-              </div>
-            ))
-          ) : (
-            <p class="text-xs text-fg-soft">{t('goals.status.deciding')}</p>
-          )}
+          {open.map((step) => (
+            <div key={step.id} class={`${neoCardClass} px-3 py-2.5 text-xs`}>
+              <p class="font-semibold text-fg">
+                <GoalDot dot={step.working ? 'working' : 'idle'} />
+                {step.title}
+              </p>
+              {step.note && <p class="mt-0.5 break-words text-fg-muted">{step.note}</p>}
+              {step.sinkRef && onOpenTodo && (
+                <button
+                  type="button"
+                  aria-label={`${t('goals.openTodo')} — ${step.title}`}
+                  class="mt-1 text-accent hover:underline"
+                  onClick={() => onOpenTodo(step.sinkRef!)}
+                >
+                  {t('goals.openTodo')} ›
+                </button>
+              )}
+            </div>
+          ))}
         </section>
       )}
       {(goal.description || goal.doneTest || Object.keys(goal.metrics).length > 0) && (
@@ -498,7 +617,10 @@ function GoalList({
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   const shown = useRef(rows);
-  shown.current = rows;
+  const show = (next: GoalRow[]) => {
+    shown.current = keepUnchanged(shown.current, next);
+    setRows(shown.current);
+  };
   useActivityRefresh({
     kind: 'goal',
     fallbackMs: 30_000,
@@ -506,23 +628,31 @@ function GoalList({
     read: async () => {
       setError('');
       try {
-        return await readRows(sessionId);
+        return { source: shown.current, next: await readRows(sessionId) };
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t('goals.failed'));
         setLoading(false);
         throw cause;
       }
     },
-    apply: (next) => {
-      setRows((current) => keepUnchanged(current, next));
+    apply: ({ source, next }) => {
+      const cardsChanged = source !== shown.current;
+      show(next);
       setLoading(false);
+      if (cardsChanged) refreshCards();
     },
   });
-  useActivityRefresh({
+  const refreshCards = useActivityRefresh({
     kind: 'neo.changed',
     scope: sessionId,
-    read: () => readShownCards(shown.current),
-    apply: (cards) => setRows((current) => keepUnchanged(current, withCards(current, cards))),
+    read: async () => {
+      const source = shown.current;
+      return { source, next: await readShownCards(source) };
+    },
+    apply: ({ source, next }) => {
+      if (source !== shown.current) return refreshCards();
+      if (source.some((row, index) => row !== next[index])) show(next);
+    },
   });
   const page = selected ? rows.find((row) => row.goal.id === selected) : null;
   const latest = useRef(answer);

@@ -383,6 +383,44 @@ describe('goal.round.wait', () => {
   });
 });
 
+describe('goal.state.get reading sources', () => {
+  test('only returns the cited report from this goal, even after another report arrives', async () => {
+    const { db, goal, goals, round, act, call } = setup();
+    try {
+      const other = goals.create('neo:root', { title: 'Other' }, 1);
+      appendGoalEvent(db, {
+        goalId: other.id,
+        at: 4,
+        kind: 'settle',
+        by: 'worker',
+        detail: { stepId: 'private', outcome: 'done', handoff: 'Different goal.' },
+      });
+      settleEvent(db, goal.id);
+      const read = (includeSources?: boolean) =>
+        call('goal.state.get', { goalId: goal.id, includeSources });
+      expect((await read(true)).summary.reading).toBeNull();
+      expect(
+        await act('goal.round.ask', round(2), { ...confirmation, measure: measured([1, 2, 2]) })
+      ).toMatchObject({ accepted: true });
+      appendGoalEvent(db, {
+        goalId: goal.id,
+        at: 6,
+        kind: 'settle',
+        by: 'worker',
+        detail: { stepId: 'invoice', outcome: 'failed', handoff: 'Later correction.' },
+      });
+      expect((await read()).summary.reading).not.toHaveProperty('sources');
+      expect((await read(true)).summary.reading.sources).toEqual([
+        { seq: 2, at: 5, stepId: 'invoice', outcome: 'done', handoff: 'Ten invoices paid.' },
+      ]);
+      goals.update(goals.get(goal.id)!, { doneTest: 'Twenty invoices paid.' }, 7);
+      expect((await read(true)).summary.reading).toBeNull();
+    } finally {
+      db.close();
+    }
+  });
+});
+
 describe('goal.round.ask', () => {
   test('puts the question in the human’s queue', async () => {
     const { db, round, act, questions } = setup();

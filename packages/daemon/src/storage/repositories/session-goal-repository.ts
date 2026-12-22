@@ -61,10 +61,14 @@ export class SessionGoalRepository {
     private readonly reactiveDb?: ReactiveDatabase
   ) {}
 
-  get(id: string): SessionGoal | null {
+  get(id: string, requestHash?: string): SessionGoal | null {
+    const receipt = requestHash
+      ? `AND EXISTS (SELECT 1 FROM goal_events WHERE goal_id = neo_goals.id AND seq = 1
+          AND kind = 'create' AND json_extract(detail, '$.requestHash') = ?)`
+      : '';
     const row = this.db
-      .prepare(`${SELECT} WHERE id = ? AND owner_session_id IS NOT NULL`)
-      .get(id) as Row | null;
+      .prepare(`${SELECT} WHERE id = ? AND owner_session_id IS NOT NULL ${receipt}`)
+      .get(id, ...(requestHash ? [requestHash] : [])) as Row | null;
     return row ? toGoal(row) : null;
   }
 
@@ -85,7 +89,8 @@ export class SessionGoalRepository {
     ownerSessionId: string,
     draft: SessionGoalDraft,
     now: number,
-    changed?: (goal: SessionGoal) => void
+    changed?: (goal: SessionGoal) => void,
+    requestHash?: string
   ): SessionGoal {
     const id = generateUUID();
     this.db.transaction(() => {
@@ -120,7 +125,7 @@ export class SessionGoalRepository {
         at: now,
         kind: 'create',
         by: ownerSessionId,
-        detail: {},
+        detail: requestHash ? { requestHash } : {},
       });
       changed?.(this.get(id)!);
     })();

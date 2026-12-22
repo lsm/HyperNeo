@@ -110,11 +110,7 @@ function reads() {
     users: repo.getUserMessages('s'),
     user: repo.getUserMessageByUuid('s', 'human'),
     prompts: repo.getStoredPromptsByUuid('s', 'human'),
-    human: repo.getHumanPrompt('s', 'human'),
-    content: repo.getUserMessageContentByUuid('s', 'human'),
     delivery: repo.getDeliveryContent('s', 'queued'),
-    assistants: repo.getAssistantMessagesSince('s', null),
-    since: repo.getAssistantMessagesSince('s', human),
   };
 }
 
@@ -123,7 +119,9 @@ describe('SDKMessageRepository body reads', () => {
     '%s retains every read result and stored tool result',
     (mode) => {
       const before = reads();
-      expect(before.human?.text).toBe(text);
+      expect(repo.getMessageByUuid('s', 'human')).toMatchObject({
+        message: { content: [{ type: 'text', text }] },
+      });
       expect(before.typeTail).toMatchObject([{ uuid: 'progress', description: 'latest' }]);
       const originals = db.prepare('SELECT seq,sdk_message FROM sdk_messages ORDER BY seq').all();
       if (mode !== 'side-only')
@@ -187,13 +185,15 @@ describe('SDKMessageRepository body reads', () => {
       content: 'original task',
       inputKind: 'task',
     });
-    expect(repo.deferEnqueuedUserMessage('s', queued)).toEqual({ dbId: queued, uuid: 'queued' });
+    expect(repo.markDeliveryDeferredByUuid('s', 'queued')).toBe(queued);
     expect(repo.deletePendingUserMessage('s', legacy, 'enqueued')).toEqual({
       dbId: legacy,
       uuid: 'legacy',
       status: 'enqueued',
     });
-    expect(repo.getHumanPrompt('s', 'human')?.text).toBe(text);
+    expect(repo.getMessageByUuid('s', 'human')).toMatchObject({
+      message: { content: [{ type: 'text', text }] },
+    });
   });
 });
 
@@ -232,7 +232,7 @@ test('a deferred message cannot be consumed from an earlier enqueued snapshot', 
   db.exec(`INSERT INTO job_queue(id,queue,payload,created_at,run_at)
     VALUES ('job','message_delivery','{"sessionId":"s","messageUuid":"queued"}',1,1)`);
   expect(await settle()).toBe('owned');
-  expect(repo.deferEnqueuedUserMessage('s', queued)).not.toBeNull();
+  expect(repo.markDeliveryDeferredByUuid('s', 'queued')).toBe(queued);
   expect(await settle()).toBe('cancelled');
   expect(repo.getMessageByStatusAndUuid('s', 'deferred', 'queued')?.dbId).toBe(queued);
 });

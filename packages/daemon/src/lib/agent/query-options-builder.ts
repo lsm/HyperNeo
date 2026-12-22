@@ -986,10 +986,6 @@ export class QueryOptionsBuilder {
     );
   }
 
-  private getSdkResumeWorkspacePath(): string | undefined {
-    return this.ctx.session.sdkOriginPath ?? this.getCwd();
-  }
-
   getCwd(): string | undefined {
     if (this.ctx.session.worktree) {
       return this.ctx.session.worktree.worktreePath;

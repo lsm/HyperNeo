@@ -242,6 +242,32 @@ describe('schedule target lifecycle and external delivery', () => {
     );
     return { scheduler, row, job: db.getJobQueueRepo().getJob(row.pendingJobId!)! };
   };
+  test.each([15000, 120000, 135000])(
+    'keeps the next interval aligned when a reminder finishes %i ms late',
+    async (late) => {
+      const { scheduler, row, job } = create();
+      const due = row.nextRunAt!;
+      const clock = spyOn(Date, 'now').mockReturnValue(due + late);
+      try {
+        const sent: string[] = [];
+        const fire = createSessionScheduleFire({
+          scheduler,
+          status: async () => 'done',
+          deliver: async (_, id) => {
+            sent.push(id);
+          },
+        });
+        expect(await fire(job)).toEqual({ outcome: 'fired' });
+        expect(sent).toEqual([`schedule:${row.id}:${due}`]);
+        const next = scheduler.repo.get(row.id)!;
+        const expected = due + (late < 60000 ? 60000 : 180000);
+        expect(next.nextRunAt).toBe(expected);
+        expect(db.getJobQueueRepo().getJob(next.pendingJobId!)!.runAt).toBe(expected);
+      } finally {
+        clock.mockRestore();
+      }
+    }
+  );
   test.each([
     ['permission prompt', { adapter: 'claude-desktop', question: undefined, sends: false }],
     [

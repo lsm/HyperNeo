@@ -40,7 +40,6 @@ function createAgentSession(model: string): AgentSession {
     updateSession: mock(() => {}),
     getUserMessagesByStatus: mock(() => ({ messages: [], total: 0 })),
     getSDKMessageRepo: mock(() => ({
-      getUserMessageContentByUuid: mock(() => null),
       markDeliveryRetryableByUuid: mock(() => null),
     })),
   } as unknown as Database;

@@ -45,16 +45,19 @@ export interface ScheduleSource {
 
 type Gate<T> = { value: T } | { reason: string };
 
-export function requireValidCadence(cadence: SessionScheduleCadence): Gate<SessionScheduleCadence> {
+export function requireValidCadence(
+  cadence: SessionScheduleCadence,
+  now = Date.now()
+): Gate<SessionScheduleCadence> {
   if (cadence.kind === 'every')
     return cadence.everyMs >= MIN_EVERY_MS
       ? { value: cadence }
       : { reason: 'invalid_cadence: every must be at least one minute.' };
   if (cadence.kind === 'once')
-    return cadence.at > Date.now()
+    return cadence.at > now
       ? { value: cadence }
       : { reason: 'invalid_cadence: a one-shot time must be in the future.' };
-  return isValidCronExpression(cadence.cron) && nextScheduleRun(cadence, Date.now()) !== null
+  return isValidCronExpression(cadence.cron) && nextScheduleRun(cadence, now) !== null
     ? { value: cadence }
     : { reason: `invalid_cadence: "${cadence.cron}" in ${cadence.timezone} has no next run.` };
 }
@@ -236,7 +239,10 @@ export class SessionScheduler {
     for (const schedule of this.repo.listActiveWithoutJob()) {
       const dueAt = schedule.nextRunAt ?? now;
       const runAt = Math.max(dueAt, now);
-      const nextRunAt = schedule.sourceKind === 'reminder' ? dueAt : runAt;
+      const nextRunAt =
+        schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder'
+          ? dueAt
+          : runAt;
       const jobId = this.enqueue(schedule.id, runAt);
       if (this.repo.setPending(schedule.id, schedule.pendingJobId, jobId, nextRunAt)) recovered++;
       else this.jobQueue.deleteJob(jobId);

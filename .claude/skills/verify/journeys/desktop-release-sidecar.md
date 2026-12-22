@@ -19,7 +19,8 @@ because it has no notarization ticket. Record the result and use the
 candidate is available.
 
 The launch proof uses a fresh home, data directory, workspace and loopback
-port. It requires the daemon to be a child of the app, HTTP 200 on that port
+port. An empty database selects local startup. A profile with no database waits
+for the user to choose a server. The proof requires the daemon to be a child of the app, HTTP 200 on that port
 and a closed port after cleanup. Set COMMIT to the exact candidate commit
 to check its build health and identity using the bundled CLI. The failing release reports that its daemon
 exited before the UI was ready and running the sidecar directly exits with

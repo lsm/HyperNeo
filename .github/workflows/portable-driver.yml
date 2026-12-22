@@ -1,0 +1,56 @@
+name: Portable desktop driver
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/portable-driver.yml'
+      - 'packages/desktop/prepare-portable-driver.sh'
+      - 'packages/desktop/build-bundle.sh'
+      - 'packages/desktop/windows-driver-bundle.json'
+      - 'packages/desktop/tests/portable-driver.sh'
+      - 'packages/desktop/tests/portable-control.*'
+      - 'packages/desktop/src-tauri/src/desktop_control.rs'
+      - 'packages/desktop/src-tauri/src/desktop_windows.rs'
+      - 'packages/daemon/src/lib/desktop/host-transport.ts'
+
+concurrency:
+  group: portable-driver-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxi-dev libxtst-dev libxext-dev libwayland-dev libxkbcommon-dev
+      - name: Stage and launch the private worker
+        shell: bash
+        env:
+          DO_NOT_TRACK: '1'
+        run: bash packages/desktop/tests/portable-driver.sh ${{ matrix.target }}
+      - uses: ./.github/actions/setup-bun
+        with:
+          bun-version: 1.5.0
+      - name: Exercise authenticated desktop calls
+        shell: bash
+        run: |
+          bun install --ignore-scripts --frozen-lockfile
+          bash packages/desktop/tests/portable-control.sh

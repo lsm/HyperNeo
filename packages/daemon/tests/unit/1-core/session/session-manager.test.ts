@@ -2155,11 +2155,6 @@ describe('SessionManager', () => {
       expect(mockInternalEventBus.publish).toHaveBeenCalledWith('session.errorClear', {
         sessionId: 'test-id',
       });
-      expect(mockInternalEventBus.publish).toHaveBeenCalledWith('session.reset', {
-        sessionId: 'test-id',
-        session: expect.objectContaining({ id: 'test-id' }),
-        restartQuery: false,
-      });
 
       await sessionManager.interruptInMemorySession('test-id');
     });
@@ -2223,11 +2218,6 @@ describe('SessionManager', () => {
 
         expect(result).toEqual({ success: true });
         expect(freshSession).not.toBe(oldSession);
-        expect(mockInternalEventBus.publish).toHaveBeenCalledWith('session.reset', {
-          sessionId: 'test-id',
-          session: expect.objectContaining({ id: 'test-id' }),
-          restartQuery: true,
-        });
         expect(replaySpy).toHaveBeenCalledTimes(1);
         expect(replayedSession).toBe(freshSession);
         expect(order).toEqual(['subscriber:start', 'subscriber:end', 'replay']);

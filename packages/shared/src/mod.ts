@@ -16,7 +16,6 @@ export * from './models.ts';
 export * from './types/settings.ts';
 export * from './types/custom-endpoint.ts';
 export * from './types/rewind.ts';
-export * from './types/github.ts';
 export * from './types/space.ts';
 export * from './types/space-agent.ts';
 export * from './artifact-shapes.ts';
@@ -60,4 +59,5 @@ export * from './tool-summary-fields.ts';
 
 export * from './command.ts';
 export * from './json-rpc.ts';
+export * from './goal-preview.ts';
 export * from './goal-summary.ts';
