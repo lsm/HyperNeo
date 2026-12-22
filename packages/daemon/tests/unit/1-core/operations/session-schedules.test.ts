@@ -136,6 +136,80 @@ describe('session schedules', () => {
     expect(pending()).toEqual([]);
   });
 
+  test('one preview produces one local reminder even after a repeated save', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = Date.now() + 60000;
+    const response = (await call(preview, { ...draft, cadence: { kind: 'once', at } }, human)) as {
+      preview: Record<string, unknown>;
+    };
+    const input = { preview: response.preview };
+    const save = () => call('schedule.reminder.save', input, human);
+    const results = await Promise.all([save(), save()]);
+    expect(results).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ ok: true, created: true }),
+        expect.objectContaining({ ok: true, created: false }),
+      ])
+    );
+    expect(scheduler.repo.list()).toHaveLength(1);
+    expect(pending()).toEqual([{ scheduleId: scheduler.repo.list()[0].id, runAt: at }]);
+    expect(scheduler.repo.list()[0]).toMatchObject({
+      target: { adapter: 'hyperneo', id: draft.owner },
+      sourceKind: 'direct_reminder',
+    });
+  });
+
+  test('repeating a reminder requires a confirmed local save and unchanged timing', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const result = (await call(preview, draft)) as { preview: Record<string, unknown> };
+    const save = (patch: Record<string, unknown>, caller = human, confirmRecurring = true) =>
+      call(
+        'schedule.reminder.save',
+        { preview: { ...result.preview, ...patch }, confirmRecurring },
+        caller
+      );
+    expect(await save({}, human, false)).toMatchObject({ ok: false });
+    expect(await save({}, neo)).toMatchObject({ ok: false });
+    expect(await save({ dates: [10, 20] })).toMatchObject({ ok: false });
+    expect(await save({ owner: 'neo:other' })).toMatchObject({ ok: false });
+    expect(await save({ title: 'Changed' })).toMatchObject({ ok: false });
+    expect(pending()).toEqual([]);
+    expect(await save({})).toMatchObject({ ok: true, created: true });
+    expect(pending()).toHaveLength(1);
+  });
+
+  test('a one-off belongs to the current Neo and never rolls forward after expiry', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const at = Date.now() + 60000;
+    const result = (await call(preview, { ...draft, cadence: { kind: 'once', at } })) as {
+      preview: Record<string, unknown>;
+    };
+    const save = (caller: OperationCaller, patch: Record<string, unknown> = {}) =>
+      call('schedule.reminder.save', { preview: { ...result.preview, ...patch } }, caller);
+    const past = Date.now() - 1000;
+    expect(
+      await save(neo, {
+        previewAt: past - 1000,
+        cadence: { kind: 'once', at: past },
+        dates: [past],
+      })
+    ).toMatchObject({ ok: false, reason: 'preview_expired' });
+    for (const caller of [
+      worker,
+      { ...neo, cloneSessionId: 'clone' },
+      { ...neo, sessionId: 'neo:other' },
+    ])
+      expect(await save(caller)).toMatchObject({ ok: false });
+    expect(pending()).toEqual([]);
+    expect(await save(neo)).toMatchObject({ ok: true, created: true });
+    expect(await save(human)).toMatchObject({ ok: true, created: false });
+    expect(await save(neo, { note: 'Check the report\rDifferent details' })).toMatchObject({
+      ok: false,
+      reason: 'request_conflict',
+    });
+    expect(pending()).toHaveLength(1);
+  });
+
   test('target views distinguish adapters and include reminders from other creators', async () => {
     const external = { adapter: 'codex-desktop', id: target.id };
     const other = { ...neo, sessionId: 'neo:other' };

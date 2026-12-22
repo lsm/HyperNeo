@@ -72,6 +72,16 @@ const ReminderPreview = ReminderDraft.extend({
   dates: z.array(z.number()).min(1).max(2),
 });
 
+const SaveReminder = z
+  .object({
+    preview: ReminderPreview.extend({
+      requestId: z.string().uuid(),
+      previewAt: z.number().int().positive(),
+    }),
+    confirmRecurring: z.boolean().optional(),
+  })
+  .strict();
+
 function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now: number) {
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
@@ -112,6 +122,10 @@ const ResumeResult = z.union([
   ScheduleResult.options[1],
 ]);
 const ListFailure = z.object({ ok: z.literal(false), reason: z.string() });
+const SavedReminder = z.union([
+  ListFailure,
+  z.object({ ok: z.literal(true), created: z.boolean(), schedule: ScheduleShape }),
+]);
 const Listed = z.object({
   ok: z.literal(true),
   schedules: z.array(ScheduleShape.extend({ sourceLabel: z.string().nullable() })),
@@ -267,6 +281,49 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         },
       }),
       ['input', 'outcome'],
+      'outcome'
+    )
+    .endAsync('outcome');
+
+  const save = (superpipe({})('schedule.reminder.save') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
+    .pipe(
+      (caller: OperationCaller, { preview, confirmRecurring }: z.infer<typeof SaveReminder>) => {
+        if (!canReadOwner(caller, preview.owner)) return fail('owner_changed');
+        if (preview.cadence.kind !== 'once' && (!isLocalUser(caller) || !confirmRecurring))
+          return fail('confirmation_required');
+        return { value: preview };
+      },
+      ['outcome', 'input'],
+      'result:outcome'
+    )
+    .pipe(
+      (preview: z.infer<typeof ReminderPreview>) => {
+        const times = previewTimes(preview, preview.previewAt);
+        if ('reason' in times) return times;
+        const dates = times.value.dates;
+        if (
+          dates.length !== preview.dates.length ||
+          dates.some((at, index) => at !== preview.dates[index]) ||
+          reminderTitle(preview.note) !== preview.title
+        )
+          return fail('preview_changed');
+        return { value: preview };
+      },
+      'outcome',
+      'result:outcome'
+    )
+    .pipe(
+      (preview: z.infer<typeof ReminderPreview>) =>
+        gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', {
+          owner: preview.owner,
+          requestId: preview.requestId,
+          note: preview.note,
+          cadence: preview.cadence,
+          previewAt: preview.previewAt,
+        }),
+      'outcome',
       'outcome'
     )
     .endAsync('outcome');
@@ -561,6 +618,16 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         (preview as Run)(input, caller) as
           | { ok: true; preview: z.infer<typeof ReminderPreview> }
           | Rejection,
+    }),
+    defineOperation({
+      name: 'schedule.reminder.save',
+      description:
+        'Save the unchanged output of schedule.reminder.preview to notify this conversation directly. For recurring reminders the local user must set confirmRecurring to true. Reuse the same preview when retrying.',
+      inputSchema: SaveReminder,
+      resultSchema: SavedReminder,
+      policy: policy('mutate'),
+      execute: async (input, caller) =>
+        (save as Run)(input, caller) as z.infer<typeof SavedReminder>,
     }),
     defineOperation({
       name: 'schedule.self.create',

@@ -90,6 +90,7 @@ export const NEO_RARE_OPERATION_NAMES = [
   'pack.preferences.get',
   'pack.preferences.list',
   'schedule.reminder.preview',
+  'schedule.reminder.save',
   'schedule.session.create',
   'schedule.session.delete',
   'schedule.session.list',
