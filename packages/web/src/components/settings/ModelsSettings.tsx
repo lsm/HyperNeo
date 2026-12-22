@@ -64,6 +64,7 @@ interface FallbackChainEditorProps {
   onMove: (index: number, direction: 'up' | 'down') => void;
   onRemove: (index: number) => void;
   controls?: (entry: FallbackModelEntry, index: number) => ComponentChildren;
+  summary?: (entry: FallbackModelEntry, index: number) => string;
   canRemove?: (index: number) => boolean;
 }
 
@@ -75,6 +76,7 @@ function FallbackChainEditor({
   onMove,
   onRemove,
   controls,
+  summary,
   canRemove,
 }: FallbackChainEditorProps) {
   const getDisplayInfo = (entry: FallbackModelEntry) => {
@@ -89,23 +91,22 @@ function FallbackChainEditor({
         return (
           <div
             key={`${entry.provider}:${entry.model}`}
-            class="flex flex-wrap items-center gap-2 bg-surface-raised border border-line rounded-lg px-3 py-3"
+            class="rounded-lg border border-line bg-surface-raised px-3 py-2"
           >
-            <span class="text-xs text-fg-faint font-medium w-4">{index + indexOffset + 1}.</span>
-            <ProviderLogo provider={entry.provider} class="h-4 w-4" />
-            <div class="flex-1 min-w-0">
-              <div class="text-sm text-fg-soft truncate">{displayInfo.name}</div>
-              <div class="text-xs text-fg-faint">
-                {PROVIDER_LABELS[entry.provider] || getProviderLabel(entry.provider)}
+            <div class="flex items-center gap-2">
+              <span class="w-4 shrink-0 text-xs font-medium text-fg-faint">
+                {index + indexOffset + 1}.
+              </span>
+              <ProviderLogo provider={entry.provider} class="h-4 w-4 shrink-0" />
+              <div class="min-w-0 flex-1">
+                <div class="truncate text-sm text-fg-soft">{displayInfo.name}</div>
+                <div class="truncate text-xs text-fg-faint">
+                  {PROVIDER_LABELS[entry.provider] || getProviderLabel(entry.provider)}
+                </div>
               </div>
-            </div>
-            <div
-              class={`ml-auto flex max-w-full flex-wrap items-center justify-end gap-2 ${controls ? 'w-full border-t border-line pt-3' : ''}`}
-            >
-              {controls?.(entry, index + indexOffset)}
-              <div class="flex items-center gap-1">
+              <div class="flex shrink-0 items-center">
                 <button
-                  class="p-1 rounded hover:bg-fill-strong disabled:opacity-30 disabled:cursor-not-allowed"
+                  class="rounded p-2 hover:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-30"
                   onClick={() => onMove(index + indexOffset, 'up')}
                   disabled={(index === 0 && indexOffset === 0) || isUpdating}
                   title="Move up"
@@ -113,23 +114,34 @@ function FallbackChainEditor({
                   <ChevronUpIcon />
                 </button>
                 <button
-                  class="p-1 rounded hover:bg-fill-strong disabled:opacity-30 disabled:cursor-not-allowed"
+                  class="rounded p-2 hover:bg-fill-strong disabled:cursor-not-allowed disabled:opacity-30"
                   onClick={() => onMove(index + indexOffset, 'down')}
                   disabled={index === models.length - 1 || isUpdating}
                   title="Move down"
                 >
                   <ChevronDownIcon />
                 </button>
+                <button
+                  class="rounded p-2 hover:bg-danger/30 disabled:cursor-not-allowed disabled:opacity-30"
+                  onClick={() => onRemove(index + indexOffset)}
+                  disabled={isUpdating || canRemove?.(index + indexOffset) === false}
+                  title="Remove"
+                >
+                  <XIcon class="h-4 w-4 text-danger" />
+                </button>
               </div>
-              <button
-                class="p-1 rounded hover:bg-danger/30 disabled:opacity-30 disabled:cursor-not-allowed"
-                onClick={() => onRemove(index + indexOffset)}
-                disabled={isUpdating || canRemove?.(index + indexOffset) === false}
-                title="Remove"
-              >
-                <XIcon class="w-4 h-4 text-danger" />
-              </button>
             </div>
+            {controls && (
+              <details class="group mt-1 pl-6">
+                <summary class="flex min-h-9 cursor-pointer list-none items-center gap-1 text-xs text-fg-muted hover:text-fg-soft [&::-webkit-details-marker]:hidden">
+                  <span class="transition-transform group-open:rotate-180">
+                    <ChevronDownIcon />
+                  </span>
+                  <span>{summary?.(entry, index + indexOffset) ?? 'Options'}</span>
+                </summary>
+                <div class="space-y-3 pt-2 pb-1">{controls(entry, index + indexOffset)}</div>
+              </details>
+            )}
           </div>
         );
       })}
@@ -531,6 +543,7 @@ function FrontModelSettings({
                   [next[index], next[other]] = [next[other], next[index]];
                   saveFallbacks(next);
                 }}
+                summary={(entry) => fallbackSummary(entry)}
                 controls={(entry, index) => (
                   <label class="flex items-center gap-2 text-xs text-fg-muted">
                     <span>Thinking</span>
@@ -813,8 +826,9 @@ function NeoModelSettings({
                 [next[index], next[other]] = [next[other], next[index]];
                 setList(next);
               }}
+              summary={(entry) => fallbackSummary(entry)}
               controls={(entry, index) => (
-                <div class="flex flex-wrap items-center justify-end gap-2">
+                <div class="flex flex-col items-start gap-3">
                   {index === 0 ? (
                     <span class="text-xs font-medium text-accent">Primary</span>
                   ) : (
@@ -919,6 +933,11 @@ function thinkingChoices(model: ThinkingCapability | null | undefined) {
     }),
     unknown: Boolean(model && !mode),
   };
+}
+
+function fallbackSummary(entry: FallbackModelEntry & { compaction?: unknown }) {
+  const thinking = `Thinking ${THINKING_LABELS[entry.thinkingLevel ?? 'off']}`;
+  return entry.compaction ? `${thinking} · custom compaction` : thinking;
 }
 
 function withThinking(entry: FallbackModelEntry, level: Thinking | undefined) {

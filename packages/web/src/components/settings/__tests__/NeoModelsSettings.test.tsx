@@ -381,7 +381,10 @@ test('primary and fallback controls are visible without writing', async () => {
   const ui = await editor();
   expect(ui.queryByText('Advanced')).toBeNull();
   expect(ui.getByLabelText('Neo model 1 thinking').closest('details')).toBeNull();
-  expect(ui.getByLabelText('Neo model 2 thinking').closest('details')).toBeNull();
+  expect(
+    ui.getByLabelText('Neo model 2 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
   expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
 });
 
@@ -836,8 +839,14 @@ test('Neo and Front render the same model row component', async () => {
 test('all Neo model controls are visible without an Advanced disclosure', async () => {
   const ui = await editor();
   expect(ui.queryByText('Advanced')).toBeNull();
-  expect(ui.getByLabelText('Neo model 2 thinking').closest('details')).toBeNull();
-  expect(ui.getByLabelText('Neo model 3 thinking').closest('details')).toBeNull();
+  expect(
+    ui.getByLabelText('Neo model 2 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
+  expect(
+    ui.getByLabelText('Neo model 3 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
 });
 
 test('Front saves thinking from the saved model when its provider is absent from the authenticated catalog', async () => {
