@@ -156,7 +156,10 @@ try {
   evidence.perRefreshTaskMs = +((after.task - before.task) / refreshes).toFixed(2);
   await page.screenshot({ path: join(run, `evidence/${label}.png`) });
   if (summary) {
-    const expected = new Date(until).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    const expected = await page.evaluate(
+      (deadline: number) => new Date(deadline).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' }),
+      until
+    );
     const row = cards.first();
     const list = await row.innerText();
     evidence.list = list;
