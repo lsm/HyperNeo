@@ -543,6 +543,35 @@ describe('session schedules', () => {
     expect(await call('schedule.session.resume', byId, human)).toMatchObject({ ok: true });
     expect(pending()).toEqual([{ scheduleId: row.id, runAt: row.nextRunAt! + 86400000 }]);
   });
+  test('edits cannot reopen a slot that was already recorded early', async () => {
+    const cadence = { kind: 'cron' as const, cron: '0 0 * * *', timezone: 'UTC' };
+    const { row, confirmed } = upcoming(cadence);
+    expect(await call(runNow, confirmed, human)).toMatchObject({ recorded: true });
+    const current = scheduler.repo.get(row.id)!;
+    const edit = {
+      scheduleId: row.id,
+      updatedAt: current.updatedAt,
+      pendingJobId: current.pendingJobId,
+    };
+    const change = (rule: unknown) =>
+      call(
+        preview,
+        {
+          ...draft,
+          owner: row.createdBySession,
+          timezone: 'UTC',
+          cadence: rule,
+          edit,
+        },
+        human
+      );
+    expect(await change({ kind: 'once', at: row.nextRunAt })).toMatchObject({ ok: false });
+    const next = row.nextRunAt! + 3600000;
+    expect(await change({ ...cadence, cron: '0 0,1 * * *' })).toMatchObject({
+      ok: true,
+      preview: { dates: [next, row.nextRunAt! + 86400000] },
+    });
+  });
   test('a claim or an owner change invalidates the confirmation', async () => {
     const { row, confirmed } = upcoming();
     jobs.reschedulePending(confirmed.pendingJobId, Date.now() - 1);
