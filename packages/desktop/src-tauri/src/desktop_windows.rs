@@ -213,6 +213,20 @@ impl Desktop {
             }
             let tool = req.tool.as_deref().ok_or("tool_not_allowed")?;
             let args = req.arguments.as_ref().ok_or("target_unverified")?;
+            // Neo resolves the process before proposing a todo. This never launches it.
+            if req.action == "resolve" && req.worker == "neo" && tool == "launch_app" {
+                let pid = args["bundle_id"].as_str()
+                    .and_then(|id| id.strip_prefix("windows."))
+                    .and_then(|id| id.split_once('.'))
+                    .and_then(|(pid, _)| pid.parse::<u32>().ok())
+                    .ok_or("target_unverified")?;
+                let mut app = identity(&json!({"pid":pid}))
+                    .filter(|app| app["bundle_id"] == args["bundle_id"])
+                    .ok_or("target_unverified")?;
+                app["class"] = json!("launch");
+                reply = json!({"call_id":req.call_id,"value":app});
+                return Ok(());
+            }
             let class = match tool {
                 "list_windows" | "get_window_state" => "observe",
                 "click" => "pointer",
@@ -238,6 +252,10 @@ impl Desktop {
             reply["class"] = json!(class);
             if tool == "get_window_state" && args.get("locate").is_some() {
                 return Err("locate_unsupported");
+            }
+            // A fresh driver has no earlier snapshots for incremental reads.
+            if tool == "get_window_state" && args.get("since").is_some() {
+                return Err("since_unsupported");
             }
             let scope = json!([req.worker, req.todo, reply["bundle_id"], args["window_id"]]);
             let _dispatch;
@@ -269,7 +287,10 @@ impl Desktop {
                 if read["isError"] == true { return Err("target_unverified"); }
                 input = checked_input(req, tool, args, &before, &read["structuredContent"])?;
             } else {
-                for key in ["tree_format", "max_elements", "session", "verbose", "include_screenshot"] {
+                for key in [
+                    "tree_format", "max_elements", "session", "verbose", "include_screenshot",
+                    "query", "max_depth", "timeout_ms", "max_image_dimension", "capture_mode",
+                ] {
                     if let Some(value) = args.get(key) {
                         input[key] = value.clone();
                     }

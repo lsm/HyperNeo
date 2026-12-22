@@ -50,3 +50,10 @@ While a click is held, a different worker must be able to read its approved
 window with its own session, verbosity and element limit. Check that an
 elements-only read returns no screenshot or Markdown. A locate request
 must return `locate_unsupported` before dispatch.
+
+Before creating the todo, call `desktop.access.request` as Neo with the
+running process ID string above. Expect the exact ID back. Changing its
+creation time must fail. This check grants no input and `launch_app`
+dispatch stays disabled. Check the held-click probe forwards the query,
+depth, timeout, image size and capture mode. Incremental `since` reads
+must return `since_unsupported` because the driver starts fresh per call.

@@ -29,7 +29,10 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'desktop-access-'));
   await mkdir(join(root, 'desktop'));
   requests = [];
-  reply = (callId) => ({ ok: true, result: { call_id: callId, value: { bundle_id: 'x' } } });
+  reply = (callId) => ({
+    ok: true,
+    result: { call_id: callId, value: { bundle_id: 'com.apple.Safari' } },
+  });
   server = createServer((socket) => {
     let line = '';
     socket.on('data', (chunk) => {
