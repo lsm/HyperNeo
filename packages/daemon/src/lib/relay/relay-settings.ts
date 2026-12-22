@@ -95,9 +95,7 @@ const exchange = (superpipe({})('relay.account.exchange') as PipelineAPI)
   .pipe(
     async (token: z.infer<typeof relayAccountToken>, { relay, signal }: Exchange) => {
       await relay.registerAccount(token.access_token, signal);
-      signal.throwIfAborted();
-      await saveRelayAccountToken(getDataDir(), relay.origin, token);
-      await relay.connectAccount();
+      await saveRelayAccountToken(getDataDir(), relay.origin, token, signal);
       return { ok: true as const };
     },
     ['result', 'grant'],
@@ -150,7 +148,10 @@ export function createRelaySettings(db: Database) {
       });
       void login.result.then((result) => {
         pending = undefined;
-        if (result.ok) return;
+        if (result.ok) {
+          void relay.connectAccount();
+          return;
+        }
         detail =
           result.reason === 'cancelled'
             ? 'The sign-in window was closed.'

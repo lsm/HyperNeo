@@ -216,6 +216,9 @@ export function startRelayLink(options: Options) {
       clearTimeout(retry);
       socket?.close();
     },
-    { notify: (peer: Buffer, body: Uint8Array) => sendNotice?.(peer, body) }
+    {
+      notify: (peer: Buffer, body: Uint8Array) => sendNotice?.(peer, body),
+      isStopped: () => stopped,
+    }
   );
 }

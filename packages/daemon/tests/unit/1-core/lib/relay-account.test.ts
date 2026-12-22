@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
+import * as fs from 'node:fs/promises';
+import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect, it } from 'vitest';
+import { expect, it, vi } from 'vitest';
 import { readRelayAccount, saveRelayAccount } from '../../../../src/lib/relay/relay-account.ts';
 
 it('gives the sign-in command when the saved account is missing or invalid', async () => {
@@ -34,6 +35,38 @@ it('uses only an unexpired account for the configured Relay origin', async () =>
     );
     await saveRelayAccount(directory, { ...stored, expiresAt: 0 });
     await expect(readRelayAccount(directory, origin)).rejects.toThrow('Sign in to Relay again');
+  } finally {
+    await rm(directory, { recursive: true });
+  }
+});
+
+it('preserves the saved account when cancellation arrives after staging a replacement', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'relay-account-'));
+  const origin = new URL('https://relay.example');
+  const stored = {
+    origin: origin.origin,
+    accessToken: randomUUID(),
+    expiresAt: Date.now() + 60_000,
+  };
+  const controller = new AbortController();
+  const reason = new Error('Sign-in cancelled');
+  const writeStagedFile = writeFile;
+  try {
+    await saveRelayAccount(directory, stored);
+    const stagedWrite = vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (...args) => {
+      await writeStagedFile(...args);
+      controller.abort(reason);
+    });
+    try {
+      const replacement = { ...stored, accessToken: randomUUID() };
+      await expect(saveRelayAccount(directory, replacement, controller.signal)).rejects.toBe(
+        reason
+      );
+      await expect(readRelayAccount(directory, origin)).resolves.toBe(stored.accessToken);
+      expect(await readdir(directory)).toEqual(['relay-account.json']);
+    } finally {
+      stagedWrite.mockRestore();
+    }
   } finally {
     await rm(directory, { recursive: true });
   }

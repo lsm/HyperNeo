@@ -152,15 +152,17 @@ function createRelayEnrollment(db: Database, directory: string) {
   let activeLink: ReturnType<typeof startRelayRedemption> | undefined;
   let sendReply: ReturnType<typeof createRelayReplySender> | undefined;
   let connect: (() => Promise<void>) | undefined;
+  const canOpenLink = () => enabled && (!activeLink || activeLink.isStopped());
   const openLink = async <T>(handlers: RelayTunnelHandlers<T>) => {
-    if (!enabled || activeLink) return;
+    if (!canOpenLink()) return;
     const text = await readFile(path, 'utf8');
-    if (!enabled || activeLink) return;
+    if (!canOpenLink()) return;
     const stored = JSON.parse(text);
     const signingKey = createPrivateKey(stored.signing);
     const encryptionKey = createPrivateKey(stored.encryption);
     const staticSeed = encryptionKey.export({ type: 'pkcs8', format: 'der' });
     const endpoint = Buffer.from(hash(keyBytes(signingKey)), 'hex');
+    activeLink?.stop();
     activeLink = startRelayRedemption(
       db.gateway,
       origin,

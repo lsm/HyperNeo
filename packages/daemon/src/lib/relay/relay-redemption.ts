@@ -259,6 +259,7 @@ export function startRelayRedemption<T>(
   });
   return {
     notify: stop.notify,
+    isStopped: stop.isStopped,
     stop() {
       activateOnLink = undefined;
       clearTimeout(retryTimer);
