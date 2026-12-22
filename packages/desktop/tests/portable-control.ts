@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  watch,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { readDesktopAppHealth } from '../../daemon/src/lib/desktop/app-build.ts';
@@ -50,7 +58,10 @@ try {
     class: null,
   });
   console.log('stale=refused build=matched aborted=true unauthorized_clicks=0');
-  if (process.platform === 'win32') await windowsInput();
+  if (process.platform === 'win32') {
+    await windowsStops();
+    await windowsInput();
+  }
 } finally {
   host.stdin.end('stop\n');
   const [code] = await exit;
@@ -179,4 +190,67 @@ async function windowsInput() {
   } finally {
     fixture.kill();
   }
+}
+
+async function windowsStops() {
+  const dir = join(root, 'stops');
+  mkdirSync(dir);
+  const exe = join(dir, 'control.exe');
+  copyFileSync(process.argv[2] + '.exe', exe);
+  copyFileSync(exe, join(dir, 'cua-driver.exe'));
+  writeFileSync(
+    join(dir, 'runtime.json'),
+    JSON.stringify({ pid: process.pid, startedAt: Date.now() })
+  );
+  const request = {
+    action: 'dispatch',
+    worker: 'busy',
+    todo: 'live',
+    todos: ['live'],
+    apps: ['windows.1.1'],
+    tool: 'list_windows',
+    arguments: {},
+    callId: 'held',
+  };
+  for (const restart of [false, true]) {
+    const control = spawn(exe, [dir], { stdio: ['pipe', 'pipe', 'inherit'] });
+    const exited = once(control, 'exit');
+    try {
+      assert.equal(String((await once(control.stdout, 'data'))[0]).trim(), 'ready');
+      if (restart) {
+        const result = JSON.parse(
+          (await ask(dir, { ...request, worker: 'other', callId: 'retry' }, 2000)) ?? 'null'
+        );
+        assert.equal(result.result.reason, 'desktop_not_enabled');
+        assert.equal(result.result.dispatched, false);
+        continue;
+      }
+      const watcher = watch(dir);
+      try {
+        const held = new Promise<void>((resolve, reject) => {
+          watcher.on('error', reject);
+          watcher.on('change', () => {
+            if (existsSync(join(dir, 'busy'))) resolve();
+          });
+        });
+        const running = ask(dir, request);
+        await Promise.race([held, running.then(() => assert.fail('driver never held a call'))]);
+        for (const command of [
+          { action: 'stop', worker: 'other' },
+          { action: 'cancelTurn', worker: 'busy', callIds: ['held'] },
+        ]) {
+          const reply = await ask(dir, command, 2000);
+          assert.equal(JSON.parse(reply ?? 'null')?.result?.state, 'stopped', command.action);
+        }
+        assert.equal(existsSync(join(dir, 'desktop', 'workers', 'other', 'stopped')), true);
+        await running;
+      } finally {
+        watcher.close();
+      }
+    } finally {
+      control.stdin.end('stop\n');
+      assert.equal((await exited)[0], 0);
+    }
+  }
+  console.log('busy stop=confirmed cancel=confirmed restart=refused');
 }
