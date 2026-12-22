@@ -77,6 +77,81 @@ async function open() {
 }
 
 describe('SessionSchedules', () => {
+  it.each([true, false])(
+    'edits only the displayed revision in the original zone (daily=%s)',
+    async (daily) => {
+      const zone = 'Asia/Tokyo';
+      const at = new Date(2035, 5, 1, 9, 30, 15).getTime();
+      const cadence = daily
+        ? { kind: 'cron', cron: '15 9 * * *', timezone: zone }
+        : { kind: 'once', at };
+      const reminder = {
+        ...row,
+        sourceKind: 'direct_reminder',
+        note: 'Original note',
+        cadence,
+        nextRunAt: at,
+      };
+      const edit = { scheduleId: row.id, updatedAt: row.updatedAt, pendingJobId: row.pendingJobId };
+      const saves: unknown[] = [];
+      let issued: unknown;
+      request.mockImplementation(async (_method, { name, input }) => {
+        if (name === 'schedule.session.list')
+          return { ok: true, scope: 'owner', schedules: [reminder] };
+        if (name === 'schedule.session.runs') return { ok: true, runs: [] };
+        if (name === 'schedule.reminder.preview') {
+          issued = {
+            ...input,
+            title: 'Updated',
+            dates: daily ? [at, at + 86400000] : [at],
+            proof: 'issued',
+          };
+          return { ok: true, preview: issued };
+        }
+        saves.push(input);
+        return { ok: true, created: false, schedule: reminder };
+      });
+      render(<SessionSchedules sessionId="neo:current" inline />);
+      fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+      expect(await screen.findByText('Original note')).toBeTruthy();
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit reminder' }));
+      const field = screen.getByLabelText('Reminder text') as HTMLTextAreaElement;
+      expect(field.value).toBe('Original note');
+      expect((screen.getByLabelText('When') as HTMLInputElement).value).toBe(
+        daily ? '09:15' : '2035-06-01T09:30'
+      );
+      fireEvent.input(field, { target: { value: 'Updated' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      const save = await screen.findByRole('button', { name: 'Save changes' });
+      expect(issued).toMatchObject({ owner: 'neo:current', note: 'Updated', cadence, edit });
+      fireEvent.click(save);
+      await waitFor(() => expect(saves).toEqual([{ preview: issued, confirmRecurring: daily }]));
+      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    }
+  );
+
+  it('cannot save an edit when a server previews a new reminder instead', async () => {
+    const at = Date.now() + 3600000;
+    const reminder = {
+      ...row,
+      sourceKind: 'direct_reminder',
+      note: 'Original',
+      cadence: { kind: 'once', at },
+      nextRunAt: at,
+    };
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list')
+        return { ok: true, scope: 'owner', schedules: [reminder] };
+      if (name === 'schedule.session.runs') return { ok: true, runs: [] };
+      return { ok: true, preview: { ...input, edit: undefined, title: 'Original', dates: [at] } };
+    });
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Edit reminder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    expect(await screen.findByRole('alert')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+  });
   it.each([false, true])(
     'previews before saving and retries the same issued reminder (daily=%s)',
     async (daily) => {
