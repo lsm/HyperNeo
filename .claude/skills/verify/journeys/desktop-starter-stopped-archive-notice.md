@@ -12,3 +12,8 @@ Use it when the release sweep or the starter refusal changes.
 3. Finish a second todo with a Desktop worker the same way and sweep. Expect
    no new notice while the first one is unanswered, and both workers archived
    within a sweep or two once the archive succeeds.
+
+Before step 1 with real Desktop: leave the unarchived starter stopped (no
+process in `claude agents`). Archive of a finished Desktop worker must import
+the starter again, fire its start hook and archive the worker with no human
+word; the notice above appears only when Desktop does not wake the starter.
