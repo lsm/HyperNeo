@@ -18,6 +18,12 @@ goal and journal again. The matter is a synthetic fixture. Race two real create 
 Exactly one links the goal. The other request and a retry after restart must
 return `ask_has_goal`, and the list must contain only the original goal.
 
+On a second open matter, submit the same request with a mandate reference and
+revision twice. Both calls and a retry after another daemon restart must return
+the same goal. Changing the revision must return `ask_has_goal`. Inspect the
+list for exactly one goal per matter. This tests receipt recovery only and does
+not grant or verify permission to spend.
+
 Pass: `evidence/neo-standalone-goals.json` retains the RPC receipts, zero Space
 goals/events, ten journal rows, the same reopened goal,
 retained ask link, and no foreign-key violations. Both daemon instances close in

@@ -29,6 +29,7 @@ export function eventLines(events: readonly GoalEvent[], steps: readonly GoalSte
   if (!events.length) return ['- Nothing.'];
   const titles = new Map(steps.map((step) => [step.id, step.title]));
   return events.map(({ seq, kind, by, detail }) => {
+    if (kind === 'create') return `#${seq} Goal created by ${by}.`;
     if (kind === 'settle')
       return `#${seq} ${titles.get(String(detail.stepId)) ?? detail.stepId} (${detail.outcome}): ${detail.handoff}`;
     if (kind === 'answer')

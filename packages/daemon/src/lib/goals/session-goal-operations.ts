@@ -1,4 +1,6 @@
-import { goalIsSettling, MATTER_SETTLING } from '../neo/goal-ask-link.ts';
+import { createHash } from 'node:crypto';
+import { canonicalJson } from '../agent/prompt-comparison.ts';
+import { goalIsSettling, MATTER_SETTLING, type NeoGoalAskLink } from '../neo/goal-ask-link.ts';
 import { parseThinking } from '@hyperneo/shared/thinking';
 import { canonicalNeoTarget } from '../neo/driver-work.ts';
 import type { SessionGoal, SessionGoalPatch } from '@hyperneo/shared/types/session-goal';
@@ -276,10 +278,7 @@ function patchOf(input: z.infer<typeof Update>, goal: SessionGoal): SessionGoalP
 export interface SessionGoalDependencies {
   readonly goals: SessionGoalRepository;
   readonly cardSync: GoalCardSyncStore;
-  readonly askLink: {
-    goalAskProblem(askId: string, owner: string): string | null;
-    linkAsk(askId: string, goalId: string, owner: string): void;
-  };
+  readonly askLink: Pick<NeoGoalAskLink, 'goalAskProblem' | 'linkAsk'>;
   readonly sessionExists: (sessionId: string) => boolean;
   readonly parentProblem: (sessionId: string) => Promise<'child' | 'inactive' | null>;
   readonly canReturn: (sessionId: string) => boolean;
@@ -413,6 +412,21 @@ export function createSessionGoalOperations({
       .pipe((input: { goalId: string }) => goals.get(input.goalId), 'input', 'goal')
       .pipe(requireExistingGoal, 'goal', 'result:outcome')
       .pipe(requireGoalAccess, ['outcome', 'caller'], 'result:outcome');
+  const linkedResult = (
+    parent: string,
+    input: z.infer<typeof Create>,
+    requestHash: string | null
+  ) => {
+    if (!input.askId) return null;
+    const problem = askLink.goalAskProblem(input.askId, parent);
+    if (!problem) return null;
+    if (problem.goalId && requestHash) {
+      const goal = goals.get(problem.goalId, requestHash);
+      if (goal && goal.mandateRef === input.mandateRef && goal.mandateRev === input.mandateRev)
+        return done(goal);
+    }
+    return refuse(problem.reason).reason;
+  };
   const create = owner(superpipe({})('goal.session.create') as PipelineAPI)
     .pipe(requireGoalDoneTest, ['outcome', 'input'], 'result:outcome')
     .pipe(
@@ -424,11 +438,21 @@ export function createSessionGoalOperations({
       'result:outcome'
     )
     .pipe(
-      (parent: string, input: z.infer<typeof Create>) => {
-        const problem = input.askId ? askLink.goalAskProblem(input.askId, parent) : null;
-        return problem ? refuse(problem) : { value: parent };
-      },
+      (parent: string, input: z.infer<typeof Create>) =>
+        input.askId && input.mandateRef?.trim() && input.mandateRev?.trim()
+          ? createHash('sha256')
+              .update(canonicalJson({ ...input, ownerSessionId: parent }))
+              .digest('hex')
+          : null,
       ['outcome', 'input'],
+      'requestHash'
+    )
+    .pipe(
+      (parent: string, input: z.infer<typeof Create>, requestHash: string | null) => {
+        const existing = linkedResult(parent, input, requestHash);
+        return existing ? { reason: existing } : { value: parent };
+      },
+      ['outcome', 'input', 'requestHash'],
       'result:outcome'
     )
     .pipe(
@@ -450,25 +474,32 @@ export function createSessionGoalOperations({
     .pipe(
       async (
         { parent, draft: input }: { parent: string; draft: z.infer<typeof Create> },
-        caller: OperationCaller
+        caller: OperationCaller,
+        requestHash: string | null
       ) => {
         const { ownerSessionId: _owner, ownSession, askId, ...draft } = input;
         const owned = ownSession ? await startSession(parent, `Goal: ${input.title}`) : parent;
         let goal: SessionGoal;
         try {
-          goal = goals.create(owned, draft, Date.now(), (created) => {
-            if (askId) askLink.linkAsk(askId, created.id, parent);
-          });
+          goal = goals.create(
+            owned,
+            draft,
+            Date.now(),
+            (created) => {
+              if (askId) askLink.linkAsk(askId, created.id, parent);
+            },
+            requestHash ?? undefined
+          );
         } catch (error) {
           if (ownSession) await releaseSession(owned);
-          const problem = askId ? askLink.goalAskProblem(askId, parent) : null;
-          if (problem) return refuse(problem).reason;
+          const existing = linkedResult(parent, input, requestHash);
+          if (existing) return existing;
           throw error;
         }
         audit(caller, 'goal.session.create', { goalId: goal.id, ownerSessionId: owned });
         return done(goal);
       },
-      ['outcome', 'caller'],
+      ['outcome', 'caller', 'requestHash'],
       'outcome'
     )
     .endAsync('outcome');
@@ -515,7 +546,7 @@ export function createSessionGoalOperations({
     defineOperation({
       name: 'goal.session.create',
       description:
-        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give a written doneTest. askId links the open ask the goal works through.',
+        'Create a goal. A planner (provider, model, effort) and a sink are required so the goal runs in rounds. Give a written doneTest. askId links the open ask the goal works through. Retrying the same request with that askId, mandateRef and mandateRev returns the linked goal without restarting it.',
       policy: OWNER_WRITE_POLICY,
       inputSchema: Create,
       resultSchema: GoalResult,
