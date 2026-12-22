@@ -40,7 +40,7 @@ export type GoalDestination = { kind: 'new' } | { kind: 'existing'; matterId: st
 
 export interface GoalPreview {
   destination: GoalDestination;
-  fields: GoalDraftFields & { stepLimit?: number };
+  fields: GoalDraftFields;
 }
 
 type Review =
@@ -59,7 +59,7 @@ export function previewGoal(input: {
   sessionId: string;
   destination: GoalDestination | null;
   entry: { matter: Matter; todos: readonly Work[] } | null;
-  draft: Partial<GoalPreview['fields']>;
+  draft: Partial<GoalDraftFields>;
   previous?: GoalPreview;
 }): Review {
   const { sessionId, destination, entry, draft, previous } = input;
@@ -79,7 +79,7 @@ export function previewGoal(input: {
     matter = matterSummary(match, entry.todos);
   }
 
-  const fields = {} as GoalPreview['fields'];
+  const fields = {} as GoalDraftFields;
   const changed: Array<Field | 'destination'> = [];
   if (previous) {
     const before = previous.destination;
@@ -96,17 +96,7 @@ export function previewGoal(input: {
     const value = draft[field]?.trim();
     if (!value) return { kind: 'clarify', field };
     fields[field] = value;
-    if (field === 'limits' && draft.stepLimit !== undefined) {
-      if (!Number.isSafeInteger(draft.stepLimit) || draft.stepLimit < 0)
-        return { kind: 'clarify', field };
-      fields.stepLimit = draft.stepLimit;
-    }
-    if (
-      previous &&
-      (previous.fields[field] !== value ||
-        (field === 'limits' && previous.fields.stepLimit !== draft.stepLimit))
-    )
-      changed.push(field);
+    if (previous && previous.fields[field] !== value) changed.push(field);
   }
   return { kind: 'preview', preview: { destination: { ...destination }, fields }, matter, changed };
 }

@@ -96,10 +96,6 @@ export const en = {
   'goals.preview.evidence': 'Where to check the result',
   'goals.preview.firstAction': 'First step',
   'goals.preview.resources': 'Resources to use',
-  'goals.preview.steps': 'Step limit: {count}',
-  'goals.preview.capHelp':
-    'Held and failed steps count. Set 0 to prevent new steps. This does not authorize spending.',
-  'goals.preview.cap': 'Maximum steps for this goal (optional)',
   'goals.preview.limits': 'Time and spending limits',
   'goals.preview.stopConditions': 'When to stop and ask',
   'goals.preview.reporting': 'When to report back',

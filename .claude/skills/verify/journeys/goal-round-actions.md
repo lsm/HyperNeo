@@ -12,7 +12,7 @@ port and the refusing GitHub stub, and leaves its job processor running. It
 uses the owner-only local socket for human actions and invokes round operations
 through the daemon registry as the planning session. No provider or model is used.
 
-The helper seeds a goal without automatic rounds, links it to an open ask with
+The helper seeds an older goal with a previously approved one-step limit and no automatic rounds, links it to an open ask with
 an unanswered yes/no card, configures Neo's todo sink and seeds rounds owned
 by one real session. The round actions run as that session, whose caller role
 resolves to `goal_round`; the card answer goes over RPC:

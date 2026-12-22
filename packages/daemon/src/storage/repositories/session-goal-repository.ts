@@ -91,7 +91,7 @@ export class SessionGoalRepository {
 
   create(
     ownerSessionId: string,
-    draft: SessionGoalDraft & Pick<SessionGoal, 'stepLimit'>,
+    draft: SessionGoalDraft,
     now: number,
     changed?: (goal: SessionGoal) => void,
     requestHash?: string
@@ -129,7 +129,7 @@ export class SessionGoalRepository {
         at: now,
         kind: 'create',
         by: ownerSessionId,
-        detail: { requestHash, stepLimit: draft.stepLimit },
+        detail: { requestHash },
       });
       changed?.(this.get(id)!);
     })();

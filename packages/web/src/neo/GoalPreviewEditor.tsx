@@ -1,9 +1,4 @@
-import {
-  goalPreviewFields,
-  previewGoal,
-  type GoalDraftFields,
-  type GoalPreview,
-} from '@hyperneo/shared';
+import { goalPreviewFields, previewGoal, type GoalDraftFields } from '@hyperneo/shared';
 import { useRef, useState } from 'preact/hooks';
 import { t } from '../lib/i18n/index.ts';
 import { neoCardClass, neoFooterClass, neoPlainClass, neoPrimaryClass } from './NeoCardParts.tsx';
@@ -54,7 +49,7 @@ export function GoalPreviewEditor({
   onEdit,
   onDraft,
 }: Props) {
-  const [draft, setDraft] = useState<Partial<GoalPreview['fields']>>(() => ({
+  const [draft, setDraft] = useState<Partial<GoalDraftFields>>(() => ({
     title: matter?.matter.title ?? suggestion?.title,
     doneTest: suggestion?.doneTest,
     firstAction: t('goals.default.firstAction'),
@@ -66,7 +61,7 @@ export function GoalPreviewEditor({
   const form = useRef<HTMLFormElement>(null);
   const returnField = useRef<Field>('title');
   const [edit, setEdit] = useState<Field>();
-  const [before, setBefore] = useState<GoalPreview['fields']>();
+  const [before, setBefore] = useState<GoalDraftFields>();
   const destination = matter
     ? { kind: 'existing' as const, matterId: matter.matter.id }
     : { kind: 'new' as const };
@@ -79,7 +74,7 @@ export function GoalPreviewEditor({
   });
   const field = edit ?? (result.kind === 'clarify' ? result.field : null);
   function draftMessage(firstLine: string) {
-    const fields: Partial<GoalPreview['fields']> =
+    const fields: Partial<GoalDraftFields> =
       result.kind === 'preview'
         ? result.preview.fields
         : { doneTest: draft.doneTest, evidence: draft.evidence };
@@ -89,8 +84,6 @@ export function GoalPreviewEditor({
       const value = fields[key];
       return value ? [label(key) + ' — ' + value] : [];
     });
-    if (fields.stepLimit !== undefined)
-      lines.push(t('goals.preview.steps', { count: fields.stepLimit }));
     onDraft([firstLine, ...lines].join('\n'));
   }
   return (
@@ -133,16 +126,10 @@ export function GoalPreviewEditor({
           key={field}
           onSubmit={(event) => {
             event.preventDefault();
-            const formData = new FormData(event.currentTarget);
-            const value = String(formData.get('value') ?? '').trim();
+            const value = String(new FormData(event.currentTarget).get('value') ?? '').trim();
             if (!value) return;
             onEdit?.();
-            const cap = formData.get('stepLimit');
-            setDraft({
-              ...draft,
-              [field]: value,
-              ...(field === 'limits' ? { stepLimit: cap ? Number(cap) : undefined } : {}),
-            });
+            setDraft({ ...draft, [field]: value });
             setEdit(undefined);
           }}
         >
@@ -159,23 +146,6 @@ export function GoalPreviewEditor({
               class="mt-2 block w-full rounded-xl border border-line bg-control-fill p-3 text-base focus-visible:outline-accent"
             />
           </label>
-          {field === 'limits' && (
-            <label class="mt-3 block">
-              {t('goals.preview.cap')}
-              <input
-                type="number"
-                name="stepLimit"
-                inputMode="numeric"
-                min={0}
-                step={1}
-                max={Number.MAX_SAFE_INTEGER}
-                defaultValue={draft.stepLimit}
-                onInput={onEdit}
-                class="mt-2 block w-full rounded-xl border border-line bg-control-fill p-3 text-base focus-visible:outline-accent"
-              />
-              <span class="mt-1 block text-xs text-fg-muted">{t('goals.preview.capHelp')}</span>
-            </label>
-          )}
           <div class={neoFooterClass}>
             <button type="submit" class={neoPrimaryClass}>
               {edit ? t('goals.preview.update') : t('goals.preview.next')}
@@ -211,23 +181,10 @@ export function GoalPreviewEditor({
                     </button>
                   </dt>
                   <dd class={key === 'title' ? 'text-lg font-semibold' : 'whitespace-pre-wrap'}>
-                    {result.changed.includes(key) &&
-                      before?.[key] !== result.preview.fields[key] && (
-                        <del class="block text-fg-muted">{before?.[key]}</del>
-                      )}
-                    {result.preview.fields[key]}
-                    {key === 'limits' &&
-                      before?.stepLimit !== undefined &&
-                      before.stepLimit !== result.preview.fields.stepLimit && (
-                        <del class="block text-fg-muted">
-                          {t('goals.preview.steps', { count: before.stepLimit })}
-                        </del>
-                      )}
-                    {key === 'limits' && result.preview.fields.stepLimit !== undefined && (
-                      <span class="block">
-                        {t('goals.preview.steps', { count: result.preview.fields.stepLimit })}
-                      </span>
+                    {result.changed.includes(key) && (
+                      <del class="block text-fg-muted">{before?.[key]}</del>
                     )}
+                    {result.preview.fields[key]}
                   </dd>
                 </div>
               ))}

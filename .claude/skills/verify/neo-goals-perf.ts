@@ -78,7 +78,7 @@ try {
   let linked: string | undefined;
   const outside = label.startsWith('matter-link-other-') ? await app.sessionManager.createSession({ title: 'Separate goal owner' }) : null;
   for (let i = 0; i < count + (outside ? 1 : 0); i++) {
-    const goal = goals.create(i === count && outside ? outside : root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed`, ...(report ? { stepLimit: 2 } : {}) }, now - i * 60_000);
+    const goal = goals.create(i === count && outside ? outside : root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed` }, now - i * 60_000);
     if (report) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id: 'invoice-matter', sessionId: root, title: 'Reconcile accounts', request: 'Check invoices', projectId: null, originMessageId: null, createdAt: now - 9000});
@@ -225,7 +225,6 @@ try {
     const detail = await page.locator('[data-neo-goals]:visible').first().innerText();
     if (report) {
       assert(detail.includes('Bank export matched'));
-      assert(detail.includes('Steps remaining: 1 of 2'), detail);
       assert(await page.locator('[data-neo-goal-page]:visible').first().evaluate(el => el.scrollWidth <= el.clientWidth));
     }
     evidence.detail = detail;
@@ -306,6 +305,7 @@ try {
     }
     for (const text of chat ? fields.slice(manual ? 1 : 2) : fromMatter ? fields.slice(1) : fields) {
       await editor.getByRole('textbox').fill(text);
+      assert.equal(await editor.getByRole('spinbutton').count(), 0);
       if (text === fields[0]) {
         const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
         await tab(/^Inbox/).click();
@@ -346,11 +346,6 @@ try {
       assert(editing);
     } else await page.keyboard.press('Enter');
     await editor.getByRole('textbox').fill('One run');
-    if (label.includes('-cap-')) {
-      const steps = editor.getByRole('spinbutton');
-      assert(await steps.isVisible(), 'Missing step limit in limits editor');
-      await steps.fill('2');
-    }
     await button('Update preview').click();
     assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
     await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
@@ -410,7 +405,6 @@ try {
     await page.waitForFunction(() => Array.from(document.querySelectorAll<HTMLTextAreaElement>('.neo-composer-dock textarea')).some(node => node.offsetWidth && node.value.includes('One run')));
     const text = await composer.inputValue();
     if (fromMatter) await page.locator('.neo-composer-dock').getByText('Improve recognition', {exact:true}).first().waitFor();
-    if (label.includes('-cap-')) assert(text.includes('Step limit: 2'), text);
     assert.equal(text.startsWith('One task only:'), once);
     assert(text.includes('One run') && !text.includes('Two runs') && !text.includes('Discard me'), text);
     assert.equal(text.split(chat && !manual ? 'Keep training' : 'Improve recognition').length, 2);

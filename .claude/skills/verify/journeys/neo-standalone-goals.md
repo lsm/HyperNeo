@@ -61,8 +61,7 @@ It must receive one `neo.changed` event and immediately read the linked goal
 from the committed matter without reconnecting. After restarting,
 replay the same request and read the matter by ID. Expect the same goal
 on all three responses, one new goal in the list and a matching matter.
-Reusing that ID with a different title or a higher step limit must return
-`matter_taken`. Read back the original one-step limit after restart.
+Reusing that ID with a different title must return `matter_taken`.
 Try a fresh preview ID with a shorthand reference to the same pull request.
 The coding pack should recognize the open work and return `ask_open`.
 Repeat against an unanswered proposal. Its original card must stay open

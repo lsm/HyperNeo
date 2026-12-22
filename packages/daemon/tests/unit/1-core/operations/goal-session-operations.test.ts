@@ -136,8 +136,6 @@ describe('goal creation from an ask', () => {
   test.each([
     'title',
     'doneTest',
-    'omitted limit',
-    'increased limit',
     'missing revision',
     'old revision',
     'during start',
@@ -169,11 +167,6 @@ describe('goal creation from an ask', () => {
                   evidence: 'Log',
                   resources: 'Read only',
                   limits: 'Once',
-                  ...(change === 'omitted limit' ||
-                  change === 'increased limit' ||
-                  change === 'matching'
-                    ? { stepLimit: 1 }
-                    : {}),
                   stopConditions: 'Before edits',
                   reporting: 'When ready',
                 },
@@ -215,8 +208,6 @@ describe('goal creation from an ask', () => {
         mandateRev:
           change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
         ownSession: start,
-        ...(change === 'matching' ? { stepLimit: 1 } : {}),
-        ...(change === 'increased limit' ? { stepLimit: 2 } : {}),
         ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
       });
       if (change === 'matching' || change === 'fragment') {
@@ -364,25 +355,10 @@ describe('goal creation from an ask', () => {
     }
   );
 
-  test('a step allowance survives reads and cannot be raised on retry or update', async () => {
+  test('an outdated client cannot silently create an unlimited goal from a capped request', () => {
     const { db, call } = setup();
     try {
-      const local = { ...human, principal: 'local' };
-      const request = {
-        ...draft,
-        ownerSessionId: 'neo:root',
-        newMatterId: crypto.randomUUID(),
-        mandateRef: 'mandate.md',
-        mandateRev: 'one',
-        stepLimit: 0,
-      };
-      const created = await call('goal.session.create', request, local);
-      const goalId = created.goal.id;
-      expect(
-        (await call('goal.session.create', { ...request, stepLimit: 2 }, local)).accepted
-      ).toBe(false);
-      expect(() => call('goal.session.update', { goalId, stepLimit: 2 })).toThrow();
-      expect((await call('goal.session.get', { goalId })).goal.stepLimit).toBe(0);
+      expect(() => call('goal.session.create', { ...draft, stepLimit: 0 })).toThrow(/stepLimit/);
     } finally {
       db.close();
     }

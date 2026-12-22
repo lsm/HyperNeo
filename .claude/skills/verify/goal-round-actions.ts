@@ -40,7 +40,8 @@ try {
   for (const name of ['goal.round.step', 'goal.round.ask', 'goal.round.wait', 'goal.round.complete']) assert((await call('operations.describe', { name })).found, `${name} is not registered`);
   const sessionId = (await call('neo.open')).sessionId; assert(sessionId);
   const db = app.db.getDatabase();
-  const { id: goalId } = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.', stepLimit: 1 }, Date.now());
+  const { id: goalId } = new SessionGoalRepository(db).create(sessionId, { title: 'Ten paying users', doneTest: 'Ten invoices paid', summary: 'Three users pay.' }, Date.now());
+  db.prepare("UPDATE goal_events SET detail = ? WHERE goal_id = ? AND kind = 'create'").run(JSON.stringify({stepLimit:1}), goalId);
   const schedules = () => db.prepare('SELECT source_kind AS kind, status FROM session_schedules WHERE source_id = ?').all(goalId);
   const schedulesAtStart = schedules();
   const asks = new NeoAskTodoRepository(db);

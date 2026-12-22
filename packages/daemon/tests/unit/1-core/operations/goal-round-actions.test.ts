@@ -42,9 +42,13 @@ function setup(
     title: 'Ten paying users',
     summary: 'Three pay.',
     doneTest: 'Ten invoices paid.',
-    stepLimit,
   };
   const goal = goals.create('neo:root', initial, 1);
+  if (stepLimit !== undefined)
+    db.prepare("UPDATE goal_events SET detail = ? WHERE goal_id = ? AND kind = 'create'").run(
+      JSON.stringify({ stepLimit }),
+      goal.id
+    );
   db.prepare(
     `UPDATE neo_goals SET sink = '{"id":"fake","settings":{"lane":"a"}}' WHERE id = ?`
   ).run(goal.id);
@@ -217,7 +221,7 @@ describe('goal.round.step', () => {
     }
   });
 
-  test('a batch must fit the remaining allowance and a failed step still counts', async () => {
+  test('for a legacy goal a batch must fit the remaining allowance and a failed step still counts', async () => {
     const { db, round, act, draft, deliver, submitted, call } = setup(
       () => ({ reason: 'Unavailable' }),
       1
