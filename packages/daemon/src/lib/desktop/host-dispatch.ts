@@ -46,8 +46,8 @@ export class DesktopTurn {
     )
       return null;
     const bound = { ...caller };
-    const call = (tool: string, args: Record<string, unknown>) =>
-      formCall(registry, bound, { tool, args });
+    const call = async (tool: string, args: Record<string, unknown>) =>
+      (await formCall(registry, bound, { tool, args })) ?? null;
     const read = await call('get_window_state', { pid, window_id, capture_mode: 'ax' });
     const parsed = formSnapshot.safeParse(read?.structuredContent);
     if (!parsed.success || parsed.data.pid !== pid || parsed.data.window_id !== window_id)
@@ -289,4 +289,4 @@ const formCall = (superpipe({})('desktop.form.call') as PipelineAPI)
   registry: OperationRegistry,
   caller: OperationCaller,
   input: Record<string, unknown>
-) => Promise<z.infer<typeof DesktopDispatchReply> | null>;
+) => Promise<z.infer<typeof DesktopDispatchReply> | null | undefined>;
