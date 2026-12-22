@@ -1,3 +1,11 @@
+import { NeoHomeRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/home/repository.ts';
+import { neoFolderPath } from '../../../packages/daemon/src/lib/neo/folder.ts';
+import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
+import { neoRootFolderRead } from '../../../packages/daemon/src/storage/repositories/neo-root-folder-worker.ts';
+import { neoTodoRunnerWrites } from '../../../packages/daemon/src/storage/repositories/neo-todo-runner-state.ts';
+import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
+import { JobQueueRepository } from '../../../packages/daemon/src/storage/repositories/job-queue-repository.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
@@ -265,13 +273,104 @@ exec "${git}" "$@"
   assert(staleBrief.accepted);
   assert(!staleBrief.brief.includes('One report') && !staleBrief.brief.includes('Three reports'));
   assert(staleBrief.brief.includes('Confirmed preview unavailable'));
-  assert((await newer()).ok);
+  const revised = await newer();
+  assert(revised.ok);
   const replaced = await call('goal.round.brief', { roundId: first.id });
   assert(replaced.accepted && replaced.brief.includes('Confirmed preview unavailable'));
   assert(!replaced.brief.includes('One report') && !replaced.brief.includes('Three reports'));
   console.log('PASS: changed approval withheld both superseded and unlinked limits');
-  const state = await call('goal.state.get', { goalId });
-  assert(['think', 'thinking'].includes(state.place), JSON.stringify(state));
+  const roundSession = first.id;
+  let revision = brief.revision;
+  const submit = () => invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.round.step', {
+    roundId: first.id, revision, note: 'Read one report', summary: 'Awaiting count',
+    measure: { observed: 'No reading yet', verdict: 'unknown', from: [] },
+    steps: [{ title: 'Read report', doneWhen: 'Counted', instruction: 'Review one report', plan: false }],
+  }, {source: 'mcp', sessionId: roundSession, ...app.sessionManager.resolveCallerScope(roundSession)});
+  const next = await submit();
+  assert.equal(next.kind, 'completed', JSON.stringify(next));
+  const work = db.prepare('SELECT id FROM goal_steps WHERE goal_id = ?').all(goalId);
+  console.log('New steps after mandate change:', work.length, JSON.stringify(next));
+  assert.equal(work.length, 0);
+  assert.match(JSON.stringify(next), /goal_preview_changed/);
+  const ask = process.argv.includes('ask');
+  if (process.argv.includes('fresh')) {
+    const edited = await call('goal.session.update', {ownerSessionId, goalId, mandateRev: revised.commit});
+    assert(edited.accepted, JSON.stringify(edited));
+    const latest = await call('goal.round.brief', {roundId: first.id});
+    assert(latest.accepted && latest.brief.includes('Three reports'));
+    revision = latest.revision;
+    console.log('Planner read revised limits before submitting', revision);
+  } else if (!ask) {
+    const originalLimits = await approveRevision(content);
+    assert((await originalLimits()).ok);
+    const note = await call('neo.home.save', { path: 'notes/check.md', content: 'Checked', message: 'Update an unrelated note' });
+    assert(note.ok);
+  }
+  if (!ask) await app.jobProcessor.stop();
+  const recovery = ask
+    ? await invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.round.ask', {
+        roundId: first.id, revision: brief.revision, note: 'Confirm limits', summary: 'Awaiting limits',
+        question: 'Which invoice report should I check?', measure: { observed: 'No reading yet', verdict: 'unknown', from: [] },
+      }, {source: 'mcp', sessionId: roundSession, ...app.sessionManager.resolveCallerScope(roundSession)})
+    : await submit();
+  assert(recovery.kind === 'completed' && recovery.value.accepted, JSON.stringify(recovery));
+  const count = db.prepare('SELECT id FROM goal_steps WHERE goal_id = ?').all(goalId).length;
+  assert.equal(count, ask ? 0 : 1);
+  console.log('PASS recovery:', recovery.value.outcome, 'steps:', count);
+  if (!ask) {
+    const queued = () => db.prepare('SELECT id, status, outcome, note, handoff, sink_ref AS sinkRef FROM goal_steps WHERE goal_id = ?').get(goalId) as Record<string, string>;
+    const prior = store.listTodos(askId).length;
+    assert.equal(queued().sinkRef, null);
+    const claim = process.argv.includes('claim');
+    if (claim) {
+      const item = store.addTodo('queued-step', askId, {
+        approvedAt: Date.now(), dependsOn: [], title: 'Read report', doneWhen: 'Counted',
+        check: { pack: 'core', kind: 'goal_step', params: { stepId: queued().id, doneWhen: 'Counted' } },
+        instruction: 'Read report', named: null,
+      }, Date.now());
+      new NeoTodoSessionRepository(db).create(item.id, { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' });
+    }
+    const keep = process.argv.includes('keep');
+    if (!keep) {
+      const reduced = await approveRevision(content.replace('One report', 'No more reports'));
+      const saved = await reduced();
+      assert(saved.ok);
+      if (process.argv.includes('repin')) {
+        const updated = await call('goal.session.update', {ownerSessionId, goalId, mandateRev: saved.commit});
+        assert(updated.accepted, JSON.stringify(updated));
+        assert.equal(updated.goal.mandateRev, saved.commit);
+        console.log('Changed linked revision before dispatch');
+      }
+    }
+    if (claim) {
+      const item = store.getTodo('queued-step')!;
+      const root = (await app.db.gateway.run(neoRootFolderRead, null)) ?? neoFolderPath();
+      const repo = new NeoHomeRepository(root, new NeoRepository(db), store);
+      store.withCommittedHomeDocument = (path, revision, use) => repo.withCommittedDocument(path, revision, use);
+      const outcome = await store.withStepMandate(item.check,
+        (saved) => app.db.gateway.call(neoTodoRunnerWrites, 'claim', item.id, Date.now(), null, undefined, saved));
+      if (!keep) assert.equal(outcome.reason, 'goal_preview_changed');
+      console.log('Worker claim after limit change:', outcome.ok, outcome.reason);
+      assert.equal(outcome.ok, keep);
+      if (!keep) assert.equal(store.getTodo(item.id)?.startedAt, null);
+    } else {
+      app.jobProcessor.start();
+      await until(() => Boolean(queued().sinkRef || queued().outcome), 'the queued step receipt');
+      const added = store.listTodos(askId).length - prior;
+      console.log('Worker tasks created after queue release:', added, JSON.stringify(queued()));
+      evidence.queued = {keep, added, receipt: queued()};
+      assert.equal(added, keep ? 1 : 0);
+      if (!keep) assert.match(JSON.stringify(queued()), /goal_preview_changed/);
+      const receipt = queued();
+      const jobs = new JobQueueRepository(db);
+      const replay = jobs.enqueue({queue:'goal.step.submit', payload:{stepId:receipt.id,goalId}, maxRetries:5});
+      await until(() => jobs.getJob(replay.id)?.status === 'completed', 'replayed step submission');
+      assert.deepEqual(queued(), receipt);
+      assert.equal(store.listTodos(askId).length - prior, added);
+      console.log('PASS: replay kept the original receipt and added no work');
+    }
+  }
+  const state = await call('goal.state.get', {goalId});
   evidence.created = { doneTest: created.goal.doneTest, planner: created.goal.planner, sink: created.goal.sink, askId, place: state.place, rounds: rounds() };
   console.log(`PASS missing fields refused=3; goals created by refusals=0; goals with the human's done-when linked to an ask and in round 1=1. ${run}/evidence/goal-create-prompt.json`);
   }

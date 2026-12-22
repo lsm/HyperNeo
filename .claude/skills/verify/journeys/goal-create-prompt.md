@@ -61,3 +61,31 @@ Run the same command with a fresh evidence directory and append
 `edit-at-start`. It changes the finish condition through RPC while the
 automatic start reads the confirmed document. Expect zero job retries
 and exactly one prompt containing the updated condition for round one.
+
+Submit a step as the current planner after changing the limits. Expect
+`goal_preview_changed` and zero steps. Restore the original limits and
+write an unrelated note. The same round can now submit one step.
+Run again with `ask` after the script path and a new evidence directory.
+Expect a question accepted under changed limits and still zero steps.
+
+Stop the queue before submitting an approved step. Reduce the allowance
+before restarting it. Expect no new task and a refusal on the step.
+Repeat with `keep` for one task under unchanged limits. Replaying either
+submission must keep its receipt and create no additional work.
+Repeat with `repin` to also update the goal to the newly confirmed revision.
+The original step still must not run under a different authorization.
+
+Run with `claim` and then `claim keep` in fresh evidence directories.
+After the step becomes a pending todo, change the committed limits in
+the first run only. Expect the first claim refused with no start time
+and the unchanged claim accepted in the second run.
+
+Use the same wrapper with `goal-replay.ts` instead, once without arguments
+and once with `keep`. After the original submit and its replay, a new daemon
+opens the same isolated database and processes a third copy. Expect zero
+matching todos after a limit change or the same single todo otherwise.
+This checks dispatch deduplication, not actual provider execution.
+
+Use `fresh keep` with the creation script to link a newly approved document
+during the same round. Read the new brief before submitting. The queued
+step must create exactly one task under the updated limits.

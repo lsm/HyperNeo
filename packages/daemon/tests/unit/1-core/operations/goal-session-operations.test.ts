@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { proposalQuestionId } from '../../../../src/lib/neo/proposal.ts';
 import { describe, expect, spyOn, test } from 'bun:test';
+import { createGoalRoundActions } from '../../../../src/lib/goals/goal-round-actions.ts';
 import { createGoalRoundOperations } from '../../../../src/lib/goals/goal-rounds.ts';
 import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
@@ -242,11 +243,41 @@ describe('goal creation from an ask', () => {
         expect((await read({ ...neo, sessionId: 'neo:other' })).brief).not.toContain(
           'Before edits'
         );
+        const originalDocument = saved;
         if (change === 'matching') saved = null;
         else confirm('Different outcome');
         const stale = await read();
         expect(stale.brief).toContain('Confirmed preview unavailable');
         expect(stale.brief).not.toContain('Before edits');
+        const actions = createGoalRoundActions({
+          goals,
+          rounds,
+          steps: new GoalStepRepository(db),
+          withCommittedHomeDocument: async (file, revision, use) =>
+            use(file === path && revision === 'first' ? saved : null),
+          changed: async () => {},
+        });
+        const step = actions.find((item) => item.name === 'goal.round.step')!;
+        const submit = () =>
+          step.execute(
+            step.inputSchema.parse({
+              roundId: 'first-round',
+              revision: result.goal.revision,
+              note: 'Read one report',
+              summary: 'Waiting for a report',
+              measure: { observed: 'Pending', verdict: 'unknown', from: [] },
+              steps: [
+                { title: 'Read', doneWhen: 'Counted', instruction: 'Read report', plan: false },
+              ],
+            }),
+            planner
+          );
+        expect(await submit()).toMatchObject({ accepted: false, reason: 'goal_preview_changed' });
+        expect(await rounds.get('first-round')).toMatchObject({ endedAt: null });
+        if (change === 'matching') {
+          saved = originalDocument;
+          expect(await submit()).toMatchObject({ accepted: true });
+        }
       } else {
         expect(result.reason).toBe(
           change === 'markdown' || change === 'missing document' || change === 'unapproved fragment'
