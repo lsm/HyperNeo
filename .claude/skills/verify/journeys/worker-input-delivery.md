@@ -6,7 +6,9 @@ Use SKILL.md's isolated proof wrapper with a fresh evidence directory.
 bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/worker-input-delivery.ts
 ```
 
-Pass `--goal-pause` after the script name to run just the restart and pause scenario.
+Pass `--goal-pause` after the script name to run just the restart and pause scenarios.
+A follow-up accepted five minutes before a 35-minute pause must remain pending
+after resume when the worker has not yet started.
 
 The helper sends two follow-ups through the registered `work.send` and
 `neo.todo.continue` operations to a busy synthetic HyperNeo session. It requires durable input rows,

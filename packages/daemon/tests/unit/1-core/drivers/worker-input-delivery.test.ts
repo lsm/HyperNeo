@@ -399,6 +399,52 @@ describe('queued notices keep their delivery behavior', () => {
 });
 
 describe('queued goal follow-ups', () => {
+  test('only active minutes count toward an unbound worker timeout', async () => {
+    const h = fixture();
+    const { store, todo } = h.seedTodo();
+    const minute = 60_000;
+    const start = Date.now() - 70 * minute;
+    const goals = new SessionGoalRepository(h.db);
+    const goal = goals.create(caller.sessionId, { title: 'Read', doneTest: 'Read' }, start);
+    await new GoalStepRepository(h.db).create({
+      id: 'step',
+      goalId: goal.id,
+      title: 'Read',
+      instruction: 'Read',
+      doneWhen: 'Read',
+      createdAt: start,
+    });
+    store.updateTodo(
+      todo,
+      {
+        check: { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Read' } },
+      },
+      start
+    );
+    await h.delivery.accept(
+      { todoId: todo.id, message: 'Keep this note', continuation: true },
+      caller.sessionId,
+      caller
+    );
+    h.db.prepare('UPDATE work_delivery_inputs SET accepted_at = ?').run(start);
+    const paused = goals.update(goal, { status: 'paused' }, start + 10 * minute);
+    await h.tick();
+    expect(h.reports).toEqual([]);
+    expect(h.inputs.list(todo.id)[0].outcome).toBeNull();
+    const active = goals.update(paused, { status: 'active' }, start + 35 * minute);
+    const again = goals.update(active, { status: 'paused' }, start + 40 * minute);
+    goals.update(again, { status: 'active' }, start + 60 * minute);
+    await h.tick();
+    expect(h.inputs.list(todo.id)[0].outcome).toBeNull();
+    h.db.prepare('UPDATE work_delivery_inputs SET accepted_at = ?').run(start - 6 * minute);
+    await h.tick();
+    expect(h.inputs.list(todo.id)[0].outcome).toMatchObject({
+      failure: expect.stringContaining('did not start'),
+      notSent: true,
+    });
+    expect(h.reports).toHaveLength(1);
+  });
+
   test.each(['paused', 'archived', 'revised'])('%s before delivery', async (status) => {
     const h = fixture();
     const { store, todo, sessions } = h.seedTodo();

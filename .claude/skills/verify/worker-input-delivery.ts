@@ -110,6 +110,27 @@ async function verify() {
   evidence.afterRestart = inputs();
   evidence.received = received;
   if (process.argv.includes('--goal-pause')) {
+    await app.jobProcessor.stop();
+    const start = Date.now() - 40 * 60_000;
+    const store = new NeoAskTodoRepository(db());
+    const unboundGoals = new SessionGoalRepository(db());
+    const unbound = unboundGoals.create(root, {title: 'Pending', doneTest: 'Read'}, start);
+    store.openMatter({ id: 'pending-matter', title: 'Pending', request: 'Read', sessionId: root, projectId: null, originMessageId: null, createdAt: start });
+    assert(store.linkMatterGoal('pending-matter', unbound.id, start));
+    db().prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('pending-step', unbound.id, 'Read', 'Read', 'Read', start);
+    const pending = store.addTodo('pending-todo', 'pending-matter', { title: 'Pending', doneWhen: 'Read', instruction: 'Read', check: { pack: 'core', kind: 'goal_step', params: { stepId: 'pending-step', doneWhen: 'Read' } }, named: null }, start);
+    const inputId = await app.db.gateway.call(workerInputWrites, 'accept', {todoId: pending.id, continuation: true, message: 'Before startup'}, root, caller);
+    db().prepare('UPDATE work_delivery_inputs SET accepted_at = ? WHERE id = ?').run(start, inputId);
+    const pause = unboundGoals.update(unbound, {status: 'paused'}, start + 5 * 60_000);
+    unboundGoals.update(pause, {status: 'active'}, Date.now());
+    app.jobProcessor.start();
+    const parked = () => app.jobQueue.listJobs({queue: 'worker_input'}).find(j => j.payload.inputId === inputId);
+    const retained = () => inputs().find(input => input.id === inputId)!;
+    await until(() => retained().outcome !== null || !!parked()?.error, 'a long pause preserves the unbound input');
+    evidence.afterLongPause = { input: retained(), reason: parked()?.error };
+    assert.equal(retained().outcome, null);
+    assert.equal(parked()?.status, 'pending');
+    console.log('PASS: 35 paused minutes left the unbound input pending');
     evidence.passed = true;
     console.log(JSON.stringify({ passed: true, received: received.length, restartRecovered: true }));
     return;
