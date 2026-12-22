@@ -1316,16 +1316,6 @@ describe('QueryLifecycleManager', () => {
       expect(clearQueuedIfOwnedBySpy).toHaveBeenCalledWith('msg-retry');
     });
 
-    test('emits message.sent event', async () => {
-      spyOn(messageQueue, 'enqueueWithId').mockResolvedValue('msg-123');
-
-      await manager.startQueryAndEnqueue('msg-123', 'Hello');
-
-      expect(internalPublishSpy).toHaveBeenCalledWith('message.sent', {
-        sessionId: 'test-session',
-      });
-    });
-
     test('handles message content array', async () => {
       const enqueueSpy = spyOn(messageQueue, 'enqueueWithId').mockResolvedValue('msg-123');
       const content = [{ type: 'text' as const, text: 'Hello' }];
@@ -1350,9 +1340,6 @@ describe('QueryLifecycleManager', () => {
         expect(saveHyperNeoActionMessageSpy).toHaveBeenCalled();
         expect(setQueuedSpy).toHaveBeenCalledWith('msg-123');
         expect(enqueueSpy).not.toHaveBeenCalled();
-        expect(internalPublishSpy).not.toHaveBeenCalledWith('message.sent', {
-          sessionId: 'test-session',
-        });
       } finally {
         delete process.env.TEST_SDK_SESSION_DIR;
         rmSync(tmpTestDir, { recursive: true, force: true });

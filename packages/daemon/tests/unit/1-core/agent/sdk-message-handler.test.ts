@@ -1796,14 +1796,6 @@ describe('SDKMessageHandler', () => {
       expect(mockSession.sdkSessionId).toBeUndefined();
       expect(saveSDKMessageSpy).toHaveBeenCalled();
       expect(publishSpy).toHaveBeenCalled();
-      const firstEmitCall = emitSpy.mock.calls[0];
-      expect(firstEmitCall).toBeTruthy();
-      expect(firstEmitCall[0]).toBe('session.retryAttempt');
-      expect(firstEmitCall[1]).toMatchObject({
-        sessionId: 'test-session-id',
-        attempt: 1,
-        max_retries: 3,
-      });
     });
 
     it('hands a 401 or 403 retry to the session once per retry and leaves other retries alone', async () => {

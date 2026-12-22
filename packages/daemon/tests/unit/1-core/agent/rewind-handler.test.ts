@@ -10,8 +10,6 @@ import {
   type RewindHandlerContext,
   type RewindPoint,
 } from '../../../../src/lib/agent/rewind-handler';
-import type { DaemonHub } from '../../../helpers/daemon-hub';
-import type { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import type { Logger } from '../../../../src/lib/logger';
 import type { Database } from '../../../../src/storage/database';
 
@@ -19,13 +17,10 @@ describe('RewindHandler', () => {
   let handler: RewindHandler;
   let mockSession: Session;
   let mockDb: Database;
-  let mockDaemonHub: DaemonHub;
-  let mockInternalEventBus: InternalEventBus<any>;
   let mockLifecycleManager: QueryLifecycleManager;
   let mockLogger: Logger;
   let mockQueryObject: Query | null;
 
-  let emitSpy: ReturnType<typeof mock>;
   let getUserMessagesSpy: ReturnType<typeof mock>;
   let getUserMessageByUuidSpy: ReturnType<typeof mock>;
   let countMessagesAfterSpy: ReturnType<typeof mock>;
@@ -59,16 +54,6 @@ describe('RewindHandler', () => {
       createdAt: Date.now(),
       updatedAt: Date.now(),
     } as Session;
-
-    emitSpy = mock(async () => {});
-    mockInternalEventBus = {
-      publish: emitSpy,
-      publishAsync: emitSpy,
-      subscribe: mock((_: string, __: Function, ___: { subscriberName: string }) => () => {}),
-    } as unknown as InternalEventBus<any>;
-    mockDaemonHub = {
-      emit: emitSpy,
-    } as unknown as DaemonHub;
 
     deleteMessagesAfterSpy = mock(() => 5);
     deleteMessagesAtAndAfterSpy = mock(async () => 5);
@@ -143,8 +128,6 @@ describe('RewindHandler', () => {
     return {
       session: mockSession,
       db: mockDb,
-      daemonHub: mockDaemonHub,
-      internalEventBus: mockInternalEventBus,
       lifecycleManager: mockLifecycleManager,
       logger: mockLogger,
       queryObject: mockQueryObject,
@@ -323,17 +306,6 @@ describe('RewindHandler', () => {
 
   describe('executeRewind', () => {
     describe('files mode', () => {
-      it('should emit rewind.started event', async () => {
-        handler = createHandler();
-        await handler.executeRewind(testRewindPoint.uuid, 'files');
-
-        expect(emitSpy).toHaveBeenCalledWith('rewind.started', {
-          sessionId: mockSession.id,
-          checkpointId: testRewindPoint.uuid,
-          mode: 'files',
-        });
-      });
-
       it('should call SDK rewindFiles without dryRun', async () => {
         handler = createHandler();
         await handler.executeRewind(testRewindPoint.uuid, 'files');
@@ -341,36 +313,13 @@ describe('RewindHandler', () => {
         expect(rewindFilesSpy).toHaveBeenCalledWith(testRewindPoint.uuid);
       });
 
-      it('should emit rewind.completed on success', async () => {
-        handler = createHandler();
-        await handler.executeRewind(testRewindPoint.uuid, 'files');
-
-        expect(emitSpy).toHaveBeenCalledWith('rewind.completed', {
-          sessionId: mockSession.id,
-          checkpointId: testRewindPoint.uuid,
-          mode: 'files',
-          result: {
-            success: true,
-            filesChanged: ['file1.ts', 'file2.ts'],
-            insertions: 10,
-            deletions: 5,
-          },
-        });
-      });
-
-      it('should emit rewind.failed when SDK returns canRewind false', async () => {
+      it('should fail when SDK returns canRewind false', async () => {
         rewindFilesSpy.mockResolvedValue({ canRewind: false, error: 'Cannot rewind' });
         handler = createHandler();
         const result = await handler.executeRewind(testRewindPoint.uuid, 'files');
 
         expect(result.success).toBe(false);
         expect(result.error).toBe('Cannot rewind');
-        expect(emitSpy).toHaveBeenCalledWith('rewind.failed', {
-          sessionId: mockSession.id,
-          checkpointId: testRewindPoint.uuid,
-          mode: 'files',
-          error: 'Cannot rewind',
-        });
       });
 
       it('should return success with file changes', async () => {
@@ -520,18 +469,12 @@ describe('RewindHandler', () => {
         expect(result.error).toContain('SDK not ready');
       });
 
-      it('should use default error message when SDK returns no error message for files mode', async () => {
+      it('should fail when SDK returns no error message for files mode', async () => {
         rewindFilesSpy.mockResolvedValue({ canRewind: false });
         handler = createHandler();
         const result = await handler.executeRewind(testRewindPoint.uuid, 'files');
 
         expect(result.success).toBe(false);
-        expect(emitSpy).toHaveBeenCalledWith('rewind.failed', {
-          sessionId: mockSession.id,
-          checkpointId: testRewindPoint.uuid,
-          mode: 'files',
-          error: 'Rewind failed',
-        });
       });
 
       it('should proceed with conversation rewind when file rewind returns no error for both mode', async () => {
@@ -541,44 +484,24 @@ describe('RewindHandler', () => {
 
         expect(result.success).toBe(true);
         expect(result.conversationRewound).toBe(true);
-        expect(emitSpy).toHaveBeenCalledWith(
-          'rewind.completed',
-          expect.objectContaining({
-            sessionId: mockSession.id,
-            checkpointId: testRewindPoint.uuid,
-            mode: 'both',
-          })
-        );
       });
 
-      it('should handle exceptions and emit rewind.failed', async () => {
+      it('should handle exceptions', async () => {
         rewindFilesSpy.mockRejectedValue(new Error('Unexpected error'));
         handler = createHandler();
         const result = await handler.executeRewind(testRewindPoint.uuid, 'files');
 
         expect(result.success).toBe(false);
         expect(result.error).toBe('Unexpected error');
-        expect(emitSpy).toHaveBeenCalledWith('rewind.failed', {
-          sessionId: mockSession.id,
-          checkpointId: testRewindPoint.uuid,
-          mode: 'files',
-          error: 'Unexpected error',
-        });
       });
 
-      it('should handle non-Error exceptions and emit rewind.failed', async () => {
+      it('should handle non-Error exceptions', async () => {
         rewindFilesSpy.mockRejectedValue('String error');
         handler = createHandler();
         const result = await handler.executeRewind(testRewindPoint.uuid, 'files');
 
         expect(result.success).toBe(false);
         expect(result.error).toBe('Unknown error');
-        expect(emitSpy).toHaveBeenCalledWith('rewind.failed', {
-          sessionId: mockSession.id,
-          checkpointId: testRewindPoint.uuid,
-          mode: 'files',
-          error: 'Unknown error',
-        });
       });
     });
   });

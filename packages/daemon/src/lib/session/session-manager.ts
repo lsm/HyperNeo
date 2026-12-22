@@ -279,7 +279,6 @@ export class SessionManager {
     session: Session;
     restartQuery: boolean;
   }): Promise<void> {
-    await this.internalEventBus.publish('session.reset', event);
     for (const subscriber of this.sessionResetSubscribers) {
       await subscriber(event);
     }

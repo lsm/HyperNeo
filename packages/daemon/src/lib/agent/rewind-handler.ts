@@ -8,7 +8,6 @@ import type {
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import type { Database } from '../../storage/database.ts';
 import { sessionSdkPath } from '../session/sdk-path.ts';
-import type { DaemonInternalEventMap, InternalEventBus } from '../internal-event-bus.ts';
 import type { Logger } from '../logger.ts';
 import {
   messageUuidExistsInSessionFile,
@@ -43,7 +42,6 @@ export interface RewindCaseAnalysis {
 export interface RewindHandlerContext {
   readonly session: Session;
   readonly db: Database;
-  readonly internalEventBus: InternalEventBus<DaemonInternalEventMap>;
   readonly lifecycleManager: QueryLifecycleManager;
   readonly logger: Logger;
   readonly queryObject: QueryLike | null;
@@ -124,7 +122,7 @@ export class RewindHandler {
   }
 
   async executeRewind(checkpointId: string, mode: RewindMode): Promise<RewindResult> {
-    const { session, internalEventBus, queryObject, firstMessageReceived, logger } = this.ctx;
+    const { queryObject, firstMessageReceived, logger } = this.ctx;
 
     const rewindPoint = this.getRewindPoint(checkpointId);
     if (!rewindPoint) {
@@ -139,33 +137,13 @@ export class RewindHandler {
       return { success: false, error: 'SDK not ready. Please wait for the session to initialize.' };
     }
 
-    await internalEventBus.publish('rewind.started', { sessionId: session.id, checkpointId, mode });
-
     try {
       if (mode === 'files') {
         const sdkResult = await queryObject.rewindFiles(checkpointId);
 
         if (!sdkResult.canRewind) {
-          await internalEventBus.publish('rewind.failed', {
-            sessionId: session.id,
-            checkpointId,
-            mode,
-            error: sdkResult.error || 'Rewind failed',
-          });
           return { success: false, error: sdkResult.error };
         }
-
-        await internalEventBus.publish('rewind.completed', {
-          sessionId: session.id,
-          checkpointId,
-          mode,
-          result: {
-            success: true,
-            filesChanged: sdkResult.filesChanged,
-            insertions: sdkResult.insertions,
-            deletions: sdkResult.deletions,
-          },
-        });
 
         return {
           success: true,
@@ -195,17 +173,6 @@ export class RewindHandler {
 
       const conversationResult = await this.executeConversationRewind(checkpointId, rewindPoint);
 
-      await internalEventBus.publish('rewind.completed', {
-        sessionId: session.id,
-        checkpointId,
-        mode,
-        result: {
-          success: conversationResult.success,
-          filesChanged: fileResult.filesChanged,
-          messagesDeleted: conversationResult.messagesDeleted,
-        },
-      });
-
       return {
         success: conversationResult.success,
         error: conversationResult.error,
@@ -218,13 +185,6 @@ export class RewindHandler {
     } catch (error) {
       logger.error('Rewind execution failed:', error);
       const errorMessage = error instanceof Error ? error.message : 'Unknown error';
-
-      await internalEventBus.publish('rewind.failed', {
-        sessionId: session.id,
-        checkpointId,
-        mode,
-        error: errorMessage,
-      });
 
       return { success: false, error: errorMessage };
     }
