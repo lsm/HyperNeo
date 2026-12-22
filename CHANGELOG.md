@@ -4,6 +4,25 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.72.0] - 2026-12-21
+
+### Phone and Relay
+- Sign in to Relay from the desktop or a headless server. HTTPS pairing enrolls the phone so it can receive Neo replies and session media away from the local network (#14202, #14215, #14219, #14159, #14172).
+- Pairing can recover a lost authorization reply. Address-only QR codes now offer manual pairing (#14229, #14184).
+
+### Reminders and goals
+- The Scheduled tab shows reminders delegated from the conversation. Run history groups retries under the original reminder period, and the web app asks before resuming overdue reminders (#14178, #14213, #14231).
+- Goal state includes the next action and the latest reading (#14241).
+
+### Desktop and providers
+- Approve a whole desktop task or review individual actions. Payment cards show the details checked before the final click (#14080, #14033).
+- Provider pages show usage and balances. Choose whether extra credits count for each provider (#14020, #14205).
+
+### API compatibility
+- Compared with v0.71.0, the report lists 9 breaking, 7 risky and 104 safe changes. The pinned phone inventory covers 3 breaking, 1 risky and 3 safe operations.
+- Each step in `message.send` now requires `workKind`. The question variants returned by `neo.question.answer`, `neo.question.hold` and `neo.question.retire` changed. Clients reading `neo.matter.read` should handle the new `unclear` action kind.
+- `neo.model.rank` drops the inputs `estimate`, `plan` and `producesFollowUp` and the result fields `rule` and `size`.
+
 ## [0.71.0] - 2026-12-19
 
 ### Desktop
