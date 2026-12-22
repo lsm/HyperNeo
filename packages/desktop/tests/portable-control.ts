@@ -78,6 +78,7 @@ async function windowsInput() {
       '-Command',
       `Add-Type -AssemblyName System.Windows.Forms
     $form = New-Object Windows.Forms.Form
+    $form.Text = 'Desktop input proof'
     $box = New-Object Windows.Forms.TextBox
     $box.Dock = 'Fill'
     $box.Multiline = $true
@@ -133,14 +134,12 @@ async function windowsInput() {
     );
     assert.equal((await call('click', args)).reason, 'stale_revision');
     const list = await call('list_windows', {});
-    assert.deepEqual(
-      [
-        ...new Set(
-          (list.structuredContent as { windows: { pid: number }[] }).windows.map((w) => w.pid)
-        ),
-      ],
-      [pid]
-    );
+    assert.equal(list.reason, null);
+    const { windows } = list.structuredContent as {
+      windows: { pid: number; window_id: number; title: string }[];
+    };
+    assert.deepEqual([...new Set(windows.map((w) => w.pid))], [pid]);
+    assert.equal(windows.find((w) => w.window_id === window_id)?.title, 'Desktop input proof');
     for (const tool of ['click', 'type_text']) {
       const read = await call('get_window_state', args);
       assert.equal(read.reason, null);
