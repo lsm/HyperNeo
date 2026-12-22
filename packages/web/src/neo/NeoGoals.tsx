@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import type { GoalReadingSource } from '@hyperneo/shared';
 import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
@@ -66,33 +67,45 @@ async function readCards(state: GoalState) {
   return cards.filter((card) => card !== null);
 }
 
-async function readGoals(sessionId: string, linkedId?: string) {
-  if (linkedId) {
-    const result = await invokeOperation<
-      { accepted: true; goal: SessionGoal } | OperationRejection
-    >(await connectionManager.getHub(), 'goal.session.get', {
-      ownerSessionId: sessionId,
-      goalId: linkedId,
-    });
-    if (result.accepted || result.reason !== 'goal_not_found')
-      return [requireAccepted(result).goal];
-  }
-  const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
-    ownerSessionId: sessionId,
-    includeClosed: true,
-  });
-  return goals;
-}
-
-async function readRows(sessionId: string, linkedId?: string): Promise<GoalRow[]> {
-  const goals = await readGoals(sessionId, linkedId);
-  return Promise.all(
-    goals.map(async (goal) => {
-      const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
-      return { goal, state, cards: await readCards(state) };
-    })
-  );
-}
+type LinkedGoal = { accepted: true; goal: SessionGoal } | OperationRejection;
+const readRows = (superpipe({})('neo-goal-rows') as PipelineAPI)
+  .input(['sessionId', 'linkedId'])
+  .pipe(
+    async (sessionId: string, linkedId: string | undefined) =>
+      linkedId
+        ? invokeOperation<LinkedGoal>(await connectionManager.getHub(), 'goal.session.get', {
+            ownerSessionId: sessionId,
+            goalId: linkedId,
+          })
+        : null,
+    ['sessionId', 'linkedId'],
+    'linked'
+  )
+  .pipe(
+    async (sessionId: string, linked: LinkedGoal | null) => {
+      if (linked && (linked.accepted || linked.reason !== 'goal_not_found'))
+        return [requireAccepted(linked).goal];
+      const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
+        ownerSessionId: sessionId,
+        includeClosed: true,
+      });
+      return goals;
+    },
+    ['sessionId', 'linked'],
+    'goals'
+  )
+  .pipe(
+    (goals: SessionGoal[]) =>
+      Promise.all(
+        goals.map(async (goal) => {
+          const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
+          return { goal, state, cards: await readCards(state) };
+        })
+      ),
+    'goals',
+    'rows'
+  )
+  .endAsync('rows') as (sessionId: string, linkedId?: string) => Promise<GoalRow[]>;
 
 async function readShownCards(rows: GoalRow[]) {
   return Promise.all(
