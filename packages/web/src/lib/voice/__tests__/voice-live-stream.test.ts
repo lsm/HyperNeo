@@ -9,7 +9,13 @@ const hub = vi.hoisted(() => {
     connected: true,
     events,
     connections,
-    request: vi.fn(async (_method: string, _data?: unknown): Promise<unknown> => ({})),
+    request: vi.fn(
+      async (
+        _method: string,
+        _data?: unknown,
+        _options?: { timeout: number }
+      ): Promise<unknown> => ({})
+    ),
     onEvent: vi.fn((method: string, handler: Handler) => {
       events.set(method, handler);
       return () => events.delete(method);
@@ -77,6 +83,30 @@ describe('VoiceLiveStream', () => {
       { offset: 4, bytes: 6 },
     ]);
     expect(hub.events.size).toBe(0);
+  });
+
+  it('waits for batch fallback after the ASR finish deadline', async () => {
+    const replyMs = 8_000 + 118_000;
+    hub.request.mockImplementation(async (method, _data, options) => {
+      if (method === 'voice.stream.start') return { streamId: 'live-1', via: 'streaming' };
+      if (method !== 'voice.stream.stop') return { ok: true };
+      if (!options) throw new Error('Stop needs a deadline');
+      await new Promise((resolve) => setTimeout(resolve, Math.min(replyMs, options.timeout)));
+      if (options.timeout <= replyMs) throw new Error('Stop timed out');
+      return { text: 'batch transcript', via: 'batch' };
+    });
+
+    vi.useFakeTimers();
+    try {
+      const live = new VoiceLiveStream();
+      live.push(new Uint8Array(4));
+      const finishing = live.finish();
+      await vi.advanceTimersByTimeAsync(replyMs);
+      await expect(finishing).resolves.toEqual({ text: 'batch transcript' });
+      expect(hub.request).not.toHaveBeenCalledWith('voice.stream.cancel', { streamId: 'live-1' });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('keeps segment finality separate from the stream lifecycle', async () => {

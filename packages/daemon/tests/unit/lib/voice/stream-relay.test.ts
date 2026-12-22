@@ -356,6 +356,40 @@ describe('VoiceStream against a stub Deepgram server', () => {
     expect(batches).toEqual([]);
   });
 
+  test('falls back to the buffered PCM when a live relay never acknowledges finish', async () => {
+    const commands: string[] = [];
+    const close = vi.fn();
+    const started = await VoiceStream.start('s1', {
+      ...deps(),
+      createRelay: () => ({
+        post: (command) => commands.push(command.type),
+        onMessage: (handler) => handler({ type: 'opened' }),
+        close,
+      }),
+    });
+    if ('error' in started) throw new Error(started.error);
+    expect(started.via).toBe('streaming');
+    const { stream } = started;
+    const pcm = new Uint8Array([1, 0, 2, 0]);
+    stream.write(pcm);
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const results: unknown[] = [];
+      const stopping = stream.stop().then((result) => results.push(result));
+      expect(commands).toEqual(['audio', 'finish']);
+      await vi.advanceTimersByTimeAsync(9_001);
+      expect(results).toEqual([{ text: 'batch text', via: 'batch' }]);
+      expect(batches).toEqual([Buffer.from(pcm16Wav(pcm)).toString('base64')]);
+      expect(pushed.filter((text) => text.isFinal)).toHaveLength(1);
+      expect(close).toHaveBeenCalledTimes(1);
+      await stopping;
+    } finally {
+      await stream.cancel();
+      vi.useRealTimers();
+    }
+  });
+
   test('a server that never closes after CloseStream falls back to batch', async () => {
     onCloseStream = (socket) => socket.send(results('partial only', true));
     const { stream } = await start();

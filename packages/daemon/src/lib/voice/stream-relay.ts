@@ -24,6 +24,7 @@ import type { ClientEventData } from '../operations/client-event-schemas.ts';
 const STREAM_SAMPLE_RATE = 16_000;
 const CONNECT_TIMEOUT_MS = 5_000;
 const START_TIMEOUT_MS = 8_000;
+const FINISH_REPLY_TIMEOUT_MS = 8_000;
 const CREDENTIAL_LOOKUP_TIMEOUT_MS = 16_000;
 
 export type VoiceStreamText = ClientEventData<'voice.stream.text'>;
@@ -492,18 +493,31 @@ export class VoiceStream {
     const relay = this.relay;
     const wasAlive = this.relayAlive;
     if (relay && wasAlive) {
-      const finished = new Promise<{ ok: boolean; text: string }>((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const finished = new Promise<{ ok: boolean; text: string } | null>((resolve) => {
         this.finishedWaiter = resolve;
+        timer = setTimeout(() => resolve(null), FINISH_REPLY_TIMEOUT_MS);
       });
-      relay.post({ type: 'finish' });
-      const result = await finished;
-      this.closeRelay();
+      let result: Awaited<typeof finished>;
+      try {
+        relay.post({ type: 'finish' });
+        result = await finished;
+      } finally {
+        clearTimeout(timer);
+        this.finishedWaiter = null;
+      }
+      if (!result) {
+        this.relay = null;
+        relay.close();
+      }
+      this.closeRelay(result ? 'closed' : 'asr_finish_timeout');
       if (this.cancelled) return { error: 'Voice stream cancelled' };
-      if (result.ok && (result.text || this.bytes === 0)) {
+      if (result?.ok && (result.text || this.bytes === 0)) {
         this.deps.push({ streamId: this.id, text: result.text, isFinal: true });
         return { text: result.text, via: 'streaming' };
       }
-      if (this.via === 'streaming') this.fallbackReason = 'asr_incomplete';
+      if (this.via === 'streaming')
+        this.fallbackReason = result ? 'asr_incomplete' : 'asr_finish_timeout';
     } else if (this.via === 'streaming') this.fallbackReason = 'asr_disconnected';
     this.via = 'batch';
     if (this.bytes === 0) return { error: 'Audio data is empty' };
