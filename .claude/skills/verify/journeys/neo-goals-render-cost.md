@@ -31,3 +31,10 @@ Check the dated handoff in `summary-report-n1-detail.png`.
 Repeat with `summary-report-phone-n1` for the 390px dark view at 125% text.
 Press Enter to expand the reports. Verify the dated original and follow its
 task link to the highlighted deposit record in `report-todo.png`.
+
+Use `editor-n1` to open New goal, cancel and start again, enter a target,
+standard and evidence, then revise the limit twice. Check the original limit
+is visible beside the latest one. Double activation must prepare one unsent
+draft in chat and leave the daemon's goal count unchanged. Inspect `preview.png`.
+Repeat with `editor-once-n1`. Just one run must preserve the edited limit,
+evidence and success test in the single-task draft.

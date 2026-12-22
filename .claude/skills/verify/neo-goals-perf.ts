@@ -64,6 +64,15 @@ try {
   });
   const db = app.db.getDatabase();
   new NeoRepository(db).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  const fromMatter = label.startsWith('editor-matter');
+  if (fromMatter) {
+    const store = new NeoMatterRepository(db);
+    const matter = store.openMatter({id: 'speech-matter', sessionId: root, title: 'Improve recognition', request: 'Check accuracy', projectId: null, originMessageId: null, createdAt: now - 9000});
+    const todo = store.addTodo('baseline', matter.id, {title: 'Evaluate baseline', doneWhen: 'Baseline observed', check: null, instruction: null, named: null}, now - 8000);
+    store.updateTodo(todo, {state: 'done', report: 'Baseline is 8%', evidence: 'Evaluation log'}, now - 5000);
+    store.addTodo('measure', matter.id, {title: 'Compare checkpoints', doneWhen: 'Compared', check: null, instruction: null, named: null}, now - 1000);
+    store.askQuestion('dataset', matter.id, {text:'Which evaluation set?',kind:'yesno',options:null,multiple:false,noLabel:null,yesLabel:null},now);
+  }
   const goals = new SessionGoalRepository(db);
   const round = db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, started_at, ended_at, observed_revision, event_cursor, outcome, note) VALUES (?, ?, ?, ?, ?, 0, 0, 'wait', '')`);
   for (let i = 0; i < count; i++) {
@@ -129,6 +138,8 @@ try {
   if (phone) await page.addInitScript(() => {
     document.addEventListener('DOMContentLoaded', () => {document.documentElement.style.fontSize = '125%';});
   });
+
+  page.on('pageerror', (error: Error) => console.error(error.message));
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
@@ -207,6 +218,58 @@ try {
     await page.locator('#neo-ref-todo-deposit-proof:visible').first().waitFor({ timeout: 5000 });
     await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
     evidence.linkedTodo = 'deposit-proof';
+  }
+  if (label.startsWith('editor-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    const fields = ['Error below 5%', 'Evaluation dataset'];
+    if (fromMatter) {
+      await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Inbox/ }).first().click();
+      await button('Matter actions').click();
+      await page.getByText('Follow as a goal', {exact:true}).first().click();
+      await editor.getByText('Matter: Improve recognition').waitFor();
+    } else {
+      await button('+ New goal').click();
+      await editor.getByRole('textbox').fill('Discard this draft');
+      await editor.getByRole('button', { name: 'Cancel' }).click();
+      await button('+ New goal').click();
+      assert.equal(await editor.getByRole('textbox').inputValue(), '');
+      fields.unshift('Improve recognition');
+    }
+    for (const text of fields) {
+      await editor.getByRole('textbox').fill(text);
+      await editor.getByRole('button', { name: 'Continue' }).click();
+    }
+    if (fromMatter) {
+      await editor.getByText('Compare checkpoints').waitFor();
+      await editor.getByText('Baseline is 8%').waitFor();
+    }
+    await button('Edit Time and spending limits').click();
+    await editor.getByRole('textbox').fill('Two runs');
+    await button('Update preview').click();
+    await button('Edit Time and spending limits').click();
+    await editor.getByRole('textbox').fill('One run');
+    const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
+    await tab(/^Inbox/).click();
+    assert.equal(await editor.isVisible(), false);
+    await tab(/^Goals$/).click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), 'One run');
+    await button('Update preview').click();
+    assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
+    await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    const once = label.includes('-once');
+    await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
+    const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    await composer.waitFor();
+    if (fromMatter) await page.locator('.neo-composer-dock').getByText('Improve recognition', {exact:true}).first().waitFor();
+    const text = await composer.inputValue();
+    assert.equal(text.startsWith('One task only:'), once);
+    assert(text.includes('One run') && !text.includes('Two runs'), text);
+    assert.equal(text.split('Improve recognition').length, 2);
+    assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
+    assert.equal(goals.list(root, true).length, count);
+    evidence.preview = { retainedLimit: 'One run', goalsCreated: 0, drafts: 1 };
   }
   evidence.passed = true;
 } finally {
