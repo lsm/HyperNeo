@@ -1705,6 +1705,7 @@ export interface GlobOutput {
   totalMatches?: number;
   countIsComplete?: boolean;
   timedOut?: boolean;
+  stoppedByMessage?: boolean;
 }
 export interface GrepOutput {
   mode?: "content" | "files_with_matches" | "count";
@@ -1718,6 +1719,7 @@ export interface GrepOutput {
   appliedLimit?: number;
   appliedOffset?: number;
   timedOut?: boolean;
+  stoppedByMessage?: boolean;
 }
 export interface TaskStopOutput {
   message: string;
@@ -1966,6 +1968,7 @@ export interface ScheduleWakeupOutput {
   stopped?: boolean;
   cancelledWakeups?: number;
   endsTurnWhenAlone?: boolean;
+  outsideLoop?: boolean;
 }
 export interface MonitorOutput {
   taskId: string;
