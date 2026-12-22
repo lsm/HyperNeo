@@ -1383,6 +1383,32 @@ describe('neo todo runner refresh reports a pending release', () => {
     }
   });
 
+  test('tells Neo about a stopped starter after a 24-hour delay notice for another reason', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'not_delivered',
+        detail: DESKTOP_STARTER_NOT_RUNNING,
+      }));
+      clock.mockReturnValue(now + 25 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(2);
+      expect(h.notices[1]).toContain('send the HyperNeo starter in Claude Desktop one word');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
   test('archives a finished worker whose folder cannot be found', async () => {
     const h = setup();
     try {
