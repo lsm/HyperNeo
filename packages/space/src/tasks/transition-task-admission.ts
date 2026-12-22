@@ -12,7 +12,7 @@ import type { StandaloneTaskStatus } from '../../../daemon/src/lib/tasks/standal
 import type { SpaceTaskManager } from './task-manager.ts';
 import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import { admitSpaceTaskMutation, resolveSpaceTaskOwner } from './metadata.ts';
-import type { DirectFinalizationInput } from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
+import type { DirectFinalizationInput } from './finalize-direct-attempt.ts';
 import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
 
 export const SpaceTransitionTaskInputSchema = z

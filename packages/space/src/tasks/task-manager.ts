@@ -1,13 +1,13 @@
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { reopenDirectCompletion } from '../../../daemon/src/lib/tasks/reopen-pending-completion.ts';
+import { reopenDirectCompletion } from './reopen-pending-completion.ts';
 import type { PendingCompletionReopenResult } from './pending-completion.ts';
 import {
   prepareSpaceTaskStatusUpdate,
   prepareSpaceTaskReviewSubmission,
   isTerminalTaskStatus,
-} from '../../../daemon/src/lib/tasks/status-preparation.ts';
-import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
+} from './status-preparation.ts';
+import { PendingCompletionSupersededError } from './pending-completion-guard.ts';
 import { publishTask } from './publication.ts';
 import {
   VALID_TASK_TRANSITIONS as VALID_SPACE_TASK_TRANSITIONS,

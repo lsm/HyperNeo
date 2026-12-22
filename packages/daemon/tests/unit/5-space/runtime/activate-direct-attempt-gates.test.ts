@@ -5,7 +5,7 @@ import {
   requireActivationCapacity,
   requireAdmittedGeneration,
   requireKickoffRecorded,
-} from '../../../../src/lib/tasks/activate-direct-attempt';
+} from '../../../../../space/src/tasks/activate-direct-attempt';
 
 type Target = Parameters<typeof requireActivationCapacity>[0];
 const space = { id: 's1', maxConcurrentTasks: 1 } as Space;

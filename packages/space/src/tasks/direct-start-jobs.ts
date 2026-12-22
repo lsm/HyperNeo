@@ -1,11 +1,11 @@
 import type { JobQueueProcessor } from '../../../daemon/src/storage/job-queue-processor.ts';
-import { isTerminalTaskStatus } from '../../../daemon/src/lib/tasks/status-preparation.ts';
+import { isTerminalTaskStatus } from './status-preparation.ts';
 import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import {
   createDirectAttemptStopper,
   type DirectAttemptStopDependencies,
-} from '../../../daemon/src/lib/tasks/stop-direct-attempt.ts';
+} from './stop-direct-attempt.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
@@ -26,7 +26,7 @@ import {
   directTaskStartIdentity,
   type DirectTaskStartInput,
   type DirectTaskStartResult,
-} from '../../../daemon/src/lib/tasks/start-direct-task.ts';
+} from './start-direct-task.ts';
 import {
   DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
@@ -36,11 +36,11 @@ import {
   DIRECT_TASK_START,
   readDirectStartRequest,
   reviveDirectStartJob,
-} from '../../../daemon/src/lib/tasks/direct-start-request.ts';
+} from './direct-start-request.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 
 const log = new Logger('DirectStartJobs');
-import { DIRECT_ACTIVATION_WAITS } from '../../../daemon/src/lib/tasks/activate-direct-attempt.ts';
+import { DIRECT_ACTIVATION_WAITS } from './activate-direct-attempt.ts';
 
 export type DirectStartAcknowledgement =
   { accepted: true; jobId: string | null } | { accepted: false; reason: string };

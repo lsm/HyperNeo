@@ -3,8 +3,8 @@ import type { SpaceTask } from '@hyperneo/shared';
 import {
   directTaskWorkspace,
   ensureDirectTaskWorktree,
-} from '../../../../src/lib/tasks/direct-task-workspace';
-import type { DirectPreparation } from '../../../../src/lib/tasks/prepare-direct-session';
+} from '../../../../../space/src/tasks/direct-task-workspace';
+import type { DirectPreparation } from '../../../../../space/src/tasks/prepare-direct-session';
 import { WorkspaceNotGitRepositoryError } from '../../../../src/lib/workspaces/worktree-manager';
 
 const task = { id: 'task-1', spaceId: 'space-1', title: 'Task', taskNumber: 7 } as SpaceTask;

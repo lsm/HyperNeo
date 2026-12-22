@@ -21,7 +21,7 @@ import { DIRECT_TASK_PARK_BUDGET } from '../../../../src/lib/job-handlers/park-b
 import {
   requestDirectTaskFinalization,
   type DirectFinalizationInput,
-} from '../../../../src/lib/tasks/finalize-direct-attempt';
+} from '../../../../../space/src/tasks/finalize-direct-attempt';
 
 let db: Database;
 let jobs: JobQueueRepository;

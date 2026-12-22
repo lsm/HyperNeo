@@ -107,7 +107,7 @@ import {
 import type { SelectWorkflowWithLlm } from '../../../daemon/src/lib/workflows/llm-workflow-selector.ts';
 import { selectWorkflowWithLlmDefault } from '../../../daemon/src/lib/workflows/llm-workflow-selector.ts';
 import type { PostApprovalRouteResult } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
-import { createDirectKickoffReconciler } from '../../../daemon/src/lib/tasks/reconcile-direct-kickoff.ts';
+import { createDirectKickoffReconciler } from '../tasks/reconcile-direct-kickoff.ts';
 import type { RenderPendingDigestOutcome } from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
 import type { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
 import {

@@ -6,7 +6,7 @@ import {
   StaleTaskGuardError,
   VALID_SPACE_TASK_TRANSITIONS,
 } from '../../../../../space/src/tasks/task-manager.ts';
-import { PendingCompletionSupersededError } from '../../../../src/lib/tasks/pending-completion-guard.ts';
+import { PendingCompletionSupersededError } from '../../../../../space/src/tasks/pending-completion-guard.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';

@@ -19,13 +19,13 @@ import {
   type DirectFinalizationInput,
   type DirectFinalizationResult,
   type DirectTaskFinalizerDependencies,
-} from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
+} from './finalize-direct-attempt.ts';
 import {
   DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
   parkAdmissionInput,
 } from '../../../daemon/src/lib/job-handlers/park-budget.ts';
-import { verifyDirectAttemptStop } from '../../../daemon/src/lib/tasks/stop-direct-attempt.ts';
+import { verifyDirectAttemptStop } from './stop-direct-attempt.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { parkDeliveryJob } from '../../../daemon/src/storage/repositories/job-delivery-parking.ts';
 

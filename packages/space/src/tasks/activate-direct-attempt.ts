@@ -2,21 +2,25 @@ import { readDirectTaskWorktreePath } from './direct-task-workspace.ts';
 import { availableTaskSlots, readTaskSlotUsage, type TaskSlotUsage } from './capacity.ts';
 import { readDirectStartRequest } from './direct-start-request.ts';
 import { enqueueFrozenKickoff } from './reconcile-direct-kickoff.ts';
-import { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
+import { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { readDirectKickoffIntent, recordDirectKickoffAtomically } from './direct-kickoff-intent.ts';
-import { mailboxEntryExpired, type MailboxEntry, type MailboxMessage } from '../mailbox/entry.ts';
+import {
+  mailboxEntryExpired,
+  type MailboxEntry,
+  type MailboxMessage,
+} from '../../../daemon/src/lib/mailbox/entry.ts';
 import type { Session, Space, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import { SessionRepository } from '../../storage/repositories/session-repository.ts';
-import { assertValidTaskTransition } from './transitions.ts';
-import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
+import { assertValidTaskTransition } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { requireDirectTaskWorkerIdentity } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
 import {
   matchesDirectPreparedSession,
   requireReservedDirectTask,

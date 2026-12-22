@@ -9,7 +9,7 @@ import {
   requireStopWorkerIdentity,
   requireVerifiableStopTarget,
   requiresLiveStopProof,
-} from '../../../../src/lib/tasks/stop-direct-attempt';
+} from '../../../../../space/src/tasks/stop-direct-attempt';
 
 type State = Parameters<typeof classifyStopTarget>[0];
 const attempt = (extra: Partial<DirectTaskAttempt> = {}) =>

@@ -7,7 +7,7 @@ import { runMigration247 } from '../../../../src/storage/schema/m247-pending-com
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
-import { PendingCompletionSupersededError } from '../../../../src/lib/tasks/pending-completion-guard';
+import { PendingCompletionSupersededError } from '../../../../../space/src/tasks/pending-completion-guard';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 let db: Database;

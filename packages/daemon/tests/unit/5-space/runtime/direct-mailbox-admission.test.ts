@@ -8,8 +8,8 @@ import { SpaceRepository } from '../../../../src/storage/repositories/space-repo
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { recordDirectKickoffAtomically } from '../../../../src/lib/tasks/direct-kickoff-intent';
-import { createDirectKickoffReconciler } from '../../../../src/lib/tasks/reconcile-direct-kickoff';
+import { recordDirectKickoffAtomically } from '../../../../../space/src/tasks/direct-kickoff-intent';
+import { createDirectKickoffReconciler } from '../../../../../space/src/tasks/reconcile-direct-kickoff';
 import { captureDirectMailboxAdmission } from '../../../../../space/src/tasks/direct-mailbox-admission';
 import { planMailboxAdmission } from '../../../../src/lib/mailbox/admission-plan';
 import { ensurePromptInTransaction as ensurePrompt } from '../../../../src/lib/agent/message-delivery-outbox';
