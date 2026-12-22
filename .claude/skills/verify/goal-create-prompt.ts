@@ -342,12 +342,17 @@ exec "${git}" "$@"
         console.log('Changed linked revision before dispatch');
       }
     }
+    if (process.argv.includes('unchanged')) {
+      const updated = await call('goal.session.update', { ownerSessionId, goalId, mandateRef: path, mandateRev: created.goal.mandateRev, summary: 'Same limits' });
+      assert(updated.accepted, JSON.stringify(updated));
+    }
     if (process.argv.includes('legacy')) {
       const edits = db.prepare("UPDATE goal_events SET detail = json_remove(detail, '$.revision') WHERE goal_id = ? AND kind = 'edit' AND json_type(detail, '$.mandateRev') IS NOT NULL").run(goalId);
       assert(edits.changes > 0);
       console.log('Restored pre-upgrade limit edits:', edits.changes);
     }
     if (claim) {
+      db.prepare('UPDATE goal_steps SET sink_ref = ? WHERE id = ?').run('queued-step', queued().id);
       const item = store.getTodo('queued-step')!;
       const root = (await app.db.gateway.run(neoRootFolderRead, null)) ?? neoFolderPath();
       const repo = new NeoHomeRepository(root, new NeoRepository(db), store);
@@ -357,7 +362,15 @@ exec "${git}" "$@"
       if (!keep) assert.equal(outcome.reason, 'goal_preview_changed');
       console.log('Worker claim after limit change:', outcome.ok, outcome.reason);
       assert.equal(outcome.ok, keep);
-      if (!keep) assert.equal(store.getTodo(item.id)?.startedAt, null);
+      if (!keep) {
+        const refused = store.getTodo(item.id)!;
+        assert.equal(refused.startedAt, null);
+        assert.equal(refused.state, 'blocked');
+        app.jobProcessor.start();
+        await until(() => queued().outcome === 'failed', 'the refusal report');
+        assert.match(queued().handoff, /goal limits/);
+        console.log('PASS refused task reported:', queued().handoff);
+      }
     } else {
       app.jobProcessor.start();
       await until(() => Boolean(queued().sinkRef || queued().outcome), 'the queued step receipt');

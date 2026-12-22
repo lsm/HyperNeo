@@ -450,7 +450,7 @@ describe('Neo todo sink', () => {
   test.each(['doneTest', 'mandateRev', 'summary'])(
     'an edit to %s after task creation is checked at worker claim',
     async (field) => {
-      const { db, store, goals, goal, step, sink } = setup(true);
+      const { db, store, goals, goal, step, sink, steps, deliver } = setup(true);
       try {
         expect(store.linkMatterGoal('ask', goal.id, 2)).toBe(true);
         const rounds = new GoalRoundRepository(db);
@@ -464,13 +464,40 @@ describe('Neo todo sink', () => {
           expect(store.getTodo(taken.ref)?.startedAt).toBe(5);
         } else {
           expect(result).toMatchObject({ ok: false, reason: 'goal_preview_changed' });
-          expect(store.getTodo(taken.ref)?.startedAt).toBeNull();
+          expect(store.getTodo(taken.ref)).toMatchObject({
+            state: 'blocked',
+            blockedBy: 'failure',
+            startedAt: null,
+            blockedReason: expect.stringContaining('goal limits'),
+          });
+          const queued = new NeoTodoSessionRepository(db).queueFacts().candidates;
+          expect(queued.map((todo) => todo.id)).not.toContain(taken.ref);
+          await deliver();
+          expect(await steps.get('s1')).toMatchObject({
+            status: 'settled',
+            outcome: 'failed',
+            handoff: expect.stringContaining('goal limits'),
+          });
         }
       } finally {
         db.close();
       }
     }
   );
+
+  test('saving the same limits leaves a queued step eligible', async () => {
+    const { db, goals, goal, step, sink } = setup(true);
+    try {
+      const limits = { mandateRef: 'mandate.md', mandateRev: 'first' };
+      const current = goals.update(goal, limits, 2);
+      await new GoalRoundRepository(db).place(goal.id, 'round', 3);
+      const waiting = await step('s1', false, 'round');
+      goals.update(current, { ...limits, summary: 'New summary' }, 4);
+      expect(await sink.submit(waiting)).toEqual({ ref: expect.any(String) });
+    } finally {
+      db.close();
+    }
+  });
 
   test.each(['doneTest', 'mandateRev', 'summary'])(
     'queued work checks changes to %s',
