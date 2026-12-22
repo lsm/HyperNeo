@@ -1,3 +1,4 @@
+import { summarizeGoal } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -164,18 +165,29 @@ export function createGoalRoundOperations({
     )
     .pipe(
       (
-        place: Awaited<ReturnType<GoalRoundRepository['placeFacts']>>,
-        recent: GoalRound[],
-        all: GoalStep[],
-        questions: GoalCardQuestion[]
-      ) => ({
-        accepted: true as const,
-        place: place ? placeOf(place.facts, Date.now()) : null,
-        questions,
-        rounds: recent,
-        steps: all,
-      }),
-      ['place', 'recent', 'steps', 'questions'],
+        goal: SessionGoal,
+        placement: Awaited<ReturnType<GoalRoundRepository['placeFacts']>>,
+        rounds: GoalRound[],
+        steps: GoalStep[],
+        cards: GoalCardQuestion[]
+      ) => {
+        const now = Date.now();
+        const place = placement ? placeOf(placement.facts, now) : null;
+        const actionableCardIds = new Set<string>();
+        const questions = cards.map(({ actionable, ...question }) => {
+          if (actionable && question.cardId) actionableCardIds.add(question.cardId);
+          return question;
+        });
+        return {
+          accepted: true as const,
+          place,
+          questions,
+          rounds,
+          steps,
+          summary: summarizeGoal({ goal, place, rounds, steps, questions, actionableCardIds, now }),
+        };
+      },
+      ['outcome', 'place', 'recent', 'steps', 'questions'],
       'outcome'
     )
     .endAsync('outcome');
@@ -197,13 +209,17 @@ export function createGoalRoundOperations({
     defineOperation({
       name: 'goal.state.get',
       description:
-        'Read where a goal is (human, thinking, think or wait), its open questions and the ones answered during its last ten rounds, each with the id of its current Neo card, those rounds newest first, and its steps.',
+        'Read the next action and latest applicable reading, where a goal is (human, thinking, think or wait), its open questions and the ones answered during its last ten rounds, each with the id of its current Neo card, those rounds newest first, and its steps.',
       policy: GOAL_READ_POLICY,
       inputSchema: State,
       resultSchema: z.discriminatedUnion('accepted', [
         z.object({
           accepted: z.literal(true),
           place: z.enum(['human', 'thinking', 'think', 'wait']).nullable(),
+          summary: z.object({
+            next: z.record(z.string(), z.unknown()),
+            reading: z.record(z.string(), z.unknown()).nullable(),
+          }),
           questions: z.array(z.record(z.string(), z.unknown())),
           rounds: z.array(z.record(z.string(), z.unknown())),
           steps: z.array(z.record(z.string(), z.unknown())),

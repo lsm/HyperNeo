@@ -176,6 +176,7 @@ describe('goal.state.get', () => {
       expect(await call('goal.state.get', { goalId: goal.id })).toEqual({
         accepted: true,
         place: 'human',
+        summary: { next: { kind: 'recovering' }, reading: null },
         questions: [
           {
             id: 'q1',
@@ -206,6 +207,32 @@ describe('goal.state.get', () => {
           }),
         ],
       });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('links only to the open replacement and leaves held cards out of the count', async () => {
+    const { db, goal, call, place, ask } = setup();
+    try {
+      await place();
+      db.prepare("UPDATE goal_rounds SET ended_at = 3, outcome = 'ask'").run();
+      ask('q1', 'Which city?');
+      ask('q2', 'Which budget?');
+      db.exec(`INSERT INTO neo_matters(id,session_id,title,request,created_at,updated_at) VALUES('m','neo','Goal','Goal',1,1);
+        INSERT INTO neo_questions(id,matter_id,text,kind,created_at) VALUES
+        ('q1','m','City?','yesno',2), ('q2','m','Budget?','yesno',2), ('new','m','City?','yesno',3);
+        UPDATE neo_questions SET state='retired', replaced_by='new' WHERE id='q1';
+        UPDATE neo_questions SET held_at=4 WHERE id='q2';`);
+      const state = () => call('goal.state.get', { goalId: goal.id });
+      expect((await state()).summary.next).toEqual({
+        kind: 'needs_answer',
+        questionId: 'q1',
+        cardId: 'new',
+        remaining: 0,
+      });
+      db.exec("UPDATE neo_questions SET state='retired' WHERE id='new'");
+      expect((await state()).summary.next).toEqual({ kind: 'recovering' });
     } finally {
       db.close();
     }
