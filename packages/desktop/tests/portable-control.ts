@@ -116,7 +116,16 @@ async function windowsInput() {
     await windowsStops(app, args);
     process.env.HYPERNEO_DATA_DIR = root;
     const { resolveDesktopApps } = await import('../../daemon/src/lib/desktop/app-scope.ts');
+    process.env.HYPERNEO_DATA_DIR = join(root, 'offline');
+    try {
+      assert.deepEqual(await resolveDesktopApps([app]), {
+        reason: 'desktop_app_not_connected: Open HyperNeo Desktop on this PC.',
+      });
+    } finally {
+      process.env.HYPERNEO_DATA_DIR = root;
+    }
     assert.ok('value' in (await resolveDesktopApps([app])));
+    assert.deepEqual(await resolveDesktopApps([app + '1']), { missing: app + '1' });
     const { createDesktopAccessOperation } = await import(
       '../../daemon/src/lib/desktop/access-operation.ts'
     );
