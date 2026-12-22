@@ -148,9 +148,13 @@ export function planPendingNotice(
   return !told.notified && pending.at - pending.since >= PENDING_NOTICE_MS ? 'delay' : null;
 }
 
-const pendingNoticeText = (notice: 'leftovers' | 'delay' | 'starter', outcome: Pending) =>
+const pendingNoticeText = (
+  notice: 'leftovers' | 'delay' | 'starter',
+  outcome: Pending,
+  daemon?: string
+) =>
   notice === 'starter'
-    ? 'cannot be archived: no Claude Desktop starter is running, so Desktop workers stay open and the human must send the HyperNeo starter in Claude Desktop one word; the daemon then archives every waiting Desktop worker by itself'
+    ? `cannot be archived: no Claude Desktop starter is running${daemon ? ` on ${daemon}` : ''}, so Desktop workers stay open and the human must send the HyperNeo starter in Claude Desktop one word; the daemon then archives every waiting Desktop worker by itself`
     : notice === 'delay'
       ? `has been pending release for 24 hours: ${outcome.pending}`
       : `cannot be archived yet (${outcome.pending}). ${
@@ -504,8 +508,10 @@ export async function releaseNeoTodoWorkers(
   const notified = new Set(
     rows.filter((row) => row.pending?.notified).map((row) => neoWorkerKey(row.ref))
   );
-  let starterTold = rows.some(
-    (row) => row.pending?.code === STARTER_NOT_RUNNING && row.pending.notified
+  const starterTold = new Set(
+    rows
+      .filter((row) => row.pending?.code === STARTER_NOT_RUNNING && row.pending.notified)
+      .map((row) => row.ref.daemon ?? '')
   );
   const leftoversTold = new Set(
     rows.filter((row) => row.pending?.leftoversTold).map((row) => neoWorkerKey(row.ref))
@@ -532,29 +538,30 @@ export async function releaseNeoTodoWorkers(
       } else if ('kept' in outcome && outcome.kept !== 'bound_to_live_todo') {
         await sessions.write('recordReleased', row.todoId, outcome, row.releaseScope);
       } else if ('pending' in outcome) {
-        const enteringStarter =
-          outcome.code === STARTER_NOT_RUNNING && row.pending?.code !== STARTER_NOT_RUNNING;
+        const reasonChanged = row.pending?.code !== outcome.code;
+        if (reasonChanged) notified.delete(worker);
         const pending = {
           code: outcome.code,
           reason: outcome.pending,
           since: row.pending?.since ?? now,
           at: now,
           searchedAt: outcome.searchedAt ?? lastProbeSearch(row, now),
-          notified: !enteringStarter && (row.pending?.notified ?? false),
+          notified: !reasonChanged && (row.pending?.notified ?? false),
           leftoversTold: leftoversTold.has(worker),
         };
         if (row.pending?.code !== pending.code)
           warn(`Finished todo ${row.todoId} worker archive pending`, pending.reason);
         await sessions.write('recordReleasePending', row.todoId, pending, row.releaseScope);
         const notice = planPendingNotice(pending, {
-          notified: !enteringStarter && notified.has(worker),
+          notified: notified.has(worker),
           leftoversTold: pending.leftoversTold,
         });
         if (wake && notice) {
           try {
-            if (notice !== 'starter' || !starterTold)
-              await wake(row, pendingNoticeText(notice, outcome));
-            if (notice === 'starter') starterTold = true;
+            const host = row.ref.daemon ?? '';
+            if (notice !== 'starter' || !starterTold.has(host))
+              await wake(row, pendingNoticeText(notice, outcome, row.ref.daemon));
+            if (notice === 'starter') starterTold.add(host);
             notified.add(worker);
             if (notice === 'leftovers') {
               if (!outcome.archivedInApp)
