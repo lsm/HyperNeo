@@ -116,6 +116,22 @@ try {
   assert.deepEqual(duplicate, original, 'the second tap lost the original receipt');
   const { askId: _existing, ...draft } = request;
   const newMatterId = crypto.randomUUID();
+  const store = new NeoAskTodoRepository(app!.db.getDatabase());
+  const questionId = crypto.randomUUID();
+  store.askQuestion(questionId, { sessionId: ownerSessionId }, {
+    text: 'Track this change?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null,
+  }, Date.now());
+  assert(store.matterProposals.writeMatterProposal({
+    questionId,
+    draft: { projectId: null, goalId: null, sourcePlan: null, topic: null,
+      title: 'Review example/project#8', request: 'Track the review outcome' },
+  }));
+  const pending = await rpc('goal.session.create', {
+    ...draft, newMatterId: crypto.randomUUID(), title: 'Follow https://github.com/example/project/pull/8',
+  });
+  assert.match(pending.reason, /^ask_open:/);
+  assert.equal(store.getQuestion(questionId)?.state, 'open');
+  console.log('PASS: the pending proposal remained open and no goal was created for it');
   draft.title = 'Follow https://github.com/example/project/pull/7';
   const createNew = () => rpc('goal.session.create', { ...draft, newMatterId });
   const [first, second] = await Promise.all([createNew(), createNew()]);
