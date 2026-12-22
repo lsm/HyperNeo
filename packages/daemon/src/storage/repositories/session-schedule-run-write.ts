@@ -190,12 +190,23 @@ export class SessionScheduleRunWriter {
   }
 
   pause(observed: SessionSchedule): SessionSchedule | null {
+    return this.stop(observed, 'paused');
+  }
+
+  endReminder(observed: SessionSchedule): SessionSchedule | null {
+    return this.stop(observed, 'done');
+  }
+
+  private stop(observed: SessionSchedule, next: 'paused' | 'done'): SessionSchedule | null {
     const { id, pendingJobId } = observed;
     const { schedule, owner, current } = new sessionScheduleProgressReads.Repository(
       this.db
     ).access(id);
     if (
-      schedule?.status !== 'active' ||
+      !schedule ||
+      schedule.status !== observed.status ||
+      (next === 'done' && (!owner || schedule.status === 'done')) ||
+      (next === 'paused' && schedule.status !== 'active') ||
       schedule.updatedAt !== observed.updatedAt ||
       schedule.pendingJobId !== pendingJobId ||
       schedule.sourceKind !== observed.sourceKind ||
@@ -211,7 +222,7 @@ export class SessionScheduleRunWriter {
         job.payload.scheduleId !== id)
     )
       return null;
-    if (!this.schedules.setStatus(id, 'active', 'paused', pendingJobId, null)) return null;
+    if (!this.schedules.setStatus(id, schedule.status, next, pendingJobId, null)) return null;
     if (job?.status === 'pending' && !this.jobs.deleteJob(job.id))
       throw new Error('Schedule lost its pending job');
     return this.schedules.get(id);
@@ -243,5 +254,5 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
   'session.schedule.run.write',
   'write',
   SessionScheduleRunWriter,
-  ['start', 'skip', 'finish', 'progress', 'remove', 'notify', 'pause'] as const
+  ['start', 'skip', 'finish', 'progress', 'remove', 'notify', 'pause', 'endReminder'] as const
 );
