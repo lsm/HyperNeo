@@ -551,6 +551,16 @@ jobs:
           done
           exit "$status"
 
+      - name: Verify that changing a goal standard retires its old confirmation
+        if: matrix.shard == 'shared'
+        run: |
+          evidence="$RUNNER_TEMP/goal-status-card-sync"
+          status=0
+          TMPDIR="$RUNNER_TEMP" bash .claude/skills/verify/proof-run.sh "$evidence" \
+            .claude/skills/verify/goal-status-card-sync.ts || status=$?
+          cat "$evidence/proof.log" "$evidence/run-status.json"
+          exit "$status"
+
       - name: Verify Neo's computer-use guidance through MCP
         if: matrix.shard == 'shared'
         run: |
