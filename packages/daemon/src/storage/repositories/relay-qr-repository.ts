@@ -74,6 +74,13 @@ export const recoverPairingGrant = (superpipe({})('pairing.grant.recover') as Pi
   peer: RelayQrPeer | undefined
 ) => { device: Grant; credential: string } | null;
 
+const REFUSED_TARGETS = `LEFT JOIN pairing_requests r ON r.id = j.request_id AND r.browser_join = 0
+      AND r.granted_at IS NULL AND r.cancelled_at IS NULL
+      AND (r.denied_at IS NOT NULL OR r.expires_at <= ?)
+    LEFT JOIN pairing_codes c ON c.id = j.code_id AND c.kind = 'human' AND c.two_way = 1
+      AND c.used_at IS NULL AND c.voided_at IS NULL
+      AND (c.denied_at IS NOT NULL OR c.expires_at <= ?)`;
+
 export function readRelayQrTarget(
   db: Database,
   peer: RelayQrPeer,
@@ -84,10 +91,13 @@ export function readRelayQrTarget(
     .prepare(`SELECT j.request_id AS requestId, j.code_id AS codeId FROM relay_qr_joins j
     LEFT JOIN relay_live_qr_joins l ON l.credential_id = j.credential_id AND l.expires_at > ?
     LEFT JOIN paired_devices d ON d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL
+    ${REFUSED_TARGETS}
     WHERE j.relay_host = ? AND j.credential_id = ? AND j.peer_id = ? AND j.device_id IS NULL
-      AND (l.credential_id IS NOT NULL OR (? = 1 AND d.pairing_via_relay = 1
-        AND d.last_seen_at IS NULL AND d.created_at > ?))`)
+      AND (l.credential_id IS NOT NULL OR r.id IS NOT NULL OR c.id IS NOT NULL
+        OR (? = 1 AND d.pairing_via_relay = 1 AND d.last_seen_at IS NULL AND d.created_at > ?))`)
     .get(
+      now,
+      now,
       now,
       peer.host,
       peer.credential,
@@ -106,15 +116,17 @@ export const readRelayPin = defineDbOp({
   run: (db, { host, peerId, now }: Scope & { peerId: string }) =>
     db
       .prepare(`SELECT j.credential_id AS credential, j.peer_key AS peerKey,
-      d.id AS deviceId, CASE WHEN l.credential_id IS NOT NULL OR
+      d.id AS deviceId, CASE WHEN l.credential_id IS NOT NULL OR r.id IS NOT NULL OR c.id IS NOT NULL OR
         (d.pairing_via_relay = 1 AND d.last_seen_at IS NULL AND d.created_at > ?)
         THEN CASE WHEN j.code_id IS NOT NULL THEN 'code' WHEN j.request_id IS NOT NULL THEN 'ticket' END
       END AS target
       FROM relay_qr_joins j
       LEFT JOIN paired_devices d ON d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL
       LEFT JOIN relay_live_qr_joins l ON l.credential_id = j.credential_id AND l.expires_at > ?
-      WHERE j.relay_host = ? AND j.peer_id = ? AND (d.id IS NOT NULL OR l.credential_id IS NOT NULL)`)
-      .get(now - PAIRING_RECOVERY_MS, now, host, peerId) as {
+      ${REFUSED_TARGETS}
+      WHERE j.relay_host = ? AND j.peer_id = ?
+        AND (d.id IS NOT NULL OR l.credential_id IS NOT NULL OR r.id IS NOT NULL OR c.id IS NOT NULL)`)
+      .get(now - PAIRING_RECOVERY_MS, now, now, now, host, peerId) as {
       credential: string;
       peerKey: string;
       deviceId: string | null;
