@@ -415,19 +415,7 @@ export class CodingTodoPrRepository {
     const ledger = new CodingPrLedgerRepository(this.db);
     const repo = ledger.canonicalRepo(`${pr.owner}/${pr.repo}`);
     const { watched, health, policy } = ledger.pollContext(repo);
-    const row = watched
-      ? (this.db
-          .prepare(
-            `SELECT head, state, state_since AS stateSince, updated_at AS updatedAt
-               FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?`
-          )
-          .get(repo, Number(pr.number)) as {
-          head: string;
-          state: CodingPrState;
-          stateSince: number;
-          updatedAt: number | null;
-        } | null)
-      : null;
+    const row = watched ? ledger.prRow(repo, Number(pr.number)) : null;
     const recordedMerge = recorded.find(
       (entry) => codingPrKey(entry.url) === url && entry.state === 'MERGED'
     );

@@ -1005,13 +1005,21 @@ export class CodingPrLedgerRepository {
     if (!pr) return null;
     const repo = this.canonicalRepo(`${pr.owner}/${pr.repo}`);
     if (!this.watches(repo)) return null;
+    return this.prRow(repo, Number(pr.number));
+  }
+
+  prRow(repo: string, number: number) {
     return this.db
       .prepare(
-        'SELECT state, closed_at AS closedAt FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?'
+        `SELECT head, state, closed_at AS closedAt, state_since AS stateSince, updated_at AS updatedAt
+           FROM pack_coding_pr_ledger WHERE repo = ? AND number = ?`
       )
-      .get(repo.toLowerCase(), Number(pr.number)) as {
+      .get(repo, number) as {
+      head: string;
       state: CodingPrState;
       closedAt: number | null;
+      stateSince: number;
+      updatedAt: number | null;
     } | null;
   }
 
