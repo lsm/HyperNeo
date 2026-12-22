@@ -200,6 +200,13 @@ beforeEach(() => {
   };
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
     if (name === 'goal.session.list') return { accepted: true, goals };
+    if (name === 'goal.session.get') {
+      const goal =
+        input.goalId === 'external'
+          ? { ...base, id: 'external', title: 'Outside goal', ownerSessionId: 'elsewhere' }
+          : goals.find((item) => item.id === input.goalId);
+      return goal ? { accepted: true, goal } : { accepted: false, reason: 'goal_not_found' };
+    }
     if (name === 'goal.state.get') return { accepted: true, ...states[input.goalId] };
     if (name === 'goal.session.update') return { accepted: true };
     if (name === 'neo.matter.read') {
@@ -287,6 +294,21 @@ describe('NeoGoals list', () => {
     expect(onOpenTodo).toHaveBeenCalledWith('todo-invoice');
     fireEvent.click(screen.getByText('Step reports'));
     expect(screen.queryByText('Bank export matched')).toBeNull();
+  });
+
+  it('opens a linked goal owned elsewhere without adding it to the root list', async () => {
+    states.external = { ...states.tax };
+    render(<NeoGoals sessionId="root" initialGoalId="external" />);
+    expect(await screen.findByRole('heading', { name: 'Outside goal' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Back to goals' }));
+    expect(await screen.findByText('Ten paying users')).toBeTruthy();
+    expect(screen.queryByText('Outside goal')).toBeNull();
+  });
+
+  it('keeps the ordinary list available for a missing link', async () => {
+    render(<NeoGoals sessionId="root" initialGoalId="unknown" />);
+    expect(await screen.findByText('This goal is no longer available.')).toBeTruthy();
+    expect(await screen.findByText('Ten paying users')).toBeTruthy();
   });
 
   it('opens the linked goal directly and returns to the full list', async () => {

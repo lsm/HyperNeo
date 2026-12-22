@@ -67,8 +67,9 @@ try {
   const goals = new SessionGoalRepository(db);
   const round = db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, started_at, ended_at, observed_revision, event_cursor, outcome, note) VALUES (?, ?, ?, ?, ?, 0, 0, 'wait', '')`);
   let linked: string | undefined;
-  for (let i = 0; i < count; i++) {
-    const goal = goals.create(root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed` }, now - i * 60_000);
+  const outside = label.startsWith('matter-link-other-') ? await app.sessionManager.createSession({ title: 'Separate goal owner' }) : null;
+  for (let i = 0; i < count + (outside ? 1 : 0); i++) {
+    const goal = goals.create(i === count && outside ? outside : root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed` }, now - i * 60_000);
     if (report) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id: 'invoice-matter', sessionId: root, title: 'Reconcile accounts', request: 'Check invoices', projectId: null, originMessageId: null, createdAt: now - 9000});
@@ -81,7 +82,7 @@ try {
           stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
         }));
     }
-    if (label.startsWith('matter-link-') && i === 1) {
+    if (label.startsWith('matter-link-') && i === (outside ? count : 1)) {
       const store = new NeoMatterRepository(db);
       const matter = store.openMatter({id:'linked-matter', title:'Improve recognition', sessionId:root, projectId:null,originMessageId:null,request:'Keep measuring',createdAt:now});
       assert(store.linkMatterGoal(matter.id, goal.id, now));
@@ -158,8 +159,10 @@ try {
     await page.screenshot({path:join(run,'evidence/linked-goal.png'), animations:'disabled'});
     await page.locator(`[data-neo-goal-page="${linked}"] h3:focus`).first().waitFor({timeout:5000});
     await page.getByRole('button',{name:'Back to goals'}).press('Enter');
+    await cards.nth(1).waitFor({timeout:5000});
     assert.equal(await cards.count(), 2, 'Back did not reveal both goals');
-    assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-neo-goal]')?.getAttribute('data-neo-goal')), linked, 'Back lost the selected goal');
+    if (outside) assert.equal(await page.locator(`[data-neo-goal="${linked}"]`).count(), 0, 'Back mixed another owner into Goals');
+    else assert.equal(await page.evaluate(() => document.activeElement?.closest('[data-neo-goal]')?.getAttribute('data-neo-goal')), linked, 'Back lost the selected goal');
     await page.screenshot({path:join(run,'evidence/return-goal.png'), animations:'disabled'});
     assert.equal(goals.list(root, true).length, 2);
     evidence.linkedGoal = linked;
