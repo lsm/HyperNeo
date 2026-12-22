@@ -5,6 +5,7 @@ import type { NeoDesktopApp, NeoDesktopSiteSubject } from '@hyperneo/shared/type
 import { isBrowserBundle, withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
+import { WINDOWS_DESKTOP_OFFLINE } from './host-transport.ts';
 import { ask } from './target-broker.ts';
 
 const run = promisify(execFile);
@@ -18,8 +19,9 @@ export const HttpsOrigin = z
 
 export const DesktopSitesSchema = z.array(HttpsOrigin).min(1).max(10);
 
-type DesktopBusy = { reason: 'desktop_busy' };
-export type DesktopAppName = (bundleId: string) => Promise<string | null | DesktopBusy>;
+const disconnected = `desktop_app_not_connected: ${WINDOWS_DESKTOP_OFFLINE}` as const;
+type DesktopLookupFailure = { reason: 'desktop_busy' | 'guards_unavailable' | typeof disconnected };
+export type DesktopAppName = (bundleId: string) => Promise<string | null | DesktopLookupFailure>;
 
 const LAUNCH_SERVICES = `function run(argv) {
   ObjC.import('AppKit');
@@ -48,20 +50,25 @@ const windowsDesktopAppName: DesktopAppName = async (bundleId) => {
     },
     2000
   );
+  if (line === null) return { reason: disconnected };
   try {
-    const reply = JSON.parse(line ?? 'null');
+    const reply = JSON.parse(line);
     if (reply?.ok === false && reply.error === 'desktop_busy') return { reason: 'desktop_busy' };
-    const app = reply?.result?.value;
-    return app?.bundle_id === bundleId && typeof app.name === 'string' ? app.name : null;
+    if (reply?.ok !== true) return { reason: 'guards_unavailable' };
+    if (reply.result?.reason === 'target_unverified') return null;
+    const app = reply.result?.value;
+    if (typeof app?.bundle_id !== 'string' || typeof app.name !== 'string' || !app.name)
+      return { reason: 'guards_unavailable' };
+    return app.bundle_id === bundleId ? app.name : null;
   } catch {
-    return null;
+    return { reason: 'guards_unavailable' };
   }
 };
 
 export async function resolveDesktopApps(
   bundleIds: readonly string[],
   name: DesktopAppName = process.platform === 'win32' ? windowsDesktopAppName : macDesktopAppName
-): Promise<{ value: NeoDesktopApp[] } | { missing: string } | DesktopBusy> {
+): Promise<{ value: NeoDesktopApp[] } | { missing: string } | DesktopLookupFailure> {
   const apps: NeoDesktopApp[] = [];
   for (const bundleId of new Set(bundleIds)) {
     const found = await name(bundleId);

@@ -4,7 +4,7 @@ import { promisify } from 'node:util';
 import { z } from 'zod';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation } from '../operations/registry.ts';
-import { connectDesktopHost } from './host-transport.ts';
+import { connectDesktopHost, WINDOWS_DESKTOP_OFFLINE } from './host-transport.ts';
 
 const run = promisify(execFile);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
@@ -22,7 +22,7 @@ const explanations: Record<string, string> = {
       : 'No installed app has that name. Pass its bundle id, or its English name as Finder shows it.',
   desktop_app_not_connected:
     process.platform === 'win32'
-      ? 'Open HyperNeo Desktop on this PC.'
+      ? WINDOWS_DESKTOP_OFFLINE
       : 'HyperNeo Desktop is not running on this Mac; ask the human to open it.',
   waiting_for_owner:
     process.platform === 'win32'

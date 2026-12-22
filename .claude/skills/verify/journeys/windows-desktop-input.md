@@ -17,6 +17,10 @@ with `$p = Get-Process -Id <pid>` followed by
 requires a new grant. Check that the daemon resolves the executable and
 that an unrelated ID, a mismatched window and a click without a read fail.
 
+Resolve the same running process with the control endpoint absent. Expect
+`desktop_app_not_connected` and guidance to open HyperNeo Desktop. Restore
+the endpoint and confirm only a stale process ID reports a missing app.
+
 Check the approved window listing and screenshot. Confirm the tree is
 complete and the Edit field reports enabled and non-password. Click it
 by token and revision, read again and type proof. The test app
