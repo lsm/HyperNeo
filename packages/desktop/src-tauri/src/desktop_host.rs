@@ -53,6 +53,48 @@ pub(super) struct Request {
     pub(super) task_grant: Option<BTreeMap<String, Vec<String>>>,
 }
 
+impl Request {
+    pub(super) fn check_scope(&self, app: &Value) -> Result<(), &'static str> {
+        if app == "io.hyperneo.app" {
+            return Err("app_not_grantable");
+        }
+        let id = app.as_str().ok_or("app_not_in_todo_scope")?;
+        self.apps.iter().flatten().any(|name| name.eq_ignore_ascii_case(id))
+            .then_some(()).ok_or("app_not_in_todo_scope")
+    }
+
+    pub(super) fn sites(&self, app: &Value) -> Option<Vec<String>> {
+        let id = app.as_str()?;
+        let (_, sites) = self.task_grant.as_ref()?.iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(id))?;
+        let paid_site = self.payment_facts.as_ref()
+            .filter(|_| self.card_kind == Some(commitment::Card::Payment))
+            .and_then(|facts| commitment::https_origin(facts["address"].as_str()?));
+        Some(sites.iter().cloned().chain(paid_site).collect())
+    }
+}
+
+pub(super) const WILDCARD: &str = "*";
+
+/// The host supplies the verified identity, wildcard eligibility and protected store.
+pub(super) fn check_grant(
+    app: &str,
+    requirement: &str,
+    wildcard: bool,
+    has_grant: impl Fn(&str, &str) -> Result<bool, &'static str>,
+) -> Result<(), &'static str> {
+    if app.eq_ignore_ascii_case("io.hyperneo.app") {
+        return Err("app_not_grantable");
+    }
+    if has_grant(&format!("all\n{requirement}"), app)?
+        || (wildcard && has_grant(WILDCARD, WILDCARD)?)
+    {
+        Ok(())
+    } else {
+        Err("app_action_not_authorized")
+    }
+}
+
 #[derive(serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct Advert {

@@ -969,18 +969,10 @@ impl Drivers {
             observed = resolved["value"].clone();
             bundle = observed["bundle_id"].clone();
             class = resolved["value"]["class"].clone();
-            let in_scope = bundle.as_str().is_some_and(|id| {
-                request
-                    .apps
-                    .as_ref()
-                    .is_some_and(|apps| apps.iter().any(|app| app.eq_ignore_ascii_case(id)))
-            });
             let reason = if let Some(reason) = resolved["reason"].as_str() {
                 json!(reason)
-            } else if bundle == "io.hyperneo.app" {
-                json!("app_not_grantable")
-            } else if !in_scope {
-                json!("app_not_in_todo_scope")
+            } else if let Err(reason) = request.check_scope(&bundle) {
+                json!(reason)
             } else {
                 let requirement = resolved["value"]["requirement"]
                     .as_str()
@@ -1396,12 +1388,7 @@ impl Drivers {
                     let aims = request.approved_card.is_none();
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
                     let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
-                    let paid_site = request.payment_facts.as_ref()
-                        .filter(|_| request.card_kind == Some(commitment::Card::Payment))
-                        .and_then(|facts| commitment::https_origin(facts["address"].as_str()?));
-                    let sites: Option<Vec<String>> = request.task_grant.iter().flatten()
-                        .find(|(app, _)| bundle.as_str().is_some_and(|id| app.eq_ignore_ascii_case(id)))
-                        .map(|(_, sites)| sites.iter().cloned().chain(paid_site).collect());
+                    let sites = request.sites(&bundle);
                     let sites = sites.as_deref();
                     let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
                     if let Some(args) = arguments.as_ref() {
@@ -1430,7 +1417,7 @@ impl Drivers {
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(active, args, approval.as_ref(), request.card_compare, facts, by).await {
+                        if let Err(reason) = action_guard::revision(&mut active.channel, &mut active.views, args, approval.as_ref(), request.card_compare, facts, by).await {
                             acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
@@ -1613,7 +1600,7 @@ impl Drivers {
                                 if (request.approved_card.is_some() || used_step)
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
                                 {
-                                    action_guard::revision(active, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                    action_guard::revision(&mut active.channel, &mut active.views, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_some() && !used_step {
                                     return Ok(());
@@ -2212,6 +2199,26 @@ mod peer_tests {
     use super::*;
 
     #[test]
+    fn shared_grants_bind_the_app_to_the_todo_and_verified_identity() {
+        let request: host::Request = serde_json::from_value(json!({
+            "action": "dispatch", "apps": ["Editor"], "taskGrant": {"EDITOR": ["https://example.org"]}
+        })).unwrap();
+        assert_eq!(request.check_scope(&json!("editor")), Ok(()));
+        assert_eq!(request.check_scope(&json!("other")), Err("app_not_in_todo_scope"));
+        assert_eq!(request.check_scope(&json!("io.hyperneo.app")), Err("app_not_grantable"));
+        assert_eq!(request.sites(&json!("editor")).unwrap(), ["https://example.org"]);
+        assert!(request.sites(&json!("other")).is_none());
+
+        let stored = |account: &str, app: &str| Ok((account, app) == ("all\nverified", "editor"));
+        assert_eq!(host::check_grant("editor", "verified", false, stored), Ok(()));
+        assert_eq!(host::check_grant("editor", "changed", false, stored), Err("app_action_not_authorized"));
+        assert_eq!(host::check_grant("editor", "verified", true, |_, _| Err("guards_unavailable")), Err("guards_unavailable"));
+        let wildcard = |account: &str, app: &str| Ok(account == "*" && app == "*");
+        assert_eq!(host::check_grant("editor", "verified", false, wildcard), Err("app_action_not_authorized"));
+        assert_eq!(host::check_grant("editor", "verified", true, wildcard), Ok(()));
+    }
+
+    #[test]
     fn shared_request_keeps_todo_scope_and_rejects_peer_claims() {
         let mut body = json!({
             "action": "dispatch", "worker": "worker-a", "todo": "one",
@@ -2273,6 +2280,11 @@ for index, line in enumerate(sys.stdin):
         assert!(matches!(open("0.83.0").await, Err(e) if e.to_string() == "Driver version validation failed"));
         let mut worker = open("0.77.0").await.unwrap();
         assert_eq!(worker.call("list_windows", None).await.unwrap()["tool"], "list_windows");
+        let by = Instant::now() + Duration::from_secs(2);
+        let mut views = BTreeMap::new();
+        let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
+        assert_eq!(action_guard::revision(&mut worker, &mut views, &mut args, None, None, None, by).await, Err("stale_revision"));
+        assert_eq!(action_guard::preflight(&mut worker, "type_text", &json!({"text":"send\n"}), by, None).await, Err("action_needs_card"));
         worker.close().await.unwrap();
         assert!(!worker.running());
     }
