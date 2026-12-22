@@ -30,7 +30,7 @@ function get(url: string, host: string, address = '127.0.0.1') {
   });
 }
 
-async function localhostLogin() {
+async function localhostLogin(commit?: () => Promise<void>) {
   let state = '';
   const codes: string[] = [];
   const login = await startLoopbackLogin({
@@ -42,8 +42,12 @@ async function localhostLogin() {
       url.searchParams.set('redirect_uri', redirectUri);
       return url;
     },
-    exchange: async (code) => {
+    exchange: async (code, _verifier, _redirect, _nonce, _signal, beginCommit) => {
       codes.push(code);
+      if (commit) {
+        beginCommit();
+        await commit();
+      }
       return success;
     },
   });
@@ -78,4 +82,19 @@ test('the Node server backend refuses a callback for another host without exchan
   expect(codes).toEqual([]);
   login.cancel();
   expect(await login.result).toEqual({ ok: false, reason: 'cancelled' });
+});
+
+test('a callback that has begun committing keeps its outcome when cancelled', async () => {
+  const committing = Promise.withResolvers<void>();
+  const finish = Promise.withResolvers<void>();
+  const { login, redirect, callback } = await localhostLogin(() => {
+    committing.resolve();
+    return finish.promise;
+  });
+  const response = callback(redirect.host);
+  await committing.promise;
+  login.cancel();
+  finish.resolve();
+  expect(await response).toBe(200);
+  expect(await login.result).toEqual(success);
 });

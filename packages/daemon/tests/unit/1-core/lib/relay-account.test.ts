@@ -1,10 +1,14 @@
 import { randomUUID } from 'node:crypto';
-import * as fs from 'node:fs/promises';
 import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import { readRelayAccount, saveRelayAccount } from '../../../../src/lib/relay/relay-account.ts';
+
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const fs = await importOriginal<typeof import('node:fs/promises')>();
+  return { ...fs, writeFile: vi.fn(fs.writeFile) };
+});
 
 it('gives the sign-in command when the saved account is missing or invalid', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'relay-account-'));
@@ -50,23 +54,19 @@ it('preserves the saved account when cancellation arrives after staging a replac
   };
   const controller = new AbortController();
   const reason = new Error('Sign-in cancelled');
-  const writeStagedFile = writeFile;
+  const fs = await vi.importActual<typeof import('node:fs/promises')>('node:fs/promises');
   try {
     await saveRelayAccount(directory, stored);
-    const stagedWrite = vi.spyOn(fs, 'writeFile').mockImplementationOnce(async (...args) => {
-      await writeStagedFile(...args);
+    vi.mocked(writeFile).mockImplementationOnce(async (...args) => {
+      await fs.writeFile(...args);
       controller.abort(reason);
     });
-    try {
-      const replacement = { ...stored, accessToken: randomUUID() };
-      await expect(saveRelayAccount(directory, replacement, controller.signal)).rejects.toBe(
-        reason
-      );
-      await expect(readRelayAccount(directory, origin)).resolves.toBe(stored.accessToken);
-      expect(await readdir(directory)).toEqual(['relay-account.json']);
-    } finally {
-      stagedWrite.mockRestore();
-    }
+    const replacement = { ...stored, accessToken: randomUUID() };
+    await expect(
+      saveRelayAccount(directory, replacement, () => controller.signal.throwIfAborted())
+    ).rejects.toBe(reason);
+    await expect(readRelayAccount(directory, origin)).resolves.toBe(stored.accessToken);
+    expect(await readdir(directory)).toEqual(['relay-account.json']);
   } finally {
     await rm(directory, { recursive: true });
   }

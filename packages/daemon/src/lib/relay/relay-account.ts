@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { renameSync } from 'node:fs';
-import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { z } from 'zod';
 
@@ -19,7 +18,7 @@ export function saveRelayAccountToken(
   directory: string,
   origin: URL,
   token: z.infer<typeof relayAccountToken>,
-  signal?: AbortSignal
+  beginCommit?: () => void
 ) {
   return saveRelayAccount(
     directory,
@@ -28,7 +27,7 @@ export function saveRelayAccountToken(
       accessToken: token.access_token,
       expiresAt: Date.now() + token.expires_in * 1000,
     },
-    signal
+    beginCommit
   );
 }
 
@@ -80,15 +79,15 @@ export async function readRelayAccount(directory: string, origin: URL, tokenFile
 export async function saveRelayAccount(
   directory: string,
   stored: z.infer<typeof account>,
-  signal?: AbortSignal
+  beginCommit?: () => void
 ) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   const path = accountPath(directory);
   const staged = `${path}.${randomUUID()}`;
   await writeFile(staged, JSON.stringify(stored), { mode: 0o600, flag: 'wx', flush: true });
   try {
-    signal?.throwIfAborted();
-    renameSync(staged, path);
+    beginCommit?.();
+    await rename(staged, path);
   } catch (error) {
     await unlink(staged);
     throw error;

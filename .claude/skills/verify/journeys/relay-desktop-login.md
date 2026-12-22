@@ -29,7 +29,8 @@ callback is `/callback`.
    “Relay: connected” without restarting the daemon.
 7. Cancel while endpoint registration is pending, then let the abandoned
    request finish. Verify that only a fresh Retry can save credentials and
-   start the Relay connection.
+   start the Relay connection. Once the credential commit starts, let it
+   finish before allowing another attempt.
 
 Without a configured provider, use Core to check authorization page
 compatibility and window-close recovery. A separate loopback protocol fixture

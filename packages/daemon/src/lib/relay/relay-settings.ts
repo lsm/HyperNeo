@@ -63,6 +63,7 @@ type Exchange = {
   verifier: string;
   redirect: string;
   signal: AbortSignal;
+  beginCommit: () => void;
 };
 
 const exchange = (superpipe({})('relay.account.exchange') as PipelineAPI)
@@ -93,9 +94,9 @@ const exchange = (superpipe({})('relay.account.exchange') as PipelineAPI)
     'result:result'
   )
   .pipe(
-    async (token: z.infer<typeof relayAccountToken>, { relay, signal }: Exchange) => {
+    async (token: z.infer<typeof relayAccountToken>, { relay, signal, beginCommit }: Exchange) => {
       await relay.registerAccount(token.access_token, signal);
-      await saveRelayAccountToken(getDataDir(), relay.origin, token, signal);
+      await saveRelayAccountToken(getDataDir(), relay.origin, token, beginCommit);
       return { ok: true as const };
     },
     ['result', 'grant'],
@@ -143,8 +144,8 @@ export function createRelaySettings(db: Database) {
           }).toString();
           return url;
         },
-        exchange: (code, verifier, redirect, _nonce, signal) =>
-          exchange({ relay, clientId, code, verifier, redirect, signal }),
+        exchange: (code, verifier, redirect, _nonce, signal, beginCommit) =>
+          exchange({ relay, clientId, code, verifier, redirect, signal, beginCommit }),
       });
       void login.result.then((result) => {
         pending = undefined;
