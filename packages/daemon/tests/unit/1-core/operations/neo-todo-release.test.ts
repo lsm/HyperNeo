@@ -1409,6 +1409,32 @@ describe('neo todo runner refresh reports a pending release', () => {
     }
   });
 
+  test('still wakes Neo after 24 hours when a stopped starter recovers into another refusal', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'not_delivered',
+        detail: DESKTOP_STARTER_NOT_RUNNING,
+      }));
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+      clock.mockReturnValue(now + 11 * 60 * 1000);
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000 + 60_000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(2);
+      expect(h.notices[1]).toContain('busy');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
   test('archives a finished worker whose folder cannot be found', async () => {
     const h = setup();
     try {
