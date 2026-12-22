@@ -388,9 +388,19 @@ export const updateSessionGoal = (superpipe({})('goal.session.update') as Pipeli
     'status'
   )
   .pipe(
-    (goal: SessionGoal, status: SessionGoalPatch['status'], cardSync: GoalCardSyncStore) =>
-      readGoalCardSyncFacts(goal.id, status, cardSync),
-    ['outcome', 'status', 'cardSync'],
+    (
+      goal: SessionGoal,
+      status: SessionGoalPatch['status'],
+      cardSync: GoalCardSyncStore,
+      patch: SessionGoalPatch
+    ) =>
+      readGoalCardSyncFacts(
+        goal.id,
+        status,
+        cardSync,
+        patch.doneTest !== undefined && patch.doneTest !== goal.doneTest
+      ),
+    ['outcome', 'status', 'cardSync', 'patch'],
     'cardFacts'
   )
   .pipe(planGoalCardSync, ['status', 'cardFacts'], 'cards')

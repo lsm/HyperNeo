@@ -154,6 +154,12 @@ export interface GoalCardQuestion extends GoalQuestion {
   actionable: number;
 }
 
+const CURRENT_QUESTION = `(answered_at IS NOT NULL OR purpose IS NOT 'confirm' OR NOT EXISTS (
+  SELECT 1 FROM goal_rounds r JOIN goal_events e ON e.goal_id = r.goal_id
+  WHERE r.id = goal_questions.round_id AND r.goal_id = goal_questions.goal_id
+    AND e.seq > r.event_cursor AND e.kind = 'edit' AND json_type(e.detail, '$.doneTest') IS NOT NULL
+))`;
+
 const QUESTION = `SELECT id, goal_id AS goalId, text, asked_at AS askedAt,
   answered_at AS answeredAt, answer, purpose, round_id AS roundId FROM goal_questions`;
 
@@ -317,7 +323,7 @@ export class GoalRoundRows {
     const facts = {
       status: goal.status,
       unansweredQuestions: count(
-        'SELECT COUNT(*) AS n FROM goal_questions WHERE goal_id = ? AND answered_at IS NULL'
+        `SELECT COUNT(*) AS n FROM goal_questions WHERE goal_id = ? AND answered_at IS NULL AND ${CURRENT_QUESTION}`
       ),
       running: !!last && last.endedAt === null,
       lastCursor: last?.eventCursor ?? null,
@@ -457,7 +463,11 @@ export class GoalRoundRows {
   }
 
   question(id: string): GoalQuestion | null {
-    return (this.db.prepare(`${QUESTION} WHERE id = ?`).get(id) as GoalQuestion | null) ?? null;
+    return (
+      (this.db
+        .prepare(`${QUESTION} WHERE id = ? AND ${CURRENT_QUESTION}`)
+        .get(id) as GoalQuestion | null) ?? null
+    );
   }
 
   cardQuestion(cardId: string): GoalQuestion | null {
@@ -466,7 +476,7 @@ export class GoalRoundRows {
         .prepare(
           `WITH RECURSIVE chain(id) AS (
              SELECT ?1 UNION SELECT q.id FROM neo_questions q JOIN chain ON q.replaced_by = chain.id
-           ) ${QUESTION} WHERE id IN (SELECT id FROM chain) AND answered_at IS NULL LIMIT 1`
+           ) ${QUESTION} WHERE id IN (SELECT id FROM chain) AND answered_at IS NULL AND ${CURRENT_QUESTION} LIMIT 1`
         )
         .get(cardId) as GoalQuestion | null) ?? null
     );
@@ -477,7 +487,7 @@ export class GoalRoundRows {
       .prepare(
         `WITH RECURSIVE listed AS (
            SELECT id FROM goal_questions
-           WHERE goal_id = ?1 AND (answered_at IS NULL OR asked_at >= ?2)
+           WHERE goal_id = ?1 AND (answered_at IS NULL OR asked_at >= ?2) AND ${CURRENT_QUESTION}
          ), chain(root, id) AS (
            SELECT id, id FROM listed
            UNION SELECT chain.root, q.replaced_by FROM neo_questions q
@@ -505,7 +515,7 @@ export class GoalRoundRows {
   ): boolean {
     const stamped = this.db
       .prepare(
-        'UPDATE goal_questions SET answered_at = ?, answer = ? WHERE id = ? AND answered_at IS NULL'
+        `UPDATE goal_questions SET answered_at = ?, answer = ? WHERE id = ? AND answered_at IS NULL AND ${CURRENT_QUESTION}`
       )
       .run(now, answer, question.id);
     if (stamped.changes === 0) return false;

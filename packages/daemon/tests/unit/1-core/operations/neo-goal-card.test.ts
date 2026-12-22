@@ -31,6 +31,21 @@ import { SessionGoalRepository } from '../../../../src/storage/repositories/sess
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
+function requestConfirmation(db: Database, goalId: string, startRound: () => void) {
+  startRound();
+  db.prepare("UPDATE goal_rounds SET measure = ? WHERE id = 'r1'").run(
+    JSON.stringify({ observed: 'Ten invoices are paid.', verdict: 'met', from: [1] })
+  );
+  insertGoalQuestion(db, {
+    id: 'q1',
+    goalId,
+    text: 'Is this done?',
+    askedAt: 2,
+    purpose: 'confirm',
+    roundId: 'r1',
+  });
+}
+
 function setup(
   withAsk = true,
   neoSession: () => string | undefined | Promise<string | undefined> = () => 'neo:root'
@@ -505,22 +520,25 @@ describe('daemon goal cards in the human language', () => {
     }
   });
 
+  test('an in-flight confirmation cannot reopen after the standard changes', async () => {
+    const { db, goal, startRound, needsHuman, cards } = setup(true, () => {
+      new SessionGoalRepository(db).update(goal, { doneTest: 'Twenty paid invoices' }, 6);
+      return 'neo:root';
+    });
+    try {
+      requestConfirmation(db, goal.id, startRound);
+      await needsHuman();
+      expect(cards()).toEqual([]);
+    } finally {
+      db.close();
+    }
+  });
+
   test('a queued answer cannot confirm an old standard after it changes', async () => {
     const { db, store, startRound, goal, needsHuman, deliverAnswers, goalQuestion, rounds } =
       setup();
     try {
-      startRound();
-      db.prepare("UPDATE goal_rounds SET measure = ? WHERE id = 'r1'").run(
-        JSON.stringify({ observed: 'Ten invoices are paid.', verdict: 'met', from: [1] })
-      );
-      insertGoalQuestion(db, {
-        id: 'q1',
-        goalId: goal.id,
-        text: 'Is this done?',
-        askedAt: 2,
-        purpose: 'confirm',
-        roundId: 'r1',
-      });
+      requestConfirmation(db, goal.id, startRound);
       await needsHuman();
       store.answerQuestion(store.getQuestion('q1')!, 'yes', 'button', 5);
       new SessionGoalRepository(db).update(goal, { doneTest: 'Twenty paid invoices' }, 6);
@@ -536,18 +554,7 @@ describe('daemon goal cards in the human language', () => {
     const { db, store, startRound, goal, needsHuman, deliverAnswers, goalQuestion, shown } =
       setup();
     try {
-      startRound();
-      db.prepare("UPDATE goal_rounds SET measure = ? WHERE id = 'r1'").run(
-        JSON.stringify({ observed: 'Ten invoices are paid.', verdict: 'met', from: [1] })
-      );
-      insertGoalQuestion(db, {
-        id: 'q1',
-        goalId: goal.id,
-        text: 'Is this done?',
-        askedAt: 2,
-        purpose: 'confirm',
-        roundId: 'r1',
-      });
+      requestConfirmation(db, goal.id, startRound);
       await needsHuman();
       const [card] = shown();
       expect(card).toMatchObject({

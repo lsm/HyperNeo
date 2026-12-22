@@ -338,20 +338,28 @@ export type GoalCardSyncStore = {
 };
 
 type GoalCardSyncStatus = SessionGoal['status'] | undefined;
-type GoalCardSyncFact<Card> = Pick<GoalQuestion, 'id' | 'answeredAt'> & { card: Card | null };
+type GoalCardSyncFact<Card> = Pick<GoalQuestion, 'id' | 'answeredAt'> & {
+  card: Card | null;
+  superseded?: boolean;
+};
 
 export function readGoalCardSyncFacts(
   goalId: string,
   status: GoalCardSyncStatus,
-  { store, db }: GoalCardSyncStore
+  { store, db }: GoalCardSyncStore,
+  standardChanged: boolean
 ): GoalCardSyncFact<NeoQuestion>[] {
-  if (!status || status === 'paused') return [];
+  if (!standardChanged && (!status || status === 'paused')) return [];
   return new GoalRoundRows(db)
     .questionsSince(goalId, Number.MAX_SAFE_INTEGER)
-    .map(({ id, answeredAt }) => ({
+    .map(({ id, answeredAt, purpose }) => ({
       id,
       answeredAt,
-      card: status === 'active' || answeredAt !== null ? null : currentCard(store, id),
+      superseded: standardChanged && purpose === 'confirm',
+      card:
+        answeredAt === null && (standardChanged || status !== 'active')
+          ? currentCard(store, id)
+          : null,
     }));
 }
 
@@ -359,8 +367,11 @@ export function planGoalCardSync<Card extends Pick<NeoQuestion, 'state'>>(
   status: GoalCardSyncStatus,
   facts: readonly GoalCardSyncFact<Card>[]
 ) {
-  const pending = facts.filter((question) => question.answeredAt === null);
+  const pending = facts.filter((question) => question.answeredAt === null && !question.superseded);
   return {
+    superseded: facts.flatMap(({ superseded, card }) =>
+      superseded && card?.state === 'open' ? [card] : []
+    ),
     open: status === 'active' ? pending.map(({ id }) => id) : [],
     retire:
       status === 'completed' || status === 'archived'
@@ -372,10 +383,11 @@ export function planGoalCardSync<Card extends Pick<NeoQuestion, 'state'>>(
 export type GoalCardSyncPlan = ReturnType<typeof planGoalCardSync<NeoQuestion>>;
 
 export function applyGoalCardSync(
-  { open, retire }: GoalCardSyncPlan,
+  { open, retire, superseded }: GoalCardSyncPlan,
   { store, jobs }: GoalCardSyncStore,
   now: number
 ): void {
+  for (const card of superseded) store.retireQuestion(card, 'the goal standard changed', null, now);
   for (const card of retire) store.retireQuestion(card, 'the goal was stopped', null, now);
   for (const questionId of open)
     jobs.enqueue({ queue: GOAL_NEEDS_HUMAN, payload: { questionId }, maxRetries: 5 });
@@ -412,7 +424,9 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
       ({ ask, neo, question, observed, subject, goal, retired }: CardPlan) => {
         const now = Date.now();
         const id = retired ? crypto.randomUUID() : question.id;
-        deps.store.inTransaction(() => {
+        return deps.store.inTransaction(() => {
+          if (observed !== undefined && !deps.store.pendingGoalConfirmation(question.id))
+            return { skipped: 'superseded' };
           const open =
             ask ??
             deps.store.openMatter({
@@ -442,8 +456,8 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
             : draft;
           if (retired) deps.store.reopenRetiredQuestion(retired, id, open.id, card, now);
           else openHumanCard(deps.store, id, open.id, card, now);
+          return { carded: id };
         });
-        return { carded: id };
       },
       'outcome',
       'outcome'

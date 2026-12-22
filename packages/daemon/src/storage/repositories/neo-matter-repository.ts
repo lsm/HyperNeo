@@ -1,3 +1,4 @@
+import { GoalRoundRows } from './goal-round-worker.ts';
 import {
   goalMandateProblem,
   withGoalMandate,
@@ -807,6 +808,10 @@ export class NeoMatterRepository {
     return goal && goal.status !== 'active'
       ? 'goal_inactive: this goal is paused or closed.'
       : null;
+  }
+
+  pendingGoalConfirmation(id: string): boolean {
+    return new GoalRoundRows(this.db).question(id)?.answeredAt === null;
   }
 
   linkedGoalStatus(goalId: string) {

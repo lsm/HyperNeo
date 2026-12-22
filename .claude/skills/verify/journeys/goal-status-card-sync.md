@@ -13,3 +13,7 @@ Pausing leaves the card open. Archiving retires it. Resuming opens a replacement
 with the same question. Completing retires the replacement. The route command
 shows the pure card decision and the sync effect on the same update pipeline.
 Evidence is in `card-states.json`, `route.txt`, and `run-status.json`.
+
+The same run edits the completion standard while a confirmation is open.
+Saving the same standard keeps the button. Changing it retires the card,
+rejects the old answer and leaves the unrelated question open.
