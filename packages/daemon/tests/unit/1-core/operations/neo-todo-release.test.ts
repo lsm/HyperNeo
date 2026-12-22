@@ -356,6 +356,26 @@ describe('neo todo runner refresh releases finished workers', () => {
     }
   });
 
+  test('archives a worker a finished todo started even when the todo has no session binding', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.db
+        .prepare('UPDATE work_started_sessions SET todo_id = ? WHERE adapter = ? AND id = ?')
+        .run(todo.id, worker.adapter, worker.id);
+      h.db.prepare('DELETE FROM neo_todo_sessions WHERE todo_id = ?').run(todo.id);
+      h.db
+        .prepare('UPDATE neo_todos SET finished_at = ? WHERE id = ?')
+        .run(Date.now() - 30 * 24 * 60 * 60_000, todo.id);
+      await h.refresh();
+      await h.refresh();
+      expect(h.archived).toEqual([worker]);
+    } finally {
+      h.db.close();
+    }
+  });
+
   test('leaves a worker open that a person reopened while its folder cleanup was pending', async () => {
     const h = setup();
     const finishedAt = Date.now();
