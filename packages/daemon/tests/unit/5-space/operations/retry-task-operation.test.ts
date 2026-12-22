@@ -3,7 +3,7 @@ import type { Session, SpaceTask } from '@hyperneo/shared';
 import {
   createRetryTaskOperation,
   type RetryTaskDependencies,
-} from '../../../../src/lib/tasks/retry-task.ts';
+} from '../../../../../space/src/tasks/retry-task.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager.ts';
 import { MIN_SPACE_CONCURRENT_TASKS } from '@hyperneo/shared';

@@ -1,23 +1,30 @@
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import type { Database } from '../../storage/sqlite-compat.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import {
   defineOperation,
   type OperationCaller,
   type OperationCallerRole,
-} from '../operations/registry.ts';
-import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
-import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
-import { awaitsWorkerHandoff, isRetryableTaskStatus, retryTargetStatus } from './transitions.ts';
-import { isActiveSessionInSpace, resolveSpaceTaskOwner } from './metadata.ts';
-import { guardTaskSlot } from './capacity.ts';
+} from '../../../daemon/src/lib/operations/registry.ts';
+import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import {
+  awaitsWorkerHandoff,
+  isRetryableTaskStatus,
+  retryTargetStatus,
+} from '../../../daemon/src/lib/tasks/transitions.ts';
+import {
+  isActiveSessionInSpace,
+  resolveSpaceTaskOwner,
+} from '../../../daemon/src/lib/tasks/metadata.ts';
+import { guardTaskSlot } from '../../../daemon/src/lib/tasks/capacity.ts';
 import {
   type SpaceTaskManager,
   staleTaskGuardRejection,
   type TaskTransitionExpectation,
-} from './task-manager.ts';
+} from '../../../daemon/src/lib/tasks/task-manager.ts';
 
 const inputSchema = z
   .object({ taskId: z.string().min(1), description: z.string().optional() })

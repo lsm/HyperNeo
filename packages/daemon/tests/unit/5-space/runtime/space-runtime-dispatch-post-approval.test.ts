@@ -5,7 +5,7 @@ import { DirectTaskExecutionRepository } from '../../../../src/storage/repositor
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../src/lib/tasks/direct-task-worker-identity';
 import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
 import { createDirectOutcomeHandler } from '../../../../src/lib/tasks/direct-outcome-jobs';
-import { createSpaceOperationRegistryProvider } from '../../../../src/lib/tasks/operations';
+import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { SessionManager } from '../../../../src/lib/session/session-manager';

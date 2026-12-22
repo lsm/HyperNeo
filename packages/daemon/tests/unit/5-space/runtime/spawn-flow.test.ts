@@ -6,17 +6,17 @@ import type {
   SpaceWorkflow,
   SpaceWorkflowRun,
 } from '@hyperneo/shared';
-import type { SpawnExecutionFlowDeps } from '../../../../src/lib/tasks/spawn-flow';
+import type { SpawnExecutionFlowDeps } from '../../../../../space/src/tasks/spawn-flow';
 import {
   isSpawnFlowReusedSession,
   isSpawnFlowWaitConcurrent,
   runSpawnExecutionFlow,
-} from '../../../../src/lib/tasks/spawn-flow';
+} from '../../../../../space/src/tasks/spawn-flow';
 import {
   reuseLiveSessionStage,
   selectSpawnFlowArm,
   waitConcurrentStage,
-} from '../../../../src/lib/tasks/spawn-flow-admission';
+} from '../../../../../space/src/tasks/spawn-flow-admission';
 import type { SpawnFlowState } from '../../../../src/lib/tasks/spawn-flow-ladder';
 import { resolveWorkflowNodeSlot } from '../../../../src/lib/tasks/spawn-slot-resolution';
 

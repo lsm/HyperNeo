@@ -1,27 +1,27 @@
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   defineOperation,
   type OperationCaller,
   type OperationDefinition,
-} from '../operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
-import { PendingCompletionSupersededError } from './pending-completion-guard.ts';
-import type { SpaceTaskManager } from './task-manager.ts';
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
+import type { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
 import {
   FAIL_CLOSED_LONG_HORIZON_AGENT_REPO,
   resolveSpaceMcpSessionPolicy,
   type SpaceMcpSessionPolicyContext,
   type SpaceMcpSessionRole,
-} from '../session-resolution/space-mcp-session-policy.ts';
-import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
+} from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import { resolveSessionSpaceId } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
 import {
   decideAutonomyAdmission,
   HUMAN_ONLY_AUTONOMY_LEVEL,
   resolveEffectiveAutonomyLevel,
-} from './tool-admission-gates.ts';
+} from '../../../daemon/src/lib/tasks/tool-admission-gates.ts';
 import {
   normalizePendingCompletion,
   rejectPendingCompletion,
@@ -29,7 +29,7 @@ import {
   readPendingCompletionResult,
   type PendingCompletionInput,
   type PendingCompletionDependencies,
-} from './pending-completion.ts';
+} from '../../../daemon/src/lib/tasks/pending-completion.ts';
 
 const log = new Logger('OwnedPendingCompletion');
 

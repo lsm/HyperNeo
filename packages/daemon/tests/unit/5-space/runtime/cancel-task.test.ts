@@ -5,7 +5,7 @@ import type { CallContext, UpdateSpaceTaskParams, Session } from '@hyperneo/shar
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../src/lib/tasks/direct-task-worker-identity';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
-import { createSpaceOperationRegistryProvider } from '../../../../src/lib/tasks/operations';
+import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
 import { SpaceTaskManager, StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager';
 import { TaskRejection } from '../../../../src/lib/tasks/transitions';
@@ -24,8 +24,8 @@ import {
   admitCancellation,
   admitManagedCancellation,
   type CancelPolicyContext,
-} from '../../../../src/lib/tasks/cancel-task';
-import { createSpaceTransitionTaskOperation } from '../../../../src/lib/tasks/transition-task';
+} from '../../../../../space/src/tasks/cancel-task';
+import { createSpaceTransitionTaskOperation } from '../../../../../space/src/tasks/transition-task';
 import { SpaceTransitionTaskInputSchema } from '../../../../src/lib/tasks/transition-task-admission';
 import { enqueueDirectOutcome } from '../../../../src/lib/tasks/direct-outcome-jobs';
 import {

@@ -8,7 +8,7 @@ afterEach(() => {
   for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true });
 });
 
-const baselinePath = 'scripts/get-database-baseline.json';
+const baselinePath = 'scripts/server-get-database-baseline.json';
 
 function fixture() {
   const root = mkdtempSync(join(tmpdir(), 'get-database-ratchet-'));
@@ -26,6 +26,7 @@ function fixture() {
   git('config', 'user.email', 'fixture@example.invalid');
   git('config', 'user.name', 'Fixture');
   put('packages/daemon/src/main.ts', 'const db = getDatabase(); const other = ctx.getDatabase ();');
+  put('packages/space/src/main.ts', 'export const space = true;');
   put(baselinePath, JSON.stringify({ getDatabase: 2 }));
   git('add', '.');
   git('commit', '-qm', 'baseline');
@@ -46,6 +47,23 @@ test('an added getDatabase call fails the check', () => {
   const result = f.run();
   expect(result.output).toContain('getDatabase: 3 > baseline 2');
   expect(result.code).toBe(1);
+});
+
+test('an added getDatabase call in the Space package fails the check', () => {
+  const f = fixture();
+  f.put('packages/space/src/new.ts', 'getDatabase();');
+  const result = f.run();
+  expect(result.output).toContain('getDatabase: 3 > baseline 2');
+  expect(result.code).toBe(1);
+});
+
+test('moving a call from the daemon to the Space package keeps the count', () => {
+  const f = fixture();
+  f.put('packages/daemon/src/main.ts', 'const db = getDatabase();');
+  f.put('packages/space/src/moved.ts', 'const other = ctx.getDatabase ();');
+  const result = f.run();
+  expect(result.output).toContain('getDatabase: 2 (baseline 2)');
+  expect(result.code).toBe(0);
 });
 
 test('unchanged source passes and test files are not counted', () => {

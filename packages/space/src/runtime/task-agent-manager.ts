@@ -137,7 +137,7 @@ import {
   decideActivationRouting,
   resolveNodeAgentName,
   selectWorkflowNodeForAgent,
-} from '../../../daemon/src/lib/tasks/activation-routing.ts';
+} from '../tasks/activation-routing.ts';
 import {
   type AgentMessageDeliveryDeps,
   deliverAgentMessageToTarget,
@@ -159,14 +159,14 @@ import {
 } from '../../../daemon/src/lib/messaging/injection-delivery-steps.ts';
 import { collectDispatchablePostApprovalRoutes } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
 import type { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
-import { decideRestoredWorkerAdmission } from '../../../daemon/src/lib/tasks/restored-worker-admission-decision-pipeline.ts';
+import { decideRestoredWorkerAdmission } from '../tasks/restored-worker-admission-decision-pipeline.ts';
 import { isCanonicalTaskTerminalForSpawn } from '../../../daemon/src/lib/workflows/run-spawn-decisions.ts';
 import {
   isSpawnFlowReusedSession,
   isSpawnFlowWaitConcurrent,
   runSpawnExecutionFlow,
   type SpawnExecutionFlowDeps,
-} from '../../../daemon/src/lib/tasks/spawn-flow.ts';
+} from '../tasks/spawn-flow.ts';
 import {
   assembleNodeAgentSessionInit,
   buildSlotOverrides,
@@ -181,10 +181,7 @@ import {
   spaceAgentTemplateToNodeSource,
 } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
 import type { VerifiedSessionStop } from '../../../daemon/src/lib/tasks/stop-verification-gates.ts';
-import {
-  runVerifiedStopFlow,
-  type VerifiedStopFlowDeps,
-} from '../../../daemon/src/lib/tasks/verified-stop-flow.ts';
+import { runVerifiedStopFlow, type VerifiedStopFlowDeps } from '../tasks/verified-stop-flow.ts';
 import {
   runLiveWorkspaceSyncFlow,
   type LiveWorkspaceSyncFlowDeps,

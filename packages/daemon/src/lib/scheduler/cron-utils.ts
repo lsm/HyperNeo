@@ -9,6 +9,15 @@ export function isValidCronExpression(expr: string): boolean {
   }
 }
 
+export function hasSingleReminderTime(expr: string, timezone: string) {
+  try {
+    const pattern = new CronPattern(expr, timezone, { mode: '5-part' });
+    return pattern.minute.filter(Boolean).length === 1 && pattern.hour.filter(Boolean).length === 1;
+  } catch {
+    return false;
+  }
+}
+
 function reminderCalendar(expr: string, timezone: string) {
   const pattern = new CronPattern(expr, timezone, { mode: '5-part' });
   const values = (field: number[]) =>

@@ -161,6 +161,122 @@ describe('session schedules', () => {
     });
   });
 
+  test('an edit binds the pending revision and keeps the interval clock', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const show = async (input: unknown) =>
+      ((await call(preview, input, human)) as { preview: { dates: number[] } }).preview;
+    const save = (value: unknown, caller = human) =>
+      call('schedule.reminder.save', { preview: value, confirmRecurring: true }, caller);
+    await save(await show(draft));
+    const [row] = scheduler.repo.list();
+    const edit = { scheduleId: row.id, updatedAt: row.updatedAt, pendingJobId: row.pendingJobId };
+    const changed = { ...draft, edit, note: 'Updated' };
+    const plan = await show(changed);
+    expect(plan.dates[0]).toBe(row.nextRunAt!);
+    expect(await call(preview, changed, neo)).toMatchObject({ ok: false });
+    expect(await save(plan, neo)).toMatchObject({ ok: false });
+    expect(await save({ ...plan, edit: undefined })).toMatchObject({ ok: false });
+    expect(await save({ ...plan, edit: { ...edit, updatedAt: 0 } })).toMatchObject({ ok: false });
+    const results = await Promise.all([save(plan), save(plan)]);
+    expect(results.filter((r) => (r as { ok: boolean }).ok)).toHaveLength(1);
+    expect(scheduler.repo.list()).toEqual([
+      expect.objectContaining({ id: row.id, note: 'Updated', nextRunAt: row.nextRunAt }),
+    ]);
+    expect(pending()).toEqual([{ scheduleId: row.id, runAt: plan.dates[0] }]);
+    expect(await call(preview, changed, human)).toMatchObject({ ok: false });
+  });
+
+  test('a later clock cannot reopen a settled local day across a time change', async () => {
+    const conversation = crypto.randomUUID();
+    reserveNeoConversation(db, conversation, 1);
+    const local = { ...draft, owner: 'neo:' + conversation };
+    const now = Date.parse('2025-03-08T15:00Z');
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const daily = (cron: string) => ({ kind: 'cron' as const, cron, timezone: draft.timezone });
+      const row = scheduler.create(
+        {
+          sourceKind: 'direct_reminder',
+          sourceId: 'daily',
+          note: 'Earlier',
+          target: { adapter: 'hyperneo', id: local.owner },
+          createdBySession: local.owner,
+          cadence: daily('0 9 * * *'),
+          nudgeEvery: 1,
+        },
+        now - 7200000
+      );
+      const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+      expect(
+        await gatewayFor(db).call(
+          sessionScheduleRunWrites,
+          'notify',
+          row.id,
+          job.id,
+          job.claimToken,
+          now
+        )
+      ).toMatchObject({ created: true });
+      const active = scheduler.repo.get(row.id)!;
+      const edit = {
+        scheduleId: row.id,
+        updatedAt: active.updatedAt,
+        pendingJobId: active.pendingJobId,
+      };
+      const changed = await call(preview, { ...local, edit, cadence: daily('0 11 * * *') }, human);
+      const next = Date.parse('2025-03-09T15:00Z');
+      clock.mockReturnValue(now - 86400000);
+      const rewound = await call(preview, { ...local, edit, cadence: daily('0 11 * * *') }, human);
+      expect(rewound).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
+      clock.mockReturnValue(now);
+      const equivalent = await call(
+        preview,
+        { ...local, edit, cadence: daily('0 11,11 * * *') },
+        human
+      );
+      expect(equivalent).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
+      const twice = await call(preview, { ...local, edit, cadence: daily('0 9,11 * * *') }, human);
+      expect(twice).toMatchObject({
+        ok: true,
+        preview: { dates: [Date.parse('2025-03-08T16:00Z'), Date.parse('2025-03-09T13:00Z')] },
+      });
+      expect(changed).toMatchObject({ ok: true, preview: { dates: [next, next + 86400000] } });
+      expect(
+        await call(
+          'schedule.reminder.save',
+          { preview: (changed as { preview: unknown }).preview, confirmRecurring: true },
+          human
+        )
+      ).toMatchObject({ ok: true, created: false });
+      expect(pending()).toEqual([{ scheduleId: row.id, runAt: next }]);
+      expect(scheduler.repo.listRuns(row.id, 5)).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  test('a claimed job cannot be moved even with a valid edit preview', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const show = async (input: unknown) =>
+      ((await call(preview, input, human)) as { preview: unknown }).preview;
+    const save = (value: unknown) =>
+      call('schedule.reminder.save', { preview: value, confirmRecurring: true }, human);
+    await save(await show(draft));
+    const [row] = scheduler.repo.list();
+    const edit = { scheduleId: row.id, updatedAt: row.updatedAt, pendingJobId: row.pendingJobId };
+    const changed = await show({
+      ...draft,
+      edit,
+      cadence: { kind: 'once', at: Date.now() + 600000 },
+    });
+    expect(changed).toBeDefined();
+    expect(jobs.reschedulePending(row.pendingJobId!, Date.now() - 100)).toBe(true);
+    expect(jobs.dequeue(SESSION_SCHEDULE_FIRE)).toHaveLength(1);
+    expect(await save(changed)).toMatchObject({ ok: false });
+    expect(scheduler.repo.get(row.id)).toEqual(row);
+    expect(pending()).toEqual([]);
+  });
+
   test('repeating a reminder requires a confirmed local save and unchanged timing', async () => {
     reserveNeoConversation(db, 'root', 1);
     const result = (await call(preview, draft)) as { preview: Record<string, unknown> };

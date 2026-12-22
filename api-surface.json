@@ -77062,6 +77062,30 @@
               }
             ]
           },
+          "edit": {
+            "additionalProperties": false,
+            "properties": {
+              "pendingJobId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "scheduleId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "updatedAt": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "scheduleId",
+              "updatedAt",
+              "pendingJobId"
+            ],
+            "type": "object"
+          },
           "note": {
             "maxLength": 2000,
             "minLength": 1,
@@ -77199,6 +77223,30 @@
                     "maxItems": 2,
                     "minItems": 1,
                     "type": "array"
+                  },
+                  "edit": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "pendingJobId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "scheduleId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "scheduleId",
+                      "updatedAt",
+                      "pendingJobId"
+                    ],
+                    "type": "object"
                   },
                   "evidence": {
                     "const": "notification_recorded",
@@ -77435,6 +77483,30 @@
                 "maxItems": 2,
                 "minItems": 1,
                 "type": "array"
+              },
+              "edit": {
+                "additionalProperties": false,
+                "properties": {
+                  "pendingJobId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scheduleId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "scheduleId",
+                  "updatedAt",
+                  "pendingJobId"
+                ],
+                "type": "object"
               },
               "evidence": {
                 "const": "notification_recorded",
