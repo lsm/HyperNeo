@@ -110,11 +110,7 @@ function reads() {
     users: repo.getUserMessages('s'),
     user: repo.getUserMessageByUuid('s', 'human'),
     prompts: repo.getStoredPromptsByUuid('s', 'human'),
-    human: repo.getHumanPrompt('s', 'human'),
-    content: repo.getUserMessageContentByUuid('s', 'human'),
     delivery: repo.getDeliveryContent('s', 'queued'),
-    assistants: repo.getAssistantMessagesSince('s', null),
-    since: repo.getAssistantMessagesSince('s', human),
   };
 }
 
@@ -123,7 +119,9 @@ describe('SDKMessageRepository body reads', () => {
     '%s retains every read result and stored tool result',
     (mode) => {
       const before = reads();
-      expect(before.human?.text).toBe(text);
+      expect(repo.getMessageByUuid('s', 'human')).toMatchObject({
+        message: { content: [{ type: 'text', text }] },
+      });
       expect(before.typeTail).toMatchObject([{ uuid: 'progress', description: 'latest' }]);
       const originals = db.prepare('SELECT seq,sdk_message FROM sdk_messages ORDER BY seq').all();
       if (mode !== 'side-only')
@@ -193,7 +191,9 @@ describe('SDKMessageRepository body reads', () => {
       uuid: 'legacy',
       status: 'enqueued',
     });
-    expect(repo.getHumanPrompt('s', 'human')?.text).toBe(text);
+    expect(repo.getMessageByUuid('s', 'human')).toMatchObject({
+      message: { content: [{ type: 'text', text }] },
+    });
   });
 });
 

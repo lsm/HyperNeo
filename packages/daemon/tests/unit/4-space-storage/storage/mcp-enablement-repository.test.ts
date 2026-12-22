@@ -74,7 +74,7 @@ describe('McpEnablementRepository', () => {
       repo.setOverride('room', 'room-1', serverA, true);
       repo.setOverride('session', 'sess-1', serverA, false);
 
-      expect(repo.listForServer(serverA)).toHaveLength(3);
+      expect(repo.listAll().filter((row) => row.serverId === serverA)).toHaveLength(3);
     });
   });
 
@@ -97,7 +97,7 @@ describe('McpEnablementRepository', () => {
     });
   });
 
-  describe('listForScope / listForServer / listAll / listForScopes', () => {
+  describe('listForScope / listAll / listForScopes', () => {
     beforeEach(() => {
       repo.setOverride('space', 'space-1', serverA, false);
       repo.setOverride('space', 'space-1', serverB, true);
@@ -109,12 +109,6 @@ describe('McpEnablementRepository', () => {
       const spaceRows = repo.listForScope('space', 'space-1');
       expect(spaceRows.map((r) => r.serverId).sort()).toEqual([serverA, serverB].sort());
       expect(repo.listForScope('space', 'other')).toEqual([]);
-    });
-
-    test('listForServer returns every override targeting a server', () => {
-      const rows = repo.listForServer(serverA);
-      expect(rows).toHaveLength(2);
-      expect(rows.map((r) => r.scopeType).sort()).toEqual(['room', 'space']);
     });
 
     test('listAll returns every override', () => {
@@ -167,7 +161,7 @@ describe('McpEnablementRepository', () => {
 
       expect(appMcpRepo.delete(serverA)).toBe(true);
 
-      expect(repo.listForServer(serverA)).toEqual([]);
+      expect(repo.listAll().filter((row) => row.serverId === serverA)).toEqual([]);
     });
   });
 });

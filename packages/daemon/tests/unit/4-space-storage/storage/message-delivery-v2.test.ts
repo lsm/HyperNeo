@@ -396,17 +396,6 @@ describe('message-delivery v2 — substrate (job_queue)', () => {
     });
   });
 
-  describe('isProcessingDelivery — terminal-idle turn-end marker gate', () => {
-    it('true only for a job currently processing; false when pending or absent', async () => {
-      await deliverMessage(repo, SESSION, 'proc', { origin: 'chat' });
-      const [job] = repo.dequeue(MESSAGE_DELIVERY, 1);
-      expect(repo.isProcessingDelivery(SESSION, 'proc')).toBe(true);
-      repo.requeue(job.id, Date.now(), job.claimToken);
-      expect(repo.isProcessingDelivery(SESSION, 'proc')).toBe(false);
-      expect(repo.isProcessingDelivery(SESSION, 'absent')).toBe(false);
-    });
-  });
-
   describe('hasActiveDeliveryJob — ownership probe for the ack path', () => {
     it('is true while a pending or processing job carries the message', async () => {
       await deliverMessage(repo, SESSION, 'owned', { origin: 'chat' });
