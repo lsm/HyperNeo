@@ -152,6 +152,7 @@ const RunsResult = z.union([
     runs: z.array(
       z.object({
         periodAt: z.number().optional(),
+        missed: z.object({ count: z.number().int().positive(), atLeast: z.boolean() }).optional(),
         dueAt: z.number().nullable(),
         firedAt: z.number(),
         outcome: z.string(),
