@@ -122,7 +122,7 @@ test('Google disconnect with a Microsoft connection ID leaves a waiting read of 
     return {
       authorizeUrl: 'https://accounts.google.com/synthetic',
       result: consent.promise,
-      cancel: () => {},
+      cancel: () => true,
     };
   });
   const connecting = local('connections.google.connect', { clientId: 'synthetic-google-client' });

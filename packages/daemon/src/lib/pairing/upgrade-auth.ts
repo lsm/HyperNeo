@@ -1,6 +1,7 @@
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { Logger } from '../logger.ts';
 import { isAgentReadRequest } from './read-page.ts';
+import { isDirectLoopbackBrowser } from './origin-host.ts';
 import {
   recordUnpaired,
   touchDevice,
@@ -28,6 +29,7 @@ export function onDeviceRevoked(listener: (deviceId: string) => void): () => voi
 export interface UpgradeIdentity {
   deviceId: string;
   kind: DeviceKind;
+  localBrowser?: true;
 }
 
 export interface UpgradeAuthDeps {
@@ -96,7 +98,13 @@ export function createUpgradeAuthenticator({ db, now, agentRead = false }: Upgra
         credential?.cookie ?? false,
         agentRead && isAgentReadRequest(req)
       );
-      if (identity) return identity;
+      if (identity) {
+        return identity.kind === 'human' &&
+          credential?.cookie &&
+          isDirectLoopbackBrowser(req, remoteAddress)
+          ? { ...identity, localBrowser: true }
+          : identity;
+      }
       const origin = req.headers.get('origin');
       void db()
         .run(recordUnpaired, {

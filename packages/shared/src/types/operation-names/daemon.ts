@@ -4,6 +4,7 @@ export const DAEMON_OPERATION_NAMES = [
   'daemon.extensions',
   'daemon.list',
   'daemon.probe',
+  'daemon.relay',
   'daemon.retryClaudeDownload',
   'daemon.session.inspect',
   'daemon.snapshot',

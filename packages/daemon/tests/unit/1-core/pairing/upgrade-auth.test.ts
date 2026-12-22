@@ -43,6 +43,33 @@ function setup() {
 }
 
 describe('upgrade authentication', () => {
+  test('marks only a direct loopback browser as local', async () => {
+    const { db, authenticate, pairDevice, upgrade } = setup();
+    const { credential } = pairDevice('human', 'Browser');
+    const headers = {
+      cookie: `hyperneo_device=${credential}`,
+      origin: 'http://127.0.0.1:9283',
+    };
+    try {
+      expect((await authenticate(upgrade(headers), '127.0.0.1'))?.localBrowser).toBe(true);
+      expect((await authenticate(upgrade(headers), '192.0.2.1'))?.localBrowser).toBeUndefined();
+      expect(
+        (await authenticate(upgrade({ ...headers, 'x-forwarded-for': '192.0.2.1' }), '127.0.0.1'))
+          ?.localBrowser
+      ).toBeUndefined();
+      expect(
+        (
+          await authenticate(
+            upgrade({ ...headers, authorization: `Bearer ${credential}` }),
+            '127.0.0.1'
+          )
+        )?.localBrowser
+      ).toBeUndefined();
+    } finally {
+      db.close();
+    }
+  });
+
   test.each([
     ['human browser', 'human', 'cookie', false, 'human'],
     ['relay', 'relay', 'authorization', false, 'relay'],

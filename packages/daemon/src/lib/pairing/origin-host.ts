@@ -18,6 +18,19 @@ const SAFE_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
 const hostname = (host: string) => host.replace(/:\d+$/, '').toLowerCase();
 
+export const LOOPBACK_PEERS = ['127.0.0.1', '::1', '::ffff:127.0.0.1'];
+
+export function isDirectLoopbackBrowser(req: Request, peer: string | null) {
+  const host = req.headers.get('host')?.toLowerCase() ?? '';
+  return (
+    peer !== null &&
+    LOOPBACK_PEERS.includes(peer) &&
+    /^(localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/.test(host) &&
+    req.headers.get('origin') === `http://${host}` &&
+    ![...req.headers.keys()].some((name) => name === 'forwarded' || name.startsWith('x-forwarded-'))
+  );
+}
+
 const isUpgrade = (req: Request) => req.headers.get('upgrade')?.toLowerCase() === 'websocket';
 
 export function judgeOriginHost(req: Request, allowedHosts: readonly string[]): WouldRefuse | null {

@@ -13,11 +13,17 @@ import {
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { Logger } from '../logger.ts';
 import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
+import type { RelayLinkStatus } from './relay-link.ts';
 import { type RelayTunnelHandlers, startRelayTunnel } from './relay-phone.ts';
 import { relayEnvelope } from './relay-wire.ts';
 
 type Responder = Awaited<ReturnType<typeof replyPair>>;
-type Material = { endpoint: Buffer; signingKey: KeyObject; staticSeed: Buffer };
+type Material = {
+  endpoint: Buffer;
+  signingKey: KeyObject;
+  staticSeed: Buffer;
+  onStatus?: (status: RelayLinkStatus) => void;
+};
 type Attempt = {
   body: Buffer;
   timer: ReturnType<typeof setTimeout>;
@@ -253,6 +259,7 @@ export function startRelayRedemption<T>(
   });
   return {
     notify: stop.notify,
+    isStopped: stop.isStopped,
     stop() {
       activateOnLink = undefined;
       clearTimeout(retryTimer);

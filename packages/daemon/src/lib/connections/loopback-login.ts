@@ -24,7 +24,8 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     verifier: string,
     redirectUri: string,
     nonce: string,
-    signal: AbortSignal
+    signal: AbortSignal,
+    beginCommit: () => void
   ) => Promise<Success | FailedLogin>;
   timeoutMs?: number;
   serve?: typeof createHttpWsServer;
@@ -36,6 +37,7 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
   const controller = new AbortController();
   let used = false;
   let settled = false;
+  let committing = false;
   let complete!: (outcome: Success | FailedLogin) => void;
   const result = new Promise<Success | FailedLogin>((resolve) => {
     complete = resolve;
@@ -53,7 +55,16 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     ipv6?.stop(false);
     complete(outcome);
   };
-  const cancel = () => finish({ ok: false, reason: 'cancelled' });
+  const cancel = () => {
+    if (committing) return false;
+    finish({ ok: false, reason: 'cancelled' });
+    return true;
+  };
+  const beginCommit = () => {
+    controller.signal.throwIfAborted();
+    committing = true;
+    clearTimeout(timer);
+  };
   const answer = (status: number) =>
     new Response(
       status === 200
@@ -99,11 +110,12 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
           verifier,
           redirectUri,
           nonce,
-          controller.signal
+          controller.signal,
+          beginCommit
         );
         if (settled) return answer(400);
         finish(outcome);
-        return answer(200);
+        return answer(outcome.ok ? 200 : 400);
       } catch {
         finish({ ok: false, reason: 'login_failed' });
         return answer(400);

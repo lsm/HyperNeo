@@ -26,6 +26,9 @@ type Pairing = {
   frame(frame: NonNullable<ReturnType<typeof readRelayEnvelope>>): boolean;
   close(): void;
 };
+export type RelayLinkStatus =
+  { state: 'connecting' | 'connected' } | { state: 'offline' | 'retrying'; lastError: string };
+
 type Options = {
   dial(): WebSocket;
   endpoint: Buffer;
@@ -34,6 +37,7 @@ type Options = {
   pin?(id: string): RelayPin | undefined | Promise<RelayPin | undefined>;
   attach?(id: string, session: Session, flow: RelayFlow): Phone;
   pairing?(send: (data: Outbound) => void): Pairing;
+  onStatus?(status: RelayLinkStatus): void;
 };
 
 export function startRelayLink(options: Options) {
@@ -44,8 +48,9 @@ export function startRelayLink(options: Options) {
   let sendNotice: ((peer: Buffer, body: Uint8Array) => void) | undefined;
   let attempt = 0;
   let retry: ReturnType<typeof setTimeout>;
-  function reconnect() {
+  function reconnect(lastError: string) {
     if (stopped) return;
+    options.onStatus?.({ state: 'retrying', lastError });
     const delay = Math.min(30_000, 500 * 2 ** attempt++);
     retry = setTimeout(dial, delay * (0.8 + Math.random() * 0.4));
   }
@@ -54,11 +59,15 @@ export function startRelayLink(options: Options) {
     try {
       connection = options.dial();
     } catch {
-      return reconnect();
+      return reconnect('Could not open the Relay connection.');
     }
     socket = connection;
     connection.binaryType = 'arraybuffer';
-    const deadline = setTimeout(() => connection.close(), 10_000);
+    let lastError: string | undefined;
+    const deadline = setTimeout(() => {
+      lastError = 'The Relay handshake timed out.';
+      connection.close();
+    }, 10_000);
     const pending = new Map<string, symbol>();
     let challenged = false;
     let ready = false;
@@ -137,7 +146,22 @@ export function startRelayLink(options: Options) {
       try {
         if (typeof data === 'string') {
           const message = JSON.parse(data);
-          if (message.type === 'error' && message.code === 'revoked') stopped = true;
+          if (
+            message.type === 'error' &&
+            (message.code === 'revoked' ||
+              (!ready && ['authentication_failed', 'pair_not_allowed'].includes(message.code)))
+          ) {
+            stopped = true;
+            options.onStatus?.({
+              state: 'offline',
+              lastError:
+                message.code === 'revoked'
+                  ? 'The Relay endpoint was revoked.'
+                  : 'Relay refused the connection.',
+            });
+            connection.close();
+            return;
+          }
           if (ready && !stopped) return pairing?.control(message);
           if (!challenged && message.type === 'challenge') {
             challenged = true;
@@ -146,12 +170,12 @@ export function startRelayLink(options: Options) {
             ready = true;
             attempt = 0;
             clearTimeout(deadline);
+            options.onStatus?.({ state: 'connected' });
             sendNotice = (peer, body) => {
               if (canWrite()) connection.send(relayEnvelope(endpoint, peer, 4, body, 3600));
             };
             pairing?.ready();
           } else {
-            stopped ||= ['authentication_failed', 'pair_not_allowed'].includes(message.code);
             connection.close();
           }
         } else if (ready && data instanceof ArrayBuffer) {
@@ -172,15 +196,18 @@ export function startRelayLink(options: Options) {
         else connection.close();
       }
     };
-    connection.onclose = () => {
+    connection.onclose = ({ code }) => {
       clearTimeout(deadline);
       sendNotice = undefined;
       pairing?.close();
       socket = undefined;
       for (const peer of peers.values()) peer.close(false);
-      reconnect();
+      reconnect(
+        lastError ?? (ready ? `Relay disconnected (code ${code}).` : 'Could not connect to Relay.')
+      );
     };
   }
+  options.onStatus?.({ state: 'connecting' });
   dial();
   return Object.assign(
     () => {
@@ -189,6 +216,9 @@ export function startRelayLink(options: Options) {
       clearTimeout(retry);
       socket?.close();
     },
-    { notify: (peer: Buffer, body: Uint8Array) => sendNotice?.(peer, body) }
+    {
+      notify: (peer: Buffer, body: Uint8Array) => sendNotice?.(peer, body),
+      isStopped: () => stopped,
+    }
   );
 }
