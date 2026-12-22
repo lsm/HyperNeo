@@ -3,7 +3,6 @@ import type {
   Session,
   SessionConfig,
   SessionMetadata,
-  CommitInfo,
   WorktreeCommitStatus,
 } from './types.ts';
 import type { AppMcpServer } from './types/app-mcp-server.ts';
@@ -86,92 +85,6 @@ export interface GitBranchesResponse {
   defaultBranch: string | null;
   branches: string[];
   isDirty: boolean;
-}
-
-export type GitSessionMode = 'worktree' | 'direct' | 'none';
-
-export type GitFileStatusKind =
-  'modified' | 'added' | 'deleted' | 'renamed' | 'untracked' | 'conflicted' | 'other';
-
-export interface GitChangedFile {
-  path: string;
-  oldPath?: string;
-  status: GitFileStatusKind;
-  staged: boolean;
-  unstaged: boolean;
-}
-
-export type GitReviewFileSource = 'branch' | 'working_tree' | 'both';
-
-export interface GitReviewFile {
-  path: string;
-  oldPath?: string;
-  status: GitFileStatusKind;
-  additions: number;
-  deletions: number;
-  patch: string | null;
-  patchTruncated: boolean;
-  source: GitReviewFileSource;
-}
-
-export interface GitPullRequestSummary {
-  number: number;
-  title: string;
-  url: string;
-  state: string;
-  isDraft: boolean;
-  mergeable: string | null;
-  reviewDecision: string | null;
-  headRefName: string | null;
-  baseRefName: string | null;
-  additions: number;
-  deletions: number;
-}
-
-export interface GitCheckSummary {
-  name: string;
-  state: string;
-  bucket: string | null;
-  url: string | null;
-}
-
-export interface GitReviewSummary {
-  files: GitReviewFile[];
-  totalAdditions: number;
-  totalDeletions: number;
-  pullRequest: GitPullRequestSummary | null;
-  checks: GitCheckSummary[];
-  githubError?: string;
-}
-
-export interface GitSessionStatusResponse {
-  sessionId: string;
-  mode: GitSessionMode;
-  isGitRepo: boolean;
-  workspacePath: string | null;
-  worktreePath: string | null;
-  mainRepoPath: string | null;
-  gitRoot: string | null;
-  branch: string | null;
-  baseBranch: string | null;
-  defaultBranch: string | null;
-  isDirty: boolean;
-  files: GitChangedFile[];
-  commitsAhead: CommitInfo[];
-  aheadCount: number | null;
-  behindCount: number | null;
-  review: GitReviewSummary;
-  error?: string;
-}
-
-export interface GitFileDiffResponse {
-  sessionId: string;
-  path: string;
-  patch: string | null;
-  truncated: boolean;
-  additions: number;
-  deletions: number;
-  error?: string;
 }
 
 export type CloneChildrenChoice = 'cascade' | 'flatten';

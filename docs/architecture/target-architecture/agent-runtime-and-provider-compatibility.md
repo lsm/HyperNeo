@@ -398,8 +398,8 @@ hover preview callers migrate.
 Workspace, folder-picking, and Git utility RPCs stay outside the Agent Runtime boundary but must remain
 contract-backed during MessageHub cleanup. `dialog.pickFolder` maps to a platform dialog contract,
 `workspace.history`, `workspace.add`, and `workspace.remove` map to workspace-history queries/commands,
-`session.setWorkspace` remains a session workspace-assignment command, and `git.branches` plus
-`git.sessionStatus` remain Git workspace queries. `worktree.cleanup` remains an operational cleanup
+`session.setWorkspace` remains a session workspace-assignment command, and `git.branches`
+remains a Git workspace query. `worktree.cleanup` remains an operational cleanup
 command for removing orphaned worktrees until that maintenance surface moves to the target utility
 namespace. These aliases must be preserved until sidebar, Sessions page, WorkspaceSelector,
 SpaceCreateDialog, and branch/status UI callers migrate.
