@@ -38,6 +38,7 @@ beforeEach(() => {
   rows = [{ ...row }];
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
     if (name === 'schedule.session.list') return { ok: true, schedules: rows };
+    if (name === 'schedule.session.runs') return { ok: true, runs: [] };
     if (name === 'goal.journal.list') return { accepted: true, entries: [] };
     if (name === 'goal.session.get')
       return {
@@ -128,6 +129,14 @@ describe('SessionSchedules', () => {
       ]);
       expect(screen.getByRole('heading', { name: 'Today · 2' })).toBeTruthy();
       expect(screen.getByRole('heading', { name: 'Tomorrow · 1' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Run history for Unconfirmed' }));
+      await screen.findByRole('region', { name: 'Run history' });
+      rows = rows.map((item) =>
+        item.id === 'Morning' ? { ...item, sourceLabel: 'Updated' } : item
+      );
+      fireEvent(window, new Event('focus'));
+      await screen.findByText('Updated');
+      expect(screen.queryByText('Settled')).toBeNull();
       const paused = screen.getByRole('button', { name: 'Paused · 1' });
       fireEvent.click(paused);
       expect(visible().at(-1)).toBe('On hold');

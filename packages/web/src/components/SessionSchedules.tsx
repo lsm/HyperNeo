@@ -289,6 +289,13 @@ const unresolved = new Set([
   'failed',
 ]);
 
+function statusSection(row: SessionScheduleView) {
+  if (row.lastOutcome && unresolved.has(row.lastOutcome)) return 'attention';
+  if (row.status === 'done') return 'finished';
+  if (row.status === 'paused') return 'paused';
+  return null;
+}
+
 function scheduleSections(rows: SessionScheduleView[], now: number) {
   const day = new Date(now);
   const midnight = (offset: number) =>
@@ -297,9 +304,8 @@ function scheduleSections(rows: SessionScheduleView[], now: number) {
   const tomorrow = midnight(1);
   const later = midnight(2);
   const section = (row: SessionScheduleView): Section => {
-    if (row.lastOutcome && unresolved.has(row.lastOutcome)) return 'attention';
-    if (row.status === 'done') return 'finished';
-    if (row.status === 'paused') return 'paused';
+    const key = statusSection(row);
+    if (key) return key;
     if (row.nextRunAt === null) return 'attention';
     if (row.lastOutcome === 'skipped_busy' || row.nextRunAt < today) return 'waiting';
     return row.nextRunAt < tomorrow ? 'today' : row.nextRunAt < later ? 'tomorrow' : 'later';
@@ -371,8 +377,8 @@ function ScheduleStrip({
           : null
       );
       const current = schedules.find((row) => row.id === history);
-      if (current?.status === 'paused' || current?.status === 'done') {
-        const key = current.status === 'done' ? 'finished' : 'paused';
+      const key = current && statusSection(current);
+      if (key === 'paused' || key === 'finished') {
         setExpanded((prev) => ({ ...prev, [key]: true }));
       }
       setRows(schedules);
@@ -404,7 +410,12 @@ function ScheduleStrip({
         return;
       }
       if (!result.ok) throw new Error(result.reason);
-      if (owned && row.status === 'active') setExpanded((prev) => ({ ...prev, paused: true }));
+      if (
+        owned &&
+        row.status === 'active' &&
+        statusSection({ ...row, status: 'paused' }) === 'paused'
+      )
+        setExpanded((prev) => ({ ...prev, paused: true }));
       if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
       setError(errorText(cause));
