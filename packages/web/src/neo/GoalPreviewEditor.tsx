@@ -1,5 +1,5 @@
 import { goalPreviewFields, previewGoal, type GoalDraftFields } from '@hyperneo/shared';
-import { useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { t } from '../lib/i18n/index.ts';
 import { neoCardClass, neoFooterClass, neoPlainClass, neoPrimaryClass } from './NeoCardParts.tsx';
 
@@ -25,16 +25,31 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
     stopConditions: t('goals.default.stopConditions'),
     reporting: t('goals.default.reporting'),
   }));
+  const form = useRef<HTMLFormElement>(null);
+  const returnField = useRef<Field>('title');
+  const [edit, setEdit] = useState<Field>();
+  const [before, setBefore] = useState<GoalDraftFields>();
+  const destination = { kind: 'new' as const };
   const result = previewGoal({
     sessionId,
-    destination: { kind: 'new' },
+    destination,
     entry: null,
     draft,
+    previous: before && { destination, fields: before },
   });
-  const field = result.kind === 'clarify' ? result.field : null;
-  function draftMessage(fields: GoalDraftFields) {
-    const lines = goalPreviewFields.slice(1).map((key) => label(key) + ' — ' + fields[key]);
-    onDraft([t('goals.preview.request'), fields.title, ...lines].join('\n'));
+  const field = edit ?? (result.kind === 'clarify' ? result.field : null);
+  function draftMessage(firstLine: string) {
+    const fields: Partial<GoalDraftFields> =
+      result.kind === 'preview'
+        ? result.preview.fields
+        : { doneTest: draft.doneTest, evidence: draft.evidence };
+    if (field && form.current)
+      fields[field] = String(new FormData(form.current).get('value') ?? '').trim();
+    const lines = goalPreviewFields.slice(1).flatMap((key) => {
+      const value = fields[key];
+      return value ? [label(key) + ' — ' + value] : [];
+    });
+    onDraft([firstLine, ...lines].join('\n'));
   }
   return (
     <section
@@ -44,12 +59,14 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
     >
       {field ? (
         <form
+          ref={form}
           key={field}
           onSubmit={(event) => {
             event.preventDefault();
             const value = String(new FormData(event.currentTarget).get('value') ?? '').trim();
             if (!value) return;
             setDraft({ ...draft, [field]: value });
+            setEdit(undefined);
           }}
         >
           {field !== 'title' && <h3 class="mb-3 font-semibold">{draft.title}</h3>}
@@ -60,25 +77,49 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
               name="value"
               ref={active ? focus : undefined}
               rows={2}
+              defaultValue={draft[field]}
               class="mt-2 block w-full rounded-xl border border-line bg-control-fill p-3 text-base focus-visible:outline-accent"
             />
           </label>
           <div class={neoFooterClass}>
             <button type="submit" class={neoPrimaryClass}>
-              {t('goals.preview.next')}
+              {edit ? t('goals.preview.update') : t('goals.preview.next')}
             </button>
+            {edit && (
+              <button type="button" class={neoPlainClass} onClick={() => setEdit(undefined)}>
+                {t('goals.preview.keep')}
+              </button>
+            )}
           </div>
         </form>
       ) : (
         result.kind === 'preview' && (
           <>
-            <dl tabIndex={-1} ref={active ? focus : undefined} class="divide-y divide-line">
+            <dl class="divide-y divide-line">
               {goalPreviewFields.map((key) => (
                 <div key={key} class="py-2">
-                  <dt class="text-xs text-fg-muted">
+                  <dt class="flex items-baseline justify-between gap-2 text-xs text-fg-muted">
                     {key === 'title' ? t('goals.aim') : label(key)}
+                    <button
+                      type="button"
+                      class={neoPlainClass}
+                      ref={active && key === returnField.current ? focus : undefined}
+                      aria-label={t('goals.preview.edit', { field: label(key) })}
+                      onClick={() => {
+                        returnField.current = key;
+                        setBefore(before ?? result.preview.fields);
+                        setEdit(key);
+                      }}
+                    >
+                      {t('chat.edit')}
+                    </button>
                   </dt>
-                  <dd class="whitespace-pre-wrap">{result.preview.fields[key]}</dd>
+                  <dd class={key === 'title' ? 'text-lg font-semibold' : 'whitespace-pre-wrap'}>
+                    {result.changed.includes(key) && (
+                      <del class="block text-fg-muted">{before?.[key]}</del>
+                    )}
+                    {result.preview.fields[key]}
+                  </dd>
                 </div>
               ))}
             </dl>
@@ -87,7 +128,9 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
               type="button"
               class={neoPrimaryClass}
               disabled={!!disabled}
-              onClick={() => draftMessage(result.preview.fields)}
+              onClick={() =>
+                draftMessage(t('goals.preview.request') + '\n' + result.preview.fields.title)
+              }
             >
               {t('goals.preview.review')}
             </button>
@@ -96,6 +139,16 @@ export function GoalPreviewEditor({ sessionId, active, disabled, onCancel, onDra
       )}
       {disabled && <p role="status">{t(`goals.preview.${disabled}`)}</p>}
       <div class={neoFooterClass}>
+        {draft.title && !edit && (result.kind === 'preview' || result.kind === 'clarify') && (
+          <button
+            type="button"
+            class={neoPlainClass}
+            disabled={!!disabled}
+            onClick={() => draftMessage(t('goals.preview.task', { title: draft.title! }))}
+          >
+            {t('goals.preview.once')}
+          </button>
+        )}
         <button type="button" class={neoPlainClass} onClick={onCancel}>
           {t('question.cancel')}
         </button>

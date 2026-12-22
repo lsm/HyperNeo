@@ -52,3 +52,9 @@ and no automatic work. Inspect `preview.png` at both widths.
 Repeat with `editor-linked-phone-n2`. Open View goal from Inbox while partway
 through an answer. Check that the detail takes focus and the editor is hidden.
 Resume draft must restore the unfinished answer and its keyboard focus.
+
+Run `editor-partial-phone-n1` to choose Just one run while typing a condition.
+The unsent task must include that condition. Run `editor-once-n1` to change
+a limit twice and abandon an intermediate edit. Expect focus to return to
+the edit button and the original limit to appear crossed out. The draft
+contains only the last saved limit and the evidence source. No goal starts.

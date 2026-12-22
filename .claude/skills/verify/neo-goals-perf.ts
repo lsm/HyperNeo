@@ -232,7 +232,20 @@ try {
     await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
     evidence.linkedTodo = 'deposit-proof';
   }
-  if (label.startsWith('editor-')) {
+  if (label.startsWith('editor-partial-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    await button('+ New goal').click();
+    await editor.getByRole('textbox').fill('Check recognition');
+    await button('Continue').click();
+    await editor.getByRole('textbox').fill('Do not use new data');
+    await button('Just one run').click();
+    const text = await page.locator('.neo-composer-dock textarea:visible').first().inputValue();
+    assert(text.includes('One task only: Check recognition') && text.includes('Do not use new data'), text);
+    assert.equal(goals.list(root, true).length, count);
+    evidence.once = { goalsCreated: 0, retainedAnswer: true };
+  } else if (label.startsWith('editor-')) {
     page.setDefaultTimeout(5000);
     const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
     const editor = page.getByRole('region', { name: 'Goal preview' });
@@ -260,12 +273,26 @@ try {
       }
       await editor.getByRole('button', { name: 'Continue' }).click();
     }
-    assert(await editor.locator('dl').evaluate(node => node === document.activeElement));
+    const editLimit = button('Edit Time and spending limits');
+    await editLimit.click();
+    await editor.getByRole('textbox').fill('Two runs');
+    await button('Update preview').press('Enter');
+    assert(await editLimit.evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('Discard me');
+    await button('Cancel edit').press('Enter');
+    assert(await editLimit.evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('One run');
+    await button('Update preview').click();
+    assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
     await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
-    await button('Draft for review').evaluate(node => { node.click(); node.click(); });
+    const once = label.includes('-once-');
+    await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
     await composer.waitFor();
     const text = await composer.inputValue();
-    assert(text.includes('One check. No new spending.'), text);
+    assert.equal(text.startsWith('One task only:'), once);
+    assert(text.includes('One run') && !text.includes('Two runs') && !text.includes('Discard me'), text);
     assert.equal(text.split('Improve recognition').length, 2);
     assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
     assert.equal(goals.list(root, true).length, count);
