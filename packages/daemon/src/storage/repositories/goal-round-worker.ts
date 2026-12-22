@@ -132,6 +132,7 @@ export interface GoalQuestion {
 
 export interface GoalCardQuestion extends GoalQuestion {
   cardId: string | null;
+  actionable: number;
 }
 
 const QUESTION = `SELECT id, goal_id AS goalId, text, asked_at AS askedAt,
@@ -444,9 +445,12 @@ export class GoalRoundRows {
          )
          SELECT g.id, g.goal_id AS goalId, g.text, g.asked_at AS askedAt,
            g.answered_at AS answeredAt, g.answer, g.purpose, g.round_id AS roundId,
-           (SELECT c.id FROM chain c JOIN neo_questions n ON n.id = c.id
-             WHERE c.root = g.id AND n.replaced_by IS NULL LIMIT 1) AS cardId
-         FROM goal_questions g WHERE g.id IN (SELECT id FROM listed)
+           n.id AS cardId, (n.state = 'open' AND n.held_at IS NULL) IS TRUE AS actionable
+         FROM listed l JOIN goal_questions g ON g.id = l.id
+         LEFT JOIN neo_questions n ON n.id = (
+           SELECT c.id FROM chain c JOIN neo_questions q ON q.id = c.id
+           WHERE c.root = g.id AND q.replaced_by IS NULL LIMIT 1
+         )
          ORDER BY g.asked_at, g.id`
       )
       .all(goalId, since) as GoalCardQuestion[];

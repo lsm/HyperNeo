@@ -21003,11 +21003,43 @@
                   "type": "object"
                 },
                 "type": "array"
+              },
+              "summary": {
+                "additionalProperties": false,
+                "properties": {
+                  "next": {
+                    "additionalProperties": {},
+                    "propertyNames": {
+                      "type": "string"
+                    },
+                    "type": "object"
+                  },
+                  "reading": {
+                    "anyOf": [
+                      {
+                        "additionalProperties": {},
+                        "propertyNames": {
+                          "type": "string"
+                        },
+                        "type": "object"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "next",
+                  "reading"
+                ],
+                "type": "object"
               }
             },
             "required": [
               "accepted",
               "place",
+              "summary",
               "questions",
               "rounds",
               "steps"
