@@ -134,6 +134,35 @@ describe('goal.round.start job', () => {
     });
   }
 
+  test('a second concurrent edit leaves the retry to the queue without a prompt', async () => {
+    const { db, startJob, deps } = await setup();
+    try {
+      const brief = mock(async () => null);
+      await expect(runGoalRoundStart(startJob, { ...deps, brief })).rejects.toThrow('goal_changed');
+      expect(brief).toHaveBeenCalledTimes(2);
+      expect(deps.createSession).not.toHaveBeenCalled();
+      expect(deps.handoff).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
+  });
+
+  test('a withdrawal during a conflicting read skips the second read', async () => {
+    const { db, goal, startJob, deps } = await setup();
+    try {
+      const brief = mock(async () => {
+        new SessionGoalRepository(db).update(goal, { status: 'paused' }, Date.now());
+        return null;
+      });
+      await runGoalRoundStart(startJob, { ...deps, brief });
+      expect(brief).toHaveBeenCalledTimes(1);
+      expect(deps.createSession).not.toHaveBeenCalled();
+      expect(deps.handoff).not.toHaveBeenCalled();
+    } finally {
+      db.close();
+    }
+  });
+
   test('a pause while reading the brief prevents prompt delivery', async () => {
     const { db, goal, startJob, deps, roundId } = await setup();
     try {

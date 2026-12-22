@@ -117,7 +117,9 @@ export function registerSessionGoalOperations(
             { roundId },
             { source: 'internal' }
           );
-          const value = read.kind === 'completed' ? (read.value as { brief?: string }) : null;
+          const value =
+            read.kind === 'completed' ? (read.value as { brief?: string; reason?: string }) : null;
+          if (value?.reason?.startsWith('goal_changed:')) return null;
           if (!value?.brief) throw new Error(`goal.round.brief failed: ${JSON.stringify(read)}`);
           return value.brief;
         },
