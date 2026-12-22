@@ -12,6 +12,7 @@ export interface GoalRoundStartDeps {
   readonly rounds: GoalRoundRepository;
   readonly sessionExists: (sessionId: string) => boolean;
   readonly workspacePath?: (ownerSessionId: string | null) => string | undefined;
+  readonly releaseSession: (sessionId: string) => Promise<void>;
   readonly createSession: (params: CreateSessionParams) => Promise<string>;
   readonly brief: (roundId: string) => Promise<string>;
   readonly handoff: (args: Omit<MailboxHandoffArgs, 'jobQueue'>) => Promise<MailboxHandoffOutcome>;
@@ -35,7 +36,10 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
         ...(thinkingLevel ? { thinkingLevel } : {}),
       },
     });
-  await deps.rounds.link(roundId, roundId);
+  if (!(await deps.rounds.link(roundId, roundId))) {
+    await deps.releaseSession(roundId);
+    return { roundId, skipped: true };
+  }
   const content = fillPrompt(GOAL_ROUND, {
     round_id: roundId,
     brief: await deps.brief(roundId),

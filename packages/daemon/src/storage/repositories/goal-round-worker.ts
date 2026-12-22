@@ -349,15 +349,16 @@ export class GoalRoundRows {
     };
   }
 
-  link(roundId: string, sessionId: string): void {
+  link(roundId: string, sessionId: string): boolean {
     const row = this.db
       .prepare(
         'UPDATE goal_rounds SET session_id = ? WHERE id = ? AND ended_at IS NULL RETURNING goal_id AS goalId'
       )
       .get(sessionId, roundId) as { goalId: string } | null;
-    if (!row) return;
+    if (!row) return false;
     markGoalActivity(this.db, row.goalId);
     this.changes?.notifyChange('activity_marks');
+    return true;
   }
 
   openLinked(): { id: string; sessionId: string }[] {

@@ -160,6 +160,14 @@ export class SessionGoalRepository {
           ...completedAt,
           goal.id
         );
+      if (patch.status && patch.status !== 'active') {
+        this.db
+          .prepare(
+            `UPDATE goal_rounds SET ended_at = ?, outcome = 'none', note = ?
+             WHERE goal_id = ? AND ended_at IS NULL AND session_id IS NULL`
+          )
+          .run(now, `Goal ${patch.status} before dispatch.`, goal.id);
+      }
       if (keys.length) {
         const detail = { ...patch };
         if (detail.doneTest === goal.doneTest) delete detail.doneTest;
