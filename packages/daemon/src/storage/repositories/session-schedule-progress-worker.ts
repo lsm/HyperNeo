@@ -42,12 +42,12 @@ class SessionScheduleProgress {
   }
 
   dispatchCurrent(id: string, jobId: string, claimToken: string | null) {
-    const schedule = this.get(id);
-    if (schedule?.status !== 'active' || schedule.pendingJobId !== jobId) return false;
-    const jobs = new JobQueueRepository(this.db);
-    return claimToken === null
-      ? jobs.getJob(jobId)?.status === 'pending'
-      : jobs.isClaimCurrent(jobId, claimToken);
+    return new SessionScheduleRepository(this.db).dispatchCurrent(
+      new JobQueueRepository(this.db),
+      id,
+      jobId,
+      claimToken
+    );
   }
 
   access(id: string) {

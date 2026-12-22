@@ -118,6 +118,23 @@ export class SessionScheduleRunWriter {
     return startRun(this.schedules, id, job, now);
   }
 
+  skip(
+    schedule: SessionSchedule,
+    outcome: string,
+    jobId: string,
+    claimToken: string | null,
+    now: number
+  ): boolean {
+    if (!this.schedules.dispatchCurrent(this.jobs, schedule.id, jobId, claimToken)) return false;
+    return this.finish({
+      schedule,
+      outcome,
+      digest: schedule.factsDigest,
+      messageId: schedule.lastMessageId,
+      now,
+    });
+  }
+
   finish(run: Finish): boolean {
     return finishRun(this.schedules, this.jobs, run);
   }
@@ -148,5 +165,5 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
   'session.schedule.run.write',
   'write',
   SessionScheduleRunWriter,
-  ['start', 'finish', 'progress', 'remove'] as const
+  ['start', 'skip', 'finish', 'progress', 'remove'] as const
 );

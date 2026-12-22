@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
+import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
 import type { WorkRef, WorkStatus } from '../drivers/types.ts';
@@ -49,12 +50,21 @@ function targetSkip(status: ScheduleTargetStatus, waitProbe: boolean, alwaysFire
 
 export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const { scheduler } = deps;
-  const finish = async (
+  const skipRun = async (
+    job: Job,
     schedule: SessionSchedule,
     outcome: string
   ): Promise<{ reason: Outcome }> => {
-    await scheduler.finishRun(schedule, outcome);
-    return { reason: { outcome } };
+    const saved = await gatewayFor(scheduler.db).call(
+      sessionScheduleRunWrites,
+      'skip',
+      schedule,
+      outcome,
+      job.id,
+      job.claimToken,
+      Date.now()
+    );
+    return { reason: { outcome: saved ? outcome : 'superseded' } };
   };
   return (superpipe({})('sessionSchedule.fire') as PipelineAPI)
     .input(['job'])
@@ -67,29 +77,29 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
-      async (schedule: SessionSchedule): Promise<Gate<Run>> => {
+      async (schedule: SessionSchedule, job: Job): Promise<Gate<Run>> => {
         if (schedule.sourceKind !== 'wait_probe') return { value: { schedule } };
         const facts = await scheduler.facts(schedule);
-        if (!facts) return finish(schedule, 'source_gone');
-        if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
+        if (!facts) return skipRun(job, schedule, 'source_gone');
+        if (facts === 'not_due') return skipRun(job, schedule, 'skipped_not_due');
         return { value: { schedule, probeFacts: facts } };
       },
-      'run',
+      ['run', 'job'],
       'result:run'
     )
     .pipe(
-      async (run: Run): Promise<Gate<Run>> => {
+      async (run: Run, job: Job): Promise<Gate<Run>> => {
         const { schedule } = run;
         const status = await deps.status(schedule.target);
         const alwaysFire = scheduler.source(schedule.sourceKind)?.alwaysFire;
         const skip = targetSkip(status, schedule.sourceKind === 'wait_probe', alwaysFire);
-        return skip ? finish(schedule, skip) : { value: run };
+        return skip ? skipRun(job, schedule, skip) : { value: run };
       },
-      'run',
+      ['run', 'job'],
       'result:run'
     )
     .pipe(
-      async ({ schedule, probeFacts }: Run): Promise<Gate<Delivery>> => {
+      async ({ schedule, probeFacts }: Run, job: Job): Promise<Gate<Delivery>> => {
         const source = scheduler.source(schedule.sourceKind);
         if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
         const limit = source.dailyRunLimit?.(schedule.sourceId) ?? null;
@@ -102,7 +112,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
                 Date.now() - 86_400_000
               );
         if (limit !== null && day && day.fired >= limit) {
-          if (day.noticed) return finish(schedule, 'skipped_budget');
+          if (day.noticed) return skipRun(job, schedule, 'skipped_budget');
           return {
             value: {
               schedule,
@@ -113,15 +123,15 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
           };
         }
         const facts = probeFacts ?? (await scheduler.facts(schedule));
-        if (!facts) return finish(schedule, 'source_gone');
-        if (facts === 'not_due') return finish(schedule, 'skipped_not_due');
+        if (!facts) return skipRun(job, schedule, 'source_gone');
+        if (facts === 'not_due') return skipRun(job, schedule, 'skipped_not_due');
         const nudge = facts.digest === schedule.factsDigest;
         if (nudge && limit === null && !source.alwaysFire) {
           const quiet = { ...schedule, dueCount: schedule.dueCount + 1 };
-          return finish(quiet, 'skipped_unchanged');
+          return skipRun(job, quiet, 'skipped_unchanged');
         }
         const text = await source.message(schedule.sourceId, { summary: facts.summary, nudge });
-        if (text === null) return finish(schedule, 'source_gone');
+        if (text === null) return skipRun(job, schedule, 'source_gone');
         return {
           value: {
             schedule,
@@ -133,7 +143,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
           },
         };
       },
-      'run',
+      ['run', 'job'],
       'result:run'
     )
     .pipe(
@@ -151,14 +161,10 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       'result:run'
     )
     .pipe(
-      async ({
-        schedule,
-        outcome,
-        digest,
-        text,
-        wakeUpdate,
-        expiresAt,
-      }: Delivery): Promise<Outcome> => {
+      async (
+        { schedule, outcome, digest, text, wakeUpdate, expiresAt }: Delivery,
+        job: Job
+      ): Promise<Outcome> => {
         const occurrence =
           schedule.cadence.kind === 'once' ? schedule.cadence.at : schedule.nextRunAt;
         const messageId = `schedule:${schedule.id}:${occurrence}`;
@@ -175,7 +181,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const delivery = bound
           ? await (deliver ?? deps.deliver)(schedule, messageId, text, expiresAt, wakeUpdate)
           : 'unconfirmed';
-        if (delivery === 'target_gone') return (await finish(schedule, 'target_gone')).reason;
+        if (delivery === 'target_gone') return (await skipRun(job, schedule, 'target_gone')).reason;
         if (delivery === 'unconfirmed')
           return {
             outcome: (await scheduler.finishRun(
@@ -193,7 +199,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             : 'superseded',
         };
       },
-      'run',
+      ['run', 'job'],
       'run'
     )
     .endAsync('run') as (job: Job) => Promise<Outcome>;

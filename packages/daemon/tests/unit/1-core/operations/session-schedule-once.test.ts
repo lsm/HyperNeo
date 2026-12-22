@@ -172,6 +172,37 @@ describe('one-shot reminder cadence', () => {
     expect(scheduler.repo.listRuns(id, 10)).toHaveLength(1);
   });
 
+  test('a stale busy result cannot replace the new claim with a retry', async () => {
+    const at = now + 60_000;
+    const created = await create(at);
+    const id: string = created.schedule.id;
+    now = at;
+    const [first] = jobs.dequeue('sessionSchedule.fire');
+    expect(first.claimToken).toBeTruthy();
+    let current = first;
+    const dispatch = createSessionScheduleFire({
+      scheduler,
+      status: async () => {
+        if (current !== first) return 'done';
+        expect(jobs.requeue(first.id, now, first.claimToken)).toBeTruthy();
+        [current] = jobs.dequeue(first.queue);
+        return 'running';
+      },
+      deliver: async (_schedule, messageId) => {
+        sent.push(messageId);
+      },
+    });
+
+    expect(await dispatch(first)).toEqual({ outcome: 'superseded' });
+    expect(current.claimToken).not.toBe(first.claimToken);
+    expect(scheduler.repo.get(id)).toMatchObject({ pendingJobId: first.id, nextRunAt: at });
+    expect(pending(id)).toEqual([first.id]);
+    expect(scheduler.repo.listRuns(id, 10)).toEqual([]);
+    expect(await dispatch(current)).toEqual({ outcome: 'fired' });
+    expect(sent).toEqual([`schedule:${id}:${at}`]);
+    expect(scheduler.repo.listRuns(id, 10)).toMatchObject([{ outcome: 'fired' }]);
+  });
+
   test('a time in the past is refused', async () => {
     expect(await create(now - 1)).toEqual({
       ok: false,
