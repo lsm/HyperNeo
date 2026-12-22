@@ -641,6 +641,49 @@ describe('NeoGoals refresh', () => {
     expect(reads('goal.state.get')).toBe(1);
   });
 
+  it.each(['goal', 'card'])('keeps a retired card hidden when %s finishes first', async (first) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    render(<NeoGoals sessionId="root" />);
+    const open = cards['card-venue-reopened']!;
+    await screen.findByText(open.text);
+    const goal = Promise.withResolvers<void>();
+    const card = Promise.withResolvers<void>();
+    const read = request.getMockImplementation()!;
+    let count = 0;
+    request.mockImplementation(async (...args) => {
+      const result = await read(...args);
+      if (args[1].name === 'neo.matter.read') {
+        count++;
+        if (count === 1) await goal.promise;
+        if (count === 2) await card.promise;
+      }
+      return result;
+    });
+    goals = goals.map((g) => (g.id === 'offsite' ? { ...g, title: 'New venue' } : g));
+    await act(async () =>
+      hubEvents.get('work.activity')?.({
+        from: 'a',
+        cursor: 'b',
+        events: [],
+        marks: [{ kind: 'goal.changed', goalId: 'offsite', at: 1 }],
+      })
+    );
+    await waitFor(() => expect(count).toBe(1));
+    cards[open.id] = { ...open, state: 'answered' };
+    try {
+      await act(async () => hubEvents.get('neo.changed')?.({}));
+      await waitFor(() => expect(count).toBe(2));
+      await act(async () => (first === 'goal' ? goal : card).resolve());
+      await act(async () => (first === 'goal' ? card : goal).resolve());
+      await screen.findByText('New venue');
+      await waitFor(() => expect(screen.queryByText(open.text)).toBeNull());
+      expect(count).toBe(3);
+    } finally {
+      cards[open.id] = open;
+    }
+  });
+
   it('re-reads only the cards on neo.changed', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     await follow(['goal']);
