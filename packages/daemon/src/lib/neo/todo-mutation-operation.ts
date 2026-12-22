@@ -24,7 +24,6 @@ import { neoTodoRouting } from './pack-selection.ts';
 import { getDataDir } from '../data-dir.ts';
 import { planDesktopTodoTarget } from './todo-add-operation.ts';
 import { isNeoHelper } from './session-policy.ts';
-import { livePlanSteps } from './todo-follow-up.ts';
 import { neoEvidencePathRefusal } from './core-todo-checks.ts';
 import {
   type NeoWorkerFolder,
@@ -128,8 +127,6 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
         if (request.kind !== 'done') return request;
         const todo = await deps.gateway.call(neoTodoReads, 'getTodo', request.todoId);
         if (!todo?.plan || !['todo', 'doing', 'blocked'].includes(todo.state)) return request;
-        const family = await deps.gateway.call(neoTodoReads, 'listFamilyTodos', todo.askId);
-        if (livePlanSteps(todo.id, family).length) return request;
         const pack = deps.packs().find((entry) => entry.id === todo.check?.pack);
         return pack && pack.readFacts && pack.judge
           ? {
@@ -185,9 +182,16 @@ function buildTodoMutation(deps: Dependencies, pipeline: ReturnType<SuperPipeFac
       'held'
     )
     .pipe(
-      (plan: Plan, held: NeoTodoCheckResult | null) =>
-        requireNeoTodoCheckUnmet(plan, held, plan.todo.startedAt),
-      ['outcome', 'held'],
+      (plan: Plan, held: NeoTodoCheckResult | null, input: Input) =>
+        input.kind === 'edit' &&
+        input.addUrls &&
+        !input.check &&
+        plan.patch.check &&
+        held?.canPinPlanUrl &&
+        ['todo', 'doing', 'blocked'].includes(plan.todo.state)
+          ? { value: plan }
+          : requireNeoTodoCheckUnmet(plan, held, plan.todo.startedAt),
+      ['outcome', 'held', 'input'],
       'result:outcome'
     )
     .pipe(

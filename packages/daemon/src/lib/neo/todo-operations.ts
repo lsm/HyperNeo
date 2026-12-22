@@ -677,6 +677,8 @@ export function requireNeoHoldCardClear(
 }
 
 export function planNeoTodoEdit(todo: NeoTodo, input: EditPlan, now = Date.now()): Gate<TodoPlan> {
+  if (todo.plan && input.done && (input.check || input.addUrls))
+    return fail('plan_check_edit_with_done: edit the plan check before marking the plan done.');
   const restore = todo.state === 'removed' && !!input.target;
   if (todo.state === 'removed' && !restore) return fail('todo_removed: this todo was removed.');
   if (restore && input.done)

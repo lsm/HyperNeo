@@ -398,8 +398,8 @@ export class CodingTodoPrRepository {
     return gatewayFor(this.db).call(codingTodoPrReads, 'planUrls', todo);
   }
 
-  planUrls(todo: NeoTodo): string[] {
-    const { required, replacements } = codingCheckPrs(todo, this.prs(todo.id));
+  planUrls(todo: NeoTodo, recorded = this.prs(todo.id)): string[] {
+    const { required, replacements } = codingCheckPrs(todo, recorded);
     const { live } = selectCheckedPrs(required, replacements);
     const named = codingNamedPrKeys(todo);
     const urls = named.map((url) =>
@@ -408,22 +408,25 @@ export class CodingTodoPrRepository {
     return [...live.map((pr) => pr.url), ...urls.filter((url) => url !== null)];
   }
 
-  planFacts(todo: NeoTodo) {
-    const urls = this.planUrls(todo);
+  planFacts(todo: NeoTodo, recorded = this.prs(todo.id), urls = this.planUrls(todo, recorded)) {
     const url = urls.length === 1 ? codingPrKey(urls[0]) : null;
     const pr = url && parsePrUrl(url);
     if (!url || !pr) return null;
     const ledger = new CodingPrLedgerRepository(this.db);
     const repo = ledger.canonicalRepo(`${pr.owner}/${pr.repo}`);
-    const { health, policy } = ledger.pollContext(repo);
+    const { watched, health, policy } = ledger.pollContext(repo);
+    const row = watched ? ledger.prRow(repo, Number(pr.number)) : null;
+    const recordedMerge = recorded.find(
+      (entry) => codingPrKey(entry.url) === url && entry.state === 'MERGED'
+    );
+    const merged =
+      ledger.mergedHead(url) ?? recordedMerge?.head ?? (row?.state === 'merged' ? row.head : null);
     return {
       url,
-      merged: ledger.mergedHead(url),
-      row: ledger
-        .list()
-        .find(
-          (entry) => entry.repo.toLowerCase() === repo.toLowerCase() && entry.number === +pr.number
-        ),
+      merged: recorded.some((entry) => entry.state === 'OPEN' && codingPrKey(entry.url) !== url)
+        ? null
+        : (merged ?? null),
+      row,
       health,
       policy,
     };
@@ -495,19 +498,26 @@ export class CodingTodoPrRepository {
   }
 
   readPlanRevision(todo: NeoTodo) {
-    return gatewayFor(this.db).call(codingTodoPrReads, 'planRevision', todo);
+    return gatewayFor(this.db)
+      .call(codingTodoPrReads, 'planRevision', todo)
+      .then(({ revision }) => revision);
   }
 
-  planRevision(todo: NeoTodo): string | null {
-    if (todo.check?.kind !== 'pr_merged') return '';
-    const urls = this.planUrls(todo).toSorted();
+  planRevision(todo: NeoTodo): { revision: string | null; merged: boolean } {
+    if (todo.check?.kind !== 'pr_merged') return { revision: '', merged: false };
+    const recorded = this.prs(todo.id);
+    const urls = this.planUrls(todo, recorded).toSorted();
+    const merged = this.planFacts(todo, recorded, urls)?.merged;
+    if (merged) return { revision: merged, merged: true };
     const ledger = new CodingPrLedgerRepository(this.db);
     const heads = urls.map((url) => ledger.mergedHead(url) ?? this.stageFacts.readHead(url)?.head);
-    return !heads.length || heads.some((head) => !head)
-      ? null
-      : heads.length === 1
-        ? heads[0]!
-        : JSON.stringify(heads);
+    const revision =
+      !heads.length || heads.some((head) => !head)
+        ? null
+        : heads.length === 1
+          ? heads[0]!
+          : JSON.stringify(heads);
+    return { revision, merged: false };
   }
 
   readOpenPr(todoId: string): Promise<string | null> {
@@ -839,7 +849,7 @@ export function createCodingTodoPolicy(
   return {
     writerAdd: true,
     planConsentNeeded: (todo) => repo.planConsentNeeded?.(todo) ?? false,
-    planRevision: (todo) => (repo.planRevision ? repo.planRevision(todo) : null),
+    planRevision: (todo) => repo.planRevision?.(todo) ?? { revision: null, merged: false },
     repository,
     doneWhen: codingTodoDoneWhen,
     addUrls: (todo, urls) =>
@@ -938,7 +948,7 @@ export function createCodingTodoPack(
   readDeployed?: (repo: string, sha: string) => Promise<NeoTodoCheckResult>,
   readReviews?: (check: NeoTodoCheck) => Promise<readonly CodingReview[] | null>
 ): NeoTodoPack & NeoTodoFactJudge<CodingTodoFacts | null> {
-  type CheckTarget = Pick<NeoTodo, 'id' | 'check'>;
+  type CheckTarget = Pick<NeoTodo, 'id' | 'check' | 'plan'>;
   const readFacts = async (todo: CheckTarget, persist = true): Promise<CodingTodoFacts | null> => {
     if (todo.check && todo.check.pack !== 'coding') return null;
     if (todo.check?.kind === 'pr_approved')
@@ -987,7 +997,15 @@ export function createCodingTodoPack(
     const facts = await readFacts(todo, persist);
     if (!facts) return null;
     if (facts.incomplete) return todo.check ? { done: false, evidence: null } : null;
-    return checked(todo, facts);
+    const result = checked(todo, facts);
+    return !persist &&
+      todo.plan &&
+      todo.check?.kind === 'pr_merged' &&
+      result?.done &&
+      codingNamedPrKeys(todo).length === 1 &&
+      facts.prs.filter((pr) => pr.state !== 'CLOSED').length === 1
+      ? { ...result, canPinPlanUrl: true as const }
+      : result;
   };
   return {
     readFacts,

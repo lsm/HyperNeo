@@ -28,6 +28,7 @@ export type PlanFacts = {
   todo: NeoTodo;
   plan: boolean;
   managed?: boolean;
+  merged?: boolean;
   steps: readonly NeoTodo[];
   cards: readonly NeoQuestion[];
   subject?: NeoPlanSubject | null;
@@ -300,7 +301,7 @@ export function currentPlanCheck(facts: PlanFacts): boolean {
     !('legacy' in check) &&
     check.verdict !== 'fail' &&
     samePlanSteps(check.stepIds, steps) &&
-    (!check.subject || matchesPlanSubject(check.subject, subject))
+    (check.subject ? matchesPlanSubject(check.subject, subject) : !facts.merged)
   );
 }
 
@@ -327,7 +328,7 @@ function neoLivePlanGap(
   if (through === 'steps') return null;
   if (!currentPlanCheck(facts)) return 'plan_check_missing';
   if (through === 'check') return null;
-  return signedPlanCard(facts) ? null : 'plan_signoff_missing';
+  return signedPlanCard(facts, facts.merged) ? null : 'plan_signoff_missing';
 }
 
 function signedPlanCard(facts: PlanFacts, requireSubject = false): boolean {
@@ -580,6 +581,7 @@ export function neoPlanCompletion(facts: PlanFacts | null, judgement: NeoTodoJud
     reason &&
     facts.managed &&
     facts.subject &&
+    (facts.merged || !facts.steps.length) &&
     judgement.state === 'done' &&
     judgement.completesStandalonePlan
   )

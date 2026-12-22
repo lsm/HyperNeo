@@ -216,7 +216,6 @@ export function createCodingPack(deps: {
     if (!plan) return { reason: 'design_pr_missing' };
     const { url, merged, row, health, policy } = plan;
     if (merged) return { ready: true, revision: merged, merged: true };
-    if (row?.state === 'merged') return { ready: true, revision: row.head, merged: true };
     if (row?.state === 'closed') return { reason: 'design_pr_closed', terminal: true };
     if (
       !row ||

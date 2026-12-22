@@ -36,6 +36,7 @@ export interface NeoPackBrief {
 export interface NeoTodoCheckResult {
   done: boolean;
   evidence: string | null;
+  canPinPlanUrl?: true;
   failed?: string;
   blocked?: { reason: string; nextAction: string };
 }
@@ -97,7 +98,7 @@ export interface NeoTodoPack {
     breakdownBrief?(todo: NeoTodo, revision: string): string | Promise<string>;
   };
   planConsentNeeded?(todo: NeoTodo): boolean;
-  planRevision?(todo: NeoTodo): string | null;
+  planRevision?(todo: NeoTodo): { revision: string | null; merged: boolean };
   planFacts?(todo: NeoTodo, steps: readonly NeoTodo[]): Promise<string | null>;
   check(todo: NeoTodo, context?: { readOnly: true }): Promise<NeoTodoCheckResult | null>;
   checkStandalone?(check: NeoTodoCheck, questionId: string): Promise<NeoTodoCheckResult | null>;

@@ -68,7 +68,13 @@ function setup(
   const read = async (urls: readonly string[]): Promise<NeoWorkPr[]> =>
     urls.map((item) => {
       const n = Number(item.split('/').pop());
-      return { url: item, state: states.get(n) ?? 'OPEN', checks: 'passing', review: 'none' };
+      return {
+        url: item,
+        state: states.get(n) ?? 'OPEN',
+        checks: 'passing',
+        review: 'none',
+        head: 'a'.repeat(40),
+      };
     });
   const repo = new CodingTodoPrRepository(db);
   const todos = createCodingTodoPack(repo, read);
@@ -354,6 +360,89 @@ describe('coding todo PR ownership through add and edit', () => {
     check: { pack: 'coding', kind: 'pr_merged', params: { urls } },
     instruction: 'Land the fix',
     named: null,
+  });
+  test('recovers the merged revision without releasing its unsigned implementation steps', async () => {
+    const { db, store, wired, coding } = setup(undefined, true);
+    try {
+      const plan = store.addTodo('plan', 'ask', { ...draft(), plan: true }, 1);
+      const step = store.addTodo('step', 'ask', { ...draft([url(2)]), dependsOn: [plan.id] }, 2);
+      expect(await wired('neo.todo.edit', { todoId: plan.id, addUrls: [url(1)] })).toMatchObject({
+        ok: true,
+        todo: { check: { params: { urls: [url(1).toLowerCase()] } } },
+      });
+      const edited = store.getTodo(plan.id)!;
+      await coding.todos.readFacts(edited);
+      expect(store.planFacts(edited)).toMatchObject({
+        merged: true,
+        managed: false,
+        subject: { revision: 'a'.repeat(40) },
+      });
+      expect(await wired('neo.todo.done', { todoId: plan.id })).toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(/^plan_check_missing:/),
+      });
+      expect(store.getTodo(plan.id)?.state).toBe('todo');
+      expect(store.getTodo(step.id)?.dependsOn).toEqual([plan.id]);
+    } finally {
+      db.close();
+    }
+  });
+
+  test('does not fail an unsigned plan with a merged design and another open revision', async () => {
+    const { db, store, runner, repo } = setup(undefined, true);
+    try {
+      const plan = store.addTodo('plan', 'ask', { ...draft([url(1)]), plan: true }, 1);
+      store.addTodo('step', 'ask', { ...draft(), dependsOn: [plan.id] }, 2);
+      repo.record(
+        plan.id,
+        [
+          { url: url(1), state: 'MERGED', checks: 'passing', review: 'none', head: 'a'.repeat(40) },
+          { url: url(2), state: 'OPEN', checks: 'passing', review: 'none', head: 'b'.repeat(40) },
+        ],
+        3
+      );
+      const result = await runner.recompute(plan, {}, 4, {
+        state: 'done',
+        evidence: '#1 merged',
+        completesStandalonePlan: true,
+      });
+      expect(result.state).not.toBe('done');
+      expect(store.getTodo(plan.id)?.blockedBy).not.toBe('failure');
+    } finally {
+      db.close();
+    }
+  });
+
+  test('rejects adding an open PR and completing the plan in one edit', async () => {
+    const { db, store, wired } = setup(undefined, true);
+    try {
+      const plan = store.addTodo('plan', 'ask', { ...draft([url(1)]), plan: true }, 1);
+      expect(
+        await wired('neo.todo.edit', {
+          todoId: plan.id,
+          addUrls: [url(2)],
+          done: 'met',
+          evidence: 'The original PR merged',
+        })
+      ).toMatchObject({ ok: false, reason: expect.stringMatching(/^plan_check_edit_with_done:/) });
+      expect(store.getTodo(plan.id)).toMatchObject({ state: 'todo', check: plan.check });
+    } finally {
+      db.close();
+    }
+  });
+
+  test('keeps the plan gated while a design PR is still open', async () => {
+    const { db, store, wired } = setup(undefined, true);
+    try {
+      const plan = store.addTodo('plan', 'ask', { ...draft([url(1), url(2)]), plan: true }, 1);
+      store.addTodo('step', 'ask', { ...draft(), dependsOn: [plan.id] }, 2);
+      expect(await wired('neo.todo.done', { todoId: plan.id })).toMatchObject({
+        ok: false,
+        reason: expect.stringMatching(/^plan_check_missing:/),
+      });
+    } finally {
+      db.close();
+    }
   });
   test('refuses a duplicate of a live PR on the same ask', async () => {
     const { db, store, call } = setup();
