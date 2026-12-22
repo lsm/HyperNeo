@@ -30,7 +30,7 @@ export async function withMatterSettlement<T>(
   }
 }
 
-type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef'>;
+type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef' | 'mandateRev'>;
 
 const preview = z.object({
   destination: z.object({ kind: z.literal('existing'), matterId: z.string() }),
@@ -73,6 +73,7 @@ function approvedOutcomeProblem(
     problem =
       confirmedBytes &&
       draft.mandateRef === path &&
+      draft.mandateRev?.trim() &&
       destination.matterId === askId &&
       fields.title === draft.title &&
       fields.doneTest === draft.doneTest

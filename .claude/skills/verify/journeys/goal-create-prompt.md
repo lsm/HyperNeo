@@ -36,4 +36,7 @@ same goal with that revision and one round. Inspect `mandate` in the receipt.
 This exercises the normal approval path in an isolated home. It does not
 test browser rendering or enforce the mandate at worker dispatch.
 
-After confirming ten invoices, submit a changed finish condition of twenty. Expect `goal_preview_changed`, no goal, and the original proposal still usable.
+After confirming ten invoices, submit a changed finish condition of twenty.
+Try the original condition with the saved revision omitted, too. Expect
+`goal_preview_changed` in both cases, no goal, and the original proposal
+still usable with its saved revision.
