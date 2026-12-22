@@ -66,11 +66,26 @@ async function readCards(state: GoalState) {
   return cards.filter((card) => card !== null);
 }
 
-async function readRows(sessionId: string): Promise<GoalRow[]> {
+async function readGoals(sessionId: string, linkedId?: string) {
+  if (linkedId) {
+    const result = await invokeOperation<
+      { accepted: true; goal: SessionGoal } | OperationRejection
+    >(await connectionManager.getHub(), 'goal.session.get', {
+      ownerSessionId: sessionId,
+      goalId: linkedId,
+    });
+    if (result.accepted || result.reason !== 'goal_not_found')
+      return [requireAccepted(result).goal];
+  }
   const { goals } = await read<{ goals: SessionGoal[] }>('goal.session.list', {
     ownerSessionId: sessionId,
     includeClosed: true,
   });
+  return goals;
+}
+
+async function readRows(sessionId: string, linkedId?: string): Promise<GoalRow[]> {
+  const goals = await readGoals(sessionId, linkedId);
   return Promise.all(
     goals.map(async (goal) => {
       const state = await read<GoalState>('goal.state.get', { goalId: goal.id });
@@ -638,6 +653,7 @@ function GoalList({
   const [rows, setRows] = useState<GoalRow[]>([]);
   const returnId = useRef<string | null>(null);
   const [selected, setSelected] = useState<string | null>(initialGoalId ?? null);
+  const linkedId = selected === initialGoalId ? initialGoalId : undefined;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
@@ -653,7 +669,7 @@ function GoalList({
     read: async () => {
       setError('');
       try {
-        return { source: shown.current, next: await readRows(sessionId) };
+        return { source: shown.current, next: await readRows(sessionId, linkedId) };
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t('goals.failed'));
         setLoading(false);
@@ -721,6 +737,10 @@ function GoalList({
         <GoalPage
           row={page}
           onBack={() => {
+            if (linkedId) {
+              show([]);
+              setLoading(true);
+            }
             returnId.current = page.goal.id;
             setSelected(null);
             setVersion((value) => value + 1);

@@ -37,3 +37,7 @@ From Inbox, press Enter on View goal. Check the linked detail ID and title
 focus. Press Enter on Back to goals. Without switching tabs, verify both
 goals are visible and the linked goal has keyboard focus, including the
 archived goal inside the expanded Finished group on a narrow screen.
+
+Repeat with `matter-link-other-n2`. The linked goal belongs to a separate
+session. View goal must still open it by ID. Back must show exactly the two
+original goals without adding the linked goal to this session's list.
