@@ -59,7 +59,6 @@ try {
   });
   console.log('stale=refused build=matched aborted=true unauthorized_clicks=0');
   if (process.platform === 'win32') {
-    await windowsStops();
     await windowsInput();
   }
 } finally {
@@ -109,6 +108,7 @@ async function windowsInput() {
     );
     const app = resolved.result.value.bundle_id;
     assert.match(app, /^windows\.[0-9]+\.[0-9]+$/);
+    await windowsStops(app, args);
     process.env.HYPERNEO_DATA_DIR = root;
     const { resolveDesktopApps } = await import('../../daemon/src/lib/desktop/app-scope.ts');
     assert.ok('value' in (await resolveDesktopApps([app])));
@@ -191,7 +191,7 @@ async function windowsInput() {
   }
 }
 
-async function windowsStops() {
+async function windowsStops(app: string, args: Record<string, unknown>) {
   const dir = join(root, 'stops');
   mkdirSync(dir);
   const exe = join(dir, 'control.exe');
@@ -222,6 +222,40 @@ async function windowsStops() {
         );
         assert.equal(result.result.reason, 'desktop_not_enabled');
         assert.equal(result.result.dispatched, false);
+        writeFileSync(join(dir, 'input-mode'), '');
+        const scoped = { ...request, apps: [app], worker: 'input' };
+        const read = await ask(dir, { ...scoped, tool: 'get_window_state', arguments: args });
+        assert.equal(JSON.parse(read ?? 'null').result.decision, 'allowed');
+        const events = watch(dir);
+        try {
+          const started = new Promise<void>((resolve, reject) => {
+            events.on('error', reject);
+            events.on('change', () => {
+              if (existsSync(join(dir, 'sent'))) resolve();
+            });
+          });
+          const input = ask(
+            dir,
+            {
+              ...scoped,
+              callId: 'press',
+              tool: 'click',
+              arguments: { ...args, element_token: 's00000001:1', ui_tree_revision: 1 },
+            },
+            10000
+          );
+          await Promise.race([
+            started,
+            input.then(() => assert.fail('click never reached driver')),
+          ]);
+          const stop = await ask(dir, { action: 'stop', worker: 'input' }, 6000);
+          assert.equal(JSON.parse(stop ?? 'null')?.result.state, 'stopped');
+          assert.ok(existsSync(join(dir, 'closed')), 'stop acknowledged before driver shutdown');
+          await input;
+          console.log('active input closed before stop confirmation');
+        } finally {
+          events.close();
+        }
         continue;
       }
       const watcher = watch(dir);
