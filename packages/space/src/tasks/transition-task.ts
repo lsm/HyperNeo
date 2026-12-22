@@ -1,28 +1,31 @@
-import type { TaskMutationDenial } from './mutation-denial.ts';
+import type { TaskMutationDenial } from '../../../daemon/src/lib/tasks/mutation-denial.ts';
 import type { SpaceTask, SpaceTaskStatus, UpdateSpaceTaskParams } from '@hyperneo/shared';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { DirectTaskExecutionRepository } from '../../storage/repositories/direct-task-execution-repository.ts';
-import { Logger } from '../logger.ts';
-import type { OperationCaller } from '../operations/registry.ts';
-import { guardTaskSlot } from './capacity.ts';
+import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
+import { guardTaskSlot } from '../../../daemon/src/lib/tasks/capacity.ts';
 import {
   type SpaceTaskManager,
   StaleTaskGuardError,
   staleTaskGuardRejection,
   type TaskTransitionExpectation,
-} from './task-manager.ts';
-import { decideSpaceTaskTransition } from './transition-decision.ts';
-import { awaitsWorkerHandoff } from './transitions.ts';
-import { createTransitionTaskOperation } from './transition-operation.ts';
-import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
-import { admitManagedSubmission, admitSubmission } from './submit-for-review.ts';
+} from '../../../daemon/src/lib/tasks/task-manager.ts';
+import { decideSpaceTaskTransition } from '../../../daemon/src/lib/tasks/transition-decision.ts';
+import { awaitsWorkerHandoff } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { createTransitionTaskOperation } from '../../../daemon/src/lib/tasks/transition-operation.ts';
+import type { DirectOutcomeAcknowledgement } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
+import {
+  admitManagedSubmission,
+  admitSubmission,
+} from '../../../daemon/src/lib/tasks/submit-for-review.ts';
 import {
   admitCancellation,
   admitManagedCancellation,
   type CancelPolicyContext,
 } from './cancel-task.ts';
-import type { TaskCompletion } from './complete-task.ts';
+import type { TaskCompletion } from '../../../daemon/src/lib/tasks/complete-task.ts';
 import {
   admitCaller,
   type Gate,
@@ -34,7 +37,7 @@ import {
   type SpaceTransitionAdmissionDependencies,
   type SpaceTransitionTaskInput,
   SpaceTransitionTaskInputSchema,
-} from './transition-task-admission.ts';
+} from '../../../daemon/src/lib/tasks/transition-task-admission.ts';
 
 const log = new Logger('SpaceTransitionTask');
 type In = SpaceTransitionTaskInput;

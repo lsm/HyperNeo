@@ -1,28 +1,31 @@
 import type { Session, Space, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import { createStandaloneTask } from '../../storage/tasks/create-task.ts';
-import { Logger } from '../logger.ts';
-import type { OperationCaller } from '../operations/registry.ts';
+import type { RunDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { createStandaloneTask } from '../../../daemon/src/storage/tasks/create-task.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import {
   createCreateTaskOperation,
   type CreatedTask,
   type CreateTaskRejection,
-} from './create-operation.ts';
-import type { SpaceTaskManager } from './task-manager.ts';
-import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+} from '../../../daemon/src/lib/tasks/create-operation.ts';
+import type { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
+import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 import {
   resolveCreatedBy,
   resolveCreateTaskTarget,
   type SpaceCreateTaskInput,
   SpaceCreateTaskInputSchema,
 } from './create-task-target.ts';
-import { requireActiveMetadataCallerSession, resolveMetadataSessionSpace } from './metadata.ts';
+import {
+  requireActiveMetadataCallerSession,
+  resolveMetadataSessionSpace,
+} from '../../../daemon/src/lib/tasks/metadata.ts';
 import {
   validateWorkflowSelection,
   type SetPreferredWorkflowDependencies,
-} from './set-preferred-workflow.ts';
+} from '../../../daemon/src/lib/tasks/set-preferred-workflow.ts';
 
 const log = new Logger('SpaceCreateTask');
 export interface SpaceCreateTaskDependencies extends SpaceMcpSessionPolicyContext {

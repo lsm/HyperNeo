@@ -22,7 +22,7 @@ For a full-source proof, add a disposable `.ts` file beneath
 baseline. Remove only that file and rerun; observe exit zero. Never commit it.
 
 Counting is lexical: every `getDatabase(` occurrence in non-test `.ts`/`.tsx`
-files under `packages/daemon/src`, including method declarations. It is a
+files under `packages/daemon/src` and `packages/space/src`, including method declarations. It is a
 regression ratchet toward a single DB writer, not proof of where calls run.
 CI compares the baseline with the same ref as the main-thread DB ratchet
 (`DB_RATCHET_BASE`).

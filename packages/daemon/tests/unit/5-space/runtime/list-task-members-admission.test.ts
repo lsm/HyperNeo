@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { admitTaskMember } from '../../../../src/lib/tasks/list-task-members.ts';
+import { admitTaskMember } from '../../../../../space/src/tasks/list-task-members.ts';
 
 test.each([
   [true, { value: 'task-1' }],

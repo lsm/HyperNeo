@@ -4,7 +4,7 @@ import {
   recoverTaskExecution,
   requireRecoveryExecutor,
   requireRecoveryTarget,
-} from '../../../../src/lib/tasks/recover-task-execution.ts';
+} from '../../../../../space/src/tasks/recover-task-execution.ts';
 
 const task: TaskCore = {
   id: 'task-1',
