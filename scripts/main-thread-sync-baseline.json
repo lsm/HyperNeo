@@ -164,7 +164,7 @@
     "io": 3
   },
   "packages/daemon/src/lib/file-manager.ts": {
-    "io": 4
+    "io": 2
   },
   "packages/daemon/src/lib/github/filter-config-manager.ts": {
     "db": 16
@@ -366,9 +366,6 @@
   },
   "packages/daemon/src/lib/session/space-session-reads.ts": {
     "db": 6
-  },
-  "packages/daemon/src/lib/settings-manager.ts": {
-    "io": 2
   },
   "packages/daemon/src/lib/short-id-allocator.ts": {
     "db": 4

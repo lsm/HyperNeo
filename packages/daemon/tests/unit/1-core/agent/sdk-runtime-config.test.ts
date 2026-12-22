@@ -418,87 +418,11 @@ describe('SDKRuntimeConfig', () => {
     });
   });
 
-  describe('getMcpServerStatus', () => {
-    it('should return empty array when query not active', async () => {
-      config = createConfig({ queryObject: null });
-
-      const result = await config.getMcpServerStatus();
-
-      expect(result).toEqual([]);
-    });
-
-    it('should return empty array when transport not ready', async () => {
-      config = createConfig({ firstMessageReceived: false });
-
-      const result = await config.getMcpServerStatus();
-
-      expect(result).toEqual([]);
-    });
-
-    it('should return MCP server status from SDK', async () => {
-      const mockStatus = [
-        { name: 'server1', status: 'connected' },
-        { name: 'server2', status: 'disconnected', error: 'Connection failed' },
-      ];
-      mcpServerStatusSpy.mockResolvedValue(mockStatus);
+  describe('refreshContextUsage', () => {
+    it('refreshes context via SDK getContextUsage()', async () => {
       config = createConfig();
 
-      const result = await config.getMcpServerStatus();
-
-      expect(result).toEqual(mockStatus);
-      expect(mcpServerStatusSpy).toHaveBeenCalled();
-    });
-
-    it('should return empty array when query has no mcpServerStatus method', async () => {
-      config = createConfig({ queryObject: {} as Query });
-
-      const result = await config.getMcpServerStatus();
-
-      expect(result).toEqual([]);
-    });
-
-    it('should return empty array and warn on error', async () => {
-      mcpServerStatusSpy.mockRejectedValue(new Error('MCP error'));
-      config = createConfig();
-
-      const result = await config.getMcpServerStatus();
-
-      expect(result).toEqual([]);
-      expect(mockLogger.warn).toHaveBeenCalledWith(
-        'Failed to get MCP server status:',
-        expect.any(Error)
-      );
-    });
-  });
-
-  describe('updateToolsConfig', () => {
-    it('should update session config in memory and DB', async () => {
-      config = createConfig();
-
-      const tools = { disabledTools: ['Read', 'Write'] };
-      const result = await config.updateToolsConfig(tools as Session['config']['tools']);
-
-      expect(result).toEqual({ success: true });
-      expect(mockSession.config.tools).toEqual(tools);
-      expect(updateSessionSpy).toHaveBeenCalledWith('test-session-id', {
-        config: mockSession.config,
-      });
-    });
-
-    it('does not restart query for non-MCP tool changes', async () => {
-      config = createConfig();
-
-      const tools = { disabledTools: ['Bash'] };
-      await config.updateToolsConfig(tools as Session['config']['tools']);
-
-      expect(restartQuerySpy).not.toHaveBeenCalled();
-    });
-
-    it('refreshes context via SDK getContextUsage() after tools update', async () => {
-      config = createConfig();
-
-      const tools = { disabledTools: ['Edit'] };
-      await config.updateToolsConfig(tools as Session['config']['tools']);
+      await config.refreshContextUsage();
 
       expect(getContextUsageSpy).toHaveBeenCalledTimes(1);
       expect(updateWithDetailedBreakdownSpy).toHaveBeenCalled();
@@ -511,7 +435,7 @@ describe('SDKRuntimeConfig', () => {
       );
     });
 
-    it('keeps tools-update capacity observations in the endpoint session scope', async () => {
+    it('keeps capacity observations in the endpoint session scope', async () => {
       clearModelsCache();
       const model = {
         id: 'claude-sonnet-4-6',
@@ -535,9 +459,7 @@ describe('SDKRuntimeConfig', () => {
       }));
       config = createConfig();
       try {
-        expect(await config.updateToolsConfig({ disabledTools: ['Edit'] })).toEqual({
-          success: true,
-        });
+        await config.refreshContextUsage();
         expect((await getModelInfo(model.id, 'global', model.provider))?.contextWindow).toBe(
           200_000
         );
@@ -552,10 +474,8 @@ describe('SDKRuntimeConfig', () => {
     it('skips context refresh when no live query handle', async () => {
       config = createConfig({ queryObject: null });
 
-      const tools = { disabledTools: ['Edit'] };
-      const result = await config.updateToolsConfig(tools as Session['config']['tools']);
+      await config.refreshContextUsage();
 
-      expect(result).toEqual({ success: true });
       expect(getContextUsageSpy).not.toHaveBeenCalled();
       expect(updateWithDetailedBreakdownSpy).not.toHaveBeenCalled();
     });
@@ -570,62 +490,18 @@ describe('SDKRuntimeConfig', () => {
         ...({ messageQueue: mqStub } as unknown as Partial<SDKRuntimeConfigContext>),
       });
 
-      const tools = { disabledTools: ['Edit'] };
-      await config.updateToolsConfig(tools as Session['config']['tools']);
+      await config.refreshContextUsage();
 
       expect(enqueueSpy).not.toHaveBeenCalled();
     });
 
-    it('should emit session.updated event', async () => {
-      config = createConfig();
-
-      const tools = { disabledTools: ['Write'] };
-      await config.updateToolsConfig(tools as Session['config']['tools']);
-
-      expect(emitSpy).toHaveBeenCalledWith('session.updated', {
-        sessionId: 'test-session-id',
-        source: 'config',
-        session: { config: mockSession.config },
-      });
-    });
-
-    it('swallows getContextUsage failures and still reports success', async () => {
+    it('swallows getContextUsage failures', async () => {
       getContextUsageSpy.mockRejectedValue(new Error('SDK error'));
       config = createConfig();
 
-      const tools = { disabledTools: ['Glob'] };
-      const result = await config.updateToolsConfig(tools as Session['config']['tools']);
+      await config.refreshContextUsage();
 
-      expect(result).toEqual({ success: true });
       expect(updateWithDetailedBreakdownSpy).not.toHaveBeenCalled();
-    });
-
-    it('should return error on failure', async () => {
-      updateSessionSpy.mockImplementation(() => {
-        throw new Error('DB error');
-      });
-      config = createConfig();
-
-      const tools = { disabledTools: ['Grep'] };
-      const result = await config.updateToolsConfig(tools as Session['config']['tools']);
-
-      expect(result).toEqual({ success: false, error: 'DB error' });
-      expect(mockLogger.error).toHaveBeenCalledWith(
-        'Failed to update tools config:',
-        expect.any(Error)
-      );
-    });
-
-    it('should handle non-Error throws', async () => {
-      updateSessionSpy.mockImplementation(() => {
-        throw 'string error';
-      });
-      config = createConfig();
-
-      const tools = { disabledTools: ['Bash'] };
-      const result = await config.updateToolsConfig(tools as Session['config']['tools']);
-
-      expect(result).toEqual({ success: false, error: 'Unknown error' });
     });
   });
 });

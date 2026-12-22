@@ -10,13 +10,6 @@ export interface FileInfo {
   mtime?: string;
 }
 
-export interface FileTree {
-  name: string;
-  path: string;
-  type: 'file' | 'directory';
-  children?: FileTree[];
-}
-
 const STAT_CONCURRENCY = 16;
 
 async function mapWithConcurrency<T, R>(
@@ -155,109 +148,6 @@ export class FileManager {
       if (entry.isDirectory()) {
         await this.walkDirectory(entryPath, files);
       }
-    }
-  }
-
-  async getFileTree(
-    dirPath: string = '.',
-    maxDepth: number = 3,
-    currentDepth: number = 0
-  ): Promise<FileTree> {
-    const absolutePath = this.validatePath(dirPath);
-
-    if (!existsSync(absolutePath)) {
-      throw new Error(`Path not found: ${dirPath}`);
-    }
-
-    const stats = await stat(absolutePath);
-    const name =
-      dirPath === '.'
-        ? this.workspacePath.split('/').pop() || 'workspace'
-        : dirPath.split('/').pop() || dirPath;
-
-    if (!stats.isDirectory()) {
-      return {
-        name,
-        path: dirPath,
-        type: 'file',
-      };
-    }
-
-    return this.buildDirectoryTree(absolutePath, dirPath, name, maxDepth, currentDepth);
-  }
-
-  private async buildDirectoryTree(
-    absolutePath: string,
-    dirPath: string,
-    name: string,
-    maxDepth: number,
-    currentDepth: number
-  ): Promise<FileTree> {
-    const tree: FileTree = {
-      name,
-      path: dirPath,
-      type: 'directory',
-      children: [],
-    };
-
-    if (currentDepth >= maxDepth) {
-      return tree;
-    }
-
-    const entries: FileInfo[] = [];
-    const dirEntries = await readdir(absolutePath, { withFileTypes: true });
-
-    for (const entry of dirEntries) {
-      if (entry.name.startsWith('.')) continue;
-      if (['node_modules', 'dist', 'build', 'coverage'].includes(entry.name)) {
-        continue;
-      }
-
-      const entryPath = join(absolutePath, entry.name);
-      const relativePath = relative(this.workspacePath, entryPath);
-
-      entries.push({
-        path: relativePath,
-        name: entry.name,
-        type: entry.isDirectory() ? 'directory' : 'file',
-      });
-    }
-
-    entries.sort((a, b) => {
-      if (a.type !== b.type) {
-        return a.type === 'directory' ? -1 : 1;
-      }
-      return a.name.localeCompare(b.name);
-    });
-
-    for (const entry of entries) {
-      if (entry.type === 'directory') {
-        const subtree = await this.buildDirectoryTree(
-          join(absolutePath, entry.name),
-          entry.path,
-          entry.name,
-          maxDepth,
-          currentDepth + 1
-        );
-        tree.children!.push(subtree);
-      } else {
-        tree.children!.push({
-          name: entry.name,
-          path: entry.path,
-          type: 'file',
-        });
-      }
-    }
-
-    return tree;
-  }
-
-  async pathExists(filePath: string): Promise<boolean> {
-    try {
-      const absolutePath = this.validatePath(filePath);
-      return existsSync(absolutePath);
-    } catch {
-      return false;
     }
   }
 

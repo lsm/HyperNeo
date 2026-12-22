@@ -2278,10 +2278,6 @@ export class AgentSession
     return this.sdkRuntimeConfig.setPermissionMode(mode);
   }
 
-  async getMcpServerStatus(): Promise<Array<{ name: string; status: string; error?: string }>> {
-    return this.sdkRuntimeConfig.getMcpServerStatus();
-  }
-
   async getToolInventory(): Promise<SessionToolInventory> {
     return this.queryRunner.getToolInventory();
   }
@@ -2294,12 +2290,6 @@ export class AgentSession
 
   async refreshToolsContextUsage(): Promise<void> {
     await this.sdkRuntimeConfig.refreshContextUsage();
-  }
-
-  async updateToolsConfig(
-    tools: Session['config']['tools']
-  ): Promise<{ success: boolean; error?: string }> {
-    return this.sdkRuntimeConfig.updateToolsConfig(tools);
   }
 
   async updateConfig(configUpdates: Partial<Session['config']>): Promise<void> {
