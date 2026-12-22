@@ -1,3 +1,8 @@
+import {
+  goalMandateProblem,
+  withGoalMandate,
+  type ReadGoalMandate,
+} from '../../lib/neo/goal-ask-link.ts';
 import { neoImplementationKinds } from '../../lib/neo/todo-work.ts';
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
@@ -118,6 +123,7 @@ import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
+import { GoalStepRows } from './goal-step-worker.ts';
 import { SessionGoalRepository } from './session-goal-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import {
@@ -774,6 +780,38 @@ export class NeoMatterRepository {
       );
     this.changed();
     return this.getMatter(matter.id)!;
+  }
+
+  withCommittedHomeDocument?: ReadGoalMandate;
+
+  private goalForStep(check: NeoTodo['check']) {
+    const id = neoGoalStepId({ check });
+    const step = id ? new GoalStepRows(this.db).get(id) : null;
+    return step && new SessionGoalRepository(this.db).get(step.goalId);
+  }
+
+  withStepMandate<T>(check: NeoTodo['check'], write: (saved: string | null) => T | Promise<T>) {
+    return withGoalMandate(this.goalForStep(check), this.withCommittedHomeDocument, write);
+  }
+
+  stepMandateProblem(check: NeoTodo['check'], matter: NeoAsk, saved: string | null) {
+    const goal = this.goalForStep(check);
+    if (!goal) return null;
+    const changed = this.db
+      .prepare(
+        `SELECT 1 FROM goal_steps s JOIN goal_rounds r ON r.id = s.round_id
+       JOIN goal_events e ON e.goal_id = r.goal_id AND e.seq > r.event_cursor
+       WHERE s.id = ? AND e.kind = 'edit'
+       AND COALESCE(json_extract(e.detail, '$.revision') > r.observed_revision, 1)
+       AND (
+         json_type(e.detail, '$.mandateRef') IS NOT NULL OR
+         json_type(e.detail, '$.mandateRev') IS NOT NULL OR
+         json_type(e.detail, '$.doneTest') IS NOT NULL
+       ) LIMIT 1`
+      )
+      .get(neoGoalStepId({ check }));
+    if (changed) return 'goal_preview_changed';
+    return goalMandateProblem(this, goal, saved, matter);
   }
 
   linkedGoalStatus(goalId: string) {

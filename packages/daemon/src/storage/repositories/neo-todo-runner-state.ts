@@ -193,7 +193,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
-  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion'])
+  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion', 'saved'])
   .pipe(
     (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string) => {
       const todo = store.getTodo(id);
@@ -206,7 +206,8 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
     (
       store: NeoAskTodoRepository,
       facts: Parameters<typeof requireNeoTodoStartable>[0],
-      trackerHold: string | null
+      trackerHold: string | null,
+      saved: string | null
     ) => {
       const { todo, ask } = facts;
       const reason =
@@ -216,11 +217,11 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
           todo,
           store.listFamilyTodos(ask.id),
           store.gateQuestions(ask),
-          trackerHold
+          trackerHold ?? store.stepMandateProblem(todo.check, ask, saved)
         );
       return reason ? { reason: { ok: false as const, reason } } : requireNeoTodoStartable(facts);
     },
-    ['store', 'facts', 'trackerHold'],
+    ['store', 'facts', 'trackerHold', 'saved'],
     'result:outcome'
   )
   .pipe(
@@ -253,7 +254,8 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
   id: string,
   now: number,
   trackerHold: string | null,
-  promotion?: StartPromotion
+  promotion?: StartPromotion,
+  saved?: string | null
 ) => Claim;
 
 class NeoTodoRunnerState {
@@ -296,9 +298,15 @@ class NeoTodoRunnerState {
       changed: this.changed,
     };
   }
-  claim(id: string, now: number, trackerHold: string | null = null, promotion?: StartPromotion) {
+  claim(
+    id: string,
+    now: number,
+    trackerHold: string | null = null,
+    promotion?: StartPromotion,
+    saved: string | null = null
+  ) {
     return {
-      ...claim(this.store, this.sessions, id, now, trackerHold, promotion),
+      ...claim(this.store, this.sessions, id, now, trackerHold, promotion, saved),
       changed: this.changed,
     };
   }

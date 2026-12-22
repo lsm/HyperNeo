@@ -1,3 +1,4 @@
+import { withGoalMandate, type ReadGoalMandate } from '../neo/goal-ask-link.ts';
 import { generateUUID } from '@hyperneo/shared';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -119,9 +120,12 @@ export function admitRoundQuestion(
 
 export function createGoalRoundActions({
   rounds,
+  goals,
+  withCommittedHomeDocument,
   changed,
   language = () => undefined,
 }: {
+  readonly withCommittedHomeDocument?: ReadGoalMandate;
   readonly goals: SessionGoalRepository;
   readonly rounds: GoalRoundRepository;
   readonly steps: GoalStepRepository;
@@ -164,7 +168,10 @@ export function createGoalRoundActions({
       )
       .pipe(
         async (plan: GoalRoundActWrite, facts: GoalRoundActFacts) => {
-          const reason = await rounds.act(plan);
+          const goal = action === 'step' ? goals.get(facts.goal!.id) : null;
+          const reason = await withGoalMandate(goal, withCommittedHomeDocument, (saved) =>
+            rounds.act({ ...plan, saved })
+          );
           if (reason) return { accepted: false as const, reason };
           await changed(facts.goal!.id, action);
           return { accepted: true as const, roundId: plan.roundId, outcome: action };

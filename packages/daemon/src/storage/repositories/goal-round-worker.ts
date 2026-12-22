@@ -1,3 +1,6 @@
+import { goalMandateProblem } from '../../lib/neo/goal-ask-link.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
+import { SessionGoalRepository } from './session-goal-repository.ts';
 import type { GoalReadingSource } from '@hyperneo/shared';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import {
@@ -73,6 +76,12 @@ export function insertGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): vo
 }
 
 export function appendGoalEvent(db: Database, event: Omit<GoalEvent, 'seq'>): void {
+  if (event.kind === 'edit') {
+    const row = db.prepare('SELECT revision FROM neo_goals WHERE id = ?').get(event.goalId) as {
+      revision: number;
+    };
+    event = { ...event, detail: { ...event.detail, revision: row.revision } };
+  }
   insertGoalEvent(db, event);
   queueGoalPlace(db, event.goalId, event.at);
 }
@@ -153,6 +162,7 @@ export interface GoalRoundStartFacts {
 }
 
 export interface GoalRoundActWrite {
+  saved?: string | null;
   roundId: string;
   action: GoalRoundAction;
   revision: number;
@@ -221,6 +231,16 @@ export class GoalRoundRows {
     });
     if (refusal) return refusal;
     const goalId = facts.goal!.id;
+    if (write.action === 'step') {
+      const goal = new SessionGoalRepository(this.db).get(goalId);
+      if (!goal) return 'goal_inactive';
+      const problem = goalMandateProblem(
+        new NeoMatterRepository(this.db),
+        goal,
+        write.saved ?? null
+      );
+      if (problem) return problem;
+    }
     const complete = write.action === 'complete' ? 1 : 0;
     this.db
       .prepare(

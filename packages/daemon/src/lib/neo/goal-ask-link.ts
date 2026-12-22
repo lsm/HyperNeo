@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
-import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
+import type { NeoAsk, NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import { homeConfirmationOption } from './home/confirmation.ts';
 import { matterText } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalQuestionId, requireAcceptedAsk } from './proposal.ts';
@@ -94,6 +94,54 @@ function approvedOutcome(
     : { reason: 'goal_preview_changed' };
 }
 
+export type ReadGoalMandate = <T>(
+  path: string,
+  revision: string,
+  use: (content: string | null) => T | Promise<T>
+) => Promise<T>;
+
+function goalDocument(goal: SessionGoal) {
+  const path = goal.mandateRef?.split('#')[0];
+  const matterId = path && /^goals\/([^/]+)\/mandate\.md$/.exec(path)?.[1];
+  return path && matterId ? { path, matterId } : null;
+}
+
+export function withGoalMandate<T>(
+  goal: SessionGoal | null,
+  read: ReadGoalMandate | undefined,
+  write: (saved: string | null) => T | Promise<T>
+) {
+  const document = goal && goalDocument(goal);
+  return document && goal?.mandateRev && read
+    ? read(document.path, goal.mandateRev, write)
+    : write(null);
+}
+
+export function goalMandateProblem(
+  store: NeoMatterRepository,
+  goal: SessionGoal,
+  saved: string | null,
+  target?: NeoAsk
+) {
+  const document = goalDocument(goal);
+  if (!document) {
+    const matters = target ? [target] : store.listGoalMatters(goal.id);
+    return matters.some((matter) => approvedOutcome(matter.id, store.gateQuestions(matter), goal))
+      ? 'goal_preview_changed'
+      : null;
+  }
+  const matter = target ?? store.getMatter(document.matterId);
+  if (
+    !matter ||
+    matter.id !== document.matterId ||
+    matter.goalId !== goal.id ||
+    matter.status !== 'open'
+  )
+    return 'goal_preview_changed';
+  const approval = approvedOutcome(matter.id, store.gateQuestions(matter), goal, saved);
+  return approval && 'fields' in approval ? null : 'goal_preview_changed';
+}
+
 export class NeoGoalAskLink {
   constructor(
     private readonly matters: NeoMatterRepository,
@@ -176,10 +224,10 @@ export class NeoGoalAskLink {
     goal: SessionGoal,
     read?: <T>(path: string, revision: string, use: (content: string | null) => T) => Promise<T>
   ): Promise<string[]> {
-    const mandateRef = goal.mandateRef?.split('#')[0];
+    const document = goalDocument(goal);
+    if (!document) return [];
+    const { path: mandateRef, matterId } = document;
     const { mandateRev } = goal;
-    const matterId = mandateRef && /^goals\/([^/]+)\/mandate\.md$/.exec(mandateRef)?.[1];
-    if (!matterId || !mandateRef) return [];
     const unavailable = ['Confirmed preview unavailable. Request review before taking action.'];
     if (!mandateRev || !read) return unavailable;
     return read(mandateRef, mandateRev, (saved) => {

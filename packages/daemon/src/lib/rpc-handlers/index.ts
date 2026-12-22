@@ -523,6 +523,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
     }
     return cachedHome.home;
   };
+  neoService.todos.withCommittedHomeDocument = async (path, revision, use) =>
+    (await neoHome()).withCommittedDocument(path, revision, use);
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
@@ -549,8 +551,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     workAdapters: (read) => {
       neoService.workAdapters = read;
     },
-    withCommittedHomeDocument: async (path, revision, use) =>
-      (await neoHome()).withCommittedDocument(path, revision, use),
+    withCommittedHomeDocument: neoService.todos.withCommittedHomeDocument,
     defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
