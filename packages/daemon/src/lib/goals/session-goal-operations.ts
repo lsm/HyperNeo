@@ -358,7 +358,7 @@ function syncGoalCards(
     goalActor(caller)
   );
   if (status) cardSync.changed?.(updated);
-  if (status === 'active') cardSync.resumed?.(goal.id);
+  if (status && status !== 'paused') cardSync.wakeQueue?.(goal.id, status === 'active');
   return done(updated);
 }
 

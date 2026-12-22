@@ -556,11 +556,11 @@ export async function setupRPCHandlers<SpaceServices = never>(
     defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
-    goalResumed: (goalId) => {
-      void neoService.todoRunner.advance();
+    wakeGoalQueue: (goalId, resume) => {
+      if (resume) void neoService.todoRunner.advance();
       void deps.db.gateway
         .call(workerInputWrites, 'wakeGoalInputs', goalId)
-        .catch((error) => log.warn('Goal inputs will resume on their next queue tick', error));
+        .catch((error) => log.warn('Goal inputs will be checked on their next queue tick', error));
     },
     neoSessionLinkChanged: neoService.notifySessionLinkChanged,
     ensureNeo: () => neoService.openDefault(),

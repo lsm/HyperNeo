@@ -179,7 +179,7 @@ export function registerSessionGoalOperations(
       jobs: new JobQueueRepository(db),
       db,
       changed: context.neoChanged,
-      resumed: context.goalResumed,
+      wakeQueue: context.wakeGoalQueue,
     },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,
     parentProblem,

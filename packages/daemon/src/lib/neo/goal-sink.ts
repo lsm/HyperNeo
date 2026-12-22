@@ -326,7 +326,7 @@ export type GoalCardSyncStore = {
   jobs: JobQueueRepository;
   db: Database;
   changed?: (goal: SessionGoal) => void;
-  resumed?: (goalId: string) => void;
+  wakeQueue?: (goalId: string, resume: boolean) => void;
 };
 
 type GoalCardSyncStatus = SessionGoal['status'] | undefined;

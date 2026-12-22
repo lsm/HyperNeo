@@ -41,7 +41,7 @@ export interface FamilyOperationContext {
   readonly defaultNeoSession?: () => string | undefined;
   readonly desktopQueued?: (todoId: string, occupied: number) => Promise<void>;
   readonly neoChanged?: () => void;
-  readonly goalResumed?: (goalId: string) => void;
+  readonly wakeGoalQueue?: (goalId: string, resume: boolean) => void;
   readonly neoSessionLinkChanged?: (ref: WorkRef, state: RemoteControlState) => void;
   readonly ensureNeo?: () => Promise<string>;
   readonly neoPacks: () => readonly NeoPack[];
