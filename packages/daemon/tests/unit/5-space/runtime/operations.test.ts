@@ -1,4 +1,4 @@
-import type { OwnedPendingCompletionDependencies } from '../../../../src/lib/tasks/owned-pending-completion';
+import type { OwnedPendingCompletionDependencies } from '../../../../../space/src/tasks/owned-pending-completion';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
@@ -17,18 +17,18 @@ import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import type { DirectTaskWorkerIdentity } from '../../../../src/lib/tasks/direct-task-worker-identity';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
-import { createSpaceOperationRegistryProvider } from '../../../../src/lib/tasks/operations';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
+import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import {
   contributeDefaultOperations,
   createDatabaseOperationCatalog,
 } from '../../../../src/lib/operations/database-catalog';
-import { createSpaceDefaultOperations } from '../../../../src/lib/tasks/catalog-operations.ts';
+import { createSpaceDefaultOperations } from '../../../../../space/src/tasks/catalog-operations.ts';
 
 contributeDefaultOperations('space', createSpaceDefaultOperations);
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
-import { DIRECT_TASK_OUTCOME } from '../../../../src/lib/tasks/direct-outcome-jobs';
+import { DIRECT_TASK_OUTCOME } from '../../../../../space/src/tasks/direct-outcome-jobs';
 import { fixtureChanges, runDbOpOn } from '../../helpers/run-db-op';
 
 let db: Database;

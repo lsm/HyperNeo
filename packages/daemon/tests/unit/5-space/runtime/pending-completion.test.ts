@@ -9,7 +9,7 @@ import {
   readPendingCompletionResult,
   rejectPendingCompletion,
   type PendingCompletionDependencies,
-} from '../../../../src/lib/tasks/pending-completion.ts';
+} from '../../../../../space/src/tasks/pending-completion.ts';
 import { mapPostApprovalDispatchWarning } from '../../../../src/lib/workflows/post-approval-router';
 
 const approved = { id: 'task', status: 'approved', spaceId: 'space' } as SpaceTask;

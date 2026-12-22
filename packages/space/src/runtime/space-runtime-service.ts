@@ -1,5 +1,5 @@
 import { fillPrompt, GOAL_OUTCOME_READY } from '@hyperneo/prompts';
-import type { TaskTransitionExpectation } from '../../../daemon/src/lib/tasks/task-manager.ts';
+import type { TaskTransitionExpectation } from '../tasks/task-manager.ts';
 import type {
   McpServerConfig,
   Session,

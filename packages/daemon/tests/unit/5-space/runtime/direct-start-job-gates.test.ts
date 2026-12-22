@@ -8,7 +8,7 @@ import {
   requireDeadStartReservation,
   requireLinkedStart,
   requireStartNotFinished,
-} from '../../../../src/lib/tasks/direct-start-jobs';
+} from '../../../../../space/src/tasks/direct-start-jobs';
 import { directTaskStartIdentity } from '../../../../src/lib/tasks/start-direct-task';
 import { DIRECT_TASK_PARK_BUDGET } from '../../../../src/lib/job-handlers/park-budget';
 

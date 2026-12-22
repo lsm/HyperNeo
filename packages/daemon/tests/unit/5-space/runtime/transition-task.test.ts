@@ -5,15 +5,15 @@ import { createOperationRegistry } from '../../../../src/lib/operations/registry
 import {
   type CompleteTaskDependencies,
   createTaskCompletion,
-} from '../../../../src/lib/tasks/complete-task';
-import { SpaceTaskManager, StaleTaskGuardError } from '../../../../src/lib/tasks/task-manager';
+} from '../../../../../space/src/tasks/complete-task';
+import { SpaceTaskManager, StaleTaskGuardError } from '../../../../../space/src/tasks/task-manager';
 import {
   createSpaceTransitionTaskOperation,
   decide,
   requireHandoffBeforeReopen,
   type SpaceTransitionTaskDependencies,
   writeStatus,
-} from '../../../../src/lib/tasks/transition-task';
+} from '../../../../../space/src/tasks/transition-task';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';

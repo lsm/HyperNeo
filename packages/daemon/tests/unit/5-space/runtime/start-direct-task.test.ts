@@ -10,7 +10,7 @@ import {
   claimDirectStart,
   createDirectTaskStarter,
 } from '../../../../src/lib/tasks/start-direct-task';
-import { supersedeReservedAttempt } from '../../../../src/lib/tasks/cancel-route';
+import { supersedeReservedAttempt } from '../../../../../space/src/tasks/cancel-route';
 import {
   readDirectKickoffIntent,
   recordDirectKickoffAtomically,

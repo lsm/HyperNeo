@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { SessionStatus } from '@hyperneo/shared';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import {
   admitCaller,
   loadTask,
   routeActiveDirectAttempt,
   resolveOwner,
   type SpaceTransitionAdmissionDependencies,
-} from '../../../../src/lib/tasks/transition-task-admission';
+} from '../../../../../space/src/tasks/transition-task-admission';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';

@@ -373,35 +373,14 @@
   "packages/daemon/src/lib/tasks/activate-direct-attempt.ts": {
     "db": 2
   },
-  "packages/daemon/src/lib/tasks/cancel-route.ts": {
-    "db": 4
-  },
   "packages/daemon/src/lib/tasks/direct-kickoff-intent.ts": {
     "db": 6
-  },
-  "packages/daemon/src/lib/tasks/direct-mailbox-admission.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/lib/tasks/direct-outcome-jobs.ts": {
-    "db": 8
-  },
-  "packages/daemon/src/lib/tasks/direct-query-start-guard.ts": {
-    "db": 2
   },
   "packages/daemon/src/lib/tasks/direct-start-request.ts": {
     "db": 6
   },
   "packages/daemon/src/lib/tasks/finalize-direct-attempt.ts": {
     "db": 11
-  },
-  "packages/daemon/src/lib/tasks/metadata-standalone.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/lib/tasks/metadata.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/lib/tasks/operations.ts": {
-    "db": 2
   },
   "packages/daemon/src/lib/tasks/reconcile-direct-kickoff.ts": {
     "db": 6
@@ -411,9 +390,6 @@
   },
   "packages/daemon/src/lib/tasks/start-direct-task.ts": {
     "db": 4
-  },
-  "packages/daemon/src/lib/tasks/task-manager.ts": {
-    "db": 8
   },
   "packages/daemon/src/lib/work-cleanup/release.ts": {
     "io": 1
@@ -893,5 +869,29 @@
   },
   "packages/space/src/runtime/task-agent-manager.ts": {
     "db": 18
+  },
+  "packages/space/src/tasks/cancel-route.ts": {
+    "db": 4
+  },
+  "packages/space/src/tasks/direct-mailbox-admission.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/direct-outcome-jobs.ts": {
+    "db": 8
+  },
+  "packages/space/src/tasks/direct-query-start-guard.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/metadata-standalone.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/metadata.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/operations.ts": {
+    "db": 2
+  },
+  "packages/space/src/tasks/task-manager.ts": {
+    "db": 8
   }
 }

@@ -26,6 +26,7 @@ export class SessionScheduleCreator {
       note: string;
       cadence: SessionSchedule['cadence'];
       previewAt: number;
+      revision?: { edit: Parameters<SessionScheduleRepository['editable']>[1]; next: number };
     },
     now = Date.now()
   ) {
@@ -34,6 +35,26 @@ export class SessionScheduleCreator {
     if (!current || owner !== 'neo:' + current)
       return { ok: false as const, reason: 'owner_changed' };
     const schedules = new SessionScheduleRepository(this.db, this.changes);
+    if (input.revision) {
+      const { edit, next } = input.revision;
+      const previous = schedules.editable(owner, edit);
+      const jobs = new JobQueueRepository(this.db);
+      const job = jobs.getJob(edit.pendingJobId);
+      if (
+        !previous ||
+        previous.next <= now ||
+        previewAt > now ||
+        next <= now ||
+        job?.queue !== SESSION_SCHEDULE_FIRE ||
+        job.payload.scheduleId !== edit.scheduleId ||
+        job.runAt !== previous.next ||
+        !jobs.reschedulePending(job.id, next, null)
+      )
+        return { ok: false as const, reason: 'refresh_reminder' };
+      if (!schedules.reviseDirect(edit.scheduleId, note, cadence, next, now))
+        throw new Error('Reminder lost its revision');
+      return { ok: true as const, created: false, schedule: schedules.get(edit.scheduleId)! };
+    }
     const sourceKind = 'direct_reminder';
     const sourceId = JSON.stringify([owner, requestId]);
     const existing = schedules.getBySource(sourceKind, sourceId);

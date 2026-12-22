@@ -7,7 +7,7 @@ import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/wor
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
 import type { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
-import type { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
+import type { SpaceTaskManager } from '../tasks/task-manager.ts';
 import { getWorkflowRunExecutionStatusLabel } from '@hyperneo/shared';
 import type { WorkflowRunStatus } from '@hyperneo/shared';
 import {

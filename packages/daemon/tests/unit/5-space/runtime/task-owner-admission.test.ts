@@ -12,7 +12,7 @@ import {
   admitSpaceTaskCaller,
   admitSpaceTaskMutation,
   resolveSpaceTaskOwner,
-} from '../../../../src/lib/tasks/metadata';
+} from '../../../../../space/src/tasks/metadata';
 import { fixtureChanges } from '../../helpers/run-db-op';
 
 let db: Database;

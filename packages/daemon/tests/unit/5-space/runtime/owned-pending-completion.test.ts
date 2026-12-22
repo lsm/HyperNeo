@@ -3,7 +3,7 @@ import type { NodeExecution, Session, SpaceLongHorizonAgent, SpaceTask } from '@
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import {
   createOwnedPendingCompletionOperations,
   loadCompletionTarget,
@@ -11,7 +11,7 @@ import {
   requireCompletionTarget,
   resolveCompletionActor,
   restageOrphanedCheckpoint,
-} from '../../../../src/lib/tasks/owned-pending-completion';
+} from '../../../../../space/src/tasks/owned-pending-completion';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';

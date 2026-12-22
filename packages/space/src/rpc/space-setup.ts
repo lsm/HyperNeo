@@ -1,7 +1,7 @@
 import { setupAgentMemoryHandlers } from '../../../daemon/src/lib/rpc-handlers/agent-memory-handlers.ts';
-import { createWorkflowTaskRecoveryExecutor } from '../../../daemon/src/lib/tasks/recovery-executor.ts';
-import { recoverTaskExecution } from '../../../daemon/src/lib/tasks/recover-task-execution.ts';
-import { createCompletionGateBindings } from '../../../daemon/src/lib/tasks/complete-task-gates.ts';
+import { createWorkflowTaskRecoveryExecutor } from '../tasks/recovery-executor.ts';
+import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
+import { createCompletionGateBindings } from '../tasks/complete-task-gates.ts';
 import { isCoderOwnedMergeWorkflow } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
 import { createSpaceCallerScopeResolver } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
 import { createSpaceScopeResolver } from '../runtime/space-scope-resolver.ts';
@@ -31,14 +31,14 @@ import type { createNeoCodingReaders } from '../../../daemon/src/lib/neo/packs/r
 
 type CodingPrStateReader = ReturnType<typeof createNeoCodingReaders>['readPrState'];
 import { spaceTaskViews } from '../../../daemon/src/storage/repositories/space-task-view.ts';
-import { registerDirectStartJobs } from '../../../daemon/src/lib/tasks/direct-start-jobs.ts';
+import { registerDirectStartJobs } from '../tasks/direct-start-jobs.ts';
 import {
   createDirectOutcomeRequester,
   registerDirectOutcomeJobs,
-} from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
-import { settleTaskDependents } from '../../../daemon/src/lib/tasks/settle-dependents.ts';
+} from '../tasks/direct-outcome-jobs.ts';
+import { settleTaskDependents } from '../tasks/settle-dependents.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
-import { createSpaceOperationRegistryProvider } from '../../../daemon/src/lib/tasks/operations.ts';
+import { createSpaceOperationRegistryProvider } from '../tasks/operations.ts';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import type { SessionMetadata, SpaceTask } from '@hyperneo/shared';
 import type { SpaceGoalOutcomeNotification } from '@hyperneo/shared';
@@ -58,7 +58,7 @@ import {
   checkBuiltInWorkflowDriftOnStartup,
   restampBuiltInWorkflowsOnStartup,
 } from './space-workflow-handlers.ts';
-import { SpaceTaskManager } from '../../../daemon/src/lib/tasks/task-manager.ts';
+import { SpaceTaskManager } from '../tasks/task-manager.ts';
 import {
   SpaceWorkflowManager,
   createSpaceAgentLookup,

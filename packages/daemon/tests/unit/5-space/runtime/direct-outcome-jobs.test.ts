@@ -16,7 +16,7 @@ import {
   createDirectOutcomeHandler,
   registerDirectOutcomeJobs,
   DIRECT_TASK_OUTCOME,
-} from '../../../../src/lib/tasks/direct-outcome-jobs';
+} from '../../../../../space/src/tasks/direct-outcome-jobs';
 import { DIRECT_TASK_PARK_BUDGET } from '../../../../src/lib/job-handlers/park-budget';
 import {
   requestDirectTaskFinalization,

@@ -17,14 +17,14 @@ import {
   assertTaskTransitionSnapshot,
   StaleTaskGuardError,
   type TaskTransitionExpectation,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
-import { settleTaskDependents } from '../../../daemon/src/lib/tasks/settle-dependents.ts';
-import { createDirectOutcomeRequester } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
+} from '../tasks/task-manager.ts';
+import { settleTaskDependents } from '../tasks/settle-dependents.ts';
+import { createDirectOutcomeRequester } from '../tasks/direct-outcome-jobs.ts';
 import { prepareSpaceTaskStatusUpdate } from '../../../daemon/src/lib/tasks/status-preparation.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../daemon/src/lib/tasks/capacity.ts';
 import { orderWork } from '../../../daemon/src/lib/work-queue/order.ts';
-import { selectOrphanedInProgressTasks } from '../../../daemon/src/lib/tasks/orphaned-task-recovery.ts';
+import { selectOrphanedInProgressTasks } from '../tasks/orphaned-task-recovery.ts';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
 import type {
@@ -116,7 +116,7 @@ import {
   isValidSpaceTaskTransition,
   SpaceTaskManager,
   VALID_SPACE_TASK_TRANSITIONS,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
+} from '../tasks/task-manager.ts';
 import { TaskRejection } from '../../../daemon/src/lib/tasks/transitions.ts';
 import {
   isReservedWorkflowAgentName,
@@ -127,7 +127,7 @@ import {
   runTemplateResolves,
   runTemplateSnapshotRecord,
 } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
-import { normalizeMeaningfulTaskResult } from '../../../daemon/src/lib/tasks/result-utils.ts';
+import { normalizeMeaningfulTaskResult } from '../tasks/result-utils.ts';
 import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
 import { CompletionDetector } from '../../../daemon/src/lib/workflows/completion-detector.ts';
 import {
@@ -145,7 +145,7 @@ import {
   decideStuckLadderAction,
   observeExecutionProgress,
   type AgentStuckRecoveryState,
-} from '../../../daemon/src/lib/tasks/stuck-ladder-gates.ts';
+} from '../tasks/stuck-ladder-gates.ts';
 import {
   DEFAULT_EXTERNAL_EVENT_QUEUE_TTL_MS,
   isQueuedExternalEventExpired,
@@ -169,7 +169,7 @@ import {
   type RestoreIdleSessionsDeps,
   type RestoreIdleSessionsOutcome,
   runRestoreIdleSessions,
-} from '../../../daemon/src/lib/tasks/restore-idle-sessions-pipeline.ts';
+} from '../tasks/restore-idle-sessions-pipeline.ts';
 import {
   DETERMINISTIC_DIGEST_UUID_PREFIX,
   type RenderPendingDigestDeps,

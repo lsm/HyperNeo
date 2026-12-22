@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import type { SpawnExecutionAdmissionInput } from '../../../../src/lib/tasks/spawn-admission-gates';
+import type { SpawnExecutionAdmissionInput } from '../../../../../space/src/tasks/spawn-admission-gates';
 import {
   applyConcurrentSpawnGate,
   applyLiveSessionGate,
@@ -9,7 +9,7 @@ import {
   applyWorkflowValidityGate,
   decideSpawnExecutionAdmissionViaPipeline,
   type SpawnAdmissionCtx,
-} from '../../../../src/lib/tasks/spawn-admission-decision-pipeline';
+} from '../../../../../space/src/tasks/spawn-admission-decision-pipeline';
 
 const BASE: SpawnExecutionAdmissionInput = {
   hasLiveIndexedSession: false,

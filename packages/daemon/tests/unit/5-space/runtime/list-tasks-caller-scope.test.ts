@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
-import { createListTasksOperation } from '../../../../src/lib/tasks/list-operation';
+import { createListTasksOperation } from '../../../../../space/src/tasks/list-operation';
 import {
   listScopedTasks,
   type TaskReadAdmission,
-} from '../../../../src/lib/tasks/scoped-task-reads';
+} from '../../../../../space/src/tasks/scoped-task-reads';
 import { resolveSessionCallerScope } from '../../../../src/lib/session-resolution/space-caller-scope';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';

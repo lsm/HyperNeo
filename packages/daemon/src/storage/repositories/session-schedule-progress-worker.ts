@@ -36,6 +36,12 @@ class SessionScheduleProgress {
     return id ? 'neo:' + id : null;
   }
 
+  editable(owner: string, edit: Parameters<SessionScheduleRepository['editable']>[1]) {
+    return this.directOwner() === owner
+      ? new SessionScheduleRepository(this.db).editable(owner, edit)
+      : null;
+  }
+
   currentReminders() {
     const current = this.currentSession();
     return { current, rows: current ? this.listOwned(current) : [] };
@@ -108,6 +114,7 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'listOwned',
     'currentReminders',
     'directOwner',
+    'editable',
     'dispatchCurrent',
     'access',
     'runs',
