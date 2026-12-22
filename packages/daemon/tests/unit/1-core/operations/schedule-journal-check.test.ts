@@ -86,7 +86,12 @@ describe('createSessionScheduleFire journal check', () => {
     const clock = spyOn(Date, 'now').mockReturnValue(1000000);
     try {
       const row = plan(goals.create(owner, { title: 'Report' }, 1).id);
+      expect(jobs.deleteJob(row.pendingJobId!)).toBe(true);
       clock.mockReturnValue(1180000);
+      const restarted = new SessionScheduler(db, jobs);
+      expect(restarted.recover()).toBe(1);
+      expect(restarted.repo.get(row.id)?.nextRunAt).toBe(row.nextRunAt);
+      scheduler = restarted;
       expect(await run()).toBe('checked');
       expect(scheduler.repo.listRuns(row.id, 5)).toMatchObject([
         { periodAt: 1179000, missed: { count: 3, atLeast: false } },
