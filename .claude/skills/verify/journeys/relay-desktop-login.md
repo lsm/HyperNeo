@@ -24,6 +24,12 @@ callback is `/callback`.
    fail without exchanging the code or writing the account.
 5. Drop the Relay link. Expect “Relay: offline, retrying” and a last error.
    Restore the link and verify the app returns to “Relay: connected.”
+6. Start with a saved endpoint key and no account. Have Relay refuse the
+   socket handshake before sign-in. Sign in and verify a new socket reaches
+   “Relay: connected” without restarting the daemon.
+7. Cancel while endpoint registration is pending, then let the abandoned
+   request finish. Verify that only a fresh Retry can save credentials and
+   start the Relay connection.
 
 Without a configured provider, use Core to check authorization page
 compatibility and window-close recovery. A separate loopback protocol fixture
