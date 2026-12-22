@@ -163,7 +163,8 @@ export class WorkerInputJobs {
             )?.outcome ?? null)
         : null;
     const failure = outcome && 'failure' in outcome ? outcome.failure : null;
-    return { ...row, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome };
+    const goal = todo && todos.goalForStep(todo.check);
+    return { ...row, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome, goal };
   }
 
   wait(
@@ -187,9 +188,17 @@ export class WorkerInputJobs {
         .run(detail, reported ? 1 : 0, job.id);
   }
 
-  dispatch(job: Job): boolean {
+  dispatch(job: Job, saved: string | null): boolean | { held: string } | { refused: string } {
     const current = this.read(job);
     if (!current.head || current.closed || !current.ref) return false;
+    if (current.goal && current.todo) {
+      if (current.goal.status === 'paused') return { held: 'goal_inactive: this goal is paused.' };
+      if (current.goal.status !== 'active') return { refused: 'The goal has ended.' };
+      const store = new NeoAskTodoRepository(this.db);
+      const matter = store.getMatter(current.todo.askId)!;
+      const problem = store.stepMandateProblem(current.todo.check, matter, saved);
+      if (problem) return { refused: problem };
+    }
     const probe = current.payload.caller.waitProbe;
     if (probe && waitProbeExpired(current.probeTodo, probe, Date.now())) return false;
     const changed = this.db

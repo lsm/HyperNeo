@@ -2200,13 +2200,17 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     };
   };
 
-  const reopenGoalStep = (todo: NeoTodo): Promise<GoalStepReopenResult> =>
+  const reopenGoalStep = async (todo: NeoTodo): Promise<GoalStepReopenResult> =>
     neoGoalStepId(todo)
-      ? (deps.write(neoTodoRunnerWrites, {
-          method: 'reopenGoalStep',
-          args: [todo.id],
-        }) as Promise<GoalStepReopenResult>)
-      : Promise.resolve({ value: null });
+      ? store.withStepMandate(
+          todo.check,
+          (saved) =>
+            deps.write(neoTodoRunnerWrites, {
+              method: 'reopenGoalStep',
+              args: [todo.id, saved],
+            }) as Promise<GoalStepReopenResult>
+        )
+      : { value: null };
 
   const continuingGoalSteps = new Set<string>();
   const withGoalStepReopened = async <Receipt extends { ok: boolean }>(

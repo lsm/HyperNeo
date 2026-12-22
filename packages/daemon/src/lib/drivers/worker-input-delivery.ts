@@ -1,3 +1,4 @@
+import { withGoalMandate, type ReadGoalMandate } from '../neo/goal-ask-link.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
@@ -60,7 +61,7 @@ function workerInputNotice(facts: NoticeFacts, detail: string): NeoAttentionEven
 
 export function createWorkerInputDelivery(
   db: Database,
-  deps: WorkVerbDeps,
+  deps: WorkVerbDeps & { withCommittedHomeDocument?: ReadGoalMandate },
   report: (
     id: string,
     detail: string,
@@ -244,7 +245,16 @@ export function createWorkerInputDelivery(
       await gateway.call(workerInputWrites, 'wait', job, route.reason.detail);
       return { waiting: route.reason.detail };
     }
-    if (!(await gateway.call(workerInputWrites, 'dispatch', job))) {
+    const dispatch = await withGoalMandate(facts.goal, deps.withCommittedHomeDocument, (saved) =>
+      gateway.call(workerInputWrites, 'dispatch', job, saved)
+    );
+    if (typeof dispatch === 'object') {
+      if ('refused' in dispatch)
+        return reportFailure(job, facts, { failure: dispatch.refused, notSent: true });
+      await gateway.call(workerInputWrites, 'wait', job, dispatch.held);
+      return { waiting: dispatch.held };
+    }
+    if (!dispatch) {
       await gateway.call(
         workerInputWrites,
         'wait',

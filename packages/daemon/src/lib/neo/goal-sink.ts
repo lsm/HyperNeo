@@ -132,6 +132,8 @@ export type GoalStepReopenResult = { value: GoalStepReopen | null } | { reason: 
 export function reopenNeoGoalStep(
   db: Database,
   todo: NeoTodo,
+  store: NeoMatterRepository,
+  saved: string | null,
   changes?: Pick<ReactiveDatabase, 'notifyChange'>
 ): GoalStepReopenResult {
   const stepId = neoGoalStepId(todo);
@@ -146,6 +148,11 @@ export function reopenNeoGoalStep(
   if (!step || !goal) return { reason: 'not_found: the goal step or its goal no longer exists.' };
   if (goal.status === 'completed' || goal.status === 'archived')
     return { reason: 'goal_completed: this goal has finished.' };
+  if (goal.status === 'paused') return { reason: 'goal_inactive: this goal is paused.' };
+  const matter = store.getMatter(todo.askId);
+  if (!matter) return { reason: 'not_found: no such matter.' };
+  const problem = store.stepMandateProblem(todo.check, matter, saved);
+  if (problem) return { reason: problem };
   const keepStatus = step.status === 'open' && !settledAs(todo);
   const filed = rows.filedHandoff(stepId);
   const revision = bumpTodoReportRevision(db, todo.id);
@@ -214,16 +221,19 @@ export function queueNeoGoalStepReport(
 export function queueHeldGoalStepSubmits(
   jobs: JobQueueRepository,
   db: Database,
-  ask: Pick<NeoAsk, 'goalId'> | null
+  ask: Pick<NeoAsk, 'goalId'> | null,
+  resumed = false
 ): void {
   if (!ask?.goalId) return;
-  for (const step of new GoalStepRows(db).held(ask.goalId))
+  for (const step of new GoalStepRows(db).held(ask.goalId)) {
+    if (resumed && !step.note.startsWith('goal_inactive:')) continue;
     jobs.enqueue({
       queue: GOAL_STEP_SUBMIT,
       payload: { stepId: step.id, goalId: ask.goalId },
       priority: 1,
       maxRetries: 5,
     });
+  }
 }
 
 export async function runNeoGoalStepReport(job: Job, invoke: Invoke) {
@@ -316,6 +326,7 @@ export type GoalCardSyncStore = {
   jobs: JobQueueRepository;
   db: Database;
   changed?: (goal: SessionGoal) => void;
+  resumed?: () => void;
 };
 
 type GoalCardSyncStatus = SessionGoal['status'] | undefined;
@@ -558,7 +569,9 @@ export function createNeoTodoSink(settings: Settings, reads: Reads): GoalSink {
         const result = added.value as { ok: boolean; reason?: string; todo?: { id: string } };
         if (result.ok && result.todo) return { ref: result.todo.id };
         const reason = result.reason ?? 'neo.todo.add added no todo.';
-        return reason.startsWith('ask_not_accepted') ? { held: reason } : { reason };
+        return reason.startsWith('ask_not_accepted') || reason.startsWith('goal_inactive:')
+          ? { held: reason }
+          : { reason };
       },
       'added',
       'receipt'
