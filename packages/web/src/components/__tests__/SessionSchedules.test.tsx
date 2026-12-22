@@ -77,6 +77,48 @@ async function open() {
 }
 
 describe('SessionSchedules', () => {
+  it('opens only the selected result and restores list position and focus on back', async () => {
+    rows.push({ ...row, id: 's2', sourceLabel: 'Other' });
+    const { container } = render(
+      <div class="neo-work-body">
+        <SessionSchedules
+          sessionId="root"
+          inline
+          renderRuns={(id) => <p>{id ? 'Result ' + id : 'Recent'}</p>}
+        />
+      </div>
+    );
+    const pane = container.firstElementChild!;
+    const opener = await screen.findByRole('button', { name: 'Run history for Ship guide' });
+    pane.scrollTop = 235;
+    fireEvent.click(opener);
+    const back = await screen.findByRole('button', { name: 'Back' });
+    expect(document.activeElement).toBe(back);
+    expect(pane.scrollTop).toBe(0);
+    expect(screen.getByText('Result s1')).toBeTruthy();
+    expect(screen.queryByText('Result s2')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Run history for Other' })).toBeNull();
+    fireEvent.click(back);
+    expect(pane.scrollTop).toBe(235);
+    expect(document.activeElement).toBe(opener);
+    expect(screen.getByText('Recent')).toBeTruthy();
+  });
+
+  it('keeps failed checks visible ahead of ended plans', async () => {
+    rows = [
+      {
+        ...row,
+        sourceKind: 'goal_journal_check',
+        lastOutcome: 'check_failed',
+        lastSkipReason: null,
+        status: 'done',
+      },
+    ];
+    render(<SessionSchedules sessionId="root" inline />);
+    await screen.findByText('Check failed');
+    expect(screen.getByRole('heading', { name: 'Needs attention · 1' })).toBeTruthy();
+  });
+
   it.each([true, false])(
     'edits only the displayed revision in the original zone (daily=%s)',
     async (daily) => {
@@ -391,6 +433,7 @@ describe('SessionSchedules', () => {
       );
       fireEvent(window, new Event('focus'));
       await screen.findByText('Updated');
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(screen.queryByText('Settled')).toBeNull();
       const paused = screen.getByRole('button', { name: 'Paused · 1' });
       fireEvent.click(paused);
@@ -642,6 +685,7 @@ describe('SessionSchedules', () => {
       pendingJobId: 'new-job',
     });
     await screen.findByText('Finished · 1');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.getByRole('button', { name: history })).toBeTruthy();
     expect(screen.queryByText('End reminder')).toBeNull();
   });
@@ -987,7 +1031,7 @@ describe('SessionSchedules', () => {
     const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
     fireEvent.click(details);
     expect(await screen.findByText(cron)).toBeTruthy();
-    fireEvent.click(details);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(document.body.textContent).not.toContain(cron);
   });
 
