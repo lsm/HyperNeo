@@ -73,12 +73,17 @@ async function openStarter(
   policy: StarterPolicy
 ): Promise<Gate<string>> {
   const folder = starterFolder(deps);
-  const live = new Set((await deps.liveSessions()).map((session) => session.sessionId));
+  const running = await deps.liveSessions();
+  const live = new Set(
+    running.filter((session) => session.owner === 'desktop').map((session) => session.sessionId)
+  );
   const records = await loadClaudeDesktopRecords(deps, new Map());
   const known = knownStarters(records, folder);
   const unopened = unopenedStarters.get(deps);
   if (records.some((record) => record.cliSessionId === unopened)) unopenedStarters.delete(deps);
   if (known.some((id) => live.has(id))) return { value: folder };
+  if (known.some((id) => running.some((session) => session.sessionId === id)))
+    return { reason: starterStopped() };
   let id = known[0] ?? unopenedStarters.get(deps);
   const fresh = !id;
   await writeStartHook(folder);
