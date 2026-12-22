@@ -3,6 +3,7 @@ export const SCHEDULE_OPERATION_NAMES = [
   'schedule.delete',
   'schedule.get',
   'schedule.list',
+  'schedule.reminder.preview',
   'schedule.self.create',
   'schedule.self.delete',
   'schedule.self.list',
