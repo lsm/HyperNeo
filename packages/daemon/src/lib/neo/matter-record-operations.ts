@@ -1,5 +1,5 @@
 import { withMatterSettlement } from './goal-ask-link.ts';
-import { matterSchema, toMatter } from './matter-operation.ts';
+import { matterSchema, matterText, toMatter } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalCardRecord } from './proposal.ts';
 import { neoProposalCard } from './proposal-text.ts';
 import {
@@ -69,9 +69,9 @@ type OpenReceipt = LegacyMatterReceipt | ProposalReceipt | Rejection;
 const Text = z.string().trim().min(1);
 
 const Open = z.object({
-  title: Text.max(200),
+  title: matterText.shape.title,
   topic: NeoTopicPick.optional(),
-  request: Text.max(4000),
+  request: matterText.shape.request,
   yesLabel: Text.max(24).optional(),
   noLabel: Text.max(24).optional(),
   projectId: Text.nullable().optional(),

@@ -428,7 +428,7 @@ export function createSessionGoalOperations({
     requestHash: string | null
   ) => {
     const problem = input.newMatterId
-      ? askLink.newMatterProblem(input.newMatterId, parent)
+      ? askLink.newMatterProblem(input.newMatterId, parent, input)
       : input.askId
         ? askLink.goalAskProblem(input.askId, parent)
         : null;

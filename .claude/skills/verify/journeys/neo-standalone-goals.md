@@ -60,3 +60,5 @@ Race two local user requests with a fresh newMatterId. After restarting,
 replay the same request and read the matter by ID. Expect the same goal
 on all three responses, one new goal in the list and a matching matter.
 Reusing that ID with a different title must return `matter_taken`.
+Try a fresh preview ID with a shorthand reference to the same pull request.
+The coding pack should recognize the open work and return `ask_open`.
