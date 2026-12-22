@@ -89899,6 +89899,7 @@
                   "remote_control_on",
                   "archive_refused",
                   "archive_not_delivered",
+                  "starter_not_running",
                   "input_unverified",
                   "worktree_in_use",
                   "worktree_unverified",

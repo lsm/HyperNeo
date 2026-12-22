@@ -532,20 +532,22 @@ export async function releaseNeoTodoWorkers(
       } else if ('kept' in outcome && outcome.kept !== 'bound_to_live_todo') {
         await sessions.write('recordReleased', row.todoId, outcome, row.releaseScope);
       } else if ('pending' in outcome) {
+        const enteringStarter =
+          outcome.code === STARTER_NOT_RUNNING && row.pending?.code !== STARTER_NOT_RUNNING;
         const pending = {
           code: outcome.code,
           reason: outcome.pending,
           since: row.pending?.since ?? now,
           at: now,
           searchedAt: outcome.searchedAt ?? lastProbeSearch(row, now),
-          notified: row.pending?.notified ?? false,
+          notified: !enteringStarter && (row.pending?.notified ?? false),
           leftoversTold: leftoversTold.has(worker),
         };
         if (row.pending?.code !== pending.code)
           warn(`Finished todo ${row.todoId} worker archive pending`, pending.reason);
         await sessions.write('recordReleasePending', row.todoId, pending, row.releaseScope);
         const notice = planPendingNotice(pending, {
-          notified: notified.has(worker),
+          notified: !enteringStarter && notified.has(worker),
           leftoversTold: pending.leftoversTold,
         });
         if (wake && notice) {
