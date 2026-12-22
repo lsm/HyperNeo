@@ -116,6 +116,7 @@ try {
   assert.deepEqual(duplicate, original, 'the second tap lost the original receipt');
   const { askId: _existing, ...draft } = request;
   const newMatterId = crypto.randomUUID();
+  draft.title = 'Follow https://github.com/example/project/pull/7';
   const createNew = () => rpc('goal.session.create', { ...draft, newMatterId });
   const [first, second] = await Promise.all([createNew(), createNew()]);
   assert(first.accepted);
@@ -126,6 +127,12 @@ try {
   const linked = (await rpc('neo.matter.read', { matterId: newMatterId })).entry.matter;
   assert.equal(linked.goalId, first.goal.id);
   assert.equal(linked.title, draft.title);
+  const other = await rpc('goal.session.create', {
+    ...draft, newMatterId: crypto.randomUUID(), title: 'Check example/project#7',
+  });
+  assert.equal(other.accepted, false, 'a second matter opened for the same work');
+  assert.match(other.reason, /^ask_open:/);
+  console.log('PASS: a different preview ID could not duplicate the same tracked work');
   const conflict = await rpc('goal.session.create', { ...draft, newMatterId, title: 'Different' });
   assert.match(conflict.reason, /^matter_taken:/);
   console.log('PASS: one new matter and goal survived concurrent acceptance and restart');

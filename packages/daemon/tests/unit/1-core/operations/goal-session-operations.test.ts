@@ -209,6 +209,9 @@ describe('goal creation from an ask', () => {
         { ownSession: true },
         { mandateRev: ' ' },
         { mandateRef: '' },
+        { title: '  ' },
+        { title: 'x'.repeat(201) },
+        { doneTest: 'x'.repeat(4001) },
       ]) {
         expect((await create(change)).accepted).toBe(false);
       }
