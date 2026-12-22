@@ -2,7 +2,7 @@ import type {
   SessionSchedule,
   SessionScheduleCadence,
 } from '../../storage/repositories/session-schedule-repository.ts';
-import { getNextRunAt } from './cron-utils.ts';
+import { getNextRunAt, latestCronAt } from './cron-utils.ts';
 
 export const MIN_EVERY_MS = 60_000;
 
@@ -15,7 +15,12 @@ export function latestIntervalAt({ cadence, nextRunAt }: Timing, now: number) {
 
 export function scheduleRunPeriod(schedule: Timing, now: number) {
   if (schedule.cadence.kind === 'once') return schedule.cadence.at;
-  return schedule.sourceKind === 'direct_reminder' ? latestIntervalAt(schedule, now) : null;
+  const { sourceKind, cadence, nextRunAt } = schedule;
+  if (sourceKind !== 'direct_reminder' || nextRunAt === null || nextRunAt > now) return null;
+  if (cadence.kind !== 'cron') return latestIntervalAt(schedule, now);
+  if (now - nextRunAt < MIN_EVERY_MS) return nextRunAt;
+  const latest = latestCronAt(cadence.cron, cadence.timezone, now);
+  return latest !== null && latest >= nextRunAt && latest <= now ? latest : nextRunAt;
 }
 
 export function nextScheduleRun(
