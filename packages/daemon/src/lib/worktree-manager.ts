@@ -168,30 +168,6 @@ export class WorktreeManager {
     return { branch: (await this.getCurrentBranch(repoPath)) ?? 'HEAD', ref: 'HEAD' };
   }
 
-  async resolveMainRepoPath(worktreePath: string): Promise<string | null> {
-    try {
-      const git = this.getGit(worktreePath);
-
-      const gitDir = await git.revparse(['--path-format=absolute', '--git-dir']);
-
-      if (!gitDir) {
-        return null;
-      }
-
-      const worktreesMatch = gitDir.match(/^(.+?\.git)[/\\]worktrees[/\\]/);
-
-      if (worktreesMatch) {
-        const mainGitDir = worktreesMatch[1];
-        return dirname(mainGitDir);
-      }
-
-      return this.findGitRoot(worktreePath);
-    } catch (error) {
-      this.logger.warn(`resolveMainRepoPath failed for ${worktreePath}:`, error);
-      return null;
-    }
-  }
-
   public getProjectShortKey(repoPath: string): string {
     return getProjectShortKey(repoPath);
   }
