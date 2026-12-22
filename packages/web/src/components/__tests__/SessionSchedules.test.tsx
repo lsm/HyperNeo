@@ -72,6 +72,59 @@ async function open() {
 }
 
 describe('SessionSchedules', () => {
+  it('keeps unresolved outcomes visible and folds settled groups in local day order', async () => {
+    const day = new Date(2026, 2, 8);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(day.getTime());
+    const make = (id: string, date: number, hour: number): SessionScheduleView => ({
+      ...row,
+      id,
+      sourceLabel: id,
+      lastOutcome: null,
+      lastSkipReason: null,
+      nextRunAt: new Date(2026, 2, date, hour).getTime(),
+    });
+    try {
+      rows = [
+        make('Afternoon', 8, 14),
+        make('Next week', 15, 9),
+        make('Morning', 8, 9),
+        make('Midnight', 9, 0),
+        { ...row, id: 'waiting' },
+        { ...make('Settled', 7, 9), status: 'done', lastOutcome: 'fired' },
+        {
+          ...make('Unconfirmed', 7, 9),
+          status: 'done',
+          lastOutcome: 'skipped_delivery_unconfirmed',
+        },
+        { ...make('On hold', 7, 9), status: 'paused' },
+      ];
+      const { container } = render(<SessionSchedules sessionId="root" inline />);
+      await open();
+      const visible = () =>
+        Array.from(container.querySelectorAll('[data-schedule]'), (el) =>
+          el.getAttribute('data-schedule')
+        );
+      expect(visible()).toEqual([
+        'Unconfirmed',
+        'waiting',
+        'Morning',
+        'Afternoon',
+        'Midnight',
+        'Next week',
+      ]);
+      expect(screen.getByRole('heading', { name: 'Today · 2' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Tomorrow · 1' })).toBeTruthy();
+      const paused = screen.getByRole('button', { name: 'Paused · 1' });
+      fireEvent.click(paused);
+      expect(visible().at(-1)).toBe('On hold');
+      fireEvent.click(paused);
+      fireEvent.click(screen.getByRole('button', { name: 'Finished · 1' }));
+      expect(visible().at(-1)).toBe('Settled');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('reads only this session and folds cadence, next/last run, reason and quiet facts', async () => {
     const { container } = render(<SessionSchedules sessionId="root" />);
     await open();
@@ -185,6 +238,7 @@ describe('SessionSchedules', () => {
         },
       ];
       render(<SessionSchedules sessionId="root" inline={inline} />);
+      if (inline) fireEvent.click(await screen.findByRole('button', { name: /Paused · 1/ }));
       await open();
       const resume = () => {
         request.mockResolvedValueOnce({ ok: false, reason: 'overdue', overdueAt: at });
@@ -238,6 +292,7 @@ describe('SessionSchedules', () => {
       },
     ];
     render(<SessionSchedules sessionId="root" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: /Paused · 1/ }));
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     await screen.findByRole('button', { name: 'Pause' });
