@@ -226,7 +226,7 @@ describe('Neo schedule target lifecycle', () => {
 });
 
 describe('schedule target lifecycle and external delivery', () => {
-  const create = (adapter = 'hyperneo') => {
+  const create = (adapter = 'hyperneo', overdueMs = 0) => {
     const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
     const row = scheduler.create(
       {
@@ -238,7 +238,7 @@ describe('schedule target lifecycle and external delivery', () => {
         cadence: { kind: 'every', everyMs: 60000 },
         createdBySession: null,
       },
-      Date.now() - 60000
+      Date.now() - 60000 - overdueMs
     );
     return { scheduler, row, job: db.getJobQueueRepo().getJob(row.pendingJobId!)! };
   };
@@ -406,8 +406,8 @@ describe('schedule target lifecycle and external delivery', () => {
       db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': row.target.id })
     ).toEqual([]);
   });
-  test('a retry after an external send cannot deliver the same occurrence again or claim it fired', async () => {
-    const { scheduler, row, job } = create('external');
+  const retryExternalSend = async (mode: 'original' | 'recovered') => {
+    const { scheduler, row, job } = create('external', 300_000);
     const received: string[] = [];
     const registry = createOperationRegistry([
       defineOperation({
@@ -423,12 +423,27 @@ describe('schedule target lifecycle and external delivery', () => {
     ]);
     const messageId = `schedule:${row.id}:${row.nextRunAt}`;
     await createScheduleDelivery(db, () => registry).deliver(row, messageId, 'Check release');
+    const jobs = db.getJobQueueRepo();
+    const restartedScheduler = new SessionScheduler(db.getDatabase(), jobs);
+    let retry = job;
+    if (mode === 'recovered') {
+      jobs.deleteJob(job.id);
+      const now = Date.now();
+      expect(restartedScheduler.recover(now)).toBe(1);
+      expect(restartedScheduler.recover(now)).toBe(0);
+      retry = jobs.getJob(restartedScheduler.repo.get(row.id)!.pendingJobId!)!;
+      expect(retry.id).not.toBe(job.id);
+      expect(retry.runAt).toBe(now);
+    }
     const restarted = createScheduleDelivery(db, () => registry);
     await createSessionScheduleFire({
-      scheduler,
+      scheduler: restartedScheduler,
       status: async () => 'done',
       deliver: restarted.deliver,
-    })(job);
+    })(retry);
+    expect(scheduler.repo.listRuns(row.id, 2)).toMatchObject([
+      { dueAt: row.nextRunAt, outcome: 'skipped_delivery_unconfirmed' },
+    ]);
     expect(received).toHaveLength(1);
     expect(scheduler.repo.get(row.id)).toMatchObject({
       lastOutcome: 'skipped_delivery_unconfirmed',
@@ -436,7 +451,11 @@ describe('schedule target lifecycle and external delivery', () => {
       dueCount: 0,
       factsDigest: null,
     });
-  });
+  };
+  test('a retry after an external send cannot deliver the same occurrence again or claim it fired', () =>
+    retryExternalSend('original'));
+  test('recovering a lost overdue job cannot repeat an external send or claim it fired', () =>
+    retryExternalSend('recovered'));
   test('a one-shot reminder retries a send that provably did not go out, and then is done', async () => {
     const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
     const row = scheduler.create({
