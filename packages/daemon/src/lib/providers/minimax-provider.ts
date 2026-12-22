@@ -10,7 +10,7 @@ import type {
   ProviderSessionConfig,
 } from '@hyperneo/shared/provider';
 import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
-import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { buildModelListUrl, fetchRemoteModelList } from './shared/model-list.js';
 import {
   mergeDiscoveredModels,
@@ -19,9 +19,10 @@ import {
 } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
-export class MinimaxProvider implements Provider {
+export class MinimaxProvider extends ApiKeyProvider implements Provider {
   readonly id = 'minimax';
   readonly displayName = 'MiniMax';
+  protected readonly missingKeyMessage = 'Set MINIMAX_API_KEY to enable MiniMax models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -82,40 +83,19 @@ export class MinimaxProvider implements Provider {
     },
   ];
 
-  private credentials: ProviderCredentials | null = null;
-
-  private readonly probeCache = new Map<string, { at: number; result: Promise<void> }>();
   private readonly discoveryCache = new ProviderDiscoveryCache();
-  private static readonly PROBE_TTL_MS = 30_000;
-
-  constructor(
-    private readonly env: NodeJS.ProcessEnv = process.env,
-    private readonly fetchImpl: typeof fetch = fetch
-  ) {}
 
   setCredentials(credentials: ProviderCredentials): void {
-    this.credentials = credentials;
-    this.probeCache.clear();
-    this.discoveryCache.clear();
+    super.setCredentials(credentials);
+    this.credentialsChanged();
   }
 
   clearModelCache(): void {
     this.discoveryCache.clear();
   }
 
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
-  }
-
-  isAvailable(): boolean {
-    return !!this.getApiKey();
-  }
-
-  getApiKey(): string | undefined {
-    return (
-      this.env.MINIMAX_API_KEY ||
-      (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
-    );
+  protected envApiKey(): string | undefined {
+    return this.env.MINIMAX_API_KEY;
   }
 
   async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
@@ -123,37 +103,18 @@ export class MinimaxProvider implements Provider {
     return applyRecordedFailureToAuthStatus(this.id, {
       isAuthenticated: !!apiKey,
       method: 'api_key',
-      error: apiKey ? undefined : 'Set MINIMAX_API_KEY to enable MiniMax models.',
+      error: apiKey ? undefined : this.missingKeyMessage,
     });
-  }
-
-  private async verifyCredentials(baseUrl: string, apiKey: string): Promise<void> {
-    const cacheKey = `${baseUrl}::${apiKey}`;
-    const cached = this.probeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < MinimaxProvider.PROBE_TTL_MS) {
-      await cached.result;
-      return;
-    }
-    const result = probeAnthropicCompatCredentials({
-      baseUrl,
-      apiKey,
-      model: 'MiniMax-M2.7',
-      providerName: 'MiniMax',
-      fetchImpl: this.fetchImpl,
-    })
-      .then(() => undefined)
-      .catch((err) => {
-        this.probeCache.delete(cacheKey);
-        throw err;
-      });
-    this.probeCache.set(cacheKey, { at: Date.now(), result });
-    await result;
   }
 
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return [];
-    await this.verifyCredentials(MinimaxProvider.BASE_URL, apiKey);
+    await this.verifyCredentials({
+      baseUrl: MinimaxProvider.BASE_URL,
+      apiKey,
+      model: 'MiniMax-M2.7',
+    });
     try {
       const discovered = await this.listRemoteModels();
       return mergeDiscoveredModels(MinimaxProvider.MODELS, discovered);

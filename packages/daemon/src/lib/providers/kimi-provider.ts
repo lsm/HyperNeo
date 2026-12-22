@@ -6,7 +6,6 @@ import type {
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
-  ProviderAuthStatusInfo,
   ProviderCapabilities,
   ProviderCredentials,
   ProviderSdkConfig,
@@ -14,8 +13,7 @@ import type {
   ProviderUsageResult,
   UsageWindow,
 } from '@hyperneo/shared/provider';
-import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
-import { probeAnthropicCompatCredentials } from './shared/credential-probe.js';
+import { ApiKeyProvider } from './shared/api-key-provider.ts';
 import { buildModelListUrl, fetchRemoteModelList } from './shared/model-list.js';
 import { ProviderDiscoveryCache, providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
@@ -156,9 +154,11 @@ function parseKimiUsageWindows(payload: unknown): UsageWindow[] {
   return windows.filter((window): window is UsageWindow => window !== null);
 }
 
-export class KimiProvider implements Provider {
+export class KimiProvider extends ApiKeyProvider implements Provider {
   readonly id = 'kimi';
   readonly displayName = 'Kimi (Moonshot AI)';
+  protected readonly missingKeyMessage =
+    'Set KIMI_API_KEY or MOONSHOT_API_KEY to enable Kimi models.';
 
   readonly capabilities: ProviderCapabilities = {
     streaming: true,
@@ -296,33 +296,22 @@ export class KimiProvider implements Provider {
     ...KimiProvider.K31_MODELS,
   ];
 
-  private readonly env: NodeJS.ProcessEnv;
-  private credentials: ProviderCredentials | null = null;
-  private credentialsVersion = 0;
   private defaultRegion: KimiRegion = 'china';
   private curatedModels: CuratedModel[] | undefined;
 
-  private readonly probeCache = new Map<string, { at: number; result: Promise<void> }>();
   private readonly discoveryCache = new ProviderDiscoveryCache();
-  private static readonly PROBE_TTL_MS = 30_000;
 
   constructor(
     env: NodeJS.ProcessEnv = process.env,
     _legacyBridgeFactory?: unknown,
-    private readonly fetchImpl: typeof fetch = fetch
+    fetchImpl: typeof fetch = fetch
   ) {
-    this.env = env;
+    super(env, fetchImpl);
   }
 
   setCredentials(credentials: ProviderCredentials): void {
-    if (JSON.stringify(credentials) !== JSON.stringify(this.credentials)) this.credentialsVersion++;
-    this.credentials = credentials;
-    this.probeCache.clear();
-    this.discoveryCache.clear();
-  }
-
-  getCredentials(): ProviderCredentials | null {
-    return this.credentials;
+    super.setCredentials(credentials);
+    this.credentialsChanged();
   }
 
   setDefaultRegion(region: KimiRegion): void {
@@ -489,45 +478,8 @@ export class KimiProvider implements Provider {
     }
   }
 
-  isAvailable(): boolean {
-    return !!this.getApiKey();
-  }
-
-  getApiKey(): string | undefined {
-    return (
-      this.env.KIMI_API_KEY?.trim() ||
-      this.env.MOONSHOT_API_KEY?.trim() ||
-      (this.credentials?.type === 'api_key' ? this.credentials.apiKey : undefined)
-    );
-  }
-
-  private async verifyCredentials(
-    baseUrl: string,
-    apiKey: string,
-    modelId: string,
-    thinking?: { type: 'enabled'; budget_tokens: number }
-  ): Promise<void> {
-    const cacheKey = `${baseUrl}::${modelId}::${apiKey}`;
-    const cached = this.probeCache.get(cacheKey);
-    if (cached && Date.now() - cached.at < KimiProvider.PROBE_TTL_MS) {
-      await cached.result;
-      return;
-    }
-    const result = probeAnthropicCompatCredentials({
-      baseUrl,
-      apiKey,
-      model: modelId,
-      providerName: 'Kimi',
-      fetchImpl: this.fetchImpl,
-      thinking,
-    })
-      .then(() => undefined)
-      .catch((err) => {
-        this.probeCache.delete(cacheKey);
-        throw err;
-      });
-    this.probeCache.set(cacheKey, { at: Date.now(), result });
-    await result;
+  protected envApiKey(): string | undefined {
+    return this.env.KIMI_API_KEY?.trim() || this.env.MOONSHOT_API_KEY?.trim();
   }
 
   private resolveEffectiveRegion(): KimiRegion {
@@ -558,10 +510,15 @@ export class KimiProvider implements Provider {
       baseUrl,
       region
     );
-    await this.verifyCredentials(baseUrl, apiKey, probeModelId, {
-      type: 'enabled',
-      budget_tokens: 16_000,
-    });
+    await this.verifyCredentials(
+      {
+        baseUrl,
+        apiKey,
+        model: probeModelId,
+        thinking: { type: 'enabled', budget_tokens: 16_000 },
+      },
+      'Kimi'
+    );
     let models: ModelInfo[];
     try {
       const discovered = await this.listRemoteModels({ discoveryOnly: true });
@@ -1058,16 +1015,6 @@ export class KimiProvider implements Provider {
       };
     }
     return null;
-  }
-
-  async getAuthStatus(): Promise<ProviderAuthStatusInfo> {
-    const apiKey = this.getApiKey();
-    return applyRecordedFailureToAuthStatus(this.id, {
-      isAuthenticated: !!apiKey,
-      method: 'api_key',
-      credentialVersion: this.credentialsVersion,
-      error: apiKey ? undefined : 'Set KIMI_API_KEY or MOONSHOT_API_KEY to enable Kimi models.',
-    });
   }
 
   async shutdown(): Promise<void> {}

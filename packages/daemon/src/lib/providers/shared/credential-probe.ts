@@ -72,3 +72,24 @@ export async function probeAnthropicCompatCredentials(
     throw new Error(`${providerName} probe failed (HTTP ${response.status})`);
   }
 }
+
+const PROBE_TTL_MS = 30_000;
+
+export class CredentialProbeCache {
+  private readonly entries = new Map<string, { at: number; result: Promise<void> }>();
+
+  clear(): void {
+    this.entries.clear();
+  }
+
+  async run(key: string, probe: () => Promise<void>): Promise<void> {
+    const cached = this.entries.get(key);
+    if (cached && Date.now() - cached.at < PROBE_TTL_MS) return cached.result;
+    const result = probe().catch((err) => {
+      this.entries.delete(key);
+      throw err;
+    });
+    this.entries.set(key, { at: Date.now(), result });
+    return result;
+  }
+}
