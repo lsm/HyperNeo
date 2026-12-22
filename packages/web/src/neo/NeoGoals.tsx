@@ -105,11 +105,10 @@ function decisionTime({ state, cards }: GoalRow) {
     )?.askedAt ?? 0
   );
 }
-const lastRoundAt = ({ goal, state }: GoalRow) => state.rounds[0]?.startedAt ?? goal.updatedAt;
 const order: Record<Group, (a: GoalRow, b: GoalRow) => number> = {
   needs: (a, b) => decisionTime(a) - decisionTime(b),
-  progress: (a, b) => lastRoundAt(b) - lastRoundAt(a),
-  paused: (a, b) => lastRoundAt(b) - lastRoundAt(a),
+  progress: (a, b) => b.goal.updatedAt - a.goal.updatedAt,
+  paused: (a, b) => b.goal.updatedAt - a.goal.updatedAt,
   finished: (a, b) =>
     (b.goal.completedAt ?? b.goal.updatedAt) - (a.goal.completedAt ?? a.goal.updatedAt),
 };
@@ -119,28 +118,13 @@ function when(at: number) {
 }
 
 function metaOf(row: GoalRow, page = false): string {
-  const { goal, state } = row;
-  const needs = groupOf(row) === 'needs';
-  if (state.summary) {
-    const { next, reading } = state.summary;
-    const more =
-      needs && !page && next.kind === 'needs_answer' && next.remaining > 0
-        ? t('goals.status.more', { n: next.remaining })
-        : '';
-    return [reading?.endedAt && when(reading.endedAt), more].filter(Boolean).join(' · ');
-  }
-  const last = state.rounds[0];
-  const round = last
-    ? needs
-      ? t('goals.round', { n: last.number })
-      : `${t('goals.round', { n: last.number })} · ${when(last.startedAt)}`
-    : goal.status === 'active' && goal.planner
-      ? t('goals.startingRound')
+  const { next, reading } = row.state.summary ?? {};
+  const remaining = next?.kind === 'needs_answer' ? next.remaining : row.cards.length - 1;
+  const more =
+    !page && groupOf(row) === 'needs' && remaining > 0
+      ? t('goals.status.more', { n: remaining })
       : '';
-  const progress = Object.keys(goal.metrics).length ? `${goal.progress}%` : '';
-  const more = row.cards.length - 1;
-  const extra = needs && !page && more > 0 ? t('goals.status.more', { n: more }) : '';
-  return [round, progress, extra].filter(Boolean).join(' · ');
+  return [reading?.endedAt && when(reading.endedAt), more].filter(Boolean).join(' · ');
 }
 
 function GoalDot({ dot }: { dot?: Dot }) {
@@ -170,10 +154,16 @@ function StatusLine({ row }: { row: GoalRow }) {
           </p>
         )
       )}
-      <p class="break-words text-xs text-fg">
-        <GoalDot dot={status.dot} />
-        {status.label ? <span class="font-semibold text-accent">{status.text}</span> : status.text}
-      </p>
+      {status && (
+        <p class="break-words text-xs text-fg">
+          <GoalDot dot={status.dot} />
+          {status.label ? (
+            <span class="font-semibold text-accent">{status.text}</span>
+          ) : (
+            status.text
+          )}
+        </p>
+      )}
     </>
   );
 }
@@ -457,33 +447,28 @@ function GoalPage({
           </p>
         )}
       </div>
-      {(open.length > 0 ||
-        (!state.summary && !needs && state.place !== 'human' && !openQuestions(state).length)) && (
+      {open.length > 0 && (
         <section aria-label={t('goals.now')} class="space-y-2">
           <h4 class={sectionHead}>{t('goals.now')}</h4>
-          {open.length ? (
-            open.map((step) => (
-              <div key={step.id} class={`${neoCardClass} px-3 py-2.5 text-xs`}>
-                <p class="font-semibold text-fg">
-                  <GoalDot dot={step.working ? 'working' : 'idle'} />
-                  {step.title}
-                </p>
-                {step.note && <p class="mt-0.5 break-words text-fg-muted">{step.note}</p>}
-                {step.sinkRef && onOpenTodo && (
-                  <button
-                    type="button"
-                    aria-label={`${t('goals.openTodo')} — ${step.title}`}
-                    class="mt-1 text-accent hover:underline"
-                    onClick={() => onOpenTodo(step.sinkRef!)}
-                  >
-                    {t('goals.openTodo')} ›
-                  </button>
-                )}
-              </div>
-            ))
-          ) : (
-            <p class="text-xs text-fg-soft">{t('goals.status.deciding')}</p>
-          )}
+          {open.map((step) => (
+            <div key={step.id} class={`${neoCardClass} px-3 py-2.5 text-xs`}>
+              <p class="font-semibold text-fg">
+                <GoalDot dot={step.working ? 'working' : 'idle'} />
+                {step.title}
+              </p>
+              {step.note && <p class="mt-0.5 break-words text-fg-muted">{step.note}</p>}
+              {step.sinkRef && onOpenTodo && (
+                <button
+                  type="button"
+                  aria-label={`${t('goals.openTodo')} — ${step.title}`}
+                  class="mt-1 text-accent hover:underline"
+                  onClick={() => onOpenTodo(step.sinkRef!)}
+                >
+                  {t('goals.openTodo')} ›
+                </button>
+              )}
+            </div>
+          ))}
         </section>
       )}
       {(goal.description || goal.doneTest || Object.keys(goal.metrics).length > 0) && (

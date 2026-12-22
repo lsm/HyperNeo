@@ -3,7 +3,6 @@ import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import { locale, t } from '../lib/i18n/index.ts';
 
-type GoalPlace = 'human' | 'thinking' | 'think' | 'wait';
 export type GoalQuestion = {
   id: string;
   text: string;
@@ -32,7 +31,6 @@ export type GoalStep = {
 };
 export type GoalState = {
   summary?: GoalSummary;
-  place: GoalPlace | null;
   questions: GoalQuestion[];
   rounds: GoalRound[];
   steps: GoalStep[];
@@ -66,8 +64,8 @@ export function groupOf(row: GoalRow): Group {
   return row.cards.length ? 'needs' : 'progress';
 }
 
-export function statusOf(row: GoalRow): { text: string; label?: boolean; dot?: Dot } {
-  const { goal, state } = row;
+export function statusOf(row: GoalRow): { text: string; label?: boolean; dot?: Dot } | null {
+  const { goal } = row;
   const next = nextOf(row);
   switch (next?.kind) {
     case 'paused':
@@ -108,19 +106,5 @@ export function statusOf(row: GoalRow): { text: string; label?: boolean; dot?: D
   if (goal.status === 'paused') return { text: t('goals.status.paused') };
   if (!goal.planner) return { text: t('goals.status.legacy') };
   if (row.cards.length) return { text: t('goals.status.needsAnswer'), label: true };
-  if (state.place === 'human' || openQuestions(state).length)
-    return { text: t('goals.status.noAction') };
-  const open = openSteps(state);
-  if (state.place !== 'wait' || !open[0])
-    return { text: t('goals.status.deciding'), dot: 'deciding' };
-  const working = open.filter((step) => step.working);
-  if (working.length)
-    return {
-      text: `${t(working.length === 1 ? 'goals.status.running1' : 'goals.status.running', { n: working.length })} · ${open[0].title}`,
-      dot: 'working',
-    };
-  return {
-    text: `${t('goals.status.waitingOn')} ${open[0].title}${open[0].note ? `: ${open[0].note}` : ''}`,
-    dot: 'idle',
-  };
+  return null;
 }

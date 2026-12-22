@@ -195,6 +195,8 @@ For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window
 
 For a Neo reply while the relay phone is offline, use [relay reply push](journeys/relay-reply-push.md).
 
+For goal replies without a summary, check [limited goal status](journeys/goal-limited-status.md).
+
 For overlapping goal and card updates, follow [goal card refresh](journeys/goal-card-refresh.md).
 
 ## Launch
