@@ -189,7 +189,7 @@ describe('goal creation from an ask', () => {
   );
 
   test('only the local user can start a new matter and retry one accepted goal', async () => {
-    const { db, call, audited, started } = setup();
+    const { db, call, audited, started, statusChanges } = setup();
     try {
       const local = { ...human, principal: 'local' };
       const request = {
@@ -223,9 +223,11 @@ describe('goal creation from an ask', () => {
       expect(matters.getMatter(request.newMatterId)).toBeNull();
       expect(started).toHaveLength(0);
       expect(audited).toHaveLength(0);
+      expect(statusChanges).toEqual([]);
       const [first, second] = await Promise.all([create(), create()]);
       expect(first.accepted).toBe(true);
       expect(second).toEqual(first);
+      expect(statusChanges).toEqual([first.goal.status]);
       expect(matters.getMatter(request.newMatterId)).toMatchObject({
         goalId: first.goal.id,
         sessionId: 'neo:root',

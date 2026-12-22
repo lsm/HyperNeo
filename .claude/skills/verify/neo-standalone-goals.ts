@@ -1,4 +1,5 @@
 process.env.HYPERNEO_SPACE ??= 'on';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -134,9 +135,29 @@ try {
   console.log('PASS: the pending proposal remained open and no goal was created for it');
   draft.title = 'Follow https://github.com/example/project/pull/7';
   const createNew = () => rpc('goal.session.create', { ...draft, newMatterId });
-  const [first, second] = await Promise.all([createNew(), createNew()]);
-  assert(first.accepted);
-  assert.deepEqual(first, second);
+  const observer = new MessageHub({ defaultSessionId: 'global' });
+  const transport = new WebSocketClientTransport({ createSocket: createLocalSocket, url: `ws://127.0.0.1:${app!.server.port}/ws` });
+  observer.registerTransport(transport);
+  const first = await (async () => {
+    await transport.connect();
+    try {
+      await observer.request('system.health', {});
+      const reads: Promise<{ entry: { matter: { goalId: string } } }>[] = [];
+      observer.onEvent('neo.changed', () => {
+        reads.push(observer.request('operation.invoke', { name: 'neo.matter.read', input: { matterId: newMatterId } }));
+      });
+      const [created, duplicate] = await Promise.all([createNew(), createNew()]);
+      assert(created.accepted);
+      assert.deepEqual(created, duplicate);
+      await observer.request('system.health', {});
+      assert.equal(reads.length, 1, 'expected one neo.changed on the other client');
+      assert.equal((await reads[0]).entry.matter.goalId, created.goal.id);
+      console.log('PASS: the second client refreshed once and saw the committed goal link');
+      return created;
+    } finally {
+      await transport.close();
+    }
+  })();
   ws!.close(); await app!.cleanup(); app = undefined;
   await open();
   assert.deepEqual(await createNew(), first);
