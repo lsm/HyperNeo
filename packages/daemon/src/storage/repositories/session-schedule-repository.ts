@@ -7,7 +7,7 @@ import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { JobQueueRepository } from './job-queue-repository.ts';
-import { markActivity } from './activity-marks-worker.ts';
+import { markActivity, reminderOwner } from './activity-marks-worker.ts';
 
 export type {
   SessionSchedule,
@@ -256,7 +256,7 @@ export class SessionScheduleRepository {
     const params: string[] = [];
     if (typeof mode === 'object') {
       if (!/^neo:[^:\s]+$/.test(mode.owner)) return [];
-      filters.push(`source_kind = 'reminder' AND (
+      filters.push(`source_kind IN ('reminder', 'direct_reminder') AND (
         created_by_session = ? OR (
           created_by_session IS NULL
           AND json_type(target, '$.daemon') IS NULL
@@ -277,7 +277,10 @@ export class SessionScheduleRepository {
     const rows = this.db
       .prepare(`SELECT * FROM session_schedules${where} ORDER BY created_at`)
       .all(...params) as Row[];
-    return rows.map(toSchedule);
+    const schedules = rows.map(toSchedule);
+    return typeof mode === 'object'
+      ? schedules.filter((row) => reminderOwner(row) === mode.owner)
+      : schedules;
   }
 
   listActiveWithoutJob(): SessionSchedule[] {
