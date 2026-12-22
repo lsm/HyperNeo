@@ -32,7 +32,7 @@ mod tabs;
 mod target;
 #[path = "desktop_host.rs"]
 mod host;
-use host::Request;
+use host::{Request, CONTROL_READ};
 use locked_use::Call;
 use serde_json::{json, Value};
 #[cfg(test)]
@@ -49,11 +49,10 @@ use std::{
 use tabs::profile;
 use tempfile::TempDir;
 use tokio::{
-    io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader},
     net::UnixListener,
     process::Command,
-    sync::{watch, Mutex, OwnedMutexGuard, Semaphore},
-    task::{JoinHandle, JoinSet},
+    sync::{watch, Mutex, OwnedMutexGuard},
+    task::JoinHandle,
     time::{timeout, timeout_at, Instant},
 };
 
@@ -80,7 +79,6 @@ pub(crate) fn inject_accept_failure() {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const CONTROL_READ: Duration = Duration::from_secs(3);
 const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"];
 /// Where the host keeps the todos the daemon ended, so a restarted host still refuses their calls.
 const ENDED_TODOS: &str = "ended-todos.json";
@@ -411,98 +409,13 @@ impl Control {
             sightings: StdMutex::default(),
             ended: StdMutex::new(ended),
         });
-        let state = drivers.clone();
-        let task = tokio::spawn(async move {
-            let mut requests = JoinSet::new();
-            // Keep room at the control socket for a stop while dispatches wait on worker slots.
-            let work = Arc::new(Semaphore::new(16));
-            loop {
-                #[cfg(not(test))]
-                let accepted = listener.accept().await;
-                #[cfg(test)]
-                let accepted = if FAIL_NEXT_ACCEPT.swap(false, Ordering::Relaxed) {
-                    Err(std::io::Error::from(std::io::ErrorKind::ConnectionAborted))
-                } else {
-                    listener.accept().await
-                };
-                let (mut stream, _) = match accepted {
-                    Ok(connection) => connection,
-                    Err(error) => {
-                        log::warn!("Desktop control accept failed: {error}");
-                        tokio::time::sleep(Duration::from_millis(100)).await;
-                        continue;
-                    }
-                };
-                while requests.try_join_next().is_some() {}
-                if requests.len() >= 32 {
-                    let _ = timeout(
-                        Duration::from_secs(2),
-                        stream.write_all(b"{\"ok\": false, \"error\": \"desktop_busy\"}\n"),
-                    )
-                    .await;
-                    continue;
-                }
-                let state = state.clone();
-                let work = work.clone();
-                let read_by = Instant::now() + CONTROL_READ;
-                requests.spawn(async move {
-                    let authorized = peer_pid(&stream).is_some_and(|pid| state.authorized(pid));
-                    let (input, mut output) = stream.into_split();
-                    if !authorized {
-                        let _ = timeout(
-                            Duration::from_secs(2),
-                            output.write_all(b"{\"ok\": false, \"error\": \"not_daemon\"}\n"),
-                        )
-                        .await;
-                        return;
-                    }
-                    let mut line = String::new();
-                    let mut reader = BufReader::new(input.take(1 << 20));
-                    let read = timeout_at(read_by, reader.read_line(&mut line)).await;
-                    if !matches!(read, Ok(Ok(_))) {
-                        return;
-                    }
-                    let result = if !line.ends_with('\n') && line.len() == 1 << 20 {
-                        Err("request_too_large".into())
-                    } else if !line.ends_with('\n') {
-                        return;
-                    } else {
-                        match serde_json::from_str::<Request>(&line) {
-                            Ok(request) if matches!(request.action.as_str(), "cancelTurn" | "endTodos") => {
-                                state.request(request, read_by).await
-                            }
-                            Ok(request) => match work.try_acquire() {
-                                Ok(_permit) => {
-                                    // A daemon that closed the connection, or restarted, no longer waits for this call.
-                                    let key = request.call_id.clone().filter(|_| request.action == "dispatch").map(|id| (request.worker.clone(), id));
-                                    let run = state.request(request, read_by);
-                                    tokio::pin!(run);
-                                    let mut rest = [0u8; 1];
-                                    tokio::select! {
-                                        result = &mut run => result,
-                                        _ = reader.read(&mut rest), if key.is_some() => {
-                                            revoke(&mut state.calls.lock().unwrap(), key.unwrap(), Instant::now());
-                                            run.await
-                                        }
-                                    }
-                                }
-                                Err(_) => Err("desktop_busy".into()),
-                            },
-                            Err(error) => Err(error.into()),
-                        }
-                    };
-                    let response = match result {
-                        Ok(result) => json!({"ok": true, "result": result}),
-                        Err(error) => json!({"ok": false, "error": error.to_string()}),
-                    };
-                    let _ = timeout(
-                        Duration::from_secs(2),
-                        output.write_all(format!("{response}\n").as_bytes()),
-                    )
-                    .await;
-                });
+        let task = tokio::spawn(host::serve(drivers.clone(), async move || {
+            #[cfg(test)]
+            if FAIL_NEXT_ACCEPT.swap(false, Ordering::Relaxed) {
+                return Err(std::io::ErrorKind::ConnectionAborted.into());
             }
-        });
+            listener.accept().await.map(|(stream, _)| stream)
+        }));
         Ok(Some(Self {
             drivers,
             task: StdMutex::new(Some(task)),
@@ -574,6 +487,20 @@ fn peer_pid(stream: &tokio::net::UnixStream) -> Option<u32> {
         )
     };
     (read == 0 && pid > 1).then_some(pid as u32)
+}
+
+impl host::Handler<tokio::net::UnixStream> for Drivers {
+    fn admit(&self, stream: &tokio::net::UnixStream) -> bool {
+        peer_pid(stream).is_some_and(|pid| self.authorized(pid))
+    }
+
+    async fn request(&self, request: Request, read_by: Instant) -> Result<Value> {
+        Drivers::request(self, request, read_by).await
+    }
+
+    fn disconnected(&self, key: (String, String)) {
+        revoke(&mut self.calls.lock().unwrap(), key, Instant::now());
+    }
 }
 
 impl Drivers {
@@ -2197,6 +2124,44 @@ impl Drivers {
 #[cfg(test)]
 mod peer_tests {
     use super::*;
+
+    #[tokio::test]
+    async fn shared_loop_checks_each_stream_before_dispatch() {
+        use tokio::io::{duplex, AsyncBufReadExt, AsyncWriteExt, BufReader, DuplexStream};
+
+        struct Handler(std::sync::atomic::AtomicUsize);
+        impl host::Handler<DuplexStream> for Handler {
+            fn admit(&self, _: &DuplexStream) -> bool {
+                self.0.fetch_add(1, Ordering::Relaxed) == 1
+            }
+
+            async fn request(&self, request: Request, _: Instant) -> Result<Value> {
+                assert_eq!(self.0.load(Ordering::Relaxed), 2);
+                Ok(json!(request.action))
+            }
+
+            fn disconnected(&self, _: (String, String)) {
+                panic!("build requests cannot revoke calls")
+            }
+        }
+
+        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let handler = Arc::new(Handler(Default::default()));
+        let task = tokio::spawn(host::serve(handler, async move || {
+            Ok(rx.recv().await.unwrap())
+        }));
+        for expected in [json!({"ok": false, "error": "not_daemon"}),
+                         json!({"ok": true, "result": "build"})] {
+            let (mut client, stream) = duplex(256);
+            client.write_all(b"{\"action\":\"build\"}\n").await.unwrap();
+            tx.send(stream).await.unwrap();
+            let mut line = String::new();
+            timeout(Duration::from_secs(2), BufReader::new(client).read_line(&mut line))
+                .await.unwrap().unwrap();
+            assert_eq!(serde_json::from_str::<Value>(&line).unwrap(), expected);
+        }
+        task.abort();
+    }
 
     #[test]
     fn shared_grants_bind_the_app_to_the_todo_and_verified_identity() {

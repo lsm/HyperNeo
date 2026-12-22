@@ -58,6 +58,8 @@ For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
 For shared desktop grants and input checks, follow [app scope and input](journeys/desktop-shared-input.md).
+For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
+
 For daemon and sidecar access, check [desktop peers](journeys/desktop-peers.md).
 For the Desktop host connection and private worker pipes, follow
 [desktop transport](journeys/desktop-transport.md).
