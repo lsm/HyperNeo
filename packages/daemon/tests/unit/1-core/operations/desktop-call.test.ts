@@ -899,6 +899,7 @@ const field = {
   element_token: 's00000001:1',
   is_password: false,
 };
+const target = { pid: 123, window_id: 7, ui_tree_revision: 5, element_token: field.element_token };
 function observeForm(overrides: Record<string, unknown> = {}) {
   const turn = new DesktopTurn({ worker: 'worker-a', todo: 'todo' });
   body = {
@@ -906,7 +907,7 @@ function observeForm(overrides: Record<string, unknown> = {}) {
       pid: 123,
       window_id: 7,
       ui_tree_revision: 5,
-      ...(windows ? { tree_markdown: 'field', elements_complete: true } : { truncated: false }),
+      ...(windows && { tree_markdown: 'field', elements_complete: true }),
       elements: [field],
       ...overrides,
     },
@@ -930,13 +931,7 @@ test('one field edit consumes a window observation and keeps the original revisi
   expect(await v!.propose(element_token, 'X1')).toBeNull();
   expect(requests[1]).toMatchObject({
     tool: windows ? 'type_text' : 'set_value',
-    arguments: {
-      pid: 123,
-      window_id: 7,
-      ui_tree_revision: 5,
-      element_token,
-      [windows ? 'text' : 'value']: 'X1',
-    },
+    arguments: { ...target, [windows ? 'text' : 'value']: 'X1' },
   });
   expect(audit()).toHaveLength(2);
 });
@@ -962,9 +957,12 @@ test.each([
   { window_id: 8 },
   { truncated: true },
   { ui_tree_revision: undefined },
-  ...(windows
-    ? [{ tree_markdown: undefined }, { elements_complete: false }, { degraded_reason: 'partial' }]
-    : []),
+  { depth_truncated: true },
+  { observations_truncated: true },
+  { degraded_reason: 'partial' },
+  { degraded: true },
+  { nodes_pending: 1 },
+  ...(windows ? [{ tree_markdown: undefined }, { elements_complete: false }] : []),
 ])('rejects unusable form observation %j', async (patch) => {
   expect(await observeForm(patch).view).toBeNull();
 });
@@ -994,7 +992,7 @@ test('focus spends the token before the edit can use it', async () => {
   expect(await v!.propose(element_token, 'X1')).toBeNull();
   expect(requests[1]).toMatchObject({
     tool: 'click',
-    arguments: { pid: 123, window_id: 7, ui_tree_revision: 5, element_token },
+    arguments: target,
   });
   expect(requests).toHaveLength(2);
 });

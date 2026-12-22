@@ -12,12 +12,13 @@ const formSnapshot = z.object({
   pid: z.number().int().min(2),
   window_id: z.number().int().positive(),
   ui_tree_revision: z.number().int().nonnegative(),
-  truncated: windows ? z.literal(false).optional() : z.literal(false),
-  ...(windows && {
-    tree_markdown: z.string(),
-    elements_complete: z.literal(true),
-    degraded_reason: z.null().optional(),
-  }),
+  truncated: z.literal(false).nullish(),
+  depth_truncated: z.literal(false).nullish(),
+  observations_truncated: z.literal(false).nullish(),
+  degraded: z.literal(false).nullish(),
+  degraded_reason: z.null().optional(),
+  nodes_pending: z.literal(0).nullish(),
+  ...(windows && { tree_markdown: z.string(), elements_complete: z.literal(true) }),
   elements: z.array(z.record(z.string(), z.unknown())).max(4096),
 });
 const emptyField = z.object({
