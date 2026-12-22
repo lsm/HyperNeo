@@ -15,7 +15,7 @@
     },
     "packages/cli": {
       "name": "@hyperneo/cli",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "bin": {
         "hyperneo": "./main.ts",
       },
@@ -36,7 +36,7 @@
     },
     "packages/daemon": {
       "name": "@hyperneo/daemon",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.354",
         "@anthropic-ai/sdk": "1.23.0",
@@ -78,25 +78,25 @@
     },
     "packages/desktop": {
       "name": "@hyperneo/desktop",
-      "version": "0.72.0",
+      "version": "0.73.0",
     },
     "packages/messaging": {
       "name": "@hyperneo/messaging",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "devDependencies": {
         "@types/bun": "1.4.5",
       },
     },
     "packages/prompts": {
       "name": "@hyperneo/prompts",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "devDependencies": {
         "@types/bun": "1.4.5",
       },
     },
     "packages/shared": {
       "name": "@hyperneo/shared",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "dependencies": {
         "get-east-asian-width": "1.7.0",
         "remark-gfm": "4.0.1",
@@ -111,6 +111,7 @@
     },
     "packages/space": {
       "name": "@hyperneo/space",
+      "version": "0.73.0",
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.354",
         "@hyperneo/prompts": "workspace:*",
@@ -124,7 +125,7 @@
     },
     "packages/ui": {
       "name": "@hyperneo/ui",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "dependencies": {
         "@floating-ui/dom": "1.8.1",
         "preact": "11.3.0",
@@ -144,7 +145,7 @@
     },
     "packages/web": {
       "name": "@hyperneo/web",
-      "version": "0.72.0",
+      "version": "0.73.0",
       "dependencies": {
         "@hyperneo/shared": "workspace:*",
         "@hyperneo/ui": "workspace:*",

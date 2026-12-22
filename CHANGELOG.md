@@ -4,6 +4,26 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.73.0] - 2026-12-22
+
+### Reminders
+- Preview, save, edit and end direct reminders from Scheduled or their owning conversation. Ending a reminder keeps its history (#14439, #14432, #14422, #14410, #14398, #14378, #14363, #14358).
+- Run history shows missed runs, and Scheduled summaries agree with run details. Delayed calendar and interval reminders use the latest due occurrence, and direct reminders run once per local clock time (#14429, #14413, #14388, #14386, #14379).
+
+### Goals
+- Preview a goal from a conversation or an open matter, edit the preview, and start it in a new matter. Open the linked goal from Inbox and inspect the step reports behind a reading (#14409, #14404, #14387, #14380, #14374, #14370, #14361, #14351).
+- Goal creation and planning retain the confirmed outcome and limits. Matter approval and the current goal approval are checked before a worker claims work (#14419, #14412, #14392, #14369).
+- Pausing a goal stops queued work before it reaches a worker, and stopping a goal withdraws queued planning rounds. Pausing a schedule preserves claimed runs; resuming scheduled work is atomic (#14424, #14403, #14420, #14364).
+
+### Desktop
+- Native form planning uses the active macOS driver. An explicitly enabled reversible form can offer scoped hints for empty fields after an approved observation; hints do not enter input automatically (#14402, #14396, #14421).
+- Signed macOS packages include the published Sprint driver and its notices (#14415, #14391).
+- Archive wakes a stopped Desktop starter and reports when it cannot recover (#14427).
+
+### Workers and Space
+- A Codex compaction turn retains the preceding turn's todo, so its completion receipt reaches that todo (#14417).
+- Task implementation files move into the Space package (#14438, #14434).
+
 ## [0.72.0] - 2026-12-21
 
 ### Phone and Relay
