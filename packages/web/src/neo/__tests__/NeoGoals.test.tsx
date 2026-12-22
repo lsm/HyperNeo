@@ -1,4 +1,4 @@
-import type { MessageHub } from '@hyperneo/shared';
+import type { GoalSummary, MessageHub } from '@hyperneo/shared';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/preact';
 import { options } from 'preact';
@@ -63,6 +63,7 @@ const base: SessionGoal = {
   sink: { id: 'neo.todo', settings: {} },
 };
 type State = {
+  summary?: GoalSummary;
   place: string | null;
   questions: {
     id: string;
@@ -216,6 +217,94 @@ afterEach(() => {
 });
 const group = (name: RegExp) => screen.getByRole('region', { name });
 describe('NeoGoals list', () => {
+  it('shows the same measured result and local check time in the list and detail', async () => {
+    const until = now + 86400000;
+    states.tax.summary = {
+      next: { kind: 'waiting_time', until, note: '' },
+      reading: {
+        observed: 'Six invoices verified',
+        verdict: 'near',
+        from: [1],
+        roundId: 't7',
+        endedAt: now,
+      },
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Clear the tax paperwork')).closest('article')!;
+    const time = new Date(until).toLocaleString('en', { dateStyle: 'medium', timeStyle: 'short' });
+    expect(row.textContent).toContain('Six invoices verified');
+    expect(row.textContent).toContain('Next check: ' + time);
+    expect(row.textContent).not.toContain('Round 7');
+    fireEvent.click(within(row).getByRole('button'));
+    expect(screen.getByText('Six invoices verified')).toBeTruthy();
+    expect(screen.getByText('Next check: ' + time)).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
+  });
+
+  it('uses the actual running step and does not invent a percentage', async () => {
+    states.users.summary = {
+      next: { kind: 'working', stepId: 's-offer', title: 'Write the offer page', count: 1 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Ten paying users')).closest('article')!;
+    expect(row.textContent).toContain('1 step running · Write the offer page');
+    expect(row.textContent).toContain('No measurement yet');
+    expect(row.textContent).not.toContain('30%');
+  });
+
+  it('shows only the current decision first even when an older question exists', async () => {
+    states.offsite.questions.push({
+      id: 'date',
+      cardId: 'q-date',
+      text: 'Which week?',
+      askedAt: now,
+      answer: null,
+      answeredAt: null,
+    });
+    states.offsite.summary = {
+      next: { kind: 'needs_answer', questionId: 'date', cardId: 'q-date', remaining: 1 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    const row = (await screen.findByText('Book the June offsite')).closest('article')!;
+    expect(row.querySelector('[data-ask-question="q-date"]')).toBeTruthy();
+    expect(row.textContent).toContain('+1 more');
+    expect(row.querySelector('[data-ask-question="card-venue-reopened"]')).toBeNull();
+  });
+
+  it('keeps a missing action out of Needs you even with another open card', async () => {
+    states.offsite.summary = {
+      next: { kind: 'needs_answer', questionId: 'q-venue', cardId: 'missing', remaining: 0 },
+      reading: null,
+    };
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Book the June offsite');
+    expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+    expect(screen.getByText('Restoring the question')).toBeTruthy();
+  });
+
+  it('keeps a held question out of Needs you on an older server', async () => {
+    const open = cards['card-venue-reopened']!;
+    cards[open.id] = card(open.id, open.text, { heldAt: now });
+    try {
+      render(<NeoGoals sessionId="root" />);
+      await screen.findByText('Book the June offsite');
+      expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+      expect(screen.queryByText('Needs your answer')).toBeNull();
+      expect(screen.queryByText(open.text)).toBeNull();
+    } finally {
+      cards[open.id] = open;
+    }
+  });
+
+  it('identifies limited status on older servers', async () => {
+    render(<NeoGoals sessionId="root" />);
+    expect((await screen.findByText('Ten paying users')).closest('article')!.textContent).toContain(
+      'Limited status'
+    );
+  });
+
   it('groups goals by what the human should do and reads goals, their state and open cards', async () => {
     render(<NeoGoals sessionId="root" />);
     await screen.findByText('Book the June offsite');
@@ -528,6 +617,71 @@ describe('NeoGoals refresh', () => {
     );
     await screen.findByText('Plan the launch');
     expect(reads('goal.session.list')).toBe(1);
+  });
+
+  it('restores a delivered card without reloading the goal list', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    states.offsite.summary = { next: { kind: 'recovering' }, reading: null };
+    render(<NeoGoals sessionId="root" />);
+    await screen.findByText('Restoring the question');
+    request.mockClear();
+    states.offsite.summary = {
+      next: {
+        kind: 'needs_answer',
+        questionId: 'q-venue',
+        cardId: 'card-venue-reopened',
+        remaining: 0,
+      },
+      reading: null,
+    };
+    await act(async () => hubEvents.get('neo.changed')?.({}));
+    await screen.findByText('Which of the three venues do we take?');
+    expect(reads('goal.session.list')).toBe(0);
+    expect(reads('goal.state.get')).toBe(1);
+  });
+
+  it.each(['goal', 'card'])('keeps a retired card hidden when %s finishes first', async (first) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    await follow(['goal']);
+    render(<NeoGoals sessionId="root" />);
+    const open = cards['card-venue-reopened']!;
+    await screen.findByText(open.text);
+    const goal = Promise.withResolvers<void>();
+    const card = Promise.withResolvers<void>();
+    const read = request.getMockImplementation()!;
+    let count = 0;
+    request.mockImplementation(async (...args) => {
+      const result = await read(...args);
+      if (args[1].name === 'neo.matter.read') {
+        count++;
+        if (count === 1) await goal.promise;
+        if (count === 2) await card.promise;
+      }
+      return result;
+    });
+    goals = goals.map((g) => (g.id === 'offsite' ? { ...g, title: 'New venue' } : g));
+    await act(async () =>
+      hubEvents.get('work.activity')?.({
+        from: 'a',
+        cursor: 'b',
+        events: [],
+        marks: [{ kind: 'goal.changed', goalId: 'offsite', at: 1 }],
+      })
+    );
+    await waitFor(() => expect(count).toBe(1));
+    cards[open.id] = { ...open, state: 'answered' };
+    try {
+      await act(async () => hubEvents.get('neo.changed')?.({}));
+      await waitFor(() => expect(count).toBe(2));
+      await act(async () => (first === 'goal' ? goal : card).resolve());
+      await act(async () => (first === 'goal' ? card : goal).resolve());
+      await screen.findByText('New venue');
+      await waitFor(() => expect(screen.queryByText(open.text)).toBeNull());
+      expect(count).toBe(3);
+    } finally {
+      cards[open.id] = open;
+    }
   });
 
   it('re-reads only the cards on neo.changed', async () => {
