@@ -199,11 +199,14 @@ describe('runtime-owned native question provenance', () => {
     channel = 'callback';
     admitted = [];
     bus.subscribe(
-      'question.asked',
-      ({ pendingQuestion }) =>
+      'session.updated',
+      ({ processingState }) => {
+        if (processingState?.status !== 'waiting_for_input') return;
+        const { pendingQuestion } = processingState;
         (pendingQuestion.toolUseId === 'choice-A' ? questionReady : questionNext).resolve(
           pendingQuestion
-        ),
+        );
+      },
       { subscriberName: 'question-origin-unit' }
     );
     agent = new AgentSession(

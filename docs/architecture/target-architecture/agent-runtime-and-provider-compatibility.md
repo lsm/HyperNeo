@@ -345,7 +345,6 @@ The gateway should expose fabric commands and events over time:
 | `agentRuntime.capabilities.resolve` | query | Validate runtime/provider/model compatibility. |
 | `agentRuntime.event.stream` | event | Normalized output, tool, status, and error events. |
 | `agentRuntime.context.updated` | event | Fast context-window/context-source update for chat indicators. |
-| `agentRuntime.retryAttempt` | event | Runtime retry-attempt state for SDK retry UI. |
 
 The session collection contracts preserve top-level chat lifecycle RPCs while runtime execution moves
 behind Agent Runtime. The compatibility gateway maps `session.create`, `session.list`, `session.get`,
@@ -362,9 +361,8 @@ contracts until the chat view and session collection stores migrate. `agent.getS
 alias for `agentRuntime.session.agentState.get` so callers that subscribe to `agent.state` can still
 hydrate the initial processing snapshot before moving to the unified state contract.
 
-Session-scoped event aliases must also survive cleanup until the chat store migrates. `context.updated`
-maps to `agentRuntime.context.updated` for fast context indicator refreshes, and
-`session.retryAttempt` maps to `agentRuntime.retryAttempt` for SDK retry-attempt UI state. These aliases
+The session-scoped `context.updated` event must also survive cleanup until the chat store migrates. It
+maps to `agentRuntime.context.updated` for fast context indicator refreshes. This alias
 can later collapse into `agentRuntime.event.stream` only after the client has typed reducers for the
 equivalent event payloads.
 

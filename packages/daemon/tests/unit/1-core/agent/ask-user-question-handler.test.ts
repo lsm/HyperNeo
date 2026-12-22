@@ -4,8 +4,6 @@ import {
   type AskUserQuestionHandlerContext,
 } from '../../../../src/lib/agent/ask-user-question-handler';
 import type { ProcessingStateManager } from '../../../../src/lib/agent/processing-state-manager';
-import type { DaemonHub } from '../../../helpers/daemon-hub';
-import type { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import type { Database } from '../../../../src/storage/database';
 import type { MessageQueue } from '../../../../src/lib/agent/message-queue';
 import type { PendingUserQuestion, AgentProcessingState, Session } from '@hyperneo/shared';
@@ -14,12 +12,9 @@ import { generateUUID } from '@hyperneo/shared';
 describe('AskUserQuestionHandler', () => {
   let handler: AskUserQuestionHandler;
   let mockStateManager: ProcessingStateManager;
-  let mockDaemonHub: DaemonHub;
-  let mockInternalEventBus: InternalEventBus<any>;
   let mockDb: Database;
   let mockMessageQueue: MessageQueue;
   let mockContext: AskUserQuestionHandlerContext;
-  let emitSpy: ReturnType<typeof mock>;
   let setWaitingForInputSpy: ReturnType<typeof mock>;
   let setProcessingSpy: ReturnType<typeof mock>;
   let setIdleSpy: ReturnType<typeof mock>;
@@ -36,16 +31,6 @@ describe('AskUserQuestionHandler', () => {
 
   beforeEach(() => {
     currentState = { status: 'idle' };
-
-    emitSpy = mock(async () => {});
-    mockInternalEventBus = {
-      publish: emitSpy,
-      publishAsync: emitSpy,
-      subscribe: mock((_: string, __: Function, ___: { subscriberName: string }) => () => {}),
-    } as unknown as InternalEventBus<any>;
-    mockDaemonHub = {
-      emit: emitSpy,
-    } as unknown as DaemonHub;
 
     setWaitingForInputSpy = mock(async (pendingQuestion: PendingUserQuestion) => {
       currentState = { status: 'waiting_for_input', pendingQuestion };
@@ -100,8 +85,6 @@ describe('AskUserQuestionHandler', () => {
       session: mockSession,
       db: mockDb,
       stateManager: mockStateManager,
-      daemonHub: mockDaemonHub,
-      internalEventBus: mockInternalEventBus,
       messageQueue: mockMessageQueue,
       ensureQueryStarted: ensureQueryStartedSpy,
     };
@@ -153,7 +136,6 @@ describe('AskUserQuestionHandler', () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
 
       expect(setWaitingForInputSpy).toHaveBeenCalled();
-      expect(emitSpy).toHaveBeenCalledWith('question.asked', expect.any(Object));
 
       await handler.handleQuestionResponse('tool-123', [
         { questionIndex: 0, selectedLabels: ['Option A'] },
@@ -211,32 +193,18 @@ describe('AskUserQuestionHandler', () => {
       ).rejects.toThrow('agent is not waiting for input');
     });
 
-    it('releases the durable turn waiter if the injected_as_tool_result publication rejects (Codex P1)', async () => {
-      const pendingQuestion: PendingUserQuestion = {
-        toolUseId: 'tool-123',
-        questions: [
-          {
-            question: 'What do you want?',
-            header: 'Choice',
-            options: [
-              { label: 'A', description: 'A' },
-              { label: 'B', description: 'B' },
-            ],
-            multiSelect: false,
-          },
-        ],
-        askedAt: Date.now(),
+    it('releases the durable turn waiter if going idle fails', async () => {
+      currentState = {
+        status: 'waiting_for_input',
+        pendingQuestion: { toolUseId: 'tool-123', questions: [], askedAt: Date.now() },
       };
-      currentState = { status: 'waiting_for_input', pendingQuestion };
-      (emitSpy as ReturnType<typeof mock>).mockImplementation(async (event: string) => {
-        if (event === 'question.injected_as_tool_result') {
-          throw new Error('subscriber rejected');
-        }
+      setIdleSpy.mockImplementation(async () => {
+        throw new Error('idle write failed');
       });
 
-      await expect(
-        handler.handleQuestionResponse('tool-123', [{ questionIndex: 0, selectedLabels: ['A'] }])
-      ).rejects.toThrow('subscriber rejected');
+      await expect(handler.handleQuestionResponse('tool-123', [])).rejects.toThrow(
+        'idle write failed'
+      );
       expect(releaseIdleWaitersSpy).toHaveBeenCalledTimes(1);
     });
 
@@ -284,16 +252,6 @@ describe('AskUserQuestionHandler', () => {
       ]);
 
       expect(ensureQueryStartedSpy).toHaveBeenCalled();
-
-      expect(emitSpy).toHaveBeenCalledWith(
-        'question.injected_as_tool_result',
-        expect.objectContaining({
-          sessionId: testSessionId,
-          toolUseId: 'tool-123',
-          mode: 'submitted',
-          via: 'tool_result',
-        })
-      );
     });
 
     it('queues the answer but does NOT call enqueueWithId when ensureQueryStarted is missing', async () => {
@@ -623,13 +581,6 @@ describe('AskUserQuestionHandler', () => {
 
       expect(enqueueWithIdSpy).toHaveBeenCalled();
       expect(ensureQueryStartedSpy).toHaveBeenCalled();
-      expect(emitSpy).toHaveBeenCalledWith(
-        'question.injected_as_tool_result',
-        expect.objectContaining({
-          mode: 'cancelled',
-          via: 'tool_result',
-        })
-      );
     });
 
     it('should throw on toolUseId mismatch', async () => {
@@ -811,7 +762,6 @@ describe('AskUserQuestionHandler', () => {
       currentState = { status: 'idle' };
       const result = await handler.markQuestionOrphaned();
       expect(result).toBe(false);
-      expect(emitSpy).not.toHaveBeenCalledWith('question.orphaned', expect.any(Object));
     });
 
     it('flips waiting_for_input to cancelled with agent_session_terminated reason', async () => {
@@ -840,15 +790,6 @@ describe('AskUserQuestionHandler', () => {
       );
 
       expect(setIdleSpy).toHaveBeenCalled();
-
-      expect(emitSpy).toHaveBeenCalledWith(
-        'question.orphaned',
-        expect.objectContaining({
-          sessionId: testSessionId,
-          toolUseId: 'orphan-tool-1',
-          reason: 'agent_session_terminated',
-        })
-      );
     });
 
     it('records rehydrate_failed reason when passed', async () => {
@@ -871,10 +812,6 @@ describe('AskUserQuestionHandler', () => {
       const updateCall = updateSessionSpy.mock.calls[0];
       expect(updateCall[1].metadata.resolvedQuestions['orphan-tool-2'].cancelReason).toBe(
         'agent_session_terminated'
-      );
-      expect(emitSpy).toHaveBeenCalledWith(
-        'question.orphaned',
-        expect.objectContaining({ reason: 'rehydrate_failed' })
       );
     });
 
@@ -928,7 +865,6 @@ describe('AskUserQuestionHandler', () => {
       ]);
 
       currentState = { status: 'idle' };
-      emitSpy.mockClear();
       setWaitingForInputSpy.mockClear();
 
       const callback = handler.createCanUseToolCallback();
@@ -944,15 +880,6 @@ describe('AskUserQuestionHandler', () => {
       expect(
         (result as { updatedInput: { answers: Record<string, string> } }).updatedInput.answers
       ).toEqual({ 'Pick?': 'A' });
-
-      expect(emitSpy).toHaveBeenCalledWith(
-        'question.injected_as_tool_result',
-        expect.objectContaining({
-          toolUseId: 'replay-tool',
-          mode: 'submitted',
-          via: 'can_use_tool',
-        })
-      );
 
       expect(handler.getQueuedAnswersForTesting().has('replay-tool')).toBe(false);
     });
@@ -1082,14 +1009,6 @@ describe('AskUserQuestionHandler', () => {
 
       expect(result.hookSpecificOutput.permissionDecision).toBe('deny');
       expect(setWaitingForInputSpy).not.toHaveBeenCalled();
-      expect(emitSpy).toHaveBeenCalledWith(
-        'question.injected_as_tool_result',
-        expect.objectContaining({
-          toolUseId: 'hook-3',
-          mode: 'cancelled',
-          via: 'pre_tool_use_hook',
-        })
-      );
     });
 
     it('denies malformed input (single-option question violates the SDK schema on the hook channel)', async () => {
@@ -1254,13 +1173,6 @@ describe('AskUserQuestionHandler', () => {
         expect(currentState.pendingQuestion.toolUseId).toBe('winner-in-flight');
       }
 
-      const askedEvents = (
-        emitSpy.mock.calls as [string, { pendingQuestion: PendingUserQuestion }][]
-      ).filter(([event]) => event === 'question.asked');
-      expect(askedEvents.map(([_, payload]) => payload.pendingQuestion.toolUseId)).toEqual([
-        'winner-in-flight',
-      ]);
-
       releaseFirst?.();
 
       const firstResult = await firstPromise;
@@ -1318,11 +1230,6 @@ describe('AskUserQuestionHandler', () => {
 
       const result = await resultPromise;
       expect(result.behavior).toBe('allow');
-
-      const askedEvents = (
-        emitSpy.mock.calls as [string, { pendingQuestion: PendingUserQuestion }][]
-      ).filter(([event]) => event === 'question.asked');
-      expect(askedEvents).toHaveLength(0);
     });
 
     it('settles dead-attempt submits and cancels with deny without mutating the successor state', async () => {

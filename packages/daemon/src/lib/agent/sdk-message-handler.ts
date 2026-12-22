@@ -878,14 +878,6 @@ export class SDKMessageHandler {
           `delay ${message.retry_delay_ms}ms, status ${message.error_status ?? 'n/a'}, ` +
           `error ${message.error}`
       );
-      await this.ctx.internalEventBus.publish('session.retryAttempt', {
-        sessionId: session.id,
-        attempt: message.attempt,
-        max_retries: message.max_retries,
-        delay_ms: message.retry_delay_ms,
-        error_status: message.error_status,
-        error: message.error,
-      });
       if (isProviderAuthRejection(message.error_status))
         await this.ctx.onProviderAuthRejected?.(
           `HTTP ${message.error_status}: ${message.error}`,
