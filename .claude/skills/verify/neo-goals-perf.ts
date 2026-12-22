@@ -224,7 +224,21 @@ try {
     const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
     const editor = page.getByRole('region', { name: 'Goal preview' });
     const fields = ['Error below 5%', 'Evaluation dataset'];
-    if (fromMatter) {
+    const chat = label.startsWith('editor-chat');
+    const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    const source = 'Keep training until word error rate falls below 5%';
+    if (chat) {
+      await composer.fill('Train one round');
+      assert.equal(await button('Preview as goal').count(), 0);
+      await composer.fill('Tell me every morning');
+      assert.equal(await button('Preview as goal').count(), 0);
+      await composer.fill(source);
+      await button('Preview as goal').click();
+      await editor.getByText(source, {exact:true}).waitFor();
+      await editor.getByRole('button', {name:'Cancel'}).click();
+      assert.equal(await composer.inputValue(), source);
+      await button('Preview as goal').click();
+    } else if (fromMatter) {
       await page.locator('[data-work-tabs]:visible button').filter({ hasText: /^Inbox/ }).first().click();
       await button('Matter actions').click();
       await page.getByText('Follow as a goal', {exact:true}).first().click();
@@ -258,15 +272,30 @@ try {
     await button('Update preview').click();
     assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
     await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    if (chat) {
+      await composer.fill('A newer unsent message');
+      assert(await button('Draft for review').isDisabled());
+      assert(await button('Just one run').isDisabled());
+      await editor.getByRole('button', {name:'Cancel'}).click();
+      assert.equal(await composer.inputValue(), 'A newer unsent message');
+      await composer.fill(source);
+      await button('Preview as goal').click();
+      for (const text of fields) {
+        await editor.getByRole('textbox').fill(text);
+        await editor.getByRole('button', { name: 'Continue' }).click();
+      }
+      await button('Edit Time and spending limits').click();
+      await editor.getByRole('textbox').fill('One run');
+      await button('Update preview').click();
+    }
     const once = label.includes('-once');
     await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
-    const composer = page.locator('.neo-composer-dock textarea:visible').first();
     await composer.waitFor();
     if (fromMatter) await page.locator('.neo-composer-dock').getByText('Improve recognition', {exact:true}).first().waitFor();
     const text = await composer.inputValue();
     assert.equal(text.startsWith('One task only:'), once);
     assert(text.includes('One run') && !text.includes('Two runs'), text);
-    assert.equal(text.split('Improve recognition').length, 2);
+    assert.equal(text.split(chat ? source : 'Improve recognition').length, 2);
     assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
     assert.equal(goals.list(root, true).length, count);
     evidence.preview = { retainedLimit: 'One run', goalsCreated: 0, drafts: 1 };
