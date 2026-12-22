@@ -236,7 +236,10 @@ export class SessionScheduler {
     for (const schedule of this.repo.listActiveWithoutJob()) {
       const dueAt = schedule.nextRunAt ?? now;
       const runAt = Math.max(dueAt, now);
-      const nextRunAt = schedule.sourceKind === 'reminder' ? dueAt : runAt;
+      const nextRunAt =
+        schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder'
+          ? dueAt
+          : runAt;
       const jobId = this.enqueue(schedule.id, runAt);
       if (this.repo.setPending(schedule.id, schedule.pendingJobId, jobId, nextRunAt)) recovered++;
       else this.jobQueue.deleteJob(jobId);
