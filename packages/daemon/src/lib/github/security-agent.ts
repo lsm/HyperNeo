@@ -286,7 +286,3 @@ export class SecurityAgent {
     }
   }
 }
-
-export function createSecurityAgent(options: SecurityCheckOptions): SecurityAgent {
-  return new SecurityAgent(options);
-}
