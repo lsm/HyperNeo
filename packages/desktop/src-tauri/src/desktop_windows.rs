@@ -1,0 +1,279 @@
+use super::super::{
+    channel::Channel,
+    commitment::{self, Input, Mode},
+};
+use super::{platform, Request};
+use serde_json::{json, Value};
+use std::{
+    collections::{HashMap, HashSet},
+    env,
+    sync::Mutex,
+    time::Duration,
+};
+use tokio::time::{timeout, Instant};
+use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*, UI::WindowsAndMessaging::GetWindowThreadProcessId};
+
+fn identity(args: &Value) -> Option<Value> {
+    let pid = u32::try_from(args["pid"].as_u64()?).ok()?;
+    if pid == std::process::id() {
+        return None;
+    }
+    let birth = platform::birth(pid)?;
+    let mut buf = vec![0u16; 32768];
+    let mut len = buf.len() as u32;
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+        if handle.is_null() {
+            return None;
+        }
+        let ok = QueryFullProcessImageNameW(handle, 0, buf.as_mut_ptr(), &mut len);
+        CloseHandle(handle);
+        if ok == 0 {
+            return None;
+        }
+        if let Some(window) = args.get("window_id") {
+            let mut owner = 0;
+            GetWindowThreadProcessId(window.as_u64()? as _, &mut owner);
+            if owner != pid {
+                return None;
+            }
+        }
+    }
+    let path = String::from_utf16(&buf[..len as usize]).ok()?;
+    if path.eq_ignore_ascii_case(env::current_exe().ok()?.to_str()?) || platform::birth(pid)? != birth {
+        return None;
+    }
+    Some(json!({"bundle_id":format!("windows.{pid}.{birth}"), "name":path,
+        "instance":{"pid":pid},"window_id":args["window_id"]}))
+}
+
+#[derive(Default)]
+struct Stops {
+    ended: HashSet<String>,
+    workers: HashSet<String>,
+    cancelled: HashMap<(String, String), Instant>,
+}
+
+#[derive(Default)]
+pub(super) struct Desktop {
+    stops: Mutex<Stops>,
+    // A new observation replaces the last input target. Never share worker tokens across calls.
+    view: tokio::sync::Mutex<Option<(Value, Value)>>,
+}
+
+impl Desktop {
+    pub(super) fn cancel(&self, key: (String, String)) {
+        let mut stops = self.stops.lock().unwrap();
+        let now = Instant::now();
+        stops.cancelled.retain(|_, until| *until > now);
+        stops.cancelled.insert(key, now + Duration::from_secs(110));
+    }
+
+    fn live(&self, req: &Request) -> bool {
+        let stops = self.stops.lock().unwrap();
+        let Some(todo) = &req.todo else {
+            return false;
+        };
+        !todo.is_empty()
+            && !req.worker.is_empty()
+            && !stops.workers.contains(&req.worker)
+            && !stops.ended.contains(todo)
+            && req.todos.as_ref().is_some_and(|ids| ids.contains(todo))
+            && req
+                .call_id
+                .as_ref()
+                .is_some_and(|id| !id.is_empty() && !stops.cancelled.contains_key(&(req.worker.clone(), id.clone())))
+    }
+
+    pub(super) async fn request(&self, req: Request) -> Value {
+        let stopped = json!({"state":"stopped"});
+        match req.action.as_str() {
+            "endTodos" => {
+                let mut stops = self.stops.lock().unwrap();
+                stops.ended.extend(req.ended.into_iter().flatten());
+                stops.ended.retain(|id| !req.todos.iter().flatten().any(|live| live == id));
+                return stopped;
+            }
+            "cancelTurn" => {
+                for id in req.call_ids.into_iter().flatten() {
+                    self.cancel((req.worker.clone(), id));
+                }
+            }
+            "stop" => {
+                self.stops.lock().unwrap().workers.insert(req.worker.clone());
+            }
+            "status" | "closeEnded" => return stopped,
+            "dispatch" | "resolve" => return self.route(&req).await,
+            _ => return json!({"reason":"tool_not_allowed"}),
+        }
+        self.view.lock().await.take();
+        stopped
+    }
+
+    async fn route(&self, req: &Request) -> Value {
+        let mut reply = json!({"call_id":req.call_id,"decision":"refused","dispatched":false,"bundle_id":null,"class":null});
+        let mut run = async || -> Result<(), &'static str> {
+            if req.action == "dispatch" && !self.live(req) {
+                return Err("desktop_not_enabled");
+            }
+            let tool = req.tool.as_deref().ok_or("tool_not_allowed")?;
+            let args = req.arguments.as_ref().ok_or("target_unverified")?;
+            let class = match tool {
+                "list_windows" | "get_window_state" => "observe",
+                "click" => "pointer",
+                "type_text" => "keyboard",
+                _ => return Err("tool_not_allowed"),
+            };
+            if tool != "list_windows" && !args["window_id"].is_u64() {
+                return Err("target_unverified");
+            }
+            let list = tool == "list_windows";
+            if !list || args.get("pid").is_some() {
+                let mut app = identity(args).ok_or("target_unverified")?;
+                app["class"] = json!(class);
+                if req.action == "resolve" {
+                    reply = json!({"call_id":req.call_id,"value":app});
+                    return Ok(());
+                }
+                req.check_scope(&app["bundle_id"])?;
+                reply["bundle_id"] = app["bundle_id"].clone();
+            } else if req.action == "resolve" {
+                return Err("target_unverified");
+            }
+            reply["class"] = json!(class);
+            let mut last = self.view.try_lock().map_err(|_| "desktop_busy")?;
+            let scope = json!([req.worker, req.todo, reply["bundle_id"], args["window_id"]]);
+            let previous = if class == "observe" {
+                None
+            } else {
+                Some(last.take().filter(|(key, _)| *key == scope).ok_or("stale_revision")?.1)
+            };
+            let binary = env::current_exe().map_err(|_| "driver_error")?.with_file_name("cua-driver.exe");
+            let system = env::var("SystemRoot").map_err(|_| "driver_error")?;
+            let mut driver = Channel::open_stdio(
+                &binary,
+                &[("SystemRoot", &system), ("CUA_DRIVER_RS_TELEMETRY_ENABLED", "0"), ("CUA_DRIVER_RS_UPDATE_CHECK", "0")],
+            )
+            .await
+            .map_err(|_| "driver_error")?;
+            let matches = || identity(args).is_some_and(|app| app["bundle_id"] == scope[2]);
+
+            let mut input = json!({"pid":args["pid"],"window_id":args["window_id"],"tree_format":"both"});
+            if list {
+                input = json!({});
+            } else if let Some(before) = previous {
+                if !self.live(req) || !matches() { return Err("target_mismatch"); }
+                input["include_screenshot"] = json!(false);
+                let read = driver.call("get_window_state", Some(input)).await.map_err(|_| "driver_error")?;
+                if read["isError"] == true { return Err("target_unverified"); }
+                input = checked_input(req, tool, args, &before, &read["structuredContent"])?;
+            }
+            if !self.live(req) {
+                return Err("turn_stopped");
+            }
+            if !list && !matches() {
+                return Err("target_mismatch");
+            }
+            reply["dispatched"] = json!(true);
+            let result = driver.call(tool, Some(input)).await;
+            reply["dispatched"] = json!(driver.sent);
+            let mut body = result.map_err(|_| "driver_error")?;
+            if !self.live(req) {
+                return Err("turn_stopped");
+            }
+            if body["isError"] == true {
+                return Err("driver_error");
+            }
+            let tree = &body["structuredContent"];
+            if list {
+                let windows: Vec<_> = tree["windows"]
+                    .as_array()
+                    .ok_or("driver_error")?
+                    .iter()
+                    .filter(|row| {
+                        (args["pid"].is_null() || args["pid"] == row["pid"])
+                            && identity(row).is_some_and(|app| req.check_scope(&app["bundle_id"]).is_ok())
+                    })
+                    .collect();
+                let text = serde_json::to_string(&windows).unwrap();
+                body = json!({"structuredContent":{"windows":windows},"content":[{"type":"text","text":text}]});
+            } else if class == "observe" {
+                if tree["pid"] != args["pid"] || tree["window_id"] != args["window_id"] || !matches() {
+                    return Err("target_mismatch");
+                }
+                *last = Some((scope, tree.clone()));
+            }
+            if driver.payment_shown {
+                reply["payment_seen"] = json!(true);
+            }
+            reply["decision"] = json!("allowed");
+            reply["reason"] = Value::Null;
+            reply["structuredContent"] = body["structuredContent"].take();
+            reply["content"] = body["content"].take();
+            Ok(())
+        };
+        match timeout(Duration::from_secs(90), run()).await {
+            Ok(Ok(())) => {}
+            Ok(Err(reason)) => reply["reason"] = json!(reason),
+            Err(_) => reply["reason"] = json!("desktop_timeout"),
+        }
+        if req.action == "resolve" && reply.get("reason").is_some() {
+            return json!({"call_id":req.call_id,"reason":reply["reason"]});
+        }
+        reply
+    }
+}
+
+// Windows UIA publishes element indices, not the macOS locate operation. Only
+// rebind an ordinary native edit field on an unchanged, complete window read.
+fn checked_input(req: &Request, tool: &str, args: &Value, before: &Value, now: &Value) -> Result<Value, &'static str> {
+    if !args["ui_tree_revision"].is_u64()
+        || args["ui_tree_revision"] != before["ui_tree_revision"]
+        || !args["element_token"].is_string()
+        || !now["ui_tree_revision"].is_u64()
+        || now["pid"] != args["pid"]
+        || now["window_id"] != args["window_id"]
+        || !now["tree_markdown"].is_string()
+        || now["tree_markdown"] != before["tree_markdown"]
+        || req.approved_card.is_some()
+        || req.dispatch_by_ms.is_some()
+    {
+        return Err("stale_revision");
+    }
+    let old = before["elements"].as_array().ok_or("target_unverified")?;
+    let fresh = now["elements"].as_array().ok_or("target_unverified")?;
+    let index = old.iter().position(|row| row["element_token"] == args["element_token"]).ok_or("target_unverified")?;
+    let field = fresh.get(index).ok_or("stale_revision")?;
+    let mut expected = old[index].clone();
+    expected["element_token"] = field["element_token"].clone();
+    if expected != *field
+        || field["role"] != "Edit"
+        || field["is_password"] != false
+        || field["enabled"] != true
+        || !field["element_token"].is_string()
+        || field["in_web_content"] == true
+        || [before, now]
+            .iter()
+            .any(|tree| tree["elements_complete"] != true || tree["degraded_reason"].is_string() || tree["truncated"] == true)
+    {
+        return Err("target_unverified");
+    }
+    if commitment::gate(&Input::Press(field), req.effect, Mode::Step, true, Some(now)).is_some() {
+        return Err("action_needs_card");
+    }
+    let mut input = json!({
+        "pid": args["pid"], "window_id": args["window_id"], "element_token": field["element_token"],
+        "ui_tree_revision": now["ui_tree_revision"], "delivery_mode": "background"
+    });
+    if tool == "type_text" {
+        let text = args["text"].as_str().ok_or("target_unverified")?;
+        if text.chars().any(char::is_control)
+            || text.contains(['\u{2028}', '\u{2029}'])
+            || text.trim().bytes().all(|b| b.is_ascii_digit())
+        {
+            return Err("action_needs_card");
+        }
+        input["text"] = json!(text);
+    }
+    Ok(input)
+}

@@ -13,7 +13,11 @@ pub struct Control {
     _lock: fs::File,
 }
 
-struct Portable(PathBuf);
+#[cfg(windows)]
+#[path = "desktop_windows.rs"]
+mod windows;
+
+struct Portable(PathBuf, #[cfg(windows)] windows::Desktop);
 
 impl Control {
     pub async fn setup(root: &Path) -> io::Result<Self> {
@@ -26,7 +30,11 @@ impl Control {
             .open(dir.join("control.lock"))?;
         lock.try_lock()?;
         let endpoint = dir.join("control");
-        let state = Arc::new(Portable(root.join("runtime.json")));
+        let state = Arc::new(Portable(
+            root.join("runtime.json"),
+            #[cfg(windows)]
+            windows::Desktop::default(),
+        ));
         let task = platform::listen(&endpoint, state)?;
         Ok(Self {
             task,
@@ -54,11 +62,15 @@ impl Handler<platform::Stream> for Portable {
         req: Request,
         _: Instant,
     ) -> Result<Value, Box<dyn std::error::Error + Send + Sync>> {
+        #[cfg(windows)]
+        if req.action != "build" {
+            return Ok(self.1.request(req).await);
+        }
         match req.action.as_str() {
             "build" => Ok(json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
-                "features": ["controlOnly"],
+                "features": if cfg!(windows) { &["commitmentGate", "endTodos", "paymentSeen"][..] } else { &["controlOnly"][..] },
             })),
             "stop" | "cancelTurn" | "status" => Ok(json!({"state":"stopped"})),
             "resolve" => Ok(json!({"call_id": req.call_id, "reason": "guards_unavailable"})),
@@ -70,7 +82,10 @@ impl Handler<platform::Stream> for Portable {
         }
     }
 
-    fn disconnected(&self, _: (String, String)) {}
+    fn disconnected(&self, _key: (String, String)) {
+        #[cfg(windows)]
+        self.1.cancel(_key);
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -180,6 +195,10 @@ mod platform {
     }
 
     pub(super) fn started(pid: u32) -> Option<u64> {
+        (birth(pid)? / 10_000_000).checked_sub(11_644_473_600)
+    }
+
+    pub(super) fn birth(pid: u32) -> Option<u64> {
         let mut times = [FILETIME::default(); 4];
         let [created, exit, kernel, user] = &mut times;
         unsafe {
@@ -194,6 +213,6 @@ mod platform {
             }
         }
         let ticks = (u64::from(created.dwHighDateTime) << 32) | u64::from(created.dwLowDateTime);
-        (ticks / 10_000_000).checked_sub(11_644_473_600)
+        Some(ticks)
     }
 }

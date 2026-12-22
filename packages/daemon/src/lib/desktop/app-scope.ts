@@ -1,9 +1,11 @@
-import type { NeoDesktopApp, NeoDesktopSiteSubject } from '@hyperneo/shared/types/neo-ask';
-import { isBrowserBundle, withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { execFile } from 'node:child_process';
 import { basename } from 'node:path';
 import { promisify } from 'node:util';
+import type { NeoDesktopApp, NeoDesktopSiteSubject } from '@hyperneo/shared/types/neo-ask';
+import { isBrowserBundle, withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { z } from 'zod';
+import { getDataDir } from '../data-dir.ts';
+import { ask } from './target-broker.ts';
 
 const run = promisify(execFile);
 const BUNDLE_ID = /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
@@ -33,9 +35,29 @@ export const macDesktopAppName: DesktopAppName = async (bundleId) => {
   return path.endsWith('.app') ? basename(path, '.app') : null;
 };
 
+const windowsDesktopAppName: DesktopAppName = async (bundleId) => {
+  const pid = /^windows\.(\d+)\.\d+$/.exec(bundleId)?.[1];
+  if (!pid) return null;
+  const line = await ask(
+    getDataDir(),
+    {
+      action: 'resolve',
+      tool: 'list_windows',
+      arguments: { pid: Number(pid) },
+    },
+    2000
+  );
+  try {
+    const app = JSON.parse(line ?? 'null')?.result?.value;
+    return app?.bundle_id === bundleId && typeof app.name === 'string' ? app.name : null;
+  } catch {
+    return null;
+  }
+};
+
 export async function resolveDesktopApps(
   bundleIds: readonly string[],
-  name: DesktopAppName = macDesktopAppName
+  name: DesktopAppName = process.platform === 'win32' ? windowsDesktopAppName : macDesktopAppName
 ): Promise<{ value: NeoDesktopApp[] } | { missing: string }> {
   const apps: NeoDesktopApp[] = [];
   for (const bundleId of new Set(bundleIds)) {

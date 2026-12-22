@@ -93,7 +93,7 @@ async function windowsInput() {
         tool: 'get_window_state',
         arguments: args,
         callId: 'app',
-      }))!
+      })) ?? 'null'
     );
     const app = resolved.result.value.bundle_id;
     assert.match(app, /^windows\.[0-9]+\.[0-9]+$/);
@@ -116,6 +116,11 @@ async function windowsInput() {
       (await call('get_window_state', args, [app + '1'])).reason,
       'app_not_in_todo_scope'
     );
+    assert.equal(
+      (await call('get_window_state', { ...args, pid: process.pid })).reason,
+      'target_unverified'
+    );
+    assert.equal((await call('click', args)).reason, 'stale_revision');
     const list = await call('list_windows', {});
     assert.deepEqual(
       [
@@ -149,6 +154,23 @@ async function windowsInput() {
       assert.equal(result.dispatched, true);
       if (typed) assert.equal(String((await typed)[0]).trim(), 'proof');
     }
+    const cancelled = await ask(root, {
+      action: 'cancelTurn',
+      worker: 'probe',
+      callIds: ['cancelled'],
+    });
+    assert.equal(JSON.parse(cancelled ?? 'null').result.state, 'stopped');
+    const cancelledCall = await dispatchDesktopCall(root, {
+      worker: 'probe',
+      workDir: root,
+      apps: [app],
+      todo: 'live',
+      todos: ['live'],
+      tool: 'get_window_state',
+      arguments: args,
+      callId: 'cancelled',
+    });
+    assert.equal(cancelledCall.dispatched, false);
     await ask(root, { action: 'endTodos', ended: ['live'], todos: [] });
     assert.equal((await call('get_window_state', args)).dispatched, false);
     console.log(
