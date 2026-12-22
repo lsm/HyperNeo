@@ -828,3 +828,5 @@ For investigation settlement, removal and attention, follow [investigation build
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
 
 For a plan check on an implementation plan whose step PRs are still open, follow [the coverage rule journey](journeys/plan-check-coverage.md).
+
+For a relay peer whose pairing target was denied or expired, follow [the refusal reasons journey](journeys/relay-refusal-reasons.md).

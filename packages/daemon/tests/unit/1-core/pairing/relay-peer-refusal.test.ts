@@ -5,7 +5,10 @@ import { createPairingLimiter } from '../../../../src/lib/pairing/pairing-limite
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import { DevicePairingRepository } from '../../../../src/storage/repositories/device-pairing-repository';
 import { PairingRequestRepository } from '../../../../src/storage/repositories/pairing-request-repository';
-import type { RelayQrPeer } from '../../../../src/storage/repositories/relay-qr-repository';
+import {
+  readRelayPin,
+  type RelayQrPeer,
+} from '../../../../src/storage/repositories/relay-qr-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -17,10 +20,10 @@ describe('relay peer refusal reasons', () => {
   let requests: PairingRequestRepository;
   const now = 1_000_000;
   const host = 'relay.example';
-  const peer = (credential: string): RelayQrPeer => ({
+  const peer = (credential: string, peerId = 'ab'.repeat(32)): RelayQrPeer => ({
     host,
     credential,
-    peerId: 'ab'.repeat(32),
+    peerId,
   });
 
   beforeEach(() => {
@@ -52,12 +55,13 @@ describe('relay peer refusal reasons', () => {
 
   function pinCode(codeId: string) {
     const credential = 'c2'.repeat(32);
+    const who = peer(credential, 'ba'.repeat(32));
     writer
       .prepare(`INSERT INTO relay_qr_joins
         (credential_id, relay_host, code_id, peer_id, peer_key, signature)
         VALUES (?, ?, ?, ?, ?, ?)`)
-      .run(credential, host, codeId, peer(credential).peerId, 'cd'.repeat(32), 'ef'.repeat(64));
-    return peer(credential);
+      .run(credential, host, codeId, who.peerId, 'cd'.repeat(32), 'ef'.repeat(64));
+    return who;
   }
 
   const complete = (requestId: string, at: number, who: RelayQrPeer) =>
@@ -94,12 +98,12 @@ describe('relay peer refusal reasons', () => {
     expect(requests.requestStatus(requestId, now + 2, who)).toBeNull();
   });
 
-  const redeem = async (code: string, who: RelayQrPeer) => {
+  const redeem = async (code: string, who: RelayQrPeer, at = now + 2) => {
     const route = createPairRoute({
       waits: createPairWaits(),
       repo: new DevicePairingRepository(main),
       limiter: createPairingLimiter(),
-      now: () => now + 2,
+      now: () => at,
     });
     const response = await route(
       new Request('http://localhost/pair', {
@@ -122,8 +126,10 @@ describe('relay peer refusal reasons', () => {
   test('an expired code is reported to its own peer', async () => {
     const code = devices.createCode('human', null, false, now, true);
     const who = pinCode(code.id);
-    writer.prepare('UPDATE pairing_codes SET expires_at = ? WHERE id = ?').run(now + 1, code.id);
-    expect(await redeem(code.code, who)).toEqual({ status: 401, body: { error: 'code_expired' } });
+    expect(await redeem(code.code, who, code.expiresAt)).toEqual({
+      status: 401,
+      body: { error: 'code_expired' },
+    });
   });
 
   test('another peer gets no reason for a denied code', async () => {
@@ -135,5 +141,35 @@ describe('relay peer refusal reasons', () => {
       status: 401,
       body: { error: 'invalid_code' },
     });
+  });
+
+  test('the tunnel keeps admitting a peer whose target was denied or expired', async () => {
+    const request = requests.createRequest(now);
+    const code = devices.createCode('human', null, false, now, true);
+    const ticketPeer = pinRequest(request.requestId);
+    const codePeer = pinCode(code.id);
+    const pin = (who: RelayQrPeer, at: number) =>
+      gateway.run(readRelayPin, { host, peerId: who.peerId, now: at });
+    expect((await pin(ticketPeer, now + 1))?.target).toBe('ticket');
+    expect((await pin(codePeer, now + 1))?.target).toBe('code');
+    requests.denyRequest(request.requestId, now + 2);
+    devices.deny(code.id, now + 2);
+    expect((await pin(ticketPeer, now + 3))?.target).toBe('ticket');
+    expect((await pin(codePeer, now + 3))?.target).toBe('code');
+  });
+
+  test('a cancelled request or voided code is no longer admitted', async () => {
+    const request = requests.createRequest(now);
+    const code = devices.createCode('human', null, false, now, true);
+    const ticketPeer = pinRequest(request.requestId);
+    const codePeer = pinCode(code.id);
+    requests.cancelRequest(request.requestId, now + 1);
+    writer
+      .prepare('UPDATE pairing_codes SET expires_at = ?, voided_at = ? WHERE id = ?')
+      .run(now + 1, now + 1, code.id);
+    for (const who of [ticketPeer, codePeer])
+      expect(
+        await gateway.run(readRelayPin, { host, peerId: who.peerId, now: now + 2 })
+      ).toBeNull();
   });
 });
