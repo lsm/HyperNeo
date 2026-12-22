@@ -138,6 +138,9 @@ try {
   console.log('Goals created after changing the approved finish condition:', revisedCount);
   assert.equal(revisedCount, 0, 'Changed finish condition started a goal without a revised preview');
   assert.equal(revised.reason, 'goal_preview_changed');
+  const missingRevision = await call('goal.session.create', { ...request, mandateRev: null });
+  assert.equal(missingRevision.reason, 'goal_preview_changed', 'A confirmed preview requires a saved revision');
+  assert.equal((await call('goal.session.list', { ownerSessionId })).goals.length, 0);
   const [created, retry] = await Promise.all([call('goal.session.create', request), call('goal.session.create', request)]);
   assert.deepEqual(retry, created);
   assert.equal(created.goal?.mandateRev, saved.commit, JSON.stringify(created));
