@@ -16,11 +16,11 @@ build todo added with `after` that design must be accepted as an unstarted todo.
 A design whose PR is still open stays refused with `plan_steps_missing`, and a
 stepped plan whose design PR is still open still needs its plan check. An
 unstarted stepped plan can pin its early-merged design PR with `neo.todo.edit`.
-It refuses a combined URL edit and completion, requires a passing check and
-button sign-off on the recovered revision, then completes with `neo.todo.done`.
-When a design’s check is
-edited to an open PR while
-its merged PR is still being read is refused with `todo_changed` and stays
-open. The baseline refuses the merged design with
+It requires a passing check and button sign-off on the recovered revision.
+After sign-off, it refuses a combined edit adding an open PR and marking the
+plan done. The same plan then completes with `neo.todo.done`.
+Editing a design’s check to an open PR while its merged PR is still being read
+causes completion to return `todo_changed` and the design stays open.
+The baseline refuses the merged design with
 `plan_steps_missing`. Keep `observed.json`, `gh.log`, `proof.log` and the
 wrapper exit status.

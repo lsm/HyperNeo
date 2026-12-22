@@ -91,8 +91,6 @@ try {
   assert(pinned.ok, `the unstarted plan can pin its merged PR: ${JSON.stringify(pinned)}`);
   const unapproved = await call('neo.todo.done', { todoId: mergedEarly });
   assert.match(unapproved.reason ?? '', /^plan_check_missing:/);
-  const combined = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/5'], done: 'met', evidence: 'The first PR merged' });
-  assert.match(combined.reason ?? '', /^plan_check_edit_with_done:/);
   const facts = store.planFacts(store.getTodo(mergedEarly)!);
   assert(facts.merged && facts.subject?.revision === 'a'.repeat(40));
   const verdict = { session: 'synthetic-checker', model: 'synthetic-model', stepIds: [dependent.todo.id], anotherModelUsable: true, subject: facts.subject };
@@ -105,6 +103,9 @@ try {
   assert(signoff.ok && signoff.question, JSON.stringify(signoff));
   const signed = await call('neo.question.answer', { questionId: signoff.question.id, answer: 'Sign' }, human);
   assert(signed.ok && signed.question?.answeredBy === 'button', JSON.stringify(signed));
+  const combined = await call('neo.todo.edit', { todoId: mergedEarly, addUrls: ['https://github.com/synthetic/design/pull/5'], done: 'met', evidence: 'The first PR merged' });
+  assert.match(combined.reason ?? '', /^plan_check_edit_with_done:/);
+  assert.deepEqual(store.getTodo(mergedEarly)?.check?.params, { urls: ['https://github.com/synthetic/design/pull/2'] });
   const recovered = await call('neo.todo.done', { todoId: mergedEarly });
   assert(recovered.ok && recovered.todo?.state === 'done', `early-merged plan closes: ${JSON.stringify(recovered)}`);
   const raced = design('raced', 4);
