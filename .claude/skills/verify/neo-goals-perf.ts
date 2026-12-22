@@ -251,6 +251,7 @@ try {
         assert.equal(await editor.isVisible(), false);
         await tab(/^Goals$/).click();
         assert.equal(await editor.getByRole('textbox').inputValue(), text);
+        assert(await editor.getByRole('textbox').evaluate(node => node === document.activeElement), 'returning to the draft lost keyboard focus');
       }
       await editor.getByRole('button', { name: 'Continue' }).click();
     }
