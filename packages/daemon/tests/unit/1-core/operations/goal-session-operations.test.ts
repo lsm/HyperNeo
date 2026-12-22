@@ -128,80 +128,96 @@ describe('goal creation from an ask', () => {
     });
   const draft = { title: 'Grow', doneTest: 'Public' };
 
-  test.each(['title', 'doneTest', 'missing revision', 'old revision', 'during start', 'matching'])(
-    'keeps goal creation aligned with the confirmed preview: %s',
-    async (change) => {
-      let saved: string | null = null;
-      const { db, call, started, released, goals } = setup(async (_path, revision) =>
-        revision === 'first' ? saved : null
-      );
-      try {
-        openMatter(db, 'ask');
-        const store = new NeoAskTodoRepository(db);
-        const path = 'goals/ask/mandate.md';
-        const confirm = (doneTest: string) => {
-          const document = JSON.stringify({
-            destination: { kind: 'existing', matterId: 'ask' },
-            fields: {
-              ...draft,
-              doneTest,
-              firstAction: 'Read',
-              evidence: 'Log',
-              resources: 'Read only',
-              limits: 'Once',
-              stopConditions: 'Before edits',
-              reporting: 'When ready',
-            },
-          });
-          saved ??= document;
-          const sha256 = createHash('sha256').update(document).digest('hex');
-          store.askQuestion(
-            sha256,
-            'ask',
-            {
-              kind: 'choice',
-              text: `Approve ${path} ${sha256}`,
-              document,
-              confirm: { path, sha256 },
-              options: ['Approve'],
-              multiple: false,
-              yesLabel: null,
-              noLabel: null,
-            },
-            2
-          );
-          expect(
-            store.answerQuestion(store.getQuestion(sha256)!, ['Approve'], 'button', 3)
-          ).toBeTruthy();
+  test.each([
+    'title',
+    'doneTest',
+    'missing revision',
+    'old revision',
+    'during start',
+    'file changed',
+    'markdown',
+    'missing document',
+    'matching',
+  ])('keeps goal creation aligned with the confirmed preview: %s', async (change) => {
+    let saved: string | null = null;
+    const { db, call, started, released, goals } = setup(async (_path, revision) =>
+      revision === 'first' ? saved : null
+    );
+    try {
+      openMatter(db, 'ask');
+      const store = new NeoAskTodoRepository(db);
+      const path = 'goals/ask/mandate.md';
+      const confirm = (doneTest: string) => {
+        const document =
+          change === 'markdown'
+            ? '# A goal'
+            : JSON.stringify({
+                destination: { kind: 'existing', matterId: 'ask' },
+                fields: {
+                  ...draft,
+                  doneTest,
+                  firstAction: 'Read',
+                  evidence: 'Log',
+                  resources: 'Read only',
+                  limits: 'Once',
+                  stopConditions: 'Before edits',
+                  reporting: 'When ready',
+                },
+              });
+        saved ??= document;
+        const sha256 = createHash('sha256').update(document).digest('hex');
+        store.askQuestion(
+          sha256,
+          'ask',
+          {
+            kind: 'choice',
+            text: `Approve ${path} ${sha256}`,
+            document: change === 'missing document' ? undefined : document,
+            confirm: { path, sha256 },
+            options: ['Approve'],
+            multiple: false,
+            yesLabel: null,
+            noLabel: null,
+          },
+          2
+        );
+        expect(
+          store.answerQuestion(store.getQuestion(sha256)!, ['Approve'], 'button', 3)
+        ).toBeTruthy();
+      };
+      confirm(draft.doneTest);
+      const start = change === 'during start' || change === 'file changed';
+      if (start) {
+        started.push = (...items) => {
+          if (change === 'file changed') saved = 'Earlier approved content';
+          else confirm('Changed while starting');
+          return Array.prototype.push.apply(started, items);
         };
-        confirm(draft.doneTest);
-        if (change === 'during start') {
-          started.push = (...items) => {
-            confirm('Changed while starting');
-            return Array.prototype.push.apply(started, items);
-          };
-        }
-        const result = await call('goal.session.create', {
-          ...draft,
-          askId: 'ask',
-          mandateRef: path,
-          mandateRev:
-            change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
-          ownSession: change === 'during start',
-          ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
-        });
-        if (change === 'matching') expect(result.accepted).toBe(true);
-        else {
-          expect(result.reason).toBe('goal_preview_changed');
-          expect(store.getMatter('ask')?.goalId).toBeNull();
-          expect(goals.list('neo:root', true)).toHaveLength(0);
-          if (change === 'during start') expect(released).toHaveLength(1);
-        }
-      } finally {
-        db.close();
       }
+      const result = await call('goal.session.create', {
+        ...draft,
+        askId: 'ask',
+        mandateRef: path,
+        mandateRev:
+          change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
+        ownSession: start,
+        ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
+      });
+      if (change === 'matching') expect(result.accepted).toBe(true);
+      else {
+        expect(result.reason).toBe(
+          change === 'markdown' || change === 'missing document'
+            ? 'goal_preview_invalid'
+            : 'goal_preview_changed'
+        );
+        expect(store.getMatter('ask')?.goalId).toBeNull();
+        expect(goals.list('neo:root', true)).toHaveLength(0);
+        if (start) expect(released).toHaveLength(1);
+      }
+    } finally {
+      db.close();
     }
-  );
+  });
 
   test.each(['pending', 'declined', 'accepted', 'during start'])(
     'checks the matter proposal before linking a goal: %s',

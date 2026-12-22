@@ -107,6 +107,24 @@ try {
   const content = JSON.stringify(before.preview, null, 2) + '\n';
   const sha256 = createHash('sha256').update(content).digest('hex');
   const option = 'Approve these goal limits';
+  for (const document of ['Ten invoices paid', undefined]) {
+    const bytes = document ?? 'Follow ten invoices';
+    const digest = createHash('sha256').update(bytes).digest('hex');
+    const card = await call('neo.question.ask', {
+      askId, kind: 'choice', options: [option], confirm: { path, sha256: digest }, document,
+      text: `Approve ten invoices?\nPath: ${path}\nSHA-256: ${digest}`,
+      retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'unused') } },
+    });
+    assert(card.question?.id, JSON.stringify(card));
+    const questionId = card.question.id;
+    assert((await call('neo.question.answer', { questionId, answer: [option] })).ok);
+    const legacy = await call('neo.home.save', { path, content: bytes, questionId, message: 'Record limits' });
+    assert(legacy.ok && legacy.commit, JSON.stringify(legacy));
+    const denied = await call('goal.session.create', { ownerSessionId, askId, title, doneTest: 'Twenty invoices paid', planner, sink, mandateRef: path, mandateRev: legacy.commit });
+    console.log('Unstructured confirmation accepted:', denied.accepted);
+    assert.equal(denied.reason, 'goal_preview_invalid');
+    assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
+  }
   const proposal = await call('neo.question.ask', {
     askId, kind: 'choice', options: [option], confirm: { path, sha256 },
     document: content,
