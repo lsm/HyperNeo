@@ -3,6 +3,7 @@ import { z } from 'zod';
 import type { DeviceKind } from '../../storage/repositories/device-pairing-repository.ts';
 
 export const pairingAttempt = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional();
+export const PAIRING_RECOVERY_MS = 24 * 60 * 60_000;
 
 export interface PairRequest {
   code: string;

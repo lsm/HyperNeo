@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { WebSocket as ClientSocket } from 'ws';
 import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
@@ -390,7 +391,14 @@ try {
       const hello = (token: string) =>
         fetch(`${base}/ws`, { headers: { authorization: `Bearer ${token}` }, signal });
       if (confirmation) {
-        assert.equal((await hello(replacement.credential)).status, 204);
+        const socket = new ClientSocket(base.replace('http:', 'ws:') + '/ws', {
+          headers: { authorization: `Bearer ${replacement.credential}` },
+        });
+        try {
+          await once(socket, 'open', { signal });
+        } finally {
+          socket.close();
+        }
         assert.equal(
           (await pair('complete', { requestId, phoneKey, signature, attempt: 2 })).status,
           409,
@@ -616,15 +624,16 @@ try {
         );
         if (confirmation) {
           await codeLink.auth(relayRetry.json().credential, { refused: true });
-          assert.equal(
-            (await relayLink.http('POST', '/pair2/complete', { ...relayClaim, attempt: 3 })).status,
-            200,
-            'a credential presented by the wrong Relay peer must leave recovery open'
+          assert.deepEqual(
+            read('SELECT last_seen_at FROM paired_devices WHERE id = ?', relayDevice),
+            { last_seen_at: null },
+            'a credential presented by the wrong Relay peer must leave the device unconfirmed'
           );
           const latest = await relayLink.http('POST', '/pair2/complete', {
             ...relayClaim,
-            attempt: 4,
+            attempt: 3,
           });
+          assert.equal(latest.status, 200, 'recovery remains open after a refused auth');
           await relayLink.auth(latest.json().credential);
           timestamp.run(Date.now() - 24 * 60 * 60_000, owner.deviceId);
           timestamp.run(Date.now() - 24 * 60 * 60_000, relayDevice);
@@ -636,6 +645,7 @@ try {
             'the address credential stops authenticating at the deadline'
           );
           await app.cleanup();
+          const expiredPeerClosed = codePhone.waitForClose();
           app = await launch();
           base = `http://127.0.0.1:${app.server.port}`;
           assert.equal((await hello(replacement.credential)).status, 204);
@@ -649,8 +659,10 @@ try {
             assert.equal(row.relay_credential_id, null);
           }
           assert.equal(pin(codePeer.credential), null);
+          await expiredPeerClosed;
+          while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
           process.stdout.write(
-            'Successful confirmations: 2 (Address and Relay). Wrong-peer refusals preserving recovery: 1. Expired grants revoked: 2. Remaining expired Relay pins: 0.\n'
+            'Successful confirmations: 2 (Address and Relay). Wrong-peer refusals preserving recovery: 1. Expired grants revoked: 2. Relay revocations acknowledged: 1.\n'
           );
         } else {
           await relayLink.auth(relayRetry.json().credential);

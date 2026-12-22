@@ -10,7 +10,11 @@ import {
 import type { PairApprovalRequest } from './pairing-approve-write.ts';
 import { pairingRedeemWrite } from './pairing-redeem-write.ts';
 import { PairingRequestRepository } from './pairing-request-repository.ts';
-import type { PairRequest, PairRequestRecord } from '../../lib/pairing/pair-request.ts';
+import {
+  PAIRING_RECOVERY_MS,
+  type PairRequest,
+  type PairRequestRecord,
+} from '../../lib/pairing/pair-request.ts';
 import { pairingCodeCreateWrites, type PairingCodeDraft } from './pairing-code-create-write.ts';
 import type { PairingCodeCaller } from './pairing-code-create-write.ts';
 import { pairingRevokeWrites } from './pairing-revoke-write.ts';
@@ -97,20 +101,43 @@ export function normalizePairingCode(code: string): string {
   return code.replace(/[\s-]/g, '').toUpperCase();
 }
 
+export type DeviceAuth = {
+  credential: string;
+  host: string | null;
+  now: number;
+  cookie?: boolean;
+  allowAgentRead?: boolean;
+  relay?: { deviceId: string; credentialId: string };
+};
+
 export const touchDevice = defineDbOp({
   name: 'pairing.touchDevice',
   mode: 'write',
   run: (
     db: Database,
-    { credential, host, now }: { credential: string; host: string | null; now: number }
+    { credential, host, now, cookie = false, allowAgentRead = true, relay }: DeviceAuth
   ): PairedDevice | null =>
     (db
       .prepare(
         `UPDATE paired_devices SET last_seen_at = ?, last_seen_host = ?
          WHERE secret_hash = ? AND revoked_at IS NULL
+           AND (pairing_attempt IS NULL OR last_seen_at IS NOT NULL OR created_at > ?)
+           AND (? = 0 OR kind <> 'daemon')
+           AND (? = 1 OR kind <> 'agent')
+           AND (? IS NULL OR (kind = 'human' AND id = ? AND relay_credential_id = ?))
          RETURNING id, name, kind, created_at AS createdAt`
       )
-      .get(now, host, hash(credential)) as PairedDevice | null) ?? null,
+      .get(
+        now,
+        host,
+        hash(credential),
+        now - PAIRING_RECOVERY_MS,
+        Number(cookie),
+        Number(allowAgentRead),
+        relay?.deviceId ?? null,
+        relay?.deviceId ?? null,
+        relay?.credentialId ?? null
+      ) as PairedDevice | null) ?? null,
 });
 
 export const recordUnpaired = defineDbOp({
