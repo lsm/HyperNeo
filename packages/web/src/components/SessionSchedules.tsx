@@ -85,6 +85,7 @@ function cadenceText(row: SessionScheduleView, inWorkTab = false) {
 
 type ScheduleRun = {
   periodAt?: number;
+  missed?: { count: number; atLeast: boolean };
   firedAt: number;
   dueAt: number | null;
   outcome: string;
@@ -145,6 +146,13 @@ function Attempt({
         {outcomeLabel(sourceKind, run.outcome)}
         {run.skipReason && <> · {factLabel('reason', run.skipReason)}</>}
       </span>
+      {run.missed && (
+        <span class="basis-full text-fg-muted">
+          {t(run.missed.atLeast ? 'schedules.missedAtLeast' : 'schedules.missed', {
+            count: run.missed.count,
+          })}
+        </span>
+      )}
       {due !== null && due !== run.firedAt && (
         <span class="basis-full text-fg-faint">
           {t('schedules.due')} <RunTime at={due} />
