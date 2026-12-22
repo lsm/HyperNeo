@@ -119,7 +119,9 @@ describe('session schedules', () => {
       ).toMatchObject({ ok: false, reason: 'preview_changed' });
     }
     expect(pending()).toEqual([]);
-    const saved = (await call(save, confirm, human)) as { schedule: { id: string } };
+    const saved = (await call(save, confirm, human)) as {
+      schedule: Parameters<typeof revision>[0];
+    };
     expect(saved).toMatchObject({
       ok: true,
       created: true,
@@ -138,10 +140,15 @@ describe('session schedules', () => {
       schedule: { id: saved.schedule.id },
     });
     expect(pending()).toEqual([{ scheduleId: saved.schedule.id, runAt: issued.dates[0] }]);
+    expect(await call(endReminder, revision(saved.schedule), human)).toMatchObject({
+      ok: true,
+      schedule: { status: 'done', pendingJobId: null },
+    });
+    expect(pending()).toEqual([]);
     db.exec('DELETE FROM neo_conversation');
     reserveNeoConversation(db, 'other', Date.now());
     expect(await call(save, confirm, human)).toMatchObject({ ok: false, reason: 'owner_changed' });
-    expect(pending()).toHaveLength(1);
+    expect(pending()).toHaveLength(0);
   });
 
   test('preview gives the same direct route to the owner and local client without scheduling', async () => {

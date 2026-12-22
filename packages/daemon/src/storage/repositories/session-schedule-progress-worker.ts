@@ -76,7 +76,9 @@ class SessionScheduleProgress {
     const owner = row ? reminderOwner(row) : undefined;
     const schedule = row && ownerOnlySchedule(row.sourceKind) && !owner ? null : row;
     return {
-      reminder: schedule?.sourceKind === 'reminder' || schedule?.sourceKind === 'direct_reminder',
+      reminder:
+        schedule !== null &&
+        (schedule.sourceKind === 'reminder' || ownerOnlySchedule(schedule.sourceKind)),
       owner,
       current: owner ? this.currentSession() : undefined,
       schedule,
