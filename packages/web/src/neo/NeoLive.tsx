@@ -1,3 +1,4 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
 import { ChatErrorMessage } from '../components/ChatErrorMessage.tsx';
 import { Fragment } from 'preact';
 import { Logger } from '@hyperneo/shared/logger';
@@ -128,6 +129,19 @@ async function loadNeoAskDetails(input: string | NeoWorkSelector): Promise<NeoAs
   if (!result.ok) throw new Error(result.reason);
   return fromMatterEntry(result.entry);
 }
+
+const readGoalMatter = (superpipe({})('web.goal.matter.preview') as PipelineAPI)
+  .input(['id', 'owner'])
+  .pipe(loadNeoAskDetails, 'id', 'entry')
+  .pipe(
+    (entry: NeoAskEntry, id: string, owner: string | null) => {
+      const { ask } = entry;
+      return ask.id === id && ask.sessionId === owner && ask.status === 'open' ? entry : null;
+    },
+    ['entry', 'id', 'owner'],
+    'matter'
+  )
+  .endAsync('matter') as (id: string, owner: string | null) => Promise<NeoAskEntry | null>;
 
 const loadStandaloneQuestion = async (id: string) =>
   readSearchQuestion(id, await connectionManager.getHub());
@@ -779,29 +793,19 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     if (!matterId) return;
     const request = {};
     currentRead.current = request;
-    const entry = await loadNeoAskDetails(matterId).catch(() => null);
+    const entry = await readGoalMatter(matterId, sceneScope).catch(() => undefined);
     if (currentRead.current !== request) return;
-    setGoalReadFailed(!entry);
+    setGoalReadFailed(entry === undefined);
+    if (entry === undefined) return;
+    setGoalMatter(entry);
     if (!entry) return;
-    if (
-      entry.ask.id !== matterId ||
-      entry.ask.sessionId !== sceneScope ||
-      entry.ask.status !== 'open'
-    ) {
-      setGoalMatter(null);
-      return;
-    }
     if (entry.ask.goalId) {
       setGoalTarget({ id: entry.ask.goalId, visit: 1 });
       setDraftingGoal(null);
       return;
     }
-    setGoalMatter(entry);
-    if (goalMatter && goalProgress(goalMatter) !== goalProgress(entry)) {
-      setProgressChanged(true);
-      return;
-    }
-    if (text) prepareCurrent.current(text, entry);
+    if (goalMatter && goalProgress(goalMatter) !== goalProgress(entry)) setProgressChanged(true);
+    else if (text) prepareCurrent.current(text, entry);
   }
   useLayoutEffect(() => {
     if (matterId && showGoalDraft) void refreshGoalMatter();
