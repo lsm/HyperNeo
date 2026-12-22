@@ -71,22 +71,103 @@ function cadenceText(row: SessionScheduleView, inWorkTab = false) {
 }
 
 type ScheduleRun = {
+  periodAt?: number;
   firedAt: number;
   dueAt: number | null;
   outcome: string;
   skipReason: string | null;
 };
 
+type RunGroup = { latest: ScheduleRun; earlier: ScheduleRun[] };
+type RunReply = { ok: true; runs: ScheduleRun[] } | { ok: false };
+
+function groupAttempts(result: RunReply): RunGroup[] | 'error' {
+  if (!result.ok) return 'error';
+  const groups: RunGroup[] = [];
+  const periods = new Map<number, RunGroup>();
+  for (const run of result.runs) {
+    const group = run.periodAt == null ? undefined : periods.get(run.periodAt);
+    if (group) {
+      group.earlier.push(run);
+    } else {
+      const entry = { latest: run, earlier: [] };
+      groups.push(entry);
+      if (run.periodAt != null) periods.set(run.periodAt, entry);
+    }
+  }
+  return groups;
+}
+
+const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
+  .input('scheduleId')
+  .pipe(
+    (scheduleId: string) => call<RunReply>('schedule.session.runs', { scheduleId }),
+    'scheduleId',
+    'reply'
+  )
+  .pipe(groupAttempts, 'reply', 'groups')
+  .endAsync('groups') as (scheduleId: string) => Promise<RunGroup[] | 'error'>;
+
+function Attempt({ run, latest }: { run: ScheduleRun; latest?: boolean }) {
+  const due = latest ? (run.periodAt ?? run.dueAt) : run.dueAt;
+  return (
+    <span class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
+      <RunTime at={run.firedAt} />
+      <span>
+        {run.outcome.startsWith('skipped_')
+          ? t('schedules.skipped')
+          : factLabel('outcome', run.outcome)}
+        {run.skipReason && <> · {factLabel('reason', run.skipReason)}</>}
+      </span>
+      {due !== null && due !== run.firedAt && (
+        <span class="basis-full text-fg-faint">
+          {t('schedules.due')} <RunTime at={due} />
+        </span>
+      )}
+    </span>
+  );
+}
+
+function PeriodRow({ latest, earlier }: RunGroup) {
+  const [open, setOpen] = useState(false);
+  if (!earlier.length)
+    return (
+      <li>
+        <Attempt run={latest} latest />
+      </li>
+    );
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        class="flex w-full items-center gap-2 rounded-md text-left hover:text-fg"
+        onClick={() => setOpen(!open)}
+      >
+        <Attempt run={latest} latest />
+        <NeoIcon name="chevron" class={`!h-4 !w-4 ${open ? '' : 'rotate-180'}`} />
+      </button>
+      {open && (
+        <ol class="mb-2 ml-1 border-l border-line pl-3">
+          {earlier.map((run, index) => (
+            <li key={`${run.firedAt}:${index}`}>
+              <Attempt run={run} />
+            </li>
+          ))}
+        </ol>
+      )}
+    </li>
+  );
+}
+
 function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; version: number }) {
-  const [state, setState] = useState<ScheduleRun[] | 'error' | null>(null);
+  const [state, setState] = useState<RunGroup[] | 'error' | null>(null);
   const [retry, setRetry] = useState(0);
   useEffect(() => {
     let active = true;
-    void call<{ ok: true; runs: ScheduleRun[] } | { ok: false }>('schedule.session.runs', {
-      scheduleId,
-    })
-      .then((result) => {
-        if (active) setState(result.ok ? result.runs : 'error');
+    void readHistory(scheduleId)
+      .then((groups) => {
+        if (active) setState(groups);
       })
       .catch(() => {
         if (active) setState('error');
@@ -117,26 +198,11 @@ function ScheduleRunHistory({ scheduleId, version }: { scheduleId: string; versi
         <p class="mt-2">{t('schedules.runsEmpty')}</p>
       ) : (
         <ol class="mt-1 divide-y divide-line">
-          {state.map((run, index) => (
-            <li
-              key={`${run.firedAt}:${index}`}
-              class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2"
-            >
-              <span>
-                <RunTime at={run.firedAt} />
-              </span>
-              <span>
-                {run.outcome.startsWith('skipped_')
-                  ? t('schedules.skipped')
-                  : factLabel('outcome', run.outcome)}
-                {run.skipReason && <> · {factLabel('reason', run.skipReason)}</>}
-              </span>
-              {run.dueAt !== null && run.dueAt !== run.firedAt && (
-                <span class="basis-full text-fg-faint">
-                  {t('schedules.due')} <RunTime at={run.dueAt} />
-                </span>
-              )}
-            </li>
+          {state.map((group, index) => (
+            <PeriodRow
+              key={group.latest.periodAt ?? `attempt:${group.latest.firedAt}:${index}`}
+              {...group}
+            />
           ))}
         </ol>
       )}

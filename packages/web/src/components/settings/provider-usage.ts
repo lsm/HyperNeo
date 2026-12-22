@@ -9,7 +9,7 @@ export interface UsageView {
   supported: boolean;
   detail?: string;
   limits: { label: string; percent: number; reset?: string }[];
-  balances: { label: string; text: string }[];
+  balances: { label: string; text: string; extra: boolean }[];
 }
 
 function usedPercent({ used, limit }: UsageWindow): number {
@@ -59,6 +59,7 @@ function presentUsage(result: ProviderUsageResult): UsageView {
     balances: (result.balances ?? []).map((balance) => ({
       label: balance.label,
       text: amountText(balance),
+      extra: balance.extra === true,
     })),
   };
 }

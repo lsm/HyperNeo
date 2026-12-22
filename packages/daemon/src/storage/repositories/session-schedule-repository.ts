@@ -75,6 +75,7 @@ function toSchedule(row: Row): SessionSchedule {
 const skipReason = (outcome: string) => (outcome.startsWith('skipped_') ? outcome.slice(8) : null);
 
 export interface SessionScheduleRun {
+  periodAt?: number;
   dueAt: number | null;
   firedAt: number;
   outcome: string;
@@ -131,15 +132,17 @@ export class SessionScheduleRepository {
   listRuns(scheduleId: string, limit: number, outcome: string | null = null): SessionScheduleRun[] {
     return (
       this.db
-        .prepare(`SELECT due_at, fired_at, outcome, message_id FROM session_schedule_runs
+        .prepare(`SELECT period_at, due_at, fired_at, outcome, message_id FROM session_schedule_runs
         WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) ORDER BY id DESC LIMIT ?3`)
         .all(scheduleId, outcome, limit) as {
+        period_at: number | null;
         due_at: number | null;
         fired_at: number;
         outcome: string;
         message_id: string | null;
       }[]
     ).map((row) => ({
+      ...(row.period_at === null ? {} : { periodAt: row.period_at }),
       dueAt: row.due_at,
       firedAt: row.fired_at,
       outcome: row.outcome,

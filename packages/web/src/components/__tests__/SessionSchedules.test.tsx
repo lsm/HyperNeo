@@ -87,6 +87,43 @@ describe('SessionSchedules', () => {
       new Date(row.lastRunAt!).toISOString(),
     ]);
   });
+  it('folds only attempts with the same recorded period under the newest result', async () => {
+    const at = 1792576800000;
+    const retry = at + 60000;
+    const busy = { firedAt: at, dueAt: at, outcome: 'skipped_busy', skipReason: 'busy' };
+    const delivered = { firedAt: retry, dueAt: retry, outcome: 'fired', skipReason: null };
+    request
+      .mockResolvedValueOnce({ ok: true, scope: 'owner', schedules: rows })
+      .mockResolvedValueOnce({
+        ok: true,
+        runs: [
+          { ...delivered, periodAt: at },
+          busy,
+          { ...busy, periodAt: at },
+          { ...busy, periodAt: at - 60000 },
+          busy,
+        ],
+      });
+    render(<SessionSchedules sessionId="root" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
+    const history = await screen.findByRole('region', { name: 'Run history' });
+    await waitFor(() => expect(history.querySelector('button[aria-expanded]')).toBeTruthy());
+    expect(history.querySelector('ol')!.children).toHaveLength(4);
+    expect(history.querySelectorAll('button[aria-expanded]')).toHaveLength(1);
+    const summary = history.querySelector('button[aria-expanded]')!;
+    expect(summary.getAttribute('aria-expanded')).toBe('false');
+    expect(history.querySelector('ol ol')).toBeNull();
+    expect(summary.textContent).toContain('Delivered');
+    expect(summary.textContent).not.toContain('Session busy');
+    expect([...summary.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
+      new Date(retry).toISOString(),
+      new Date(at).toISOString(),
+    ]);
+    fireEvent.click(summary);
+    expect(summary.getAttribute('aria-expanded')).toBe('true');
+    expect(history.querySelector('ol ol')!.textContent).toContain('Session busy');
+  });
+
   it('refreshes delegated reminders in the work tab when the owner changes', async () => {
     const subscribe = vi.spyOn(activityStore, 'subscribe');
     try {

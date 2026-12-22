@@ -70,6 +70,7 @@ const RunsResult = z.union([
     ok: z.literal(true),
     runs: z.array(
       z.object({
+        periodAt: z.number().optional(),
         dueAt: z.number().nullable(),
         firedAt: z.number(),
         outcome: z.string(),

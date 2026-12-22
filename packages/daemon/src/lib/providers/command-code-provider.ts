@@ -128,6 +128,7 @@ export class CommandCodeProvider implements Provider {
   private static readonly DAEMON_SESSION_ID = 'hyperneo-daemon';
 
   private credentials: ProviderCredentials | null = null;
+  private useExtraCredits = false;
   private credentialSignature: string | undefined;
   private credentialsVersion = 0;
   private verified: { apiKey: string; at: number } | null = null;
@@ -146,6 +147,14 @@ export class CommandCodeProvider implements Provider {
     return {
       'CommandCode-Session-Id': sessionId?.trim() || CommandCodeProvider.DAEMON_SESSION_ID,
     };
+  }
+
+  setUseExtraCredits(use: boolean): void {
+    this.useExtraCredits = use;
+  }
+
+  usesExtraCredits(): boolean {
+    return this.useExtraCredits;
   }
 
   setCredentials(credentials: ProviderCredentials): void {
@@ -211,7 +220,11 @@ export class CommandCodeProvider implements Provider {
     if (payload === null) {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }
-    return { supported: true, provider: this.id, ...commandCodeUsage(payload, subscription) };
+    return {
+      supported: true,
+      provider: this.id,
+      ...commandCodeUsage(payload, subscription, this.useExtraCredits),
+    };
   }
 
   private probeModel(): string {
