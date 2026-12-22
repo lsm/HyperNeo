@@ -113,6 +113,8 @@ export const en = {
   'goals.preview.task': 'One task only: {title}',
   'goals.preview.once': 'Just one run',
   'goals.preview.resume': 'Resume draft',
+  'goals.preview.fromDraft': 'Use chat draft',
+  'goals.preview.chat': 'Preview as goal',
   'goals.preview.follow': 'Follow as a goal',
   'goals.preview.progressChanged': 'Matter updated. Review the latest work before drafting.',
   'goals.preview.matter': 'Matter: {title}',
