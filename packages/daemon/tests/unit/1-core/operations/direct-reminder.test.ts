@@ -179,6 +179,31 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toHaveLength(0);
   });
 
+  test.each([0, 59999, 60000, 197000])(
+    'one direct reminder covers the latest slot after %i ms',
+    async (delay) => {
+      const { job, schedule } = create('direct_reminder', owner, true);
+      const slot = at + Math.floor(delay / 60000) * 60000;
+      const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
+      const post = () =>
+        gatewayFor(db).call(
+          sessionScheduleRunWrites,
+          'notify',
+          schedule.id,
+          job.id,
+          job.claimToken,
+          at + delay
+        );
+      expect(await post()).toMatchObject({ outcome: 'fired' });
+      expect(await post()).toEqual({ outcome: 'superseded' });
+      expect(publications()).toHaveLength(1);
+      expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
+        expect.objectContaining({ periodAt: slot, dueAt: at, firedAt: at + delay, messageId: id }),
+      ]);
+      expect(scheduler.repo.get(schedule.id)?.nextRunAt).toBe(slot + 60000);
+    }
+  );
+
   test('a recurring reminder advances without waiting for a model', async () => {
     const { post, schedule } = create('direct_reminder', owner, true);
     expect(await post()).toEqual({ outcome: 'fired', conversationId: conversation, created: true });
