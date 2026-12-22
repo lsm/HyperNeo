@@ -525,6 +525,25 @@ describe('goal.round.ask', () => {
 });
 
 describe('goal.round.complete', () => {
+  test('distinguishes a superseded confirmation from a missing question', async () => {
+    const { db, goal, goals, round, act, call } = setup();
+    try {
+      await act('goal.round.ask', round(1), { ...confirmation, measure: measured([1]) });
+      const { questions } = await call('goal.state.get', { goalId: goal.id });
+      goals.update(goals.get(goal.id)!, { doneTest: 'Twenty invoices paid.' }, 1);
+      const answer = (questionId: string) =>
+        call(
+          'goal.answer',
+          { goalId: goal.id, questionId, answer: 'yes', answeredBy: 'button' },
+          cardJob
+        );
+      expect(await answer(questions[0].id)).toEqual(refused('standard_changed'));
+      expect(await answer('missing')).toEqual(refused('not_found'));
+    } finally {
+      db.close();
+    }
+  });
+
   test('accepts a new confirmation after the same round rereads the edited standard', async () => {
     const { db, goal, goals, round, act, call, rounds } = setup();
     try {
