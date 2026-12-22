@@ -455,64 +455,6 @@ describe('ProviderService', () => {
     });
   });
 
-  describe('getProviderApiKey', () => {
-    it('should return ANTHROPIC_API_KEY for anthropic provider', async () => {
-      process.env.ANTHROPIC_API_KEY = 'test-anthropic-key';
-      const key = service.getProviderApiKey('anthropic');
-      expect(key).toBe('test-anthropic-key');
-    });
-
-    it('should return CLAUDE_CODE_OAUTH_TOKEN for anthropic if no API key', async () => {
-      process.env.CLAUDE_CODE_OAUTH_TOKEN = 'test-oauth-token';
-      const key = service.getProviderApiKey('anthropic');
-      expect(key).toBe('test-oauth-token');
-    });
-
-    it('should return GLM_API_KEY for glm provider', async () => {
-      process.env.GLM_API_KEY = 'test-glm-key';
-      const key = service.getProviderApiKey('glm');
-      expect(key).toBe('test-glm-key');
-    });
-
-    it('should return ZHIPU_API_KEY for glm if no GLM_API_KEY', async () => {
-      process.env.ZHIPU_API_KEY = 'test-zhipu-key';
-      const key = service.getProviderApiKey('glm');
-      expect(key).toBe('test-zhipu-key');
-    });
-
-    it('should return OPENROUTER_API_KEY for openrouter provider', async () => {
-      registry.register(new MockProvider('openrouter', 'OpenRouter', true, 'openrouter/'));
-      process.env.OPENROUTER_API_KEY = 'sk-or-test';
-      const key = service.getProviderApiKey('openrouter');
-      expect(key).toBe('sk-or-test');
-    });
-
-    it('should return KIMI_API_KEY for kimi provider', async () => {
-      registry.register(new MockProvider('kimi', 'Kimi', true, 'moonshot-'));
-      process.env.KIMI_API_KEY = 'kimi-key';
-      const key = service.getProviderApiKey('kimi');
-      expect(key).toBe('kimi-key');
-    });
-
-    it('should return MOONSHOT_API_KEY for kimi if no KIMI_API_KEY', async () => {
-      registry.register(new MockProvider('kimi', 'Kimi', true, 'moonshot-'));
-      process.env.MOONSHOT_API_KEY = 'moonshot-key';
-      const key = service.getProviderApiKey('kimi');
-      expect(key).toBe('moonshot-key');
-    });
-
-    it('should return undefined for unknown provider', async () => {
-      const key = service.getProviderApiKey('unknown' as unknown as ProviderId);
-      expect(key).toBeUndefined();
-    });
-
-    it('should return undefined for unregistered provider', async () => {
-      registry.clear();
-      const key = service.getProviderApiKey('anthropic');
-      expect(key).toBeUndefined();
-    });
-  });
-
   describe('isProviderAvailable', () => {
     it('should return true for available provider', async () => {
       const available = await service.isProviderAvailable('anthropic');
@@ -582,42 +524,6 @@ describe('ProviderService', () => {
 
       expect(anthropicProvider?.available).toBe(true);
       expect(glmProvider?.available).toBe(false);
-    });
-  });
-
-  describe('validateProviderSwitch', () => {
-    it('should validate available provider', async () => {
-      const result = await service.validateProviderSwitch('anthropic');
-      expect(result.valid).toBe(true);
-    });
-
-    it('should reject unavailable provider without API key', async () => {
-      registry.clear();
-      registry.register(new GlmMockProvider(false));
-
-      const result = await service.validateProviderSwitch('glm');
-      expect(result.valid).toBe(false);
-      expect(result.error).toContain('not available');
-    });
-
-    it('should accept unavailable provider with API key', async () => {
-      registry.clear();
-      registry.register(new GlmMockProvider(false));
-
-      const result = await service.validateProviderSwitch('glm', 'test-key');
-      expect(result.valid).toBe(true);
-    });
-  });
-
-  describe('getDefaultModelForProvider', () => {
-    it('should return default model for provider', async () => {
-      const model = await service.getDefaultModelForProvider('glm');
-      expect(model).toBe('glm-1');
-    });
-
-    it('should return "default" for unknown provider', async () => {
-      const model = await service.getDefaultModelForProvider('unknown' as unknown as ProviderId);
-      expect(model).toBe('default');
     });
   });
 
@@ -1563,26 +1469,6 @@ describe('ProviderService', () => {
     });
   });
 
-  describe('isModelValidForProvider', () => {
-    it('should return true for valid model', async () => {
-      const valid = await service.isModelValidForProvider('glm', 'glm-4');
-      expect(valid).toBe(true);
-    });
-
-    it('should return false for invalid model', async () => {
-      const valid = await service.isModelValidForProvider('glm', 'claude-3-opus');
-      expect(valid).toBe(false);
-    });
-
-    it('should return false for unknown provider', async () => {
-      const valid = await service.isModelValidForProvider(
-        'unknown' as unknown as ProviderId,
-        'any-model'
-      );
-      expect(valid).toBe(false);
-    });
-  });
-
   describe('getEnvVarsForModel', () => {
     it('should return empty object for anthropic model', async () => {
       const envVars = await service.getEnvVarsForModel('claude-3-opus', 'anthropic');
@@ -1650,7 +1536,7 @@ describe('ProviderService', () => {
     });
   });
 
-  describe('getProviderEnvVars', () => {
+  describe('resolveSessionProviderEnvVars by provider', () => {
     it('should return empty object for anthropic session', async () => {
       const session: Session = {
         id: 'test-session',
@@ -1675,7 +1561,7 @@ describe('ProviderService', () => {
         },
       };
 
-      const envVars = service.getProviderEnvVars(session);
+      const envVars = await service.resolveSessionProviderEnvVars(session);
       expect(envVars).toEqual({});
     });
 
@@ -1705,7 +1591,7 @@ describe('ProviderService', () => {
         },
       };
 
-      const envVars = service.getProviderEnvVars(session);
+      const envVars = await service.resolveSessionProviderEnvVars(session);
 
       expect(envVars.ANTHROPIC_API_KEY).toBe('stored-key');
     });
@@ -1739,7 +1625,7 @@ describe('ProviderService', () => {
         },
       };
 
-      const envVars = service.getProviderEnvVars(session);
+      const envVars = await service.resolveSessionProviderEnvVars(session);
 
       expect(envVars.CLAUDE_CODE_OAUTH_TOKEN).toBe('user-supplied-token');
     });
@@ -1772,7 +1658,7 @@ describe('ProviderService', () => {
         },
       };
 
-      const envVars = service.getProviderEnvVars(session);
+      const envVars = await service.resolveSessionProviderEnvVars(session);
 
       expect(envVars.CLAUDE_CODE_OAUTH_TOKEN).toBe('stored-oauth-token');
     });
@@ -1801,8 +1687,7 @@ describe('ProviderService', () => {
         },
       };
 
-      await service.resolveSessionProviderEnvVars(session);
-      const envVars = service.getProviderEnvVars(session);
+      const envVars = await service.resolveSessionProviderEnvVars(session);
       expect(envVars.ANTHROPIC_BASE_URL).toMatch(KEY_BRIDGE_URL);
     });
 
@@ -1834,39 +1719,8 @@ describe('ProviderService', () => {
       };
 
       const resolved = await service.resolveSessionProviderEnvVars(session);
-      expect(service.getProviderEnvVars(session)).toEqual(resolved);
       expect(resolved.ANTHROPIC_BASE_URL).toMatch(KEY_BRIDGE_URL);
       expect(Object.values(resolved)).not.toContain('custom-api-key');
-    });
-
-    it('should return {} without throwing when buildSdkConfig throws (e.g. server not yet started)', async () => {
-      registry.register(new ThrowingMockProvider());
-
-      const session: Session = {
-        id: 'test-session',
-        title: 'Test',
-        workspacePath: '/test',
-        createdAt: new Date().toISOString(),
-        lastActiveAt: new Date().toISOString(),
-        status: 'active',
-        config: {
-          model: 'throwing-1',
-          maxTokens: 8192,
-          temperature: 1.0,
-          provider: 'throwing' as unknown as import('@hyperneo/shared/provider').ProviderId,
-        },
-        metadata: {
-          messageCount: 0,
-          totalTokens: 0,
-          inputTokens: 0,
-          outputTokens: 0,
-          totalCost: 0,
-          toolCallCount: 0,
-        },
-      };
-
-      const envVars = service.getProviderEnvVars(session);
-      expect(envVars).toEqual({});
     });
 
     it('passes session id and effective worktree path to session-aware providers', async () => {
@@ -1900,7 +1754,7 @@ describe('ProviderService', () => {
         },
       };
 
-      const envVars = service.getProviderEnvVars(session);
+      const envVars = await service.resolveSessionProviderEnvVars(session);
 
       expect(envVars.ANTHROPIC_API_KEY).toBe('bridge-neo-session-123');
       expect(provider.seenSessionConfigs.at(-1)).toEqual({
@@ -2097,7 +1951,10 @@ describe('ProviderService', () => {
         },
       };
 
-      const env = service.sessionProcessEnv(session);
+      const env = service.providerProcessEnv(
+        session,
+        await service.resolveSessionProviderEnvVars(session)
+      );
 
       expect(env.ANTHROPIC_AUTH_TOKEN).toBe('bridge-neo-session-456');
       expect(env.ANTHROPIC_BASE_URL).toBe('http://127.0.0.1:60000');
@@ -2281,9 +2138,8 @@ describe('getProviderService', () => {
   it('should return ProviderService instance', async () => {
     const service = getProviderService();
     expect(typeof service.getDefaultProvider).toBe('function');
-    expect(typeof service.getProviderApiKey).toBe('function');
     expect(typeof service.isProviderAvailable).toBe('function');
-    expect(typeof service.sessionProcessEnv).toBe('function');
+    expect(typeof service.providerProcessEnv).toBe('function');
   });
 });
 

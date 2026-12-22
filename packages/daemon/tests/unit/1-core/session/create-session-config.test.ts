@@ -36,7 +36,6 @@ const availableProviders = new Set<string>();
 mock.module('../../../../src/lib/provider-service', () => ({
   getProviderService: () => ({
     getDefaultProvider: async () => 'anthropic',
-    getProviderApiKey: () => undefined,
     isProviderAvailable: async (id: string) => availableProviders.has(id),
     getTitleGenerationConfig: async () => ({ modelId: 'claude-sonnet-4-20250514' }),
     getTitleGenerationModels: async (_p: string, sessionModelId: string) => ({

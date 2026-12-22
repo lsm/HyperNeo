@@ -3,12 +3,7 @@ import { readCodexModels } from './drivers/codex-start-configuration.ts';
 import { savedOxapAdapter } from './oxap/oxap-hub-config.ts';
 import { runLagPhase } from './event-loop-activity.ts';
 import { hasExplicitAutoCompactWindow } from './session/create-session-config.ts';
-import {
-  resolveAutoCompactPercent,
-  type ModelInfo,
-  type ProviderRecord,
-  type Session,
-} from '@hyperneo/shared';
+import { resolveAutoCompactPercent, type ModelInfo, type Session } from '@hyperneo/shared';
 import type {
   Provider,
   ProviderFailureErrorKind,
@@ -16,7 +11,6 @@ import type {
 } from '@hyperneo/shared/provider';
 import type { QueryLike } from './agent/query-like.ts';
 import type { ProviderRepository } from '../storage/repositories/provider-repository.ts';
-import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   COPILOT_ANTHROPIC_MODELS,
   COPILOT_CODEX_CONTEXT_WINDOW_OVERRIDES,
@@ -373,163 +367,12 @@ export type ProviderModelLoadResult =
   | { status: 'unavailable'; models: ModelInfo[] }
   | { status: 'failed'; models: ModelInfo[]; error?: unknown };
 
-type PersistedDiscoveredEntry = {
-  id: string;
-  name?: string;
-  contextWindow?: number;
-  preferContextWindowMetadata?: boolean;
-  description?: string;
-  releaseDate?: string;
-  available?: boolean;
-  thinkingModes?: 'off' | 'on' | 'granular';
-};
-
-function buildPersistedModel(provider: Provider, entry: PersistedDiscoveredEntry): ModelInfo {
-  return {
-    id: entry.id,
-    name: entry.name ?? entry.id,
-    alias: '',
-    family: provider.id,
-    provider: provider.id,
-    contextWindow: entry.contextWindow ?? 128000,
-    preferContextWindowMetadata: entry.preferContextWindowMetadata,
-    description: entry.description ?? `${entry.name ?? entry.id} via ${provider.id}`,
-    releaseDate: entry.releaseDate ?? '',
-    available: entry.available ?? true,
-    thinkingModes: entry.thinkingModes,
-  };
-}
-
-export function fallbackModelsFor(
-  provider: Provider,
-  persistedDiscovered: ReadonlyArray<PersistedDiscoveredEntry> = []
-): ModelInfo[] {
+export function fallbackModelsFor(provider: Provider): ModelInfo[] {
   const cached = provider.getCachedModels?.();
-  const staticSlice = (provider.getServedModels?.() ?? STATIC_MODEL_METADATA).filter(
+  if (cached && cached.length > 0) return cached;
+  return (provider.getServedModels?.() ?? STATIC_MODEL_METADATA).filter(
     (model) => model.provider === provider.id
   );
-  const base = cached && cached.length > 0 ? cached : staticSlice;
-  if (persistedDiscovered.length === 0) return base;
-  const knownIds = new Set(base.map((model) => model.id));
-  const persistedSlice = persistedDiscovered
-    .filter((entry) => !knownIds.has(entry.id))
-    .map((entry) => buildPersistedModel(provider, entry));
-  return [...base, ...persistedSlice];
-}
-
-function readPersistedDiscoveredEntry(
-  entry: Record<string, unknown>
-): PersistedDiscoveredEntry | null {
-  const id = entry.id;
-  if (typeof id !== 'string') return null;
-  const parsed: PersistedDiscoveredEntry = { id };
-  const name = entry.name;
-  if (typeof name === 'string') parsed.name = name;
-  const contextWindow = entry.contextWindow;
-  if (typeof contextWindow === 'number') parsed.contextWindow = contextWindow;
-  const preferContextWindowMetadata = entry.preferContextWindowMetadata;
-  if (typeof preferContextWindowMetadata === 'boolean') {
-    parsed.preferContextWindowMetadata = preferContextWindowMetadata;
-  }
-  const description = entry.description;
-  if (typeof description === 'string') parsed.description = description;
-  const releaseDate = entry.releaseDate;
-  if (typeof releaseDate === 'string') parsed.releaseDate = releaseDate;
-  const available = entry.available;
-  if (typeof available === 'boolean') parsed.available = available;
-  const thinkingModes = entry.thinkingModes;
-  if (thinkingModes === 'off' || thinkingModes === 'on' || thinkingModes === 'granular') {
-    parsed.thinkingModes = thinkingModes;
-  }
-  return parsed;
-}
-
-export function extractPersistedDiscoveredWrapper(configJson: string | undefined): {
-  models: Array<PersistedDiscoveredEntry>;
-  fingerprint?: string;
-} | null {
-  if (!configJson) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(configJson);
-  } catch {
-    return null;
-  }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
-  const obj = parsed as Record<string, unknown>;
-  const discovered = obj.discoveredModels;
-  if (!discovered || typeof discovered !== 'object' || Array.isArray(discovered)) return null;
-  const models = (discovered as { models?: unknown }).models;
-  if (!Array.isArray(models)) return null;
-  const entries = models.flatMap((entry) => {
-    if (!entry || typeof entry !== 'object') return [];
-    const parsedEntry = readPersistedDiscoveredEntry(entry as Record<string, unknown>);
-    return parsedEntry ? [parsedEntry] : [];
-  });
-  const fingerprint = (discovered as { fingerprint?: unknown }).fingerprint;
-  return {
-    models: entries,
-    ...(typeof fingerprint === 'string' ? { fingerprint } : {}),
-  };
-}
-
-type PersistedDiscoverySkipReason = 'unavailable';
-
-interface PersistedDiscovery {
-  provider: Provider;
-  record: ProviderRecord | null;
-  wrapper?: NonNullable<ReturnType<typeof extractPersistedDiscoveredWrapper>>;
-  endpointFingerprint?: string;
-}
-
-function loadRecordGate(
-  provider: Provider
-): { value: PersistedDiscovery } | { reason: PersistedDiscoverySkipReason } {
-  const repository = providerRepositoryRef;
-  if (!repository) return { reason: 'unavailable' };
-  try {
-    return { value: { provider, record: repository.getProviderByProviderId(provider.id) } };
-  } catch {
-    return { reason: 'unavailable' };
-  }
-}
-
-function extractWrapperGate(
-  discovery: PersistedDiscovery
-): { value: PersistedDiscovery } | { reason: PersistedDiscoverySkipReason } {
-  const wrapper = extractPersistedDiscoveredWrapper(discovery.record?.configJson);
-  return wrapper ? { value: { ...discovery, wrapper } } : { reason: 'unavailable' };
-}
-
-function validateFingerprintGate(
-  discovery: PersistedDiscovery
-): { value: PersistedDiscovery } | { reason: PersistedDiscoverySkipReason } {
-  let endpointFingerprint: string | undefined;
-  try {
-    endpointFingerprint = discovery.provider.getDiscoveryEndpointFingerprint?.(
-      discovery.record?.baseUrl
-    );
-  } catch {
-    return { reason: 'unavailable' };
-  }
-  if (endpointFingerprint !== undefined && discovery.wrapper!.fingerprint !== endpointFingerprint) {
-    return { reason: 'unavailable' };
-  }
-  return { value: { ...discovery, endpointFingerprint } };
-}
-
-const runPersistedDiscovery = (superpipe({})('persisted-discovery') as PipelineAPI)
-  .input(['provider'])
-  .pipe(loadRecordGate, 'provider', 'result:discovery')
-  .pipe(extractWrapperGate, 'discovery', 'result:discovery')
-  .pipe(validateFingerprintGate, 'discovery', 'result:discovery')
-  .end('discovery') as (provider: Provider) => PersistedDiscovery | PersistedDiscoverySkipReason;
-
-export function endpointMatchingPersistedDiscovered(
-  provider: Provider
-): Array<PersistedDiscoveredEntry> {
-  const outcome = runPersistedDiscovery(provider);
-  return typeof outcome === 'string' ? [] : (outcome.wrapper?.models ?? []);
 }
 
 const PROVIDER_CATALOG_CACHE_TTL_MS = 10_000;

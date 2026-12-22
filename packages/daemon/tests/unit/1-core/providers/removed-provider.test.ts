@@ -34,10 +34,6 @@ describe('removed session provider', () => {
     });
     const registry = getProviderRegistry();
     expect(registry.has('acp')).toBe(false);
-    expect(await registry.validateProviderSwitch('acp')).toEqual({
-      valid: false,
-      error: 'Unknown provider: acp',
-    });
     await registerBuiltInProvider(registry, 'acp');
     expect(registry.has('acp')).toBe(false);
   });
