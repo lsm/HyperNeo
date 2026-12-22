@@ -1,0 +1,38 @@
+name: Portable desktop driver
+on:
+  pull_request:
+    branches: [dev]
+    paths:
+      - '.github/workflows/portable-driver.yml'
+      - 'packages/desktop/prepare-portable-driver.sh'
+      - 'packages/desktop/tests/portable-driver.sh'
+
+permissions:
+  contents: read
+
+jobs:
+  stage:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            target: x86_64-pc-windows-msvc
+          - runner: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libx11-dev libxi-dev libxtst-dev libxext-dev libwayland-dev libxkbcommon-dev
+      - name: Stage and launch the private worker
+        shell: bash
+        env:
+          DO_NOT_TRACK: '1'
+        run: bash packages/desktop/tests/portable-driver.sh ${{ matrix.target }}
