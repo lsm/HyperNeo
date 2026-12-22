@@ -286,11 +286,55 @@ const readSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI
 }>;
 
 type ChangeResult = { ok: boolean; reason?: string };
-type Confirmation = { row: SessionScheduleView; at: number | 'end' };
+type Confirmation = { row: SessionScheduleView; at: number | 'end' | { periodAt: number } };
 
 const canEnd = (row: SessionScheduleView) =>
   (row.sourceKind === 'reminder' || row.sourceKind === 'direct_reminder') &&
   (row.status === 'active' || row.status === 'paused');
+
+const canRunEarly = (row: SessionScheduleView, selected = row) =>
+  row.id === selected.id &&
+  row.updatedAt === selected.updatedAt &&
+  row.pendingJobId === selected.pendingJobId &&
+  row.nextRunAt === selected.nextRunAt &&
+  row.sourceKind === 'direct_reminder' &&
+  row.status === 'active' &&
+  !!row.pendingJobId &&
+  row.nextRunAt !== null &&
+  row.nextRunAt > Date.now();
+
+type EarlyReply = ChangeResult & { recorded?: boolean; periodAt?: number };
+const runEarly = (superpipe({})('web.schedule.reminder.run') as PipelineAPI)
+  .input(['row', 'period'])
+  .pipe(
+    ({ id, updatedAt, pendingJobId }: SessionScheduleView, confirmPeriodAt?: number) =>
+      call<EarlyReply>('schedule.reminder.run', {
+        scheduleId: id,
+        updatedAt,
+        pendingJobId,
+        ...(confirmPeriodAt === undefined ? {} : { confirmPeriodAt }),
+      }),
+    ['row', 'period'],
+    'reply'
+  )
+  .pipe(
+    (row: SessionScheduleView, period: number | undefined, reply: EarlyReply) => {
+      if (
+        !reply.ok ||
+        reply.recorded !== (period !== undefined) ||
+        reply.periodAt !== row.nextRunAt ||
+        (period !== undefined && reply.periodAt !== period)
+      )
+        return { ok: false, reason: t('schedules.runStale') };
+      return period === undefined ? { row, at: { periodAt: reply.periodAt } } : reply;
+    },
+    ['row', 'period', 'reply'],
+    'result'
+  )
+  .endAsync('result') as (
+  row: SessionScheduleView,
+  period?: number
+) => Promise<ChangeResult | Confirmation>;
 
 const endReminder = (superpipe({})('web.schedule.reminder.end') as PipelineAPI)
   .input(['row'])
@@ -412,6 +456,7 @@ function ScheduleStrip({
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
   const connected = connectionState.value === 'connected';
   const epoch = useRef(0);
+  const latest = useRef<SessionScheduleView[]>([]);
   const [fresh, setFresh] = useState(false);
   const locked = readonly || !connected || !fresh || loading || !!busy;
   useEffect(
@@ -442,6 +487,7 @@ function ScheduleStrip({
     apply: (result) => {
       if (!result) return;
       const { schedules, targetOnly } = result;
+      latest.current = targetOnly ? [] : schedules;
       setFresh(true);
       setTargetOnly(targetOnly);
       setConfirmation((current) =>
@@ -450,14 +496,16 @@ function ScheduleStrip({
           (item) =>
             item.id === current.row.id &&
             item.updatedAt === current.row.updatedAt &&
-            (current.at === 'end'
-              ? !targetOnly &&
-                canEnd(item) &&
-                item.status === current.row.status &&
-                item.pendingJobId === current.row.pendingJobId
-              : item.status === 'paused' &&
-                item.cadence.kind === 'once' &&
-                item.cadence.at === current.at)
+            (typeof current.at === 'object'
+              ? !targetOnly && canRunEarly(item, current.row)
+              : current.at === 'end'
+                ? !targetOnly &&
+                  canEnd(item) &&
+                  item.status === current.row.status &&
+                  item.pendingJobId === current.row.pendingJobId
+                : item.status === 'paused' &&
+                  item.cadence.kind === 'once' &&
+                  item.cadence.at === current.at)
         )
           ? current
           : null
@@ -472,6 +520,7 @@ function ScheduleStrip({
       setVersion((value) => value + 1);
     },
     onError: (cause) => {
+      latest.current = [];
       setFresh(false);
       setError(errorText(cause));
       setLoading(false);
@@ -482,7 +531,7 @@ function ScheduleStrip({
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
-  async function change(row: SessionScheduleView, action?: Confirmation['at']) {
+  async function change(row: SessionScheduleView, action?: Confirmation['at'] | 'preview') {
     if (locked || connectionState.peek() !== 'connected') return;
     const started = epoch.current;
     setConfirmation(null);
@@ -490,17 +539,22 @@ function ScheduleStrip({
     setError('');
     try {
       const result =
-        action === 'end'
-          ? await endReminder(row)
-          : row.status === 'active'
-            ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
-            : await resumeSchedule(row, action);
+        action === 'preview' || typeof action === 'object'
+          ? await runEarly(row, action === 'preview' ? undefined : action.periodAt)
+          : action === 'end'
+            ? await endReminder(row)
+            : row.status === 'active'
+              ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
+              : await resumeSchedule(row, action);
       if (started !== epoch.current) return;
       if ('row' in result) {
+        if (typeof result.at === 'object' && !latest.current.some((item) => canRunEarly(item, row)))
+          throw new Error(t('schedules.runStale'));
         setConfirmation(result);
         return;
       }
       if (!result.ok) throw new Error(result.reason);
+      if (typeof action === 'object') return refresh();
       if (action === 'end') {
         setExpanded((prev) => ({ ...prev, finished: true }));
         refresh();
@@ -538,19 +592,31 @@ function ScheduleStrip({
       {t('schedules.offline')}
     </p>
   );
-  const actionLabel = confirmation?.at === 'end' ? t('schedules.end') : t('schedules.resume');
+  const actionLabel =
+    typeof confirmation?.at === 'object'
+      ? t('schedules.runEarly')
+      : confirmation?.at === 'end'
+        ? t('schedules.end')
+        : t('schedules.resume');
   const prompt = confirmation && !readonly && connected && (
     <ConfirmModal
       isOpen
       title={confirmation.row.sourceLabel ?? actionLabel}
       message={
-        confirmation.at === 'end'
-          ? t('schedules.endPrompt')
-          : t('schedules.due') +
-            ' ' +
-            formatDate(confirmation.at, { dateStyle: 'medium', timeStyle: 'short' }) +
-            ' → ' +
-            t('goals.now')
+        typeof confirmation.at === 'object'
+          ? t('schedules.runPrompt', {
+              time: formatDate(confirmation.at.periodAt, {
+                dateStyle: 'medium',
+                timeStyle: 'long',
+              }),
+            })
+          : confirmation.at === 'end'
+            ? t('schedules.endPrompt')
+            : t('schedules.due') +
+              ' ' +
+              formatDate(confirmation.at, { dateStyle: 'medium', timeStyle: 'short' }) +
+              ' → ' +
+              t('goals.now')
       }
       cancelText={t('artifact.cancel')}
       confirmText={actionLabel}
@@ -735,6 +801,16 @@ function ScheduleStrip({
                                 refresh();
                               }}
                             />
+                          )}
+                          {!readonly && !targetOnly && canRunEarly(row) && (
+                            <button
+                              type="button"
+                              class="min-h-11 px-2 text-sm text-fg disabled:opacity-50"
+                              disabled={locked}
+                              onClick={() => void change(row, 'preview')}
+                            >
+                              {t('schedules.runEarly')}
+                            </button>
                           )}
                           {!readonly && !targetOnly && canEnd(row) && (
                             <button
