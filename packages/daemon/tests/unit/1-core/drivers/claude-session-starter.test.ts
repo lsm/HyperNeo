@@ -124,6 +124,24 @@ describe('createClaudeSessionStarter', () => {
     expect(reason[starterNotRunning]).toBe(true);
   });
 
+  test('a starter running outside Desktop is refused at once as no starter running', async () => {
+    const f = fixture();
+    f.register('outside');
+    f.live.set('outside', {
+      sessionId: 'outside',
+      owner: 'cli',
+      pid: 9,
+      status: 'idle',
+      name: 'outside',
+    });
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    const { reason } = result as { reason: Rejected & { [starterNotRunning]?: true } };
+    expect(reason.reason).toBe('not_delivered');
+    expect(reason.detail.startsWith(DESKTOP_STARTER_NOT_RUNNING)).toBe(true);
+    expect(f.started).toEqual([]);
+    expect(f.opened).toEqual([]);
+  });
+
   test('archive refuses at once when Desktop will not wake the stopped starter', async () => {
     const f = fixture();
     f.addDeadStarter('old');
