@@ -67,8 +67,11 @@ function approvedOutcomeProblem(
     if (!parsed.success) continue;
     const { destination, fields } = parsed.data;
     latest = q.answeredAt;
+    const confirmedBytes = [q.document, q.document + '\n'].some(
+      (bytes) => createHash('sha256').update(bytes).digest('hex') === q.confirm?.sha256
+    );
     problem =
-      createHash('sha256').update(q.document).digest('hex') === q.confirm.sha256 &&
+      confirmedBytes &&
       draft.mandateRef === path &&
       destination.matterId === askId &&
       fields.title === draft.title &&

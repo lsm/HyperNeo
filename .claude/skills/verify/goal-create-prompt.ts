@@ -123,7 +123,7 @@ try {
   const confirmed = await call('neo.question.get', {questionId});
   assert.equal(confirmed.answeredByHuman, true, JSON.stringify(confirmed));
   assert.equal(confirmed.question.answeredBy, 'button');
-  assert.deepEqual(JSON.parse(confirmed.question.document), before.preview);
+  assert.equal(confirmed.question.document, content.trimEnd());
   const changed = await save(content.replace('One report', 'Unlimited reports'));
   assert.match(changed.reason, /^confirmation_required:/);
   assert.deepEqual((await call('goal.session.list', { ownerSessionId })).goals, []);
