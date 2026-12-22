@@ -241,6 +241,54 @@ describe('NeoGoals list', () => {
     expect(screen.queryByRole('region', { name: 'Now' })).toBeNull();
   });
 
+  it('loads cited reports on demand and rejects a response for a newer round', async () => {
+    const reading = {
+      observed: 'Six invoices verified',
+      verdict: 'near' as const,
+      from: [2],
+      roundId: 't7',
+      endedAt: now,
+    };
+    states.tax.summary = { next: { kind: 'thinking' }, reading };
+    states.tax.steps.push(
+      step('invoice', 't6', 'Compare deposits', {
+        status: 'settled',
+        working: false,
+        outcome: 'done',
+        handoff: 'Later revision',
+      })
+    );
+    const onOpenTodo = vi.fn();
+    render(<NeoGoals sessionId="root" onOpenTodo={onOpenTodo} />);
+    const row = (await screen.findByText('Clear the tax paperwork')).closest('article')!;
+    fireEvent.click(within(row).getByRole('button'));
+    expect(request.mock.calls.some(([, data]) => data.input.includeSources)).toBe(false);
+    const reports = (roundId: string) => ({
+      accepted: true,
+      summary: {
+        reading: {
+          ...reading,
+          roundId,
+          sources: [
+            { seq: 2, stepId: 'invoice', at: now, outcome: 'done', handoff: 'Bank export matched' },
+          ],
+        },
+      },
+    });
+    request.mockResolvedValueOnce(reports('t8'));
+    fireEvent.click(screen.getByText('Step reports'));
+    const retry = await screen.findByRole('button', { name: 'Retry' });
+    expect(screen.queryByText('Bank export matched')).toBeNull();
+    request.mockResolvedValueOnce(reports('t7'));
+    fireEvent.click(retry);
+    expect(await screen.findByText('Bank export matched')).toBeTruthy();
+    expect(request.mock.calls.at(-1)?.[1].input).toEqual({ goalId: 'tax', includeSources: true });
+    fireEvent.click(screen.getByRole('button', { name: 'Open the todo — Compare deposits' }));
+    expect(onOpenTodo).toHaveBeenCalledWith('todo-invoice');
+    fireEvent.click(screen.getByText('Step reports'));
+    expect(screen.queryByText('Bank export matched')).toBeNull();
+  });
+
   it('uses the actual running step and does not invent a percentage', async () => {
     states.users.summary = {
       next: { kind: 'working', stepId: 's-offer', title: 'Write the offer page', count: 1 },

@@ -1,3 +1,4 @@
+import type { GoalReadingSource } from '@hyperneo/shared';
 import type { NeoQuestionEntry } from '@hyperneo/shared/types/neo-ask';
 import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
@@ -377,6 +378,91 @@ function History({ state }: { state: GoalState }) {
   );
 }
 
+function StepReports({
+  row,
+  roundId,
+  onOpenTodo,
+}: {
+  row: GoalRow;
+  roundId: string;
+  onOpenTodo?: Open;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const [reports, setReports] = useState<GoalReadingSource[] | 'loading' | 'failed'>();
+  const load = async () => {
+    setReports('loading');
+    try {
+      const state = await read<GoalState>('goal.state.get', {
+        goalId: row.goal.id,
+        includeSources: true,
+      });
+      const reading = state.summary?.reading;
+      setReports(reading?.roundId === roundId && reading.sources ? reading.sources : 'failed');
+    } catch {
+      setReports('failed');
+    }
+  };
+  return (
+    <div class="text-xs text-fg-muted">
+      <button
+        type="button"
+        class="min-h-11 rounded-md py-2 text-accent hover:underline focus-visible:outline-accent"
+        aria-expanded={expanded}
+        onClick={() => {
+          setExpanded(!expanded);
+          if (!reports) void load();
+        }}
+      >
+        {t('goals.reports')} <span aria-hidden="true">{expanded ? '▴' : '▾'}</span>
+      </button>
+      {expanded && (
+        <div aria-live="polite" class="mt-2 space-y-3">
+          {reports === 'loading' && t('goals.loading')}
+          {reports === 'failed' && (
+            <p>
+              {t('goals.reportsFailed')}{' '}
+              <button type="button" class="text-accent hover:underline" onClick={() => void load()}>
+                {t('chat.retry')}
+              </button>
+            </p>
+          )}
+          {Array.isArray(reports) &&
+            (reports.length === 0
+              ? t('goals.noReports')
+              : reports.map((report) => {
+                  const step = row.state.steps.find((item) => item.id === report.stepId);
+                  const date = new Date(report.at).toLocaleString(locale.value, {
+                    dateStyle: 'medium',
+                    timeStyle: 'short',
+                  });
+                  return (
+                    <div key={report.seq} class="space-y-1 border-l-2 border-line pl-3">
+                      {step && <div class="break-words font-medium text-fg">{step.title}</div>}
+                      <div>
+                        {date} · {t(`goals.step.${report.outcome}`)}
+                      </div>
+                      <p class="whitespace-pre-wrap break-words text-sm text-fg">
+                        {report.handoff}
+                      </p>
+                      {step?.sinkRef && onOpenTodo && (
+                        <button
+                          type="button"
+                          aria-label={`${t('goals.openTodo')} — ${step.title}`}
+                          class="py-2 text-accent hover:underline"
+                          onClick={() => onOpenTodo(step.sinkRef!)}
+                        >
+                          {t('goals.openTodo')}
+                        </button>
+                      )}
+                    </div>
+                  );
+                }))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function GoalPage({
   row,
   onBack,
@@ -441,6 +527,14 @@ function GoalPage({
         <StatusLine row={row} />
         {needs && <GoalCards cards={row.cards} answer={answer} />}
         <p class="text-xs text-fg-muted">{metaOf(row, true)}</p>
+        {!!state.summary?.reading?.from.length && (
+          <StepReports
+            key={state.summary.reading.roundId}
+            roundId={state.summary.reading.roundId}
+            row={row}
+            onOpenTodo={onOpenTodo}
+          />
+        )}
         {error && (
           <p role="alert" class="text-xs text-danger">
             {error}

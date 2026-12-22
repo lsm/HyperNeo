@@ -5,6 +5,7 @@ import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { NeoMatterRepository } from '../../../packages/daemon/src/storage/repositories/neo-matter-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
@@ -13,6 +14,8 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 
 const [label, directory] = process.argv.slice(2);
 const run = resolve(directory);
+const report = label?.startsWith('summary-report-');
+const phone = label === 'summary-report-phone-n1';
 const count = Number(/-n(\d+)/.exec(label ?? '')?.[1] ?? 200);
 const refreshes = Number(process.env.PERF_REFRESHES ?? 20);
 const throttle = Number(process.env.PERF_CPU_THROTTLE ?? 4);
@@ -65,6 +68,18 @@ try {
   const round = db.prepare(`INSERT INTO goal_rounds (id, goal_id, number, started_at, ended_at, observed_revision, event_cursor, outcome, note) VALUES (?, ?, ?, ?, ?, 0, 0, 'wait', '')`);
   for (let i = 0; i < count; i++) {
     const goal = goals.create(root, { title: `Goal ${i} of the synthetic goal list`, doneTest: `Synthetic result ${i} observed` }, now - i * 60_000);
+    if (report) {
+      const store = new NeoMatterRepository(db);
+      const matter = store.openMatter({id: 'invoice-matter', sessionId: root, title: 'Reconcile accounts', request: 'Check invoices', projectId: null, originMessageId: null, createdAt: now - 9000});
+      const todo = store.addTodo('deposit-proof', matter.id, {title: 'Inspect deposit records', doneWhen: 'Six records verified', check: null, instruction: null, named: null}, now - 8000);
+      store.updateTodo(todo, {state: 'done', report: 'All deposits matched', evidence: 'Receipt list'}, now - 5000);
+      db.prepare(`INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, sink_ref, status, outcome, handoff, created_at, settled_at)
+        VALUES ('invoice', ?, 'Compare deposits', 'Verify receipts', '', ?, 'settled', 'done', 'Later revision', ?, ?)`).run(goal.id, todo.id, now - 8000, now - 3000);
+      db.prepare(`INSERT INTO goal_events (goal_id, seq, at, kind, by, detail)
+        VALUES (?, 2, ?, 'settle', 'goals', ?)`).run(goal.id, now - 5000, JSON.stringify({
+          stepId: 'invoice', outcome: 'done', handoff: 'Bank export matched',
+        }));
+    }
     for (let n = 1; n <= 3; n++) round.run(crypto.randomUUID(), goal.id, n, now - i * 60_000 - (3 - n) * 3_600_000, now - i * 60_000 - (3 - n) * 3_600_000 + 1000);
   }
   const summary = label.startsWith('summary-');
@@ -76,7 +91,7 @@ try {
     db.prepare(`UPDATE goal_rounds SET wait_until = ?, measure = ?,
       observed_revision = (SELECT revision - 1 FROM neo_goals WHERE id = goal_rounds.goal_id),
       event_cursor = (SELECT COALESCE(MAX(seq), 0) FROM goal_events WHERE goal_id = goal_rounds.goal_id)
-      WHERE number = 3`).run(until, JSON.stringify({ observed: 'Six invoices verified', verdict: 'near', from: [1] }));
+      WHERE number = 3`).run(until, JSON.stringify({ observed: 'Six invoices verified', verdict: 'near', from: report ? [2] : [1] }));
   }
   const dist = resolve('packages/web/dist');
   assert(existsSync(join(dist, 'neo/index.html')));
@@ -109,8 +124,11 @@ try {
   assert.equal(response.status(), 200);
   const storageState = await pairing.storageState();
   await pairing.close();
-  const context = await opened.newContext({ storageState, viewport: { width: 1024, height: 1366 } });
+  const context = await opened.newContext({ storageState, viewport: phone ? {width:390,height:844} : { width: 1024, height: 1366 }, colorScheme: phone ? 'dark' : 'light' });
   const page = await context.newPage();
+  if (phone) await page.addInitScript(() => {
+    document.addEventListener('DOMContentLoaded', () => {document.documentElement.style.fontSize = '125%';});
+  });
   const cdp = await context.newCDPSession(page);
   await cdp.send('Performance.enable');
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: throttle });
@@ -165,7 +183,17 @@ try {
     evidence.list = list;
     await row.getByRole('button', { name: /^Open goal/ }).click();
     await page.getByRole('button', { name: 'Back to goals' }).waitFor();
+    if (report) {
+      assert(!list.includes('Bank export matched'));
+      const toggle = page.getByRole('button', { name: 'Step reports', exact: true });
+      await toggle.press('Enter', { timeout: 5000 });
+      await page.getByText('Bank export matched', { exact: true }).waitFor({ timeout: 5000 });
+    }
     const detail = await page.locator('[data-neo-goals]:visible').first().innerText();
+    if (report) {
+      assert(detail.includes('Bank export matched'));
+      assert(await page.locator('[data-neo-goal-page]:visible').first().evaluate(el => el.scrollWidth <= el.clientWidth));
+    }
     evidence.detail = detail;
     await page.screenshot({ path: join(run, `evidence/${label}-detail.png`) });
     for (const view of [list, detail]) {
@@ -173,6 +201,12 @@ try {
       assert(view.includes('Next check: ' + expected), view);
       assert(!view.includes('Deciding the next step'), view);
     }
+  }
+  if (report) {
+    await page.getByRole('button', { name: 'Open the todo — Compare deposits' }).click({ timeout: 5000 });
+    await page.locator('#neo-ref-todo-deposit-proof:visible').first().waitFor({ timeout: 5000 });
+    await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
+    evidence.linkedTodo = 'deposit-proof';
   }
   evidence.passed = true;
 } finally {
