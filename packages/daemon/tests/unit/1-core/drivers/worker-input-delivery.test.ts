@@ -931,6 +931,29 @@ describe('durable worker follow-ups', () => {
     expect(h.sent[0]).toContain('Original instruction');
     expect(h.sent[1]).toContain('Follow-up before startup');
   });
+  test('a follow-up for a todo that never starts fails and reaches Neo after the start window', async () => {
+    const h = fixture();
+    const { todo, runner } = h.seedTodo();
+    h.setStatus('done');
+    await runner.proceed(todo.id, 'Follow-up for a todo that never starts');
+    await h.tick();
+    expect(h.notices).toEqual([]);
+    h.db.prepare('UPDATE work_delivery_inputs SET accepted_at = accepted_at - ?').run(31 * 60_000);
+    await h.tick();
+    const [input] = new WorkDeliveryInputRepository(h.db).list(todo.id);
+    expect(input.outcome).toMatchObject({
+      failure: expect.stringContaining('did not start'),
+      notSent: true,
+    });
+    expect(h.sent).toEqual([]);
+    expect(h.notices).toEqual([
+      expect.objectContaining({
+        kind: 'todo.input_failed',
+        subject: { type: 'todo', id: todo.id },
+      }),
+    ]);
+    expect(h.jobs.dequeue('worker_input', 10)).toEqual([]);
+  });
   test('continue keeps the current report until its saved follow-up is dispatched', async () => {
     const h = fixture();
     const { todo, sessions, store, runner } = h.seedTodo();
