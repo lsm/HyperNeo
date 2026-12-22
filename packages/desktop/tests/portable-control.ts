@@ -358,16 +358,28 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
         }
         continue;
       }
-      const watcher = watch(dir);
-      try {
-        const held = new Promise<void>((resolve, reject) => {
-          watcher.on('error', reject);
-          watcher.on('change', () => {
-            if (existsSync(join(dir, 'busy'))) resolve();
+      const pending = [];
+      for (let i = 0; i < 16; i++) {
+        const marker = join(dir, 'busy');
+        rmSync(marker, { force: true });
+        const watcher = watch(dir);
+        try {
+          const held = new Promise<void>((resolve, reject) => {
+            watcher.on('error', reject);
+            watcher.on('change', () => {
+              if (existsSync(marker)) resolve();
+            });
           });
-        });
-        const running = ask(dir, request);
-        await Promise.race([held, running.then(() => assert.fail('driver never held a call'))]);
+          const running = ask(dir, { ...request, callId: i ? 'held-' + i : 'held' });
+          pending.push(running);
+          await Promise.race([held, running.then(() => assert.fail('driver never held a call'))]);
+        } finally {
+          watcher.close();
+        }
+      }
+      process.env.HYPERNEO_DATA_DIR = dir;
+      const { resolveDesktopApps } = await import('../../daemon/src/lib/desktop/app-scope.ts');
+      try {
         for (const command of [
           { action: 'stop', worker: 'other' },
           { action: 'cancelTurn', worker: 'busy', callIds: ['held'] },
@@ -376,9 +388,10 @@ async function windowsStops(app: string, args: Record<string, unknown>) {
           assert.equal(JSON.parse(reply ?? 'null')?.result?.state, 'stopped', command.action);
         }
         assert.equal(existsSync(join(dir, 'desktop', 'workers', 'other', 'stopped')), true);
-        await running;
+        assert.deepEqual(await resolveDesktopApps([app]), { reason: 'desktop_busy' });
+        await Promise.all(pending);
       } finally {
-        watcher.close();
+        process.env.HYPERNEO_DATA_DIR = root;
       }
     } finally {
       control.stdin.end('stop\n');

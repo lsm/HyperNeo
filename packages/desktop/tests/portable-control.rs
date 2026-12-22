@@ -9,7 +9,7 @@ async fn main() {
         if dir.join("input-mode").exists() {
             return hold_input(&dir);
         }
-        // Signal that dispatch holds the view lock, then withhold the startup reply.
+        // Hold one work permit until the host times out driver startup.
         let mut line = String::new();
         std::io::stdin().read_line(&mut line).unwrap();
         std::fs::File::create_new(std::env::current_exe().unwrap().with_file_name("busy")).unwrap();
