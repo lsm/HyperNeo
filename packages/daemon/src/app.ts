@@ -236,11 +236,7 @@ import { OXAP_REOPEN_DELIVERY_FAILURE } from './lib/oxap/oxap-reopen.ts';
 import { settleMessageDeliveryDeadLetter } from './lib/job-handlers/message-delivery-dead-letter.ts';
 import { asMessageDeliveryPayload } from './lib/agent/message-delivery.ts';
 import { deliveryMetrics } from './lib/agent/message-delivery-metrics.ts';
-import {
-  AppMcpLifecycleManager,
-  McpImportService,
-  seedDefaultMcpEntries,
-} from './lib/mcp/index.ts';
+import { McpImportService, seedDefaultMcpEntries } from './lib/mcp/index.ts';
 import { FileIndex } from './lib/file-index.ts';
 import { Logger, installConsoleLogCapture, subscribeToStructuredLogs } from './lib/logger.ts';
 import { createStartupPhaseTimer } from './lib/startup-phase-timer.ts';
@@ -469,7 +465,6 @@ export interface DaemonAppContext {
   workflowHookRuntimeService: WorkflowHookRuntimeService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
-  appMcpManager: AppMcpLifecycleManager;
   skillsManager: SkillsManager;
   fileIndex: FileIndex;
   flushStructuredLogs: () => Promise<void>;
@@ -841,7 +836,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     const queryBus = createInternalQueryBus<DaemonQueryMap>();
 
-    const appMcpManager = new AppMcpLifecycleManager(db);
     seedDefaultMcpEntries(db);
 
     const mcpImportService = new McpImportService(db);
@@ -2148,7 +2142,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       workflowHookRuntimeService,
       jobQueue,
       jobProcessor,
-      appMcpManager,
       skillsManager,
       fileIndex,
       flushStructuredLogs: () => structuredLogSink?.flush() ?? Promise.resolve(),

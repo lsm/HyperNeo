@@ -1199,7 +1199,6 @@
     "spaceWorkflow.created",
     "spaceWorkflow.deleted",
     "spaceWorkflow.updated",
-    "state.sdkMessages",
     "state.sdkMessages.delta",
     "state.session",
     "state.settings",

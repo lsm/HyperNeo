@@ -1146,16 +1146,6 @@ export class SessionLifecycle {
     return this.db.getSession(sessionId);
   }
 
-  getAgentSession(sessionId: string): import('../agent/agent-session.ts').AgentSession | null {
-    return this.sessionCache.has(sessionId) ? this.sessionCache.get(sessionId) : null;
-  }
-
-  async getAgentSessionAsync(
-    sessionId: string
-  ): Promise<import('../agent/agent-session.ts').AgentSession | null> {
-    return this.sessionCache.getAsync(sessionId);
-  }
-
   async markOutputRemoved(sessionId: string, messageUuid: string): Promise<void> {
     const session = this.db.getSession(sessionId);
     if (!session) {

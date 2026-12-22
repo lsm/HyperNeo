@@ -582,7 +582,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/job-queue-repository.ts": {
-    "db": 136
+    "db": 128
   },
   "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
     "db": 22
@@ -615,7 +615,7 @@
     "db": 28
   },
   "packages/daemon/src/storage/repositories/neo-publication-repository.ts": {
-    "db": 24
+    "db": 18
   },
   "packages/daemon/src/storage/repositories/neo-question-answer-repository.ts": {
     "db": 2
@@ -687,7 +687,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 84
+    "db": 80
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 42
