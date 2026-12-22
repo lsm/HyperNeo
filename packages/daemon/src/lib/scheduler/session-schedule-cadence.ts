@@ -16,7 +16,8 @@ export function latestIntervalAt({ cadence, nextRunAt }: Timing, now: number) {
 export function scheduleRunPeriod(schedule: Timing, now: number) {
   if (schedule.cadence.kind === 'once') return schedule.cadence.at;
   const { sourceKind, cadence, nextRunAt } = schedule;
-  if (sourceKind !== 'direct_reminder' || nextRunAt === null || nextRunAt > now) return null;
+  if (sourceKind !== 'direct_reminder' || nextRunAt === null) return null;
+  if (nextRunAt > now) return nextRunAt;
   if (cadence.kind !== 'cron') return latestIntervalAt(schedule, now);
   if (now - nextRunAt < MIN_EVERY_MS) return nextRunAt;
   const latest = latestCronAt(cadence.cron, cadence.timezone, now);
