@@ -194,10 +194,8 @@
 5	packages/daemon/tests/unit/1-core/lib/vector-similarity.test.ts
 32	packages/daemon/tests/unit/1-core/lib/websocket-server-transport.test.ts
 175	packages/daemon/tests/unit/1-core/lib/workflow-manager.test.ts
-17	packages/daemon/tests/unit/1-core/lib/worktree-git-output.test.ts
 40	packages/daemon/tests/unit/1-core/lib/worktree-manager.test.ts
 10	packages/daemon/tests/unit/1-core/lib/worktree-path-utils.test.ts
-317	packages/daemon/tests/unit/1-core/lib/worktree-review-patches.test.ts
 18	packages/daemon/tests/unit/1-core/mailbox/acceptance-contract.test.ts
 11	packages/daemon/tests/unit/1-core/mailbox/address.test.ts
 12	packages/daemon/tests/unit/1-core/mailbox/admission-plan.test.ts
@@ -450,7 +448,6 @@
 82	packages/daemon/tests/unit/2-handlers/rpc/app-mcp-handlers.test.ts
 5	packages/daemon/tests/unit/2-handlers/rpc/custom-endpoint-problem.test.ts
 11	packages/daemon/tests/unit/2-handlers/rpc/external-event-extension-handlers.test.ts
-3	packages/daemon/tests/unit/2-handlers/rpc/git-session-view.test.ts
 8	packages/daemon/tests/unit/2-handlers/rpc/mcp-handlers.test.ts
 19	packages/daemon/tests/unit/2-handlers/rpc/message-handlers.test.ts
 15	packages/daemon/tests/unit/2-handlers/rpc/question-handlers.test.ts

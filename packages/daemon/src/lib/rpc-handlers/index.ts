@@ -67,7 +67,6 @@ import {
   WORK_TURN_EMBED,
 } from '../drivers/turn-embedding.ts';
 import { ensureNeoProject, fileNeoSessions, neoFolder } from '../neo/folder.ts';
-import { neoCoordinatorBinding } from '../neo/session-policy.ts';
 import { createNeoOperations, neoReorganizeRuntime } from '../neo/operations.ts';
 import { createNeoProjectsReorganizer } from '../neo/reorganize-operation.ts';
 import {
@@ -386,12 +385,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     deps.internalEventBus
   );
 
-  setupGitHandlers(
-    deps.messageHub,
-    deps.sessionManager.getWorktreeManager(),
-    deps.sessionManager,
-    (sessionId) => !!neoCoordinatorBinding(deps.db, sessionId)
-  );
+  setupGitHandlers(deps.messageHub, deps.sessionManager.getWorktreeManager());
 
   space = await spaceRpc?.(deps, {
     readGithubPr: (url, workspacePath) => neoService.readConnectorPr(url, workspacePath),
