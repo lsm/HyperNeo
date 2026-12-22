@@ -78,17 +78,14 @@ async function readRows(sessionId: string): Promise<GoalRow[]> {
 }
 
 async function readShownCards(rows: GoalRow[]) {
-  return new Map(
-    await Promise.all(
-      rows
-        .filter(({ state }) => openQuestions(state).length)
-        .map(async (row) => {
-          const state = row.state.summary
-            ? await read<GoalState>('goal.state.get', { goalId: row.goal.id })
-            : row.state;
-          return [row, { ...row, state, cards: await readCards(state) }] as const;
-        })
-    )
+  return Promise.all(
+    rows.map(async (row) => {
+      if (!openQuestions(row.state).length) return row;
+      const state = row.state.summary
+        ? await read<GoalState>('goal.state.get', { goalId: row.goal.id })
+        : row.state;
+      return { ...row, state, cards: await readCards(state) };
+    })
   );
 }
 
@@ -541,7 +538,10 @@ function GoalList({
   const [error, setError] = useState('');
   const [version, setVersion] = useState(0);
   const shown = useRef(rows);
-  shown.current = rows;
+  const show = (next: GoalRow[]) => {
+    shown.current = keepUnchanged(shown.current, next);
+    setRows(shown.current);
+  };
   useActivityRefresh({
     kind: 'goal',
     fallbackMs: 30_000,
@@ -549,29 +549,31 @@ function GoalList({
     read: async () => {
       setError('');
       try {
-        return await readRows(sessionId);
+        return { source: shown.current, next: await readRows(sessionId) };
       } catch (cause) {
         setError(cause instanceof Error ? cause.message : t('goals.failed'));
         setLoading(false);
         throw cause;
       }
     },
-    apply: (next) => {
-      setRows((current) => keepUnchanged(current, next));
+    apply: ({ source, next }) => {
+      const cardsChanged = source !== shown.current;
+      show(next);
       setLoading(false);
+      if (cardsChanged) refreshCards();
     },
   });
-  useActivityRefresh({
+  const refreshCards = useActivityRefresh({
     kind: 'neo.changed',
     scope: sessionId,
-    read: () => readShownCards(shown.current),
-    apply: (cards) =>
-      setRows((current) =>
-        keepUnchanged(
-          current,
-          current.map((row) => cards.get(row) ?? row)
-        )
-      ),
+    read: async () => {
+      const source = shown.current;
+      return { source, next: await readShownCards(source) };
+    },
+    apply: ({ source, next }) => {
+      if (source !== shown.current) return refreshCards();
+      if (source.some((row, index) => row !== next[index])) show(next);
+    },
   });
   const page = selected ? rows.find((row) => row.goal.id === selected) : null;
   const latest = useRef(answer);
