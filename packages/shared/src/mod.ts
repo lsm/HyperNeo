@@ -59,4 +59,5 @@ export * from './tool-summary-fields.ts';
 
 export * from './command.ts';
 export * from './json-rpc.ts';
+export * from './goal-preview.ts';
 export * from './goal-summary.ts';
