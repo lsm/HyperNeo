@@ -6,7 +6,7 @@ import type {
   ClaudeDesktopAdapterDeps,
   ClaudeLiveSession,
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
-import type { Rejected } from '../../../../src/lib/drivers/types';
+import { DESKTOP_STARTER_NOT_RUNNING, type Rejected } from '../../../../src/lib/drivers/types';
 import { starterNotRunning } from '../../../../src/lib/drivers/claude-remote-control';
 import { createClaudeSessionStarter } from '../../../../src/lib/drivers/claude-session-starter';
 
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
+function fixture({ desktopStarts = true, desktopOpens = true, handoffExit = 0 } = {}) {
   const folder = join(dir, 'claude-desktop-starter');
   const settings = join(folder, '.claude', 'settings.local.json');
   const trigger = join(folder, 'start-request');
@@ -92,8 +92,8 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
       return {
         stdout: new Response('').body,
         stderr: new Response('').body,
-        exited: Promise.resolve(0),
-        exitCode: 0,
+        exited: Promise.resolve(args.includes('--desktop') ? handoffExit : 0),
+        exitCode: args.includes('--desktop') ? handoffExit : 0,
         kill: () => {},
       };
     },
@@ -111,6 +111,21 @@ describe('createClaudeSessionStarter', () => {
     expect(f.opened).toEqual(['old']);
     expect(f.made).toEqual([]);
     expect(f.started).toEqual(['ccd_session_mgmt.send_message helper']);
+  });
+
+  test('a failed handoff of a stopped starter keeps its error and counts as no starter running', async () => {
+    const f = fixture({ handoffExit: 1 });
+    f.register('old');
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    expect(result).toMatchObject({
+      reason: {
+        reason: 'not_delivered',
+        detail: expect.stringContaining('Desktop handoff failed'),
+      },
+    });
+    const { reason } = result as { reason: Rejected & { [starterNotRunning]?: true } };
+    expect(reason.detail.startsWith(DESKTOP_STARTER_NOT_RUNNING)).toBe(true);
+    expect(reason[starterNotRunning]).toBe(true);
   });
 
   test('archive refuses at once when Desktop will not wake the stopped starter', async () => {
