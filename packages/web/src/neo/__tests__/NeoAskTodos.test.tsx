@@ -373,6 +373,20 @@ describe('NeoAskTodos', () => {
     }
   });
 
+  it('opens only the goal linked to this matter', () => {
+    locale.value = 'en';
+    const data = entry({});
+    const onOpenGoal = vi.fn();
+    const props = { onAnswer: vi.fn(), onOpenGoal };
+    const app = render(<NeoAskTodos entry={data} {...props} />);
+    expect(app.queryByRole('button', { name: 'View goal' })).toBeNull();
+    app.rerender(
+      <NeoAskTodos entry={{ ...data, ask: { ...data.ask, goalId: 'existing-goal' } }} {...props} />
+    );
+    fireEvent.click(app.getByRole('button', { name: 'View goal' }));
+    expect(onOpenGoal).toHaveBeenCalledWith('existing-goal');
+  });
+
   it.each(['open', 'done', 'dropped'] as const)('offers ask Reply for a %s card', (status) => {
     locale.value = 'en';
     const data = entry({});
