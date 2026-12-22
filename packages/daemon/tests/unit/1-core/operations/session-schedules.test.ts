@@ -529,16 +529,18 @@ describe('session schedules', () => {
   });
 
   function dueReminder() {
-    reserveNeoConversation(db, 'root', 1);
+    const conversation = crypto.randomUUID();
+    const owner = 'neo:' + conversation;
+    reserveNeoConversation(db, conversation, 1);
     return scheduler.create(
       {
-        target: { adapter: 'hyperneo', id: 'neo:root' },
+        target: { adapter: 'hyperneo', id: owner },
         sourceKind: 'direct_reminder',
         sourceId: 'manual',
         note: 'Call',
         cadence: { kind: 'every', everyMs: 60000 },
         nudgeEvery: 1,
-        createdBySession: 'neo:root',
+        createdBySession: owner,
       },
       Date.now() - 120000
     );
