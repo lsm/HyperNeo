@@ -26,4 +26,14 @@ This does not show a live model following the prompt. Inspect
 The helper also passes the live `neo.matter.read` result to the shared preview
 before and after creation. Check `preview` in the evidence. The first preview
 shows the matter and its existing step without starting work. The second points to the existing
-goal. This checks the contract only, without a browser or mandate approval.
+goal. Before starting the goal, the helper submits the full preview as a protected
+mandate. Check the short choice card plus its separate document. An open
+card cannot save. After a button answer via RPC, increasing the limit must
+still fail. Read the approved document back, compare its bytes and hash,
+and race two goal creates with the returned path and commit. Expect the
+same goal with that revision and one round. Inspect `mandate` in the receipt.
+
+This exercises the normal approval path in an isolated home. It does not
+test browser rendering or enforce the mandate at worker dispatch.
+
+After confirming ten invoices, submit a changed finish condition of twenty. Expect `goal_preview_changed`, no goal, and the original proposal still usable.
