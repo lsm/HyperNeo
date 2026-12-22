@@ -224,6 +224,10 @@ export const en = {
   'schedules.close': 'Close schedules',
   'schedules.unavailable': 'Source unavailable',
   'schedules.pause': 'Pause',
+  'schedules.runEarly': 'Remind now',
+  'schedules.runPrompt':
+    'Send this reminder now instead of {time}? It will not repeat at that time.',
+  'schedules.runStale': 'Refresh to see the current reminder before trying again.',
   'schedules.end': 'End reminder',
   'schedules.endPrompt': 'Stop future runs? You can still view the history. This cannot be undone.',
   'schedules.resume': 'Resume',
