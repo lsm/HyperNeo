@@ -15,7 +15,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 const [label, directory] = process.argv.slice(2);
 const run = resolve(directory);
 const report = label?.startsWith('summary-report-');
-const phone = label === 'summary-report-phone-n1';
+const phone = label.includes('-phone-');
 const count = Number(/-n(\d+)/.exec(label ?? '')?.[1] ?? 200);
 const refreshes = Number(process.env.PERF_REFRESHES ?? 20);
 const throttle = Number(process.env.PERF_CPU_THROTTLE ?? 4);
@@ -207,6 +207,52 @@ try {
     await page.locator('#neo-ref-todo-deposit-proof:visible').first().waitFor({ timeout: 5000 });
     await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
     evidence.linkedTodo = 'deposit-proof';
+  }
+  if (label.startsWith('editor-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    const fields = ['Error below 5%', 'Evaluation dataset'];
+    const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    await button('+ New goal').click();
+    await editor.getByRole('textbox').fill('Discard this draft');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await button('+ New goal').click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), '');
+    fields.unshift('Improve recognition');
+    for (const text of fields) {
+      await editor.getByRole('textbox').fill(text);
+      await editor.getByRole('button', { name: 'Continue' }).click();
+    }
+    await button('Edit Time and spending limits').click();
+    await editor.getByRole('textbox').fill('Two runs');
+    await button('Update preview').press('Enter');
+    const editLimit = button('Edit Time and spending limits');
+    assert(await editLimit.evaluate(node => node === document.activeElement), 'focus lost after saving a limit');
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('Abandoned');
+    await button('Keep original').press('Enter');
+    assert(await editLimit.evaluate(node => node === document.activeElement), 'focus lost after cancelling an edit');
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('One run');
+    const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
+    await tab(/^Inbox/).click();
+    assert.equal(await editor.isVisible(), false);
+    await tab(/^Goals$/).click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), 'One run');
+    await button('Update preview').click();
+    assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
+    await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    const once = label.includes('-once');
+    await button(once ? 'Just one run' : 'Draft for review').evaluate(node => { node.click(); node.click(); });
+    await composer.waitFor();
+    const text = await composer.inputValue();
+    assert.equal(text.startsWith('One task only:'), once);
+    assert(text.includes('One run') && !text.includes('Two runs'), text);
+    assert.equal(text.split('Improve recognition').length, 2);
+    assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
+    assert.equal(goals.list(root, true).length, count);
+    evidence.preview = { retainedLimit: 'One run', goalsCreated: 0, drafts: 1 };
   }
   evidence.passed = true;
 } finally {
