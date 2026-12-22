@@ -71,6 +71,19 @@ test('a design plan check reads its pull request without using the main connecti
     ledger(2, 'closed');
     ledger(3, 'merged');
     ledger(4, 'draft');
+    const revisionReads = spyOn(db, 'prepare');
+    expect(todoPrs.planRevision(cases[3][0])).toEqual({ revision: 'head-3', merged: true });
+    const statements = revisionReads.mock.calls.map(([sql]) => sql);
+    revisionReads.mockRestore();
+    const ledgerReads = statements.filter((sql) => sql.includes('FROM pack_coding_pr_ledger'));
+    expect(ledgerReads).toHaveLength(1);
+    const queryPlan = db.prepare(`EXPLAIN QUERY PLAN ${ledgerReads[0]}`).all('acme/app', 3) as {
+      detail: string;
+    }[];
+    expect(queryPlan.map(({ detail }) => detail)).toEqual([
+      expect.stringMatching(/^SEARCH .* \(repo=\? AND number=\?\)$/),
+    ]);
+    expect(statements.filter((sql) => sql.includes('FROM pack_coding_todo_prs'))).toHaveLength(1);
     bindGateway(db, new DbGateway(path, worker));
     const onMain = spyOn(db, 'prepare');
     for (const [todo, expected] of cases)
