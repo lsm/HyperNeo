@@ -156,11 +156,15 @@ export function createGoalRoundOperations({
         all: GoalStep[],
         events: GoalEvent[],
         context: string[]
-      ) => ({
-        accepted: true as const,
-        revision: goal.revision,
-        brief: buildRoundBrief(goal, round, recent, all, events, context),
-      }),
+      ) => {
+        if (context.length && goals.get(goal.id)?.revision !== goal.revision)
+          return refuse('goal_changed: read the round brief again for the current goal.').reason;
+        return {
+          accepted: true as const,
+          revision: goal.revision,
+          brief: buildRoundBrief(goal, round, recent, all, events, context),
+        };
+      },
       ['outcome', 'round', 'recent', 'steps', 'events', 'context'],
       'outcome'
     )
