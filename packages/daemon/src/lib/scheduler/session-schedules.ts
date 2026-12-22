@@ -188,7 +188,7 @@ export class SessionScheduler {
   create(input: NewSessionSchedule, now = Date.now()): SessionSchedule {
     const existing = this.repo.getBySource(input.sourceKind, input.sourceId);
     if (existing) return existing;
-    const nextRunAt = requireNextRun(input.cadence, now);
+    const nextRunAt = requireNextRun(input.cadence, now, input.sourceKind);
     return this.db.transaction(() => {
       const created = this.repo.create(input, nextRunAt, now);
       this.repo.setPending(created.id, null, this.enqueue(created.id, nextRunAt), nextRunAt);
@@ -204,7 +204,7 @@ export class SessionScheduler {
   }
 
   resume(schedule: SessionSchedule, now = Date.now()): SessionSchedule | null {
-    const nextRunAt = requireNextRun(schedule.cadence, now);
+    const nextRunAt = requireNextRun(schedule.cadence, now, schedule.sourceKind);
     const jobId = this.enqueue(schedule.id, nextRunAt);
     if (this.repo.setStatus(schedule.id, 'paused', 'active', null, { jobId, nextRunAt }))
       return this.repo.get(schedule.id);

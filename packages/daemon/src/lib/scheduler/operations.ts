@@ -87,7 +87,7 @@ function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now:
   const dates: number[] = [];
   let after = now;
   for (let i = 0; i < (cadence.kind === 'once' ? 1 : 2); i++) {
-    const next = nextScheduleRun(cadence, after);
+    const next = nextScheduleRun(cadence, after, 'direct_reminder');
     if (next === null || next <= after || !Number.isFinite(new Date(next).getTime()))
       return fail('invalid_cadence: choose upcoming times within the supported date range.');
     dates.push(next);

@@ -34,7 +34,7 @@ function nextRunAfter(
     now >= nextRunAt
       ? now - ((now - nextRunAt) % cadence.everyMs)
       : now;
-  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor);
+  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor, schedule.sourceKind);
   if (next === null || outcome !== 'skipped_unchanged') return next;
   const wait = next - anchor;
   const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);

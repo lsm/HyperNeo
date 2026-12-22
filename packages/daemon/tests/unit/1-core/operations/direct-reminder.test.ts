@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
+import { nextScheduleRun } from '../../../../src/lib/scheduler/session-schedule-cadence';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
 import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
@@ -50,6 +51,60 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return { post, schedule, job };
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  test.each([
+    ['0,30 1 * * *', '2024-11-03T05:30Z', '2024-11-04T06:00Z'],
+    ['*/15 1 * * *', '2024-11-03T05:45Z', '2024-11-04T06:00Z'],
+    ['* * * * *', '2024-11-03T05:59Z', '2024-11-03T07:00Z'],
+    ['30 0-5 * * *', '2024-11-03T06:20Z', '2024-11-03T07:30Z'],
+    ['15,45 2 * * *', '2024-03-10T06:59Z', '2024-03-10T07:00Z'],
+    ['15,45 2 * * *', '2024-03-10T07:00Z', '2024-03-11T06:15Z'],
+    ['0 9 * * 1-5', '2024-11-01T13:00Z', '2024-11-04T14:00Z'],
+  ])('uses local clock occurrences for %s after %s', (cron, start, result) => {
+    const cadence = { kind: 'cron', cron, timezone: 'America/New_York' } as const;
+    expect(nextScheduleRun(cadence, Date.parse(start), 'direct_reminder')).toBe(Date.parse(result));
+  });
+
+  test('fixed intervals and legacy checks still advance through a repeated hour', () => {
+    const start = Date.parse('2024-11-03T05:30Z');
+    const legacy = { kind: 'cron', cron: '0,30 1 * * *', timezone: 'America/New_York' } as const;
+    expect(nextScheduleRun(legacy, start, 'reminder')).toBe(Date.parse('2024-11-03T06:00Z'));
+    expect(nextScheduleRun({ kind: 'every', everyMs: 3600000 }, start, 'direct_reminder')).toBe(
+      start + 3600000
+    );
+  });
+
+  test('dispatch and resume both skip the second copy of a calendar reminder', async () => {
+    const start = Date.parse('2024-11-03T05:00Z');
+    const schedule = await scheduler.createAsync(
+      {
+        sourceKind: 'direct_reminder',
+        sourceId: 'calendar',
+        note: 'Call',
+        target: { adapter: 'hyperneo', id: owner },
+        cadence: { kind: 'cron', cron: '0,30 1 * * *', timezone: 'America/New_York' },
+        nudgeEvery: 1,
+        createdBySession: owner,
+      },
+      start
+    );
+    const [job] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+    expect(schedule.nextRunAt).toBe(start + 1800000);
+    expect(
+      await gatewayFor(db).call(
+        sessionScheduleRunWrites,
+        'notify',
+        schedule.id,
+        job.id,
+        job.claimToken,
+        start + 1800000
+      )
+    ).toMatchObject({ outcome: 'fired' });
+    const updated = scheduler.repo.get(schedule.id)!;
+    const tomorrow = Date.parse('2024-11-04T06:00Z');
+    expect(updated.nextRunAt).toBe(tomorrow);
+    expect(scheduler.resume(scheduler.pause(updated)!, start + 2100000)?.nextRunAt).toBe(tomorrow);
+  });
 
   test('createSessionScheduleFire posts without waking a worker and signals only after commit', async () => {
     const { schedule, job } = create();
