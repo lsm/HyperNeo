@@ -84,15 +84,16 @@ impl Drop for InputOwner<'_> {
 pub(super) struct Desktop {
     root: PathBuf,
     stops: Mutex<Stops>,
-    // The view lock serializes input. Keep its owner published until the child exits.
+    // Serialize input from revalidation through dispatch, never observations.
+    dispatch: tokio::sync::Mutex<()>,
     input: watch::Sender<Option<ActiveInput>>,
-    // A new observation replaces the last input target. Never share worker tokens across calls.
-    view: tokio::sync::Mutex<Option<(Value, Value)>>,
+    // Keep one recent target per worker, bounded to four desktop slots.
+    views: Mutex<Vec<(Value, Value)>>,
 }
 
 impl Desktop {
     pub(super) fn new(root: PathBuf) -> Self {
-        Self { root, stops: Mutex::default(), input: watch::Sender::default(), view: tokio::sync::Mutex::default() }
+        Self { root, stops: Mutex::default(), input: watch::Sender::default(), dispatch: tokio::sync::Mutex::default(), views: Mutex::default() }
     }
 
     // Use the same per-worker stop marker as desktop.status. Never follow a
@@ -197,11 +198,9 @@ impl Desktop {
             return json!({"state":"stop_unconfirmed"});
         }
         // In-flight calls check live() before input and again before publishing a read.
-        if let Ok(mut view) = self.view.try_lock() {
-            if view.as_ref().is_some_and(|(scope, _)| scope[0] == req.worker) {
-                view.take();
-            }
-        }
+        self.views.lock().unwrap().retain(|(scope, _)| {
+            scope[0] != req.worker && !req.ended.iter().flatten().any(|id| scope[1] == *id)
+        });
         stopped
     }
 
@@ -237,12 +236,18 @@ impl Desktop {
                 return Err("target_unverified");
             }
             reply["class"] = json!(class);
-            let mut last = self.view.try_lock().map_err(|_| "desktop_busy")?;
+            if tool == "get_window_state" && args.get("locate").is_some() {
+                return Err("locate_unsupported");
+            }
             let scope = json!([req.worker, req.todo, reply["bundle_id"], args["window_id"]]);
+            let _dispatch;
             let previous = if class == "observe" {
                 None
             } else {
-                Some(last.take().filter(|(key, _)| *key == scope).ok_or("stale_revision")?.1)
+                _dispatch = self.dispatch.try_lock().map_err(|_| "desktop_busy")?;
+                let mut views = self.views.lock().unwrap();
+                let index = views.iter().position(|(key, _)| *key == scope).ok_or("stale_revision")?;
+                Some(views.remove(index).1)
             };
             let binary = env::current_exe().map_err(|_| "driver_error")?.with_file_name("cua-driver.exe");
             let system = env::var("SystemRoot").map_err(|_| "driver_error")?;
@@ -263,6 +268,15 @@ impl Desktop {
                 let read = driver.call("get_window_state", Some(input)).await.map_err(|_| "driver_error")?;
                 if read["isError"] == true { return Err("target_unverified"); }
                 input = checked_input(req, tool, args, &before, &read["structuredContent"])?;
+            } else {
+                for key in ["tree_format", "max_elements", "session", "verbose", "include_screenshot"] {
+                    if let Some(value) = args.get(key) {
+                        input[key] = value.clone();
+                    }
+                }
+                if input["tree_format"] == "elements" {
+                    input["include_screenshot"] = json!(false);
+                }
             }
             if !self.live(req) {
                 return Err("turn_stopped");
@@ -322,7 +336,13 @@ impl Desktop {
                 if tree["pid"] != args["pid"] || tree["window_id"] != args["window_id"] || !matches() {
                     return Err("target_mismatch");
                 }
-                *last = Some((scope, tree.clone()));
+                let mut views = self.views.lock().unwrap();
+                if !self.live(req) { return Err("turn_stopped"); }
+                views.retain(|(key, _)| key[0] != req.worker);
+                if tree["tree_markdown"].is_string() && tree["elements"].is_array() {
+                    if views.len() == 4 { views.remove(0); }
+                    views.push((scope, tree.clone()));
+                }
             }
             if driver.payment_shown {
                 reply["payment_seen"] = json!(true);

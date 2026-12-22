@@ -45,3 +45,8 @@ must return `turn_stopped`.
 The disposable host also fails one driver close during a held click.
 Expect the dispatch to report `stop_unconfirmed`, the stop to finish after
 the child exits and the next worker to reach its driver without a restart.
+
+While a click is held, a different worker must be able to read its approved
+window with its own session, verbosity and element limit. Check that an
+elements-only read returns no screenshot or Markdown. A locate request
+must return `locate_unsupported` before dispatch.
