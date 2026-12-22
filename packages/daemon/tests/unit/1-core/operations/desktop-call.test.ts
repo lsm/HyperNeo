@@ -1006,3 +1006,98 @@ test('focus spends the token before the edit can use it', async () => {
   });
   expect(requests).toHaveLength(2);
 });
+
+const planner = { provider: 'local', model: 'small' };
+const view = {
+  reads: [['source', 'Reference', 'sample']],
+  targets: [JSON.stringify(['form', field.label, null])],
+  completed: [],
+  reason: 'start',
+};
+const planned = { kind: 'plan', model: planner, view };
+const edit = { element_token: field.element_token, value: 'X1' };
+const proposal = { kind: 'propose', window: 'form', name: 'set_value', arguments: edit };
+const planningInput = {
+  primary: planner,
+  windows: [
+    { id: 'source', elements: [{ role: 'AXCell', label: 'Reference', value: 'sample' }] },
+    { id: 'form', writable: true, elements: [{ ...field, role: 'AXTextField' }] },
+  ],
+  plan: { writes: [{ target: JSON.stringify(['form', field.label, null]), value: 'X1' }] },
+};
+function planningTurn() {
+  const turn = new DesktopTurn({ worker: 'worker-a', todo: 'todo' });
+  const identity = { ...caller, desktopTurn: turn };
+  const plan = (args: Record<string, unknown>) => turn.planForm(root, identity, args);
+  return { turn, identity, plan };
+}
+
+test('only the host can ask the bound worker for a plan without dispatching input', async () => {
+  const { plan } = planningTurn();
+  for (const result of [planned, proposal]) {
+    malformedReply = JSON.stringify({ ok: true, result });
+    expect(await plan(planningInput)).toEqual(result);
+  }
+  const verified = { kind: 'readback_ok', count: 1 };
+  malformedReply = JSON.stringify({ ok: true, result: verified });
+  const filled = { ...field, role: 'AXTextField', value: 'X1' };
+  const windows = [{ id: 'form', writable: true, elements: [filled] }];
+  const completed = planningInput.plan.writes;
+  expect(await plan({ windows, failure: 'verify', completed })).toEqual(verified);
+  expect(requests).toHaveLength(3);
+  expect(requests[0]).toEqual({ action: 'planForm', worker: 'worker-a', arguments: planningInput });
+  expect(requests.every((r) => r.action === 'planForm')).toBe(true);
+});
+
+test('planning refuses changed callers and oversized frames before contacting the host', async () => {
+  const { identity, plan } = planningTurn();
+  expect(await plan({ text: 'x'.repeat(1 << 20) })).toHaveProperty('error');
+  identity.sessionId = 'worker-b';
+  expect(await plan(planningInput)).toHaveProperty('error');
+  expect(requests).toHaveLength(0);
+});
+
+test('a stopped turn discards a pending plan', async () => {
+  const { turn, plan } = planningTurn();
+  malformedReply = JSON.stringify({ ok: true, result: planned });
+  const answer = plan(planningInput);
+  turn.stopped = true;
+  expect(await answer).toEqual({ error: 'turn_stopped' });
+});
+
+test('planning fails closed on mismatched proposals and unsupported drivers', async () => {
+  const { plan } = planningTurn();
+  for (const result of [
+    { ...planned, view: { ...planned.view, reads: [] } },
+    { ...planned, view: { ...planned.view, targets: ['unknown'] } },
+    { ...planned, view: { ...planned.view, completed: planningInput.plan.writes } },
+    { ...planned, model: { ...planner, provider: 'other' } },
+    { ...proposal, name: 'click' },
+    { ...proposal, window: 'other' },
+    { ...proposal, arguments: { ...proposal.arguments, value: 'Y2' } },
+    { ...proposal, arguments: { ...proposal.arguments, element_token: 's00000001:2' } },
+    { kind: 'readback_ok', count: 1 },
+  ]) {
+    malformedReply = JSON.stringify({ ok: true, result });
+    expect(await plan(planningInput)).toHaveProperty('error');
+  }
+  malformedReply = JSON.stringify({ ok: true, result: proposal });
+  for (const windows of [undefined, {}, [null], [{ id: 'form', writable: true, elements: {} }]]) {
+    expect(await plan({ ...planningInput, windows })).toEqual({ error: 'planner_mismatch' });
+  }
+  expect(await plan({ primary: planner })).toEqual({ error: 'planner_mismatch' });
+  const windows = [{ id: 'form', writable: true, elements: [{ role: 'AXTextField', label: 42 }] }];
+  expect(await plan({ ...planningInput, windows })).toEqual({ error: 'planner_mismatch' });
+  malformedReply = 'invalid';
+  expect(await plan(planningInput)).toEqual({ error: 'planner_rejected' });
+  malformedReply = null;
+  hostError = 'Unknown Desktop control action';
+  expect(await plan(planningInput)).toHaveProperty('error');
+});
+
+test('ordinary desktop turns cannot send form data to the planner', async () => {
+  const turn = new DesktopTurn();
+  const identity = { ...caller, desktopTurn: turn };
+  expect(await turn.planForm(root, identity, planningInput)).toEqual({ error: 'turn_stopped' });
+  expect(requests).toHaveLength(0);
+});

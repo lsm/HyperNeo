@@ -5,6 +5,7 @@ import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationCaller, OperationRegistry } from '../operations/registry.ts';
 import type { DesktopEffect } from './call-input.ts';
 import { ClipboardChange } from './clipboard-evidence.ts';
+import { requestFormPlan } from './form-planner.ts';
 import { connectDesktopHost } from './host-transport.ts';
 
 const formRead = Symbol('formRead');
@@ -35,6 +36,20 @@ const emptyField = z.object({
 
 export class DesktopTurn {
   constructor(readonly form?: Readonly<{ worker: string; todo: string }>) {}
+  async planForm(dataDir: string, caller: OperationCaller, args: Record<string, unknown>) {
+    const { worker, todo } = this.form ?? {};
+    const current = () =>
+      !this.stopped &&
+      caller.desktopTurn === this &&
+      caller.sessionId === worker &&
+      this.form?.worker === worker &&
+      this.form?.todo === todo;
+    if (!worker || !todo || !current()) return { error: 'turn_stopped' } as const;
+    const frame = JSON.stringify({ action: 'planForm', worker, arguments: args }) + '\n';
+    const result = await requestFormPlan(dataDir, frame, current);
+    return current() ? result : ({ error: 'turn_stopped' } as const);
+  }
+
   async formView(
     registry: OperationRegistry,
     caller: OperationCaller,
