@@ -90,6 +90,8 @@ export const en = {
   'desktop.stopping': 'Stopping…',
   'desktop.retry': 'Try stopping again',
   'desktop.stopFailed': 'The stop request failed. Try again.',
+  'goals.viewLinked': 'View goal',
+  'goals.missing': 'This goal is no longer available.',
   'goals.title': 'Goals',
   'goals.reports': 'Step reports',
   'goals.reportsFailed': 'Could not load reports.',
