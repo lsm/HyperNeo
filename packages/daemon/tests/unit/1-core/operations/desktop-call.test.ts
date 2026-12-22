@@ -1082,6 +1082,11 @@ test('planning fails closed on mismatched proposals and unsupported drivers', as
     malformedReply = JSON.stringify({ ok: true, result });
     expect(await plan(planningInput)).toHaveProperty('error');
   }
+  malformedReply = JSON.stringify({ ok: true, result: proposal });
+  for (const windows of [undefined, {}, [null], [{ id: 'form', writable: true, elements: {} }]]) {
+    expect(await plan({ ...planningInput, windows })).toEqual({ error: 'planner_mismatch' });
+  }
+  expect(await plan({ primary: planner })).toEqual({ error: 'planner_mismatch' });
   malformedReply = null;
   hostError = 'Unknown Desktop control action';
   expect(await plan(planningInput)).toHaveProperty('error');

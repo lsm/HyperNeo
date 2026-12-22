@@ -50,22 +50,20 @@ function checkedResult(frame: string, line: string) {
     if (args.failure === 'verify' && args.completed?.length === result.count) return result;
   } else {
     const first = args.plan?.writes?.[0];
-    const windows = args.windows.filter((w: { id: string }) => w.id === result.window);
-    if (
-      windows.length === 1 &&
-      windows[0].writable === true &&
-      first?.value === result.arguments.value
-    ) {
-      const fields = windows[0].elements.filter(
-        (e: { element_token?: string }) => e.element_token === result.arguments.element_token
-      );
+    const mismatch = { error: 'planner_mismatch' } as const;
+    if (!Array.isArray(args.windows) || first?.value !== result.arguments.value) return mismatch;
+    const windows = args.windows.filter((w: { id: string }) => w?.id === result.window);
+    const rows = windows[0]?.elements;
+    if (windows.length === 1 && windows[0].writable === true && Array.isArray(rows)) {
+      const fields = rows.filter((e) => e?.element_token === result.arguments.element_token);
       const field = fields[0];
       if (
         fields.length === 1 &&
         field.role === 'AXTextField' &&
         field.enabled === true &&
         field.value === '' &&
-        !field.subrole?.includes('Secure') &&
+        (field.subrole == null ||
+          (typeof field.subrole === 'string' && !field.subrole.includes('Secure'))) &&
         first.target === JSON.stringify([result.window, field.label, field.automation_id])
       )
         return result;
