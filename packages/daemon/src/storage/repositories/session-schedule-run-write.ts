@@ -9,7 +9,7 @@ import { type SessionSchedule, SessionScheduleRepository } from './session-sched
 
 const MAX_BACKOFF_MS = 28_800_000;
 
-type DueJob = Pick<Job, 'id' | 'runAt'>;
+type DueJob = Pick<Job, 'id' | 'runAt' | 'claimToken'>;
 
 function nextRunAfter(
   schedule: SessionSchedule,
@@ -115,6 +115,7 @@ export class SessionScheduleRunWriter {
   }
 
   start(id: string, job: DueJob, now: number): SessionSchedule | null {
+    if (!this.schedules.dispatchCurrent(this.jobs, id, job.id, job.claimToken)) return null;
     return startRun(this.schedules, id, job, now);
   }
 

@@ -214,9 +214,9 @@ export class SessionScheduler {
     return this.repo.delete(schedule.id, schedule.pendingJobId);
   }
 
-  startRun({ id, runAt, payload }: Job): Promise<SessionSchedule | null> {
+  startRun({ id, runAt, payload, claimToken }: Job): Promise<SessionSchedule | null> {
     const { scheduleId } = payload as { scheduleId: string };
-    const job = { id, runAt };
+    const job = { id, runAt, claimToken };
     return gatewayFor(this.db).call(sessionScheduleRunWrites, 'start', scheduleId, job, Date.now());
   }
 
