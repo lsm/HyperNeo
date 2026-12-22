@@ -5,9 +5,9 @@ import {
   type SpaceTask,
   type SpaceTaskStatus,
 } from '@hyperneo/shared';
-import { SpaceRepository } from '../../storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import type { Database } from '../../storage/sqlite-compat.ts';
+import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 
 export const TASK_SLOT_STATUSES: readonly SpaceTaskStatus[] = [
   'in_progress',

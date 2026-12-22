@@ -9,8 +9,8 @@ import {
   claimsTaskSlot,
   readTaskSlotUsage,
   requireTaskSlot,
-} from '../../../../src/lib/tasks/capacity';
-import { announceActivation } from '../../../../src/lib/tasks/start-direct-task';
+} from '../../../../../space/src/tasks/capacity';
+import { announceActivation } from '../../../../../space/src/tasks/start-direct-task';
 
 let db: Database;
 let tasks: SpaceTaskRepository;

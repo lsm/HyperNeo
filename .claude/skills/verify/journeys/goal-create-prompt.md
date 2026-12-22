@@ -97,3 +97,9 @@ after submission still prevents dispatch.
 With `keep unchanged`, save the same mandate reference and revision alongside
 a new summary. Expect one task. With `claim repin`, verify the unstarted
 task leaves the queue and its step reports the changed limits as a failure.
+
+Use `pause keep` and `pause repin` to pause before task creation, then resume
+with unchanged or revised limits. Expect no new task while paused, then one
+or zero respectively. Prefix each pair with `claim` to resume a task already
+queued for a worker. Unchanged limits release that same task. Revised limits
+must leave it unstarted with a visible reason and a failed step report.

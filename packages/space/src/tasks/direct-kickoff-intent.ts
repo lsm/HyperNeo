@@ -1,17 +1,17 @@
 import { randomUUID } from 'node:crypto';
-import type { Database } from '../../storage/sqlite-compat.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import { canonicalJson } from '../agent/prompt-comparison.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
 import {
   createMailboxEntry,
   parseMailboxEntry,
   toMailboxMessage,
   type MailboxEntry,
   type MailboxMessage,
-} from '../mailbox/entry.ts';
+} from '../../../daemon/src/lib/mailbox/entry.ts';
 
 export interface DirectKickoffInput {
   attemptId: string;

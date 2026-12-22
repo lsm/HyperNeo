@@ -321,6 +321,10 @@ exec "${git}" "$@"
     const queued = () => db.prepare('SELECT id, status, outcome, note, handoff, sink_ref AS sinkRef FROM goal_steps WHERE goal_id = ?').get(goalId) as Record<string, string>;
     const prior = store.listTodos(askId).length;
     assert.equal(queued().sinkRef, null);
+    const keep = process.argv.includes('keep');
+    const pause = process.argv.includes('pause');
+    const changeStatus = (status: string) => call('goal.session.update', {ownerSessionId, goalId, status});
+    if (pause) assert((await changeStatus('paused')).accepted);
     const claim = process.argv.includes('claim');
     if (claim) {
       store.addTodo('queued-step', askId, {
@@ -329,7 +333,6 @@ exec "${git}" "$@"
         instruction: 'Read report', named: null,
       }, Date.now());
     }
-    const keep = process.argv.includes('keep');
     if (!keep) {
       const reduced = await approveRevision(content.replace('One report', 'No more reports'));
       const saved = await reduced();
@@ -351,7 +354,26 @@ exec "${git}" "$@"
       console.log('Restored pre-upgrade limit edits:', edits.changes);
     }
     if (claim) new NeoTodoSessionRepository(db).create('queued-step', { verb: 'start', adapter: 'hyperneo', provider: 'anthropic', model: 'claude-opus-5-5', effort: 'medium' });
-    if (claim) {
+    if (claim && pause) {
+      db.prepare('UPDATE goal_steps SET sink_ref = ? WHERE id = ?').run('queued-step',queued().id);
+      const task = () => store.getTodo('queued-step')!;
+      assert.equal(task().startedAt,null);
+      app.jobProcessor.start();
+      assert((await changeStatus('active')).accepted);
+      try {
+        await until(() => task().startedAt !== null || task().state !== 'todo' || queued().outcome,'a claim or a visible reason for the held task');
+      } finally {
+        console.log('Resume after claim hold:', task().state, task().startedAt, task().blockedReason,JSON.stringify(queued()));
+      }
+      assert.equal(task().startedAt !== null,keep);
+      if (!keep) {
+        assert.equal(task().state, 'blocked');
+        assert.match(task().blockedReason ?? '', /goal limits/);
+        await until(() => queued().outcome === 'failed', 'stale task report');
+        assert.match(queued().handoff, /goal limits/);
+        console.log('Held task report:', JSON.stringify(queued()));
+      }
+    } else if (claim) {
       db.prepare('UPDATE goal_steps SET sink_ref = ? WHERE id = ?').run('queued-step', queued().id);
       const item = store.getTodo('queued-step')!;
       const root = (await app.db.gateway.run(neoRootFolderRead, null)) ?? neoFolderPath();
@@ -373,6 +395,13 @@ exec "${git}" "$@"
       }
     } else {
       app.jobProcessor.start();
+      if (pause) {
+        await until(() => queued().note?.startsWith('goal_inactive:') || queued().sinkRef || queued().outcome, 'pause gate');
+        console.log('Queued while paused:', JSON.stringify(queued()));
+        assert.match(queued().note, /^goal_inactive:/);
+        assert.equal(store.listTodos(askId).length, prior);
+        assert((await changeStatus('active')).accepted);
+      }
       await until(() => Boolean(queued().sinkRef || queued().outcome), 'the queued step receipt');
       const added = store.listTodos(askId).length - prior;
       console.log('Worker tasks created after queue release:', added, JSON.stringify(queued()));

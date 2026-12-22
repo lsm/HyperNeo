@@ -6,7 +6,7 @@ import type {
   ClaudeDesktopAdapterDeps,
   ClaudeLiveSession,
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
-import type { Rejected } from '../../../../src/lib/drivers/types';
+import { DESKTOP_STARTER_NOT_RUNNING, type Rejected } from '../../../../src/lib/drivers/types';
 import { starterNotRunning } from '../../../../src/lib/drivers/claude-remote-control';
 import { createClaudeSessionStarter } from '../../../../src/lib/drivers/claude-session-starter';
 
@@ -16,7 +16,7 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
+function fixture({ desktopStarts = true, desktopOpens = true, handoffExit = 0 } = {}) {
   const folder = join(dir, 'claude-desktop-starter');
   const settings = join(folder, '.claude', 'settings.local.json');
   const trigger = join(folder, 'start-request');
@@ -92,8 +92,8 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
       return {
         stdout: new Response('').body,
         stderr: new Response('').body,
-        exited: Promise.resolve(0),
-        exitCode: 0,
+        exited: Promise.resolve(args.includes('--desktop') ? handoffExit : 0),
+        exitCode: args.includes('--desktop') ? handoffExit : 0,
         kill: () => {},
       };
     },
@@ -102,7 +102,47 @@ function fixture({ desktopStarts = true, desktopOpens = true } = {}) {
 }
 
 describe('createClaudeSessionStarter', () => {
-  test('archive leaves a stopped starter alone and creates no replacement', async () => {
+  test('archive wakes a stopped starter itself and starts the helper through it', async () => {
+    const f = fixture();
+    f.register('old');
+    f.addSpare('helper');
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    expect(result).toHaveProperty('value');
+    expect(f.opened).toEqual(['old']);
+    expect(f.made).toEqual([]);
+    expect(f.started).toEqual(['ccd_session_mgmt.send_message helper']);
+  });
+
+  test('a failed handoff of a stopped starter keeps its error and counts as no starter running', async () => {
+    const f = fixture({ handoffExit: 1 });
+    f.register('old');
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    const { reason } = result as { reason: Rejected & { [starterNotRunning]?: true } };
+    expect(reason.reason).toBe('not_delivered');
+    expect(reason.detail.startsWith(DESKTOP_STARTER_NOT_RUNNING)).toBe(true);
+    expect(reason.detail).toContain('Desktop handoff failed');
+    expect(reason[starterNotRunning]).toBe(true);
+  });
+
+  test('a starter running outside Desktop is refused at once as no starter running', async () => {
+    const f = fixture();
+    f.register('outside');
+    f.live.set('outside', {
+      sessionId: 'outside',
+      owner: 'cli',
+      pid: 9,
+      status: 'idle',
+      name: 'outside',
+    });
+    const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
+    const { reason } = result as { reason: Rejected & { [starterNotRunning]?: true } };
+    expect(reason.reason).toBe('not_delivered');
+    expect(reason.detail.startsWith(DESKTOP_STARTER_NOT_RUNNING)).toBe(true);
+    expect(f.started).toEqual([]);
+    expect(f.opened).toEqual([]);
+  });
+
+  test('archive refuses at once when Desktop will not wake the stopped starter', async () => {
     const f = fixture();
     f.addDeadStarter('old');
     const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
@@ -110,22 +150,19 @@ describe('createClaudeSessionStarter', () => {
     expect(
       (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
     ).toBe(true);
-    expect(f.opened).toEqual([]);
     expect(f.made).toEqual([]);
     expect(f.started).toEqual([]);
   });
 
-  test('a starter Desktop holds only as a spare is not running', async () => {
+  test('a starter Desktop holds as an idle spare still runs the start hook', async () => {
     const f = fixture();
-    f.addDeadStarter('idle');
+    f.register('idle');
     f.addSpare('idle');
+    f.addSpare('helper');
     const result = await createClaudeSessionStarter(f.deps)('helper', 'running-starter-only');
-    expect(result).toMatchObject({ reason: { reason: 'not_delivered' } });
-    expect(
-      (result as { reason: Rejected & { [starterNotRunning]?: true } }).reason[starterNotRunning]
-    ).toBe(true);
+    expect(result).toHaveProperty('value');
     expect(f.opened).toEqual([]);
-    expect(f.started).toEqual([]);
+    expect(f.started).toEqual(['ccd_session_mgmt.send_message helper']);
   });
 
   test('starts each session once through one reused starter and leaves its hook off', async () => {

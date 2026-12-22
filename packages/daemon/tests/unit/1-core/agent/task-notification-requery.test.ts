@@ -849,6 +849,7 @@ describe('AgentSession task-notification requery (incident replay)', () => {
     agentSession.messageQueue.stop();
 
     await agentSession.onSDKMessage(buildHollowTaskNotificationResult());
+    while (needsAttentionPublishes() === 0) await settleRequery();
     await settleRequery();
     expect(ensureQueryStarted.mock.calls.length).toBe(TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS);
     expect(continueCalls()).toBe(0);

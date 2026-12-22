@@ -470,13 +470,14 @@ export class NeoService {
         recallWorkerBriefMemories(query, (text, limit) => memory.searchForInjection(text, limit)),
       store: this.todos,
       sessions: this.todoSessions,
-      queueFollowUp: (todoId, message, origin, ref, continuation = true) =>
+      queueFollowUp: (todoId, message, origin, ref, continuation = true, reopen) =>
         gatewayFor(db.getDatabase()).call(
           workerInputWrites,
           'accept',
           { todoId, message, ref, continuation },
           selectSendOrigin({}, { source: 'internal', role: 'neo', sessionId: origin }),
-          { source: 'internal', role: 'neo', sessionId: origin }
+          { source: 'internal', role: 'neo', sessionId: origin },
+          reopen
         ),
       workerTemplate: (ref) =>
         ref.adapter === 'hyperneo' && !ref.daemon

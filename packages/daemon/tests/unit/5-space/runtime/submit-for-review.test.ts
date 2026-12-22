@@ -19,14 +19,14 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
-import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
+import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import {
   admitManagedSubmission,
   admitSubmission,
 } from '../../../../../space/src/tasks/submit-for-review';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
 import { SpaceTransitionTaskInputSchema } from '../../../../../space/src/tasks/transition-task-admission';
-import { readDirectFinalizationRequest } from '../../../../src/lib/tasks/finalize-direct-attempt';
+import { readDirectFinalizationRequest } from '../../../../../space/src/tasks/finalize-direct-attempt';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import {
   createDirectOutcomeHandler,

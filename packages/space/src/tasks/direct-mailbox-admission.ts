@@ -4,7 +4,7 @@ import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repos
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
 import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
 import { mailboxEntryExpired, type MailboxEntry } from '../../../daemon/src/lib/mailbox/entry.ts';
-import { readDirectKickoffIntent } from '../../../daemon/src/lib/tasks/direct-kickoff-intent.ts';
+import { readDirectKickoffIntent } from './direct-kickoff-intent.ts';
 import type {
   DirectTaskWorkerEvidence,
   DirectTaskWorkerIdentity,
@@ -15,8 +15,8 @@ import {
   databaseDirectTaskQueryLookups,
   type DirectTaskQueryState,
   type RunningDirectQuery,
-} from '../../../daemon/src/lib/tasks/direct-task-query-admission.ts';
-import { directTaskWorkspace } from '../../../daemon/src/lib/tasks/direct-task-workspace.ts';
+} from './direct-task-query-admission.ts';
+import { directTaskWorkspace } from './direct-task-workspace.ts';
 
 export type DirectMailboxAdmission = 'admit' | 'settled' | 'blocked';
 interface BoundMailbox {

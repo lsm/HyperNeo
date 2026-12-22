@@ -10,7 +10,7 @@ import {
   type SessionLivenessSnapshot,
   type StopVerificationDecision,
   type VerifiedSessionStop,
-} from '../../../daemon/src/lib/tasks/stop-verification-gates.ts';
+} from './stop-verification-gates.ts';
 
 export interface VerifiedStopFlowDeps {
   claimSession(sessionId: string): AgentSession | null;

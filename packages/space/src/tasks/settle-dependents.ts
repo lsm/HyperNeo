@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DirectTaskAttempt } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
-import type { DirectFinalizationInput } from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
+import type { DirectFinalizationInput } from './finalize-direct-attempt.ts';
 import { StaleTaskGuardError, type SpaceTaskManager } from './task-manager.ts';
 
 const log = new Logger('settle-task-dependents');

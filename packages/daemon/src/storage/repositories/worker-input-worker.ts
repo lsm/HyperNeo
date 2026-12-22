@@ -1,3 +1,6 @@
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { restoreNeoGoalStep } from '../../lib/neo/goal-sink.ts';
+import type { GoalStepReopen } from './goal-step-worker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { waitProbeExpired, waitProbeTodoId } from '../../lib/neo/wait-probe.ts';
 import type { OperationCaller } from '../../lib/operations/registry.ts';
@@ -34,7 +37,26 @@ export type WorkerInputPayload = {
   initial?: boolean;
   dispatched?: boolean;
   waitReported?: boolean;
+  reopen?: GoalStepReopen;
 };
+
+function releasePendingInputs(db: Database, goalId: string): number {
+  return db
+    .prepare(`UPDATE job_queue SET run_at = 0
+      WHERE queue = 'worker_input' AND status = 'pending'
+      AND json_extract(payload, '$.inputId') IN (
+        SELECT i.id FROM work_delivery_inputs i
+        JOIN neo_todos t ON t.id = i.todo_id
+        JOIN neo_matters m ON m.id = t.matter_id
+        WHERE m.goal_id = ? AND i.outcome IS NULL
+      )`)
+    .run(goalId).changes;
+}
+
+const resumeGoalInputs = (superpipe({})('goal.resumeInputs') as PipelineAPI)
+  .input(['db', 'goalId'])
+  .pipe(releasePendingInputs, ['db', 'goalId'], 'count')
+  .end('count') as (db: Database, goalId: string) => number;
 
 export class WorkerInputJobs {
   constructor(
@@ -42,13 +64,48 @@ export class WorkerInputJobs {
     private readonly reactiveDb?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {}
 
-  private recordOutcome(input: Parameters<typeof recordWorkDeliveryOutcome.run>[1]): void {
+  private recordOutcome(
+    job: Job,
+    input: Parameters<typeof recordWorkDeliveryOutcome.run>[1]
+  ): void {
     const recorded = new ChangeRecorder();
-    recordWorkDeliveryOutcome.run(this.db, input, recorded);
+    const reopen = input.outcome.notSent && (job.payload as WorkerInputPayload).reopen;
+    const outcome = reopen ? { ...input.outcome, reopen } : input.outcome;
+    recordWorkDeliveryOutcome.run(this.db, { ...input, outcome }, recorded);
+    if (reopen) {
+      const { todo } = this.read(job);
+      const original =
+        todo && reopen.step.status === 'open' ? this.beforeRefusals(todo.id, reopen) : reopen;
+      restoreNeoGoalStep(this.db, original, todo, input.now, this.reactiveDb);
+    }
     for (const { table, scope } of recorded.changes) this.reactiveDb?.notifyChange(table, scope);
   }
 
-  accept(input: WorkerInput, from: string, caller: OperationCaller): string {
+  private beforeRefusals(todoId: string, reopen: GoalStepReopen): GoalStepReopen {
+    const prior = this.db
+      .prepare(`SELECT json_extract(outcome, '$.reopen') AS snapshot
+      FROM work_delivery_inputs
+      WHERE todo_id = ? AND json_extract(outcome, '$.notSent') = 1
+        AND json_extract(outcome, '$.reopen.step.id') = ?
+        AND json_extract(outcome, '$.reopen.revision') <= ?
+      ORDER BY json_extract(outcome, '$.reopen.revision') DESC`)
+      .all(todoId, reopen.step.id, reopen.step.reportRevision) as { snapshot: string }[];
+    let original = reopen;
+    for (const row of prior) {
+      const previous = JSON.parse(row.snapshot) as GoalStepReopen;
+      if (previous.revision !== original.step.reportRevision) break;
+      original = previous;
+      if (original.step.status === 'settled') break;
+    }
+    return { ...original, revision: reopen.revision };
+  }
+
+  accept(
+    input: WorkerInput,
+    from: string,
+    caller: OperationCaller,
+    reopen?: GoalStepReopen
+  ): string {
     const id = crypto.randomUUID();
     const now = Date.now();
     const sessions = new NeoTodoSessionRepository(this.db);
@@ -77,6 +134,7 @@ export class WorkerInputJobs {
       queue: 'worker_input',
       payload: {
         inputId: id,
+        ...(reopen ? { reopen } : {}),
         from,
         caller,
         sessionId: neoWorkerKey(ref) ?? `todo:${input.todoId}`,
@@ -108,6 +166,10 @@ export class WorkerInputJobs {
         AND json_extract(payload, '$.caller.waitProbe.sourceId') = ? LIMIT 1`)
       .get(sourceId);
     return { todo, queued };
+  }
+
+  wakeGoalInputs(goalId: string): void {
+    resumeGoalInputs(this.db, goalId);
   }
 
   read(job: Job) {
@@ -163,7 +225,27 @@ export class WorkerInputJobs {
             )?.outcome ?? null)
         : null;
     const failure = outcome && 'failure' in outcome ? outcome.failure : null;
-    return { ...row, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome };
+    const goal = todo && todos.goalForStep(todo.check);
+    const timing = {
+      goal,
+      ...row,
+      pausedMs:
+        goal && !ref && !payload.initial ? this.pausedDuringStartup(goal.id, row.acceptedAt) : 0,
+    };
+    return { ...timing, failure, payload, ref, closed, head, todo, probeTodo, initialOutcome };
+  }
+
+  private pausedDuringStartup(goalId: string, acceptedAt: number): number {
+    const result = this.db
+      .prepare(
+        `SELECT COALESCE(SUM(ended - MAX(at, ?)), 0) AS duration FROM (
+         SELECT at, json_extract(detail, '$.status') AS status, LEAD(at) OVER (ORDER BY seq) AS ended
+         FROM goal_events
+         WHERE goal_id = ? AND kind = 'edit' AND json_type(detail, '$.status') IS NOT NULL
+       ) WHERE status = 'paused' AND ended > ? AND ended > at`
+      )
+      .get(acceptedAt, goalId, acceptedAt) as { duration: number };
+    return result.duration;
   }
 
   wait(
@@ -187,9 +269,17 @@ export class WorkerInputJobs {
         .run(detail, reported ? 1 : 0, job.id);
   }
 
-  dispatch(job: Job): boolean {
+  dispatch(job: Job, saved: string | null): boolean | { held: string } | { refused: string } {
     const current = this.read(job);
     if (!current.head || current.closed || !current.ref) return false;
+    if (current.goal && current.todo) {
+      if (current.goal.status === 'paused') return { held: 'goal_inactive: this goal is paused.' };
+      if (current.goal.status !== 'active') return { refused: 'The goal has ended.' };
+      const store = new NeoAskTodoRepository(this.db);
+      const matter = store.getMatter(current.todo.askId)!;
+      const problem = store.stepMandateProblem(current.todo.check, matter, saved);
+      if (problem) return { refused: problem };
+    }
     const probe = current.payload.caller.waitProbe;
     if (probe && waitProbeExpired(current.probeTodo, probe, Date.now())) return false;
     const changed = this.db
@@ -211,7 +301,7 @@ export class WorkerInputJobs {
     const current = new JobQueueRepository(this.db).getJob(job.id);
     if (current?.status !== 'processing' || current.claimToken !== job.claimToken) return false;
     if (!this.read(job).outcome)
-      this.recordOutcome({ id: job.payload.inputId as string, outcome, now: Date.now() });
+      this.recordOutcome(job, { id: job.payload.inputId as string, outcome, now: Date.now() });
     return true;
   }
 
@@ -220,7 +310,7 @@ export class WorkerInputJobs {
     if (current?.status !== 'dead') return;
     if (!this.read(current).outcome) {
       const detail = `Worker input delivery failed after infrastructure retries: ${current.error}`;
-      this.recordOutcome({
+      this.recordOutcome(current, {
         id: current.payload.inputId as string,
         outcome: {
           failure:
@@ -244,7 +334,7 @@ export class WorkerInputJobs {
     const jobs = new JobQueueRepository(this.db);
     if (!jobs.complete(job.id, {}, job.claimToken!)) return;
     if (!this.read(job).outcome)
-      this.recordOutcome({ id: job.payload.inputId as string, outcome, now: Date.now() });
+      this.recordOutcome(job, { id: job.payload.inputId as string, outcome, now: Date.now() });
     if (job.payload.continuation && 'ref' in outcome && !outcome.delivery?.unconfirmed) {
       new NeoTodoSessionRepository(this.db).completeFollowUp(
         this.read(job).todoId!,
@@ -260,7 +350,7 @@ export const workerInputWrites = defineRepositoryOp(
   'work.workerInput.write',
   'write',
   WorkerInputJobs,
-  ['accept', 'wait', 'dispatch', 'recordFailure', 'retireDead', 'settle']
+  ['accept', 'wakeGoalInputs', 'wait', 'dispatch', 'recordFailure', 'retireDead', 'settle']
 );
 
 export const workerInputReads = defineRepositoryOp(

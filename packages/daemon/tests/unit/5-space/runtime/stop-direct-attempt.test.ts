@@ -16,7 +16,7 @@ import {
   directSessionIsDown,
   requireDirectStopTarget,
   verifyDirectAttemptStop,
-} from '../../../../src/lib/tasks/stop-direct-attempt';
+} from '../../../../../space/src/tasks/stop-direct-attempt';
 
 let sql: Database;
 let attempts: DirectTaskExecutionRepository;

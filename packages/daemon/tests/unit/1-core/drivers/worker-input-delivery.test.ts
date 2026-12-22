@@ -1,3 +1,7 @@
+import { workerInputWrites } from '../../../../src/storage/repositories/worker-input-worker.ts';
+import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
+import { GoalStepRepository } from '../../../../src/storage/repositories/goal-step-repository.ts';
+import { GoalRoundRepository } from '../../../../src/storage/repositories/goal-round-repository.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { createNeoTodoAccountsOperation } from '../../../../src/lib/neo/todo-accounts-operation.ts';
 import { readDriverOutcome } from '../../../../src/lib/neo/driver-work.ts';
@@ -215,8 +219,15 @@ function fixture(
         attend: async () => {},
         changed: () => {},
         limits: () => ({ running: 1, perGroup: 1 }),
-        queueFollowUp: (todoId, message, origin, ref) =>
-          delivery.accept({ todoId, message, ref, continuation: true }, origin, caller),
+        queueFollowUp: (todoId, message, origin, ref, continuation = true, reopen) =>
+          gatewayFor(db).call(
+            workerInputWrites,
+            'accept',
+            { todoId, message, ref, continuation },
+            origin,
+            caller,
+            reopen
+          ),
       });
       return { store, sessions, todo, runner };
     },
@@ -392,6 +403,211 @@ describe('queued notices keep their delivery behavior', () => {
       report: message,
     });
     expect(h.sent).toHaveLength(1);
+  });
+});
+
+describe('queued goal follow-ups', () => {
+  test.each([
+    [1, false],
+    [2, false],
+    [2, true],
+  ] as const)(
+    '%i refused follow-ups preserve the last settlement (newer: %s)',
+    async (count, newer) => {
+      const h = fixture();
+      const { store, todo, sessions, runner } = h.seedTodo();
+      const goals = new SessionGoalRepository(h.db);
+      const goal = goals.create(
+        caller.sessionId,
+        {
+          title: 'Read',
+          doneTest: 'One receipt',
+          planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+        },
+        1
+      );
+      const steps = new GoalStepRepository(h.db);
+      await new GoalRoundRepository(h.db).place(goal.id, 'round', 2);
+      await steps.create({
+        id: 'step',
+        goalId: goal.id,
+        roundId: 'round',
+        title: 'Read',
+        instruction: 'Read',
+        doneWhen: 'Read',
+        createdAt: 3,
+      });
+      sessions.recordRef(todo.id, h.ref, 3);
+      store.updateTodo(
+        todo,
+        {
+          state: 'done',
+          report: 'Original',
+          check: { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Read' } },
+        },
+        4
+      );
+      const settled = {
+        status: 'settled' as const,
+        working: false,
+        outcome: 'done' as const,
+        handoff: 'Receipt verified',
+        note: '',
+        settledAt: 4,
+      };
+      await steps.saveStatus('step', { ...settled, reportRevision: 1 }, 'neo');
+      for (let n = 0; n < count; n++)
+        expect(await runner.proceed(todo.id, 'Check again ' + n)).toMatchObject({ ok: true });
+      await h.tick();
+      const reopened = await steps.get('step');
+      expect(reopened?.status).toBe('open');
+      const latest = newer
+        ? { ...settled, handoff: 'New receipt verified', settledAt: 5 }
+        : settled;
+      if (newer)
+        await steps.saveStatus(
+          'step',
+          { ...latest, reportRevision: reopened!.reportRevision + 1 },
+          'neo'
+        );
+      goals.update(goal, { doneTest: 'Two receipts' }, 6);
+      h.setStatus('done');
+      if (count > 1) {
+        h.db.prepare("UPDATE job_queue SET run_at = 0 WHERE queue = 'worker_input'").run();
+        await h.delivery.run(h.jobs.dequeue('worker_input', 1)[0]);
+        expect(h.jobs.cleanupCompleted('worker_input', Date.now() + 1)).toBe(1);
+      }
+      await h.tick();
+      expect(h.sent).toEqual([]);
+      expect(h.inputs.list(todo.id)).toHaveLength(count);
+      for (const input of h.inputs.list(todo.id))
+        expect(input.outcome).toEqual({ notSent: true, failure: 'goal_preview_changed' });
+      expect(await steps.get('step')).toMatchObject(latest);
+    }
+  );
+
+  test('only active minutes count toward an unbound worker timeout', async () => {
+    const h = fixture();
+    const { store, todo } = h.seedTodo();
+    const minute = 60_000;
+    const start = Date.now() - 70 * minute;
+    const goals = new SessionGoalRepository(h.db);
+    const goal = goals.create(caller.sessionId, { title: 'Read', doneTest: 'Read' }, start);
+    await new GoalStepRepository(h.db).create({
+      id: 'step',
+      goalId: goal.id,
+      title: 'Read',
+      instruction: 'Read',
+      doneWhen: 'Read',
+      createdAt: start,
+    });
+    store.updateTodo(
+      todo,
+      {
+        check: { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Read' } },
+      },
+      start
+    );
+    await h.delivery.accept(
+      { todoId: todo.id, message: 'Keep this note', continuation: true },
+      caller.sessionId,
+      caller
+    );
+    h.db.prepare('UPDATE work_delivery_inputs SET accepted_at = ?').run(start);
+    const paused = goals.update(goal, { status: 'paused' }, start + 10 * minute);
+    await h.tick();
+    expect(h.reports).toEqual([]);
+    expect(h.inputs.list(todo.id)[0].outcome).toBeNull();
+    const active = goals.update(paused, { status: 'active' }, start + 35 * minute);
+    const again = goals.update(active, { status: 'paused' }, start + 40 * minute);
+    goals.update(again, { status: 'active' }, start + 60 * minute);
+    await h.tick();
+    expect(h.inputs.list(todo.id)[0].outcome).toBeNull();
+    h.db.prepare('UPDATE work_delivery_inputs SET accepted_at = ?').run(start - 6 * minute);
+    await h.tick();
+    expect(h.inputs.list(todo.id)[0].outcome).toMatchObject({
+      failure: expect.stringContaining('did not start'),
+      notSent: true,
+    });
+    expect(h.reports).toHaveLength(1);
+    for (const status of ['archived', 'completed'] as const) {
+      await h.delivery.accept(
+        { todoId: todo.id, message: status, continuation: true },
+        caller.sessionId,
+        caller
+      );
+      goals.update(goals.get(goal.id)!, { status }, Date.now());
+      await h.tick();
+      expect(
+        h.inputs.list(todo.id).find((input) => input.message === status)?.outcome
+      ).toMatchObject({
+        failure: 'The goal has ended.',
+        notSent: true,
+      });
+    }
+  });
+
+  test.each(['paused', 'archived', 'revised'])('%s before delivery', async (status) => {
+    const h = fixture();
+    const { store, todo, sessions } = h.seedTodo();
+    const goals = new SessionGoalRepository(h.db);
+    const goal = goals.create(
+      caller.sessionId,
+      {
+        title: 'Check',
+        doneTest: 'Invoice paid',
+        planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
+      },
+      1
+    );
+    await new GoalRoundRepository(h.db).place(goal.id, 'round', 2);
+    await new GoalStepRepository(h.db).create({
+      id: 'step',
+      goalId: goal.id,
+      roundId: 'round',
+      title: 'Read',
+      instruction: 'Read',
+      doneWhen: 'Read',
+      createdAt: 3,
+    });
+    sessions.recordRef(todo.id, h.ref, 3);
+    store.updateTodo(
+      todo,
+      {
+        state: 'doing',
+        check: { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Read' } },
+      },
+      3
+    );
+    await h.delivery.accept(
+      { todoId: todo.id, ref: h.ref, message: 'Continue', continuation: true },
+      caller.sessionId,
+      caller
+    );
+    await h.tick();
+    const changed = goals.update(
+      goal,
+      status === 'revised'
+        ? { doneTest: 'Updated' }
+        : { status: status === 'paused' ? 'paused' : 'archived' },
+      4
+    );
+    h.setStatus('done');
+    await h.tick();
+    expect(h.sent).toEqual([]);
+    if (status === 'paused') {
+      h.setStatus('needs_you');
+      await h.tick();
+      expect(h.reports).toEqual([]);
+      h.setStatus('done');
+      goals.update(changed, { status: 'active' }, 5);
+      await h.tick();
+      await h.tick();
+      expect(h.sent).toEqual(['Continue']);
+    } else {
+      expect(h.jobs.listJobs({ queue: 'worker_input' })[0].status).toBe('completed');
+      expect(h.reports).toHaveLength(1);
+    }
   });
 });
 

@@ -1,10 +1,17 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import { JobQueueRepository, type Job } from '../../storage/repositories/job-queue-repository.ts';
-import { SDKMessageRepository } from '../../storage/repositories/sdk-message-repository.ts';
-import { canonicalJson } from '../agent/prompt-comparison.ts';
-import { enqueueMailboxEntry, MAILBOX_LANE } from '../mailbox/enqueue.ts';
-import { mailboxEntryExpired, parseMailboxEntry, type MailboxEntry } from '../mailbox/entry.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import {
+  JobQueueRepository,
+  type Job,
+} from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
+import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
+import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
+import { enqueueMailboxEntry, MAILBOX_LANE } from '../../../daemon/src/lib/mailbox/enqueue.ts';
+import {
+  mailboxEntryExpired,
+  parseMailboxEntry,
+  type MailboxEntry,
+} from '../../../daemon/src/lib/mailbox/entry.ts';
 import { readDirectKickoffIntent } from './direct-kickoff-intent.ts';
 import {
   createRunningDirectQueryReader,

@@ -17,8 +17,8 @@ import {
   claimDirectStart,
   directTaskStartIdentity,
   type DirectTaskStartInput,
-} from '../../../daemon/src/lib/tasks/start-direct-task.ts';
-import { readDirectStartRequest } from '../../../daemon/src/lib/tasks/direct-start-request.ts';
+} from './start-direct-task.ts';
+import { readDirectStartRequest } from './direct-start-request.ts';
 import { acknowledgeDirectStart, type DirectStartAcknowledgement } from './direct-start-jobs.ts';
 
 const inputSchema = z

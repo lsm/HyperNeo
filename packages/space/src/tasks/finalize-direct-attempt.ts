@@ -6,14 +6,14 @@ import {
   type SpaceTaskStatus,
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
-import { isValidTaskTransition } from './transitions.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { isValidTaskTransition } from '../../../daemon/src/lib/tasks/transitions.ts';
 import {
   prepareSpaceTaskStatusUpdate,
   prepareSpaceTaskReviewSubmission,

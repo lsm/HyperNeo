@@ -19,7 +19,7 @@ import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
+import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import {
   admitCancellation,
   admitManagedCancellation,
@@ -33,7 +33,7 @@ import {
   type OperationCaller,
 } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { readDirectFinalizationRequest } from '../../../../src/lib/tasks/finalize-direct-attempt';
+import { readDirectFinalizationRequest } from '../../../../../space/src/tasks/finalize-direct-attempt';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import { createDirectOutcomeHandler } from '../../../../../space/src/tasks/direct-outcome-jobs';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';

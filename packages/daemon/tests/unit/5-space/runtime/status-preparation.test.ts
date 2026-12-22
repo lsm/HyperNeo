@@ -3,7 +3,7 @@ import type { SpaceTask, SpaceTaskStatus } from '@hyperneo/shared';
 import {
   prepareSpaceTaskStatusUpdate,
   isTerminalTaskStatus,
-} from '../../../../src/lib/tasks/status-preparation';
+} from '../../../../../space/src/tasks/status-preparation';
 import { VALID_TASK_TRANSITIONS } from '../../../../src/lib/tasks/transitions';
 
 function task(status: SpaceTaskStatus, extra: Partial<SpaceTask> = {}): SpaceTask {

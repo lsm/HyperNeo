@@ -11,7 +11,11 @@ import {
   WORKTREE_UNSAVED,
 } from '../../../../src/lib/drivers/work-placement.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import type { WorkAdapter, WorkRef } from '../../../../src/lib/drivers/types.ts';
+import {
+  DESKTOP_STARTER_NOT_RUNNING,
+  type WorkAdapter,
+  type WorkRef,
+} from '../../../../src/lib/drivers/types.ts';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -100,6 +104,7 @@ function setup() {
     return { ok: true, value: { compacted: true } };
   };
   const notices: string[] = [];
+  let tells = 0;
   const sent: { ref: WorkRef; message: string }[] = [];
   let send: () => unknown = () => ({
     ok: true,
@@ -181,6 +186,7 @@ function setup() {
     packs: () => packs,
     tell: async (_ask, _todo, note, key) => {
       if (tellFailures-- > 0) throw new Error('mailbox unavailable');
+      tells++;
       if ((told.get(key) ?? note) !== note) throw new Error('idempotency_conflict');
       if (!told.has(key)) notices.push(note);
       told.set(key, note);
@@ -239,6 +245,7 @@ function setup() {
       cacheUntil = next;
     },
     notices,
+    tells: () => tells,
     sent,
     setSend: (next: typeof send) => {
       send = next;
@@ -1354,6 +1361,84 @@ describe('neo todo runner refresh reports a pending release', () => {
       expect(h.notices[0]).toContain(todo.id);
       expect(h.notices[0]).toContain(worker.id);
       expect(h.notices[0]).toContain('busy');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('tells Neo at once, and only once, that no Desktop starter is running', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'not_delivered',
+        detail: DESKTOP_STARTER_NOT_RUNNING,
+      }));
+      await h.refresh();
+      expect(h.tells()).toBe(1);
+      expect(h.notices[0]).toContain('send the HyperNeo starter in Claude Desktop one word');
+      clock.mockReturnValue(now + 11 * 60 * 1000);
+      await h.refresh();
+      clock.mockReturnValue(now + 22 * 60 * 1000);
+      await h.refresh();
+      expect(h.tells()).toBe(1);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('tells Neo about a stopped starter after a 24-hour delay notice for another reason', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'not_delivered',
+        detail: DESKTOP_STARTER_NOT_RUNNING,
+      }));
+      clock.mockReturnValue(now + 25 * 60 * 60 * 1000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(2);
+      expect(h.notices[1]).toContain('send the HyperNeo starter in Claude Desktop one word');
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('still wakes Neo after 24 hours when a stopped starter recovers into another refusal', async () => {
+    const h = setup();
+    const now = Date.now();
+    const clock = spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      await h.finishTodo(h.add(started));
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'not_delivered',
+        detail: DESKTOP_STARTER_NOT_RUNNING,
+      }));
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      h.setArchive(() => ({ ok: false, reason: 'busy' }));
+      clock.mockReturnValue(now + 11 * 60 * 1000);
+      await h.refresh();
+      clock.mockReturnValue(now + 24 * 60 * 60 * 1000 + 60_000);
+      await h.refresh();
+      expect(h.notices).toHaveLength(2);
+      expect(h.notices[1]).toContain('busy');
     } finally {
       clock.mockRestore();
       h.db.close();

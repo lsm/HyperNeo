@@ -1,16 +1,16 @@
 import { randomUUID } from 'node:crypto';
-import type { AgentSession } from '../agent/agent-session.ts';
-import type { SessionManager } from '../session/session-manager.ts';
+import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
+import type { SessionManager } from '../../../daemon/src/lib/session/session-manager.ts';
 import type {
   DirectTaskAttempt,
   DirectTaskExecutionRepository,
-} from '../../storage/repositories/direct-task-execution-repository.ts';
-import type { SpaceTaskRepository } from '../../storage/repositories/space-task-repository.ts';
+} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   requireDirectTaskWorkerIdentity,
   type DirectTaskWorkerEvidence,
-} from './direct-task-worker-identity.ts';
+} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
 import {
   decideStopVerification,
   directSessionGone,

@@ -16,7 +16,7 @@ import {
   retryTargetStatus,
 } from '../../../daemon/src/lib/tasks/transitions.ts';
 import { isActiveSessionInSpace, resolveSpaceTaskOwner } from './metadata.ts';
-import { guardTaskSlot } from '../../../daemon/src/lib/tasks/capacity.ts';
+import { guardTaskSlot } from './capacity.ts';
 import {
   type SpaceTaskManager,
   staleTaskGuardRejection,

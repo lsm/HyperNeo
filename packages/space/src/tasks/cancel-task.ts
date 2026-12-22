@@ -19,7 +19,7 @@ import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   readDirectFinalizationRequest,
   type DirectFinalizationInput,
-} from '../../../daemon/src/lib/tasks/finalize-direct-attempt.ts';
+} from './finalize-direct-attempt.ts';
 import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
 import { stopTaskExecution, type TaskStoppingExecutor } from './stop-task-execution.ts';
 

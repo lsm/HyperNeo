@@ -29,11 +29,13 @@ resolves to `goal_round`; the card answer goes over RPC:
   shows the rewritten summary and the round's note. A near reading gets
   `not_met` from `goal.round.complete` and the goal stays active. No action creates a schedule.
 
-- A saved worker refuses a follow-up on a done todo through the real
+- While paused, continuing a settled step sends nothing and preserves the settlement.
+- After resume, a saved worker refuses a follow-up on a done todo through the real
   `neo.todo.continue` operation. The step is open during the send. After refusal,
   the todo is still done and its original settlement is visible with no duplicate
   settle event. A settle report fenced during a refused send is recovered
-  from the todo state. After its step is deleted, continuing the todo returns
+  from the todo state. Changing the standard prevents another send and preserves
+  the previous report. After its step is deleted, continuing the todo returns
   `not_found` and sends no follow-up.
 
 Inspect `goal-round-actions.json` for each reply, the rounds and the question.

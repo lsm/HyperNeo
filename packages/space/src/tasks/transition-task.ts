@@ -5,7 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
-import { guardTaskSlot } from '../../../daemon/src/lib/tasks/capacity.ts';
+import { guardTaskSlot } from './capacity.ts';
 import {
   type SpaceTaskManager,
   StaleTaskGuardError,

@@ -5,6 +5,7 @@ import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import {
+  afterSettledPeriod,
   latestIntervalAt,
   ownerOnlySchedule,
   MIN_EVERY_MS,
@@ -66,7 +67,11 @@ function nextRunAfter(
     (sourceKind === 'reminder' || ownerOnlySchedule(sourceKind)) && outcome !== 'progress'
       ? (latestIntervalAt(schedule, now) ?? now)
       : now;
-  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor, schedule.sourceKind);
+  const from =
+    sourceKind === 'direct_reminder' && schedule.nextRunAt !== null
+      ? Math.max(anchor, schedule.nextRunAt)
+      : anchor;
+  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, from, schedule.sourceKind);
   if (next === null || outcome !== 'skipped_unchanged') return next;
   const wait = next - anchor;
   const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);
@@ -202,6 +207,39 @@ export class SessionScheduleRunWriter {
         throw new Error('Direct reminder lost its claim');
       return { outcome: 'target_gone' as const };
     }
+    return this.recordNotification(schedule, conversationId, now);
+  }
+
+  runNow(id: string, updatedAt: number, jobId: string, periodAt: number) {
+    const schedule = this.schedules.get(id);
+    const conversationId = new NeoRepository(this.db).readConversationId();
+    const now = Date.now();
+    const job = this.jobs.getJob(jobId);
+    if (
+      !conversationId ||
+      !schedule ||
+      schedule.sourceKind !== 'direct_reminder' ||
+      reminderOwner(schedule) !== 'neo:' + conversationId ||
+      schedule.updatedAt !== updatedAt ||
+      schedule.status !== 'active' ||
+      schedule.pendingJobId !== jobId ||
+      schedule.nextRunAt !== periodAt ||
+      periodAt <= now ||
+      job?.status !== 'pending' ||
+      job.queue !== SESSION_SCHEDULE_FIRE ||
+      job.payload.scheduleId !== id ||
+      job.runAt !== periodAt ||
+      job.claimToken !== null
+    )
+      return null;
+    const due = startRun(this.schedules, id, job, now);
+    if (!due || !this.jobs.deleteJob(jobId))
+      throw new Error('Reminder lost its pending occurrence');
+    return this.recordNotification(due, conversationId, now);
+  }
+
+  private recordNotification(schedule: SessionSchedule, conversationId: string, now: number) {
+    const { id } = schedule;
     const slot = scheduleRunPeriod(schedule, now) ?? schedule.nextRunAt;
     const messageId = neoDerivedId(JSON.stringify(['direct_reminder', conversationId, id, slot]));
     const receipt = new NeoPublicationRepository(this.db).append({
@@ -302,7 +340,12 @@ export class SessionScheduleRunWriter {
     const { cadence } = schedule;
     if (reminder && cadence.kind === 'once' && cadence.at <= now && confirmedAt !== cadence.at)
       return { overdueAt: cadence.at };
-    const nextRunAt = requireNextRun(cadence, now, schedule.sourceKind);
+    const settled =
+      schedule.sourceKind === 'direct_reminder'
+        ? this.schedules.listRuns(id, 1, 'fired')[0]?.periodAt
+        : undefined;
+    const after = afterSettledPeriod(cadence, now, settled);
+    const nextRunAt = requireNextRun(cadence, after, schedule.sourceKind);
     const job = this.jobs.enqueue({
       queue: SESSION_SCHEDULE_FIRE,
       payload: { scheduleId: id },
@@ -341,6 +384,7 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'remove',
     'notify',
     'checkJournal',
+    'runNow',
     'pause',
     'endReminder',
     'resume',

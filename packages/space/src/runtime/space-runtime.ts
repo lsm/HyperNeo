@@ -20,13 +20,13 @@ import {
 } from '../tasks/task-manager.ts';
 import { settleTaskDependents } from '../tasks/settle-dependents.ts';
 import { createDirectOutcomeRequester } from '../tasks/direct-outcome-jobs.ts';
-import { prepareSpaceTaskStatusUpdate } from '../../../daemon/src/lib/tasks/status-preparation.ts';
+import { prepareSpaceTaskStatusUpdate } from '../tasks/status-preparation.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../daemon/src/lib/tasks/capacity.ts';
+import { TASK_SLOT_STATUSES, availableTaskSlots } from '../tasks/capacity.ts';
 import { orderWork } from '../../../daemon/src/lib/work-queue/order.ts';
 import { selectOrphanedInProgressTasks } from '../tasks/orphaned-task-recovery.ts';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
+import { PendingCompletionSupersededError } from '../tasks/pending-completion-guard.ts';
 import type {
   CreateNodeExecutionParams,
   NodeExecution,

@@ -1080,6 +1080,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const claudeUsage = createClaudeLoginUsage(claudeLoginUsageSource(CLAUDE_DESKTOP_SESSIONS));
   const codexUsage = createCodexLoginUsage(codexLoginUsageSource);
   const deps = {
+    withCommittedHomeDocument: context.withCommittedHomeDocument,
     adapters: currentAdapters,
     availableModels: readAvailableModels,
     provider: (id: string) => getProviderRegistry().get(id),
