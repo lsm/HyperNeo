@@ -21006,6 +21006,10 @@
           "goalId": {
             "minLength": 1,
             "type": "string"
+          },
+          "includeSources": {
+            "description": "Include original step reports cited by the current reading.",
+            "type": "boolean"
           }
         },
         "required": [

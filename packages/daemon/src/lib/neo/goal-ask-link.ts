@@ -29,13 +29,15 @@ export class NeoGoalAskLink {
       owner.startsWith('neo:') ? owner : undefined
   ) {}
 
-  goalAskProblem(askId: string, owner: string): string | null {
+  goalAskProblem(askId: string, owner: string): { reason: string; goalId?: string } | null {
     const ask = this.matters.getMatter(askId);
     if (!ask || ask.sessionId !== this.neoSession(owner))
-      return 'ask_not_found: no such ask of this Neo.';
-    if (ask.status !== 'open') return `ask_settled: this ask is ${ask.status}.`;
-    if (settling.has(askId)) return MATTER_SETTLING;
-    return ask.goalId ? 'ask_has_goal: this ask already belongs to a goal.' : null;
+      return { reason: 'ask_not_found: no such ask of this Neo.' };
+    if (ask.status !== 'open') return { reason: `ask_settled: this ask is ${ask.status}.` };
+    if (settling.has(askId)) return { reason: MATTER_SETTLING };
+    return ask.goalId
+      ? { reason: 'ask_has_goal: this ask already belongs to a goal.', goalId: ask.goalId }
+      : null;
   }
 
   linkAsk(askId: string, goalId: string, owner: string): void {

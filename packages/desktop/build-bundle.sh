@@ -9,6 +9,10 @@ fi
 if [[ -n "$target" ]]; then
     set -- --target "$target" "$@"
 fi
+if [[ "${target:-$(rustc --print host-tuple)}" == x86_64-pc-windows-msvc ]]; then
+    bash prepare-portable-driver.sh x86_64-pc-windows-msvc src-tauri/binaries
+    exec cargo tauri build --config windows-driver-bundle.json "$@"
+fi
 if [[ "${HYPERNEO_SIGNED_DESKTOP:-0}" != 1 || "${target:-$(rustc --print host-tuple)}" != *-apple-darwin ]]; then
     exec cargo tauri build "$@"
 fi

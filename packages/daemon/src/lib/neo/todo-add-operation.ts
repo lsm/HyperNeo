@@ -84,6 +84,7 @@ async function neoTodoDesktopScope(
   name?: DesktopAppName
 ): Promise<{ value: NeoDesktopApp[] } | { reason: string }> {
   const resolved = await resolveDesktopApps(bundleIds, name);
+  if ('reason' in resolved) return resolved;
   if ('missing' in resolved)
     return {
       reason: `app_not_found: no installed app has bundle id ${resolved.missing}. Use the bundleId desktop.access.request returned.`,

@@ -60,7 +60,10 @@ function setup(language?: 'en' | 'zh-Hans') {
       {
         resolveTarget: existingTodoTarget,
         desktopAppName: async (bundleId: string) =>
-          ({ 'com.google.Chrome': 'Google Chrome', 'com.apple.mail': 'Mail' })[bundleId] ?? null,
+          bundleId === 'windows.123.456'
+            ? { reason: 'desktop_busy' as const }
+            : ({ 'com.google.Chrome': 'Google Chrome', 'com.apple.mail': 'Mail' }[bundleId] ??
+              null),
         advance: async () => {
           if (refuse.value) return;
           for (const ask of store.listOpenMatters())
@@ -410,6 +413,17 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       ok: false,
       reason: expect.stringContaining('desktop_apps_need_new_card'),
     });
+    const busy = await call(
+      'neo.matter.propose',
+      {
+        sourcePlan: null,
+        title: 'Check the report',
+        request: 'Check the report',
+        desktopApps: ['windows.123.456'],
+      },
+      turn('apps-busy')
+    );
+    expect(busy).toMatchObject({ ok: false, reason: 'desktop_busy' });
     const unknown = await call(
       'neo.matter.propose',
       {

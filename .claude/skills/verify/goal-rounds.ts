@@ -59,6 +59,19 @@ try {
   assert(!since.includes('Summary before round 1.'), 'step brief holds an edit from before the step');
   const missing = await call('goal.round.brief', { roundId: 'missing' });
   assert(!missing.accepted && missing.reason.startsWith('not_found'));
+  db.prepare(`UPDATE goal_rounds SET measure = ?, observed_revision = (SELECT revision - 1 FROM neo_goals WHERE id = ?) WHERE id = 'r2'`)
+    .run(JSON.stringify({ observed: 'Pricing is live', verdict: 'near', from: [3,4] }), goalId);
+  const listed = await call('goal.state.get', {goalId});
+  assert.equal(listed.summary.reading.sources, undefined);
+  const detail = await call('goal.state.get', {goalId, includeSources:true});
+  assert.equal(detail.summary.reading.sources.length, 1);
+  const [source] = detail.summary.reading.sources;
+  assert.equal(source.seq, 3);
+  assert.equal(source.stepId, 'pricing');
+  assert.equal(source.handoff, 'Pricing page shipped.');
+  assert(source.at > 0);
+  evidence.reading = detail.summary.reading;
+  console.log('PASS cited step reports=1, unrelated event details=0, ordinary list payload unchanged');
   evidence.events = db.prepare('SELECT seq, kind, by, detail FROM goal_events WHERE goal_id = ? ORDER BY seq').all(goalId);
   console.log('PASS round brief cited events=2; step brief cited events=2');
 } finally {

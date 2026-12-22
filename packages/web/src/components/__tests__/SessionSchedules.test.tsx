@@ -38,6 +38,7 @@ beforeEach(() => {
   rows = [{ ...row }];
   request.mockReset().mockImplementation(async (_method, { name, input }) => {
     if (name === 'schedule.session.list') return { ok: true, schedules: rows };
+    if (name === 'schedule.session.runs') return { ok: true, runs: [] };
     if (name === 'goal.journal.list') return { accepted: true, entries: [] };
     if (name === 'goal.session.get')
       return {
@@ -72,6 +73,81 @@ async function open() {
 }
 
 describe('SessionSchedules', () => {
+  it('resets the following midnight when tomorrow starts with a clock gap', async () => {
+    vi.stubEnv('TZ', 'America/Santiago');
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2024, 8, 7, 12).getTime());
+    try {
+      rows = [{ ...row, lastOutcome: null, nextRunAt: new Date(2024, 8, 9, 0, 30).getTime() }];
+      render(<SessionSchedules sessionId="root" inline />);
+      await open();
+      expect(screen.getByRole('heading', { name: 'Later · 1' })).toBeTruthy();
+    } finally {
+      clock.mockRestore();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('keeps unresolved outcomes visible and folds settled groups in local day order', async () => {
+    const day = new Date(2026, 2, 8);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(day.getTime());
+    const make = (id: string, date: number, hour: number): SessionScheduleView => ({
+      ...row,
+      id,
+      sourceLabel: id,
+      lastOutcome: null,
+      lastSkipReason: null,
+      nextRunAt: new Date(2026, 2, date, hour).getTime(),
+    });
+    try {
+      rows = [
+        make('Afternoon', 8, 14),
+        make('Next week', 15, 9),
+        make('Morning', 8, 9),
+        make('Midnight', 9, 0),
+        { ...row, id: 'waiting' },
+        { ...make('Settled', 7, 9), status: 'done', lastOutcome: 'fired' },
+        {
+          ...make('Unconfirmed', 7, 9),
+          status: 'done',
+          lastOutcome: 'skipped_delivery_unconfirmed',
+        },
+        { ...make('On hold', 7, 9), status: 'paused' },
+      ];
+      const { container } = render(<SessionSchedules sessionId="root" inline />);
+      await open();
+      const visible = () =>
+        Array.from(container.querySelectorAll('[data-schedule]'), (el) =>
+          el.getAttribute('data-schedule')
+        );
+      expect(visible()).toEqual([
+        'Unconfirmed',
+        'waiting',
+        'Morning',
+        'Afternoon',
+        'Midnight',
+        'Next week',
+      ]);
+      expect(screen.getByRole('heading', { name: 'Today · 2' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Tomorrow · 1' })).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Run history for Unconfirmed' }));
+      await screen.findByRole('region', { name: 'Run history' });
+      rows = rows.map((item) =>
+        item.id === 'Morning' ? { ...item, sourceLabel: 'Updated' } : item
+      );
+      fireEvent(window, new Event('focus'));
+      await screen.findByText('Updated');
+      expect(screen.queryByText('Settled')).toBeNull();
+      const paused = screen.getByRole('button', { name: 'Paused · 1' });
+      fireEvent.click(paused);
+      expect(visible().at(-1)).toBe('On hold');
+      fireEvent.click(paused);
+      fireEvent.click(screen.getByRole('button', { name: 'Finished · 1' }));
+      expect(visible().at(-1)).toBe('Settled');
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('reads only this session and folds cadence, next/last run, reason and quiet facts', async () => {
     const { container } = render(<SessionSchedules sessionId="root" />);
     await open();
@@ -185,6 +261,7 @@ describe('SessionSchedules', () => {
         },
       ];
       render(<SessionSchedules sessionId="root" inline={inline} />);
+      if (inline) fireEvent.click(await screen.findByRole('button', { name: /Paused · 1/ }));
       await open();
       const resume = () => {
         request.mockResolvedValueOnce({ ok: false, reason: 'overdue', overdueAt: at });
@@ -238,6 +315,7 @@ describe('SessionSchedules', () => {
       },
     ];
     render(<SessionSchedules sessionId="root" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: /Paused · 1/ }));
     await open();
     fireEvent.click(screen.getByRole('button', { name: 'Resume' }));
     await screen.findByRole('button', { name: 'Pause' });
@@ -285,6 +363,16 @@ describe('SessionSchedules', () => {
     expect(screen.getByText(/Session closed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });
+  it('shows a one-shot time once unless the retry differs from the original slot', async () => {
+    const at = row.nextRunAt!;
+    const once = { ...row, cadence: { kind: 'once' as const, at }, lastRunAt: null };
+    rows = [once, { ...once, id: 'retry', sourceLabel: 'Retry', nextRunAt: at + 60000 }];
+    const { container } = render(<SessionSchedules sessionId="root" inline />);
+    await open();
+    expect(container.querySelectorAll('[data-schedule="s1"] time')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-schedule="retry"] time')).toHaveLength(2);
+  });
+
   it('shows a one-shot reminder as once at its time', async () => {
     rows = [
       {

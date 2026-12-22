@@ -24,4 +24,8 @@ event. Then, over RPC:
 - `goal.step.brief` for the open step lists the numbered settle and second edit,
   but not the edit made before the step was planned.
 
+- For a reading citing the settlement and the edit, request `goal.state.get`
+  with `includeSources: true`. Only the original pricing report and its timestamp
+  appear in the reading's sources. The default request omits sources.
+
 Inspect `goal-rounds.json` for each reply and the run's `goal_events` rows.
