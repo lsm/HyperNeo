@@ -61,6 +61,7 @@ For shared desktop grants and input checks, follow [app scope and input](journey
 For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
 For Windows and Linux host startup, check the [control endpoint](journeys/portable-control.md).
 For a Windows todo, check [native field input](journeys/windows-desktop-input.md).
+On an unlocked Windows desktop, verify [visible focus and text](journeys/windows-desktop-focus.md).
 For Windows and Linux driver builds, check the [staged worker](journeys/portable-driver.md).
 
 For daemon and sidecar access, check [desktop peers](journeys/desktop-peers.md).
