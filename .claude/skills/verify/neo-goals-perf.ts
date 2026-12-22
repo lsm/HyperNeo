@@ -15,7 +15,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 const [label, directory] = process.argv.slice(2);
 const run = resolve(directory);
 const report = label?.startsWith('summary-report-');
-const phone = label === 'summary-report-phone-n1';
+const phone = label.includes('-phone-');
 const count = Number(/-n(\d+)/.exec(label ?? '')?.[1] ?? 200);
 const refreshes = Number(process.env.PERF_REFRESHES ?? 20);
 const throttle = Number(process.env.PERF_CPU_THROTTLE ?? 4);
@@ -228,11 +228,13 @@ try {
     const composer = page.locator('.neo-composer-dock textarea:visible').first();
     const source = 'Keep training until word error rate falls below 5%';
     if (chat) {
+      await button('Close work list').click();
       await composer.fill('Train one round');
       assert.equal(await button('Preview as goal').count(), 0);
       await composer.fill('Tell me every morning');
       assert.equal(await button('Preview as goal').count(), 0);
       await composer.fill(source);
+      await page.screenshot({path:join(run,'evidence/chat-goal.png'), animations:'disabled'});
       await button('Preview as goal').click();
       await editor.getByText(source, {exact:true}).waitFor();
       await editor.getByRole('button', {name:'Cancel'}).click();
@@ -261,8 +263,14 @@ try {
     }
     await button('Edit Time and spending limits').click();
     await editor.getByRole('textbox').fill('Two runs');
-    await button('Update preview').click();
-    await button('Edit Time and spending limits').click();
+    await button('Update preview').press('Enter');
+    const editLimit = button('Edit Time and spending limits');
+    assert(await editLimit.evaluate(node => node === document.activeElement), 'focus lost after saving a limit');
+    await page.keyboard.press('Enter');
+    await editor.getByRole('textbox').fill('Abandoned');
+    await button('Keep original').press('Enter');
+    assert(await editLimit.evaluate(node => node === document.activeElement), 'focus lost after cancelling an edit');
+    await page.keyboard.press('Enter');
     await editor.getByRole('textbox').fill('One run');
     const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
     await tab(/^Inbox/).click();
@@ -273,7 +281,9 @@ try {
     assert.equal(await editor.locator('del').innerText(), 'One check. No new spending.');
     await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
     if (chat) {
+      await button('Close work list').click();
       await composer.fill('A newer unsent message');
+      await work.first().click();
       assert(await button('Draft for review').isDisabled());
       assert(await button('Just one run').isDisabled());
       await editor.getByRole('button', {name:'Cancel'}).click();

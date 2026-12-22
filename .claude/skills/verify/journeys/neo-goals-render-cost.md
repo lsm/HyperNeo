@@ -38,3 +38,15 @@ is visible beside the latest one. Double activation must prepare one unsent
 draft in chat and leave the daemon's goal count unchanged. Inspect `preview.png`.
 Repeat with `editor-once-n1`. Just one run must preserve the edited limit,
 evidence and success test in the single-task draft.
+
+Switch to Inbox while editing the limit and back to Goals before saving.
+The editor must retain both the unsaved limit and the previous answers.
+Repeat with `editor-matter-n1` to check the source matter, latest result,
+open work and the reply reference in chat.
+
+Run `editor-chat-n1` and `editor-chat-phone-n1`. A single task and a
+morning reminder leave the composer alone. A request to keep training
+until the target is reached offers Preview as goal. Cancel preserves the
+original message. Change the chat draft mid-preview and check both draft
+actions are disabled. Cancel again and confirm the new text survives.
+Inspect `chat-goal.png` and `preview.png` for the suggestion and edited limit.
