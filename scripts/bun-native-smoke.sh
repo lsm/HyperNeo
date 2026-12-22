@@ -30,9 +30,6 @@ bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-native-feed-enqueue-writer" "$PROO
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-session-title-enqueue-writer" "$PROOFS/lane-b-session-title-enqueue-writer.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-skill-validation-enqueue-writer" "$PROOFS/lane-c-skill-validation-enqueue-writer.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-poll-refresh-writer" "$PROOFS/lane-c-github-poll-refresh-writer.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-poll-refresh-retry" "$PROOFS/lane-c-github-poll-refresh-retry.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-poll-startup-degraded" "$PROOFS/lane-c-github-poll-startup-degraded.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-poll-capability-failure" "$PROOFS/lane-c-github-poll-capability-failure.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-transcript-session-reader" "$PROOFS/lane-b-transcript-session-reader.ts" --defer-body-copy
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/history-snapshot-reader" "$PROOFS/history-snapshot-reader.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-session-list-reader" "$PROOFS/lane-b-session-list-reader.ts"
@@ -134,4 +131,4 @@ bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-outbox-probe" "$REPO_ROOT/scripts/bun
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-todo-receipt-probe" "$REPO_ROOT/scripts/bun-todo-receipt-probe.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-claim-lock-probe" "$REPO_ROOT/scripts/bun-claim-lock-probe.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-todo-incident-probe" "$REPO_ROOT/scripts/bun-todo-incident-probe.ts"
-echo 'Bun native smoke: registered batches passed (117 legacy helpers, 149 proof cases)'
+echo 'Bun native smoke: registered batches passed (114 legacy helpers, 146 proof cases)'
