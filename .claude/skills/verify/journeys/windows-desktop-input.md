@@ -22,8 +22,10 @@ Resolve the same running process with the control endpoint absent. Expect
 the endpoint and confirm only a stale process ID reports a missing app.
 
 Check the approved window listing and screenshot. Confirm the tree is
-complete and the Edit field reports enabled and non-password. Click it
-by token and revision, read again and type proof. The test app
+complete and the Edit field reports enabled and non-password. Try right
+and middle clicks and an explicit action. Each must return
+`click_options_unsupported` with no dispatch. Use the same token and
+revision for a plain click, read again and type proof. The test app
 must echo proof. A cancelled call and a call after the todo ends must not
 dispatch. Expect exit zero and
 `Windows grant=matched screenshot=present click=dispatched text=proof ended=refused`.

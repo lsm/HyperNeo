@@ -250,6 +250,11 @@ impl Desktop {
                 return Err("target_unverified");
             }
             reply["class"] = json!(class);
+            if tool == "click"
+                && (args.get("action").is_some() || args.get("button").is_some_and(|button| button != "left"))
+            {
+                return Err("click_options_unsupported");
+            }
             if tool == "get_window_state" && args.get("locate").is_some() {
                 return Err("locate_unsupported");
             }
