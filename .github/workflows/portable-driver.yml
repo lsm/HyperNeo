@@ -7,6 +7,10 @@ on:
       - 'packages/desktop/prepare-portable-driver.sh'
       - 'packages/desktop/tests/portable-driver.sh'
 
+concurrency:
+  group: portable-driver-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 permissions:
   contents: read
 

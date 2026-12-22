@@ -31,7 +31,9 @@ trap 'rm -rf "$work"' EXIT
         echo "cua-driver source SHA-256 mismatch" >&2
         exit 1
     fi
-    tar -xzf source.tgz "cua-$commit/LICENSE.md" "cua-$commit/libs/cua-driver" \
+    # The Linux image fixtures contain a symlink that Git Bash cannot extract.
+    tar -xzf source.tgz --exclude="cua-$commit/libs/images/linux/fixtures" \
+        "cua-$commit/LICENSE.md" "cua-$commit/libs/cua-driver" \
         "cua-$commit/libs/cua" "cua-$commit/libs/images"
     cd "cua-$commit/libs/cua-driver/rust"
     CUA_DRIVER_GIT_SHA="$commit" cargo build --locked --release --target "$target" --target-dir target "${packages[@]}"
