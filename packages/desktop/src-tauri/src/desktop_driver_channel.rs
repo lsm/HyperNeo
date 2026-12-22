@@ -224,14 +224,14 @@ impl Channel {
 
     pub(super) async fn close(&mut self) -> Result<()> {
         self.stream.take();
-        if timeout(Duration::from_secs(2), self.child.wait())
-            .await
-            .is_err()
-        {
-            self.child.start_kill()?;
-            timeout(Duration::from_secs(2), self.child.wait())
-                .await
-                .map_err(|_| "stop_unconfirmed: driver did not exit")??;
+        match timeout(Duration::from_secs(2), self.child.wait()).await {
+            Ok(status) => { status?; }
+            Err(_) => {
+                self.child.start_kill()?;
+                timeout(Duration::from_secs(2), self.child.wait())
+                    .await
+                    .map_err(|_| "stop_unconfirmed: driver did not exit")??;
+            }
         }
         Ok(())
     }

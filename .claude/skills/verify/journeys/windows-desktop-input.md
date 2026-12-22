@@ -28,3 +28,13 @@ Stopping another worker and cancelling the held call must each return within
 two seconds. After the host restarts with the same data directory, retrying
 the stopped worker on its still-live todo must be refused before dispatch.
 Expect `busy stop=confirmed cancel=confirmed restart=refused`.
+
+The Windows staging check runs the release build script with a substitute
+Tauri command. It verifies both target-suffixed executables and checks that
+the bundle includes the daemon, driver, UIA helper and license files.
+On a release build, check that both driver executables are beside the app
+after installation.
+
+The isolated stop probe also holds a click inside a test driver. Stopping
+that worker must close its input pipe and wait for exit before reporting
+success. Expect `active input closed before stop confirmation`.

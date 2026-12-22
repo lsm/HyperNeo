@@ -12,7 +12,7 @@ use std::{
     sync::Mutex,
     time::Duration,
 };
-use tokio::time::{timeout, Instant};
+use tokio::{sync::watch, time::{timeout, timeout_at, Instant}};
 use windows_sys::Win32::{Foundation::CloseHandle, System::Threading::*, UI::WindowsAndMessaging::GetWindowThreadProcessId};
 
 fn identity(args: &Value) -> Option<Value> {
@@ -58,13 +58,15 @@ struct Stops {
 pub(super) struct Desktop {
     root: PathBuf,
     stops: Mutex<Stops>,
+    // The view lock serializes input. Keep its owner published until the child exits.
+    input: watch::Sender<Option<(String, bool)>>,
     // A new observation replaces the last input target. Never share worker tokens across calls.
     view: tokio::sync::Mutex<Option<(Value, Value)>>,
 }
 
 impl Desktop {
     pub(super) fn new(root: PathBuf) -> Self {
-        Self { root, stops: Mutex::default(), view: tokio::sync::Mutex::default() }
+        Self { root, stops: Mutex::default(), input: watch::Sender::default(), view: tokio::sync::Mutex::default() }
     }
 
     // Use the same per-worker stop marker as desktop.status. Never follow a
@@ -141,6 +143,17 @@ impl Desktop {
                 if self.stop(&req.worker).is_err() {
                     return json!({"state":"stop_unconfirmed"});
                 }
+                let mut input = self.input.subscribe();
+                self.input.send_if_modified(|active| {
+                    let Some((owner, cancel)) = active else { return false };
+                    if *owner != req.worker { return false; }
+                    *cancel = true;
+                    true
+                });
+                let idle = input.wait_for(|active| active.as_ref().is_none_or(|(owner, _)| *owner != req.worker));
+                if !matches!(timeout(Duration::from_secs(12), idle).await, Ok(Ok(_))) {
+                    return json!({"state":"stop_unconfirmed"});
+                }
             }
             "status" | "closeEnded" => return stopped,
             "dispatch" | "resolve" => return self.route(&req).await,
@@ -157,6 +170,7 @@ impl Desktop {
 
     async fn route(&self, req: &Request) -> Value {
         let mut reply = json!({"call_id":req.call_id,"decision":"refused","dispatched":false,"bundle_id":null,"class":null});
+        let deadline = Instant::now() + Duration::from_secs(90);
         let mut run = async || -> Result<(), &'static str> {
             if req.action == "dispatch" && !self.live(req) {
                 return Err("desktop_not_enabled");
@@ -219,8 +233,28 @@ impl Desktop {
             if !list && !matches() {
                 return Err("target_mismatch");
             }
-            reply["dispatched"] = json!(true);
-            let result = driver.call(tool, Some(input)).await;
+            let result = if class == "observe" {
+                driver.call(tool, Some(input)).await
+            } else {
+                if self.input.borrow().is_some() { return Err("stop_unconfirmed"); }
+                self.input.send_replace(Some((req.worker.clone(), false)));
+                let mut cancel = self.input.subscribe();
+                // A stop before subscription is covered by the durable marker.
+                if !self.live(req) {
+                    self.input.send_replace(None);
+                    return Err("turn_stopped");
+                }
+                reply["dispatched"] = json!(true);
+                let result = tokio::select! {
+                    biased;
+                    _ = cancel.wait_for(|active| matches!(active, Some((_, true)))) => Err("turn_stopped"),
+                    result = timeout_at(deadline - Duration::from_secs(5), driver.call(tool, Some(input))) =>
+                        result.map_err(|_| "desktop_timeout"),
+                };
+                driver.close().await.map_err(|_| "stop_unconfirmed")?;
+                self.input.send_replace(None);
+                result?
+            };
             reply["dispatched"] = json!(driver.sent);
             let mut body = result.map_err(|_| "driver_error")?;
             if !self.live(req) {
@@ -257,7 +291,7 @@ impl Desktop {
             reply["content"] = body["content"].take();
             Ok(())
         };
-        match timeout(Duration::from_secs(90), run()).await {
+        match timeout_at(deadline, run()).await {
             Ok(Ok(())) => {}
             Ok(Err(reason)) => reply["reason"] = json!(reason),
             Err(_) => reply["reason"] = json!("desktop_timeout"),

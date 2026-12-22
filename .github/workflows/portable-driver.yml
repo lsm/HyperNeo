@@ -5,6 +5,8 @@ on:
     paths:
       - '.github/workflows/portable-driver.yml'
       - 'packages/desktop/prepare-portable-driver.sh'
+      - 'packages/desktop/build-bundle.sh'
+      - 'packages/desktop/windows-driver-bundle.json'
       - 'packages/desktop/tests/portable-driver.sh'
       - 'packages/desktop/tests/portable-control.*'
       - 'packages/desktop/src-tauri/src/desktop_control.rs'
