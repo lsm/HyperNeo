@@ -172,12 +172,40 @@ describe('an unkeyed Claude turn continues the previous turn of its worker', () 
     for (const ref of [codex, hyperneo]) {
       await h.send('a', ref, `in-${ref.id}`);
       await h.turn(ref, `${ref.id}-keyed`, 10, [`in-${ref.id}`]);
-      await h.turn(ref, `${ref.id}-next`, 20);
+      await h.turn(ref, `${ref.id}-next`, 20, ['typed-by-hand']);
     }
     h.finish();
     const read = await h.read();
     expect(read.turns.a).toEqual(['cdx-keyed', 'hn-keyed']);
     expect(read.unattributed['codex-desktop']).toMatchObject({ total: 2, withoutTodo: 1 });
     expect(read.unattributed.hyperneo).toMatchObject({ total: 2, withoutTodo: 1 });
+  });
+
+  test('a Codex turn with no input continues the previous turn, and one with an input does not', async () => {
+    const h = setup();
+    await h.send('a', codex, 'in-a');
+    await h.turn(codex, 'keyed', 10, ['in-a']);
+    await h.turn(codex, 'compaction', 20);
+    await h.turn(codex, 'typed', 30, ['typed-by-hand']);
+    await h.turn(codex, 'compaction-after-typed', 40);
+    await h.turn(codex, 'keyed-again', 50, ['in-a']);
+    await h.turn(codex, 'compaction-again', 60);
+    h.finish();
+    const read = await h.read();
+    expect(read.turns.a).toEqual(['keyed', 'compaction', 'keyed-again', 'compaction-again']);
+    expect(read.unattributed['codex-desktop']).toMatchObject({ total: 6, withoutTodo: 2 });
+  });
+
+  test('a Codex compaction before the window gives the same todo as a wider window', async () => {
+    const h = setup(15);
+    await h.send('a', codex, 'in-a');
+    await h.turn(codex, 'keyed', 10, ['in-a']);
+    await h.turn(codex, 'compaction', 30);
+    h.finish();
+    expect((await h.read()).turns.a).toEqual(['keyed', 'compaction']);
+    expect((await h.read(20)).unattributed['codex-desktop']).toMatchObject({
+      total: 1,
+      withoutTodo: 0,
+    });
   });
 });
