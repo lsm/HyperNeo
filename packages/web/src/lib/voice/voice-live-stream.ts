@@ -7,7 +7,7 @@ import { bytesToBase64 } from '../wav.ts';
 type StreamText = { streamId?: string; text?: string; finalText?: string; isFinal?: boolean };
 type Started = { streamId: string; via?: string };
 
-const VOICE_LIVE_STOP_TIMEOUT_MS = 125_000;
+const VOICE_LIVE_STOP_TIMEOUT_MS = 140_000;
 const MAX_CHUNKS_IN_FLIGHT = 32;
 
 const openVoiceLiveStream = (superpipe({})('voice.live-stream.open') as PipelineAPI)
