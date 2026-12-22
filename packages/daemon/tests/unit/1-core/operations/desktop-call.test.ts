@@ -98,16 +98,16 @@ beforeEach(async () => {
         return;
       }
       requests.push(request);
-      if (request.action === 'planForm') {
-        socket.end(JSON.stringify({ ok: !!onPlan, result: onPlan?.() }) + '\n');
-        return;
-      }
       if (malformedReply !== null) {
         socket.end(`${malformedReply}\n`);
         return;
       }
       if (hostError !== null) {
         socket.end(JSON.stringify({ ok: false, error: hostError }) + '\n');
+        return;
+      }
+      if (request.action === 'planForm') {
+        socket.end(JSON.stringify({ ok: !!onPlan, result: onPlan?.() }) + '\n');
         return;
       }
       socket.end(
