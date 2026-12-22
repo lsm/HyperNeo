@@ -4,6 +4,10 @@ import type {
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { getNextRunAt, latestCronAt } from './cron-utils.ts';
 
+export function ownerOnlySchedule(kind: string) {
+  return kind === 'direct_reminder' || kind === 'goal_journal_check';
+}
+
 export const MIN_EVERY_MS = 60_000;
 
 type Timing = Pick<SessionSchedule, 'cadence' | 'sourceKind' | 'nextRunAt'>;
@@ -16,7 +20,7 @@ export function latestIntervalAt({ cadence, nextRunAt }: Timing, now: number) {
 export function scheduleRunPeriod(schedule: Timing, now: number) {
   if (schedule.cadence.kind === 'once') return schedule.cadence.at;
   const { sourceKind, cadence, nextRunAt } = schedule;
-  if (sourceKind !== 'direct_reminder' || nextRunAt === null || nextRunAt > now) return null;
+  if (!ownerOnlySchedule(sourceKind) || nextRunAt === null || nextRunAt > now) return null;
   if (cadence.kind !== 'cron') return latestIntervalAt(schedule, now);
   if (now - nextRunAt < MIN_EVERY_MS) return nextRunAt;
   const latest = latestCronAt(cadence.cron, cadence.timezone, now);
@@ -31,7 +35,12 @@ export function nextScheduleRun(
   if (cadence.kind === 'once') return Math.max(cadence.at, after);
   return cadence.kind === 'every'
     ? after + cadence.everyMs
-    : getNextRunAt(cadence.cron, cadence.timezone, after, sourceKind === 'direct_reminder');
+    : getNextRunAt(
+        cadence.cron,
+        cadence.timezone,
+        after,
+        sourceKind !== undefined && ownerOnlySchedule(sourceKind)
+      );
 }
 
 export function requireNextRun(

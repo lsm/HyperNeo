@@ -79,6 +79,17 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     )
     .pipe(
       async (schedule: SessionSchedule, job: Job): Promise<Gate<SessionSchedule>> => {
+        if (schedule.sourceKind === 'goal_journal_check') {
+          const outcome = await gatewayFor(scheduler.db).call(
+            sessionScheduleRunWrites,
+            'checkJournal',
+            schedule.id,
+            job.id,
+            job.claimToken,
+            Date.now()
+          );
+          return { reason: { outcome } };
+        }
         if (schedule.sourceKind !== 'direct_reminder') return { value: schedule };
         const result = await gatewayFor(scheduler.db).call(
           sessionScheduleRunWrites,

@@ -15,7 +15,7 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { nextScheduleRun } from './session-schedule-cadence.ts';
+import { nextScheduleRun, ownerOnlySchedule } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -422,7 +422,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         schedules: rows.map((schedule) => ({
           ...schedule,
           sourceLabel:
-            schedule.sourceKind === 'direct_reminder' && schedule.note
+            ownerOnlySchedule(schedule.sourceKind) && schedule.note
               ? reminderTitle(schedule.note)
               : (scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
                 null),

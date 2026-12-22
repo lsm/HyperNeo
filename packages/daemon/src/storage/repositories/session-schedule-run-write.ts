@@ -1,9 +1,12 @@
+import { z } from 'zod';
+import { SessionGoalRepository } from './session-goal-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import {
   latestIntervalAt,
+  ownerOnlySchedule,
   MIN_EVERY_MS,
   nextScheduleRun,
   requireNextRun,
@@ -20,6 +23,32 @@ import { type SessionSchedule, SessionScheduleRepository } from './session-sched
 
 const MAX_BACKOFF_MS = 28_800_000;
 
+const journalKey = z.tuple([z.uuid(), z.uuid()]);
+
+function journalSample(db: Database, schedule: SessionSchedule) {
+  const digest = schedule.factsDigest;
+  const owner = reminderOwner(schedule);
+  if (!owner || owner !== new sessionScheduleProgressReads.Repository(db).directOwner())
+    return { outcome: 'target_gone', digest };
+  let key;
+  try {
+    key = journalKey.parse(JSON.parse(schedule.sourceId));
+  } catch {
+    return { outcome: 'source_gone', digest };
+  }
+  const [goalId] = key;
+  const goals = new SessionGoalRepository(db);
+  try {
+    if (goals.get(goalId)?.ownerSessionId !== owner) return { outcome: 'source_gone', digest };
+    const latest = goals.listJournal(goalId, null, 1)[0];
+    const cursor = JSON.stringify([goalId, latest?.id ?? null]);
+    const outcome = digest === null ? 'checked' : cursor === digest ? 'unchanged' : 'changed';
+    return { outcome, digest: cursor };
+  } catch {
+    return { outcome: 'check_failed', digest };
+  }
+}
+
 type DueJob = Pick<Job, 'id' | 'runAt' | 'claimToken'>;
 
 function nextRunAfter(
@@ -34,7 +63,7 @@ function nextRunAfter(
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, sourceKind } = schedule;
   const anchor =
-    (sourceKind === 'reminder' || sourceKind === 'direct_reminder') && outcome !== 'progress'
+    (sourceKind === 'reminder' || ownerOnlySchedule(sourceKind)) && outcome !== 'progress'
       ? (latestIntervalAt(schedule, now) ?? now)
       : now;
   const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor, schedule.sourceKind);
@@ -136,6 +165,25 @@ export class SessionScheduleRunWriter {
   start(id: string, job: DueJob, now: number): SessionSchedule | null {
     if (!this.schedules.dispatchCurrent(this.jobs, id, job.id, job.claimToken)) return null;
     return startRun(this.schedules, id, job, now);
+  }
+
+  checkJournal(id: string, jobId: string, claimToken: string | null, now: number) {
+    const schedule = this.schedules.get(id);
+    if (
+      !claimToken ||
+      schedule?.sourceKind !== 'goal_journal_check' ||
+      schedule.nextRunAt === null ||
+      schedule.nextRunAt > now ||
+      !this.schedules.dispatchCurrent(this.jobs, id, jobId, claimToken)
+    )
+      return 'superseded';
+    const result =
+      schedule.cadence.kind === 'once'
+        ? { outcome: 'source_gone', digest: schedule.factsDigest }
+        : journalSample(this.db, schedule);
+    if (!this.finish({ schedule, ...result, messageId: null, now }))
+      throw new Error('Journal check lost its claim');
+    return result.outcome;
   }
 
   notify(id: string, jobId: string, claimToken: string | null, now: number) {
@@ -292,6 +340,7 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'progress',
     'remove',
     'notify',
+    'checkJournal',
     'pause',
     'endReminder',
     'resume',

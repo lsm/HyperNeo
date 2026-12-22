@@ -1,3 +1,4 @@
+import { ownerOnlySchedule } from '../../lib/scheduler/session-schedule-cadence.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { SessionSchedule } from '@hyperneo/shared/types/session-schedule';
 import { gatewayFor } from '../db-gateway/db-gateway.ts';
@@ -18,7 +19,7 @@ type Mark = { key: string; at: number } & (
 
 export function reminderOwner({ sourceKind, createdBySession, target }: ScheduleIdentity) {
   const local = target.adapter === 'hyperneo' && target.daemon === undefined;
-  if (sourceKind === 'direct_reminder')
+  if (ownerOnlySchedule(sourceKind))
     return local && createdBySession === target.id && /^neo:[^:\s]+$/.test(target.id)
       ? target.id
       : undefined;
