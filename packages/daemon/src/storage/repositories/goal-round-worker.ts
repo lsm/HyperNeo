@@ -154,11 +154,13 @@ export interface GoalCardQuestion extends GoalQuestion {
   actionable: number;
 }
 
-const CURRENT_QUESTION = `(answered_at IS NOT NULL OR purpose IS NOT 'confirm' OR NOT EXISTS (
+const CURRENT_STANDARD = `NOT EXISTS (
   SELECT 1 FROM goal_rounds r JOIN goal_events e ON e.goal_id = r.goal_id
   WHERE r.id = goal_questions.round_id AND r.goal_id = goal_questions.goal_id
     AND e.seq > r.event_cursor AND e.kind = 'edit' AND json_type(e.detail, '$.doneTest') IS NOT NULL
-))`;
+    AND COALESCE(json_extract(e.detail, '$.revision') > r.observed_revision, e.at >= goal_questions.asked_at)
+)`;
+const CURRENT_QUESTION = `(answered_at IS NOT NULL OR purpose IS NOT 'confirm' OR ${CURRENT_STANDARD})`;
 
 const QUESTION = `SELECT id, goal_id AS goalId, text, asked_at AS askedAt,
   answered_at AS answeredAt, answer, purpose, round_id AS roundId FROM goal_questions`;
@@ -209,9 +211,11 @@ export class GoalRoundRows {
       round && action === 'complete'
         ? (this.db
             .prepare(
-              `SELECT q.id, q.answer, r.event_cursor AS eventCursor, r.measure
-        FROM goal_questions q JOIN goal_rounds r ON r.id = q.round_id AND r.goal_id = q.goal_id
-        WHERE q.goal_id = ? AND q.purpose = 'confirm' ORDER BY r.number DESC LIMIT 1`
+              `SELECT goal_questions.id, CASE WHEN ${CURRENT_STANDARD} THEN answer END AS answer,
+                 r.event_cursor AS eventCursor, r.measure
+               FROM goal_questions JOIN goal_rounds r
+                 ON r.id = goal_questions.round_id AND r.goal_id = goal_questions.goal_id
+               WHERE goal_questions.goal_id = ? AND purpose = 'confirm' ORDER BY r.number DESC LIMIT 1`
             )
             .get(round.goalId) as {
             id: string;
@@ -462,10 +466,10 @@ export class GoalRoundRows {
     return true;
   }
 
-  question(id: string): GoalQuestion | null {
+  question(id: string, view: 'current' | 'answer' = 'current'): GoalQuestion | null {
     return (
       (this.db
-        .prepare(`${QUESTION} WHERE id = ? AND ${CURRENT_QUESTION}`)
+        .prepare(`${QUESTION} WHERE id = ?${view === 'current' ? ` AND ${CURRENT_QUESTION}` : ''}`)
         .get(id) as GoalQuestion | null) ?? null
     );
   }
@@ -512,13 +516,16 @@ export class GoalRoundRows {
     by: string,
     now: number,
     answeredBy?: 'button' | 'chat'
-  ): boolean {
+  ): boolean | 'standard_changed' {
     const stamped = this.db
       .prepare(
         `UPDATE goal_questions SET answered_at = ?, answer = ? WHERE id = ? AND answered_at IS NULL AND ${CURRENT_QUESTION}`
       )
       .run(now, answer, question.id);
-    if (stamped.changes === 0) return false;
+    if (stamped.changes === 0)
+      return question.purpose === 'confirm' && !this.question(question.id)
+        ? 'standard_changed'
+        : false;
     appendGoalEvent(this.db, {
       goalId: question.goalId,
       at: now,

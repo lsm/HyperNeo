@@ -71,8 +71,8 @@ export class GoalRoundRepository {
     return this.gateway.call(goalRoundReads, 'placeFacts', goalId);
   }
 
-  question(id: string) {
-    return this.gateway.call(goalRoundReads, 'question', id);
+  question(...args: Parameters<GoalRoundRows['question']>) {
+    return this.gateway.call(goalRoundReads, 'question', ...args);
   }
 
   questionsSince(goalId: string, since: number) {

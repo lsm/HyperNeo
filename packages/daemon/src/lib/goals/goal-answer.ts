@@ -51,7 +51,7 @@ export function createGoalAnswerOperation({
 }) {
   const answer = (superpipe({})('goal.answer') as PipelineAPI)
     .input(['input', 'caller'])
-    .pipe((input: Input) => rounds.question(input.questionId), 'input', 'question')
+    .pipe((input: Input) => rounds.question(input.questionId, 'answer'), 'input', 'question')
     .pipe((input: Input) => goals.get(input.goalId), 'input', 'goal')
     .pipe(
       (
@@ -69,10 +69,20 @@ export function createGoalAnswerOperation({
     .pipe(
       async (question: GoalQuestion, input: Input, caller: OperationCaller) => {
         const answeredBy = question.purpose === 'confirm' ? input.answeredBy : undefined;
-        if (
-          !(await rounds.answer(question, input.answer, goalActor(caller), Date.now(), answeredBy))
-        )
-          return { accepted: false as const, reason: ANSWERED };
+        const result = await rounds.answer(
+          question,
+          input.answer,
+          goalActor(caller),
+          Date.now(),
+          answeredBy
+        );
+        if (result === 'standard_changed')
+          return {
+            accepted: false as const,
+            reason:
+              'standard_changed: the goal standard changed after this confirmation was requested.',
+          };
+        if (!result) return { accepted: false as const, reason: ANSWERED };
         return { accepted: true as const, questionId: question.id };
       },
       ['outcome', 'input', 'caller'],

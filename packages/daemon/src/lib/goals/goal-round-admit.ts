@@ -71,11 +71,7 @@ function confirmed(
   return (
     !!answer &&
     measure.from.includes(answer.seq) &&
-    !events.some(
-      ({ seq, kind, detail }) =>
-        seq > anchor &&
-        (kind === 'settle' || (kind === 'edit' && Object.hasOwn(detail, 'doneTest')))
-    )
+    !events.some(({ seq, kind }) => seq > anchor && kind === 'settle')
   );
 }
 
