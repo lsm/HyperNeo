@@ -618,7 +618,13 @@ describe('session schedules', () => {
       at - 60000
     );
     const paused = scheduler.pause(row)!;
-    expect(await gatewayFor(db).call(sessionScheduleRunWrites, 'resume', paused, null)).toBeNull();
+    expect(await gatewayFor(db).call(sessionScheduleRunWrites, 'resume', paused, null)).toEqual({
+      overdueAt: at,
+    });
+    expect(await call('schedule.session.resume', { scheduleId: row.id }, human)).toMatchObject({
+      ok: false,
+      overdueAt: at,
+    });
     expect(pending()).toEqual([]);
   });
 

@@ -235,7 +235,7 @@ export class SessionScheduleRunWriter {
     return true;
   }
 
-  resume(observed: SessionSchedule, confirmedAt: number | null): SessionSchedule | null {
+  resume(observed: SessionSchedule, confirmedAt: number | null) {
     const { id } = observed;
     const { schedule, owner, current, reminder } = new sessionScheduleProgressReads.Repository(
       this.db
@@ -253,7 +253,7 @@ export class SessionScheduleRunWriter {
     const now = Date.now();
     const { cadence } = schedule;
     if (reminder && cadence.kind === 'once' && cadence.at <= now && confirmedAt !== cadence.at)
-      return null;
+      return { overdueAt: cadence.at };
     const nextRunAt = requireNextRun(cadence, now, schedule.sourceKind);
     const job = this.jobs.enqueue({
       queue: SESSION_SCHEDULE_FIRE,

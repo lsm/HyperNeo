@@ -449,48 +449,34 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .endAsync('outcome');
   const resume = byId(superpipe({})('schedule.session.resume'), 'paused')
     .pipe(
-      (schedule: SessionSchedule, input: z.infer<typeof Resume>, caller: OperationCaller) => {
-        const now = Date.now();
-        const { cadence } = schedule;
-        if (
-          (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder') &&
-          cadence.kind === 'once' &&
-          cadence.at <= now
-        ) {
-          if (!isLocalUser(caller))
-            return fail('overdue: only the local user can confirm this reminder.');
-          if (input.confirmOverdueAt === cadence.at)
-            return { value: { schedule, confirmedAt: cadence.at } };
-          return {
-            reason: {
-              ok: false as const,
-              reason: 'overdue: confirm this reminder before resuming.',
-              overdueAt: cadence.at,
-            },
-          };
-        }
-        return { value: { schedule, confirmedAt: null } };
-      },
-      ['outcome', 'input', 'caller'],
-      'result:outcome'
+      (input: z.infer<typeof Resume>, caller: OperationCaller) =>
+        isLocalUser(caller) &&
+        input.confirmOverdueAt !== undefined &&
+        input.confirmOverdueAt <= Date.now()
+          ? input.confirmOverdueAt
+          : null,
+      ['input', 'caller'],
+      'confirmedAt'
     )
     .pipe(
-      async ({
-        schedule,
-        confirmedAt,
-      }: {
-        schedule: SessionSchedule;
-        confirmedAt: number | null;
-      }) => {
-        const resumed = await gatewayFor(scheduler.db).call(
-          sessionScheduleRunWrites,
-          'resume',
-          schedule,
-          confirmedAt
-        );
-        return resumed ? { ok: true as const, schedule: resumed } : BUSY;
+      (schedule: SessionSchedule, confirmedAt: number | null) =>
+        gatewayFor(scheduler.db).call(sessionScheduleRunWrites, 'resume', schedule, confirmedAt),
+      ['outcome', 'confirmedAt'],
+      'resumed'
+    )
+    .pipe(
+      (resumed: SessionSchedule | { overdueAt: number } | null, caller: OperationCaller) => {
+        if (!resumed) return BUSY;
+        if (!('overdueAt' in resumed)) return { ok: true as const, schedule: resumed };
+        if (!isLocalUser(caller))
+          return fail('overdue: only the local user can confirm this reminder.').reason;
+        return {
+          ok: false as const,
+          reason: 'overdue: confirm this reminder before resuming.',
+          overdueAt: resumed.overdueAt,
+        };
       },
-      'outcome',
+      ['resumed', 'caller'],
       'outcome'
     )
     .endAsync('outcome');
