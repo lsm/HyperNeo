@@ -11,7 +11,11 @@ import {
   WORKTREE_UNSAVED,
 } from '../../../../src/lib/drivers/work-placement.ts';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox.ts';
-import type { WorkAdapter, WorkRef } from '../../../../src/lib/drivers/types.ts';
+import {
+  DESKTOP_STARTER_NOT_RUNNING,
+  type WorkAdapter,
+  type WorkRef,
+} from '../../../../src/lib/drivers/types.ts';
 import type { NeoDriverTarget } from '../../../../src/lib/neo/driver-work.ts';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
@@ -1356,6 +1360,25 @@ describe('neo todo runner refresh reports a pending release', () => {
       expect(h.notices[0]).toContain('busy');
     } finally {
       clock.mockRestore();
+      h.db.close();
+    }
+  });
+
+  test('tells Neo at once, and only once, that no Desktop starter is running', async () => {
+    const h = setup();
+    try {
+      const todo = h.add(started);
+      await h.finishTodo(todo);
+      h.setArchive(() => ({
+        ok: false,
+        reason: 'not_delivered',
+        detail: DESKTOP_STARTER_NOT_RUNNING,
+      }));
+      await h.refresh();
+      await h.refresh();
+      expect(h.notices).toHaveLength(1);
+      expect(h.notices[0]).toContain('send the HyperNeo starter in Claude Desktop one word');
+    } finally {
       h.db.close();
     }
   });

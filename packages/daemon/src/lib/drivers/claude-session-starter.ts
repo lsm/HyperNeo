@@ -13,7 +13,7 @@ import {
 import { DESKTOP_SESSION_SERVER, requireDesktopSendAllowed } from './claude-helper-permissions.ts';
 import { writeAtomic } from './claude-native-writes.ts';
 import { createHelper, starterNotRunning } from './claude-remote-control.ts';
-import type { Rejected } from './types.ts';
+import { DESKTOP_STARTER_NOT_RUNNING, type Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -59,10 +59,7 @@ const knownStarters = (records: readonly ClaudeDesktopRecord[], folder: string) 
     .flatMap((record) => (isStarterRecord(record, folder) ? [record.cliSessionId] : []));
 
 const starterStopped = (): Rejected & { [starterNotRunning]?: true } => ({
-  ...reject(
-    'not_delivered',
-    'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.'
-  ),
+  ...reject('not_delivered', DESKTOP_STARTER_NOT_RUNNING),
   [starterNotRunning]: true,
 });
 
