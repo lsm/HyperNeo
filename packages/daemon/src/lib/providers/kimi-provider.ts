@@ -2,7 +2,6 @@ import { getProviderConfig } from '../config-file.ts';
 import type { ModelInfo, ThinkingEffort } from '@hyperneo/shared';
 import { THINKING_EFFORTS } from '@hyperneo/shared';
 import type {
-  CuratedModel,
   ListRemoteModelsOptions,
   ModelTier,
   Provider,
@@ -13,9 +12,9 @@ import type {
   ProviderUsageResult,
   UsageWindow,
 } from '@hyperneo/shared/provider';
-import { ApiKeyProvider } from './shared/api-key-provider.ts';
+import { CuratedModelsProvider } from './shared/curated-models-provider.ts';
 import { buildModelListUrl, fetchRemoteModelList } from './shared/model-list.js';
-import { ProviderDiscoveryCache, providerDiscoveryFingerprint } from './shared/discovery-cache.js';
+import { providerDiscoveryFingerprint } from './shared/discovery-cache.js';
 import { PROVIDER_REQUEST_TIMEOUT_MS } from './shared/request-timeout.ts';
 
 function normalizeBaseUrl(url: string): string {
@@ -50,6 +49,56 @@ export function resolveKimiRegion(region: unknown): KimiRegion {
     }
   }
   return 'china';
+}
+
+type KimiRoute = { id: string; coding: string; platform: string };
+
+const K31_PRO_HIGHSPEED = sameRoute('kimi-k3.1-pro-highspeed');
+const K31_PRO = sameRoute('kimi-k3.1-pro');
+const K3_256K = { id: 'k3-256k', coding: 'k3-256k', platform: 'kimi-k3-256k' };
+const K3 = { id: 'kimi-k3[1m]', coding: 'k3', platform: 'kimi-k3' };
+const K27_HIGHSPEED = {
+  id: 'kimi-k2.7-code-highspeed',
+  coding: 'kimi-for-coding-highspeed',
+  platform: 'kimi-k2.7-code-highspeed',
+};
+const K27 = { id: 'kimi-k2.7-code', coding: 'kimi-for-coding', platform: 'kimi-k2.7-code' };
+const K28_PREVIEW = { ...K27, id: 'kimi-for-coding' };
+
+const KIMI_ROUTES = new Map<string, KimiRoute>([
+  ['k3.1-pro-highspeed', K31_PRO_HIGHSPEED],
+  ['kimi-k3.1-highspeed', K31_PRO_HIGHSPEED],
+  ['kimi-k3.1-pro-highspeed', K31_PRO_HIGHSPEED],
+  ['moonshot-k3.1-pro-highspeed', K31_PRO_HIGHSPEED],
+  ['k3.1', K31_PRO],
+  ['k3.1-pro', K31_PRO],
+  ['kimi-k3.1', K31_PRO],
+  ['kimi-k3.1-pro', K31_PRO],
+  ['moonshot-k3.1', K31_PRO],
+  ['moonshot-k3.1-pro', K31_PRO],
+  ['k3-256k', K3_256K],
+  ['kimi-k3-256k', K3_256K],
+  ['moonshot-k3-256k', K3_256K],
+  ['k3', K3],
+  ['kimi-k3', K3],
+  ['moonshot-k3', K3],
+  ['kimi-k2.7-code-highspeed', K27_HIGHSPEED],
+  ['kimi-for-coding-highspeed', K27_HIGHSPEED],
+  ['kimi-k2.7-code', K27],
+  ['kimi', K28_PREVIEW],
+  ['kimi-for-coding', K28_PREVIEW],
+]);
+
+function sameRoute(id: string): KimiRoute {
+  return { id, coding: id, platform: id };
+}
+
+function parseUrl(url: string): URL | null {
+  try {
+    return new URL(normalizeBaseUrl(url).toLowerCase());
+  } catch {
+    return null;
+  }
 }
 
 type UsageRecord = Record<string, unknown>;
@@ -154,7 +203,7 @@ function parseKimiUsageWindows(payload: unknown): UsageWindow[] {
   return windows.filter((window): window is UsageWindow => window !== null);
 }
 
-export class KimiProvider extends ApiKeyProvider implements Provider {
+export class KimiProvider extends CuratedModelsProvider implements Provider {
   readonly id = 'kimi';
   readonly displayName = 'Kimi (Moonshot AI)';
   protected readonly missingKeyMessage =
@@ -297,9 +346,6 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
   ];
 
   private defaultRegion: KimiRegion = 'china';
-  private curatedModels: CuratedModel[] | undefined;
-
-  private readonly discoveryCache = new ProviderDiscoveryCache();
 
   constructor(
     env: NodeJS.ProcessEnv = process.env,
@@ -319,10 +365,6 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
       this.discoveryCache.clear();
     }
     this.defaultRegion = region;
-  }
-
-  clearModelCache(): void {
-    this.discoveryCache.clear();
   }
 
   getDefaultRegion(): KimiRegion {
@@ -353,59 +395,30 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
   }
 
   static isKimiK3Model(modelId: string): boolean {
-    const id = KimiProvider.normalizeKimiModelId(modelId);
-    return (
-      id === 'k3' ||
-      id === 'kimi-k3' ||
-      id === 'moonshot-k3' ||
-      id === 'k3.1' ||
-      id === 'kimi-k3.1' ||
-      id === 'moonshot-k3.1' ||
-      id.startsWith('k3-') ||
-      id.startsWith('kimi-k3-') ||
-      id.startsWith('moonshot-k3-') ||
-      id.startsWith('k3.1-') ||
-      id.startsWith('kimi-k3.1-') ||
-      id.startsWith('moonshot-k3.1-')
+    return /^(?:kimi-|moonshot-)?k3(?:\.1)?(?:-|$)/.test(
+      KimiProvider.normalizeKimiModelId(modelId)
     );
   }
 
   static isKimiK3OneMModel(modelId: string): boolean {
-    const id = KimiProvider.normalizeKimiModelId(modelId);
     return (
       KimiProvider.isKimiK3Model(modelId) &&
-      id !== 'k3-256k' &&
-      id !== 'kimi-k3-256k' &&
-      !id.startsWith('moonshot-k3-256k')
+      !/^(?:(?:kimi-)?k3-256k$|moonshot-k3-256k)/.test(KimiProvider.normalizeKimiModelId(modelId))
     );
   }
 
   static isKimiK2Point8PreviewModel(modelId: string): boolean {
-    const id = KimiProvider.normalizeKimiModelId(modelId);
-    return id === 'kimi' || id === 'kimi-for-coding';
+    return KIMI_ROUTES.get(KimiProvider.normalizeKimiModelId(modelId)) === K28_PREVIEW;
   }
 
   static isKimiK2Point7Model(modelId: string): boolean {
-    const id = KimiProvider.normalizeKimiModelId(modelId);
-    if (KimiProvider.isKimiK3Model(modelId)) return false;
-    return (
-      id === 'kimi-k2.7-code' ||
-      id === 'kimi-k2.7-code-highspeed' ||
-      id === 'kimi-for-coding-highspeed'
-    );
+    const route = KIMI_ROUTES.get(KimiProvider.normalizeKimiModelId(modelId));
+    return route === K27 || route === K27_HIGHSPEED;
   }
 
   private static isDiscoveredKimiModelId(modelId: string): boolean {
     const id = KimiProvider.normalizeKimiModelId(modelId);
-    if (id.includes(':')) return false;
-    return (
-      id === 'kimi' ||
-      id === 'k3' ||
-      id.startsWith('kimi-') ||
-      id.startsWith('moonshot-') ||
-      id.startsWith('k3-') ||
-      id.startsWith('k3.1-')
-    );
+    return !id.includes(':') && /^(?:(?:kimi|k3)(?:-|$)|moonshot-|k3\.1-)/.test(id);
   }
 
   static isCapacityTaggedModelId(modelId: string): boolean {
@@ -423,92 +436,54 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     modelId: string
   ): { type: 'enabled'; budgetTokens: 16000 } | { type: 'disabled' } | undefined {
     if (KimiProvider.isKimiK3Model(modelId)) return undefined;
-    if (KimiProvider.isKimiK2Point8PreviewModel(modelId)) {
-      return { type: 'enabled', budgetTokens: 16_000 };
-    }
-    if (KimiProvider.isKimiK2Point7Model(modelId)) {
+    if (
+      KimiProvider.isKimiK2Point8PreviewModel(modelId) ||
+      KimiProvider.isKimiK2Point7Model(modelId)
+    ) {
       return { type: 'enabled', budgetTokens: 16_000 };
     }
     return { type: 'disabled' };
   }
 
   static resolveRegionFromBaseUrl(baseUrl: string): KimiRegion | undefined {
-    const normalized = normalizeBaseUrl(baseUrl).toLowerCase();
-    try {
-      const host = new URL(normalized).host;
-      if (host === 'api.moonshot.ai') {
-        return 'global';
-      }
-      if (host === 'api.moonshot.cn' || host === 'api.kimi.com') {
-        return 'china';
-      }
-    } catch {}
-    if (
-      normalized === KIMI_REGION_ENDPOINTS.global.anthropicBaseUrl.toLowerCase() ||
-      normalized === KIMI_REGION_ENDPOINTS.global.openAiBaseUrl.toLowerCase()
-    ) {
-      return 'global';
-    }
-    if (
-      normalized === KIMI_REGION_ENDPOINTS.china.anthropicBaseUrl.toLowerCase() ||
-      normalized === KIMI_REGION_ENDPOINTS.china.openAiBaseUrl.toLowerCase()
-    ) {
-      return 'china';
-    }
-    return undefined;
+    const host = parseUrl(baseUrl)?.host;
+    if (host === 'api.moonshot.ai') return 'global';
+    return host === 'api.moonshot.cn' || host === 'api.kimi.com' ? 'china' : undefined;
   }
 
-  private static isLegacyKimiCodeEndpoint(baseUrl: string): boolean {
-    const normalized = normalizeBaseUrl(baseUrl).toLowerCase();
-    try {
-      const url = new URL(normalized);
-      return url.host === 'api.kimi.com' && url.pathname.startsWith('/coding');
-    } catch {
-      return false;
-    }
-  }
-
-  private static isModernMoonshotOpenPlatformEndpoint(baseUrl: string): boolean {
-    const normalized = normalizeBaseUrl(baseUrl).toLowerCase();
-    try {
-      const host = new URL(normalized).host;
-      return host === 'api.moonshot.ai' || host === 'api.moonshot.cn';
-    } catch {
-      return false;
-    }
+  private static servesCodingModelIds(baseUrl: string, region: KimiRegion): boolean {
+    const url = parseUrl(baseUrl);
+    if (url?.host === 'api.moonshot.ai' || url?.host === 'api.moonshot.cn') return false;
+    return (
+      region !== 'global' || (url?.host === 'api.kimi.com' && url.pathname.startsWith('/coding'))
+    );
   }
 
   protected envApiKey(): string | undefined {
     return this.env.KIMI_API_KEY?.trim() || this.env.MOONSHOT_API_KEY?.trim();
   }
 
-  private resolveEffectiveRegion(): KimiRegion {
-    const { kimiRegion: explicitRegion, kimiBaseUrl: configuredBaseUrl } = getProviderConfig(
-      this.env
+  private resolveEndpoint(sessionConfig?: ProviderSessionConfig) {
+    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
+    const explicitRegion = sessionConfig?.region ?? kimiRegion;
+    const region = explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion;
+    const baseUrl = normalizeBaseUrl(
+      sessionConfig?.baseUrl || kimiBaseUrl || KimiProvider.getBaseUrlForRegion(region)
     );
-    if (explicitRegion) return resolveKimiRegion(explicitRegion);
-    if (configuredBaseUrl) {
-      return (
-        KimiProvider.resolveRegionFromBaseUrl(normalizeBaseUrl(configuredBaseUrl)) ??
-        this.defaultRegion
-      );
-    }
-    return this.defaultRegion;
+    const servingRegion = explicitRegion
+      ? region
+      : (KimiProvider.resolveRegionFromBaseUrl(baseUrl) ?? region);
+    return { baseUrl, region, servingRegion };
   }
 
   async getModels(): Promise<ModelInfo[]> {
     const apiKey = this.getApiKey();
     if (!apiKey) return [];
-    const { kimiRegion: explicitRegion, kimiBaseUrl } = getProviderConfig(this.env);
-    const regionBaseUrl = KimiProvider.getBaseUrlForRegion(
-      explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion
-    );
-    const baseUrl = normalizeBaseUrl(kimiBaseUrl || regionBaseUrl);
-    const region = this.resolveEffectiveRegion();
+    const { baseUrl, servingRegion } = this.resolveEndpoint();
     const probeModelId = KimiProvider.resolveUpstreamModelId(
-      KimiProvider.getModelIdForRegion(region),
+      KimiProvider.getModelIdForRegion(servingRegion),
       baseUrl,
-      region
+      servingRegion
     );
     await this.verifyCredentials(
       {
@@ -519,20 +494,14 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
       },
       'Kimi'
     );
-    let models: ModelInfo[];
-    try {
-      const discovered = await this.listRemoteModels({ discoveryOnly: true });
-      models = discovered.length
-        ? this.forServingRegion(discovered)
-        : this.forServingRegion(this.mergeCuratedModels(KimiProvider.KNOWN_MODELS));
-    } catch {
-      models = this.forServingRegion(this.mergeCuratedModels(KimiProvider.KNOWN_MODELS));
-    }
-    return models;
+    const discovered = await this.listRemoteModels({ discoveryOnly: true }).catch(() => []);
+    return this.forServingRegion(
+      discovered.length ? discovered : this.mergeCuratedModels(KimiProvider.KNOWN_MODELS)
+    );
   }
 
   async getUsage(): Promise<ProviderUsageResult> {
-    if (this.resolveEffectiveRegion() === 'global') {
+    if (this.resolveEndpoint().servingRegion === 'global') {
       return { supported: false, provider: this.id, reason: 'not_supported' };
     }
     const apiKey = this.getApiKey();
@@ -566,24 +535,13 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     };
   }
 
-  setCuratedModels(models: CuratedModel[] | undefined): void {
-    this.curatedModels = models;
-  }
-
-  isCuratedModelVisible(modelId: string): boolean {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    return !discovered?.length || discovered.some((model) => model.id === modelId);
-  }
-
   getServedModels(): ModelInfo[] {
     return this.forServingRegion(KimiProvider.MODELS);
   }
 
   getCachedModels(): ModelInfo[] | null {
-    const discovered = this.discoveryCache.get(this.discoveryFingerprint());
-    if (discovered?.length) return this.forServingRegion(discovered);
-    if (!this.curatedModels?.length) return null;
-    return this.forServingRegion(this.mergeCuratedModels(KimiProvider.KNOWN_MODELS));
+    const models = this.cachedModels(KimiProvider.KNOWN_MODELS);
+    return models && this.forServingRegion(models);
   }
 
   private static k2Point7Profile<T extends ModelInfo>(model: T): T {
@@ -606,21 +564,6 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     );
   }
 
-  private mergeCuratedModels(models: ModelInfo[]): ModelInfo[] {
-    if (!this.curatedModels?.length) return models;
-    const merged = [...models];
-    const present = new Set(merged.map((model) => model.id));
-    for (const curated of this.curatedModels) {
-      if (!this.ownsModel(curated.id)) continue;
-      const info = this.toRemoteModelInfo({ id: curated.id, name: curated.name });
-      if (info && !present.has(info.id)) {
-        merged.push(info);
-        present.add(info.id);
-      }
-    }
-    return merged;
-  }
-
   getDiscoveryEndpointFingerprint(discoveryBaseUrl?: string): string {
     const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
     const explicitBaseUrl = discoveryBaseUrl ?? kimiBaseUrl;
@@ -630,7 +573,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     });
   }
 
-  private discoveryFingerprint(): string {
+  protected discoveryFingerprint(): string {
     return providerDiscoveryFingerprint({
       region: getProviderConfig(this.env).kimiRegion ?? this.defaultRegion,
       baseUrl: this.resolveModelListBaseUrl(),
@@ -674,23 +617,8 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
   }
 
   ownsModel(modelId: string): boolean {
-    const id = KimiProvider.normalizeKimiModelId(modelId);
-    if (id.includes(':')) return false;
     return (
-      id === 'kimi' ||
-      id === 'k3' ||
-      id === 'k3.1' ||
-      id === 'kimi-k3' ||
-      id === 'k3-256k' ||
-      id === 'kimi-k3-256k' ||
-      id === 'kimi-k3.1' ||
-      id === 'kimi-k3.1-pro' ||
-      id === 'kimi-k3.1-pro-highspeed' ||
-      id === 'kimi-for-coding' ||
-      id === 'kimi-k2.7-code' ||
-      id === 'kimi-k2.7-code-highspeed' ||
-      id === 'kimi-for-coding-highspeed' ||
-      id.startsWith('moonshot-') ||
+      KimiProvider.normalizeKimiModelId(modelId) === 'k3.1' ||
       KimiProvider.isDiscoveredKimiModelId(modelId)
     );
   }
@@ -701,12 +629,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
 
   getRoutedModelId(modelId: string, sessionConfig?: ProviderSessionConfig): string {
     if (!this.ownsModel(modelId)) return modelId;
-    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
-    const explicitRegion = sessionConfig?.region ?? kimiRegion;
-    const region = explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion;
-    const baseUrl = normalizeBaseUrl(
-      sessionConfig?.baseUrl || kimiBaseUrl || KimiProvider.getBaseUrlForRegion(region)
-    );
+    const { baseUrl, region } = this.resolveEndpoint(sessionConfig);
     return KimiProvider.resolveUpstreamModelId(modelId, baseUrl, region);
   }
 
@@ -751,124 +674,42 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     return undefined;
   }
 
-  private static canonicalizeModelId(modelId: string): string {
+  private static routeOf(modelId: string): KimiRoute | undefined {
     const id = KimiProvider.normalizeKimiModelId(modelId);
-    if (
-      id === 'k3.1-pro-highspeed' ||
-      id === 'kimi-k3.1-highspeed' ||
-      id === 'kimi-k3.1-pro-highspeed' ||
-      id === 'moonshot-k3.1-pro-highspeed'
-    ) {
-      return 'kimi-k3.1-pro-highspeed';
+    const route = KIMI_ROUTES.get(id);
+    if (route) {
+      const isK3 = KimiProvider.isKimiK3Model(modelId);
+      return isK3 || !KimiProvider.hasOneMContextSuffix(modelId) ? route : undefined;
     }
-    if (
-      id === 'k3.1' ||
-      id === 'k3.1-pro' ||
-      id === 'kimi-k3.1' ||
-      id === 'kimi-k3.1-pro' ||
-      id === 'moonshot-k3.1' ||
-      id === 'moonshot-k3.1-pro'
-    ) {
-      return 'kimi-k3.1-pro';
-    }
-    if (
-      id === 'k3-256k' ||
-      id === 'kimi-k3-256k' ||
-      id === 'moonshot-k3-256k' ||
-      id.startsWith('moonshot-k3-256k-')
-    ) {
-      return 'k3-256k';
-    }
-    if (
-      id === 'k3' ||
-      id === 'kimi-k3' ||
-      id === 'moonshot-k3' ||
-      (id.startsWith('moonshot-k3-') && !KimiProvider.isCapacityTaggedModelId(modelId))
-    ) {
-      return 'kimi-k3[1m]';
-    }
-    if (KimiProvider.hasOneMContextSuffix(modelId)) return modelId;
-    if (id === 'kimi-k2.7-code-highspeed' || id === 'kimi-for-coding-highspeed')
-      return 'kimi-k2.7-code-highspeed';
-    if (id === 'kimi-k2.7-code') return 'kimi-k2.7-code';
-    if (id === 'kimi' || id === 'kimi-for-coding') return 'kimi-for-coding';
-    return modelId;
+    if (id.startsWith('moonshot-k3-256k-')) return K3_256K;
+    return id.startsWith('moonshot-k3-') && !KimiProvider.isCapacityTaggedModelId(modelId)
+      ? K3
+      : undefined;
+  }
+
+  private static canonicalizeModelId(modelId: string): string {
+    return KimiProvider.routeOf(modelId)?.id ?? modelId;
   }
 
   private static resolveUpstreamModelId(
     modelId: string,
-    baseUrl?: string,
-    region?: KimiRegion
+    baseUrl: string,
+    region: KimiRegion
   ): string {
-    const id = KimiProvider.normalizeKimiModelId(modelId);
-    const oneM = KimiProvider.hasOneMContextSuffix(modelId);
-    let useLegacy = false;
-    if (baseUrl) {
-      if (KimiProvider.isModernMoonshotOpenPlatformEndpoint(baseUrl)) {
-        useLegacy = false;
-      } else if (KimiProvider.isLegacyKimiCodeEndpoint(baseUrl)) {
-        useLegacy = true;
-      } else {
-        useLegacy = region !== 'global';
-      }
-    } else {
-      useLegacy = region !== 'global';
-    }
-    if (
-      id === 'k3.1-pro-highspeed' ||
-      id === 'kimi-k3.1-highspeed' ||
-      id === 'kimi-k3.1-pro-highspeed' ||
-      id === 'moonshot-k3.1-pro-highspeed'
-    ) {
-      return 'kimi-k3.1-pro-highspeed';
-    }
-    if (
-      id === 'k3.1' ||
-      id === 'k3.1-pro' ||
-      id === 'kimi-k3.1' ||
-      id === 'kimi-k3.1-pro' ||
-      id === 'moonshot-k3.1' ||
-      id === 'moonshot-k3.1-pro'
-    ) {
-      return 'kimi-k3.1-pro';
-    }
-    if (
-      id === 'k3-256k' ||
-      id === 'kimi-k3-256k' ||
-      id === 'moonshot-k3-256k' ||
-      id.startsWith('moonshot-k3-256k-')
-    ) {
-      return useLegacy ? 'k3-256k' : 'kimi-k3-256k';
-    }
-    if (
-      id === 'k3' ||
-      id === 'kimi-k3' ||
-      id === 'moonshot-k3' ||
-      (id.startsWith('moonshot-k3-') && !KimiProvider.isCapacityTaggedModelId(modelId))
-    ) {
-      return (useLegacy ? 'k3' : 'kimi-k3') + (oneM ? '[1m]' : '');
-    }
-    if (oneM && KimiProvider.isDiscoveredKimiModelId(modelId)) {
-      return modelId;
-    }
-    if (id === 'kimi-k2.7-code-highspeed' || id === 'kimi-for-coding-highspeed') {
-      return useLegacy ? 'kimi-for-coding-highspeed' : 'kimi-k2.7-code-highspeed';
-    }
-    if (id === 'kimi-k2.7-code' || id === 'kimi' || id === 'kimi-for-coding') {
-      return useLegacy ? 'kimi-for-coding' : 'kimi-k2.7-code';
-    }
-    if (KimiProvider.isDiscoveredKimiModelId(modelId)) {
-      return modelId;
-    }
-    return useLegacy ? 'kimi-for-coding' : 'kimi-k2.7-code';
+    const route = KimiProvider.routeOf(modelId);
+    if (!route && KimiProvider.isDiscoveredKimiModelId(modelId)) return modelId;
+    const { coding, platform } = route ?? K27;
+    const upstream = KimiProvider.servesCodingModelIds(baseUrl, region) ? coding : platform;
+    return route === K3 && KimiProvider.hasOneMContextSuffix(modelId)
+      ? `${upstream}[1m]`
+      : upstream;
   }
 
   static resolveContextWindow(modelId: string): number {
-    const canonical = KimiProvider.canonicalizeModelId(modelId);
-    const normalized = KimiProvider.normalizeKimiModelId(canonical);
-    if (normalized === 'k3-256k' || normalized === 'kimi-k3-256k') return 262_144;
-    if (normalized === 'kimi-for-coding') return 1_048_576;
+    const normalized = KimiProvider.normalizeKimiModelId(KimiProvider.canonicalizeModelId(modelId));
+    if (normalized === 'k3-256k') return 262_144;
     if (
+      normalized === 'kimi-for-coding' ||
       normalized === 'kimi-k3' ||
       normalized === 'kimi-k3.1-pro' ||
       normalized === 'kimi-k3.1-pro-highspeed' ||
@@ -887,13 +728,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
       throw new Error('Kimi API key not configured. Set KIMI_API_KEY or MOONSHOT_API_KEY.');
     }
 
-    const { kimiRegion, kimiBaseUrl } = getProviderConfig(this.env);
-    const explicitRegion = sessionConfig?.region ?? kimiRegion;
-    const regionBaseUrl = KimiProvider.getBaseUrlForRegion(
-      explicitRegion ? resolveKimiRegion(explicitRegion) : this.defaultRegion
-    );
-    const baseUrl = normalizeBaseUrl(sessionConfig?.baseUrl || kimiBaseUrl || regionBaseUrl);
-
+    const { baseUrl, servingRegion } = this.resolveEndpoint(sessionConfig);
     if (baseUrl.endsWith('/v1')) {
       throw new Error(
         `Kimi base URL ${baseUrl} appears to be a Moonshot OpenAI-compatible /v1 endpoint. ` +
@@ -901,11 +736,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
       );
     }
 
-    const effectiveRegion = explicitRegion
-      ? resolveKimiRegion(explicitRegion)
-      : (KimiProvider.resolveRegionFromBaseUrl(baseUrl) ?? this.defaultRegion);
-
-    const routingModelId = KimiProvider.resolveUpstreamModelId(_modelId, baseUrl, effectiveRegion);
+    const routingModelId = KimiProvider.resolveUpstreamModelId(_modelId, baseUrl, servingRegion);
     const contextWindow = KimiProvider.resolveContextWindow(
       this.ownsModel(_modelId) ? routingModelId : _modelId
     );
@@ -959,7 +790,7 @@ export class KimiProvider extends ApiKeyProvider implements Provider {
     return KimiProvider.getOpenAiBaseUrlForRegion(region);
   }
 
-  private toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo | null {
+  protected toRemoteModelInfo(model: { id: string; name?: string }): ModelInfo | null {
     const normalized = KimiProvider.normalizeKimiModelId(model.id);
     const exactMatch = KimiProvider.KNOWN_MODELS.find((candidate) => {
       const identifiers = [
