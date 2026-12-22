@@ -548,6 +548,21 @@ describe('neoPlanCheckBrief', () => {
   });
 });
 
+describe('neoPlanCheckBrief coverage rule', () => {
+  test('tells the checker to judge step coverage, not step progress', () => {
+    const h = setup();
+    const step = h.store.addTodo(
+      'todo-slice-5',
+      h.ask.id,
+      { ...draft, title: 'Slice 5', dependsOn: [h.plan.id] },
+      2
+    );
+    const brief = neoPlanCheckBrief(h.plan, [step], 'implementation', 'Check coverage.', []);
+    expect(brief).toContain('Judge only coverage');
+    expect(brief).toContain('never fail a step for unfinished work or an open or missing PR');
+  });
+});
+
 describe('withPlanCheckSender', () => {
   test.each([
     {
