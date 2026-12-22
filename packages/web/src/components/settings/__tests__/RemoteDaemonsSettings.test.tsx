@@ -29,19 +29,29 @@ interface Invocation {
   input: unknown;
 }
 
-function invocations(): Invocation[] {
+function attachmentInvocations(): Invocation[] {
   return mockRequest.mock.calls
     .filter(([method]) => method === 'operation.invoke')
-    .map(([, params]) => params as Invocation);
+    .map(([, params]) => params as Invocation)
+    .filter(({ name }) => name !== 'daemon.relay');
 }
 
 function attached(daemonId: string, url: string) {
   return { daemonId, url, addressExample: `daemon:${daemonId}::session:<sessionId>` };
 }
 
+function mockDaemonOperations(respond: (params: Invocation) => unknown) {
+  mockRequest.mockImplementation(async (_method: string, params: Invocation) => {
+    if (params.name === 'daemon.relay') {
+      return { kind: 'status', state: 'signed-out', local: true };
+    }
+    return respond(params);
+  });
+}
+
 function respondWith(listPages: Array<ReturnType<typeof attached>[]>) {
   let listCall = 0;
-  mockRequest.mockImplementation(async (_method: string, params: Invocation) => {
+  mockDaemonOperations((params) => {
     if (params.name === 'daemon.list') {
       const daemons = listPages[Math.min(listCall, listPages.length - 1)] ?? [];
       listCall += 1;
@@ -95,7 +105,12 @@ describe('RemoteDaemonsSettings', () => {
     expect(screen.getByText('ws://127.0.0.1:9/ws')).toBeTruthy();
     expect(screen.getByText('c')).toBeTruthy();
     expect(screen.getByText('daemon:c::session:<sessionId>')).toBeTruthy();
-    expect(invocations()[0]).toEqual({ name: 'daemon.list', input: {} });
+    expect(screen.getByRole('status').textContent).toBe('Not signed in');
+    expect(mockRequest).toHaveBeenCalledWith('operation.invoke', {
+      name: 'daemon.relay',
+      input: { action: 'status' },
+    });
+    expect(attachmentInvocations()[0]).toEqual({ name: 'daemon.list', input: {} });
   });
 
   it('says that attachments are restored after a daemon restart', async () => {
@@ -117,7 +132,7 @@ describe('RemoteDaemonsSettings', () => {
     fireEvent.click(screen.getByText('Attach'));
 
     await waitFor(() => expect(screen.getByText('staging')).toBeTruthy());
-    expect(invocations()[1]).toEqual({
+    expect(attachmentInvocations()[1]).toEqual({
       name: 'daemon.attach',
       input: { daemonId: 'staging', url: 'ws://staging.test:8484/ws' },
     });
@@ -134,7 +149,7 @@ describe('RemoteDaemonsSettings', () => {
     });
     fireEvent.click(screen.getByText('Attach'));
     await waitFor(() => expect(mockToastSuccess).toHaveBeenCalled());
-    expect(invocations()[1]).toEqual({
+    expect(attachmentInvocations()[1]).toEqual({
       name: 'daemon.attach',
       input: { daemonId: 'staging', url: 'ws://staging.test/ws', code: 'ABC-123' },
     });
@@ -152,15 +167,18 @@ describe('RemoteDaemonsSettings', () => {
     await waitFor(() =>
       expect(mockToastSuccess).toHaveBeenCalledWith('Remote daemon is reachable')
     );
-    expect(invocations()[1]).toEqual({
+    expect(attachmentInvocations()[1]).toEqual({
       name: 'daemon.probe',
       input: { url: 'ws://staging.test:8484/ws' },
     });
-    expect(invocations().map(({ name }) => name)).toEqual(['daemon.list', 'daemon.probe']);
+    expect(attachmentInvocations().map(({ name }) => name)).toEqual([
+      'daemon.list',
+      'daemon.probe',
+    ]);
   });
 
   it('shows the probe failure reason', async () => {
-    mockRequest.mockImplementation(async (_method: string, params: Invocation) =>
+    mockDaemonOperations((params) =>
       params.name === 'daemon.list'
         ? { kind: 'listed', daemons: [] }
         : { kind: 'unreachable', url: 'ws://bad.test/ws', reason: 'connection refused' }
@@ -187,7 +205,7 @@ describe('RemoteDaemonsSettings', () => {
     await waitFor(() =>
       expect(screen.getByText('Address must start with ws:// or wss://')).toBeTruthy()
     );
-    expect(invocations().map(({ name }) => name)).toEqual(['daemon.list']);
+    expect(attachmentInvocations().map(({ name }) => name)).toEqual(['daemon.list']);
   });
 
   it('detaches the daemon on the row and drops it from the refreshed list', async () => {
@@ -199,12 +217,12 @@ describe('RemoteDaemonsSettings', () => {
     fireEvent.click(screen.getByText('Detach'));
 
     await waitFor(() => expect(screen.getByText('No remote daemons attached.')).toBeTruthy());
-    expect(invocations()[1]).toEqual({ name: 'daemon.detach', input: { daemonId: 'b' } });
+    expect(attachmentInvocations()[1]).toEqual({ name: 'daemon.detach', input: { daemonId: 'b' } });
     expect(screen.queryByText('ws://127.0.0.1:9/ws')).toBeNull();
   });
 
   it('surfaces a rejection from the daemon instead of pretending the daemon attached', async () => {
-    mockRequest.mockImplementation(async (_method: string, params: Invocation) =>
+    mockDaemonOperations((params) =>
       params.name === 'daemon.list'
         ? { kind: 'listed', daemons: [] }
         : { kind: 'rejected', reason: 'restricted to the RPC door' }
