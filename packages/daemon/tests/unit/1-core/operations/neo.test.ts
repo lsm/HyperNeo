@@ -89,7 +89,6 @@ describe('Neo MVP', () => {
         getStoredPromptsByUuid: () => [{ type: 'user', inputKind: 'human' }],
         listQueuedInputs: () => [],
         lastConsumedInputSeq: () => null,
-        latestCompactionSeq: () => 0,
         findMessageIdByUuid: (id: string, uuid: string) =>
           delivered.has(`${id}:${uuid}`) ? uuid : null,
         hasTerminalResultAfter: (id: string) => terminalSessions?.has(id) ?? terminal,
@@ -97,13 +96,6 @@ describe('Neo MVP', () => {
           terminalSessions && !terminalSessions.has(id) ? null : failed,
         getTurnErrorResultSubtype: (id: string) =>
           terminalSessions && !terminalSessions.has(id) ? null : failed,
-        getAssistantMessagesSince: () => [
-          {
-            id: 'reply',
-            text: 'A quiet library room is a possible free venue.',
-            toolCallNames: [],
-          },
-        ],
       }),
     } as unknown as Database;
     sessions = {

@@ -579,13 +579,13 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/job-queue-repository.ts": {
-    "db": 128
+    "db": 120
   },
   "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
     "db": 22
   },
   "packages/daemon/src/storage/repositories/mcp-enablement-repository.ts": {
-    "db": 14
+    "db": 12
   },
   "packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts": {
     "db": 20
@@ -663,7 +663,7 @@
     "db": 6
   },
   "packages/daemon/src/storage/repositories/sdk-message-repository.ts": {
-    "db": 217
+    "db": 209
   },
   "packages/daemon/src/storage/repositories/sdk-message-status-plan.ts": {
     "db": 15
@@ -684,7 +684,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 80
+    "db": 78
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 42

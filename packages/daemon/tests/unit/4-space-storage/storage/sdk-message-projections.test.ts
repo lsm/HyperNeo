@@ -6,7 +6,6 @@ import {
   composeMessagePage,
   extractFirstTextBlockContent,
   extractTextBlockContents,
-  extractToolCallNames,
   extractVisibleText,
   inflatePersistedMessage,
   orderHydratedMessages,
@@ -486,35 +485,6 @@ describe('extractVisibleText — join-all policy', () => {
     };
     expect(extractVisibleText(msg)).toBe('');
     expect(extractVisibleText({ type: 'assistant' })).toBe('');
-  });
-});
-
-describe('extractToolCallNames', () => {
-  test('collects tool_use block names in content order', () => {
-    const msg = {
-      type: 'assistant',
-      message: {
-        role: 'assistant',
-        content: [
-          { type: 'tool_use', id: 'tu-1', name: 'Read' },
-          { type: 'text', text: 'interlude' },
-          { type: 'tool_use', id: 'tu-2', name: 'Edit' },
-        ],
-      },
-    };
-    expect(extractToolCallNames(msg)).toEqual(['Read', 'Edit']);
-  });
-
-  test('returns an empty array for text-only or string content', () => {
-    expect(
-      extractToolCallNames({
-        type: 'assistant',
-        message: { role: 'assistant', content: [{ type: 'text', text: 'hi' }] },
-      })
-    ).toEqual([]);
-    expect(
-      extractToolCallNames({ type: 'user', message: { role: 'user', content: 'hi' } })
-    ).toEqual([]);
   });
 });
 

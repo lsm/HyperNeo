@@ -1161,9 +1161,7 @@ describe('AgentSession', () => {
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryConsumedByUuids: mock(() => []),
       })) as never;
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({ isProcessingDelivery: mock(() => true) })
-      ) as never;
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({})) as never;
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       Object.assign(agentSession, {
         queryPromise: new Promise(() => {}),
@@ -1226,9 +1224,7 @@ describe('AgentSession', () => {
         getErrorTerminalResultSubtypeAfter: mock(() => null),
         recordDeliveryTurnEnd: mock(() => {}),
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({ isProcessingDelivery: mock(() => true) })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       const resent = mock(async () => 'started' as const);
       agentSession.lifecycleManager.startQueryAndEnqueue = resent as never;
@@ -1259,11 +1255,7 @@ describe('AgentSession', () => {
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryRetryableByUuid: retrySpy,
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -1301,11 +1293,7 @@ describe('AgentSession', () => {
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryRetryableByUuid: retrySpy,
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -1877,11 +1865,7 @@ describe('AgentSession', () => {
         }),
         markDeliveryRetryableByUuid: mock(() => 'db-1'),
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -1926,11 +1910,7 @@ describe('AgentSession', () => {
         }),
         markDeliveryRetryableByUuid: mock(() => 'db-1'),
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -1968,11 +1948,7 @@ describe('AgentSession', () => {
         getDeliveryContent: mock(() => ({ content: 'hello', sendStatus: 'enqueued' })),
         markDeliveryConsumedByUuids: markConsumedSpy,
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -2021,11 +1997,7 @@ describe('AgentSession', () => {
         markDeliverySubmittedByUuids: markSubmittedSpy,
         markDeliveryConsumedByUuids: markConsumedSpy,
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -2110,11 +2082,7 @@ describe('AgentSession', () => {
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryConsumedByUuids: markConsumedSpy,
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}
@@ -2159,11 +2127,7 @@ describe('AgentSession', () => {
         recordDeliveryTurnEnd: mock(() => {}),
         markDeliveryConsumedByUuids: markConsumedSpy,
       }));
-      mockDb.getJobQueueRepo = mock(() =>
-        attachDeliveryEnqueueWriter({
-          isProcessingDelivery: mock(() => true),
-        })
-      );
+      mockDb.getJobQueueRepo = mock(() => attachDeliveryEnqueueWriter({}));
       agentSession.lifecycleManager.ensureQueryStarted = mock(async () => 'ok' as never);
       (agentSession as unknown as { queryPromise: Promise<unknown> }).queryPromise = new Promise(
         () => {}

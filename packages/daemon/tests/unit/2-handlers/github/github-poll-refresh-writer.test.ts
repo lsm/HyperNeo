@@ -85,7 +85,7 @@ describe('GitHubService refresh writer', () => {
     for (let i = 0; i < 100; i++) fixture.jobQueue.enqueue({ queue: 'github.poll', payload: {} });
     interval = 0;
     await service.refreshPolling();
-    expect(fixture.jobQueue.countByStatus('github.poll').pending).toBe(1);
+    expect(pending()).toHaveLength(1);
   });
 
   test('start waits for the initial writer receipt', async () => {

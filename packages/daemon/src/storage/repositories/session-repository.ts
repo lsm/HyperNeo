@@ -886,25 +886,6 @@ export class SessionRepository {
     return rows.map((r) => this.rowToSession(r));
   }
 
-  getSessionsByIds(ids: string[]): Map<string, Session> {
-    const result = new Map<string, Session>();
-    if (ids.length === 0) return result;
-
-    const CHUNK_SIZE = 900;
-    for (let i = 0; i < ids.length; i += CHUNK_SIZE) {
-      const chunk = ids.slice(i, i + CHUNK_SIZE);
-      const placeholders = chunk.map(() => '?').join(', ');
-      const stmt = this.db.prepare(`SELECT * FROM sessions WHERE id IN (${placeholders})`);
-      const rows = stmt.all(...chunk) as Record<string, unknown>[];
-      for (const row of rows) {
-        const session = this.rowToSession(row);
-        result.set(session.id, session);
-      }
-    }
-
-    return result;
-  }
-
   countActiveSessionsByWorkspacePath(spaceId: string, workspacePath: string): number {
     const row = this.db
       .prepare(

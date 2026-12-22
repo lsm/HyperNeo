@@ -62,11 +62,6 @@ export interface PayloadMatch {
   equals: string;
 }
 
-export type DeliveryAdmissionReservation =
-  | { status: 'reserved' }
-  | { status: 'alreadyReserved'; reservedByClaimToken: string }
-  | { status: 'staleClaim' };
-
 const DELIVERY_CLAIM_FENCE_SQL = `queue = 'message_delivery'
   AND json_extract(payload, '$.sessionId') = ?
   AND json_extract(payload, '$.messageUuid') = ?
@@ -678,59 +673,6 @@ export class JobQueueRepository {
     return rows.map((row) => row.sdk_uuid);
   }
 
-  reserveDeliveryAdmission(args: {
-    sessionId: string;
-    kickoffUuid: string;
-    claimToken: string;
-    messageUuid: string;
-  }): DeliveryAdmissionReservation {
-    const reservationPath = `$.__admissionReservations."${args.messageUuid}"`;
-    const res = withBusyRetry(() =>
-      this.db
-        .prepare(
-          `UPDATE job_queue
-              SET payload = json_set(payload, ?, json(?))
-            WHERE ${DELIVERY_CLAIM_FENCE_SQL}
-              AND json_extract(payload, ?) IS NULL`
-        )
-        .run(
-          reservationPath,
-          JSON.stringify(args.claimToken),
-          args.sessionId,
-          args.kickoffUuid,
-          args.claimToken,
-          reservationPath
-        )
-    );
-    if (res.changes > 0) return { status: 'reserved' };
-    const row = this.db
-      .prepare(
-        `SELECT json_extract(payload, ?) AS reservedBy
-           FROM job_queue
-          WHERE ${DELIVERY_CLAIM_FENCE_SQL}`
-      )
-      .get(reservationPath, args.sessionId, args.kickoffUuid, args.claimToken) as
-      | { reservedBy: string | null }
-      | undefined;
-    if (!row || typeof row.reservedBy !== 'string') return { status: 'staleClaim' };
-    return { status: 'alreadyReserved', reservedByClaimToken: row.reservedBy };
-  }
-
-  isProcessingDelivery(sessionId: string, messageUuid: string): boolean {
-    const row = this.db
-      .prepare(
-        `SELECT 1
-           FROM job_queue
-          WHERE queue = 'message_delivery'
-            AND status = 'processing'
-            AND json_extract(payload, '$.sessionId') = ?
-            AND json_extract(payload, '$.messageUuid') = ?
-          LIMIT 1`
-      )
-      .get(sessionId, messageUuid) as { 1: number } | undefined | null;
-    return row != null;
-  }
-
   getActiveDeliveryMessageUuid(sessionId: string): string | null {
     const row = this.db
       .prepare(
@@ -999,26 +941,6 @@ export class JobQueueRepository {
     const stmt = this.db.prepare(query);
     const rows = stmt.all(...params) as Record<string, unknown>[];
     return rows.map((r) => this.rowToJob(r));
-  }
-
-  countByStatus(queue: string): Record<string, number> {
-    const rows = this.db
-      .prepare(`SELECT status, COUNT(*) as count FROM job_queue WHERE queue = ? GROUP BY status`)
-      .all(queue) as { status: string; count: number }[];
-
-    const defaults: Record<string, number> = {
-      pending: 0,
-      processing: 0,
-      completed: 0,
-      failed: 0,
-      dead: 0,
-    };
-
-    for (const row of rows) {
-      defaults[row.status] = row.count;
-    }
-
-    return defaults;
   }
 
   cleanup(beforeMs: number): number {

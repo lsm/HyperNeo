@@ -75,8 +75,6 @@ import {
   buildRowIdHydrationBatches,
   composeMessagePage,
   extractFirstTextBlockContent,
-  extractToolCallNames,
-  extractVisibleText,
   inflatePersistedMessage,
   orderHydratedMessages,
   type PaginationMessageRow,
@@ -1413,16 +1411,6 @@ export class SDKMessageRepository {
     return row ? inflatePersistedMessage(row) : null;
   }
 
-  latestCompactionSeq(sessionId: string): number {
-    const row = this.db
-      .prepare(
-        `SELECT MAX(seq) AS seq FROM sdk_messages
-          WHERE session_id = ? AND message_subtype_norm = 'compact_boundary'`
-      )
-      .get(sessionId) as { seq: number | null } | undefined;
-    return row?.seq ?? 0;
-  }
-
   getSDKMessageCount(sessionId: string): number {
     const stmt = this.db.prepare(
       `SELECT COUNT(*) as count FROM sdk_messages
@@ -2091,43 +2079,6 @@ export class SDKMessageRepository {
     return messages;
   }
 
-  getHumanPrompt(sessionId: string, uuid: string): { at: number; text: string } | null {
-    const rows = this.db
-      .prepare(
-        hydrateSdkMessageBodies(
-          `SELECT rowid AS body_seq, timestamp FROM sdk_messages
-          WHERE session_id = ? AND message_type = 'user' AND sdk_uuid = ?
-          ORDER BY timestamp ASC, rowid ASC`,
-          'body_selection.timestamp ASC, body_selection.body_seq ASC'
-        )
-      )
-      .all(sessionId, uuid) as Array<{ sdk_message: string; timestamp: string | number }>;
-    for (const row of rows) {
-      let message: { inputKind?: unknown; message?: { content?: unknown } };
-      try {
-        message = JSON.parse(row.sdk_message);
-      } catch {
-        continue;
-      }
-      if (message.inputKind !== 'human') continue;
-      const at = typeof row.timestamp === 'number' ? row.timestamp : Date.parse(row.timestamp);
-      if (!Number.isFinite(at)) return null;
-      const content = message.message?.content;
-      const text =
-        typeof content === 'string'
-          ? content
-          : Array.isArray(content)
-            ? content
-                .flatMap((block: { type?: unknown; text?: unknown }) =>
-                  block?.type === 'text' && typeof block.text === 'string' ? [block.text] : []
-                )
-                .join('\n')
-            : '';
-      return { at, text };
-    }
-    return null;
-  }
-
   lastHumanPromptAt(sessionId: string): number | null {
     const row = this.db
       .prepare(
@@ -2139,28 +2090,6 @@ export class SDKMessageRepository {
       .get(sessionId) as { timestamp: string } | undefined;
     const at = row ? Date.parse(row.timestamp) : Number.NaN;
     return Number.isFinite(at) ? at : null;
-  }
-
-  getUserMessageContentByUuid(sessionId: string, uuid: string): string | MessageContent[] | null {
-    const row = this.db
-      .prepare(
-        hydrateSdkMessageBodies(
-          `SELECT rowid AS body_seq, timestamp FROM sdk_messages
-           WHERE session_id = ? AND message_type = 'user' AND sdk_uuid = ?
-           ORDER BY timestamp ASC LIMIT 1`,
-          'body_selection.timestamp ASC'
-        )
-      )
-      .get(sessionId, uuid) as { sdk_message: string } | undefined;
-    if (!row) return null;
-    try {
-      const message = JSON.parse(row.sdk_message) as {
-        message?: { content?: string | MessageContent[] };
-      };
-      return message.message?.content ?? null;
-    } catch {
-      return null;
-    }
   }
 
   readRestartRecoveryEvidence(
@@ -2669,44 +2598,6 @@ export class SDKMessageRepository {
     const timestamp = new Date(row.timestamp).getTime();
 
     return { uuid, timestamp, content: extractFirstTextBlockContent(message) };
-  }
-
-  getAssistantMessagesSince(
-    sessionId: string,
-    afterMessageId: string | null
-  ): Array<{ id: string; text: string; toolCallNames: string[] }> {
-    let query: string;
-    let params: Array<string>;
-
-    if (afterMessageId) {
-      query = `
-				SELECT rowid AS body_seq, id, timestamp FROM sdk_messages
-				WHERE session_id = ?
-				  AND message_type = 'assistant'
-				  AND timestamp > (
-				      SELECT timestamp FROM sdk_messages WHERE id = ?
-				  )
-				ORDER BY timestamp ASC
-			`;
-      params = [sessionId, afterMessageId];
-    } else {
-      query = `
-				SELECT rowid AS body_seq, id, timestamp FROM sdk_messages
-				WHERE session_id = ? AND message_type = 'assistant'
-				ORDER BY timestamp ASC
-			`;
-      params = [sessionId];
-    }
-
-    const stmt = this.db.prepare(hydrateSdkMessageBodies(query, 'body_selection.timestamp ASC'));
-    const rows = stmt.all(...params) as Array<{ id: string; sdk_message: string }>;
-
-    return rows.map((row) => {
-      const msg = JSON.parse(row.sdk_message) as Record<string, unknown>;
-      const text = extractVisibleText(msg);
-      const toolCallNames = extractToolCallNames(msg);
-      return { id: row.id, text, toolCallNames };
-    });
   }
 
   countMessagesAfter(sessionId: string, afterTimestamp: number): number {
