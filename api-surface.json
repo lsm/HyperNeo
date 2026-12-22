@@ -76981,10 +76981,16 @@
             "type": "string"
           },
           "owner": {
+            "examples": [
+              "neo:example"
+            ],
             "pattern": "^neo:[^:\\s]+$",
             "type": "string"
           },
           "timezone": {
+            "examples": [
+              "America/New_York"
+            ],
             "maxLength": 100,
             "minLength": 1,
             "type": "string"
@@ -77121,6 +77127,9 @@
                     "type": "string"
                   },
                   "owner": {
+                    "examples": [
+                      "neo:example"
+                    ],
                     "pattern": "^neo:[^:\\s]+$",
                     "type": "string"
                   },
@@ -77135,6 +77144,9 @@
                     "type": "string"
                   },
                   "timezone": {
+                    "examples": [
+                      "America/New_York"
+                    ],
                     "maxLength": 100,
                     "minLength": 1,
                     "type": "string"

@@ -49,8 +49,16 @@ const Create = z.object({
 });
 const ReminderDraft = Create.pick({ note: true, cadence: true })
   .extend({
-    owner: z.string().regex(/^neo:[^:\s]+$/),
-    timezone: z.string().trim().min(1).max(100),
+    owner: z
+      .string()
+      .regex(/^neo:[^:\s]+$/)
+      .meta({ examples: ['neo:example'] }),
+    timezone: z
+      .string()
+      .trim()
+      .min(1)
+      .max(100)
+      .meta({ examples: ['America/New_York'] }),
   })
   .strict();
 const ReminderPreview = ReminderDraft.extend({
