@@ -24,6 +24,10 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
   if (!facts) return { roundId, skipped: true };
   const { provider, model, effort } = facts.planner;
   const thinkingLevel = parseThinking(effort);
+  const content = fillPrompt(GOAL_ROUND, {
+    round_id: roundId,
+    brief: await deps.brief(roundId),
+  });
   if (!deps.sessionExists(roundId))
     await deps.createSession({
       sessionId: roundId,
@@ -37,13 +41,9 @@ export async function runGoalRoundStart(job: Job, deps: GoalRoundStartDeps) {
       },
     });
   if (!(await deps.rounds.link(roundId, roundId))) {
-    await deps.releaseSession(roundId);
+    if (!facts.round.sessionId) await deps.releaseSession(roundId);
     return { roundId, skipped: true };
   }
-  const content = fillPrompt(GOAL_ROUND, {
-    round_id: roundId,
-    brief: await deps.brief(roundId),
-  });
   const address = renderAddress({ kind: 'session', sessionId: roundId });
   const outcome = await deps.handoff({
     to: address,
