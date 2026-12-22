@@ -21,11 +21,20 @@ function nextRunAfter(
   const settled =
     outcome === 'fired' || (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
-  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(schedule.cadence, now);
+  const { cadence, nextRunAt } = schedule;
+  const anchor =
+    schedule.sourceKind === 'reminder' &&
+    cadence.kind === 'every' &&
+    outcome !== 'progress' &&
+    nextRunAt !== null &&
+    now >= nextRunAt
+      ? now - ((now - nextRunAt) % cadence.everyMs)
+      : now;
+  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, anchor);
   if (next === null || outcome !== 'skipped_unchanged') return next;
-  const wait = next - now;
+  const wait = next - anchor;
   const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);
-  return now + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
+  return anchor + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
 }
 
 type Finish = {
