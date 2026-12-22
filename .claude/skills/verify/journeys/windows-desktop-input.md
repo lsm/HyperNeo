@@ -41,3 +41,7 @@ workers, calls and todos must leave it running. For each of `stop`,
 `cancelTurn` and `endTodos`, check that the matching request closes the
 input pipe and waits for driver exit before confirming. The held click
 must return `turn_stopped`.
+
+The disposable host also fails one driver close during a held click.
+Expect the dispatch to report `stop_unconfirmed`, the stop to finish after
+the child exits and the next worker to reach its driver without a restart.

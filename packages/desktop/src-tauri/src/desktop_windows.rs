@@ -61,6 +61,26 @@ struct ActiveInput {
     cancelled: bool,
 }
 
+struct InputOwner<'a> {
+    active: &'a watch::Sender<Option<ActiveInput>>,
+    driver: Option<Channel>,
+}
+
+impl Drop for InputOwner<'_> {
+    fn drop(&mut self) {
+        if let Some(driver) = self.driver.take() {
+            // A close error or cancelled future still owes stop callers an exit.
+            let active = self.active.clone();
+            tokio::spawn(async move {
+                driver.terminate().await;
+                active.send_replace(None);
+            });
+        } else {
+            self.active.send_replace(None);
+        }
+    }
+}
+
 pub(super) struct Desktop {
     root: PathBuf,
     stops: Mutex<Stops>,
@@ -259,21 +279,22 @@ impl Desktop {
                     todo: req.todo.clone().ok_or("turn_stopped")?,
                     cancelled: false,
                 }));
+                let mut owner = InputOwner { active: &self.input, driver: Some(driver) };
+                let worker = owner.driver.as_mut().unwrap();
                 let mut cancel = self.input.subscribe();
                 // A revocation before publication is covered by the final live check.
                 if !self.live(req) {
-                    self.input.send_replace(None);
                     return Err("turn_stopped");
                 }
                 reply["dispatched"] = json!(true);
                 let result = tokio::select! {
                     biased;
                     _ = cancel.wait_for(|active| active.as_ref().is_some_and(|input| input.cancelled)) => Err("turn_stopped"),
-                    result = timeout_at(deadline - Duration::from_secs(5), driver.call(tool, Some(input))) =>
+                    result = timeout_at(deadline - Duration::from_secs(5), worker.call(tool, Some(input))) =>
                         result.map_err(|_| "desktop_timeout"),
                 };
-                driver.close().await.map_err(|_| "stop_unconfirmed")?;
-                self.input.send_replace(None);
+                worker.close().await.map_err(|_| "stop_unconfirmed")?;
+                driver = owner.driver.take().unwrap();
                 result?
             };
             reply["dispatched"] = json!(driver.sent);

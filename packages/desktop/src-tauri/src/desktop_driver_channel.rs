@@ -222,6 +222,13 @@ impl Channel {
         self.stream.take();
     }
 
+    #[cfg(windows)]
+    pub(super) async fn terminate(mut self) {
+        self.stream.take();
+        let _ = self.child.start_kill();
+        let _ = self.child.wait().await;
+    }
+
     pub(super) async fn close(&mut self) -> Result<()> {
         self.stream.take();
         match timeout(Duration::from_secs(2), self.child.wait()).await {
