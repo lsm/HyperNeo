@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
-import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
+import {
+  requireValidCadence,
+  SessionScheduler,
+} from '../../../../src/lib/scheduler/session-schedules';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import {
@@ -93,6 +96,23 @@ describe('session schedules', () => {
     expect(dates[1] - dates[0]).toBe(86400000);
     expect(new Date(dates[0]).toISOString().slice(11, 16)).toBe('23:15');
     expect(await call(preview, { ...draft, cadence })).toMatchObject({ ok: false });
+  });
+
+  test('preview uses the shared clock and gives actionable cadence errors', async () => {
+    const once = { kind: 'once', at: 2000 } as const;
+    expect(requireValidCadence(once, 1000)).toEqual({ value: once });
+    expect(requireValidCadence(once, 2000)).toHaveProperty('reason');
+    reserveNeoConversation(db, 'root', 1);
+    for (const [cadence, hint] of [
+      [once, 'in the future'],
+      [{ kind: 'every', everyMs: 1 }, 'at least one minute'],
+      [{ kind: 'cron', cron: '* * * * * *', timezone: draft.timezone }, 'five fields'],
+      [{ kind: 'cron', cron: '0 9 * * *', timezone: 'UTC' }, 'match'],
+    ] as const)
+      expect(await call(preview, { ...draft, cadence }, human)).toMatchObject({
+        ok: false,
+        reason: expect.stringContaining(hint),
+      });
   });
 
   test('preview refuses missing, stale or unrelated owners and invalid dates', async () => {

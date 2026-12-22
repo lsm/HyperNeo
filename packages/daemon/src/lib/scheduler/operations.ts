@@ -14,7 +14,7 @@ import { workStartedSessionReads } from '../../storage/repositories/work-started
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { MIN_EVERY_MS, nextScheduleRun } from './session-schedule-cadence.ts';
+import { nextScheduleRun } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -76,18 +76,20 @@ function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now:
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
   } catch {
-    return fail('invalid_timezone');
+    return fail('invalid_timezone: use an IANA time zone such as America/New_York.');
   }
-  if (cadence.kind === 'cron' && cadence.timezone !== timezone) return fail('timezone_mismatch');
+  if (cadence.kind === 'cron' && cadence.timezone !== timezone)
+    return fail('timezone_mismatch: cadence.timezone must match timezone.');
   if (cadence.kind === 'cron' && cadence.cron.trim().split(/\s+/).length !== 5)
-    return fail('invalid_cadence');
-  if (cadence.kind === 'every' && cadence.everyMs < MIN_EVERY_MS) return fail('invalid_cadence');
+    return fail('invalid_cadence: a reminder cron must have exactly five fields.');
+  const valid = requireValidCadence(cadence, now);
+  if ('reason' in valid) return fail(valid.reason);
   const dates: number[] = [];
   let after = now;
   for (let i = 0; i < (cadence.kind === 'once' ? 1 : 2); i++) {
     const next = nextScheduleRun(cadence, after);
     if (next === null || next <= after || !Number.isFinite(new Date(next).getTime()))
-      return fail('invalid_cadence');
+      return fail('invalid_cadence: choose upcoming times within the supported date range.');
     dates.push(next);
     after = next;
   }
@@ -548,7 +550,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.reminder.preview',
       description:
-        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, message, time zone and cadence. No worker or model runs when the reminder fires.',
+        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. No worker or model runs when the reminder fires.',
       inputSchema: ReminderDraft,
       resultSchema: z.union([
         ListFailure,
