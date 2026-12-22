@@ -63,6 +63,15 @@ export type AcpSession<Options> = {
   close: () => Promise<void>;
   stream: { collecting?: string; reply: string };
 };
+type EndedTurn = {
+  id: string;
+  status: WorkDetail['status'];
+  failure?: string;
+  message: string;
+  superseded?: string;
+  streamed: string;
+};
+
 export interface AcpDriver<Options> {
   name: string;
   cli: string;
@@ -77,6 +86,8 @@ export interface AcpDriver<Options> {
   unsupportedProtocol: string;
   steeringBusy: string;
   checkSession: string;
+  stopsReadingAtResponse: boolean;
+  releasesPromptBeforeClose: boolean;
   readOwnedFolder: (id: string) => Promise<string | undefined>;
   writeSession: (session: WorkSessionFact) => void;
   readCapabilities: (result: unknown) => { canResume: boolean } | undefined;
@@ -92,6 +103,10 @@ export interface AcpDriver<Options> {
     session: AcpSession<Options>,
     request: Pick<StartRequest, 'model' | 'effort' | 'permissionMode'>
   ) => Promise<AcpSession<Options> | Rejected>;
+  confirmSaved?: (session: AcpSession<Options>) => Promise<string | undefined>;
+  readOutcome: (
+    turn: EndedTurn
+  ) => Promise<{ reply: string; endMessage: string; observed: boolean; cut?: boolean }>;
 }
 
 export async function within<T>(pending: Promise<T>, ms: number, detail: string): Promise<T> {
@@ -257,7 +272,7 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
     target: Pick<WorkDetail, 'title' | 'place' | 'permissionMode'>,
     message: string,
     receipt?: Receipt,
-    steered = false
+    superseded?: string
   ): WorkDetail => {
     const { id, cwd, transport, close, stream } = opened;
     const work: WorkDetail = {
@@ -283,18 +298,27 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
     const endPrompt = () => {
       promptEnded = true;
       if (!isCurrent()) collect();
+      else if (driver.stopsReadingAtResponse) stream.collecting = undefined;
     };
-    const finish = async (status: WorkDetail['status'], failure = '') => {
+    const finish = async (status: WorkDetail['status'], failure?: string) => {
       if (!isCurrent()) return;
-      activePrompts.delete(id);
+      endPrompt();
+      if (driver.releasesPromptBeforeClose) activePrompts.delete(id);
       holds.cancel(id);
       await close();
-      const reply = status === 'failed' ? '' : stream.reply;
+      const { reply, endMessage, observed, cut } = await driver.readOutcome({
+        id,
+        status,
+        failure,
+        message,
+        superseded,
+        streamed: stream.reply,
+      });
       const at = Date.now();
       let inputEvidence: WorkDetail['inputEvidence'];
       if (receipt)
         inputEvidence =
-          status === 'done'
+          status === 'done' && observed
             ? {
                 receipt,
                 state: 'observed',
@@ -303,7 +327,7 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
                   { at: work.lastActivityAt, role: 'user', text: message },
                   ...(reply ? [{ at, role: 'agent' as const, text: reply }] : []),
                 ],
-                exchangeCut: reply.length === MAX_REPLY_CHARS,
+                exchangeCut: cut ?? reply.length === MAX_REPLY_CHARS,
                 ...(reply ? { replyAt: at } : {}),
               }
             : { receipt, state: 'unavailable' };
@@ -317,11 +341,12 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
             id: receipt?.inputId ?? id,
             at,
             startedAt: work.lastActivityAt,
-            message: reply || failure,
+            message: endMessage,
           },
         ],
         ...(inputEvidence ? { inputEvidence } : {}),
       });
+      activePrompts.delete(id);
       writeSession({ id, name: work.title, status, lastActivityAt: at });
       completed.add(id);
       if (completed.size > RETAINED_TURNS) {
@@ -330,7 +355,7 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
         sessions.delete(oldest);
       }
     };
-    if (!steered) collect();
+    if (superseded === undefined) collect();
     const promptResult = transport
       .sendRequest(
         'session/prompt',
@@ -339,7 +364,10 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
       )
       .then((response) => Completion.safeParse('result' in response ? response.result : undefined));
     void promptResult.then(
-      (result) => {
+      async (result) => {
+        if (!isCurrent()) return;
+        const unsaved = driver.confirmSaved && (await driver.confirmSaved(opened));
+        if (unsaved) return finish('failed', unsaved);
         const reason = result.data?.stopReason;
         if (reason === 'end_turn') return finish('done');
         if (reason === 'cancelled') return finish('stopped');
@@ -377,9 +405,9 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
       steer: (nextMessage) => {
         if (closing) return shuttingDown();
         if (promptEnded || stopResult) return notSteerable();
-        if (steered) return reject('busy', driver.steeringBusy, true);
+        if (superseded !== undefined) return reject('busy', driver.steeringBusy, true);
         const nextReceipt = { executionId: id, inputId: crypto.randomUUID() };
-        launchTurn(opened, target, nextMessage, nextReceipt, true);
+        launchTurn(opened, target, nextMessage, nextReceipt, message);
         return { ok: true, value: { delivered: false, unconfirmed: true, receipt: nextReceipt } };
       },
     };
@@ -541,6 +569,9 @@ export function createAcpTurns<Options>(driver: AcpDriver<Options>) {
 
   return {
     withIdleSession,
+    ownedFolder,
+    requireDirectory,
+    isClosing: () => closing,
     control: {
       start: (request: StartRequest) => start(request),
       send: async (ref: WorkRef, message: string) => answerHeld(ref, message) ?? send(ref, message),

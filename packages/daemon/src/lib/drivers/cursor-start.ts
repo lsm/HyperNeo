@@ -103,6 +103,8 @@ export function createCursorStart(
     unsupportedProtocol: 'Cursor CLI must support ACP version 1.',
     steeringBusy: 'A Cursor CLI steering request is already active.',
     checkSession: 'Check the session before retrying.',
+    stopsReadingAtResponse: false,
+    releasesPromptBeforeClose: true,
     readOwnedFolder,
     writeSession,
     readCapabilities: (result) => {
@@ -117,6 +119,10 @@ export function createCursorStart(
         ? reject('not_open', 'Restore this Cursor CLI session first.', true)
         : undefined,
     configure,
+    readOutcome: async ({ status, failure = '', streamed }) => {
+      const reply = status === 'failed' ? '' : streamed;
+      return { reply, endMessage: reply || failure, observed: true };
+    },
   });
   return {
     ...control,

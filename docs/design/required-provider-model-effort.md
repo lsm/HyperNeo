@@ -57,7 +57,7 @@ validates request-supplied model/effort against its own options and applies
 them before the first turn, reading the applied values back. HyperNeo, Codex
 and Copilot do this through `resolveStartConfiguration`; Antigravity does it
 post-open, closing the session with a refusal when the options do not take
-(`antigravity-start.ts:220-233`, `antigravity-configuration.ts:56-82`). A
+(`configure` in `antigravity-start.ts`, `antigravity-configuration.ts:56-82`). A
 non-configurable adapter cannot apply or pre-verify model/effort, and for the
 two that matter no authoritative pre-dispatch source of the effective values
 exists: the `claude-desktop` launch passes no model flag and only an env-only
@@ -73,7 +73,7 @@ the harness happens to report them later, and nothing is promised.
 | `hyperneo` | From the explicitly named model's catalog entry (`hyperneo-adapter.ts:708`) or the request; both must agree | Required by the gate; applied and read back (`hyperneo-adapter.ts:719`) | Required by the gate (thinking-level ID or label, `start-configuration.ts:21`) |
 | `codex-desktop` | Fixed: the Codex account | Required by the gate; resolved against the `model/list` catalog and confirmed applied (`codex-start-configuration.ts:46`, `codex-desktop-adapter.ts:1699`) | Required by the gate; resolved against the selected model's supported efforts |
 | `copilot-cli` / Copilot desktop | Fixed: GitHub Copilot | Required already today (`copilot-adapter.ts:115`) | Supported today, not required — an absent effort passes (`copilot-worker.ts:244` throws only for a named unsupported effort; `copilot-adapter.ts:154-156` records nothing when absent); the gate makes it required. Support flags: `copilot-adapter.ts:637`, `copilot-desktop-adapter.ts:155` |
-| `antigravity` | Fixed: the Antigravity account | Supported today, not required (`antigravity-start.ts:221` returns unconfigured when neither is given); the gate makes it required, validated and applied post-open with refusal on failure (`antigravity-start.ts:220-233`) | Same as model; support flag `antigravity-adapter.ts:180` |
+| `antigravity` | Fixed: the Antigravity account | Supported today, not required (`applySettings` in `antigravity-start.ts` returns unconfigured when neither is given); the gate makes it required, validated and applied post-open with refusal on failure (`configure` in `antigravity-start.ts`) | Same as model; support flag `antigravity-adapter.ts:180` |
 | `claude-desktop` | Fixed: Anthropic | Required at entry as the requested value; not enforceable (the override refusal at `claude-desktop-adapter.ts:1487` becomes accept-as-requested) and no pre-dispatch source exists. Receipt: `requested …, effective unknown`; the CLI transcript may corroborate but may report neither field (`claude-runtime-identity.ts:23-27`) | Same rule as model |
 | `cursor` | Fixed: the Cursor account | Same rule as `claude-desktop` (`openSession` in `acp-turns.ts`). Receipt: `requested …, effective unknown` | Same as model |
 
@@ -206,7 +206,7 @@ labels its source instead of promising actuals it cannot bind:
   For Codex, Copilot and Antigravity the adapter's own configuration API is
   that boundary — the existing `workStartConfiguration.confirm` shape
   (`start-configuration.ts:102`) as used by the Codex path and Antigravity's
-  post-open option read-back (`antigravity-start.ts:222-229`) — so their
+  post-open option read-back (`applySettings` in `antigravity-start.ts`) — so their
   applied read-backs are confirmed. Only confirmed identities satisfy an
   explicit request as verified; reuse of non-configurable workers follows the
   unverified rule below.
