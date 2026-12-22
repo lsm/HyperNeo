@@ -139,10 +139,6 @@ export class DeliveryMetrics {
     this.deadLetters++;
   }
 
-  recordZeroProgressWedge(): void {
-    this.zeroProgressWedges++;
-  }
-
   recordAckWait(ms: number, outcome: 'acknowledged' | 'ack_timeout'): void {
     if (!Number.isFinite(ms) || ms < 0) return;
     pushBounded(this.ackWaits, ms);

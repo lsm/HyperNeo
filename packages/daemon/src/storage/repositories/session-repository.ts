@@ -874,24 +874,6 @@ export class SessionRepository {
     };
   }
 
-  findLobbySession(): Session | null {
-    const stmt = this.db.prepare(`SELECT * FROM sessions WHERE type = 'lobby' LIMIT 1`);
-    const row = stmt.get() as Record<string, unknown> | undefined;
-
-    if (!row) return null;
-
-    return this.rowToSession(row);
-  }
-
-  listSessionsByType(type: SessionType): Session[] {
-    const stmt = this.db.prepare(
-      `SELECT * FROM sessions WHERE type = ? ORDER BY last_active_at DESC`
-    );
-    const rows = stmt.all(type) as Record<string, unknown>[];
-
-    return rows.map((r) => this.rowToSession(r));
-  }
-
   listSessionsBySpaceAgent(spaceId: string, agentId: string): Session[] {
     const stmt = this.db.prepare(
       `SELECT * FROM sessions

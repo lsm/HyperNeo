@@ -633,30 +633,6 @@ export class JobQueueRepository {
     return row != null;
   }
 
-  getActiveDeliveryBatchUuids(sessionId: string, kickoffUuid: string): string[] | null {
-    const row = this.db
-      .prepare(
-        `SELECT json_extract(payload, '$.batchUuids') AS batch
-           FROM job_queue
-          WHERE queue = 'message_delivery'
-            AND json_extract(payload, '$.sessionId') = ?
-            AND json_extract(payload, '$.messageUuid') = ?
-            AND json_type(payload, '$.batchUuids') = 'array'
-            AND status IN ('pending', 'processing')
-          ORDER BY created_at DESC LIMIT 1`
-      )
-      .get(sessionId, kickoffUuid) as { batch: string | null } | undefined;
-    if (typeof row?.batch !== 'string') return null;
-    try {
-      const parsed = JSON.parse(row.batch) as unknown;
-      return Array.isArray(parsed)
-        ? parsed.filter((u): u is string => typeof u === 'string')
-        : null;
-    } catch {
-      return null;
-    }
-  }
-
   async transitionDeliverySendStatusFenced(
     args: Parameters<JobQueueRepository['transitionDeliverySendStatusFencedSync']>[0]
   ): Promise<string[]> {
@@ -785,22 +761,6 @@ export class JobQueueRepository {
       if (typeof r.uuid === 'string') out.add(r.uuid);
     }
     return out;
-  }
-
-  pendingDeliveryMessageUuids(sessionId: string): string[] {
-    const rows = this.db
-      .prepare(
-        `SELECT json_extract(payload, '$.messageUuid') AS uuid
-           FROM job_queue
-          WHERE queue = 'message_delivery'
-            AND json_extract(payload, '$.sessionId') = ?
-            AND status = 'pending'
-            AND COALESCE(json_extract(payload, '$.released'), 1) = 1
-          ORDER BY priority DESC, created_at ASC,
-            COALESCE(json_extract(payload, '$.admissionRowid'), rowid) ASC`
-      )
-      .all(sessionId) as Array<{ uuid: string | null }>;
-    return rows.flatMap((row) => (typeof row.uuid === 'string' ? [row.uuid] : []));
   }
 
   activeMailboxMessageUuids(sessionId: string): Set<string> {
@@ -1059,29 +1019,6 @@ export class JobQueueRepository {
     }
 
     return defaults;
-  }
-
-  countStaleProcessing(queue: string, staleBeforeMs: number): number {
-    const row = this.db
-      .prepare(
-        `SELECT COUNT(*) AS c FROM job_queue
-           WHERE queue = ? AND status = 'processing'
-             AND COALESCE(heartbeat_at, started_at) IS NOT NULL
-             AND COALESCE(heartbeat_at, started_at) < ?`
-      )
-      .get(queue, staleBeforeMs) as { c: number } | undefined;
-    return row?.c ?? 0;
-  }
-
-  oldestProcessingLeaseAgeMs(queue: string, nowMs = Date.now()): number | null {
-    const row = this.db
-      .prepare(
-        `SELECT MIN(COALESCE(heartbeat_at, started_at)) AS oldest
-           FROM job_queue
-          WHERE queue = ? AND status = 'processing'`
-      )
-      .get(queue) as { oldest: number | null } | undefined;
-    return row?.oldest == null ? null : Math.max(0, nowMs - row.oldest);
   }
 
   cleanup(beforeMs: number): number {

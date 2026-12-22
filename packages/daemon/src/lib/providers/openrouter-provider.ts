@@ -31,18 +31,6 @@ interface OpenRouterModelsResponse {
 
 class OpenRouterModelAuthError extends Error {}
 
-const CURATED_PROVIDER_PREFIXES = [
-  'anthropic/',
-  'openai/',
-  'google/',
-  'deepseek/',
-  'meta-llama/',
-  'mistralai/',
-  'xai/',
-  'cohere/',
-  'qwen/',
-] as const;
-
 const SYSTEM_MODEL_PREFIXES = ['~', 'openrouter/'] as const;
 
 function isProbablyOpenRouterKey(apiKey: string): boolean {
@@ -400,15 +388,5 @@ export class OpenRouterProvider implements Provider {
       available: true,
       preferContextWindowMetadata: true,
     };
-  }
-
-  private static curateApiModels(models: ModelInfo[]): ModelInfo[] {
-    const curated = models.filter((model) => {
-      const id = model.id.toLowerCase();
-      return CURATED_PROVIDER_PREFIXES.some((prefix) => id.startsWith(prefix));
-    });
-
-    const candidates = curated.length > 0 ? curated : models;
-    return candidates.slice(0, OpenRouterProvider.MAX_API_MODELS);
   }
 }

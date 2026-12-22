@@ -1031,10 +1031,6 @@ export class AnthropicToCodexBridgeProvider implements Provider {
     this.cachedApiKey = undefined;
   }
 
-  stopBridgeServer(): void {
-    this.stopAllBridgeServers();
-  }
-
   getSignInState(): ProviderSignInState | undefined {
     const flow = this.activeOAuthFlow;
     if (!flow) return undefined;

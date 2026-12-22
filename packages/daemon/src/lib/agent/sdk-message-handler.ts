@@ -293,10 +293,6 @@ export class SDKMessageHandler {
     });
   }
 
-  getContextFetcher(): ContextFetcher {
-    return this.contextFetcher;
-  }
-
   resetCircuitBreaker(): void {
     this.circuitBreaker.reset();
     this.lastRateLimitInfo = null;
@@ -1992,14 +1988,6 @@ export class SDKMessageHandler {
     return this.ctx.stateManager.setCompacting(false).catch((error) => {
       this.logger.warn('Failed to clear compacting state:', error);
     });
-  }
-
-  private isDaemonCompactionPending(): boolean {
-    const { session, messageQueue, stateManager } = this.ctx;
-    const providerId = session.config.provider;
-    if (!providerId) return false;
-    if (NATIVE_CONTEXT_WINDOW_PROVIDER_IDS.includes(providerId)) return false;
-    return messageQueue.hasOutstandingInternalCompaction() || stateManager.getIsCompacting();
   }
 
   private refreshContextUsage(
