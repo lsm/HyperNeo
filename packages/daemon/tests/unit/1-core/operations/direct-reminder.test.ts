@@ -116,6 +116,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     const next = scheduler.repo.get(schedule.id)!;
     expect(next.status).toBe('active');
     expect(next.pendingJobId).not.toBe(schedule.pendingJobId);
-    expect(next.nextRunAt).toBeGreaterThan(now);
+    expect(next.nextRunAt).toBe(at + 60000);
   });
 });

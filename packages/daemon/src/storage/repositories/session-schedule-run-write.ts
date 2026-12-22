@@ -26,7 +26,7 @@ function nextRunAfter(
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, nextRunAt } = schedule;
   const anchor =
-    schedule.sourceKind === 'reminder' &&
+    (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder') &&
     cadence.kind === 'every' &&
     outcome !== 'progress' &&
     nextRunAt !== null &&
