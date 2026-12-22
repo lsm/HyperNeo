@@ -41,3 +41,8 @@ archived goal inside the expanded Finished group on a narrow screen.
 Repeat with `matter-link-other-n2`. The linked goal belongs to a separate
 session. View goal must still open it by ID. Back must show exactly the two
 original goals without adding the linked goal to this session's list.
+Run `editor-n1` and `editor-phone-n1` on a fresh daemon. Cancel a new
+goal, then start again. Switch to Inbox mid-answer and return to Goals.
+Review the target, evidence and limits from the top of the preview.
+Double-click Draft for review. Expect one unsent message, no new goal
+and no automatic work. Inspect `preview.png` at both widths.

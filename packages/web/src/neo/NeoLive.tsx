@@ -17,6 +17,7 @@ import {
 } from '@hyperneo/shared/types/neo-snapshot';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { NeoWakeRow } from './NeoWakeRow.tsx';
+import { GoalPreviewEditor } from './GoalPreviewEditor.tsx';
 import { NeoGoals } from './NeoGoals.tsx';
 import { NeoWorkEmpty } from './NeoWorkEmpty.tsx';
 import { NeoWorkTabs, type NeoWorkTab } from './NeoWorkTabs.tsx';
@@ -291,6 +292,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     !workEntries.some((entry) => entry.ask.id === referenced.entry.ask.id)
   )
     workEntries.push(referenced.entry);
+  const [draftingGoal, setDraftingGoal] = useState(false);
   const [workQuery, setWorkQuery] = useState('');
   const [workTab, setWorkTab] = useState<NeoWorkTab>('inbox');
   const [goalTarget, setGoalTarget] = useState<{ id: string; visit: number } | null>(null);
@@ -314,6 +316,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
     setReferenced(null);
     referenceRequest.current = null;
     setCardOpening(false);
+    setDraftingGoal(false);
     setWorkQuery('');
     setSearchOpen(false);
     setGoalTarget(null);
@@ -705,6 +708,32 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const messageCount = publicConversation?.entries.length ?? 0;
   const lastPublicEntry = publicConversation?.entries.at(-1)?.key;
   const connected = connectionState.value === 'connected';
+  const canDraftGoal =
+    connected &&
+    ready &&
+    recoveryReady &&
+    draftLoadState === 'ready' &&
+    !quote &&
+    !attachments.files.length &&
+    !attachments.reading &&
+    !previewContext &&
+    !previewCandidate &&
+    !draft &&
+    !inputDraft.content;
+  function prepareGoalMessage(text: string) {
+    if (
+      !canDraftGoal ||
+      liveDraft.current ||
+      inputDraft.content ||
+      currentScope.current !== sceneScope ||
+      liveSession.current !== neo.sessionId
+    )
+      return;
+    captureDraft(text, undefined);
+    setDraftingGoal(false);
+    setScenesOpen(false);
+    footer.current?.querySelector('textarea')?.focus();
+  }
   const firstConnect =
     !connected && getBannerLevel(connectionState.value, reconnectAttemptCount.value) === 'hidden';
 
@@ -1453,16 +1482,38 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 )}
               </>
             )}
-            {showTab('goals') && (
-              <NeoGoals
-                key={goalTarget?.visit ?? 0}
-                initialGoalId={goalTarget?.id}
-                sessionId={neo.sessionId}
-                disabled={!connected || !!neo.busyWork}
-                onAnswer={neo.answerQuestion}
-                onReply={replyToQuestion}
-                onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
-              />
+            {draftingGoal && neo.sessionId && (
+              <div hidden={!showTab('goals')}>
+                <GoalPreviewEditor
+                  sessionId={neo.sessionId}
+                  disabled={!canDraftGoal}
+                  onCancel={() => setDraftingGoal(false)}
+                  onDraft={prepareGoalMessage}
+                />
+              </div>
+            )}
+            {showTab('goals') && (!draftingGoal || goalTarget) && (
+              <>
+                <button
+                  type="button"
+                  class="mt-2 rounded-lg px-3 py-2 font-medium text-accent hover:bg-fill-soft"
+                  onClick={() => {
+                    setGoalTarget(null);
+                    setDraftingGoal(true);
+                  }}
+                >
+                  {t(draftingGoal ? 'goals.preview.resume' : 'goals.preview.new')}
+                </button>
+                <NeoGoals
+                  key={goalTarget?.visit ?? 0}
+                  initialGoalId={goalTarget?.id}
+                  sessionId={neo.sessionId}
+                  disabled={!connected || !!neo.busyWork}
+                  onAnswer={neo.answerQuestion}
+                  onReply={replyToQuestion}
+                  onOpenTodo={(todoId) => openWork(`neo-ref-todo-${todoId}`)}
+                />
+              </>
             )}
             {showTab('inbox') && (
               <>

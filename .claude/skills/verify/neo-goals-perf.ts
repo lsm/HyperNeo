@@ -232,6 +232,39 @@ try {
     await page.screenshot({ path: join(run, 'evidence/report-todo.png'), animations: 'disabled' });
     evidence.linkedTodo = 'deposit-proof';
   }
+  if (label.startsWith('editor-')) {
+    page.setDefaultTimeout(5000);
+    const button = (name: string) => page.getByRole('button', { name, exact: true }).first();
+    const editor = page.getByRole('region', { name: 'Goal preview' });
+    const fields = ['Improve recognition', 'Error below 5%', 'Evaluation dataset'];
+    const composer = page.locator('.neo-composer-dock textarea:visible').first();
+    await button('+ New goal').click();
+    await editor.getByRole('textbox').fill('Discard this draft');
+    await editor.getByRole('button', { name: 'Cancel' }).click();
+    await button('+ New goal').click();
+    assert.equal(await editor.getByRole('textbox').inputValue(), '');
+    for (const text of fields) {
+      await editor.getByRole('textbox').fill(text);
+      if (text === fields[0]) {
+        const tab = (name: RegExp) => page.locator('[data-work-tabs]:visible button').filter({ hasText: name }).first();
+        await tab(/^Inbox/).click();
+        assert.equal(await editor.isVisible(), false);
+        await tab(/^Goals$/).click();
+        assert.equal(await editor.getByRole('textbox').inputValue(), text);
+      }
+      await editor.getByRole('button', { name: 'Continue' }).click();
+    }
+    assert(await editor.locator('dl').evaluate(node => node === document.activeElement));
+    await page.screenshot({path:join(run,'evidence/preview.png'), animations:'disabled'});
+    await button('Draft for review').evaluate(node => { node.click(); node.click(); });
+    await composer.waitFor();
+    const text = await composer.inputValue();
+    assert(text.includes('One check. No new spending.'), text);
+    assert.equal(text.split('Improve recognition').length, 2);
+    assert(!text.includes('{') && text.includes('Error below 5%') && text.includes('Evaluation dataset'));
+    assert.equal(goals.list(root, true).length, count);
+    evidence.preview = { goalsCreated: 0, drafts: 1 };
+  }
   evidence.passed = true;
 } finally {
   await browser?.close();
