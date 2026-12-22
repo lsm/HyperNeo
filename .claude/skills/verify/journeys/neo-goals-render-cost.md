@@ -27,7 +27,7 @@ and `summary-n1-detail.png` alongside the JSON receipt.
 
 Run `summary-report-n1` to inspect a reading with a cited step report.
 The list omits the report text. Open the goal and expand Step reports.
-Check the dated handoff in `summary-report-n1-detail.png`.
+Check the remaining allowance (one of two steps after one settled report) and the dated handoff in `summary-report-n1-detail.png`.
 Repeat with `summary-report-phone-n1` for the 390px dark view at 125% text.
 Press Enter to expand the reports. Verify the dated original and follow its
 task link to the highlighted deposit record in `report-todo.png`.
@@ -52,6 +52,10 @@ and no automatic work. Inspect `preview.png` at both widths.
 Repeat with `editor-linked-phone-n2`. Open View goal from Inbox while partway
 through an answer. Check that the detail takes focus and the editor is hidden.
 Resume draft must restore the unfinished answer and its keyboard focus.
+
+Run `editor-cap-phone-n1`, `editor-chat-cap-n1` and `editor-matter-cap-phone-n1`
+to set a two-step cap from Goals, chat and an open matter. Check the preview
+and unsent draft show the same limit. No goal starts.
 
 Run `editor-partial-phone-n1` to choose Just one run while typing a condition.
 The unsent task must include that condition. Run `editor-once-n1` to change
