@@ -16,7 +16,6 @@ export * from './models.ts';
 export * from './types/settings.ts';
 export * from './types/custom-endpoint.ts';
 export * from './types/rewind.ts';
-export * from './types/github.ts';
 export * from './types/space.ts';
 export * from './types/space-agent.ts';
 export * from './artifact-shapes.ts';

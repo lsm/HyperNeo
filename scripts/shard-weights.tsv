@@ -385,7 +385,6 @@
 11	packages/daemon/tests/unit/2-handlers/db-query/sql-validator-table-refs.test.ts
 35	packages/daemon/tests/unit/2-handlers/db-query/sql-validator.test.ts
 107	packages/daemon/tests/unit/2-handlers/db-query/tools.test.ts
-11	packages/daemon/tests/unit/2-handlers/github/event-normalizer.test.ts
 5	packages/daemon/tests/unit/2-handlers/github/event-urgency.test.ts
 458	packages/daemon/tests/unit/2-handlers/github/external-event-essence-contract.test.ts
 6	packages/daemon/tests/unit/2-handlers/github/github-check-run-fields.test.ts
