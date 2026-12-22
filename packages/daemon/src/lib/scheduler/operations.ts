@@ -126,6 +126,12 @@ const RunsResult = z.union([
   }),
 ]);
 
+function reminderTitle(note: string) {
+  return Array.from(note.trim().split(/[\r\n]/, 1)[0])
+    .slice(0, 60)
+    .join('');
+}
+
 export function admitScheduleCaller(caller: OperationCaller): Gate<OperationCaller> {
   return isLocalUser(caller) || caller.role === 'neo'
     ? { value: caller }
@@ -326,8 +332,10 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         schedules: rows.map((schedule) => ({
           ...schedule,
           sourceLabel:
-            scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
-            null,
+            schedule.sourceKind === 'direct_reminder' && schedule.note
+              ? reminderTitle(schedule.note)
+              : (scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
+                null),
         })),
       }),
       ['outcome', 'input'],
