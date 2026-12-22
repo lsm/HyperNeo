@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
 import {
+  missedReminderSlots,
   nextScheduleRun,
   scheduleRunPeriod,
 } from '../../../../src/lib/scheduler/session-schedule-cadence';
@@ -62,6 +63,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-11-02T06:05Z',
       '2025-11-02T05:30Z',
       '2025-11-03T06:00Z',
+      6,
     ],
     [
       '15,45 2 * * *',
@@ -69,6 +71,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-03-09T07:15Z',
       '2025-03-09T07:00Z',
       '2025-03-10T06:15Z',
+      6,
     ],
     [
       '0 9 * * 1-5',
@@ -76,6 +79,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-09-09T12:59Z',
       '2025-09-08T13:00Z',
       '2025-09-09T13:00Z',
+      1,
     ],
     [
       '0 9 * * *',
@@ -83,8 +87,9 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-09-09T13:00Z',
       '2025-09-09T13:00Z',
       '2025-09-10T13:00Z',
+      4,
     ],
-  ])('recovers only the last local slot of %s after %s', async (cron, due, fired, period, next) => {
+  ])('recovers the last slot of %s after %s', async (cron, due, fired, period, next, count) => {
     const cadence = { kind: 'cron', timezone: 'America/New_York', cron } as const;
     const schedule = await scheduler.createAsync(
       {
@@ -117,6 +122,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toEqual([{ publication_id: id }]);
     expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
       expect.objectContaining({
+        missed: { count, atLeast: false },
         periodAt: slot,
         dueAt: Date.parse(due),
         firedAt: now,
@@ -289,6 +295,21 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toHaveLength(1);
   });
 
+  test('missedReminderSlots bounds calendar work and leaves one-offs and legacy runs alone', () => {
+    const schedule = {
+      cadence: { kind: 'cron', cron: '* * * * *', timezone: 'UTC' },
+      sourceKind: 'direct_reminder',
+      nextRunAt: 60000,
+    } as const;
+    expect(missedReminderSlots(schedule, 60000)).toBeNull();
+    expect(missedReminderSlots(schedule, 60000 * 101)).toEqual({ count: 100, atLeast: false });
+    expect(missedReminderSlots(schedule, 60000 * 10000)).toEqual({ count: 100, atLeast: true });
+    expect(missedReminderSlots({ ...schedule, sourceKind: 'reminder' }, 120000)).toBeNull();
+    expect(
+      missedReminderSlots({ ...schedule, cadence: { kind: 'once', at: 60000 } }, 120000)
+    ).toBeNull();
+  });
+
   test('a failed interval commit leaves no publication when retry crosses slots', async () => {
     const { schedule, job, post } = create('direct_reminder', owner, true);
     db.exec(
@@ -313,7 +334,12 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     const id = neoDerivedId(JSON.stringify(['direct_reminder', conversation, schedule.id, slot]));
     expect(publications()).toEqual([{ publication_id: id }]);
     expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
-      expect.objectContaining({ periodAt: slot, dueAt: at, messageId: id }),
+      expect.objectContaining({
+        periodAt: slot,
+        dueAt: at,
+        messageId: id,
+        missed: { count: 5, atLeast: false },
+      }),
     ]);
   });
 

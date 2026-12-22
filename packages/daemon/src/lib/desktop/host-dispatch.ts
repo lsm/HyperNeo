@@ -34,11 +34,108 @@ const emptyField = z.object({
   element_token: z.string().regex(/^s[0-9a-f]{8}:[0-9]+$/),
 });
 
+const formScope = z.strictObject({
+  worker: z.string().min(1),
+  todo: z.string().min(1),
+  bundle: z.string().min(1),
+  pid: z.number().int().min(2),
+  window_id: z.number().int().positive(),
+});
+
 export class DesktopTurn {
+  private scope?: z.infer<typeof formScope> & { primary: { provider: string; model: string } };
+  static forSession(
+    worker: string,
+    profile: unknown,
+    primary: { provider: string; model: string },
+    grant = process.platform === 'darwin' ? process.env.HYPERNEO_REVERSIBLE_FORM : undefined
+  ) {
+    const turn = new DesktopTurn();
+    if (profile !== 'desktop' || !grant) return turn;
+    try {
+      const scope = formScope.parse(JSON.parse(grant));
+      if (scope.worker === worker) turn.scope = { ...scope, primary };
+    } catch {
+      return turn;
+    }
+    return turn;
+  }
+
+  matchesForm(todo: string, args: Record<string, unknown>) {
+    const s = this.scope;
+    return (
+      !!s &&
+      s.todo === todo &&
+      s.pid === args.pid &&
+      s.window_id === args.window_id &&
+      args.capture_mode === 'ax' &&
+      args.query === undefined &&
+      args.since === undefined &&
+      args.session === undefined
+    );
+  }
+
+  async formHints(
+    dataDir: string,
+    caller: OperationCaller,
+    reply: z.infer<typeof DesktopDispatchReply>
+  ) {
+    const scope = this.scope;
+    if (!scope || this.stopped || caller.desktopTurn !== this || caller.sessionId !== scope.worker)
+      return;
+    if (
+      reply.bundle_id !== scope.bundle ||
+      !reply.dispatched ||
+      reply.payment_seen ||
+      reply.decision !== 'allowed' ||
+      reply.reason !== null
+    )
+      return;
+    const snapshot = formSnapshot.safeParse(reply.structuredContent).data;
+    if (!snapshot || snapshot.pid !== scope.pid || snapshot.window_id !== scope.window_id) return;
+    const elements = [];
+    const tokens = new Set<string>();
+    for (const row of snapshot.elements) {
+      if (typeof row.element_token === 'string') {
+        if (tokens.has(row.element_token)) return;
+        tokens.add(row.element_token);
+      }
+      const field = emptyField.safeParse(row).data;
+      if (
+        field &&
+        !field.subrole?.includes('Secure') &&
+        row.is_password !== true &&
+        !row.in_web_content
+      )
+        elements.push(field);
+    }
+    if (!elements.length) return;
+    const { worker, todo, primary } = scope;
+    const bound = new DesktopTurn({ worker, todo });
+    const plan = await bound.planForm(
+      dataDir,
+      { ...caller, desktopTurn: bound },
+      {
+        primary,
+        chain: [primary],
+        windows: [{ id: String(scope.window_id), writable: true, elements }],
+      },
+      () => !this.stopped && caller.desktopTurn === this && caller.sessionId === worker
+    );
+    if ('kind' in plan && plan.kind === 'plan' && !this.stopped)
+      return elements.map((e) => e.element_token);
+  }
+
   constructor(readonly form?: Readonly<{ worker: string; todo: string }>) {}
-  async planForm(dataDir: string, caller: OperationCaller, args: Record<string, unknown>) {
+  async planForm(
+    dataDir: string,
+    caller: OperationCaller,
+    args: Record<string, unknown>,
+    live = () => true
+  ) {
     const { worker, todo } = this.form ?? {};
     const current = () =>
+      live() &&
       !this.stopped &&
       caller.desktopTurn === this &&
       caller.sessionId === worker &&
