@@ -455,20 +455,23 @@ export class NeoHomeRepository {
     return false;
   }
 
-  committedDocument(path: string, revision: string): Promise<string | null> {
-    return this.sequence(async () => {
-      if ('reason' in requireHomePath({ path }) || !/^[0-9a-f]{40}$/.test(revision)) return null;
-      const metadata = await lstat(join(this.root, '.git')).catch(() => null);
-      if (!metadata?.isDirectory() || (await this.hasSymbolicLink(path))) return null;
-      if ((await this.git(['merge-base', '--is-ancestor', revision, 'HEAD'], true)).code)
-        return null;
-      const saved = await this.git(['show', `${revision}:${path}`], true);
-      if (saved.code) return null;
-      const current = await this.git(['show', `HEAD:${path}`], true);
-      return !current.code && current.bytes.equals(saved.bytes)
-        ? saved.bytes.toString('utf8')
-        : null;
-    });
+  withCommittedDocument<T>(
+    path: string,
+    revision: string,
+    use: (content: string | null) => T
+  ): Promise<T> {
+    return this.sequence(async () => use(await this.committedDocument(path, revision)));
+  }
+
+  private async committedDocument(path: string, revision: string): Promise<string | null> {
+    if ('reason' in requireHomePath({ path }) || !/^[0-9a-f]{40}$/.test(revision)) return null;
+    const metadata = await lstat(join(this.root, '.git')).catch(() => null);
+    if (!metadata?.isDirectory() || (await this.hasSymbolicLink(path))) return null;
+    if ((await this.git(['merge-base', '--is-ancestor', revision, 'HEAD'], true)).code) return null;
+    const saved = await this.git(['show', `${revision}:${path}`], true);
+    if (saved.code) return null;
+    const current = await this.git(['show', `HEAD:${path}`], true);
+    return !current.code && current.bytes.equals(saved.bytes) ? saved.bytes.toString('utf8') : null;
   }
 
   changedRevision(ref: string, revision: string | null): Promise<string | null> {

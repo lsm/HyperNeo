@@ -70,7 +70,8 @@ function setup(committedHomeDocument?: (path: string, revision: string) => Promi
   const ops = createSessionGoalOperations({
     goals,
     cardSync: { store, jobs, db, changed: (goal) => statusChanges.push(goal.status) },
-    committedHomeDocument,
+    withCommittedHomeDocument: async (path, revision, use) =>
+      use((await committedHomeDocument?.(path, revision)) ?? null),
     askLink: new NeoGoalAskLink(store),
     sessionExists: (sessionId) => sessions.includes(sessionId),
     parentProblem,

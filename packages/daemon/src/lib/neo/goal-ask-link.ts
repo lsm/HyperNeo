@@ -34,7 +34,16 @@ type GoalOutcome = Pick<SessionGoalDraft, 'title' | 'doneTest' | 'mandateRef' | 
 
 const preview = z.object({
   destination: z.object({ kind: z.literal('existing'), matterId: z.string() }),
-  fields: z.object({ title: z.string(), doneTest: z.string() }),
+  fields: z.object({
+    title: z.string().trim().min(1),
+    doneTest: z.string().trim().min(1),
+    evidence: z.string().trim().min(1),
+    firstAction: z.string().trim().min(1),
+    resources: z.string().trim().min(1),
+    limits: z.string().trim().min(1),
+    stopConditions: z.string().trim().min(1),
+    reporting: z.string().trim().min(1),
+  }),
 });
 
 function approvedOutcomeProblem(
@@ -44,46 +53,44 @@ function approvedOutcomeProblem(
   saved?: string | null
 ) {
   const path = `goals/${askId}/mandate.md`;
-  let latest = -1;
-  let problem = null;
-  for (const q of questions) {
-    if (
-      q.askId !== askId ||
-      q.confirm?.path !== path ||
-      !q.document ||
-      q.state !== 'answered' ||
-      q.answeredBy !== 'button' ||
-      q.answeredAt === null ||
-      q.answeredAt < latest ||
-      homeConfirmationOption(q) !== [q.answer].flat().join('\n')
+  const latest = questions
+    .filter(
+      (q) =>
+        q.askId === askId &&
+        q.state === 'answered' &&
+        q.answeredBy === 'button' &&
+        q.answeredAt !== null &&
+        q.confirm &&
+        (q.confirm.path === path || q.confirm.path === draft.mandateRef?.split('#')[0]) &&
+        homeConfirmationOption(q) === [q.answer].flat().join('\n')
     )
-      continue;
-    let document: unknown;
-    try {
-      document = JSON.parse(q.document);
-    } catch {
-      continue;
-    }
-    const parsed = preview.safeParse(document);
-    if (!parsed.success) continue;
-    const { destination, fields } = parsed.data;
-    latest = q.answeredAt;
-    const confirmedBytes =
-      saved === undefined ||
-      (saved !== null &&
-        saved.trim() === q.document &&
-        createHash('sha256').update(saved).digest('hex') === q.confirm.sha256);
-    problem =
-      confirmedBytes &&
-      draft.mandateRef === path &&
-      draft.mandateRev?.trim() &&
-      destination.matterId === askId &&
-      fields.title === draft.title &&
-      fields.doneTest === draft.doneTest
-        ? null
-        : { reason: 'goal_preview_changed' };
+    .sort((a, b) => a.answeredAt! - b.answeredAt!)
+    .at(-1);
+  if (!latest) return draft.mandateRef === path ? { reason: 'goal_preview_invalid' } : null;
+  const invalid = { reason: 'goal_preview_invalid' };
+  if (!latest.document || latest.confirm?.path !== path) return invalid;
+  let document: unknown;
+  try {
+    document = JSON.parse(latest.document);
+  } catch {
+    return invalid;
   }
-  return problem;
+  const parsed = preview.safeParse(document);
+  if (!parsed.success) return invalid;
+  const { destination, fields } = parsed.data;
+  const confirmedBytes =
+    saved === undefined ||
+    (saved !== null &&
+      saved.trim() === latest.document &&
+      createHash('sha256').update(saved).digest('hex') === latest.confirm.sha256);
+  return confirmedBytes &&
+    draft.mandateRef === path &&
+    draft.mandateRev?.trim() &&
+    destination.matterId === askId &&
+    fields.title === draft.title &&
+    fields.doneTest === draft.doneTest
+    ? null
+    : { reason: 'goal_preview_changed' };
 }
 
 export class NeoGoalAskLink {

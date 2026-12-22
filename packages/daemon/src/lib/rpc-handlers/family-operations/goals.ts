@@ -169,7 +169,7 @@ export function registerSessionGoalOperations(
     context.defaultNeoSession?.() ?? (owner.startsWith('neo:') ? owner : undefined);
   return createSessionGoalOperations({
     goals,
-    committedHomeDocument: context.committedHomeDocument,
+    withCommittedHomeDocument: context.withCommittedHomeDocument,
     askLink: new NeoGoalAskLink(asks, neoSession, context.neoPacks),
     cardSync: { store: asks, jobs: new JobQueueRepository(db), db, changed: context.neoChanged },
     sessionExists: (sessionId) => context.deps.db.getSession(sessionId) !== null,

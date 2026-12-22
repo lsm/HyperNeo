@@ -12,6 +12,9 @@ describe('Neo goal guidance', () => {
   test('teaches standing-outcome setup with a planner and a todo sink, not a cadence', () => {
     for (const text of [
       'neo.home.init',
+      'goals/<askId>/mandate.md',
+      'fields:{title,doneTest,evidence,firstAction,resources,limits,stopConditions,reporting}',
+      'document,confirm:{path,sha256}',
       'neo.home.save',
       'goal.session.create',
       'mandateRev',

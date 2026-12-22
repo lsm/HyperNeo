@@ -36,6 +36,10 @@ same goal with that revision and one round. Inspect `mandate` in the receipt.
 This exercises the normal approval path in an isolated home. It does not
 test browser rendering or enforce the mandate at worker dispatch.
 
+Try an approved Markdown mandate and an approved card without a document.
+Both must return `goal_preview_invalid` without creating work. Confirm a
+structured preview for the same matter and continue.
+
 After confirming ten invoices, submit a changed finish condition of twenty.
 Try the original condition with the revision omitted and with a commit
 from before the document existed. Each refusal should return
