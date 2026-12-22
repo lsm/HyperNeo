@@ -10,7 +10,7 @@ import { GoalRoundRepository } from '../../../packages/daemon/src/storage/reposi
 import { GoalStepRepository } from '../../../packages/daemon/src/storage/repositories/goal-step-repository.ts';
 import { JobQueueRepository } from '../../../packages/daemon/src/storage/repositories/job-queue-repository.ts';
 import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
-import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { MessageHub, summarizeGoal, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -122,6 +122,17 @@ try {
   const tomorrow = Date.now() + 86_400_000;
   assert((await early.wait(tomorrow)).accepted);
   assert(await rounds.end(early.roundId, 'early-end', null, Date.now()));
+  const reading = async () => {
+    const goal = goals.get(early.goalId)!;
+    const snapshot = await call<Omit<Parameters<typeof summarizeGoal>[0], 'goal' | 'actionableCardIds' | 'now'>>(
+      'goal.state.get', { goalId: goal.id }
+    );
+    const { reading } = summarizeGoal({ ...snapshot, goal, actionableCardIds: new Set(), now: Date.now() });
+    return { revision: goal.revision, observedRevision: snapshot.rounds.find(r => r.measure)?.observedRevision, reading };
+  };
+  const saved = await reading();
+  evidence.saved = saved;
+  assert.equal(saved.reading?.observed, 'Three weekly users.', JSON.stringify(saved));
   const parked = await state(early.goalId);
   assert.equal(parked.place, 'wait');
   assert.equal(parked.rounds.length, 1);
@@ -134,6 +145,9 @@ try {
     summary: 'A new count was published.',
   });
   assert(edited.accepted, JSON.stringify(edited));
+  const changed = await reading();
+  evidence.changed = changed;
+  assert.equal(changed.reading, null);
   const earlyRound = await observe(async () => {
     const current = await state(early.goalId);
     return current.rounds.length === 2 ? current.rounds[0] : undefined;
