@@ -3,6 +3,7 @@ import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import {
+  isOwnerPlan,
   afterSettledPeriod,
   latestIntervalAt,
   MIN_EVERY_MS,
@@ -14,10 +15,13 @@ import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { reminderOwner } from './activity-marks-worker.ts';
+import { markActivity, reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { sessionScheduleProgressReads } from './session-schedule-progress-worker.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
+import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
+import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
+import { SDKMessageRepository } from './sdk-message-repository.ts';
 
 const MAX_BACKOFF_MS = 28_800_000;
 
@@ -35,11 +39,11 @@ function nextRunAfter(
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, sourceKind } = schedule;
   const anchor =
-    (sourceKind === 'reminder' || sourceKind === 'direct_reminder') && outcome !== 'progress'
+    (sourceKind === 'reminder' || isOwnerPlan(sourceKind)) && outcome !== 'progress'
       ? (latestIntervalAt(schedule, now) ?? now)
       : now;
   const from =
-    sourceKind === 'direct_reminder' && schedule.nextRunAt !== null
+    isOwnerPlan(sourceKind) && schedule.nextRunAt !== null
       ? Math.max(anchor, schedule.nextRunAt)
       : anchor;
   const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, from, schedule.sourceKind);
@@ -49,6 +53,7 @@ function nextRunAfter(
   return anchor + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
 }
 
+type TaskReport = { schedule: SessionSchedule; sessionId: string; reply: string | null };
 type Finish = {
   schedule: SessionSchedule;
   outcome: string;
@@ -132,7 +137,7 @@ export class SessionScheduleRunWriter {
 
   constructor(
     private readonly db: Database,
-    changes?: Pick<ReactiveDatabase, 'notifyChange'>
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
     this.schedules = new SessionScheduleRepository(db, changes);
     this.jobs = new JobQueueRepository(db);
@@ -141,6 +146,118 @@ export class SessionScheduleRunWriter {
   start(id: string, job: DueJob, now: number): SessionSchedule | null {
     if (!this.schedules.dispatchCurrent(this.jobs, id, job.id, job.claimToken)) return null;
     return startRun(this.schedules, id, job, now);
+  }
+
+  dispatchTask(id: string, jobId: string, claim: string | null, sessionId: string, now: number) {
+    const schedule = this.schedules.get(id);
+    if (
+      !claim ||
+      schedule?.sourceKind !== 'scheduled_task' ||
+      !schedule.note ||
+      schedule.nextRunAt === null ||
+      schedule.nextRunAt > now ||
+      !this.schedules.dispatchCurrent(this.jobs, id, jobId, claim)
+    )
+      return 'superseded';
+    const owner = new sessionScheduleProgressReads.Repository(this.db).directOwner();
+    if (!owner || reminderOwner(schedule) !== owner) {
+      this.skip(schedule, 'target_gone', jobId, claim, now);
+      return 'target_gone';
+    }
+    const sent = enqueueMailboxEntry(
+      this.jobs,
+      createMailboxEntry({
+        to: { kind: 'session', sessionId },
+        origin: 'scheduled_task',
+        messageUuid: neoDerivedId(sessionId),
+        message: {
+          type: 'user',
+          message: { role: 'user', content: schedule.note },
+          parent_tool_use_id: null,
+          inputKind: 'task',
+        },
+      })
+    );
+    if (
+      sent.kind === 'rejected' ||
+      !this.finish({ schedule, outcome: 'fired', digest: null, messageId: sessionId, now })
+    )
+      throw new Error('Scheduled task lost its handoff');
+    return 'fired';
+  }
+
+  readonly reportTask = (superpipe({})('sessionSchedule.reportTask') as PipelineAPI)
+    .input(['sessionId', 'failed'])
+    .pipe(
+      (sessionId: string) => this.schedules.get(sessionId.split(':')[1]),
+      'sessionId',
+      'schedule'
+    )
+    .pipe(
+      (sessionId: string, failed: boolean, schedule: SessionSchedule | null) => {
+        if (schedule?.sourceKind !== 'scheduled_task') return { reason: null };
+        const result = new SDKMessageRepository(this.db).getLastSDKMessage(sessionId);
+        if (!failed && result?.type !== 'result') return { reason: null };
+        const reply =
+          !failed && result?.type === 'result' && result.subtype === 'success' && !result.is_error
+            ? result.result.trim().slice(0, 1500)
+            : null;
+        return { value: { schedule, sessionId, reply } };
+      },
+      ['sessionId', 'failed', 'schedule'],
+      'result:report'
+    )
+    .pipe(
+      ({ schedule, sessionId, reply }: TaskReport) =>
+        this.settleTask(schedule, sessionId, reply !== null)
+          ? { value: { schedule, sessionId, reply } }
+          : { reason: null },
+      'report',
+      'result:report'
+    )
+    .pipe((report: TaskReport) => this.publishTask(report), 'report', 'report')
+    .end('report') as (sessionId: string, failed: boolean) => string | null | undefined;
+
+  private settleTask(schedule: SessionSchedule, sessionId: string, ok: boolean) {
+    const id = schedule.id;
+    const outcome = ok ? 'completed' : 'failed';
+    if (
+      !this.db
+        .prepare(
+          "UPDATE session_schedule_runs SET outcome=? WHERE schedule_id=? AND message_id=? AND outcome='fired' AND source_kind='scheduled_task'"
+        )
+        .run(outcome, id, sessionId).changes
+    )
+      return false;
+    this.db
+      .prepare('UPDATE session_schedules SET last_outcome=? WHERE id=? AND last_message_id=?')
+      .run(outcome, id, sessionId);
+    markActivity(this.db, { kind: 'schedule', key: id, schedule, at: Date.now() });
+    this.changes?.notifyChange('activity_marks');
+    return true;
+  }
+
+  private publishTask({ schedule, sessionId, reply }: TaskReport) {
+    const ok = reply !== null;
+    const [, , policy] = JSON.parse(schedule.sourceId);
+    const conversationId = new NeoRepository(this.db).readConversationId();
+    if (
+      !conversationId ||
+      reminderOwner(schedule) !== 'neo:' + conversationId ||
+      !(policy === 'always' || (policy === 'errors' && !ok))
+    )
+      return;
+    const text = ok ? reply || 'Scheduled task completed.' : 'Scheduled task failed.';
+    const receipt = new NeoPublicationRepository(this.db).append({
+      conversationId,
+      publicationId: neoDerivedId(sessionId + ':report'),
+      session: sessionId,
+      verbatim: true,
+      fullText: schedule.note?.split('\n')[0].slice(0, 100) + '\n' + text,
+      links: [],
+    });
+    if (!receipt.accepted) throw new Error(receipt.reason);
+    return conversationId;
   }
 
   notify(id: string, jobId: string, claimToken: string | null, now: number) {
@@ -292,10 +409,10 @@ export class SessionScheduleRunWriter {
     const { cadence } = schedule;
     if (reminder && cadence.kind === 'once' && cadence.at <= now && confirmedAt !== cadence.at)
       return { overdueAt: cadence.at };
-    const settled =
-      schedule.sourceKind === 'direct_reminder'
-        ? this.schedules.listRuns(id, 1, 'fired')[0]?.periodAt
-        : undefined;
+    const settled = isOwnerPlan(schedule.sourceKind)
+      ? this.schedules.listRuns(id, 1, schedule.sourceKind === 'scheduled_task' ? null : 'fired')[0]
+          ?.periodAt
+      : undefined;
     const after = afterSettledPeriod(cadence, now, settled);
     const nextRunAt = requireNextRun(cadence, after, schedule.sourceKind);
     const job = this.jobs.enqueue({
@@ -334,6 +451,8 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'finish',
     'progress',
     'remove',
+    'dispatchTask',
+    'reportTask',
     'notify',
     'runNow',
     'pause',

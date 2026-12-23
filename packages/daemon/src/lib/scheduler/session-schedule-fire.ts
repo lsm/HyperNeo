@@ -11,6 +11,7 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
+  openTask?(sessionId: string, title: string): Promise<void>;
   notified?(conversationId: string): void;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
@@ -79,6 +80,25 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     )
     .pipe(
       async (schedule: SessionSchedule, job: Job): Promise<Gate<SessionSchedule>> => {
+        if (schedule.sourceKind === 'scheduled_task') {
+          const gateway = gatewayFor(scheduler.db);
+          const owner = await gateway.call(sessionScheduleProgressReads, 'directOwner');
+          if (!owner || owner !== schedule.createdBySession)
+            return skipRun(job, schedule, 'target_gone');
+          const id = ['scheduled', schedule.id, schedule.nextRunAt].join(':');
+          if (!deps.openTask) throw new Error('Scheduled sessions unavailable');
+          await deps.openTask(id, schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task');
+          const outcome = await gateway.call(
+            sessionScheduleRunWrites,
+            'dispatchTask',
+            schedule.id,
+            job.id,
+            job.claimToken,
+            id,
+            Date.now()
+          );
+          return { reason: { outcome } };
+        }
         if (schedule.sourceKind !== 'direct_reminder') return { value: schedule };
         const result = await gatewayFor(scheduler.db).call(
           sessionScheduleRunWrites,

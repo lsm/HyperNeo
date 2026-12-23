@@ -152,6 +152,34 @@ describe('SessionSchedules', () => {
     expect(await screen.findByRole('alert')).toBeTruthy();
     expect(request.mock.calls.some(([, op]) => op.name === 'schedule.reminder.save')).toBe(false);
   });
+  it('requires explicit confirmation even for a single scheduled task', async () => {
+    const saves: unknown[] = [];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: [] };
+      if (name === 'schedule.reminder.preview')
+        return { ok: true, preview: { ...input, title: 'Write report', dates: [1000] } };
+      saves.push(input);
+      return { ok: true, created: false, schedule: row };
+    });
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
+    fireEvent.click(screen.getByLabelText(/Run in a new conversation/));
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'errors' } });
+    fireEvent.input(screen.getByLabelText('Task instructions'), {
+      target: { value: 'Write report' },
+    });
+    fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const save = await screen.findByRole('button', { name: 'Schedule task' });
+    expect(saves).toHaveLength(0);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(saves).toMatchObject([
+        { preview: { taskReport: 'errors' }, confirmTask: true, confirmRecurring: false },
+      ])
+    );
+  });
+
   it.each([false, true])(
     'only asks for daily confirmation and retries the same issued reminder (daily=%s)',
     async (daily) => {
@@ -176,7 +204,7 @@ describe('SessionSchedules', () => {
         throw new Error(name);
       });
       render(<SessionSchedules sessionId="neo:current" inline />);
-      fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
       fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
       if (daily) fireEvent.click(screen.getByLabelText('Daily'));
       fireEvent.input(screen.getByLabelText('When'), {
@@ -212,7 +240,7 @@ describe('SessionSchedules', () => {
         await screen.findByRole('alert');
       }
       fireEvent.click(save);
-      await screen.findByRole('button', { name: 'New reminder' });
+      await screen.findByRole('button', { name: 'New reminder or task' });
       expect(saves).toEqual(Array(2).fill({ preview: issued, confirmRecurring: daily }));
     }
   );
@@ -242,7 +270,7 @@ describe('SessionSchedules', () => {
       throw new Error(name);
     });
     render(<SessionSchedules sessionId="neo:current" inline />);
-    fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
     fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
     fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save reminder' }));
@@ -267,7 +295,7 @@ describe('SessionSchedules', () => {
   it('keeps target-only lists read-only for reminder creation', async () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     await open();
-    expect(screen.queryByRole('button', { name: 'New reminder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New reminder or task' })).toBeNull();
   });
 
   it.each([true, false])(

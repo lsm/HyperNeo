@@ -59,6 +59,29 @@ describe('session schedules', () => {
     timezone: 'America/New_York',
   };
 
+  test('only the local human can authorize a fresh session and its reporting policy', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const task = { ...draft, taskReport: 'errors' };
+    expect(await call(preview, task, neo)).toMatchObject({ ok: false });
+    const issued = (await call(preview, task, human)) as { preview: Record<string, unknown> };
+    expect(issued.preview).toMatchObject({ action: 'scheduled_task', reporting: 'errors' });
+    const save = 'schedule.reminder.save';
+    const request = { ...issued, confirmRecurring: true, confirmTask: true };
+    expect(await call(save, request, neo)).toMatchObject({ ok: false });
+    expect(await call(save, { ...request, confirmTask: false }, human)).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await call(save, { ...request, preview: { ...issued.preview, taskReport: 'always' } }, human)
+    ).toMatchObject({ ok: false });
+    expect(await call(save, request, human)).toMatchObject({ ok: true, created: true });
+    expect(await call(save, request, human)).toMatchObject({ ok: true, created: false });
+    expect(scheduler.repo.list(undefined, { owner: draft.owner })).toMatchObject([
+      { sourceKind: 'scheduled_task' },
+    ]);
+    expect(pending()).toHaveLength(1);
+  });
+
   test('preview gives the same direct route to the owner and local client without scheduling', async () => {
     reserveNeoConversation(db, 'root', 1);
     for (const caller of [human, neo]) {

@@ -311,7 +311,7 @@ export class SessionScheduleRepository {
     const params: string[] = [];
     if (typeof mode === 'object') {
       if (!/^neo:[^:\s]+$/.test(mode.owner)) return [];
-      filters.push(`source_kind IN ('reminder', 'direct_reminder') AND (
+      filters.push(`source_kind IN ('reminder', 'direct_reminder','scheduled_task') AND (
         created_by_session = ? OR (
           created_by_session IS NULL
           AND json_type(target, '$.daemon') IS NULL

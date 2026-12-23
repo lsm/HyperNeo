@@ -77124,6 +77124,14 @@
             "pattern": "^neo:[^:\\s]+$",
             "type": "string"
           },
+          "taskReport": {
+            "enum": [
+              "always",
+              "errors",
+              "silent"
+            ],
+            "type": "string"
+          },
           "timezone": {
             "examples": [
               "America/New_York"
@@ -77173,7 +77181,10 @@
                 "additionalProperties": false,
                 "properties": {
                   "action": {
-                    "const": "direct_reminder",
+                    "enum": [
+                      "direct_reminder",
+                      "scheduled_task"
+                    ],
                     "type": "string"
                   },
                   "cadence": {
@@ -77275,11 +77286,17 @@
                     "type": "object"
                   },
                   "evidence": {
-                    "const": "notification_recorded",
+                    "enum": [
+                      "notification_recorded",
+                      "session_result"
+                    ],
                     "type": "string"
                   },
                   "executor": {
-                    "const": "daemon",
+                    "enum": [
+                      "daemon",
+                      "session"
+                    ],
                     "type": "string"
                   },
                   "note": {
@@ -77302,10 +77319,23 @@
                     "type": "string"
                   },
                   "reporting": {
-                    "const": "conversation",
+                    "enum": [
+                      "conversation",
+                      "always",
+                      "errors",
+                      "silent"
+                    ],
                     "type": "string"
                   },
                   "requestId": {
+                    "type": "string"
+                  },
+                  "taskReport": {
+                    "enum": [
+                      "always",
+                      "errors",
+                      "silent"
+                    ],
                     "type": "string"
                   },
                   "timezone": {
@@ -77433,11 +77463,17 @@
           "confirmRecurring": {
             "type": "boolean"
           },
+          "confirmTask": {
+            "type": "boolean"
+          },
           "preview": {
             "additionalProperties": false,
             "properties": {
               "action": {
-                "const": "direct_reminder",
+                "enum": [
+                  "direct_reminder",
+                  "scheduled_task"
+                ],
                 "type": "string"
               },
               "cadence": {
@@ -77535,11 +77571,17 @@
                 "type": "object"
               },
               "evidence": {
-                "const": "notification_recorded",
+                "enum": [
+                  "notification_recorded",
+                  "session_result"
+                ],
                 "type": "string"
               },
               "executor": {
-                "const": "daemon",
+                "enum": [
+                  "daemon",
+                  "session"
+                ],
                 "type": "string"
               },
               "note": {
@@ -77564,12 +77606,25 @@
                 "type": "string"
               },
               "reporting": {
-                "const": "conversation",
+                "enum": [
+                  "conversation",
+                  "always",
+                  "errors",
+                  "silent"
+                ],
                 "type": "string"
               },
               "requestId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                "type": "string"
+              },
+              "taskReport": {
+                "enum": [
+                  "always",
+                  "errors",
+                  "silent"
+                ],
                 "type": "string"
               },
               "timezone": {

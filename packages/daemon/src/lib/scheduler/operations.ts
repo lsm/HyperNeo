@@ -51,6 +51,7 @@ const Create = z.object({
 });
 const ReminderDraft = Create.pick({ note: true, cadence: true })
   .extend({
+    taskReport: z.enum(['always', 'errors', 'silent']).optional(),
     edit: z
       .object({
         scheduleId: z.string().min(1),
@@ -73,10 +74,10 @@ const ReminderDraft = Create.pick({ note: true, cadence: true })
   .strict();
 const PreviewFields = ReminderDraft.extend({
   title: z.string(),
-  action: z.literal('direct_reminder'),
-  executor: z.literal('daemon'),
-  evidence: z.literal('notification_recorded'),
-  reporting: z.literal('conversation'),
+  action: z.enum(['direct_reminder', 'scheduled_task']),
+  executor: z.enum(['daemon', 'session']),
+  evidence: z.enum(['notification_recorded', 'session_result']),
+  reporting: z.enum(['conversation', 'always', 'errors', 'silent']),
   requestId: z.string(),
   previewAt: z.number(),
   dates: z.array(z.number()).min(1).max(2),
@@ -95,6 +96,7 @@ const SaveReminder = z
       requestId: z.string().uuid(),
       previewAt: z.number().int().positive(),
     }),
+    confirmTask: z.boolean().optional(),
     confirmRecurring: z.boolean().optional(),
   })
   .strict();
@@ -299,10 +301,11 @@ export function createSessionScheduleOperations(
     .pipe(
       async (
         owner: string,
-        { edit }: z.infer<typeof ReminderDraft>,
+        { edit, taskReport }: z.infer<typeof ReminderDraft>,
         caller: OperationCaller
       ): Promise<Gate<Previous>> => {
         const gateway = gatewayFor(scheduler.db);
+        if (taskReport && (edit || !isLocalUser(caller))) return fail('confirmation_required');
         if (edit) {
           if (!isLocalUser(caller)) return fail('confirmation_required');
           const prior = await gateway.call(sessionScheduleProgressReads, 'editable', owner, edit);
@@ -328,10 +331,10 @@ export function createSessionScheduleOperations(
           ...times,
           requestId: generateUUID(),
           title: reminderTitle(draft.note),
-          action: 'direct_reminder',
-          executor: 'daemon',
-          evidence: 'notification_recorded',
-          reporting: 'conversation',
+          action: draft.taskReport ? 'scheduled_task' : 'direct_reminder',
+          executor: draft.taskReport ? 'session' : 'daemon',
+          evidence: draft.taskReport ? 'session_result' : 'notification_recorded',
+          reporting: draft.taskReport ?? 'conversation',
         },
       }),
       ['input', 'outcome'],
@@ -351,7 +354,12 @@ export function createSessionScheduleOperations(
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
-      (caller: OperationCaller, { preview, confirmRecurring }: z.infer<typeof SaveReminder>) => {
+      (
+        caller: OperationCaller,
+        { preview, confirmRecurring, confirmTask }: z.infer<typeof SaveReminder>
+      ) => {
+        if (preview.taskReport && (!isLocalUser(caller) || !confirmTask))
+          return fail('confirmation_required');
         if (preview.edit && !isLocalUser(caller)) return fail('confirmation_required');
         if (!canReadOwner(caller, preview.owner)) return fail('owner_changed');
         if (preview.cadence.kind !== 'once' && (!isLocalUser(caller) || !confirmRecurring))
@@ -385,6 +393,7 @@ export function createSessionScheduleOperations(
       (preview: z.infer<typeof ReminderPreview>) =>
         gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', {
           owner: preview.owner,
+          taskReport: preview.taskReport,
           requestId: preview.requestId,
           note: preview.note,
           cadence: preview.cadence,
@@ -467,7 +476,7 @@ export function createSessionScheduleOperations(
         schedules: rows.map((schedule) => ({
           ...schedule,
           sourceLabel:
-            schedule.sourceKind === 'direct_reminder' && schedule.note
+            ['direct_reminder', 'scheduled_task'].includes(schedule.sourceKind) && schedule.note
               ? reminderTitle(schedule.note)
               : (scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
                 null),
@@ -759,7 +768,7 @@ export function createSessionScheduleOperations(
     defineOperation({
       name: 'schedule.reminder.preview',
       description:
-        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. No worker or model runs when the reminder fires.',
+        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. Direct reminders use no model. Only the local user may preview a taskReport for a fresh session.',
       inputSchema: ReminderDraft,
       resultSchema: z.union([
         ListFailure,
@@ -774,7 +783,7 @@ export function createSessionScheduleOperations(
     defineOperation({
       name: 'schedule.reminder.save',
       description:
-        'Save the unchanged output of schedule.reminder.preview to notify this conversation directly. For recurring reminders the local user must set confirmRecurring to true. Reuse the same preview when retrying. After a daemon restart, check existing reminders before requesting a fresh preview.',
+        'Save the unchanged output of schedule.reminder.preview to notify this conversation directly. A task requires local user confirmation with confirmTask. For recurring reminders the local user must set confirmRecurring to true. Reuse the same preview when retrying. After a daemon restart, check existing reminders before requesting a fresh preview.',
       inputSchema: SaveReminder,
       resultSchema: SavedReminder,
       policy: policy('mutate'),

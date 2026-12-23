@@ -35,11 +35,17 @@ describe('sessionScheduleRunWrites direct reminder', () => {
   });
   afterEach(() => db.close());
 
-  const create = (sourceKind = 'direct_reminder', target = owner, repeat = false) => {
+  const create = (
+    sourceKind = 'direct_reminder',
+    target = owner,
+    repeat = false,
+    policy = 'errors'
+  ) => {
     const schedule = scheduler.create(
       {
         sourceKind,
-        sourceId: 'call',
+        sourceId:
+          sourceKind === 'scheduled_task' ? JSON.stringify([owner, 'call', policy]) : 'call',
         target: { adapter: 'hyperneo', id: target },
         note: 'Call the venue',
         cadence: repeat ? { kind: 'every', everyMs: 60000 } : { kind: 'once', at },
@@ -55,6 +61,57 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return { post, schedule, job };
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  test.each(['always', 'errors', 'silent'])(
+    'dispatches once and reports a failure once under %s',
+    async (policy) => {
+      const { job, schedule } = create('scheduled_task', owner, false, policy);
+      const sessions: string[] = [];
+      const fire = createSessionScheduleFire({
+        scheduler,
+        openTask: async (id) => {
+          sessions.push(id);
+        },
+        status: async () => 'running',
+        deliver: async () => {
+          throw new Error('Unexpected owner wake');
+        },
+      });
+      expect(await fire(job)).toEqual({ outcome: 'fired' });
+      expect(await fire(job)).toEqual({ outcome: 'superseded' });
+      expect(sessions).toHaveLength(1);
+      expect(jobs.listJobs({ queue: 'mailbox' })).toMatchObject([
+        {
+          payload: {
+            to: { sessionId: sessions[0] },
+            message: { inputKind: 'task', message: { content: schedule.note } },
+          },
+        },
+      ]);
+      const report = () =>
+        gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessions[0], true);
+      await report();
+      await report();
+      expect(publications()).toHaveLength(policy === 'silent' ? 0 : 1);
+      expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
+    }
+  );
+
+  test('a conversation reset during session creation blocks the handoff', async () => {
+    const { job } = create('scheduled_task');
+    const fire = createSessionScheduleFire({
+      scheduler,
+      openTask: async () => {
+        db.exec('DELETE FROM neo_conversation');
+      },
+      status: async () => 'running',
+      deliver: async () => {
+        throw new Error('Unexpected owner wake');
+      },
+    });
+    expect(await fire(job)).toEqual({ outcome: 'target_gone' });
+    expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+  });
 
   test.each([
     [

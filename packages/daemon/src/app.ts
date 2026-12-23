@@ -259,6 +259,7 @@ import { readHubOptions, type OxapSettingsDeps } from './lib/oxap/oxap-settings.
 import { installOxapHub, type OxapHubBinary } from './lib/oxap/oxap-install.ts';
 import { getDataDir } from './lib/data-dir.ts';
 import { providerRpcWrites, providerWriter } from './storage/repositories/provider-rpc-writes.ts';
+import { sessionScheduleRunWrites } from './storage/repositories/session-schedule-run-write.ts';
 
 const mailboxLog = new Logger('mailbox');
 
@@ -1820,10 +1821,38 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     );
 
+    const reportTask = async (sessionId: string, failed: boolean) => {
+      if (!sessionId.startsWith('scheduled:')) return;
+      const conversationId = await gatewayFor(rpcHandlers.sessionScheduler.db).call(
+        sessionScheduleRunWrites,
+        'reportTask',
+        sessionId,
+        failed
+      );
+      if (conversationId) messageHub.event('neo.publications.changed', { conversationId });
+    };
+    internalEventBus.subscribe(
+      'session.updated',
+      ({ sessionId, processingState }) => {
+        if (processingState?.status === 'idle' || processingState?.status === 'interrupted')
+          return reportTask(sessionId, processingState.status === 'interrupted');
+      },
+      { subscriberName: 'scheduledTask.result' }
+    );
+    internalEventBus.subscribe(
+      'messages.statusChanged',
+      ({ sessionId, status }) => {
+        if (sessionId && status === 'failed') return reportTask(sessionId, true);
+      },
+      { subscriberName: 'scheduledTask.deliveryFailure' }
+    );
     jobProcessor.register(
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
+        openTask: async (sessionId, title) => {
+          if (!db.getSession(sessionId)) await sessionManager.createSession({ sessionId, title });
+        },
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });
         },
