@@ -509,6 +509,51 @@ test('a worker question stays relayable after the worker turn ends', async () =>
   }
 });
 
+const fresh = { adapter: 'hyperneo', id: 'fresh-worker' };
+
+test.each([
+  [
+    'a dispatch to a fresh worker',
+    (service: Awaited<ReturnType<typeof setup>>['service']) => {
+      service.todoSessions.recordDispatch({
+        todoId: 'todo',
+        askId: 'ask',
+        ref: fresh,
+        observed: {},
+        sent: null,
+        keepIdentity: false,
+      });
+    },
+  ],
+  [
+    'a binding to another worker',
+    (service: Awaited<ReturnType<typeof setup>>['service']) => {
+      service.todoSessions.bind('todo', fresh, Date.now());
+    },
+  ],
+  [
+    'a reopened todo awaiting its fresh worker',
+    (service: Awaited<ReturnType<typeof setup>>['service']) => {
+      service.todos.updateTodo(service.todos.getTodo('todo')!, { state: 'todo' }, Date.now());
+    },
+  ],
+])('the old worker question is not relayed after %s', async (_, replace) => {
+  const { db, service, send } = await setup();
+  try {
+    await send(input);
+    replace(service);
+    const words = { todoId: 'todo', title: 'Deploy where?', options: ['Staging', 'Production'] };
+    expect(await service.relayWorkerQuestion(words, 'neo')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('no_worker_question'),
+    });
+    expect(service.todos.listQuestions('ask')).toHaveLength(0);
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
 test('a worker question in the configured locale reaches Neo', async () => {
   const { db, service, send } = await setup();
   try {
