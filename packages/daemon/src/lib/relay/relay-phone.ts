@@ -1,6 +1,9 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RuntimeSocket, RuntimeWebSocketHandler } from '../runtime-server/types.ts';
+import { Logger } from '../logger.ts';
 import { decideTunnelHeader, encodeTunnelMessage, TunnelReader } from './tunnel-frames.ts';
+
+const log = new Logger('relay-phone');
 
 export type RelayPin = {
   peer: Uint8Array;
@@ -135,7 +138,8 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
         if (type === 3 && socket) return options.handlers.message(socket, body);
         if (type === 1 || type === 4) {
           const reply = await options.http(id, credential, type, body, pin);
-          return reply ? void queue(reply.type, reply.body) : flow.close();
+          if (!reply) throw new Error('request not allowed');
+          return void queue(reply.type, reply.body);
         }
         await openSession(
           body,
@@ -189,8 +193,10 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
             account(-frame.length);
             if (reader.partial) partial ??= setTimeout(flow.close, 60_000);
           }
-        } catch {
-          if (!refused) flow.close();
+        } catch (error) {
+          if (refused || !peers.has(peer)) return;
+          log.warn('Relay ended a phone session', socket ? error : 'before sign-in');
+          flow.close();
         }
       }
       return {
