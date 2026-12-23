@@ -297,6 +297,7 @@ import {
 } from '../repositories/google-connections-worker.ts';
 import { enqueueSessionDelivery } from '../repositories/session-delivery-enqueue-write.ts';
 import { releaseRateLimitDeliveries } from '../repositories/rate-limit-retry-write.ts';
+import { readDeliveryReconcile } from '../repositories/delivery-reconcile-read.ts';
 import { providerRpcReads, providerRpcWrites } from '../repositories/provider-rpc-writes.ts';
 import { jobStaleReclaimWrites } from '../repositories/job-stale-reclaim-write.ts';
 import {
@@ -603,6 +604,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     globalSettingsWrites,
     voiceProviderPresetWrites,
     releaseRateLimitDeliveries,
+    readDeliveryReconcile,
     providerRpcReads,
     providerRpcWrites,
     credentialStoreWrites,

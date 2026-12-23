@@ -60,6 +60,30 @@ function setupMcpTestDatabase() {
   return () => db.getDatabase();
 }
 
+function bindReconcileReads(target: {
+  getDatabase?: unknown;
+  getJobQueueRepo?: unknown;
+  getUserMessageIdsByStatus?: unknown;
+}): void {
+  const raw = {} as SqliteDatabase;
+  bindGateway(raw, {
+    run: async (_op: unknown, args: { sessionId: string; status: string }) => ({
+      active: [
+        ...(
+          target.getJobQueueRepo as () => {
+            activeDeliveryMessageUuids: (id: string) => Set<string>;
+          }
+        )().activeDeliveryMessageUuids(args.sessionId),
+      ],
+      messages: (target.getUserMessageIdsByStatus as (id: string, status: string) => unknown[])(
+        args.sessionId,
+        args.status
+      ),
+    }),
+  } as unknown as DbGateway);
+  target.getDatabase = () => raw;
+}
+
 describe('AgentSession', () => {
   describe('session data structure', () => {
     it('should have required session fields', () => {
@@ -2203,6 +2227,7 @@ describe('AgentSession', () => {
           : [{ dbId: 'db-2', uuid: 'uuid-2', timestamp: 2 }]
       );
       mockDb.getSDKMessageRepo = mock(() => ({ markDeliveryFailedByUuid }));
+      bindReconcileReads(mockDb);
 
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {
@@ -2243,6 +2268,7 @@ describe('AgentSession', () => {
           : [{ dbId: 'db-2', uuid: 'uuid-2', timestamp: 2 }]
       );
       mockDb.getSDKMessageRepo = mock(() => ({ markDeliveryFailedByUuid }));
+      bindReconcileReads(mockDb);
 
       let release!: () => void;
       const gate = new Promise<void>((resolve) => {
@@ -2282,6 +2308,7 @@ describe('AgentSession', () => {
           : [{ dbId: 'db-2', uuid: 'uuid-2', timestamp: 2 }]
       );
       mockDb.getSDKMessageRepo = mock(() => ({ markDeliveryFailedByUuid }));
+      bindReconcileReads(mockDb);
 
       const owner = agentSession.stateManager.getCurrentIdleOwner();
       const settledCount = await agentSession.reconcileStrandedDeliveries(owner);
@@ -6091,6 +6118,16 @@ describe('AgentSession', () => {
       }
     );
 
+    it('reads the delivery facts through the gateway, not on the main connection', async () => {
+      const mainActive = spyOn(db.getJobQueueRepo(), 'activeDeliveryMessageUuids');
+      const mainMessages = spyOn(db, 'getUserMessageIdsByStatus');
+
+      await agentSession.reconcileStrandedDeliveries();
+
+      expect(mainActive).not.toHaveBeenCalled();
+      expect(mainMessages).not.toHaveBeenCalled();
+    });
+
     it('idle admission re-enqueues a stranded enqueued delivery', async () => {
       const uuid = 'msg-stranded-idle';
       db.getSDKMessageRepo().saveUserMessage(
@@ -6199,9 +6236,13 @@ describe('AgentSession', () => {
         },
         { subscriberName: 'agent-session-reconcile-error-test' }
       );
-      spyOn(db.getJobQueueRepo(), 'activeDeliveryMessageUuids').mockImplementation(() => {
-        throw new Error('sqlite busy');
-      });
+      const raw = {} as SqliteDatabase;
+      bindGateway(raw, {
+        run: async () => {
+          throw new Error('sqlite busy');
+        },
+      } as unknown as DbGateway);
+      spyOn(db, 'getDatabase').mockReturnValue(raw);
 
       await expect(agentSession.reconcileStrandedDeliveries()).resolves.toBe(0);
       await new Promise((resolve) => setTimeout(resolve, 0));
