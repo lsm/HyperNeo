@@ -14,3 +14,6 @@ the login command in a second process. Only the browser approval is synthetic;
 the token comes from the relay and is saved with a one-second lifetime. After it
 expires, the phone posts to `/relay/enroll`. Expect exit zero, an endpoint saved
 by login, and `status=200`. A refusal prints the daemon's logged reason.
+
+With an unreadable `relay-endpoint.json` in the data directory, the login must
+exit 1, name that file, and leave both it and the saved account unchanged.

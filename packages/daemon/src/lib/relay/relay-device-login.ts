@@ -3,7 +3,7 @@ import { setTimeout as wait } from 'node:timers/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { relayAccountToken, saveRelayAccountToken } from './relay-account.ts';
-import { registerRelayEndpoint } from './relay-enrollment.ts';
+import { registerRelayEndpoint, RelayKeysUnusable } from './relay-enrollment.ts';
 
 const seconds = z.number().int().positive().max(2_147_483);
 const deviceCode = z.object({
@@ -111,6 +111,7 @@ async function registerComputer(
 ) {
   await mkdir(directory, { recursive: true, mode: 0o700 });
   await registerRelayEndpoint({ origin, directory, token, signal }).catch((cause: unknown) => {
+    if (cause instanceof RelayKeysUnusable) throw cause;
     throw new Error('Relay could not register this computer. Run hyperneo remote login to retry.', {
       cause,
     });

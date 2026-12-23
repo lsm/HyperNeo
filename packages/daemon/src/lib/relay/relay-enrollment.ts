@@ -106,9 +106,25 @@ async function registerEndpoint(
   return endpoint;
 }
 
+export class RelayKeysUnusable extends Error {
+  constructor(path: string, cause: unknown) {
+    super(
+      `The Relay keys in ${path} cannot be used. Restore or move that file, then run hyperneo remote login. Moving it means pairing Relay phones again.`,
+      { cause }
+    );
+  }
+}
+
+const loadEndpointIdentity = ({ directory }: RelayAccess) => {
+  const path = endpointPath(directory);
+  return loadIdentity(path).catch((cause: unknown) => {
+    throw new RelayKeysUnusable(path, cause);
+  });
+};
+
 export const registerRelayEndpoint = (superpipe({})('relay.endpoint.register') as PipelineAPI)
   .input('access')
-  .pipe(({ directory }: RelayAccess) => loadIdentity(endpointPath(directory)), 'access', 'identity')
+  .pipe(loadEndpointIdentity, 'access', 'identity')
   .pipe(registerEndpoint, ['identity', 'access'], 'endpoint')
   .endAsync('endpoint') as (access: RelayAccess) => Promise<Endpoint>;
 
