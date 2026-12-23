@@ -1,4 +1,3 @@
-import { withGoalMandate, type ReadGoalMandate } from '../neo/goal-ask-link.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
@@ -62,7 +61,7 @@ function workerInputNotice(facts: NoticeFacts, detail: string): NeoAttentionEven
 
 export function createWorkerInputDelivery(
   db: Database,
-  deps: WorkVerbDeps & { withCommittedHomeDocument?: ReadGoalMandate },
+  deps: WorkVerbDeps,
   report: (
     id: string,
     detail: string,
@@ -77,7 +76,6 @@ export function createWorkerInputDelivery(
     if (
       !stored.ref ||
       stored.closed ||
-      (stored.goal && stored.goal.status !== 'active') ||
       !stored.head ||
       stored.payload.dispatched ||
       stored.outcome ||
@@ -135,15 +133,7 @@ export function createWorkerInputDelivery(
       };
     if (facts.closed) return { action: 'fail', detail: 'The todo or its ask is no longer open.' };
     if (facts.initialOutcome) return { action: 'confirm', detail: '' };
-    if (facts.goal?.status === 'archived' || facts.goal?.status === 'completed')
-      return { action: 'fail', detail: 'The goal has ended.' };
-    if (facts.goal?.status === 'paused')
-      return { action: 'wait', detail: 'goal_inactive: this goal is paused.' };
-    if (
-      !facts.ref &&
-      !facts.payload.initial &&
-      now - facts.acceptedAt - facts.pausedMs >= TODO_START_WINDOW_MS
-    )
+    if (!facts.ref && !facts.payload.initial && now - facts.acceptedAt >= TODO_START_WINDOW_MS)
       return {
         action: 'fail',
         detail: `The todo's worker did not start within ${TODO_START_WINDOW_MS / 60_000} minutes, so this input was not sent. Check what holds the todo, then send it again.`,
@@ -261,16 +251,7 @@ export function createWorkerInputDelivery(
       await gateway.call(workerInputWrites, 'wait', job, route.reason.detail);
       return { waiting: route.reason.detail };
     }
-    const dispatch = await withGoalMandate(facts.goal, deps.withCommittedHomeDocument, (saved) =>
-      gateway.call(workerInputWrites, 'dispatch', job, saved)
-    );
-    if (typeof dispatch === 'object') {
-      if ('refused' in dispatch)
-        return reportFailure(job, facts, { failure: dispatch.refused, notSent: true });
-      await gateway.call(workerInputWrites, 'wait', job, dispatch.held);
-      return { waiting: dispatch.held };
-    }
-    if (!dispatch) {
+    if (!(await gateway.call(workerInputWrites, 'dispatch', job))) {
       await gateway.call(
         workerInputWrites,
         'wait',

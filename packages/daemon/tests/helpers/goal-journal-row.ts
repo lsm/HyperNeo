@@ -1,5 +1,12 @@
-import type { GoalJournalEvidence } from '@hyperneo/shared/types/session-goal';
 import type { Database } from '../../src/storage/sqlite-compat.ts';
+
+export function insertGoalRow(db: Database, ownerSessionId: string, title: string, at: number) {
+  const id = crypto.randomUUID();
+  db.prepare(
+    'INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)'
+  ).run(id, ownerSessionId, title, at, at);
+  return { id, title };
+}
 
 export function insertGoalJournalRow(
   db: Database,
@@ -9,7 +16,7 @@ export function insertGoalJournalRow(
     runId?: string | null;
     done: string;
     effect: string;
-    evidence?: GoalJournalEvidence[];
+    evidence?: unknown[];
     worked: string;
     failed?: string | null;
     createdAt: number;

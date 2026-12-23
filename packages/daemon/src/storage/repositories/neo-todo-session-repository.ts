@@ -413,12 +413,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         .flatMap((next) =>
           next.state === 'todo' &&
           next.startedAt === null &&
-          !neoTodoWaitReason(
-            next,
-            family,
-            asked,
-            (next.instruction ? trackerHolds[next.id] : null) ?? open.store.goalStepStartHold(next)
-          )
+          !neoTodoWaitReason(next, family, asked, next.instruction ? trackerHolds[next.id] : null)
             ? [{ ask, next, target: open.target(next.id) }]
             : []
         );
@@ -935,12 +930,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const ask = store.getMatter(todo.askId);
     if (
       ask?.status !== 'open' ||
-      neoTodoStartRefusal(
-        todo,
-        store.listFamilyTodos(ask.id),
-        store.gateQuestions(ask),
-        hold ?? store.goalStepStartHold(todo)
-      )
+      neoTodoStartRefusal(todo, store.listFamilyTodos(ask.id), store.gateQuestions(ask), hold)
     )
       return null;
     return { todo, ask, target };

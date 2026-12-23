@@ -77,7 +77,6 @@ function setup() {
       () => [],
       () => packs,
       undefined,
-      undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),
   ];
@@ -214,7 +213,6 @@ describe('todo dependencies', () => {
         store.openMatter({
           id,
           projectId: null,
-          goalId: null,
           sessionId: caller.sessionId!,
           originMessageId: `${id}-origin`,
           title: id,

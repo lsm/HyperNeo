@@ -98,7 +98,6 @@ function setup(overrides: Partial<Pick<NeoTodoControls, 'resolveTarget' | 'advan
       () => [],
       () => createTodoCheckPacks(db),
       undefined,
-      undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),
     ...createNeoQuestionOperations(store, async () => {}),

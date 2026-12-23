@@ -193,9 +193,6 @@
   "packages/daemon/src/lib/neo/front-session.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/neo/goal-sink.ts": {
-    "db": 4
-  },
   "packages/daemon/src/lib/neo/message-status.ts": {
     "db": 4
   },
@@ -543,7 +540,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/neo-matter-repository.ts": {
-    "db": 90
+    "db": 88
   },
   "packages/daemon/src/storage/repositories/neo-matter-settlement.ts": {
     "db": 12
@@ -616,9 +613,6 @@
   },
   "packages/daemon/src/storage/repositories/session-event-subscription-repository.ts": {
     "db": 10
-  },
-  "packages/daemon/src/storage/repositories/session-goal-repository.ts": {
-    "db": 16
   },
   "packages/daemon/src/storage/repositories/session-list-live-read.ts": {
     "db": 4

@@ -5,7 +5,6 @@ const draft = {
   questionId: 'proposal-1',
   sessionId: 'neo-1',
   projectId: 'project-1',
-  goalId: 'goal-1',
   title: 'Review the release',
   topic: 'Release',
   request: 'Review the release changes',
@@ -14,21 +13,19 @@ const draft = {
 
 const facts = {
   projectExists: true,
-  goalExists: true,
   matterKey: 'release',
   openMatters: [],
   pendingProposals: [],
 };
 
-const match = { id: 'other', title: draft.title, goalId: draft.goalId, key: facts.matterKey };
+const match = { id: 'other', title: draft.title, key: facts.matterKey };
 
 describe('planNeoProposalYes', () => {
   test.each([
     ['missing project', { projectExists: false }, 'unknown_project'],
-    ['missing goal', { goalExists: false }, 'goal_not_found'],
-    ['open matter with the title and goal', { openMatters: [{ ...match, key: null }] }, 'ask_open'],
+    ['open matter with the title', { openMatters: [{ ...match, key: null }] }, 'ask_open'],
     [
-      'pending proposal with the title and goal',
+      'pending proposal with the title',
       { pendingProposals: [{ ...match, key: null }] },
       'ask_open',
     ],
@@ -49,7 +46,6 @@ describe('planNeoProposalYes', () => {
       planNeoProposalYes(
         {
           ...facts,
-          openMatters: [{ ...match, goalId: 'goal-2', key: null }],
           pendingProposals: [{ ...match, id: draft.questionId }],
         },
         draft
@@ -58,7 +54,6 @@ describe('planNeoProposalYes', () => {
       value: {
         sessionId: draft.sessionId,
         projectId: draft.projectId,
-        goalId: draft.goalId,
         title: draft.title,
         topic: draft.topic,
         request: draft.request,
@@ -68,17 +63,16 @@ describe('planNeoProposalYes', () => {
     });
   });
 
-  test('absent project, goal and key do not conflict with another unscoped title', () => {
+  test('absent project and key do not conflict with another unscoped title', () => {
     expect(
       planNeoProposalYes(
         {
           ...facts,
           projectExists: false,
-          goalExists: false,
           matterKey: null,
-          openMatters: [{ ...match, title: 'Other title', goalId: null, key: null }],
+          openMatters: [{ ...match, title: 'Other title', key: null }],
         },
-        { ...draft, projectId: null, goalId: null }
+        { ...draft, projectId: null }
       )
     ).toHaveProperty('value');
   });

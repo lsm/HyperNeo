@@ -1,8 +1,3 @@
-import {
-  goalMandateProblem,
-  withGoalMandate,
-  type ReadGoalMandate,
-} from '../../lib/neo/goal-ask-link.ts';
 import { neoImplementationKinds } from '../../lib/neo/todo-work.ts';
 import type { ArtifactProjection } from '@hyperneo/shared/types/artifact-file';
 import type { NeoStatusLine } from '../../lib/neo/status-codes.ts';
@@ -102,13 +97,6 @@ import {
   neoStoredSessionSource,
 } from './neo-question-answer-repository.ts';
 import { cardAskId } from '../../lib/neo/card-ask.ts';
-import {
-  neoGoalStepId,
-  queueHeldGoalStepSubmits,
-  queueNeoGoalAnswer,
-  queueNeoGoalStepReport,
-  queueRetiredGoalCards,
-} from '../../lib/neo/goal-sink.ts';
 import { applyNeoRuleAnswer } from './neo-rule-answer.ts';
 import type { neoTodoAddWrites } from './neo-todo-add-write.ts';
 import {
@@ -123,8 +111,6 @@ import type { WorkRef } from '../../lib/drivers/types.ts';
 import { applyPackPreferenceAnswer } from './pack-preference-answer.ts';
 import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
-import { GoalStepRows } from './goal-step-worker.ts';
-import { SessionGoalRepository } from './session-goal-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import {
   type DesktopInputs,
@@ -786,56 +772,13 @@ export class NeoMatterRepository {
     return this.getMatter(matter.id)!;
   }
 
-  withCommittedHomeDocument?: ReadGoalMandate;
-
-  goalForStep(check: NeoTodo['check']) {
-    const id = neoGoalStepId({ check });
-    const step = id ? new GoalStepRows(this.db).get(id) : null;
-    return step && new SessionGoalRepository(this.db).get(step.goalId);
-  }
-
-  withStepMandate<T>(check: NeoTodo['check'], write: (saved: string | null) => T | Promise<T>) {
-    return withGoalMandate(this.goalForStep(check), this.withCommittedHomeDocument, write);
-  }
-
-  stepMandateProblem(check: NeoTodo['check'], matter: NeoAsk, saved: string | null) {
-    const goal = this.goalForStep(check);
-    if (!goal) return null;
-    const changed = new GoalStepRows(this.db).mandateChanged(neoGoalStepId({ check })!);
-    if (changed) return 'goal_preview_changed';
-    return goalMandateProblem(this, goal, saved, matter);
-  }
-
-  goalStepStartHold(todo: Pick<NeoTodo, 'check'>): string | null {
-    const goal = this.goalForStep(todo.check);
-    return goal && goal.status !== 'active'
-      ? 'goal_inactive: this goal is paused or closed.'
-      : null;
-  }
-
-  linkedGoalStatus(goalId: string) {
-    return new SessionGoalRepository(this.db).get(goalId)?.status ?? null;
-  }
-
-  holdInactiveGoalStep(check: NeoTodo['check'], now: number): string | null {
-    const id = neoGoalStepId({ check });
-    if (!id) return null;
-    const held = this.goalStepStartHold({ check });
-    if (held) new GoalStepRows(this.db).applyReceipt(id, { held }, now);
-    return held;
-  }
-
-  linkMatterGoal(id: string, goalId: string, now: number): boolean {
-    return this.setOpenMatter(id, 'goal_id', goalId, now);
-  }
-
   focusMatter(id: string, source: NonNullable<NeoAsk['focusedSession']>, now: number): void {
     this.setOpenMatter(id, 'focused_session_json', JSON.stringify(source), now);
   }
 
   private setOpenMatter(
     id: string,
-    column: 'goal_id' | 'focused_session_json' | 'desktop_apps',
+    column: 'focused_session_json' | 'desktop_apps',
     value: string,
     now: number
   ): boolean {
@@ -851,18 +794,16 @@ export class NeoMatterRepository {
   findMatter(
     sessionId: string,
     originMessageId: string | null,
-    title: string | null,
-    goalId: string | null = null
+    title: string | null
   ): NeoAsk | null {
     return foundAsk(
       (this.db
         .prepare(
-          `${ASK_SELECT} WHERE session_id = ?1 AND origin_message_id IS ?2 AND (?3 IS NULL OR title = ?3) AND (?3 IS NOT NULL OR parent_id IS NULL) AND (?3 IS NULL OR goal_id IS ?4)
+          `${ASK_SELECT} WHERE session_id = ?1 AND origin_message_id IS ?2 AND (?3 IS NULL OR title = ?3) AND (?3 IS NOT NULL OR parent_id IS NULL)
            AND (status = 'open' OR (status = 'done'
-             AND EXISTS (SELECT 1 FROM neo_matters c WHERE c.parent_id = neo_matters.id)))
-           ORDER BY goal_id IS NOT NULL`
+             AND EXISTS (SELECT 1 FROM neo_matters c WHERE c.parent_id = neo_matters.id)))`
         )
-        .get(sessionId, originMessageId, title, goalId) as AskRow | null) ?? null
+        .get(sessionId, originMessageId, title) as AskRow | null) ?? null
     );
   }
 
@@ -882,8 +823,8 @@ export class NeoMatterRepository {
     };
   }
 
-  proposalTodoMatter(sessionId: string, title: string, goalId: string | null): NeoAsk | null {
-    const matter = this.findMatter(sessionId, null, title, goalId);
+  proposalTodoMatter(sessionId: string, title: string): NeoAsk | null {
+    const matter = this.findMatter(sessionId, null, title);
     if (matter?.status === 'open' && this.getQuestion(proposalQuestionId(matter.id))) return null;
     return matter;
   }
@@ -922,14 +863,6 @@ export class NeoMatterRepository {
           `${ASK_SELECT} WHERE parent_id IN (SELECT value FROM json_each(?)) ORDER BY created_at, rowid`
         )
         .all(JSON.stringify(parentIds)) as AskRow[]
-    ).map(toAsk);
-  }
-
-  listGoalMatters(goalId: string): NeoAsk[] {
-    return (
-      this.db
-        .prepare(`${ASK_SELECT} WHERE goal_id = ? ORDER BY created_at, id`)
-        .all(goalId) as AskRow[]
     ).map(toAsk);
   }
 
@@ -1059,7 +992,6 @@ export class NeoMatterRepository {
         "UPDATE neo_matters SET status = ?, outcome = ?, settled_at = ?, updated_at = ? WHERE id = ? AND status = 'open'"
       )
       .run(status, outcome, now, now, matter.id);
-    queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, matter);
     for (const todo of this.listTodos(matter.id))
       if (['todo', 'doing', 'blocked'].includes(todo.state))
         queueNeoRequestReply(
@@ -1074,12 +1006,7 @@ export class NeoMatterRepository {
           matter.sessionId
         );
     queueNeoRequestSettledReply(this.db, matter.id, matter.sessionId);
-    const retired = this.retireQuestions(matter.id, now);
-    queueRetiredGoalCards(
-      new JobQueueRepository(this.db),
-      this.db,
-      retired.map((question) => question.id)
-    );
+    this.retireQuestions(matter.id, now);
     return this.getMatter(matter.id)!;
   }
 
@@ -1451,13 +1378,7 @@ export class NeoMatterRepository {
       );
     if (draft.dependsOn?.length) this.pruneQuestions(askId, now);
     this.touchMatter(askId, now, notify);
-    const todo = this.getTodo(id)!;
-    this.queueGoalStepReport(null, todo, 1);
-    return todo;
-  }
-
-  private queueGoalStepReport(before: NeoTodo | null, after: NeoTodo, revision: number): void {
-    if (neoGoalStepId(after)) queueNeoGoalStepReport(this.db, before, after, revision);
+    return this.getTodo(id)!;
   }
 
   private stateFacts(
@@ -1574,7 +1495,6 @@ export class NeoMatterRepository {
       patch.wait = undefined;
     const keys = Object.keys(patch) as (keyof NeoTodoPatch)[];
     const written = this.db.transaction(() => {
-      const before = neoGoalStepId(todo) || patch.check ? this.getTodo(todo.id) : null;
       const row = this.db
         .prepare(
           `UPDATE neo_todos SET ${keys.map((key) => `${TODO_COLUMNS[key]} = ?`).join(', ')}${
@@ -1622,9 +1542,7 @@ export class NeoMatterRepository {
           'check' in patch)
       )
         this.pruneQuestions(todo.askId, now);
-      const after = this.getTodo(todo.id)!;
-      this.queueGoalStepReport(before, after, row.revision);
-      return after;
+      return this.getTodo(todo.id)!;
     })();
     if (!written) return null;
     this.touchMatter(todo.askId, now);
@@ -2229,7 +2147,6 @@ export class NeoMatterRepository {
             })
           )
             throw new Error('Expected to link the accepted proposal.');
-          queueHeldGoalStepSubmits(new JobQueueRepository(this.db), this.db, matter);
         }
         return answered;
       }
@@ -2243,16 +2160,9 @@ export class NeoMatterRepository {
           if (ask?.status === 'open')
             this.settleMatter(ask, 'dropped', 'The human declined the proposal.', now);
         }
-        if (isProposal && answer !== 'no')
-          queueHeldGoalStepSubmits(
-            new JobQueueRepository(this.db),
-            this.db,
-            this.getMatter(question.askId)
-          );
         for (const { todo, patch } of effects)
           this.commitState(todo.id, patch, now, { state: 'no_opinion' }, false);
         this.recomputeCardSteps(this.getQuestion(question.id)!.todos, now);
-        queueNeoGoalAnswer(new JobQueueRepository(this.db), this.db, question.id, answer, by);
         if (question.askId !== undefined) this.pruneQuestions(question.askId, now);
         const preferences = applyPackPreferenceAnswer(this.db, question.id);
         if (preferences.ok && preferences.applied) settingsChanged = 'preferences';
@@ -2283,11 +2193,10 @@ export class NeoMatterRepository {
       {
         projectExists:
           !proposal.projectId || !!new NeoRepository(this.db).getProject(proposal.projectId),
-        goalExists: !proposal.goalId || !!new SessionGoalRepository(this.db).get(proposal.goalId),
         matterKey: matterKey(proposal),
         openMatters: this.listOpenMatters()
           .filter(({ sessionId }) => sessionId === proposal.sessionId)
-          .map((matter) => ({ ...candidate(matter), goalId: matter.goalId ?? null })),
+          .map(candidate),
         pendingProposals: this.matterProposals
           .listPendingMatterProposals(proposal.sessionId)
           .map((pending) => ({ ...candidate(pending), id: pending.questionId })),
@@ -2556,7 +2465,6 @@ export const neoTodoReads = defineRepositoryOp(
     'listFamilyTodos',
     'followedRefs',
     'listStalledMatters',
-    'listGoalMatters',
     'todoLinks',
   ]
 );

@@ -7,12 +7,7 @@ import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 import type { WaitProbeOccurrence } from '../neo/wait-probe.ts';
 
 export type OperationCallerRole =
-  | 'neo'
-  | 'workflow_worker'
-  | 'direct_task_worker'
-  | 'long_term_agent'
-  | 'goal_round'
-  | 'universal_read';
+  'neo' | 'workflow_worker' | 'direct_task_worker' | 'long_term_agent' | 'universal_read';
 
 export interface OperationCaller {
   readonly releaseSince?: number;

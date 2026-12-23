@@ -21,7 +21,6 @@ export function approveMatter(store: NeoAskTodoRepository, ask: NeoAsk): NeoAsk 
     questionId,
     draft: {
       projectId: null,
-      goalId: null,
       title: ask.title,
       topic: null,
       request: ask.request,

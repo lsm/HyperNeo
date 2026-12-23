@@ -30,18 +30,6 @@ const moved = rpc('neo.project.move', { id: 'inbox', parentId: null, expectedRev
 evidence.moveBoundary = moved;
 assert.equal(moved.ok, false, 'the Inbox cannot be nested and refuses by name, not by role');
 
-const goal = rpc('goal.session.create', {
-  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' }, sink: { id: 'neo.todo', settings: {} },
-  ownerSessionId: opened.sessionId,
-  title: 'Synthetic verification goal',
-  doneTest: 'Journey only',
-});
-assert.equal(goal.accepted, true, JSON.stringify(goal));
-const listed = rpc('goal.session.list', { ownerSessionId: opened.sessionId });
-assert.equal(listed.accepted, true);
-assert(listed.goals.some((item) => item.id === goal.goal.id));
-evidence.goal = { id: goal.goal.id, owner: goal.goal.ownerSessionId };
-
 mkdirSync(`${run}/evidence`, { recursive: true });
 writeFileSync(`${run}/evidence/neo-local-ownership-doors.json`, JSON.stringify(evidence, null, 1));
 console.log('PASS local ownership doors:', run);

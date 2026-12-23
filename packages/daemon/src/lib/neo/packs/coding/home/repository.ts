@@ -34,7 +34,7 @@ import {
   unapprovedHomeCommit,
 } from './git-policy.ts';
 import type { HomeSavePlan, HomeSaveResult } from '../../../home/save.ts';
-import { requireHomePath, requireHomeSave } from '../../../home/save.ts';
+import { requireHomeSave } from '../../../home/save.ts';
 
 type HomeSyncResult = { value: string | null } | { reason: HomeFailure };
 
@@ -453,50 +453,6 @@ export class NeoHomeRepository {
       if (stat?.isSymbolicLink()) return true;
     }
     return false;
-  }
-
-  withCommittedDocument<T>(
-    path: string,
-    revision: string,
-    use: (content: string | null) => T | Promise<T>
-  ): Promise<T> {
-    return this.sequence(async () => use(await this.committedDocument(path, revision)));
-  }
-
-  private async committedDocument(path: string, revision: string): Promise<string | null> {
-    if ('reason' in requireHomePath({ path }) || !/^[0-9a-f]{40}$/.test(revision)) return null;
-    const metadata = await lstat(join(this.root, '.git')).catch(() => null);
-    if (!metadata?.isDirectory() || (await this.hasSymbolicLink(path))) return null;
-    if ((await this.git(['merge-base', '--is-ancestor', revision, 'HEAD'], true)).code) return null;
-    const saved = await this.git(['show', `${revision}:${path}`], true);
-    if (saved.code) return null;
-    const current = await this.git(['show', `HEAD:${path}`], true);
-    return !current.code && current.bytes.equals(saved.bytes) ? saved.bytes.toString('utf8') : null;
-  }
-
-  changedRevision(ref: string, revision: string | null): Promise<string | null> {
-    return this.sequence(async () => {
-      const path = ref.split('#')[0];
-      if ('reason' in requireHomePath({ path }) || (await this.hasSymbolicLink(path))) return null;
-      const metadata = await lstat(join(this.root, '.git')).catch((error) => {
-        if (error.code !== 'ENOENT') throw error;
-        return null;
-      });
-      if (!metadata?.isDirectory()) return null;
-      const current = await this.git(
-        ['--literal-pathspecs', 'log', '-1', '--format=%H', 'HEAD', '--', path],
-        true
-      );
-      if (current.code || !current.text || current.text === revision) return null;
-      if (revision) {
-        const [head, previous] = await Promise.all([
-          this.git(['rev-parse', '--verify', '--end-of-options', `HEAD:${path}`], true),
-          this.git(['rev-parse', '--verify', '--end-of-options', `${revision}:${path}`], true),
-        ]);
-        if (!head.code && !previous.code && head.text === previous.text) return null;
-      }
-      return current.text;
-    });
   }
 
   read(input: HomeReadInput): Promise<HomeReadResult> {

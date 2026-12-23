@@ -189,9 +189,7 @@ async function admitNeoTodo(
     now: Date.now(),
     userFolder: controls.userFolder ?? neoUserFolder(),
   };
-  const receipt = await store.withStepMandate(draft.check, (saved) =>
-    store.commitAdd({ ...input, saved })
-  );
+  const receipt = await store.commitAdd(input);
   if (!receipt.ok) return receipt;
   const { start, ...result } = receipt;
   if (start) await controls.advance();

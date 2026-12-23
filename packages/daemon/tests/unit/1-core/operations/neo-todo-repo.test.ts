@@ -224,7 +224,6 @@ describe('neo.matter.propose repo', () => {
         () => true,
         () => [],
         () => packs,
-        () => null,
         undefined,
         { gateway: gatewayFor(db), changed: () => {} }
       ).find((op) => op.name === 'neo.matter.propose')!;
@@ -282,7 +281,6 @@ describe('neo.matter.propose repo', () => {
       () => true,
       () => [],
       () => [codingFor(db), ...createTodoCheckPacks(db).filter((pack) => pack.id !== 'coding')],
-      () => null,
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ).find((op) => op.name === 'neo.matter.propose')!;
@@ -350,7 +348,6 @@ describe('repository steps on one card', () => {
         () => true,
         () => [],
         () => [codingFor(db), ...createTodoCheckPacks(db).filter((pack) => pack.id !== 'coding')],
-        undefined,
         undefined,
         { gateway: gatewayFor(db), changed: () => {} }
       ),

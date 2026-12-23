@@ -89,7 +89,6 @@ export function packWorkerStartFixture(
       () => [],
       packs,
       undefined,
-      undefined,
       { gateway, changed: () => {} }
     ),
   ];

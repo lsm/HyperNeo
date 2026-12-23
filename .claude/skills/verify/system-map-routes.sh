@@ -32,7 +32,6 @@ tail -1 "$run/list"
 bun scripts/pipeline-verdict-report.ts --strict > "$run/verdicts.json"
 echo 'strict report exit=0'
 bun scripts/pipeline-verdict-report.ts > "$run/regular-verdicts.json"
-jq -e '[.[] | select(.name == "goal.session.create" and .verdict == "named")] | length == 1' "$run/regular-verdicts.json"
 jq -e '[.[] | select(.name == "work.health" and .verdict == "named")] | length == 1' "$run/regular-verdicts.json"
 jq -e '[.[] | select(.name == "device.revoke") | .verdict] == ["named"]' "$run/regular-verdicts.json"
 bun run check:pipeline-ratchet

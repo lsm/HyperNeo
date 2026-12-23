@@ -97,7 +97,6 @@ import { wireNeoTodoMutations } from './todo-mutation-operation.ts';
 import { createArtifactRefReader } from '../artifacts/read-operations.ts';
 import { createNeoMatterRecordOperations } from './matter-record-operations.ts';
 import { NeoTopicLabelSchema } from './matter-topic.ts';
-import { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import {
   createNeoDoneTodosOperations,
   createNeoMatterReadOperations,
@@ -1182,7 +1181,6 @@ export function createNeoOperations(
       },
       () => service.repo.listProjects(),
       () => service.installedPacks(),
-      (id) => new SessionGoalRepository(service.db.getDatabase()).get(id),
       (todos) => service.todoWorkers(todos),
       {
         gateway: mutationGateway,

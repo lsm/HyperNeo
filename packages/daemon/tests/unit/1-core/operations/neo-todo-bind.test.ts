@@ -73,7 +73,6 @@ function setup() {
       () => [],
       () => packs,
       undefined,
-      undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),
   ];

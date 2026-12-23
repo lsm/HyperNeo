@@ -140,10 +140,12 @@ test('a standalone reply skips a batch answer to another matter card', async () 
   });
 });
 
-test.each([
-  { pack: 'core', kind: 'human_confirmed', params: { questionId: 'approval' } },
-  { pack: 'core', kind: 'goal_step', params: { stepId: 'step', doneWhen: 'Finished' } },
-])('a standalone question refuses a matter-only retirement check: %j', async (retireWhen) => {
+test('a standalone question refuses a matter-only retirement check', async () => {
+  const retireWhen = {
+    pack: 'core',
+    kind: 'human_confirmed',
+    params: { questionId: 'approval' },
+  };
   const input = await received('Which draft should we keep?');
   expect(await invoke('neo.question.ask', { ...question, input, retireWhen })).toMatchObject({
     value: { ok: false, reason: expect.stringMatching(/^retire_when_needs_matter:/) },

@@ -51,7 +51,6 @@ function setup() {
       (id) => id === session,
       () => [],
       packs,
-      () => null,
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),

@@ -9,7 +9,6 @@ import { InternalEventBus, type DaemonInternalEventMap } from '../../../packages
 import { createMailboxDeliveryHandler } from '../../../packages/daemon/src/lib/mailbox/delivery.ts';
 import { createCleanupHandler } from '../../../packages/daemon/src/lib/job-handlers/cleanup.handler.ts';
 import { createNeoService } from '../../../packages/daemon/tests/unit/helpers/neo-service.ts';
-import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { neoDerivedId } from '../../../packages/daemon/src/lib/neo/derived-id.ts';
 import { refreshNeoDriverWork } from '../../../packages/daemon/src/lib/neo/driver-refresh.ts';
 
@@ -135,18 +134,9 @@ try {
   service!.todos.openMatter({ id: 'finished', sessionId: root, projectId: null, originMessageId: null, title: 'finished', request: 'Synthetic work', createdAt: clock });
   service!.todos.updateTodo(service!.todos.addTodo('finished-step', 'finished', { title: 'Step', doneWhen: 'Done', check: null, instruction: null, named: null }, clock), { state: 'done' }, clock);
   await Promise.all([refresh(), refresh()]); check('a finished ask has no standalone wake', 0);
-  const goals = new SessionGoalRepository(app!.db.getDatabase());
-  const goal = goals.create(root, { title: 'Synthetic goal' }, clock);
-  for (const id of ['goal-finished', 'goal-empty']) service!.todos.openMatter({ id, goalId: goal.id, sessionId: root, projectId: null, originMessageId: null, title: id, request: 'Synthetic work', createdAt: clock });
-  service!.todos.updateTodo(service!.todos.addTodo('goal-step', 'goal-finished', { title: 'Step', doneWhen: 'Done', check: null, instruction: null, named: null }, clock), { state: 'done' }, clock);
   clock += 2 * hour;
-  await refresh(); check('asks of an active goal are not told', 0);
-  goals.update(goals.get(goal.id)!, { status: 'paused' }, clock);
-  await refresh(); check('asks of a paused goal are not told', 0);
-  goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
   await refresh();
   await settleTurn();
-  check('the idle ask of a completed goal joins the due round', 1, ['goal-empty'], 1);
   evidence.askColumns = (app!.db.getDatabase().prepare('PRAGMA table_info(neo_matters)').all() as { name: string }[]).map((column) => column.name);
   assert(!(evidence.askColumns as string[]).includes('stalled_wake_at'));
   evidence.passed = true;

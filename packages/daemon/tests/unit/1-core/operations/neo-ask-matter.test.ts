@@ -46,7 +46,6 @@ function setup() {
         createTodoCheckPacks(db).map((pack) =>
           pack.id === 'coding' ? { ...pack, matterKey: () => codingMatterKey } : pack
         ),
-      () => null,
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ).map((op) => [op.name, op])

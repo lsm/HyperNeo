@@ -9,7 +9,6 @@ import type { NeoPack } from './pack-contract.ts';
 import { isHumanWorkDecision } from './proposal.ts';
 import { NEO_DESKTOP_SITE } from '../desktop/app-scope.ts';
 
-export const NEO_GOAL_CONFIRM = 'goal-confirm';
 export const NEO_BUTTON_ONLY = 'button-only';
 export const NEO_CARD_BUTTON_ONLY = 'card-button-only';
 
@@ -17,7 +16,6 @@ const hasButtonOnlyBinding = (question: NeoQuestion) =>
   question.cause === NEO_BUTTON_ONLY ||
   question.cause === NEO_CODEX_SETUP ||
   question.cause === NEO_CARD_BUTTON_ONLY ||
-  question.cause === NEO_GOAL_CONFIRM ||
   question.cause === NEO_DESKTOP_SITE ||
   question.cause === NEO_PLAN_DESIGN_SCOPE ||
   (question.cause === NEO_PLAN_SIGNOFF && !!question.subject) ||

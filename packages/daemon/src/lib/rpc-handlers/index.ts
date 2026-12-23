@@ -1,4 +1,3 @@
-import { workerInputWrites } from '../../storage/repositories/worker-input-worker.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import {
   neoExternalEventAttention,
@@ -55,13 +54,6 @@ import type { DriverCheck } from '../drivers/types.ts';
 import { refreshNeoDriverWork, startDriverRefresh } from '../neo/driver-refresh.ts';
 import { NEO_PACK_SWEEP, schedulePackSweep, sweepNeoPacks } from '../neo/pack-sweep.ts';
 import { NEO_REQUEST_REPLY } from '../neo/request-todo.ts';
-import {
-  NEO_GOAL_ANSWER,
-  NEO_GOAL_STEP_REPORT,
-  runNeoGoalAnswer,
-  runNeoGoalStepReport,
-} from '../neo/goal-sink.ts';
-import { invokeOperation } from '../operations/invoke.ts';
 import {
   runTurnEmbedding,
   scheduleTurnEmbedding,
@@ -416,7 +408,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
         space?.resolveClones ??
         createResolveClones({
           listChildren: (parentId) => deps.db.listChildSessions(parentId),
-          ownsActiveGoal: (sessionId) => deps.db.ownsActiveGoal(sessionId),
           detach: (sessionId) => deps.db.detachSessionFromParent(sessionId),
           ...createCloneLifecycleEffects(
             deps.sessionManager,
@@ -427,7 +418,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
         }),
       listClones: (parentId) => deps.db.listChildSessions(parentId),
       primaryAgentFor: (sessionId) => space?.primaryAgentFor(sessionId) ?? null,
-      runsGoal: (sessionId) => deps.db.ownsActiveGoal(sessionId),
     }
   );
 
@@ -524,8 +514,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
     }
     return cachedHome.home;
   };
-  neoService.todos.withCommittedHomeDocument = async (path, revision, use) =>
-    (await neoHome()).withCommittedDocument(path, revision, use);
   if (deps.codexSetup) {
     deps.codexSetup.bindQuestion(
       codexSetupQuestion(neoService.todos, () => neoService.openDefault())
@@ -552,16 +540,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
     workAdapters: (read) => {
       neoService.workAdapters = read;
     },
-    withCommittedHomeDocument: neoService.todos.withCommittedHomeDocument,
     defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
-    wakeGoalQueue: (goalId, resume) => {
-      if (resume) void neoService.todoRunner.advance();
-      void deps.db.gateway
-        .call(workerInputWrites, 'wakeGoalInputs', goalId)
-        .catch((error) => log.warn('Goal inputs will be checked on their next queue tick', error));
-    },
     neoSessionLinkChanged: neoService.notifySessionLinkChanged,
     ensureNeo: () => neoService.openDefault(),
     executionPreparations: () => neoService.packs(),
@@ -636,11 +617,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
   };
   const onScheduleProgress = (...args: unknown[]) => {
     const { tables, scope } = args[0] as TableChangeEvent;
-    if (
-      tables.some((table) =>
-        ['neo_goals', 'goal_journal', 'neo_matters', 'neo_todos'].includes(table)
-      )
-    )
+    if (tables.some((table) => ['neo_matters', 'neo_todos'].includes(table)))
       refreshScheduleProgress();
     else if (tables.includes('sdk_messages')) refreshScheduleProgress(scope?.sessionId);
   };
@@ -690,16 +667,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
   void neoService.recover();
   deps.jobProcessor.register(NEO_PACK_SWEEP, () => sweepNeoPacks(deps.jobQueue, neoService));
   deps.jobProcessor.register(NEO_REQUEST_REPLY, (job) => neoService.deliverRequestReply(job));
-  deps.jobProcessor.register(NEO_GOAL_STEP_REPORT, (job) =>
-    runNeoGoalStepReport(job, (name, input, caller) =>
-      invokeOperation(deps.sessionManager.getOperationRegistry(), name, input, caller)
-    )
-  );
-  deps.jobProcessor.register(NEO_GOAL_ANSWER, (job) =>
-    runNeoGoalAnswer(job, (name, input, caller) =>
-      invokeOperation(deps.sessionManager.getOperationRegistry(), name, input, caller)
-    )
-  );
   await schedulePackSweep(deps.jobQueue, 0);
   const reorganizeTopics = createNeoProjectsReorganizer(
     neoReorganizeRuntime(neoService, codingProjectIdentity)

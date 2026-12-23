@@ -9,7 +9,6 @@ import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/oper
 import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
-import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { renderRemoteAddress } from '../../../packages/daemon/src/lib/mailbox/address.ts';
 
@@ -157,12 +156,6 @@ try {
   assert.equal((evidence.relayAnswer as { ok: boolean }).ok, true);
   evidence.relayAfter = await mcp('neo.todo.add', { plan: false, ...draft, title: 'Relayed step', askId: 'new-relay' });
   assert.match((evidence.relayAfter as { reason: string }).reason, /^not_authorized:/);
-  const goal = new SessionGoalRepository(db).create(sender, { title: 'Synthetic goal', doneTest: 'Observed', mandateRef: 'mandate.md', mandateRev: '0123456789012345678901234567890123456789' }, 1);
-  const cycle = await mcp('neo.matter.propose', { title: 'Goal proposal', sourcePlan: null, request: 'Advance the goal because it is due', goalId: goal.id });
-  const cycleCards = [store.getQuestion(cycle.proposal.questionId)];
-  evidence.goal = { cycle, cards: cycleCards };
-  assert.equal(cycleCards.length, 1);
-  assert.equal(cycleCards[0]!.state, 'open');
   const finished = await mcp('neo.matter.propose', { title: 'Finished proposal', sourcePlan: null, request: 'Complete the synthetic task' });
   const finishedMatter = await approve(finished);
   store.openMatter({ id: 'finished-child', parentId: finishedMatter.id, sessionId: sender, projectId: null, originMessageId: null, title: 'Historical child', sourcePlan: null, request: 'Preserve settled retry', createdAt: 1 });

@@ -302,13 +302,6 @@ describe('planNeoTodoPlacement', () => {
     expect(planNeoTodoPlacement(...scenario(afterOld, [old], [source]))).toEqual(result);
   });
 
-  test('a goal link gives no placement authority', () => {
-    const goal = matter('a', { goalId: 'goal', originMessageId: null }, unagreed);
-    expect(planNeoTodoPlacement(...scenario({ after: ['live'] }, [live], [goal]))).toEqual(
-      refuse('not_authorized')
-    );
-  });
-
   test('a session request gives no placement authority', () => {
     expect(
       planNeoTodoPlacement(...scenario(afterOld, [{ ...old, named: { requestFrom: 'worker' } }]))

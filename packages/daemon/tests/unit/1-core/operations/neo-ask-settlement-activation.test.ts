@@ -60,7 +60,6 @@ describe('activated ask settlement', () => {
       () => true,
       () => [],
       () => [],
-      () => null,
       async (todos: NeoTodo[]) => todos,
       {
         gateway,

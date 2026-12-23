@@ -165,7 +165,7 @@ describe('operationsCapabilityContribution with a resolved registry', () => {
 
   test('Neo gets resident guidance and compact discovery instructions', () => {
     const registry = createOperationRegistry([
-      stubOperation('goal.journal.list'),
+      stubOperation('desktop.call'),
       stubOperation('work.send'),
       stubOperation('task.list'),
     ]);

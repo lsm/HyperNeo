@@ -221,14 +221,6 @@ retiring the Codex setup card would strand setup: `codexSetupQuestion.open`
 skips a card that exists and `answer` reads only an answered one, so the
 persisted `asked` decision would wait forever.
 
-## Goal confirm
-
-The goal confirm card of the goal final standard design
-(`goal-final-standard.md`, `cause = NEO_GOAL_CONFIRM`) is button-only, like a
-proposal: its yes ends the goal, so typed words never answer it. Its cause
-is in the predicate above, so `recordReply` refuses it as it refuses every
-button-only card, and the card stays open for its button.
-
 ## What the human sees
 
 A reply that answers closes the card, Neo echoes what it recorded and the

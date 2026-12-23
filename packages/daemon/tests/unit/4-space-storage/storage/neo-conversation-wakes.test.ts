@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository';
 import { NeoConversationReader } from '../../../../src/storage/repositories/neo-conversation-reader';
 import {
   NEO_WAKE_ADDITIONS,
@@ -11,7 +10,7 @@ import {
   NeoConversationWakeRepository,
 } from '../../../../src/storage/repositories/neo-conversation-wake-repository';
 import { createTestDb, createTestSession } from '../../../helpers/database';
-import { insertGoalJournalRow } from '../../../helpers/goal-journal-row';
+import { insertGoalJournalRow, insertGoalRow } from '../../../helpers/goal-journal-row';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const foreignId = '10000000-0000-4000-8000-000000000002';
@@ -107,12 +106,7 @@ test('latest and both cursor directions retain timestamp/SDK-sequence ordering a
 });
 
 test('a standalone goal wake retains its title and journal addition', () => {
-  const goals = new SessionGoalRepository(db.getDatabase());
-  const goal = goals.create(
-    `neo:${conversationId}`,
-    { title: 'Independent goal', doneTest: 'Published' },
-    at
-  );
+  const goal = insertGoalRow(db.getDatabase(), `neo:${conversationId}`, 'Independent goal', at);
   put('goal-wake', 0, {
     trigger: `scheduled_wake:${JSON.stringify({ scheduleId: 'schedule', sourceKind: 'goal', sourceId: goal.id })}`,
   });
