@@ -157,16 +157,19 @@ const issueToDevice = (superpipe({})('relay.device.issue') as PipelineAPI)
     'result:relay'
   )
   .pipe(
-    (deviceId: string, issue: RelayInvitationIssuer | undefined) => issue?.({ deviceId }),
+    async (deviceId: string, issue: RelayInvitationIssuer | undefined) => {
+      const invitation = await issue?.({ deviceId });
+      return invitation ? { value: invitation } : { reason: 'relay_unavailable' };
+    },
     ['relay', 'issue'],
-    'relay'
+    'result:relay'
   )
   .endAsync('relay') as (
   input: EnrollmentRequest,
   authenticate: AuthenticateDevice,
   issue: RelayInvitationIssuer | undefined,
   admit: ReturnType<typeof minuteBudget>
-) => Promise<RelayQrFields | undefined | string>;
+) => Promise<RelayQrFields | string>;
 
 export function createRelayDeviceEnrollmentHandler(
   authenticate: AuthenticateDevice,
@@ -174,15 +177,20 @@ export function createRelayDeviceEnrollmentHandler(
 ) {
   const admit = minuteBudget(5);
   return async (input: EnrollmentRequest) => {
-    const relay = await issueToDevice(input, authenticate, issue, admit).catch(() => undefined);
+    const relay = await issueToDevice(input, authenticate, issue, admit).catch(
+      () => 'relay_unavailable'
+    );
     const headers = { 'cache-control': 'no-store' };
     if (relay === 'enrollment_rate_limited')
       return Response.json(
         { error: relay },
         { status: 429, headers: { ...headers, 'retry-after': '60' } }
       );
-    if (typeof relay === 'string') return Response.json({ error: relay }, { status: 403, headers });
-    if (!relay) return Response.json({ error: 'relay_unavailable' }, { status: 503, headers });
+    if (typeof relay === 'string')
+      return Response.json(
+        { error: relay },
+        { status: relay === 'relay_unavailable' ? 503 : 403, headers }
+      );
     return Response.json({ relay }, { headers });
   };
 }
