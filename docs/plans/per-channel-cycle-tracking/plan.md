@@ -52,7 +52,7 @@ CREATE TABLE IF NOT EXISTS channel_cycles (
 
 Dead columns (`iteration_count`, `max_iterations`) left in place — SQLite column drops are expensive.
 
-### 4. New repository: `packages/daemon/src/storage/repositories/channel-cycle-repository.ts`
+### 4. New repository: `packages/space/src/storage/channel-cycle-repository.ts`
 
 Methods: `get`, `getAllForRun`, `incrementCycleCount` (atomic UPSERT with cap guard), `reset`.
 

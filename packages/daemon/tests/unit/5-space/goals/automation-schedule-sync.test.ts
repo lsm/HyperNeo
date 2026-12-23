@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'bun:test';
 import type { EvolutionScope, TaskSchedule } from '@hyperneo/shared';
-import type { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository';
+import type { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import type { ScheduleService } from '../../../../src/lib/schedule/schedule-service';
 import {
   orderSelfNagSchedules,

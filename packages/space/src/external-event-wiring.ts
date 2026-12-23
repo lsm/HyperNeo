@@ -1,8 +1,8 @@
 import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-database.ts';
 import { SpaceAgentRepository } from '../../daemon/src/storage/repositories/space-agent-repository.ts';
-import { SpaceAgentSubscriptionRepository } from '../../daemon/src/storage/repositories/space-agent-subscription-repository.ts';
-import { SpaceSessionEventSubscriptionRepository } from '../../daemon/src/storage/repositories/space-session-event-subscription-repository.ts';
-import { SpaceWorkflowEventSubscriptionRepository } from '../../daemon/src/storage/repositories/space-workflow-event-subscription-repository.ts';
+import { SpaceAgentSubscriptionRepository } from './storage/space-agent-subscription-repository.ts';
+import { SpaceSessionEventSubscriptionRepository } from './storage/space-session-event-subscription-repository.ts';
+import { SpaceWorkflowEventSubscriptionRepository } from './storage/space-workflow-event-subscription-repository.ts';
 import type { Database as BunDatabase } from '../../daemon/src/storage/sqlite-compat.ts';
 import { ExternalEventService } from '../../daemon/src/lib/external-events/external-event-service.ts';
 import { ExternalEventStore } from './external-events/external-event-store.ts';

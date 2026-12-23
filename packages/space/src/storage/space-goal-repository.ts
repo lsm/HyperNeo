@@ -1,4 +1,4 @@
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { generateUUID } from '@hyperneo/shared';
 import type {
   CreateSpaceGoalParams,
@@ -8,8 +8,8 @@ import type {
   SpaceGoalStatus,
   UpdateSpaceGoalParams,
 } from '@hyperneo/shared';
-import type { ReactiveDatabase } from '../reactive-database.ts';
-import type { SQLiteValue } from '../types.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
+import type { SQLiteValue } from '../../../daemon/src/storage/types.ts';
 
 export class SpaceGoalRepository {
   constructor(

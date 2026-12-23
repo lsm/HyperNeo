@@ -1,7 +1,4 @@
-import {
-  DEAD_LOOP_THRESHOLD,
-  DEAD_LOOP_WINDOW_MS,
-} from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import { DEAD_LOOP_THRESHOLD, DEAD_LOOP_WINDOW_MS } from '../storage/channel-cycle-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventPayload,

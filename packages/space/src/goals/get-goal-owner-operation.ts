@@ -1,7 +1,7 @@
 import type { SpaceGoal, SpaceGoalOwnerResolution } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { SpaceAgentGoalScopeRepository } from '../../../daemon/src/storage/repositories/space-agent-goal-scope-repository.ts';
+import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
 import {
   defineOperation,
   type OperationCaller,

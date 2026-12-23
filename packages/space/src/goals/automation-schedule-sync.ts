@@ -1,6 +1,6 @@
 import type { EvolutionScope } from '@hyperneo/shared';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
-import type { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
+import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import type { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
 import { readAutomationPolicyForScope } from './automation-policy.ts';
 

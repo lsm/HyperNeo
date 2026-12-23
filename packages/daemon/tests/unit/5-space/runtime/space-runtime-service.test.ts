@@ -53,7 +53,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
-import type { SpaceGoalOutcomeNotificationRepository } from '../../../../src/storage/repositories/space-goal-outcome-notification-repository.ts';
+import type { SpaceGoalOutcomeNotificationRepository } from '../../../../../space/src/storage/space-goal-outcome-notification-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
 import { SpaceTaskRepository as SpaceTaskRepo } from '../../../../src/storage/repositories/space-task-repository.ts';
@@ -3659,7 +3659,7 @@ describe('activateWorkflowNode() — InternalEventBus forwarding', () => {
       const taskRepo = new SpaceTaskRepo(db);
       const workflowRunRepo = new SpaceWorkflowRunRepo(db);
       const { ChannelCycleRepository } = await import(
-        '../../../../src/storage/repositories/channel-cycle-repository.ts'
+        '../../../../../space/src/storage/channel-cycle-repository.ts'
       );
       const channelCycleRepo = new ChannelCycleRepository(db);
       const agentRepo = new SpaceLongHorizonAgentRepository(db);

@@ -6,10 +6,10 @@ import {
   decideGoalOwnerResolution,
   type GoalOwnerAgentState,
   type GoalOwnerResolutionDecision,
-} from './space-goal-owner-resolution.ts';
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
-import type { SpaceAgentRepository } from './space-agent-repository.ts';
-import { rowToGoalLink } from './space-agent-repository-helpers.ts';
+} from '../../../daemon/src/storage/repositories/space-goal-owner-resolution.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
+import { rowToGoalLink } from '../../../daemon/src/storage/repositories/space-agent-repository-helpers.ts';
 
 export class SpaceAgentGoalScopeRepository {
   constructor(

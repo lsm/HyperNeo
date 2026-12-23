@@ -2,7 +2,7 @@ import type { SpaceLongHorizonAgentEventSubscription } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import type { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
-import type { SpaceAgentSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-agent-subscription-repository.ts';
+import type { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
 import {
   defineOperation,
   type OperationCaller,

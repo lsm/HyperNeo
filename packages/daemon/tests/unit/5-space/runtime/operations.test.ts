@@ -8,7 +8,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import type { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';

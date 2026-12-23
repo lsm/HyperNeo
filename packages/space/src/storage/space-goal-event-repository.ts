@@ -1,5 +1,5 @@
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
-import { createUlid } from '../../lib/mailbox/ulid.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { createUlid } from '../../../daemon/src/lib/mailbox/ulid.ts';
 import type {
   CreateSpaceGoalEventParams,
   SpaceGoalEvent,
@@ -9,7 +9,7 @@ import type {
   SpaceGoalEventSource,
   SpaceGoalEventType,
 } from '@hyperneo/shared';
-import type { ReactiveDatabase } from '../reactive-database.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 100;
