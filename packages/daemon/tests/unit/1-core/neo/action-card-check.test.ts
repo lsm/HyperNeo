@@ -5,7 +5,13 @@ import {
   checkActionCard,
   planCardCheck,
 } from '../../../../src/lib/neo/action-card-check.ts';
+import { readWorkerActionSnapshot } from '../../../../src/lib/desktop/worker-action.ts';
 import { ACTION_CARD_LIFETIME_MS } from '../../../../src/storage/repositories/neo-matter-repository.ts';
+
+vi.mock('../../../../src/lib/desktop/worker-action.ts', async (load) => {
+  const actual = await load<typeof import('../../../../src/lib/desktop/worker-action.ts')>();
+  return { ...actual, readWorkerActionSnapshot: vi.fn(actual.readWorkerActionSnapshot) };
+});
 
 const view = { origin: 'https://shop.example', fields: ['Email'], values: ['a'], section: ['Tue'] };
 const snapshot = {
@@ -93,6 +99,14 @@ describe('checkActionCard', () => {
     ).toBe('retire');
     expect(open.retireActionCard).toHaveBeenCalledTimes(1);
     expect(readScope).not.toHaveBeenCalled();
+  });
+
+  test('a page change read just before the limit is not reported as expiry', async () => {
+    const open = store(card());
+    const now = 1000 + ACTION_CARD_LIFETIME_MS - 1;
+    vi.mocked(readWorkerActionSnapshot).mockResolvedValueOnce('target_changed');
+    expect(await checkActionCard(card(), now, open as never, vi.fn())).toBe('retire');
+    expect(open.retireActionCard).toHaveBeenCalledWith(card(), now);
   });
 
   test('keeps the card when its todo is no longer active for a read', async () => {

@@ -3,7 +3,7 @@ import type { SpaceAgentReminderRepository } from '../../../daemon/src/storage/r
 import {
   prepareAgentReminderCreateInput,
   type AgentReminderCreateInput,
-} from '../../../daemon/src/lib/agents/reminder-create-input.ts';
+} from '../agents/reminder-create-input.ts';
 
 export interface SpaceAgentReminderDeps {
   reminders: SpaceAgentReminderRepository;

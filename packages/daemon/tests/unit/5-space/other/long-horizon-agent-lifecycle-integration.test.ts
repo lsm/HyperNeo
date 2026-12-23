@@ -16,7 +16,7 @@ import { syncGoalAutomationSelfNagScheduleForScope } from '../../../../../space/
 import { GoalAutomationCursorRepository } from '../../../../src/storage/repositories/goal-automation-cursor-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';

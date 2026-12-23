@@ -7,7 +7,7 @@ import {
 import { navigateToSettings } from '../lib/router.ts';
 import { cn } from '../lib/utils.ts';
 import { SectionSwitcher } from '../components/SectionSwitcher.tsx';
-import { SETTINGS_PAGES, settingsPageLabel, settingsPageOf } from './settings-pages.ts';
+import { SETTINGS_PAGES } from './settings-pages.ts';
 import { SessionsSidebar } from './SessionsSidebar.tsx';
 import { extensionNav, shellExtensions } from '../lib/web-extensions.ts';
 
@@ -87,6 +87,39 @@ function SectionIcon({ type }: { type: string }) {
             stroke-linejoin="round"
             stroke-width={2}
             d="M9 3H5a2 2 0 00-2 2v4m6-6h10a2 2 0 012 2v4M9 3v18m0 0h10a2 2 0 002-2V9M9 21H5a2 2 0 01-2-2V9m0 0h18"
+          />
+        </svg>
+      );
+    case 'link':
+      return (
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width={2}
+            d="M13.8 10.2a4 4 0 00-5.6 0l-4 4a4 4 0 105.6 5.6l1.1-1.1m-.7-4.9a4 4 0 005.6 0l4-4a4 4 0 00-5.6-5.6l-1.1 1.1"
+          />
+        </svg>
+      );
+    case 'box':
+      return (
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width={2}
+            d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"
+          />
+        </svg>
+      );
+    case 'phone':
+      return (
+        <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path
+            stroke-linecap="round"
+            stroke-linejoin="round"
+            stroke-width={2}
+            d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"
           />
         </svg>
       );
@@ -181,7 +214,7 @@ export function ContextPanel() {
               </div>
               <nav class="space-y-1" aria-label="Settings sections">
                 {SETTINGS_PAGES.map((section) => {
-                  const isActive = settingsPageOf(activeSettingsSection) === section.id;
+                  const isActive = activeSettingsSection === section.id;
                   return (
                     <button
                       key={section.id}
@@ -202,9 +235,7 @@ export function ContextPanel() {
                       >
                         <SectionIcon type={section.icon} />
                       </span>
-                      <span class="truncate text-sm font-medium">
-                        {settingsPageLabel(section.id)}
-                      </span>
+                      <span class="truncate text-sm font-medium">{section.label}</span>
                     </button>
                   );
                 })}

@@ -88,7 +88,7 @@ export const DEFAULT_COMMANDS: readonly CommandDescriptor[] = [
   },
   {
     id: 'settings.models',
-    label: 'Settings: Sessions & Clients',
+    label: 'Settings: Sessions',
     category: 'settings',
     keywords: ['model', 'switch'],
     run: () => {
@@ -99,15 +99,27 @@ export const DEFAULT_COMMANDS: readonly CommandDescriptor[] = [
     },
   },
   {
-    id: 'settings.skills',
-    label: 'Settings: Skills',
+    id: 'settings.connectors',
+    label: 'Settings: Connectors',
     category: 'settings',
-    keywords: ['plugins', 'commands'],
+    keywords: ['accounts', 'google', 'microsoft', 'gmail', 'calendar'],
     run: () => {
       closePalette();
       navSectionSignal.value = 'settings';
-      settingsSectionSignal.value = 'skills';
-      navigateToSettings('skills');
+      settingsSectionSignal.value = 'connectors';
+      navigateToSettings('connectors');
+    },
+  },
+  {
+    id: 'settings.tools',
+    label: 'Settings: Tools',
+    category: 'settings',
+    keywords: ['skills', 'plugins', 'commands', 'mcp', 'search'],
+    run: () => {
+      closePalette();
+      navSectionSignal.value = 'settings';
+      settingsSectionSignal.value = 'tools';
+      navigateToSettings('tools');
     },
   },
   {

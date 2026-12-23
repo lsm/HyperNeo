@@ -4,7 +4,7 @@ import type {
   GoalEvolutionAutomationPolicy,
   SpaceTask,
 } from '@hyperneo/shared';
-import type { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
+import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import { readCompletedTaskThreshold } from '../goals/automation-policy.ts';
 

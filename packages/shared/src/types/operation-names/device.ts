@@ -1,4 +1,5 @@
 export const DEVICE_OPERATION_NAMES = [
+  'device.connection.httpsAddresses',
   'device.list',
   'device.pair.approve',
   'device.pair.cancel',

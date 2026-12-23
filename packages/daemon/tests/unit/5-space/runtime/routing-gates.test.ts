@@ -10,7 +10,7 @@ import {
   type NodeTargetDeliverySnapshot,
   type ResolveNodeAgentTargetsInput,
   resolveNodeAgentTargets,
-} from '../../../../src/lib/messaging/routing-gates';
+} from '../../../../../space/src/messaging/routing-gates';
 
 function makeInput(
   overrides: Partial<ResolveNodeAgentTargetsInput> = {}

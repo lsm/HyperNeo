@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { deleteProvider } from '../../lib/api-helpers.ts';
 import { providerLogoColor } from '../../lib/provider-brand.ts';
@@ -13,7 +14,12 @@ import { ProviderConnection } from './ProviderConnection.tsx';
 import { ProviderModels } from './ProviderModels.tsx';
 import { ProviderUsage } from './ProviderUsage.tsx';
 import { type EnrichedProvider, providerStatus } from './provider-status.ts';
-import { SettingsDangerGroup, SettingsRow, SettingsToggle } from './SettingsSection.tsx';
+import {
+  SettingsDangerGroup,
+  SettingsRow,
+  SettingsSection,
+  SettingsToggle,
+} from './SettingsSection.tsx';
 import type { ModelsDraft } from './useVisibleModels.ts';
 
 export function ProviderPage({
@@ -26,6 +32,7 @@ export function ProviderPage({
   onSignIn,
   onEditServer,
   onChanged,
+  panel,
 }: {
   provider: EnrichedProvider;
   busy: boolean;
@@ -36,6 +43,7 @@ export function ProviderPage({
   onSignIn: () => void;
   onEditServer: () => void;
   onChanged: () => Promise<void>;
+  panel?: ComponentChildren;
 }) {
   const top = useRef<HTMLDivElement>(null);
   const [confirming, setConfirming] = useState(false);
@@ -61,7 +69,7 @@ export function ProviderPage({
 
   return (
     <div>
-      <div ref={top} class="pb-6">
+      <div ref={top} class="pb-9">
         <button
           type="button"
           onClick={onBack}
@@ -106,6 +114,7 @@ export function ProviderPage({
         onSignIn={onSignIn}
         signingIn={busy}
         onEditServer={onEditServer}
+        panel={panel}
       />
       <ProviderUsage provider={provider} />
       {custom ? (
@@ -120,20 +129,22 @@ export function ProviderPage({
       )}
       <ProviderClient provider={provider} onSaved={onChanged} />
 
-      <SettingsDangerGroup>
-        <SettingsRow
-          label={`Remove ${provider.displayName}`}
-          description={
-            custom
-              ? 'Deletes this server and its models from HyperNeo.'
-              : 'Deletes its sign-in or key and its model choices from HyperNeo.'
-          }
-        >
-          <Button size="sm" variant="secondary" onClick={() => setConfirming(true)}>
-            Remove
-          </Button>
-        </SettingsRow>
-      </SettingsDangerGroup>
+      <SettingsSection>
+        <SettingsDangerGroup>
+          <SettingsRow
+            label={`Remove ${provider.displayName}`}
+            description={
+              custom
+                ? 'Deletes this server and its models from HyperNeo.'
+                : 'Deletes its sign-in or key and its model choices from HyperNeo.'
+            }
+          >
+            <Button size="sm" variant="secondary" onClick={() => setConfirming(true)}>
+              Remove
+            </Button>
+          </SettingsRow>
+        </SettingsDangerGroup>
+      </SettingsSection>
 
       <ConfirmModal
         isOpen={confirming}

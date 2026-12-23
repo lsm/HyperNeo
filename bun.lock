@@ -15,7 +15,7 @@
     },
     "packages/cli": {
       "name": "@hyperneo/cli",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "bin": {
         "hyperneo": "./main.ts",
       },
@@ -36,7 +36,7 @@
     },
     "packages/daemon": {
       "name": "@hyperneo/daemon",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.354",
         "@anthropic-ai/sdk": "1.23.0",
@@ -50,7 +50,7 @@
         "croner": "11.2.0",
         "hast-util-from-parse5": "8.0.4",
         "hast-util-to-html": "9.0.7",
-        "hyperneo-relay": "https://github.com/lsm/hyperneo-relay/releases/download/v0.2.0/hyperneo-relay-0.2.0.tgz",
+        "hyperneo-relay": "https://github.com/lsm/hyperneo-relay/releases/download/v0.3.2/hyperneo-relay-0.3.2.tgz",
         "jose": "6.3.1",
         "libopus-wasm": "0.5.1",
         "onnxruntime-node": "1.31.1",
@@ -78,25 +78,25 @@
     },
     "packages/desktop": {
       "name": "@hyperneo/desktop",
-      "version": "0.73.0",
+      "version": "0.75.0",
     },
     "packages/messaging": {
       "name": "@hyperneo/messaging",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "devDependencies": {
         "@types/bun": "1.4.5",
       },
     },
     "packages/prompts": {
       "name": "@hyperneo/prompts",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "devDependencies": {
         "@types/bun": "1.4.5",
       },
     },
     "packages/shared": {
       "name": "@hyperneo/shared",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "dependencies": {
         "get-east-asian-width": "1.7.0",
         "remark-gfm": "4.0.1",
@@ -111,7 +111,7 @@
     },
     "packages/space": {
       "name": "@hyperneo/space",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "dependencies": {
         "@anthropic-ai/claude-agent-sdk": "0.3.354",
         "@hyperneo/prompts": "workspace:*",
@@ -125,7 +125,7 @@
     },
     "packages/ui": {
       "name": "@hyperneo/ui",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "dependencies": {
         "@floating-ui/dom": "1.8.1",
         "preact": "11.3.0",
@@ -145,7 +145,7 @@
     },
     "packages/web": {
       "name": "@hyperneo/web",
-      "version": "0.73.0",
+      "version": "0.75.0",
       "dependencies": {
         "@hyperneo/shared": "workspace:*",
         "@hyperneo/ui": "workspace:*",
@@ -1183,7 +1183,7 @@
 
     "http-errors": ["http-errors@2.0.1", "", { "dependencies": { "depd": "~2.0.0", "inherits": "~2.0.4", "setprototypeof": "~1.2.0", "statuses": "~2.0.2", "toidentifier": "~1.0.1" } }, "sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ=="],
 
-    "hyperneo-relay": ["hyperneo-relay@https://github.com/lsm/hyperneo-relay/releases/download/v0.2.0/hyperneo-relay-0.2.0.tgz", { "dependencies": { "superpipe": "0.21.0" } }, "sha512-teCTg87HtrFYimdqJL6GOUHyT2SSBm3MVIIP0g2FMuEiXH6YcGsAbhFgQZBKXREacSVXqUYaT/qy2kK/ioFyPg=="],
+    "hyperneo-relay": ["hyperneo-relay@https://github.com/lsm/hyperneo-relay/releases/download/v0.3.2/hyperneo-relay-0.3.2.tgz", { "dependencies": { "superpipe": "0.21.0" } }, "sha512-FXcDurYJjBd0gvVxi8tZ7wMm6mu1ad5D4oBQAp0OJuNZGJhFzgC8HFsyjZVB8KzT7dy21Z6KWvvjG8DOOqei9A=="],
 
     "iconv-lite": ["iconv-lite@0.7.3", "", { "dependencies": { "safer-buffer": ">= 2.1.2 < 3.0.0" } }, "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ=="],
 

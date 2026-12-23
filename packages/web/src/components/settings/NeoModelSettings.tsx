@@ -22,18 +22,18 @@ function NeoRelatedSettings() {
       <SettingsGroup>
         <SettingsRow
           label="Workers Neo starts"
-          description={`Claude worker permission: ${PERMISSION_MODE_LABELS[permission]}${unset} · Worker sandbox: ${WORKER_SANDBOX_LABELS[settings?.workerSandbox ?? 'off']}`}
+          description={`Claude Code permissions: ${PERMISSION_MODE_LABELS[permission]}${unset} · Worker sandbox: ${WORKER_SANDBOX_LABELS[settings?.workerSandbox ?? 'off']}`}
         >
           <Button variant="secondary" size="sm" onClick={() => navigateToSettings('sessions')}>
-            Sessions & Clients →
+            Sessions →
           </Button>
         </SettingsRow>
         <SettingsRow
-          label="Coding pack"
-          description="Watched repositories, merge rules, review reminders and GitHub checks"
+          label="Packs"
+          description="Coding, Life admin and other kinds of work Neo can take on"
         >
-          <Button variant="secondary" size="sm" onClick={() => navigateToSettings('coding-pack')}>
-            Coding pack settings →
+          <Button variant="secondary" size="sm" onClick={() => navigateToSettings('packs')}>
+            Packs →
           </Button>
         </SettingsRow>
       </SettingsGroup>
@@ -45,15 +45,9 @@ export function NeoModelSettings() {
   return (
     <>
       <ModelsSettings neoOnly />
-      <div class="mt-4">
-        <NeoRulesSettings />
-      </div>
-      <div class="mt-4">
-        <DelegationSettings />
-      </div>
-      <div class="mt-4">
-        <NeoTodoLimitsSettings />
-      </div>
+      <NeoRulesSettings />
+      <DelegationSettings />
+      <NeoTodoLimitsSettings />
       <NeoMutedSessionsSettings />
       <NeoRelatedSettings />
     </>

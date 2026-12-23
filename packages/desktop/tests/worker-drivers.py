@@ -43,7 +43,7 @@ with channel.makefile('rb') as stream:
             entry += ' ' + name + ' ' + json.dumps(request.get('arguments'))
         log.write(entry + '\\n')
         result = {'ready': True, 'pid': os.getpid(), 'metadata': {
-            'driver_version': '0.77.0', 'contract_version': '0.9.0'},
+            'driver_version': '0.84.1', 'contract_version': '0.9.0'},
             'name': request.get('name'), 'arguments': request.get('arguments')}
         if entry == 'sprint_v1' and request.get('arguments') == {'windows': []}:
             result = {'kind': 'plan', 'view': {'targets': []}}
@@ -319,7 +319,7 @@ def finder():
     return int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Finder']).split()[0])
 
 
-def owned_window(pid, required=True):
+def owned_window(pid, required=True, on_screen=False):
     graphics = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
     foundation = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
     graphics.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
@@ -337,7 +337,7 @@ def owned_window(pid, required=True):
             info, ctypes.c_void_p.in_dll(graphics, key)), 4, ctypes.byref(value))
         return value.value
 
-    windows = graphics.CGWindowListCopyWindowInfo(0, 0)
+    windows = graphics.CGWindowListCopyWindowInfo(int(on_screen), 0)
     for index in range(foundation.CFArrayGetCount(windows)):
         info = foundation.CFArrayGetValueAtIndex(windows, index)
         if number(info, 'kCGWindowOwnerPID') == pid:
@@ -840,7 +840,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('status')['result']['state'], 'stopped')
 
     def test_refuses_version_mismatch_before_start(self):
-        self.binary.write_text(FAKE.replace("'driver_version': '0.77.0'", "'driver_version': '0.0.0'"))
+        self.binary.write_text(FAKE.replace("'driver_version': '0.84.1'", "'driver_version': '0.0.0'"))
         result = self.call('start', workDir=str(self.work))
         self.assertFalse(result['ok'], result)
         self.assertIn('version', result['error'])
@@ -1135,7 +1135,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.call('fixture-slots')['result']['count'], 0)
 
     def test_failed_start_releases_worker_slot(self):
-        incompatible = FAKE.replace("'driver_version': '0.77.0'", "'driver_version': '0.43.0'")
+        incompatible = FAKE.replace("'driver_version': '0.84.1'", "'driver_version': '0.43.0'")
         for signature, binary in (('#!/bin/bash\nexit 1\n', FAKE), (CODESIGN, incompatible)):
             with self.subTest(signature=signature == CODESIGN):
                 self.codesign.write_text(signature)
@@ -1386,7 +1386,7 @@ open(sys.argv[2], 'w').write(reply.decode())
 
     def test_dialog_puts_allow_on_the_right_as_the_default(self):
         buttons = self.call('fixture-dialog-buttons')['result']['buttons']
-        self.assertEqual(buttons, [['Allow Calculator', '\r'], ['Allow all apps', ''], ["Don't Allow", '\x1b']])
+        self.assertEqual(buttons, [['Allow all non-sensitive apps', '\r'], ['Only this app', ''], ["Don't Allow", '\x1b']])
         guarded = self.call('fixture-dialog-buttons', tool='com.apple.Terminal')['result']['buttons']
         self.assertEqual(guarded, [['Allow Terminal', '\r'], ["Don't Allow", '\x1b']])
         print('dialog_buttons=allow_rightmost_return deny_left_escape')

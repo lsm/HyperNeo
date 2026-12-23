@@ -11,7 +11,7 @@ import type { ExternalEventPublishedPayload } from '../../../daemon/src/lib/exte
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import type { GoalAutomationCursorRepository } from '../../../daemon/src/storage/repositories/goal-automation-cursor-repository.ts';
-import type { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
+import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import type { EvolutionScopeService } from '../evolution/scope-service.ts';
 import type { GoalAutomationExecutePayload } from '../job-handlers/goal-automation-execute.handler.ts';

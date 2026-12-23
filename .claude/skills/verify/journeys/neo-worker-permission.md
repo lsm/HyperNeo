@@ -23,7 +23,7 @@ End state, in `$RUN/evidence/`:
   `unchangedByOpen` is true for each; after the pick `neo` holds `acceptEdits` and the same
   rules, packs, mutes and autoDispatch.
 - `worker-permission-1280.png`, `worker-permission-390.png`: the "Workers" row with
-  "Claude Code workers Neo starts from now on use this mode; running sessions keep theirs."
+  "What Claude Code workers may do without asking. Codex workers never ask."
 - `prepare-args.jsonl`: the `P08 synthetic worker` launch carries
   `--permission-mode acceptEdits`. The script fails otherwise.
 

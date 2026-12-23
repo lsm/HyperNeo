@@ -214,7 +214,7 @@ describe('Settings RPC Handlers', () => {
       };
       daemon.trackSession(result.sessionId);
 
-      expect(result.session.config.model).toBe('haiku');
+      expect(result.session.config.model).toBe('claude-haiku-5-5');
       expect(result.session.config.thinkingLevel).toBe('off');
       expect(result.session.config.autoScroll).toBe(true);
     });

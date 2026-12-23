@@ -3,10 +3,7 @@ import type {
   SessionSchedule,
   SessionScheduleStatus,
 } from '@hyperneo/shared/types/session-schedule';
-import {
-  missedReminderSlots,
-  scheduleRunPeriod,
-} from '../../lib/scheduler/session-schedule-cadence.ts';
+import { scheduleRunPeriod } from '../../lib/scheduler/session-schedule-cadence.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
@@ -81,7 +78,6 @@ const skipReason = (outcome: string) => (outcome.startsWith('skipped_') ? outcom
 
 export interface SessionScheduleRun {
   periodAt?: number;
-  missed?: { count: number; atLeast: boolean };
   dueAt: number | null;
   firedAt: number;
   outcome: string;
@@ -122,21 +118,11 @@ export class SessionScheduleRepository {
     firedAt: number
   ): void {
     const period = scheduleRunPeriod(schedule, firedAt);
-    const missed = missedReminderSlots(schedule, period);
     this.db
       .prepare(`INSERT OR IGNORE INTO session_schedule_runs
-      (schedule_id, source_kind, source_id, period_at, missed_slots, missed_lower_bound, due_at, fired_at, outcome, message_id)
-      SELECT id, source_kind, source_id, ?, ?, ?, ?, ?, ?, ? FROM session_schedules WHERE id = ?`)
-      .run(
-        period,
-        missed?.count ?? null,
-        missed ? Number(missed.atLeast) : null,
-        schedule.nextRunAt,
-        firedAt,
-        outcome,
-        messageId,
-        schedule.id
-      );
+      (schedule_id, source_kind, source_id, period_at, due_at, fired_at, outcome, message_id)
+      SELECT id, source_kind, source_id, ?, ?, ?, ?, ? FROM session_schedules WHERE id = ?`)
+      .run(period, schedule.nextRunAt, firedAt, outcome, messageId, schedule.id);
   }
 
   budgetRuns(sourceKind: string, sourceId: string, since: number) {
@@ -147,15 +133,19 @@ export class SessionScheduleRepository {
       .get(sourceKind, sourceId, since) as { fired: number; noticed: number };
   }
 
-  listRuns(scheduleId: string, limit: number, outcome: string | null = null): SessionScheduleRun[] {
+  listRuns(
+    scheduleId: string,
+    limit: number,
+    outcome: string | null = null,
+    unfiredOnly = false
+  ): SessionScheduleRun[] {
     return (
       this.db
-        .prepare(`SELECT period_at, missed_slots, missed_lower_bound, due_at, fired_at, outcome, message_id FROM session_schedule_runs
-        WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) ORDER BY id DESC LIMIT ?3`)
-        .all(scheduleId, outcome, limit) as {
+        .prepare(`SELECT period_at, due_at, fired_at, outcome, message_id FROM session_schedule_runs
+        WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) AND (NOT ?4 OR outcome <> 'fired')
+        ORDER BY id DESC LIMIT ?3`)
+        .all(scheduleId, outcome, limit, Number(unfiredOnly)) as {
         period_at: number | null;
-        missed_slots: number | null;
-        missed_lower_bound: number | null;
         due_at: number | null;
         fired_at: number;
         outcome: string;
@@ -163,9 +153,6 @@ export class SessionScheduleRepository {
       }[]
     ).map((row) => ({
       ...(row.period_at === null ? {} : { periodAt: row.period_at }),
-      ...(row.missed_slots === null
-        ? {}
-        : { missed: { count: row.missed_slots, atLeast: row.missed_lower_bound === 1 } }),
       dueAt: row.due_at,
       firedAt: row.fired_at,
       outcome: row.outcome,
@@ -311,7 +298,7 @@ export class SessionScheduleRepository {
     const params: string[] = [];
     if (typeof mode === 'object') {
       if (!/^neo:[^:\s]+$/.test(mode.owner)) return [];
-      filters.push(`source_kind IN ('reminder', 'direct_reminder') AND (
+      filters.push(`source_kind IN ('reminder', 'direct_reminder','scheduled_task') AND (
         created_by_session = ? OR (
           created_by_session IS NULL
           AND json_type(target, '$.daemon') IS NULL

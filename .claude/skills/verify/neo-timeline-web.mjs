@@ -83,10 +83,9 @@ try {
   assert(observed.notice, 'session notice is shown in the loaded history');
   await shot('notice');
   await page.getByRole('button', { name: 'Scheduled', exact: true }).first().click();
-  const wake = page.getByText('Morning check-in').first();
-  await wake.waitFor();
-  observed.wake = await wake.isVisible();
-  assert(observed.wake, 'wake run is listed under Scheduled');
+  await page.locator('#neo-preview-work-panel [data-session-schedules]').waitFor();
+  observed.wake = (await page.locator('[data-wake]').count()) > 0;
+  assert.equal(observed.wake, false, 'wake bookkeeping stays out of Scheduled');
   await shot('wake');
   await page.getByRole('button', { name: 'Inbox', exact: true }).first().click().catch(() => undefined);
   await page.reload();

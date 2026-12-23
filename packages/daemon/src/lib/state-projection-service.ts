@@ -1,4 +1,5 @@
 import type { ClientEventData } from './operations/client-event-schemas.ts';
+import { configuredPublicUrl } from './system/public-url.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { homedir } from 'node:os';
 import type { MessageHub, AgentProcessingState, IClientEventGateway } from '@hyperneo/shared';
@@ -289,7 +290,7 @@ export class StateProjectionService {
 
   private async getSystemState(): Promise<SystemState> {
     const authStatus = await this.authManager.getAuthStatus();
-    const publicUrl = URL.parse(process.env.HYPERNEO_PUBLIC_URL ?? process.env.PUBLIC_URL ?? '');
+    const publicUrl = configuredPublicUrl();
 
     return {
       version: BUILD_METADATA.version,
@@ -305,6 +306,7 @@ export class StateProjectionService {
         publicUrl?.protocol === 'http:' || publicUrl?.protocol === 'https:'
           ? publicUrl.origin
           : null,
+      speechFromEnv: !!process.env.HYPERNEO_SPEECH_URL,
 
       auth: authStatus,
 

@@ -16,7 +16,7 @@ own headless browser is not downloaded.
 
 It checks, as a user would see it:
 
-- Settings > Connections & Services > Advanced has no thinking control.
+- Settings > Tools has no thinking control.
 - Settings > Models shows "Thinking" under Default Model with Low selected for
   the saved canonical `low`, the options that model's (or its provider's) thinking
   capability allows, and no "unknown" note for a catalog Anthropic model.

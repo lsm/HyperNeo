@@ -24,6 +24,7 @@
       button:hover { background: #393939; }
     }
     #message { min-height: 22px; }
+    #all-apps { margin-bottom: 14px; }
   </style>
   <script src="permissions.js" defer></script>
 </head>
@@ -59,6 +60,11 @@
         <button id="open-guardian-input-monitoring" type="button" disabled>Open Input Monitoring settings</button>
       </li>
     </ol>
+    <section id="all-apps">
+      <strong>HyperNeo access to apps</strong>
+      <p>Choosing "Allow all non-sensitive apps" in a HyperNeo prompt stops further per-app prompts. Terminals, editors, password apps and System Settings still ask. macOS may still ask separately for Automation. Revoking here does not change macOS permissions.</p>
+      <button id="revoke-all-apps" type="button">Revoke all app access</button>
+    </section>
     <button id="finish-setup" type="button" disabled>Skip Locked Use</button>
     <p id="message" role="status">Checking permissions…</p>
   </main>

@@ -22,6 +22,7 @@ import type {
 
 const Text = z.string().trim().min(1);
 const Check = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('worker_response'), params: z.strictObject({}) }),
   z.object({ kind: z.literal('human_confirmed'), params: z.strictObject({ questionId: Text }) }),
   z.object({
     kind: z.literal('evidence'),
@@ -69,7 +70,10 @@ function goalStepCheck(filed: FiledGoalStepHandoff | null): NeoTodoCheckResult {
     : { ...unmet, failed: filed.handoff };
 }
 
+export const WORKER_RESPONSE_EVIDENCE = 'The worker returned a response.';
+
 function sentence(check: CoreCheck): string {
+  if (check.kind === 'worker_response') return 'The worker returns a response.';
   if (check.kind === 'human_confirmed') return `The human answers card ${check.params.questionId}.`;
   if (check.kind === 'goal_step') return check.params.doneWhen;
   if ('artifact' in check.params) return `Registered artifact ${check.params.artifact} exists.`;
@@ -161,10 +165,10 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
   const store = new NeoAskTodoRepository(db);
   const artifacts = new ArtifactFileReadRepository(db);
   const steps = new GoalStepRepository(db);
-  type Scope = Pick<NeoTodo, 'id' | 'askId'> | null;
+  type Scope = Pick<NeoTodo, 'id' | 'askId' | 'blockedBy' | 'report'> | null;
   async function observe(
     scope: Scope,
-    check: Exclude<CoreCheck, { kind: 'goal_step' }>
+    check: Exclude<CoreCheck, { kind: 'goal_step' | 'worker_response' }>
   ): Promise<boolean | null> {
     if (check.kind === 'human_confirmed') {
       const question = store.getQuestion(check.params.questionId);
@@ -210,6 +214,10 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
         if (rule.kind === 'goal_step')
           return scope
             ? goalStepCheck(await steps.filedHandoff(rule.params.stepId, scope.id))
+            : unmet;
+        if (rule.kind === 'worker_response')
+          return scope?.blockedBy === 'worktree' && scope.report
+            ? { done: true, evidence: WORKER_RESPONSE_EVIDENCE }
             : unmet;
         const done = await observe(scope, rule);
         if (done === null)

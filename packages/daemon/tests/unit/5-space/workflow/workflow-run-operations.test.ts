@@ -16,7 +16,7 @@ import {
 import {
   createWorkflowRunOperations,
   type WorkflowRunDependencies,
-} from '../../../../src/lib/workflows/workflow-run-operations.ts';
+} from '../../../../../space/src/workflows/workflow-run-operations.ts';
 import { createTestSession } from '../../../helpers/database.ts';
 
 const SPACE_ID = 'space-workflow-runs';

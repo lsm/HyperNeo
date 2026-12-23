@@ -14,7 +14,7 @@ import {
   createAgentSessionResolver,
   createResolveAgentOperation,
   type EnsureReferencedAgentSession,
-} from '../../../daemon/src/lib/agents/agent-reference.ts';
+} from '../agents/agent-reference.ts';
 import { createDatabaseOperationCatalog } from '../../../daemon/src/lib/operations/database-catalog.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/message-send.ts';

@@ -4,7 +4,7 @@ import type { EvidenceRef } from '@hyperneo/shared';
 import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-service';
 import { EvolutionTraceEvidenceService } from '../../../../../space/src/evolution/trace-evidence-service';
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';

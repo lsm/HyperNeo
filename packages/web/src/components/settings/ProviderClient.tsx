@@ -163,7 +163,7 @@ export function ProviderClient({
             )}
           </SettingsRow>
         )}
-        <div class="flex items-center justify-end gap-4 px-4 py-3">
+        <div class="st-foot justify-end">
           {(oxap || needsExecutable) && (
             <p class="mr-auto text-xs text-fg-muted">
               Saving restarts OXAP and interrupts its active chats.

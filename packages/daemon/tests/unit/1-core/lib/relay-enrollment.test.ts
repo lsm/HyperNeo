@@ -194,8 +194,12 @@ describe('relayEnrollmentFor', () => {
       {
         credential_id: replacement.credential_id,
         device_id: null,
+        pair_secret: null,
+        peer_certificate: null,
         peer_id: peer.peerId,
+        peer_key: peer.peerKey,
         psk: null,
+        record: null,
         signature: peer.signature,
       },
     ]);

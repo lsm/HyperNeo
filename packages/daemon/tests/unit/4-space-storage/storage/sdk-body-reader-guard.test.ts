@@ -4,6 +4,7 @@ import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = fileURLToPath(new URL('../../../../src', import.meta.url));
+const spaceRoot = fileURLToPath(new URL('../../../../../space/src', import.meta.url));
 function files(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
@@ -43,7 +44,7 @@ describe('SDK body reader guard', () => {
   });
 
   test('all runtime readers use the central split body path', () => {
-    const violations = files(root).flatMap((file) => {
+    const violations = [...files(root), ...files(spaceRoot)].flatMap((file) => {
       const path = relative(root, file);
       if (path.startsWith('storage/schema/')) return [];
       return directReads(readFileSync(file, 'utf8')).flatMap((sql) => {

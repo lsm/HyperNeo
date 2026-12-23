@@ -8,11 +8,11 @@ import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts
 import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
 import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-runtime.ts';
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
-import { PermanentSpawnError } from '../../../../src/lib/workflows/node-execution-validation.ts';
+import { PermanentSpawnError } from '../../../../../space/src/workflows/node-execution-validation.ts';
 import {
   ChannelCycleRepository,
   DEAD_LOOP_WINDOW_MS,
-} from '../../../../src/storage/repositories/channel-cycle-repository.ts';
+} from '../../../../../space/src/storage/channel-cycle-repository.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';

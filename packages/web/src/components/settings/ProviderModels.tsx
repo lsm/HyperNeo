@@ -114,13 +114,15 @@ export function ProviderModels(props: {
             disabled={loading || saving}
           />
         ) : (
-          <div class="st-empty">
-            {!provider.isEnabled
-              ? 'Turn this provider on to see its models.'
-              : loading
-                ? 'Loading models…'
-                : 'No models to show.'}
-          </div>
+          <SettingsGroup>
+            <div class="st-empty">
+              {!provider.isEnabled
+                ? 'Turn this provider on to see its models.'
+                : loading
+                  ? 'Loading models…'
+                  : 'No models to show.'}
+            </div>
+          </SettingsGroup>
         )}
         {dirty && (
           <div class="st-savebar">

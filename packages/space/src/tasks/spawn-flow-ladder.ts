@@ -1,6 +1,6 @@
 import type { NodeExecution, SpaceTask } from '@hyperneo/shared';
 import type { FlowOutcome, FlowUnwindEntry } from './flow-outcome.ts';
-import { validateTaskAllowsSpawn } from '../../../daemon/src/lib/workflows/node-execution-validation.ts';
+import { validateTaskAllowsSpawn } from '../workflows/node-execution-validation.ts';
 import type {
   IndexedSessionInspection,
   SpawnExecutionFlowDeps,

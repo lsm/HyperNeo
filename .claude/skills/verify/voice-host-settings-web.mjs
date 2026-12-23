@@ -21,13 +21,13 @@ try {
       await context.addInitScript((value) => localStorage.setItem('theme', value), theme);
       const page = await context.newPage();
       await page.goto(`${base}/settings?tab=voice`);
-      await page.getByLabel('API key for api.openai.com', { exact: true }).waitFor({ timeout: 30000 });
-      assert.equal(await page.getByLabel('API key for api.openai.com', { exact: true }).count(), 1);
-      assert.equal(await page.getByLabel('API key for api.deepgram.com', { exact: true }).count(), 1);
-      assert.equal(await page.getByLabel('API key for api.openai.com', { exact: true }).getAttribute('type'), 'password');
+      await page.getByLabel('Transcribe after speaking: API key', { exact: true }).waitFor({ timeout: 30000 });
+      assert.equal(await page.getByLabel('Transcribe after speaking: API key', { exact: true }).count(), 1);
+      assert.equal(await page.getByLabel('Transcribe while speaking: API key', { exact: true }).count(), 1);
+      assert.equal(await page.getByLabel('Transcribe after speaking: API key', { exact: true }).getAttribute('type'), 'password');
       assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
       assert(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth + 1));
-      if (width === 390) await page.getByLabel('API key for api.deepgram.com', { exact: true }).scrollIntoViewIfNeeded();
+      if (width === 390) await page.getByLabel('Transcribe while speaking: API key', { exact: true }).scrollIntoViewIfNeeded();
       await page.screenshot({ path: `${evidence}/voice-host-${theme}-${width}.png`, fullPage: true, animations: 'disabled' });
       await context.close();
     }
@@ -48,34 +48,26 @@ try {
   const sent = [];
   page.on('websocket', (socket) => socket.on('framesent', (frame) => sent.push(String(frame.payload))));
   await page.goto(`${base}/settings?tab=voice`);
-  const key = page.getByLabel('API key for api.deepgram.com', { exact: true });
-  await key.fill('synthetic-browser-key');
+  const key = page.getByLabel('Transcribe while speaking: API key', { exact: true });
+  const card = page.locator('.st-group').filter({ has: page.getByRole('switch', { name: 'Transcribe while speaking', exact: true }) });
+  await key.fill('synthetic-unsaved-key');
   await key.blur();
-  await page.waitForFunction(() => {
-    const field = document.querySelector('[aria-label="API key for api.deepgram.com"]');
-    return field && field.value === '';
-  });
+  await card.getByRole('button', { name: 'Cancel', exact: true }).click();
+  assert.equal(await key.inputValue(), '');
+  assert(!sent.some((frame) => frame.includes('synthetic-unsaved-key')));
+  await key.fill('synthetic-browser-key');
+  await card.getByRole('button', { name: 'Save', exact: true }).click();
   await expectCount(1);
-  await page.getByText('Key saved for api.deepgram.com').waitFor();
   await page.reload();
-  await page.getByLabel('API key for api.deepgram.com', { exact: true }).waitFor({ timeout: 30000 });
-  assert.equal(await page.getByLabel('API key for api.deepgram.com', { exact: true }).inputValue(), '');
-  const remove = page.getByLabel('Remove API key for api.deepgram.com');
-  await key.fill('synthetic-unsaved-pointer');
-  await remove.click();
-  await expectCount(0);
-  await page.getByText('No host-specific key saved for api.deepgram.com').waitFor();
-  assert(!sent.some((frame) => frame.includes('synthetic-unsaved-pointer')));
+  await key.waitFor({ timeout: 30000 });
   assert.equal(await key.inputValue(), '');
-  await key.fill('synthetic-unsaved-keyboard');
-  await key.press('Tab');
-  await remove.press('Enter');
+  await card.getByRole('button', { name: 'Remove key', exact: true }).click();
+  await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expectCount(0);
-  assert(!sent.some((frame) => frame.includes('synthetic-unsaved-keyboard')));
-  assert.equal(await key.inputValue(), '');
+  await card.getByText('Key for api.deepgram.com removed.').waitFor();
   database.close();
   await context.close();
-  console.log(JSON.stringify({ screenshots: 4, uniqueHostFields: 2, passwordInputs: true, savedAndRemoved: true, feedbackShown: true, discardedWithoutSave: true }));
+  console.log(JSON.stringify({ screenshots: 4, keyFields: 2, passwordInputs: true, savedAndRemoved: true, feedbackShown: true, cancelDiscards: true }));
 } finally {
   await browser.close();
 }

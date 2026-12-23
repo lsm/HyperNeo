@@ -8724,6 +8724,57 @@
         "properties": {},
         "type": "object"
       },
+      "name": "device.connection.httpsAddresses",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "addresses": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "addresses"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
       "name": "device.list",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -47923,6 +47974,16 @@
           {
             "additionalProperties": false,
             "properties": {
+              "liveSwitch": {
+                "enum": [
+                  "now",
+                  "next-turn",
+                  "not-running",
+                  "deferred",
+                  "failed"
+                ],
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -48018,7 +48079,8 @@
             },
             "required": [
               "ok",
-              "preferences"
+              "preferences",
+              "liveSwitch"
             ],
             "type": "object"
           }
@@ -77118,6 +77180,10 @@
             "pattern": "^neo:[^:\\s]+$",
             "type": "string"
           },
+          "task": {
+            "const": true,
+            "type": "boolean"
+          },
           "timezone": {
             "examples": [
               "America/New_York"
@@ -77166,10 +77232,6 @@
               "preview": {
                 "additionalProperties": false,
                 "properties": {
-                  "action": {
-                    "const": "direct_reminder",
-                    "type": "string"
-                  },
                   "cadence": {
                     "oneOf": [
                       {
@@ -77268,14 +77330,6 @@
                     ],
                     "type": "object"
                   },
-                  "evidence": {
-                    "const": "notification_recorded",
-                    "type": "string"
-                  },
-                  "executor": {
-                    "const": "daemon",
-                    "type": "string"
-                  },
                   "note": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -77295,12 +77349,12 @@
                     "pattern": "^[a-f0-9]{64}$",
                     "type": "string"
                   },
-                  "reporting": {
-                    "const": "conversation",
-                    "type": "string"
-                  },
                   "requestId": {
                     "type": "string"
+                  },
+                  "task": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "timezone": {
                     "examples": [
@@ -77320,10 +77374,6 @@
                   "owner",
                   "timezone",
                   "title",
-                  "action",
-                  "executor",
-                  "evidence",
-                  "reporting",
                   "requestId",
                   "previewAt",
                   "dates",
@@ -77346,94 +77396,15 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "confirmPeriodAt": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "pendingJobId": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "scheduleId": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "updatedAt": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "scheduleId",
-          "updatedAt",
-          "pendingJobId"
-        ],
-        "type": "object"
-      },
-      "name": "schedule.reminder.run",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "periodAt": {
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer"
-              },
-              "recorded": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "ok",
-              "recorded",
-              "periodAt"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
           "confirmRecurring": {
+            "type": "boolean"
+          },
+          "confirmTask": {
             "type": "boolean"
           },
           "preview": {
             "additionalProperties": false,
             "properties": {
-              "action": {
-                "const": "direct_reminder",
-                "type": "string"
-              },
               "cadence": {
                 "oneOf": [
                   {
@@ -77528,14 +77499,6 @@
                 ],
                 "type": "object"
               },
-              "evidence": {
-                "const": "notification_recorded",
-                "type": "string"
-              },
-              "executor": {
-                "const": "daemon",
-                "type": "string"
-              },
               "note": {
                 "maxLength": 2000,
                 "minLength": 1,
@@ -77557,14 +77520,14 @@
                 "pattern": "^[a-f0-9]{64}$",
                 "type": "string"
               },
-              "reporting": {
-                "const": "conversation",
-                "type": "string"
-              },
               "requestId": {
                 "format": "uuid",
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string"
+              },
+              "task": {
+                "const": true,
+                "type": "boolean"
               },
               "timezone": {
                 "examples": [
@@ -77584,10 +77547,6 @@
               "owner",
               "timezone",
               "title",
-              "action",
-              "executor",
-              "evidence",
-              "reporting",
               "requestId",
               "previewAt",
               "dates",
@@ -78415,6 +78374,10 @@
           "scheduleId": {
             "minLength": 1,
             "type": "string"
+          },
+          "unfiredOnly": {
+            "const": true,
+            "type": "boolean"
           }
         },
         "required": [
@@ -78468,24 +78431,6 @@
                         "string",
                         "null"
                       ]
-                    },
-                    "missed": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "atLeast": {
-                          "type": "boolean"
-                        },
-                        "count": {
-                          "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991,
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "count",
-                        "atLeast"
-                      ],
-                      "type": "object"
                     },
                     "outcome": {
                       "type": "string"

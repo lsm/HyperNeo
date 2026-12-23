@@ -7,13 +7,14 @@ then run `bash .claude/skills/verify/voice-save-compare-and-set.sh <evidence-dir
 The journey seeds synthetic voice settings with a legacy key in an isolated
 daemon and opens the voice page. It holds back the page's `state.settings` push
 while another writer changes the voice over RPC, so the form keeps a stale
-draft. The human then edits the speech voice.
+draft. The human then edits the read-aloud voice and
+presses Save.
 
 It passes when:
 
 - the first save is refused with `voice_changed_since_edit`;
 - the retry carries the fresh baseline;
-- after a reload the other writer's values, the edit and the legacy key all stand;
+- after a reload the other writer's values and the edit both stand;
 - a later edit from a fresh form lands on its first save.
 
 The shell removes the daemon and disposable data. A push that lands after the

@@ -1772,7 +1772,7 @@ describe('SpaceRuntime', () => {
       seedSpaceRow(db, newSpaceId, newWorkspacePath);
 
       const { seedBuiltInWorkflows } = await import(
-        '../../../../src/lib/workflows/seed-built-in-workflows.ts'
+        '../../../../../space/src/workflows/seed-built-in-workflows.ts'
       );
 
       expect(() => seedBuiltInWorkflows(newSpaceId, workflowManager)).not.toThrow();
@@ -1795,7 +1795,7 @@ describe('SpaceRuntime', () => {
       seedSpaceRow(db, newSpaceId, newWorkspacePath);
 
       const { seedBuiltInWorkflows } = await import(
-        '../../../../src/lib/workflows/seed-built-in-workflows.ts'
+        '../../../../../space/src/workflows/seed-built-in-workflows.ts'
       );
 
       seedBuiltInWorkflows(newSpaceId, workflowManager);

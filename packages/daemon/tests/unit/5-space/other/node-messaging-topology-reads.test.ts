@@ -1,12 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import type { NodeExecution, SpaceWorkflow, WorkflowChannel } from '@hyperneo/shared';
 import { ChannelResolver } from '../../../../src/lib/messaging/channel-resolver.ts';
-import { createListNodeChannelsOperation } from '../../../../src/lib/messaging/node-channels-list.ts';
+import { createListNodeChannelsOperation } from '../../../../../space/src/messaging/node-channels-list.ts';
 import type {
   NodeMessagingDependencies,
   NodeMessagingRuntime,
-} from '../../../../src/lib/messaging/node-messaging-context.ts';
-import { createListNodeReachableAgentsOperation } from '../../../../src/lib/messaging/node-reachable-agents-list.ts';
+} from '../../../../../space/src/messaging/node-messaging-context.ts';
+import { createListNodeReachableAgentsOperation } from '../../../../../space/src/messaging/node-reachable-agents-list.ts';
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 

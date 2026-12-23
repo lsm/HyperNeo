@@ -10,7 +10,7 @@ import {
   type TaskMessageSendDependencies,
   type TaskMessageSendInput,
   type TaskMessageSendResult,
-} from '../../../../src/lib/messaging/task-message-send.ts';
+} from '../../../../../space/src/messaging/task-message-send.ts';
 
 const SPACE_ID = 'space-send-test';
 

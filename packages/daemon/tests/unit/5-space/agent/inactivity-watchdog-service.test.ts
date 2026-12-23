@@ -3,7 +3,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
-} from '../../../../src/storage/repositories/space-agent-inactivity-repository';
+} from '../../../../../space/src/storage/space-agent-inactivity-repository';
 import {
   SpaceAgentInactivityWatchdogService,
   boundInactivityNagPrompt,
@@ -11,7 +11,7 @@ import {
   INACTIVITY_NAG_PROMPT_MAX_CHARS,
   type InactivityNagDeliveryOutcome,
   type InactivityWatchdogSessionSnapshot,
-} from '../../../../src/lib/agents/inactivity-watchdog-service';
+} from '../../../../../space/src/agents/inactivity-watchdog-service';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

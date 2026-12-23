@@ -18,7 +18,7 @@ vi.mock('../../../lib/api-helpers.ts', () => ({
   listProviderAuthStatus: async () => ({ providers: [] }),
   updateGlobalSettings,
 }));
-import { NeoWorkerPermissionSettings } from '../NeoWorkerPermissionSettings.tsx';
+import { DesktopObservationRow, WorkerRows } from '../NeoWorkerPermissionSettings.tsx';
 import { globalSettings } from '../../../lib/state.ts';
 
 const neo = {
@@ -35,7 +35,7 @@ function settle(workerPermissionMode?: string) {
 }
 
 function workerSelect() {
-  return screen.getByRole('combobox', { name: 'Claude worker permission' }) as HTMLSelectElement;
+  return screen.getByRole('combobox', { name: 'Claude Code permissions' }) as HTMLSelectElement;
 }
 
 beforeEach(() => {
@@ -54,7 +54,7 @@ test.each([
   'a saved %s worker permission shows a plain label and opening writes nothing',
   (saved, value, label) => {
     settle(saved);
-    render(<NeoWorkerPermissionSettings />);
+    render(<WorkerRows />);
     const select = workerSelect();
     expect(select.value).toBe(value);
     expect(select.options[select.selectedIndex].textContent).toBe(label);
@@ -70,24 +70,14 @@ test.each([
 
 test('shows no worker permission until the settings have loaded', () => {
   (globalSettings as { value: GlobalSettings | null }).value = null;
-  render(<NeoWorkerPermissionSettings />);
-  expect(screen.queryByRole('combobox', { name: 'Claude worker permission' })).toBeNull();
+  render(<WorkerRows />);
+  expect(screen.queryByRole('combobox', { name: 'Claude Code permissions' })).toBeNull();
   expect(updateGlobalSettings).not.toHaveBeenCalled();
-});
-
-test('says it applies only to Claude workers Neo starts from now on', () => {
-  settle();
-  render(<NeoWorkerPermissionSettings />);
-  expect(
-    screen.getByText(
-      'Claude Code workers Neo starts from now on use this mode; running sessions keep theirs.'
-    )
-  ).toBeTruthy();
 });
 
 test('picking a mode saves it without dropping the rest of the Neo settings', () => {
   settle('auto');
-  render(<NeoWorkerPermissionSettings />);
+  render(<WorkerRows />);
   fireEvent.change(workerSelect(), { target: { value: 'acceptEdits' } });
   expect(updateGlobalSettings).toHaveBeenCalledWith({
     neo: { ...neo, workerPermissionMode: 'acceptEdits' },
@@ -96,14 +86,14 @@ test('picking a mode saves it without dropping the rest of the Neo settings', ()
 
 test('worker settings no longer list allowed Unix sockets', () => {
   settle();
-  render(<NeoWorkerPermissionSettings />);
+  render(<WorkerRows />);
   expect(screen.queryByText('Worker Unix sockets')).toBeNull();
   expect(updateGlobalSettings).not.toHaveBeenCalled();
 });
 
 test('the worker sandbox shows off when unset and saves the chosen mode', async () => {
   settle();
-  render(<NeoWorkerPermissionSettings />);
+  render(<WorkerRows />);
   const select = screen.getByRole('combobox', { name: 'Worker sandbox' }) as HTMLSelectElement;
   expect(select.value).toBe('off');
   expect([...select.options].map((option) => option.value)).toEqual(['off', 'always', 'on-demand']);
@@ -118,15 +108,15 @@ test('the worker sandbox shows off when unset and saves the chosen mode', async 
 
 test('desktop observation collapse says what it does, not how it is tested', () => {
   settle();
-  render(<NeoWorkerPermissionSettings />);
+  render(<DesktopObservationRow />);
   expect(screen.getByText(/older ones shrink to one line/)).toBeTruthy();
   expect(screen.queryByText(/recorded desktop replay/)).toBeNull();
 });
 
 test('desktop observation collapse starts off and the switch saves the new value', () => {
   settle();
-  render(<NeoWorkerPermissionSettings />);
-  const box = screen.getByRole('switch', { name: 'Collapse older desktop observations' });
+  render(<DesktopObservationRow />);
+  const box = screen.getByRole('switch', { name: 'Shorten older screen captures' });
   expect(box.getAttribute('aria-checked')).toBe('false');
   fireEvent.click(box);
   expect(updateGlobalSettings).toHaveBeenCalledWith({ desktopObservationCollapse: true });
@@ -137,8 +127,8 @@ test('a saved desktop observation collapse shows checked and can be turned off',
     neo,
     desktopObservationCollapse: true,
   } as GlobalSettings;
-  render(<NeoWorkerPermissionSettings />);
-  const box = screen.getByRole('switch', { name: 'Collapse older desktop observations' });
+  render(<DesktopObservationRow />);
+  const box = screen.getByRole('switch', { name: 'Shorten older screen captures' });
   expect(box.getAttribute('aria-checked')).toBe('true');
   fireEvent.click(box);
   expect(updateGlobalSettings).toHaveBeenCalledWith({ desktopObservationCollapse: false });

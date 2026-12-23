@@ -32,6 +32,7 @@ export interface SystemState {
   workspaceRoot?: string;
   homeDirectory?: string;
   shareOrigin?: string | null;
+  speechFromEnv?: boolean;
 
   auth: AuthStatus;
 

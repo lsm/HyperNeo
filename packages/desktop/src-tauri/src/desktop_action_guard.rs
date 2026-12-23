@@ -5,7 +5,10 @@ use super::{
     commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
 #[cfg(target_os = "macos")]
-use core_foundation::base::{CFType, TCFType};
+use core_foundation::{
+    base::{CFType, TCFType},
+    string::CFString,
+};
 #[cfg(target_os = "macos")]
 use platform_macos::{
     ax::{bindings as ax, exact_target},
@@ -47,13 +50,37 @@ unsafe fn take(element: ax::AXUIElementRef) -> CFType {
     CFType::wrap_under_create_rule(element.cast())
 }
 
+/// Whether a read that gave no text says the element has no such name. An unnamed AppKit text
+/// view fails the read of its description instead of answering that it has none, so that failure
+/// counts only for a text area that answers for its caret, which is all a click there moves.
+#[cfg(target_os = "macos")]
+fn nameless(role: &Value, attr: &str, error: ax::AXError, caret: impl FnOnce() -> bool) -> bool {
+    matches!(error, ax::kAXErrorNoValue | ax::kAXErrorAttributeUnsupported)
+        || (error == ax::kAXErrorFailure
+            && role == "AXTextArea"
+            && attr == "AXDescription"
+            && caret())
+}
+
+#[cfg(target_os = "macos")]
+unsafe fn read_error(element: ax::AXUIElementRef, attr: &str) -> ax::AXError {
+    let attr = CFString::new(attr);
+    let mut value = std::ptr::null();
+    let error = ax::AXUIElementCopyAttributeValue(element, attr.as_concrete_TypeRef(), &mut value);
+    if !value.is_null() {
+        drop(CFType::wrap_under_create_rule(value));
+    }
+    error
+}
+
 /// The element's role and names, or `None` when a read failed; a name it does not have is no failure.
 #[cfg(target_os = "macos")]
 unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
     let mut row = json!({"role": ax::copy_string_attr(element, "AXRole")});
     for (key, attr) in [("title", "AXTitle"), ("description", "AXDescription")] {
         let text = ax::copy_string_attr(element, attr);
-        if text.is_none() && !ax::attr_is_absent(element, attr) {
+        let caret = || read_error(element, "AXSelectedTextRange") == ax::kAXErrorSuccess;
+        if text.is_none() && !nameless(&row["role"], attr, read_error(element, attr), caret) {
             return None;
         }
         row[key] = json!(text);
@@ -817,6 +844,28 @@ mod peer_tests {
             assert!(!chrome_address(parents.iter().copied(), || panic!(
                 "read outside toolbar"
             )));
+        }
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn only_a_text_area_with_a_caret_may_fail_to_read_its_description() {
+        let area = json!("AXTextArea");
+        let button = json!("AXButton");
+        for error in [ax::kAXErrorNoValue, ax::kAXErrorAttributeUnsupported] {
+            assert!(nameless(&button, "AXTitle", error, || false));
+        }
+        assert!(nameless(&area, "AXDescription", ax::kAXErrorFailure, || true));
+        assert!(!nameless(&area, "AXDescription", ax::kAXErrorFailure, || false));
+        for (role, attr, error) in [
+            (&button, "AXDescription", ax::kAXErrorFailure),
+            (&Value::Null, "AXDescription", ax::kAXErrorFailure),
+            (&area, "AXTitle", ax::kAXErrorFailure),
+            (&area, "AXDescription", ax::kAXErrorCannotComplete),
+            (&area, "AXDescription", ax::kAXErrorInvalidUIElement),
+            (&area, "AXDescription", ax::kAXErrorSuccess),
+        ] {
+            assert!(!nameless(role, attr, error, || true), "{role} {attr} {error}");
         }
     }
 

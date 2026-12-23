@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { ChannelCycleRepository } from '../../../../src/storage/repositories/channel-cycle-repository.ts';
+import { ChannelCycleRepository } from '../../../../../space/src/storage/channel-cycle-repository.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 
 let db: Database;

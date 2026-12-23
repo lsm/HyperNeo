@@ -3,8 +3,8 @@ import type { SpaceWorkflow, SpaceWorkflowRun } from '@hyperneo/shared';
 import type {
   CommandRunner,
   ConditionContext,
-} from '../../../../src/lib/workflows/workflow-executor.ts';
-import { WorkflowExecutor } from '../../../../src/lib/workflows/workflow-executor.ts';
+} from '../../../../../space/src/workflows/workflow-executor.ts';
+import { WorkflowExecutor } from '../../../../../space/src/workflows/workflow-executor.ts';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';

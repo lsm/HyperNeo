@@ -34,7 +34,7 @@ import {
   publishSpaceAgentV2Mirror,
   publishUnifiedAgentCreated,
   publishUnifiedAgentUpdated,
-} from '../../../daemon/src/lib/agents/unified-agent-events.ts';
+} from '../agents/unified-agent-events.ts';
 import { isRunnableUnifiedAgent } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
 import { exportBundle, normalizeOverride, validateExportBundle } from '../export-format.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';

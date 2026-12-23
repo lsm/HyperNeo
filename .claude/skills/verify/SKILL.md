@@ -30,6 +30,8 @@ For Command Code balances, check [partial credit replies](journeys/command-code-
 
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
 
+For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
+
 For a desktop todo the human asked for directly, check [no approval card](journeys/desktop-direct-instruction.md).
 For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
 For a site added during the work, check [the site card](journeys/desktop-site-card.md).
@@ -40,6 +42,8 @@ For a turn stuck on a confirmation, check [stop then archive](journeys/stale-wai
 For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-ask-wake.md).
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
+
+For a question relayed after the worker stopped, check [the ended turn relay](journeys/worker-question-turn-end.md).
 
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
@@ -148,6 +152,8 @@ For keeping that starter alive past Desktop's idle stop, check [the keep-alive r
 - In-process WebSocket proofs authenticate with `readLocalCredential()` only
   after asserting that `HYPERNEO_DATA_DIR` points inside their fresh synthetic run.
   Never print that disposable credential or use the human's data directory.
+- When a phone operation is available over Relay and HTTPS, prove both routes
+  with the same disposable paired phone credential.
 - Model turns go to a local mock of the Anthropic API (`mock-api.ts`, the same
   server CI's dev-proxy mode uses) on the mock port (8000 unless VERIFY_MOCK_PORT
   overrides it). Give the isolated daemon the
@@ -201,6 +207,8 @@ For desktop queue notices, follow [Check a waiting worker’s reply](journeys/de
 For desktop action serialization, follow [Check desktop input isolation](journeys/desktop-action-lock.md).
 
 For clicks over overlapping controls, follow [Desktop click over overlapping controls](journeys/desktop-ambiguous-click.md).
+
+For a click by coordinates in a plain text view, check [the text area click](journeys/desktop-text-area-click.md).
 
 For a click on a control scrolled out of view, follow [Desktop click on a target out of view](journeys/desktop-target-visible.md).
 
@@ -840,6 +848,8 @@ follow the [voice draft slant journey](journeys/voice-draft-slant.md).
 For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).
 
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
+
+For several follow-ups queued to one busy Codex worker, check [batch delivery](journeys/codex-batch-follow-ups.md).
 
 For a plan check on an implementation plan whose step PRs are still open, follow [the coverage rule journey](journeys/plan-check-coverage.md).
 

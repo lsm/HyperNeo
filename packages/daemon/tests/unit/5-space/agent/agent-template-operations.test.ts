@@ -5,10 +5,10 @@ import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
 import { SpaceAgentReminderRepository } from '../../../../src/storage/repositories/space-agent-reminder-repository';
-import { SpaceAgentSubscriptionRepository } from '../../../../src/storage/repositories/space-agent-subscription-repository';
+import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
 import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { createAgentTemplateOperations } from '../../../../src/lib/agents/agent-template-operations';
+import { createAgentTemplateOperations } from '../../../../../space/src/agents/agent-template-operations';
 import { SpaceAgentTemplateManager } from '../../../../src/lib/agents/template-manager';
 import {
   createOperationRegistry,

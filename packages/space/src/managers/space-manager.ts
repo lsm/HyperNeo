@@ -7,7 +7,7 @@ import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-data
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import {
   SpaceWorkspaceRepository,
   type SpaceWorkspaceRecord,

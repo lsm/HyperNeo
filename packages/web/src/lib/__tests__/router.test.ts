@@ -208,9 +208,15 @@ describe('router', () => {
   it.each([
     ['harness', 'sessions'],
     ['neo-model', 'neo'],
-    ['connections', 'accounts'],
-    ['exa', 'web-search'],
-    ['app-mcp-servers', 'mcp-servers'],
+    ['connections', 'connectors'],
+    ['accounts', 'connectors'],
+    ['exa', 'tools'],
+    ['web-search', 'tools'],
+    ['app-mcp-servers', 'tools'],
+    ['mcp-servers', 'tools'],
+    ['skills', 'tools'],
+    ['coding-pack', 'packs'],
+    ['remote-daemons', 'devices'],
   ])('opens the renamed settings tab for an old %s link', (old, section) => {
     setPath(`/settings?tab=${old}`);
     initializeRouter();
@@ -219,7 +225,7 @@ describe('router', () => {
     cleanupRouter();
   });
 
-  it.each(['providers', 'neo', 'coding-pack', 'accounts', 'sessions'])(
+  it.each(['providers', 'neo', 'packs', 'connectors', 'tools', 'devices', 'sessions'])(
     'initializes settings route %s from tab query parameters',
     (section) => {
       setPath(`/settings?tab=${section}`);
@@ -239,7 +245,7 @@ describe('router', () => {
     }
   );
 
-  it('opens Sessions & Clients for the old Models link', () => {
+  it('opens Sessions for the old Models link', () => {
     setPath('/settings?tab=models');
     initializeRouter();
     expect(navSectionSignal.value).toBe('settings');
@@ -267,14 +273,14 @@ describe('router', () => {
   });
 
   it('navigates to settings tabs and updates URL query parameters', () => {
-    navigateToSettings('skills');
+    navigateToSettings('tools');
 
     expect(navSectionSignal.value).toBe('settings');
-    expect(settingsSectionSignal.value).toBe('skills');
+    expect(settingsSectionSignal.value).toBe('tools');
     expect(window.history.pushState).toHaveBeenLastCalledWith(
-      { section: 'skills', path: '/settings?tab=skills', [IN_APP_HISTORY_DEPTH_KEY]: 1 },
+      { section: 'tools', path: '/settings?tab=tools', [IN_APP_HISTORY_DEPTH_KEY]: 1 },
       '',
-      '/settings?tab=skills'
+      '/settings?tab=tools'
     );
     finishNavigation();
 

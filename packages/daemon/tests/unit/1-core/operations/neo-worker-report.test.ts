@@ -26,6 +26,7 @@ import {
   type DaemonInternalEventMap,
 } from '../../../../src/lib/internal-event-bus.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
+import { decideNeoTodoNudge } from '../../../../src/lib/neo/nudge.ts';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner.ts';
 import { NEO_ATTENTION_KINDS } from '../../../../src/lib/neo/attention/decide.ts';
 import {
@@ -482,6 +483,71 @@ test('only Neo turns a worker question into a card, in its own words, keeping th
     });
     const [card] = service.todos.listQuestions('ask');
     expect(service.todos.questionAnswers.list(card.id)).toHaveLength(1);
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
+test('a worker question stays relayable after the worker turn ends', async () => {
+  const { db, service, send } = await setup();
+  try {
+    await send(input);
+    const now = Date.now() + 5_000;
+    const ended = decideNeoTodoNudge(
+      service.todoSessions.nudgeFacts('todo')!,
+      { status: 'done', lastActivityAt: now },
+      now,
+      true
+    );
+    service.todoSessions.recordNudge('todo', ended!.next);
+    const words = { todoId: 'todo', title: 'Deploy where?', options: ['Staging', 'Production'] };
+    expect(await service.relayWorkerQuestion(words, 'neo')).toMatchObject({ ok: true });
+  } finally {
+    service.dispose();
+    db.close();
+  }
+});
+
+const fresh = { adapter: 'hyperneo', id: 'fresh-worker' };
+
+test.each([
+  [
+    'a dispatch to a fresh worker',
+    (service: Awaited<ReturnType<typeof setup>>['service']) => {
+      service.todoSessions.recordDispatch({
+        todoId: 'todo',
+        askId: 'ask',
+        ref: fresh,
+        observed: {},
+        sent: null,
+        keepIdentity: false,
+      });
+    },
+  ],
+  [
+    'a binding to another worker',
+    (service: Awaited<ReturnType<typeof setup>>['service']) => {
+      service.todoSessions.bind('todo', fresh, Date.now());
+    },
+  ],
+  [
+    'a reopened todo awaiting its fresh worker',
+    (service: Awaited<ReturnType<typeof setup>>['service']) => {
+      service.todos.updateTodo(service.todos.getTodo('todo')!, { state: 'todo' }, Date.now());
+    },
+  ],
+])('the old worker question is not relayed after %s', async (_, replace) => {
+  const { db, service, send } = await setup();
+  try {
+    await send(input);
+    replace(service);
+    const words = { todoId: 'todo', title: 'Deploy where?', options: ['Staging', 'Production'] };
+    expect(await service.relayWorkerQuestion(words, 'neo')).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('no_worker_question'),
+    });
+    expect(service.todos.listQuestions('ask')).toHaveLength(0);
   } finally {
     service.dispose();
     db.close();

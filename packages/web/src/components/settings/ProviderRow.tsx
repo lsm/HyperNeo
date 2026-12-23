@@ -25,7 +25,7 @@ export function ProviderRow({
 }) {
   const status = providerStatus(provider);
   return (
-    <div class="relative flex items-center gap-3 px-4 py-3 transition-colors hover:bg-fill-soft">
+    <div class="st-trow relative transition-colors hover:bg-fill-soft">
       <span
         class={cn(
           'flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-[10px] border border-line bg-surface-raised',

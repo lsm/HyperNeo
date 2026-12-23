@@ -22,7 +22,7 @@ import {
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { insertGoalJournalRow } from '../../../helpers/goal-journal-row.ts';

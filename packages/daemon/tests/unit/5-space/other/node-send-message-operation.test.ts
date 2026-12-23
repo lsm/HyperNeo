@@ -5,10 +5,10 @@ import type { HookActionMeta, HookEngine } from '../../../../src/lib/hooks/hook-
 import type {
   NodeMessagingDependencies,
   NodeMessagingRuntime,
-} from '../../../../src/lib/messaging/node-messaging-context.ts';
-import { createNodeSendMessageOperation } from '../../../../src/lib/messaging/node-send-message.ts';
-import type { AgentMessageParams } from '../../../../src/lib/messaging/agent-message-router.ts';
-import type { AgentMessageResult } from '../../../../src/lib/messaging/routing-gates.ts';
+} from '../../../../../space/src/messaging/node-messaging-context.ts';
+import { createNodeSendMessageOperation } from '../../../../../space/src/messaging/node-send-message.ts';
+import type { AgentMessageParams } from '../../../../../space/src/messaging/agent-message-router.ts';
+import type { AgentMessageResult } from '../../../../../space/src/messaging/routing-gates.ts';
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 

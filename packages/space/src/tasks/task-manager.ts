@@ -81,7 +81,7 @@ import {
 } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { SpaceWorktreeRepository } from '../../../daemon/src/storage/repositories/space-worktree-repository.ts';
-import { ChannelCycleRepository } from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { arraysEqual } from '../../../daemon/src/lib/utils/array-utils.ts';
 

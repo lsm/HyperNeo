@@ -26,11 +26,13 @@ try {
   assert.equal(pairing.approval, 'approved');
   assert.equal((await page.request.post(`${origin}/pair`, { headers: { origin }, data: { code: pairing.code, name: 'Settings proof' } })).status(), 200);
   await page.goto(`${origin}/settings?tab=models`);
-  const card = page.locator('div.rounded-xl').filter({ has: page.getByRole('heading', { name: 'Judge model' }) });
+  const card = page.locator('.st-group').filter({ hasText: 'Judge model' });
   await card.getByText('Default', { exact: true }).waitFor();
   await page.screenshot({ path: `${run}/evidence/judge-model-after.png`, animations: 'disabled' });
   await card.getByRole('button', { name: 'Change' }).click();
-  const picker = page.locator('h3', { hasText: 'Judge model' }).locator('xpath=../..');
+  const picker = card.getByRole('group', { name: 'Judge model', exact: true });
+  await picker.waitFor();
+  assert.equal(await page.getByRole('dialog').count(), 0);
   await picker.getByText(models[0].display_name, { exact: true }).click();
   await card.getByRole('button', { name: 'Clear' }).waitFor();
   assert.deepEqual(settings().judgeModel, { provider: 'anthropic', model: models[0].id });

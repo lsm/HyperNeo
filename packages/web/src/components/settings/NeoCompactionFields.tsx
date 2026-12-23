@@ -95,19 +95,25 @@ export function NeoCompactionFields({
   return (
     <>
       {FIELDS.map(({ key, label, title }) => (
-        <label key={key} title={title} class="flex items-center gap-2 text-xs text-fg-muted">
+        <label
+          key={key}
+          title={title}
+          class="flex w-full items-center justify-between gap-3 text-xs text-fg-muted"
+        >
           <span>{label}</span>
-          <input
-            type="number"
-            aria-label={`${name} ${label.toLowerCase()}`}
-            placeholder={defaultLimit(compaction, key, contextWindow, provider)}
-            value={texts[key]}
-            disabled={disabled}
-            onInput={(event) => setTexts({ ...texts, [key]: event.currentTarget.value })}
-            onBlur={(event) => commit(key, event.currentTarget.value)}
-            class="w-16 rounded border border-line bg-surface px-1.5 py-1 text-xs text-fg"
-          />
-          <span>K</span>
+          <span class="flex shrink-0 items-center gap-1">
+            <input
+              type="number"
+              aria-label={`${name} ${label.toLowerCase()}`}
+              placeholder={defaultLimit(compaction, key, contextWindow, provider)}
+              value={texts[key]}
+              disabled={disabled}
+              onInput={(event) => setTexts({ ...texts, [key]: event.currentTarget.value })}
+              onBlur={(event) => commit(key, event.currentTarget.value)}
+              class="w-24 rounded border border-line bg-surface px-2 py-1 text-xs text-fg"
+            />
+            <span class="w-3">K</span>
+          </span>
         </label>
       ))}
     </>

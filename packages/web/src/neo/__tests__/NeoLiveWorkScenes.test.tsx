@@ -1982,63 +1982,6 @@ describe('card reply notice navigation', () => {
     expect(screen.queryByText('Original message unavailable')).toBeNull();
   });
 
-  it('opens full question details from a wake link into a summarized card', async () => {
-    const { model } = mountCard('open');
-    const full = model.value.snapshot.todoAsks[0];
-    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
-      request: vi.fn(async () => ({ ok: true, entry: testMatterEntry(full) })),
-    } as never);
-    try {
-      act(() => {
-        model.value = {
-          ...model.value,
-          snapshot: {
-            ...model.value.snapshot,
-            todoAsks: [
-              {
-                ...full,
-                questions: [],
-                summary: {
-                  todoCount: 0,
-                  questionCount: 1,
-                  openQuestionCount: 1,
-                  questionRefs: [{ id: 'q1', replacedBy: null }],
-                },
-              },
-            ],
-          },
-          viewPublicConversation: {
-            ...model.value.viewPublicConversation!,
-            entries: [
-              {
-                kind: 'wake',
-                key: 'question-wake',
-                wake: {
-                  scheduleId: 'schedule',
-                  sourceKind: 'session',
-                  sourceId: root,
-                  title: 'Review sign-off',
-                  firedAt: 1,
-                  settledAt: 2,
-                  summary: 'Question added',
-                  additions: [{ kind: 'question', id: 'q1', label: 'Open sign-off question' }],
-                },
-              },
-            ],
-          },
-        };
-      });
-      expect(screen.queryByText('Open sign-off question')).toBeNull();
-      fireEvent.click(screen.getByRole('button', { name: 'Scheduled' }));
-      fireEvent.click(screen.getByText('Open sign-off question'));
-      await waitFor(() =>
-        expect(document.querySelector('[data-card-reply-focus]')?.id).toBe('neo-ref-question-q1')
-      );
-      expect(screen.getAllByRole('button', { name: /Approve/ }).length).toBeGreaterThan(0);
-    } finally {
-      hub.mockRestore();
-    }
-  });
   it.each([
     [900, false],
     [900, true],

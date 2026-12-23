@@ -418,6 +418,62 @@ test.each(['universal_read', 'direct_task_worker'] as const)(
   }
 );
 
+test('desktop reads preserve window identity and revisions across overlapping field labels', async () => {
+  const handler = createOperationMcpHandler(registry(), () => caller);
+  const read = async (windowId: number, snapshotId: string, revision: number, since?: string) => {
+    const args = { pid: 42, window_id: windowId, capture_mode: 'ax', ...(since ? { since } : {}) };
+    const state = {
+      pid: args.pid,
+      window_id: windowId,
+      snapshot_id: snapshotId,
+      ui_tree_revision: revision,
+    };
+    const tree = '- [3] AXTextField "Reference" = "Sample entry" [actions=[confirm]]\n';
+    const text = `window_id=${windowId} pid=42 elements=1 snapshot_id=${snapshotId}\n\n${tree}`;
+    body = {
+      content: [{ type: 'text', text }],
+      structuredContent: { ...state, tree_markdown: tree },
+    };
+    const reply = await handler({
+      name: 'desktop.call',
+      input: { tool: 'get_window_state', args },
+    });
+    expect(JSON.parse(reply.content[0].text)).toMatchObject({ ok: true, structuredContent: state });
+    expect(reply.content.slice(1)).toEqual(body.content);
+    expect(requests.at(-1)).toMatchObject({
+      worker: 'worker-a',
+      apps: ['org.example.app'],
+      tool: 'get_window_state',
+      arguments: args,
+    });
+  };
+
+  await read(7, 's00000001', 101);
+  await read(8, 's00000002', 102);
+  await read(7, 's00000003', 103, 's00000001');
+  expect(requests).toHaveLength(3);
+  expect(audit()).toHaveLength(3);
+  for (const entry of audit()) {
+    expect(entry.params_summary).not.toContain('Sample entry');
+    expect(entry.params_summary).not.toContain('Reference');
+  }
+});
+
+test('a prior window snapshot does not authorize another read after consent is withdrawn', async () => {
+  const args = { pid: 42, window_id: 7, capture_mode: 'ax' };
+  const snapshot = { ...args, snapshot_id: 's00000001', ui_tree_revision: 101 };
+  body = { structuredContent: snapshot };
+  const tool = 'get_window_state';
+  expect(await call(caller, { tool, args })).toMatchObject({
+    value: { ok: true, structuredContent: snapshot },
+  });
+  db.prepare("UPDATE neo_matters SET desktop_apps = '[]'").run();
+  const next = await call(caller, { tool, args: { ...args, since: snapshot.snapshot_id } });
+  expect(next).toMatchObject({ value: { ok: false, dispatched: false } });
+  expect(next).not.toHaveProperty('value.structuredContent');
+  expect(requests).toHaveLength(1);
+});
+
 test('a window read without a revision tells the worker how to restore approval cards', async () => {
   const handler = createOperationMcpHandler(registry(), () => caller);
   const args = { pid: 42, window_id: 7 };

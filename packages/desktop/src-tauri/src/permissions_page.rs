@@ -106,6 +106,12 @@ pub(crate) async fn setup_locked_use(
 }
 
 #[tauri::command]
+pub(crate) fn revoke_all_app_access(window: WebviewWindow) -> Result<(), String> {
+    setup_window(&window)?;
+    crate::desktop_drivers::revoke_all_app_access()
+}
+
+#[tauri::command]
 pub(crate) fn finish_desktop_setup(
     window: WebviewWindow,
     marker: tauri::State<SetupMarker>,

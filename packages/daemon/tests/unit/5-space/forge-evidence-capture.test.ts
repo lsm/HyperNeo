@@ -5,7 +5,7 @@ import { EvolutionTraceEvidenceService } from '../../../../space/src/evolution/t
 import { SpaceTaskManager } from '../../../../space/src/tasks/task-manager';
 import { EvolutionRepository } from '../../../src/storage/repositories/evolution-repository';
 import { JobQueueRepository } from '../../../src/storage/repositories/job-queue-repository';
-import { SpaceGoalRepository } from '../../../src/storage/repositories/space-goal-repository';
+import { SpaceGoalRepository } from '../../../../space/src/storage/space-goal-repository';
 import { SpaceRepository } from '../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRepository } from '../../../src/storage/repositories/space-workflow-repository';

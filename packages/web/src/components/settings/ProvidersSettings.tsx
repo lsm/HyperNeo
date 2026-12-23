@@ -16,10 +16,10 @@ import { ConnectionNotReadyError, ConnectionTimeoutError } from '../../lib/error
 import { connectionState, credentialStoreStatus } from '../../lib/state.ts';
 import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 import { Button } from '../ui/Button.tsx';
-import { AddProviderModal } from './AddProviderModal.tsx';
-import { OAuthModal, type OAuthFlowState } from './OAuthModal.tsx';
+import { AddProviderPanel } from './AddProviderPanel.tsx';
+import { OAuthSignIn, type OAuthFlowState } from './OAuthSignIn.tsx';
 import {
-  EditorModal,
+  EndpointEditor,
   existingToEditor,
   editorToConfig,
   validateEditor,
@@ -27,6 +27,7 @@ import {
   type EditorState,
 } from './CustomEndpointEditor.tsx';
 import { ProviderPage } from './ProviderPage.tsx';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { ProviderRow } from './ProviderRow.tsx';
 import { type EnrichedProvider, orderProviders } from './provider-status.ts';
 import { useFetchModels } from './useFetchModels.ts';
@@ -48,7 +49,7 @@ export function ProvidersSettings() {
   const reconnectPendingRef = useRef(false);
   const autoRetriedRef = useRef(false);
   const autoRetryShowsLoadingRef = useRef(true);
-  const [showAddModal, setShowAddModal] = useState(false);
+  const [adding, setAdding] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [oauthFlow, setOauthFlow] = useState<OAuthFlowState | null>(null);
   const [customEditor, setCustomEditor] = useState<EditorState | null>(null);
@@ -155,6 +156,13 @@ export function ProvidersSettings() {
     loadProviders(autoRetryShowsLoadingRef.current);
   }, [connectionState.value, loadError]);
 
+  const closePanels = () => {
+    setAdding(false);
+    setOauthFlow(null);
+    setCustomEditor(null);
+    setEditingCustomId(null);
+  };
+
   const handleRetry = () => {
     if (!connectionManager.isConnected()) {
       connectionManager.reconnect();
@@ -203,6 +211,7 @@ export function ProvidersSettings() {
         toast.error(response.error || 'Failed to start OAuth flow');
         return;
       }
+      closePanels();
       setOauthFlow({
         providerId: provider.providerId,
         providerName: provider.displayName,
@@ -226,6 +235,7 @@ export function ProvidersSettings() {
       const config = JSON.parse(
         provider.customEndpointConfigJson
       ) as import('@hyperneo/shared').CustomEndpointConfig;
+      closePanels();
       setCustomEditor(existingToEditor(config));
       setEditingCustomId(provider.id);
     } catch {
@@ -282,13 +292,63 @@ export function ProvidersSettings() {
 
   if (loading && providers.length === 0) {
     return (
-      <SettingsSection title="Providers">
-        <div class="text-fg-muted text-sm">Loading providers...</div>
+      <SettingsSection title="Model providers">
+        <div class="px-1 text-xs text-fg-faint">Loading providers...</div>
       </SettingsSection>
     );
   }
 
+  const signInPanel = oauthFlow && (
+    <SettingsPanel
+      title={`Sign in to ${oauthFlow.providerName}`}
+      onClose={() => {
+        setOauthFlow(null);
+        loadProviders();
+      }}
+    >
+      <OAuthSignIn
+        authUrl={oauthFlow.authUrl}
+        userCode={oauthFlow.userCode}
+        verificationUri={oauthFlow.verificationUri}
+        onCancel={() => {
+          setOauthFlow(null);
+          loadProviders();
+        }}
+        onComplete={() => {
+          setOauthFlow(null);
+          toast.success(`${oauthFlow.providerName} authenticated successfully`);
+          loadProviders();
+        }}
+        onSubmitCallback={
+          oauthFlow.providerId === 'anthropic'
+            ? (input) => submitProviderCallback(oauthFlow.providerId, input)
+            : undefined
+        }
+      />
+    </SettingsPanel>
+  );
+
   const opened = providers.find(({ providerId }) => providerId === settingsProviderSignal.value);
+
+  const serverEditor = customEditor && editingCustomId === opened?.id && (
+    <EndpointEditor
+      state={customEditor}
+      existingIds={[]}
+      onChange={setCustomEditor}
+      onSave={handleSaveCustom}
+      onClose={() => {
+        setCustomEditor(null);
+        setEditingCustomId(null);
+      }}
+      saving={savingCustom}
+      onTest={handleTestCustom}
+      testing={testingCustom}
+      onFetchModels={handleFetchModels}
+      fetchingModels={fetchingModels}
+      fetchedModels={fetchedModels}
+      fetchModelsError={fetchModelsError}
+    />
+  );
 
   return (
     <>
@@ -299,7 +359,11 @@ export function ProvidersSettings() {
           busy={pendingId === opened.id}
           modelsDraft={modelDrafts[opened.id]}
           onModelsDraft={(draft) => setModelDrafts((drafts) => ({ ...drafts, [opened.id]: draft }))}
-          onBack={() => navigateBack(() => navigateToSettings('providers', true))}
+          panel={signInPanel || serverEditor}
+          onBack={() => {
+            closePanels();
+            navigateBack(() => navigateToSettings('providers', true));
+          }}
           onToggleEnabled={() => handleToggleEnabled(opened)}
           onSignIn={() => handleOAuthLogin(opened)}
           onEditServer={() => handleEditCustom(opened)}
@@ -307,24 +371,38 @@ export function ProvidersSettings() {
         />
       ) : (
         <SettingsSection
-          title="Providers"
+          title="Model providers"
           description="The services HyperNeo can use to run models."
           actions={
-            <Button size="sm" variant="primary" onClick={() => setShowAddModal(true)}>
+            <Button
+              size="sm"
+              variant="primary"
+              onClick={() => {
+                closePanels();
+                setAdding(true);
+              }}
+            >
               Add provider
             </Button>
           }
         >
-          <div class="space-y-4">
-            {(credentialStore?.backend === 'keychain-unavailable' ||
-              credentialStore?.backend === 'keychain-fallback') && (
-              <div
-                class={`rounded-lg border px-4 py-3 ${
-                  credentialStore.backend === 'keychain-fallback'
-                    ? 'border-accent/30 bg-accent/10'
-                    : 'border-warning/30 bg-warning/10'
-                }`}
-              >
+          {adding && (
+            <AddProviderPanel
+              existingProviderIds={providers.map((p) => p.providerId)}
+              onClose={() => setAdding(false)}
+              onProviderAdded={() => loadProviders(false)}
+              onSignInStarted={(flow) => {
+                setAdding(false);
+                setOauthFlow(flow);
+                void loadProviders(false);
+              }}
+            />
+          )}
+          {signInPanel}
+          {(credentialStore?.backend === 'keychain-unavailable' ||
+            credentialStore?.backend === 'keychain-fallback') && (
+            <SettingsGroup>
+              <div class="st-block">
                 <p
                   class={`text-sm font-medium ${
                     credentialStore.backend === 'keychain-fallback' ? 'text-accent' : 'text-warning'
@@ -351,10 +429,12 @@ export function ProvidersSettings() {
                       'Persistent credential storage is unavailable until macOS Keychain is unlocked. Run `security unlock-keychain`, launch HyperNeo from a desktop/GUI session, or use environment variables / a secret manager for headless deployments.')}
                 </p>
               </div>
-            )}
+            </SettingsGroup>
+          )}
 
-            {loadError && autoRetryShowsLoadingRef.current && providers.length > 0 && (
-              <div class="flex items-center justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-4 py-2">
+          {loadError && autoRetryShowsLoadingRef.current && providers.length > 0 && (
+            <SettingsGroup>
+              <div class="st-trow justify-between">
                 <p class="text-sm text-danger-soft">
                   {sessionExpired
                     ? 'Your session expired.'
@@ -366,14 +446,16 @@ export function ProvidersSettings() {
                   Retry
                 </Button>
               </div>
-            )}
+            </SettingsGroup>
+          )}
 
-            {loadError && autoRetryShowsLoadingRef.current && providers.length === 0 ? (
-              <div class="rounded-lg border border-danger/30 bg-danger/10 px-4 py-6 text-center">
-                <p class="text-sm text-danger-soft">
+          {loadError && autoRetryShowsLoadingRef.current && providers.length === 0 ? (
+            <SettingsGroup>
+              <div class="st-empty">
+                <p class="st-empty-title text-danger-soft">
                   {sessionExpired ? 'Your session expired.' : 'Failed to load providers.'}
                 </p>
-                <p class="text-xs text-fg-muted mt-1">
+                <p class="st-empty-desc">
                   {sessionExpired
                     ? 'Re-authenticate, then retry to reload your providers.'
                     : gateTimeout
@@ -386,96 +468,42 @@ export function ProvidersSettings() {
                   </Button>
                 </div>
               </div>
-            ) : providers.length === 0 ? (
-              <div class="rounded-lg border border-dashed border-line-strong px-4 py-6 text-center">
-                <p class="text-sm text-fg-muted">No providers configured.</p>
-                <p class="text-xs text-fg-faint mt-1">Add a provider to start using AI models.</p>
+            </SettingsGroup>
+          ) : providers.length === 0 ? (
+            <SettingsGroup>
+              <div class="st-empty">
+                <p class="st-empty-title">No providers configured.</p>
+                <p class="st-empty-desc">Add a provider to start using AI models.</p>
               </div>
-            ) : null}
+            </SettingsGroup>
+          ) : null}
 
-            {providers.length > 0 && (
-              <SettingsGroup>
-                {orderProviders(providers).map((provider) => (
-                  <ProviderRow
-                    key={provider.id}
-                    provider={provider}
-                    busy={pendingId === provider.id}
-                    onOpen={() => navigateToProviderSettings(provider.providerId)}
-                    onToggleEnabled={() => handleToggleEnabled(provider)}
-                  />
-                ))}
-              </SettingsGroup>
-            )}
+          {providers.length > 0 && (
+            <SettingsGroup>
+              {orderProviders(providers).map((provider) => (
+                <ProviderRow
+                  key={provider.id}
+                  provider={provider}
+                  busy={pendingId === provider.id}
+                  onOpen={() => navigateToProviderSettings(provider.providerId)}
+                  onToggleEnabled={() => handleToggleEnabled(provider)}
+                />
+              ))}
+            </SettingsGroup>
+          )}
 
-            <p class="px-1 text-xs text-fg-faint">
-              Choose the model new sessions start with in{' '}
-              <button
-                type="button"
-                class="text-accent hover:underline"
-                onClick={() => navigateToSettings('sessions')}
-              >
-                Sessions &amp; Clients
-              </button>
-              .
-            </p>
-          </div>
+          <p class="px-1 text-xs text-fg-faint">
+            Choose the model new sessions start with in{' '}
+            <button
+              type="button"
+              class="text-accent hover:underline"
+              onClick={() => navigateToSettings('sessions')}
+            >
+              Sessions
+            </button>
+            .
+          </p>
         </SettingsSection>
-      )}
-
-      {showAddModal && (
-        <AddProviderModal
-          existingProviderIds={providers.map((p) => p.providerId)}
-          onClose={() => setShowAddModal(false)}
-          onProviderAdded={() => loadProviders(false)}
-          onSignInStarted={(flow) => {
-            setShowAddModal(false);
-            setOauthFlow(flow);
-            void loadProviders(false);
-          }}
-        />
-      )}
-
-      {oauthFlow && (
-        <OAuthModal
-          providerName={oauthFlow.providerName}
-          authUrl={oauthFlow.authUrl}
-          userCode={oauthFlow.userCode}
-          verificationUri={oauthFlow.verificationUri}
-          onCancel={() => {
-            setOauthFlow(null);
-            loadProviders();
-          }}
-          onComplete={() => {
-            setOauthFlow(null);
-            toast.success(`${oauthFlow.providerName} authenticated successfully`);
-            loadProviders();
-          }}
-          onSubmitCallback={
-            oauthFlow.providerId === 'anthropic'
-              ? (input) => submitProviderCallback(oauthFlow.providerId, input)
-              : undefined
-          }
-        />
-      )}
-
-      {customEditor && editingCustomId && (
-        <EditorModal
-          state={customEditor}
-          existingIds={[]}
-          onChange={setCustomEditor}
-          onSave={handleSaveCustom}
-          onClose={() => {
-            setCustomEditor(null);
-            setEditingCustomId(null);
-          }}
-          saving={savingCustom}
-          onTest={handleTestCustom}
-          testing={testingCustom}
-          onFetchModels={handleFetchModels}
-          fetchingModels={fetchingModels}
-          fetchedModels={fetchedModels}
-          fetchModelsError={fetchModelsError}
-        />
       )}
     </>
   );

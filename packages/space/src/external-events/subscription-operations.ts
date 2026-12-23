@@ -6,7 +6,7 @@ import {
   type OperationDefinition,
 } from '../../../daemon/src/lib/operations/registry.ts';
 import type { SessionEventSubscriptionRepository } from '../../../daemon/src/storage/repositories/session-event-subscription-repository.ts';
-import type { SpaceSessionEventSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-session-event-subscription-repository.ts';
+import type { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import {
   type AgentSubscriptionDependencies,
   type AgentSubscriptionScope,

@@ -17,7 +17,6 @@ import {
   neoHumanQueueCounts,
 } from '@hyperneo/shared/types/neo-snapshot';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
-import { NeoWakeRow } from './NeoWakeRow.tsx';
 import { GoalPreviewEditor, goalFromMessage, type GoalSuggestion } from './GoalPreviewEditor.tsx';
 import { NeoGoals } from './NeoGoals.tsx';
 import { NeoWorkEmpty } from './NeoWorkEmpty.tsx';
@@ -689,9 +688,6 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
       : entry;
   const showTab = (tab: NeoWorkTab) => !publicConversation || workTab === tab;
   const WorkContent = publicConversation ? 'div' : Fragment;
-  const scheduleRuns = showTab('scheduled')
-    ? publicConversation?.entries.filter((entry) => entry.kind === 'wake').reverse()
-    : undefined;
   const ready = !!neo.sessionId && neo.store.activeSessionId.value === neo.sessionId;
   const replyInComposer = (quote: NeoQuote) => {
     setQuoted({ scope: neo.sessionId!, quote });
@@ -1558,25 +1554,11 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               />
             )}
             {showTab('scheduled') && (
-              <>
-                <SessionSchedules sessionId={neo.sessionId} inline />
-                {!!scheduleRuns?.length && publicConversation?.conversationId && (
-                  <section aria-labelledby="neo-schedule-runs" class="mt-5 space-y-2">
-                    <h2 id="neo-schedule-runs" class="px-1 text-xs font-medium text-fg-muted">
-                      {t('schedules.recentRuns')}
-                    </h2>
-                    {scheduleRuns.map((entry) => (
-                      <NeoWakeRow
-                        key={entry.key}
-                        entryKey={entry.key}
-                        wake={entry.wake}
-                        conversationId={publicConversation.conversationId!}
-                        onOpenWork={openWork}
-                      />
-                    ))}
-                  </section>
-                )}
-              </>
+              <SessionSchedules
+                sessionId={neo.sessionId}
+                inline
+                onMatter={(id) => openWork(`neo-ref-ask-${id}`)}
+              />
             )}
             {showGoalDraft && matterId && (!goalMatter || goalReadFailed) && (
               <div role="status">
