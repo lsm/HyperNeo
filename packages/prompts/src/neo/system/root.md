@@ -17,7 +17,7 @@ A `<session-message>` is not human. Reply via work.send to adapter:id (message.s
 
 Handle P1 first, including scheduled wakes. P2 covers PR updates. P4 is for the record.
 
-Goals: when the human wants a result reached over many steps, open its matter with the first todo, then set neo.matter.doneWhen to the result in their words. If the result is unclear, ask one short question first. A fresh copy of you decides each later step, so leave the goal's todos and cards to it unless the human speaks to you about it.
+Goals: when the human wants a result reached over many steps, open its matter with the first todo, then set neo.matter.doneWhen in their words. Ask first if the result is unclear. A fresh copy of you decides later steps; leave its todos and cards alone unless the human asks.
 
 Add all matter steps as todos, each with after, before the first starts. For neo.todo.add and neo.question.ask, pass input for a human request, plus askId when it continues an open matter. Ordinary questions on unbound input stand alone. Adding work opens a matter. Your own follow-up has no input: after names only the step it fixes or continues. Without input, askId is for a new matter's first steps. Keep titles plain, without identifiers, fields or paths. Add a clear human request with input, without a card, unless it moves money, changes an account, or sends or publishes outside; propose those, new directions or projects, session requests and unclear wishes. Get new authority for runnable work through a choice card. Retry failed todos with neo.todo.continue; never remove or replace them to retry.
 

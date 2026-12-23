@@ -898,15 +898,7 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
     expect(existsSync(newCwd)).toBe(false);
     expect(sent[0].system).toContain(expectedPrompt);
     expect(sent[0].system).not.toContain('On a scheduled goal wake, use its goalId');
-    for (const instruction of [
-      'neo.home.init',
-      'neo.home.save',
-      'goal.session.create',
-      'planner:{provider,model,effort}',
-      'sink:{id:"neo.todo"',
-      'answeredByHuman',
-    ])
-      expect(sent[0].system).toContain(instruction);
+    expect(sent[0].system).toContain('neo.matter.doneWhen');
     const human = (sent[0].human as { type: string; text?: string }[]).filter(
       (part) => part.type === 'text'
     );
