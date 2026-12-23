@@ -4,8 +4,8 @@ import {
   CODER_EXTERNAL_GATE_BLOCK,
   CODER_ONLY_MERGE_INSTRUCTIONS,
   EXTERNAL_REVIEW_BOTS_GUIDANCE,
-} from '../../../../src/lib/workflows/built-in-workflows.ts';
-import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../src/lib/workflows/post-approval-merge-template.ts';
+} from '../../../../../space/src/workflows/built-in-workflows.ts';
+import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../../space/src/workflows/post-approval-merge-template.ts';
 
 const AUDIT_ACCEPTANCE_LINE = 'merged anyway per policy decided 2026-08-24';
 

@@ -30,14 +30,14 @@ import {
   runSpaceWorkflowRunTick,
   settleIfComplete,
   spawnPendingExecutions,
-} from '../../../../src/lib/workflows/run-tick-pipeline.ts';
+} from '../../../../../space/src/workflows/run-tick-pipeline.ts';
 import type {
   AdmitSpawnExecutionOutcome,
   RunTickContext,
   RunTickCtx,
   SpaceWorkflowRunTickDeps,
   SpaceWorkflowRunTickOutcome,
-} from '../../../../src/lib/workflows/run-tick-contract.ts';
+} from '../../../../../space/src/workflows/run-tick-contract.ts';
 
 const RUN_ID = 'run-1';
 const SPACE_ID = 'space-1';

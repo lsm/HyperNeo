@@ -2,7 +2,7 @@ import { POST_APPROVAL_COMPLETION_INSTRUCTIONS } from '@hyperneo/prompts';
 import type { PostApprovalRoute, SpaceWorkflow } from '@hyperneo/shared';
 import { resolveNodeAgents } from '@hyperneo/shared';
 import { builtInWorkflowRequiresPrMerge } from './built-in-workflows.ts';
-import { POST_APPROVAL_TASK_AGENT_TARGET } from './post-approval-validator.ts';
+import { POST_APPROVAL_TASK_AGENT_TARGET } from '../../../daemon/src/lib/workflows/post-approval-validator.ts';
 
 export function appendPostApprovalCompletionInstructions(interpolatedInstructions: string): string {
   const trimmed = interpolatedInstructions.trim();

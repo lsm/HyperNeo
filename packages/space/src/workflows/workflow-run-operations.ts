@@ -5,8 +5,8 @@ import {
   defineOperation,
   type OperationCaller,
   type OperationDefinition,
-} from '../operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from '../tasks/get-operation.ts';
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
 import {
   admitActiveWorkflowSession,
   admitWorkflowScope,

@@ -5,7 +5,7 @@ import {
   defineOperation,
   type OperationCaller,
   type OperationDefinition,
-} from '../operations/registry.ts';
+} from '../../../daemon/src/lib/operations/registry.ts';
 import {
   admitWorkflowScope,
   WORKFLOW_READ_ROLES,

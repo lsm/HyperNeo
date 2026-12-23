@@ -1,6 +1,6 @@
 import type { SpaceWorkflow } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   mergeChannelsFromTemplate,
   mergeHooksFromTemplate,
@@ -8,7 +8,7 @@ import {
 } from './built-in-template-merge.ts';
 import { getBuiltInWorkflows, LEGACY_CODING_TEMPLATE_IDENTITIES } from './built-in-workflows.ts';
 import { computeWorkflowHash } from './template-hash.ts';
-import type { SpaceWorkflowManager } from './workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
 
 const builtInSeederLog = new Logger('seed-built-in-workflows');
 

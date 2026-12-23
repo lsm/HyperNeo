@@ -10,7 +10,7 @@ import {
 import {
   MissingWorkflowAgentError,
   PermanentSpawnError,
-} from '../../../../src/lib/workflows/node-execution-validation.ts';
+} from '../../../../../space/src/workflows/node-execution-validation.ts';
 import { ChannelCycleRepository } from '../../../../src/storage/repositories/channel-cycle-repository.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';

@@ -16,9 +16,9 @@ import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/wor
 import {
   getBuiltInWorkflows,
   resolveBuiltInWorkflowTemplate,
-} from '../../../daemon/src/lib/workflows/built-in-workflows.ts';
-import { seedBuiltInWorkflows } from '../../../daemon/src/lib/workflows/seed-built-in-workflows.ts';
-import { computeWorkflowHash } from '../../../daemon/src/lib/workflows/template-hash.ts';
+} from '../workflows/built-in-workflows.ts';
+import { seedBuiltInWorkflows } from '../workflows/seed-built-in-workflows.ts';
+import { computeWorkflowHash } from '../workflows/template-hash.ts';
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 

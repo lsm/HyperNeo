@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { createPrMergedGate } from '../../../../src/lib/workflows/end-node-handlers.ts';
+import { createPrMergedGate } from '../../../../../space/src/workflows/end-node-handlers.ts';
 import type { SpaceTask } from '@hyperneo/shared';
 
 describe('createPrMergedGate', () => {

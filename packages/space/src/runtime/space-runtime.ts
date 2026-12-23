@@ -128,8 +128,8 @@ import {
   runTemplateSnapshotRecord,
 } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
 import { normalizeMeaningfulTaskResult } from '../tasks/result-utils.ts';
-import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
-import { CompletionDetector } from '../../../daemon/src/lib/workflows/completion-detector.ts';
+import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
+import { CompletionDetector } from '../workflows/completion-detector.ts';
 import {
   DEFAULT_AGENT_NO_PROGRESS_THRESHOLD_MS,
   DEFAULT_AGENT_STUCK_NAG_GRACE_MS,
@@ -177,17 +177,17 @@ import {
   runRenderPendingDigest,
 } from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
 import { classifyLastMessageForIdleAgent } from '../../../daemon/src/lib/session/last-message-classifier.ts';
-import type { SelectWorkflowWithLlm } from '../../../daemon/src/lib/workflows/llm-workflow-selector.ts';
+import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.ts';
 import {
   clearedPendingCompletion,
   type PostApprovalRouteContext,
   type PostApprovalRouteResult,
   PostApprovalRouter,
-} from '../../../daemon/src/lib/workflows/post-approval-router.ts';
+} from '../workflows/post-approval-router.ts';
 import {
   runPostApprovalRetry,
   TaskScopedRetrySerializer,
-} from '../../../daemon/src/lib/workflows/post-approval-retry.ts';
+} from '../workflows/post-approval-retry.ts';
 import {
   buildPromptTooLongContinueNag,
   COMPACT_RESULT_TIMEOUT_MS,
@@ -197,7 +197,7 @@ import {
   type PromptTooLongRecoveryState,
 } from '../../../daemon/src/lib/session/prompt-too-long-recovery.ts';
 import type { TaskAgentManager } from './task-agent-manager.ts';
-import { WorkflowExecutor } from '../../../daemon/src/lib/workflows/workflow-executor.ts';
+import { WorkflowExecutor } from '../workflows/workflow-executor.ts';
 import {
   findMissingNodeAgentReferences,
   formatMissingAgentReference,
@@ -207,9 +207,9 @@ import {
   isSpawnSupersededError,
   isTransientSpawnError,
   MissingWorkflowAgentError,
-} from '../../../daemon/src/lib/workflows/node-execution-validation.ts';
+} from '../workflows/node-execution-validation.ts';
 import { canTransition as canTransitionRunStatus } from '../../../daemon/src/lib/workflows/run-status-machine.ts';
-import { selectTimedOutExecutions } from '../../../daemon/src/lib/workflows/run-tick-admission-gates.ts';
+import { selectTimedOutExecutions } from '../workflows/run-tick-admission-gates.ts';
 import type {
   AdmitSpawnExecutionOutcome,
   ExecutorMeta,
@@ -217,8 +217,8 @@ import type {
   SpaceWorkflowRunTickDeps,
   SpawnPendingExecutionsOutcome,
   StrandedExecutionRecoveryResult,
-} from '../../../daemon/src/lib/workflows/run-tick-contract.ts';
-import { runSpaceWorkflowRunTick } from '../../../daemon/src/lib/workflows/run-tick-pipeline.ts';
+} from '../workflows/run-tick-contract.ts';
+import { runSpaceWorkflowRunTick } from '../workflows/run-tick-pipeline.ts';
 import {
   resolveCompletionSummaries,
   isTaskAlreadyResolved,
@@ -227,13 +227,13 @@ import {
   isSettlementTerminal,
   resolveQuiesceSourceNodeId,
   selectSiblingsToQuiesce,
-} from '../../../daemon/src/lib/workflows/run-completion-settlement.ts';
+} from '../workflows/run-completion-settlement.ts';
 import {
   classifySpawnFailure,
   decideSpawnAdmission,
   hasDriveableExecution,
   selectPromotablePendingExecutions,
-} from '../../../daemon/src/lib/workflows/run-spawn-decisions.ts';
+} from '../workflows/run-spawn-decisions.ts';
 
 const log = new Logger('space-runtime');
 const TASK_BLOCKABLE_FROM_STATUSES: readonly SpaceTaskStatus[] = (

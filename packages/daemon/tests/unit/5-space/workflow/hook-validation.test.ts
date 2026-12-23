@@ -3,7 +3,7 @@ import type { WorkflowHook, WorkflowNodeInput } from '@hyperneo/shared';
 import { registerProductionConnectors } from '../../../../src/lib/github/connectors/production.ts';
 import { WorkflowHookRuntimeService } from '../../../../src/lib/workflows/hook-runtime-service.ts';
 import { validateWorkflowHooks } from '../../../../src/lib/workflows/hook-validation.ts';
-import { WorkflowDetailSchema } from '../../../../src/lib/workflows/workflow-record-schemas.ts';
+import { WorkflowDetailSchema } from '../../../../../space/src/workflows/workflow-record-schemas.ts';
 
 const runtimeService = new WorkflowHookRuntimeService();
 

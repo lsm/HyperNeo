@@ -4,7 +4,7 @@ import {
   REVIEW_ONLY_REVIEW_PROMPT,
 } from '@hyperneo/prompts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
-import { workerTemplateKey } from '../agents/long-horizon-templates.ts';
+import { workerTemplateKey } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
 import { IMPLEMENTER_PR_EVENT_INTEREST } from './built-in-coding-workflows.ts';
 import { CODER_OWNED_MERGE_INSTRUCTIONS } from './post-approval-merge-template.ts';
 

@@ -9,7 +9,7 @@ import {
   resolveQuiesceSourceNodeId,
   resolveSpawnedPostApprovalSession,
   selectSiblingsToQuiesce,
-} from '../../../../src/lib/workflows/run-completion-settlement';
+} from '../../../../../space/src/workflows/run-completion-settlement';
 
 function makeExecution(overrides: Partial<NodeExecution> = {}): NodeExecution {
   return {

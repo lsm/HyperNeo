@@ -9,7 +9,7 @@ import {
   MissingWorkflowAgentError,
   PermanentSpawnError,
   validateExecutionAgainstWorkflow,
-} from '../../../../src/lib/workflows/node-execution-validation.ts';
+} from '../../../../../space/src/workflows/node-execution-validation.ts';
 
 function makeNode(
   agents: Array<{ agentId?: string | null; templateKey?: string; name: string }>

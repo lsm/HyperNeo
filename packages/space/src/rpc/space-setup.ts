@@ -2,7 +2,7 @@ import { setupAgentMemoryHandlers } from '../../../daemon/src/lib/rpc-handlers/a
 import { createWorkflowTaskRecoveryExecutor } from '../tasks/recovery-executor.ts';
 import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
 import { createCompletionGateBindings } from '../tasks/complete-task-gates.ts';
-import { isCoderOwnedMergeWorkflow } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
+import { isCoderOwnedMergeWorkflow } from '../workflows/post-approval-router.ts';
 import { createSpaceCallerScopeResolver } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
 import { createSpaceScopeResolver } from '../runtime/space-scope-resolver.ts';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
@@ -52,7 +52,7 @@ import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handler
 import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
 import { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
-import { CodingArtifactProfile } from '../../../daemon/src/lib/workflows/coding-artifact-profile.ts';
+import { CodingArtifactProfile } from '../workflows/coding-artifact-profile.ts';
 import {
   setupSpaceWorkflowHandlers,
   checkBuiltInWorkflowDriftOnStartup,

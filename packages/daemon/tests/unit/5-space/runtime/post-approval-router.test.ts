@@ -2,13 +2,13 @@ import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpawnSupersededError } from '../../../../src/lib/workflows/node-execution-validation.ts';
+import { SpawnSupersededError } from '../../../../../space/src/workflows/node-execution-validation.ts';
 import { TransientSpawnError } from '../../../../src/lib/session/transient-spawn-error.ts';
 import {
   mapPostApprovalDispatchWarning,
   selectFirstDispatchablePostApprovalRoute,
-} from '../../../../src/lib/workflows/post-approval-route-selection.ts';
-import { PostApprovalRouter } from '../../../../src/lib/workflows/post-approval-router.ts';
+} from '../../../../../space/src/workflows/post-approval-route-selection.ts';
+import { PostApprovalRouter } from '../../../../../space/src/workflows/post-approval-router.ts';
 import type { SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
 import { writeSpaceTaskOn } from '../../helpers/run-db-op';
 

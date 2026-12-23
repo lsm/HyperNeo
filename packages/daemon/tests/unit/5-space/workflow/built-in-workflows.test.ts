@@ -25,7 +25,7 @@ import { isWorkflowTerminalNode } from '../../../../../space/src/runtime/task-ag
 import {
   mergeChannelsFromTemplate,
   mergeNodeStructuralFieldsFromTemplate,
-} from '../../../../src/lib/workflows/built-in-template-merge.ts';
+} from '../../../../../space/src/workflows/built-in-template-merge.ts';
 import {
   builtInWorkflowRequiresPrMerge,
   CODER_EXTERNAL_GATE_BLOCK,
@@ -52,10 +52,10 @@ import {
   REVIEW_POLICY_GUIDANCE,
   REVIEWER_ZERO_FINDINGS_GATE,
   CODING_WORKFLOW as STABLE_CODING_WORKFLOW,
-} from '../../../../src/lib/workflows/built-in-workflows.ts';
-import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../src/lib/workflows/post-approval-merge-template.ts';
-import { seedBuiltInWorkflows } from '../../../../src/lib/workflows/seed-built-in-workflows.ts';
-import { computeWorkflowHash } from '../../../../src/lib/workflows/template-hash.ts';
+} from '../../../../../space/src/workflows/built-in-workflows.ts';
+import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../../space/src/workflows/post-approval-merge-template.ts';
+import { seedBuiltInWorkflows } from '../../../../../space/src/workflows/seed-built-in-workflows.ts';
+import { computeWorkflowHash } from '../../../../../space/src/workflows/template-hash.ts';
 import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';

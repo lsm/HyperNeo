@@ -13,7 +13,7 @@ import {
   isReservedWorkflowAgentName,
   type SpaceWorkflowManager,
 } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import { TERMINAL_NODE_EXECUTION_STATUSES } from '../../../daemon/src/lib/workflows/node-execution-manager.ts';
+import { TERMINAL_NODE_EXECUTION_STATUSES } from '../workflows/node-execution-manager.ts';
 import type {
   InternalEventBus,
   DaemonInternalEventMap,
@@ -26,7 +26,7 @@ import {
   formatMissingAgentReference,
   formatMissingTemplateReference,
   validateExecutionAgainstWorkflow,
-} from '../../../daemon/src/lib/workflows/node-execution-validation.ts';
+} from '../workflows/node-execution-validation.ts';
 import { reopenRun } from './activation-reopen.ts';
 import { deadLoopReason, isDeadLoopReached, notifyDeadLoop } from './channel-cycle-bookkeeping.ts';
 import {

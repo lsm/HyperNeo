@@ -4,7 +4,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
   SpaceTaskRepository,
   WriteSpaceTask,
-} from '../../storage/repositories/space-task-repository.ts';
+} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import {
   mapPostApprovalDispatchWarning,
   type PostApprovalRouteResult,

@@ -1,7 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { createWorkflowReadOperations } from '../../../../src/lib/workflows/workflow-read-operations';
-import { createWorkflowRunOperations } from '../../../../src/lib/workflows/workflow-run-operations';
+import { createWorkflowReadOperations } from '../../../../../space/src/workflows/workflow-read-operations';
+import { createWorkflowRunOperations } from '../../../../../space/src/workflows/workflow-run-operations';
 import { createListNodeChannelsOperation } from '../../../../../space/src/messaging/node-channels-list';
 import { createListNodePeersOperation } from '../../../../../space/src/messaging/node-peers-list';
 import { createListNodeReachableAgentsOperation } from '../../../../../space/src/messaging/node-reachable-agents-list';

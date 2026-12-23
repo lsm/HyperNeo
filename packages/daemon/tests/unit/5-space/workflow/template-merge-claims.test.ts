@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { WorkflowNode } from '@hyperneo/shared';
-import { findRenamedTemplateInstalls } from '../../../../src/lib/workflows/built-in-template-merge';
+import { findRenamedTemplateInstalls } from '../../../../../space/src/workflows/built-in-template-merge';
 
 const node = (id: string, name: string, templateKey?: string) =>
   ({ id, name, agents: [{ name: `${name}-agent`, templateKey }] }) as unknown as WorkflowNode;
