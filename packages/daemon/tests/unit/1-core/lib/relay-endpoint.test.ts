@@ -7,6 +7,7 @@ const relay = vi.hoisted(() => ({
   calls: [] as string[],
   replies: [] as ({ status: number; body: object } | Error)[],
   revocations: undefined as Uint8Array | undefined,
+  renewError: undefined as Error | undefined,
   onRevoked: undefined as (() => void) | undefined,
 }));
 
@@ -38,7 +39,10 @@ vi.mock('hyperneo-relay', () => ({
       relay.calls.push(relay.revocations ? 'routes' : 'routes without revocations');
       relay.onRevoked = options.onRevoked;
     }
-    renew = (certificate: Buffer) => relay.calls.push(`renew ${certificate.toString('hex')}`);
+    renew(certificate: Buffer) {
+      relay.calls.push(`renew ${certificate.toString('hex')}`);
+      if (relay.renewError) throw relay.renewError;
+    }
     close = () => relay.calls.push('close');
   },
 }));
@@ -55,7 +59,13 @@ const settle = () => vi.advanceTimersByTimeAsync(0);
 
 beforeEach(() => {
   vi.useFakeTimers();
-  Object.assign(relay, { calls: [], replies: [], revocations: undefined, onRevoked: undefined });
+  Object.assign(relay, {
+    calls: [],
+    replies: [],
+    revocations: undefined,
+    renewError: undefined,
+    onRevoked: undefined,
+  });
 });
 
 afterEach(() => {
@@ -145,6 +155,46 @@ describe('startRelayEndpoint', () => {
     expect(relay.calls).not.toContain('close');
     await vi.advanceTimersByTimeAsync(1000);
     expect(relay.calls.at(-1)).toBe('renew 02');
+    endpoint.stop();
+  });
+
+  it('hands over fresh routes with a growing delay after the callback throws', async () => {
+    relay.replies = [issued('01'), issued('02'), issued('03')];
+    const onRoutes = vi.fn();
+    const fail = () => {
+      throw new Error('callback failed');
+    };
+    onRoutes.mockImplementationOnce(fail).mockImplementationOnce(fail);
+    const endpoint = startRelayEndpoint({ ...options(), onRoutes });
+    await settle();
+    expect(endpoint.status()).toEqual({
+      state: 'retrying',
+      lastError: 'Could not use the renewed Relay certificate.',
+    });
+    expect(relay.calls.at(-1)).toBe('close');
+    await vi.advanceTimersByTimeAsync(1000);
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(onRoutes).toHaveBeenCalledTimes(2);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onRoutes).toHaveBeenCalledTimes(3);
+    expect(onRoutes.mock.calls[2][0]).not.toBe(onRoutes.mock.calls[1][0]);
+    expect(endpoint.status()).toEqual({ state: 'connected' });
+    expect(relay.calls.slice(-2)).toEqual(['certificate', 'routes']);
+    endpoint.stop();
+  });
+
+  it('keeps its routes and tries again when they reject a certificate', async () => {
+    relay.replies = [issued('01'), issued('02'), issued('03')];
+    const endpoint = startRelayEndpoint(options());
+    await settle();
+    relay.renewError = new Error('identity');
+    await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
+    expect(relay.calls.at(-1)).toBe('renew 02');
+    expect(endpoint.status()).toEqual({ state: 'connected' });
+    relay.renewError = undefined;
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(relay.calls.at(-1)).toBe('renew 03');
+    expect(relay.calls).not.toContain('close');
     endpoint.stop();
   });
 
