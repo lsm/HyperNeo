@@ -285,6 +285,7 @@ export type NeoQuestionDraft = Pick<
   };
 
 export const ACTION_CARD_LIFETIME_MS = 10 * 60_000;
+const ACTION_CARD_EXPIRED = `approval expired after ${ACTION_CARD_LIFETIME_MS / 60_000} minutes`;
 export const actionCardExpired = ({ createdAt }: Pick<NeoQuestion, 'createdAt'>, now: number) =>
   now >= createdAt + ACTION_CARD_LIFETIME_MS;
 
@@ -1795,9 +1796,7 @@ export class NeoMatterRepository {
   }
 
   retireActionCard(card: NeoQuestion, now: number) {
-    const reason = actionCardExpired(card, now)
-      ? 'approval expired after 10 minutes'
-      : 'page changed';
+    const reason = actionCardExpired(card, now) ? ACTION_CARD_EXPIRED : 'page changed';
     return this.inTransaction(() =>
       this.retireQuestionAndNotify(
         card,
@@ -2164,7 +2163,7 @@ export class NeoMatterRepository {
   ): NeoQuestion | null | string {
     if (question.action && actionCardExpired(question, now)) {
       this.retireActionCard(question, now);
-      return 'question_closed: approval expired after 10 minutes, the worker will ask again';
+      return `question_closed: ${ACTION_CARD_EXPIRED}, the worker will ask again`;
     }
     let settingsChanged: 'rules' | 'preferences' | undefined;
     const changed = this.db.transaction(() => {

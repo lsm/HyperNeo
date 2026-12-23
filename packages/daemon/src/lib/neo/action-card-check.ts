@@ -56,14 +56,14 @@ export const checkActionCard = (superpipe({})('neo.question.checkActionCard') as
   )
   .pipe(cardVerdict, ['plan', 'card', 'read'], 'verdict')
   .pipe(
-    (verdict: 'retire' | 'keep', plan: Plan, card: NeoQuestion, store: Store) =>
+    (verdict: 'retire' | 'keep', plan: Plan, card: NeoQuestion, now: number, store: Store) =>
       verdict === 'retire' &&
       store.inTransaction(() => {
         const current = store.getQuestion(card.id);
         if (current?.state !== 'open' || (plan === 'read' && current.heldAt != null)) return false;
-        return !!store.retireActionCard(current, Date.now());
+        return !!store.retireActionCard(current, now);
       }),
-    ['verdict', 'plan', 'card', 'store'],
+    ['verdict', 'plan', 'card', 'now', 'store'],
     'retired'
   )
   .endAsync('verdict') as (
