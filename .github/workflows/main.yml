@@ -128,6 +128,8 @@ jobs:
             cargo check --release --locked --manifest-path packages/desktop/src-tauri/Cargo.toml
       - name: Exercise worker drivers with a fake binary
         run: python3 packages/desktop/tests/worker-drivers.py packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture
+      - name: Click a point in a real TextEdit window
+        run: python3 .claude/skills/verify/desktop-text-area-click.py packages/desktop/tests/driver-host/target/debug/desktop-driver-fixture
 
   # ============================================
   # CODE QUALITY CHECKS
