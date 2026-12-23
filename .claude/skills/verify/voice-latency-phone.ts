@@ -40,7 +40,7 @@ const sent = await op<{ ok: boolean }>('neo.message.send', {
   content: 'Synthetic latency message',
 });
 assert(sent.ok);
-const loaded = await call('message.sdkMessages', { sessionId: transcript, limit: 500 });
+const loaded = await call('message.sessionTranscript', { sessionId: transcript });
 const transcriptBytes = JSON.stringify(loaded).length;
 for (let i = 0; i < 600 && !ended; i++) await new Promise((done) => setTimeout(done, 100));
 

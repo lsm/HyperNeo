@@ -15,8 +15,9 @@ until grep -q '^ready' "$RUN/daemon.log"; do kill -0 $DAEMON || break; sleep 1; 
 kill $DAEMON; wait $DAEMON; rm -rf "$RUN"
 ```
 
-The stand-in phone must exit 0 and print `health` `ok`, the recognized text,
-`replyBytes` 2880000 and a `transcriptBytes` above 2097152.
+The session holds 20 messages, one `message.sessionTranscript` page, which is
+what the apps load. The stand-in phone must exit 0 and print `health` `ok`, the
+recognized text, `replyBytes` 2880000 and a `transcriptBytes` above 2097152.
 
 For a real phone, keep the daemon running, publish it with
 `tailscale serve --bg http://127.0.0.1:9377`, and pair with
