@@ -55,7 +55,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
         target: { adapter: 'hyperneo', id: target },
         note: 'Call the venue',
         cadence: repeat ? { kind: 'every', everyMs: 60000 } : { kind: 'once', at },
-        nudgeEvery: 1,
         createdBySession: owner,
       },
       at - 60000
@@ -273,7 +272,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
         note: 'Call',
         target: { adapter: 'hyperneo', id: owner },
         cadence,
-        nudgeEvery: 1,
       },
       Date.parse(due) - 60000
     );
@@ -337,7 +335,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
         note: 'Call',
         target: { adapter: 'hyperneo', id: owner },
         cadence: { kind: 'cron', cron: '0,30 1 * * *', timezone: 'America/New_York' },
-        nudgeEvery: 1,
         createdBySession: owner,
       },
       start

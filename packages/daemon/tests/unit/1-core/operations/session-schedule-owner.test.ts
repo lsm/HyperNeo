@@ -45,7 +45,6 @@ describe('schedule owner projection', () => {
         createdBySession,
         note: 'Check the report',
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
       },
       61000,
       1000

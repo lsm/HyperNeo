@@ -6,12 +6,7 @@
     session-message envelope. `session_schedule_wakes.metadata_json` stores JSON
     with `scheduleId`, `sourceKind`, and `sourceId`; SDK storage normalizes the
     synthetic input to `system` without writing inherited attribution.
-    The schedule reports `fired`, a message id, zero due
-    count, a facts digest and its next cadence; the helper pauses it after capturing
+    The schedule reports `fired`, a message id and its next cadence; the helper pauses it after capturing
     `evidence/session-schedule-fire.json`. Open that session's transcript and capture
-    a screenshot. Busy/needs-you/unchanged skips, quiet-wake backoff, source removal and
+    a screenshot. Busy and needs-you skips, repeat deliveries, source removal and
     pause races are covered by the focused session-schedule-fire unit suite.
-
-    For repeated quiet wakes without human idle notices, run the
-    [idle-backoff journey](session-schedule-idle-backoff.md). Reminders use this
-    same policy: nudgeEvery no longer forces unchanged model turns.

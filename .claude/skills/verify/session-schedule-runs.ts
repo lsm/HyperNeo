@@ -50,13 +50,13 @@ try {
     return { due: row.next_run_at, outcome: after.last_outcome };
   };
   const fired = await wake();
-  const unchanged = await wake();
+  const again = await wake();
   await live.stateManager.setQueued('verify-busy');
   const busy = await wake();
   await live.stateManager.setIdle();
   await hub.request('session.delete', { sessionId: target });
   const gone = await wake();
-  assert.deepEqual([fired, unchanged, busy, gone].map(f => f.outcome), ['fired', 'skipped_unchanged', 'skipped_busy', 'target_gone']);
+  assert.deepEqual([fired, again, busy, gone].map(f => f.outcome), ['fired', 'fired', 'skipped_busy', 'target_gone']);
   const runs = await call('schedule.session.runs', { scheduleId: id });
   evidence.runs = runs;
   assert.deepEqual(runs, {
@@ -64,7 +64,7 @@ try {
     runs: [
       { dueAt: gone.due, firedAt: gone.due, outcome: 'target_gone', skipReason: null, messageId: null },
       { dueAt: busy.due, firedAt: busy.due, outcome: 'skipped_busy', skipReason: 'busy', messageId: null },
-      { dueAt: unchanged.due, firedAt: unchanged.due, outcome: 'skipped_unchanged', skipReason: 'unchanged', messageId: null },
+      { dueAt: again.due, firedAt: again.due, outcome: 'fired', skipReason: null, messageId: `schedule:${id}:${again.due}` },
       { dueAt: fired.due, firedAt: fired.due, outcome: 'fired', skipReason: null, messageId: `schedule:${id}:${fired.due}` },
     ],
   });

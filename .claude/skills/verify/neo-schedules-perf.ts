@@ -68,7 +68,7 @@ try {
     { kind: 'once' as const, at: now + 86_400_000 },
   ];
   for (let i = 0; i < count; i++) {
-    const row = schedules.create({ target: { adapter: 'hyperneo', id: root }, sourceKind: 'reminder', sourceId: `reminder-${i}`, note: `Reminder ${i} of the synthetic schedule list`, cadence: cadences[i % 3], nudgeEvery: 4, createdBySession: null }, now + (i + 1) * 60_000, now + i);
+    const row = schedules.create({ target: { adapter: 'hyperneo', id: root }, sourceKind: 'reminder', sourceId: `reminder-${i}`, note: `Reminder ${i} of the synthetic schedule list`, cadence: cadences[i % 3], createdBySession: null }, now + (i + 1) * 60_000, now + i);
     db.prepare('UPDATE session_schedules SET last_run_at = ?, last_outcome = ? WHERE id = ?').run(now - i * 60_000, 'delivered', row.id);
   }
   const dist = resolve('packages/web/dist');

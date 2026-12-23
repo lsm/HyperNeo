@@ -5,8 +5,8 @@ On a fresh isolated daemon from Launch, run
 It opens a synthetic Neo, creates a reminder on Neo and another on a second
 target, then reads the real `schedule.session.list` RPC using the shared result
 type. Each reminder is labelled with its note. Each target sees only its
-schedules, including cadence, next run, last outcome/skip reason and
-`nudgeEvery - dueCount`. A repeated read returns the same rows, and pause and
+schedules, including cadence, next run, last outcome and skip
+reason. A repeated read returns the same rows, and pause and
 resume must survive a fresh list read.
 
 Evidence: `evidence/schedule-labels.json`. This proves the shared read contract

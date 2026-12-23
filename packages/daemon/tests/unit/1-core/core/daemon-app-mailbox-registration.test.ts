@@ -315,7 +315,6 @@ describe('Daemon app mailbox registration', () => {
       sourceKind: 'reminder',
       sourceId: 'neo-check',
       note: 'Check now',
-      nudgeEvery: 1,
       cadence: { kind: 'every', everyMs: 60000 },
       createdBySession: null,
     });

@@ -18,7 +18,7 @@ export type {
 
 export type NewSessionSchedule = Pick<
   SessionSchedule,
-  'target' | 'sourceKind' | 'sourceId' | 'note' | 'cadence' | 'nudgeEvery' | 'createdBySession'
+  'target' | 'sourceKind' | 'sourceId' | 'note' | 'cadence' | 'createdBySession'
 >;
 
 export type ScheduleWakeMetadata = {
@@ -58,12 +58,9 @@ function toSchedule(row: Row): SessionSchedule {
         : row.cadence_kind === 'once'
           ? { kind: 'once', at: row.once_at as number }
           : { kind: 'every', everyMs: row.every_ms as number },
-    nudgeEvery: row.nudge_every as number,
     status: row.status as SessionScheduleStatus,
     nextRunAt: num('next_run_at'),
     pendingJobId: text('pending_job_id'),
-    dueCount: row.due_count as number,
-    factsDigest: text('facts_digest'),
     lastRunAt: num('last_run_at'),
     lastOutcome: text('last_outcome'),
     lastSkipReason: text('last_skip_reason'),
@@ -212,9 +209,9 @@ export class SessionScheduleRepository {
         this.db
           .prepare(
             `INSERT INTO session_schedules (id, target, source_kind, source_id, note, cadence_kind,
-           every_ms, cron, timezone, once_at, nudge_every, next_run_at, created_by_session,
+           every_ms, cron, timezone, once_at, next_run_at, created_by_session,
            created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
           )
           .run(
             id,
@@ -227,7 +224,6 @@ export class SessionScheduleRepository {
             cadence.kind === 'cron' ? cadence.cron : null,
             cadence.kind === 'cron' ? cadence.timezone : 'UTC',
             cadence.kind === 'once' ? cadence.at : null,
-            input.nudgeEvery,
             nextRunAt,
             input.createdBySession,
             now,
@@ -252,7 +248,7 @@ export class SessionScheduleRepository {
     return row ? toSchedule(row) : null;
   }
 
-  list(target?: WorkRef, mode?: 'progress' | 'self_wake' | { owner: string }): SessionSchedule[] {
+  list(target?: WorkRef, mode?: 'self_wake' | { owner: string }): SessionSchedule[] {
     const filters: string[] = [];
     const params: string[] = [];
     if (typeof mode === 'object') {
@@ -268,8 +264,6 @@ export class SessionScheduleRepository {
       params.push(mode.owner, mode.owner);
     }
     if (mode === 'self_wake') filters.push("source_kind = 'self_wake'");
-    if (mode === 'progress')
-      filters.push("status = 'active' AND due_count > 0 AND pending_job_id IS NOT NULL");
     if (target) {
       params.push(target.adapter, target.id);
       filters.push("json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?");
@@ -361,45 +355,17 @@ export class SessionScheduleRepository {
     return row?.status === 'active' && row.pendingJobId === jobId ? row : null;
   }
 
-  progressKey(schedule: SessionSchedule): string | null {
-    const target = schedule.target;
-    if (target.adapter !== 'hyperneo' || target.daemon) return null;
-    const input = this.db
-      .prepare(`SELECT MAX(seq) AS seq FROM sdk_messages
-      WHERE session_id = ? AND message_type = 'user' AND input_kind IN ('human', 'task')`)
-      .get(target.id) as { seq: number | null };
-    const asks = this.db
-      .prepare(`SELECT id, title, request, status, outcome FROM neo_matters
-      WHERE session_id = ? ORDER BY id`)
-      .all(target.id);
-    const todos = this.db
-      .prepare(`SELECT t.id, t.title, t.state, t.done_when, t.check_json
-      FROM neo_todos t JOIN neo_matters a ON a.id = t.matter_id WHERE a.session_id = ? ORDER BY t.id`)
-      .all(target.id);
-    return input.seq || asks.length || todos.length
-      ? JSON.stringify([input.seq, asks, todos])
-      : null;
-  }
-
-  recordOutcome(
-    schedule: SessionSchedule,
-    outcome: string,
-    digest: string | null,
-    messageId: string | null
-  ): boolean {
+  recordOutcome(schedule: SessionSchedule, outcome: string, messageId: string | null): boolean {
     return this.marked(
       schedule.id,
       () =>
         this.db
           .prepare(`UPDATE session_schedules SET last_outcome = ?,
-      last_skip_reason = ?, facts_digest = ?, last_message_id = ?,
-      due_count = ?, updated_at = ? WHERE id = ? AND status = 'active' AND pending_job_id = ?`)
+      last_skip_reason = ?, last_message_id = ?, updated_at = ? WHERE id = ? AND status = 'active' AND pending_job_id = ?`)
           .run(
             outcome,
             skipReason(outcome),
-            digest,
             messageId,
-            outcome === 'fired' || outcome === 'progress' ? 0 : schedule.dueCount,
             Date.now(),
             schedule.id,
             schedule.pendingJobId

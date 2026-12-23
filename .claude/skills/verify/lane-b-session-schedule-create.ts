@@ -168,14 +168,12 @@ try {
     raw.exec(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
       INSERT INTO session_schedules(id,target,source_kind,source_id,cadence_kind,every_ms,created_at,updated_at)
       SELECT 'idle-'||i,'{"adapter":"hyperneo","id":"schedule-recipient"}','reminder','idle-'||i,'every',3600000,i,i FROM n`);
-    raw.exec("UPDATE session_schedules SET due_count=1 WHERE created_at <= 1000 AND pending_job_id IS NULL");
     raw.exec(`UPDATE session_schedules SET target='{"adapter":"hyperneo","id":"list-target"}',note=id WHERE created_at>19000 AND created_at<=19500`);
     const { recordStartedWork } = await import('../../../packages/daemon/src/storage/repositories/work-started-sessions-worker.ts');
     const { createOperationMcpHandler } = await import('../../../packages/daemon/src/lib/operations/mcp-adapter.ts');
     recordStartedWork(raw, { adapter: 'hyperneo', id: session.id }, Date.now(), false, false, undefined, 'worker');
     const worker = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: session.id, role: 'universal_read' }));
     const id = first.schedule.id;
-    raw.prepare('UPDATE session_schedules SET due_count=2 WHERE id=?').run(id);
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='Wake up' WHERE id='idle-20000'");
     raw.exec("UPDATE session_schedules SET source_kind='self_wake', note='idle-19500' WHERE id='idle-19500'");
     raw.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<20000)
@@ -205,19 +203,13 @@ try {
       assert.deepEqual(await history('missing'), { ok: false, reason: 'not_found: no such schedule.' });
       console.log(JSON.stringify({ runsMs: performance.now() - runsAt, directRuns }));
       assert.equal(directRuns, 0);
-      assert.deepEqual(await scheduler.source('reminder')!.facts(first.schedule.sourceId), { digest: 'reminder', summary: 'cold reminder' });
-      assert.deepEqual(await scheduler.source('self_wake')!.facts('idle-20000'), { digest: 'self_wake', summary: 'Wake up' });
+      assert.deepEqual(await scheduler.source('reminder')!.facts(first.schedule.sourceId), { summary: 'cold reminder' });
+      assert.deepEqual(await scheduler.source('self_wake')!.facts('idle-20000'), { summary: 'Wake up' });
       assert.equal(await scheduler.source('self_wake')!.facts(first.schedule.sourceId), null);
       const listAt = performance.now();
       const listed = await hub.request<{ schedules: { sourceLabel: string }[] }>('operation.invoke', { name: 'schedule.session.list', input: { target: { adapter: 'hyperneo', id: 'list-target' } } });
       console.log(JSON.stringify({ listMs: performance.now() - listAt, directLists, directFacts }));
       assert.deepEqual(listed.schedules.map(row => row.sourceLabel), Array.from({ length: 500 }, (_, i) => 'idle-' + (19001 + i)));
-      await scheduler.refreshProgress('another-session');
-      assert.equal(scheduler.repo.get(id)?.dueCount, 2);
-      await scheduler.refreshProgress(session.id);
-      assert.equal(scheduler.repo.get(id)?.lastOutcome, 'progress');
-      assert.equal(scheduler.repo.get(id)?.dueCount, 0);
-      await scheduler.refreshProgress();
       const owner = 'concurrent-wake';
       recordStartedWork(raw, { adapter: 'hyperneo', id: owner }, Date.now(), false, false, undefined, 'worker');
       const invoke = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: owner, role: 'universal_read' }));
@@ -259,8 +251,6 @@ try {
     console.log(JSON.stringify({ progressMs, directLists, directFacts }));
     assert.equal(directLists, 0);
     assert.equal(directFacts, 0);
-    assert.equal(scheduler.repo.list({ adapter: 'hyperneo', id: session.id }, 'progress').length, 0);
-    assert.equal(scheduler.repo.listActiveWithoutJob().filter((row) => row.dueCount > 0).length, 1000);
   }
   evidence.rssBytes = process.memoryUsage().rss; evidence.walBytes = statSync(`${app.db.getDbPath()}-wal`).size;
 } finally {

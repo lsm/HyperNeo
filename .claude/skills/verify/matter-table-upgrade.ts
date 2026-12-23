@@ -18,14 +18,7 @@ if (process.argv[2] === '--phase') {
   const { createDaemonApp } = await import(moduleUrl('daemon/src/app.ts'));
   const { getConfig } = await import(moduleUrl('daemon/src/config.ts'));
   const { createLocalSocket } = await import(moduleUrl('daemon/src/lib/pairing/local-credential.ts'));
-  const { SessionScheduler } = await import(moduleUrl('daemon/src/lib/scheduler/session-schedules.ts'));
   const { MessageHub, WebSocketClientTransport } = await import(moduleUrl('shared/src/mod.ts'));
-  let scheduler: InstanceType<typeof SessionScheduler> | undefined;
-  const register = SessionScheduler.prototype.registerSource;
-  SessionScheduler.prototype.registerSource = function (source: { kind: string }) {
-    if (source.kind === 'reminder') scheduler = this;
-    return register.call(this, source);
-  };
   assert.equal(existsSync(dbPath), phase !== 'seed');
   const app = await createDaemonApp({
     config: {
@@ -108,27 +101,10 @@ if (process.argv[2] === '--phase') {
     observed.read = { matter, question };
 
     if (phase === 'upgrade') {
-      assert(scheduler, 'the daemon registered the reminder scheduler');
-      const { schedule } = await call('schedule.session.create', {
-        target: { adapter: 'hyperneo', id: sessionId },
-        note: 'Recheck the plan',
-        cadence: { kind: 'every', everyMs: 1_200_000 },
-      });
-      const facts = await scheduler.facts(schedule);
-      assert(facts);
-      assert(scheduler.repo.recordOutcome(schedule, 'fired', facts.digest, 'prior-delivery'));
-      db.prepare('UPDATE session_schedules SET due_count = 9 WHERE id = ?').run(schedule.id);
       db.exec("UPDATE neo_matters SET title = 'Garden plans' WHERE id = 'matter'");
       app.reactiveDb.notifyChange('neo_matters');
-      const deadline = performance.now() + 5_000;
-      while (scheduler.repo.get(schedule.id)?.dueCount !== 0 && performance.now() < deadline)
-        await Bun.sleep(10);
-      const refreshed = scheduler.repo.get(schedule.id);
-      assert.equal(refreshed?.dueCount, 0);
-      assert.equal(refreshed?.lastOutcome, 'progress');
       assert.deepEqual(await query('orchard'), []);
       assert.deepEqual(await query('garden'), ['matter']);
-      observed.schedule = { before: 9, after: refreshed.dueCount, outcome: refreshed.lastOutcome };
     }
   } finally {
     await transport.close();

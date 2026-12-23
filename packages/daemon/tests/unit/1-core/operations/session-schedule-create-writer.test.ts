@@ -112,7 +112,6 @@ describe('ordinary session reminder writer', () => {
       ...input,
       sourceKind: 'reminder',
       sourceId: 'stable-source',
-      nudgeEvery: 1,
       createdBySession: null,
     };
     const [first, second] = await Promise.all([
@@ -170,7 +169,6 @@ describe('ordinary session reminder writer', () => {
         ...input,
         cadence,
         sourceKind: 'reminder',
-        nudgeEvery: 1,
         createdBySession: null,
       };
       const sync = new SessionScheduler(writer, new JobQueueRepository(writer)).create(

@@ -19,7 +19,7 @@ const root = (await rpc('neo.open', {})).sessionId;
 const target = { adapter: 'hyperneo', id: root };
 const cadence = { kind: 'every', everyMs: 3_600_000 };
 const created = await rpc<{ ok: boolean; schedule: { id: string; sourceId: string } }>('schedule.session.create', {
-  target, cadence, note: 'Ship the guide', nudgeEvery: 4,
+  target, cadence, note: 'Ship the guide',
 });
 assert(created.ok, JSON.stringify(created));
 const sourceId = created.schedule.sourceId;
@@ -33,7 +33,6 @@ const row = first.find((schedule) => schedule.sourceId === sourceId)!;
 assert.equal(row.sourceLabel, 'Ship the guide');
 assert.deepEqual(row.target, target);
 assert.deepEqual(row.cadence, cadence);
-assert.equal(row.nudgeEvery - row.dueCount, 4);
 assert.equal(row.lastOutcome, null);
 assert.equal(row.lastSkipReason, null);
 assert(row.nextRunAt! > Date.now());

@@ -13,14 +13,13 @@ delivery. This design lets a worker schedule its own wake-ups on that path.
 ## Source: `self_wake`
 
 Register a `self_wake` source in the `SessionScheduler` constructor, next to
-`reminder`. Its label, facts and message are the schedule's note, read with
+`reminder`. Its label and facts are the schedule's note, read with
 `repo.getBySource('self_wake', id)` as `reminder` does; the label is what the
 Schedules panel shows for the row. Its `dailyRunLimit` returns 1500, a backstop
 above the 1440 runs a one-minute cadence makes in 24 h. At exactly 1440, the run
 from 24 h ago can still sit inside the budget window, because its fire time is its
 due time plus delivery latency, so a healthy one-minute schedule would hit the
-limit about once a day. A source with a daily limit fires on every due time: the
-unchanged-content skip and its back-off only apply when there is no limit. A due
+limit about once a day. It fires on every due time. A due
 time is still skipped while the session is busy or waiting on the human, so wakes
 never pile up. The source does not set `alwaysFire`.
 
