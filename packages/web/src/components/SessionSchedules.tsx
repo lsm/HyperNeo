@@ -303,83 +303,65 @@ const canRunEarly = (row: SessionScheduleView, selected = row) =>
   row.nextRunAt !== null &&
   row.nextRunAt > Date.now();
 
-type EarlyReply = ChangeResult & { recorded?: boolean; periodAt?: number };
-const runEarly = (superpipe({})('web.schedule.reminder.run') as PipelineAPI)
-  .input(['row', 'period'])
-  .pipe(
-    ({ id, updatedAt, pendingJobId }: SessionScheduleView, confirmPeriodAt?: number) =>
-      call<EarlyReply>('schedule.reminder.run', {
-        scheduleId: id,
-        updatedAt,
-        pendingJobId,
-        ...(confirmPeriodAt === undefined ? {} : { confirmPeriodAt }),
-      }),
-    ['row', 'period'],
-    'reply'
-  )
-  .pipe(
-    (row: SessionScheduleView, period: number | undefined, reply: EarlyReply) => {
-      if (
-        !reply.ok ||
-        reply.recorded !== (period !== undefined) ||
-        reply.periodAt !== row.nextRunAt ||
-        (period !== undefined && reply.periodAt !== period)
-      )
-        return { ok: false, reason: t('schedules.runStale') };
-      return period === undefined ? { row, at: { periodAt: reply.periodAt } } : reply;
-    },
-    ['row', 'period', 'reply'],
-    'result'
-  )
-  .endAsync('result') as (
+type Action = Confirmation['at'] | 'preview' | undefined;
+type Reply = ChangeResult & { recorded?: boolean; periodAt?: number; overdueAt?: number };
+function changeRequest(
+  { id: scheduleId, updatedAt, pendingJobId, status }: SessionScheduleView,
+  action: Action
+): { name: OperationName; input: unknown } {
+  const revision = { scheduleId, updatedAt, pendingJobId };
+  if (action === 'end') return { name: 'schedule.reminder.end', input: revision };
+  if (action === 'preview' || typeof action === 'object')
+    return {
+      name: 'schedule.reminder.run',
+      input: action === 'preview' ? revision : { ...revision, confirmPeriodAt: action.periodAt },
+    };
+  if (status === 'active') return { name: 'schedule.session.pause', input: { scheduleId } };
+  return {
+    name: 'schedule.session.resume',
+    input: action === undefined ? { scheduleId } : { scheduleId, confirmOverdueAt: action },
+  };
+}
+
+function changeResult(
   row: SessionScheduleView,
-  period?: number
-) => Promise<ChangeResult | Confirmation>;
-
-const endReminder = (superpipe({})('web.schedule.reminder.end') as PipelineAPI)
-  .input(['row'])
-  .pipe(
-    ({ id, updatedAt, pendingJobId }: SessionScheduleView) => ({
-      scheduleId: id,
-      updatedAt,
-      pendingJobId,
-    }),
-    'row',
-    'request'
+  action: Action,
+  reply: Reply
+): ChangeResult | Confirmation {
+  if (action === 'preview' || typeof action === 'object') {
+    const confirmed = action !== 'preview';
+    if (
+      !reply.ok ||
+      reply.recorded !== confirmed ||
+      reply.periodAt !== row.nextRunAt ||
+      (confirmed && reply.periodAt !== action.periodAt)
+    )
+      return { ok: false, reason: t('schedules.runStale') };
+    return confirmed ? reply : { row, at: { periodAt: reply.periodAt } };
+  }
+  if (
+    action !== 'end' &&
+    row.status === 'paused' &&
+    !reply.ok &&
+    row.cadence.kind === 'once' &&
+    row.cadence.at === reply.overdueAt
   )
-  .pipe((input: unknown) => call<ChangeResult>('schedule.reminder.end', input), 'request', 'reply')
-  .endAsync('reply') as (row: SessionScheduleView) => Promise<ChangeResult>;
+    return { row, at: reply.overdueAt };
+  return reply;
+}
 
-const resumeSchedule = (superpipe({})('web.schedule.session.resume') as PipelineAPI)
-  .input(['row', 'confirmed'])
+const changeSchedule = (superpipe({})('web.schedule.change') as PipelineAPI)
+  .input(['row', 'action'])
+  .pipe(changeRequest, ['row', 'action'], 'request')
   .pipe(
-    (row: SessionScheduleView, confirmed: number | undefined) => ({
-      scheduleId: row.id,
-      ...(confirmed !== undefined && { confirmOverdueAt: confirmed }),
-    }),
-    ['row', 'confirmed'],
-    'request'
-  )
-  .pipe(
-    (input: unknown) =>
-      call<ChangeResult & { overdueAt?: number }>('schedule.session.resume', input),
+    ({ name, input }: ReturnType<typeof changeRequest>) => call<Reply>(name, input),
     'request',
     'reply'
   )
-  .pipe(
-    (row: SessionScheduleView, reply: ChangeResult & { overdueAt?: number }) =>
-      !reply.ok &&
-      reply.overdueAt !== undefined &&
-      row.cadence.kind === 'once' &&
-      row.cadence.at === reply.overdueAt
-        ? { row, at: reply.overdueAt }
-        : reply,
-    ['row', 'reply'],
-    'outcome'
-  )
-  .endAsync('outcome') as (
+  .pipe(changeResult, ['row', 'action', 'reply'], 'result')
+  .endAsync('result') as (
   row: SessionScheduleView,
-  confirmed?: number
+  action: Action
 ) => Promise<ChangeResult | Confirmation>;
 
 const order = ['attention', 'waiting', 'today', 'tomorrow', 'later', 'paused', 'finished'] as const;
@@ -538,14 +520,7 @@ function ScheduleStrip({
     setBusy(row.id);
     setError('');
     try {
-      const result =
-        action === 'preview' || typeof action === 'object'
-          ? await runEarly(row, action === 'preview' ? undefined : action.periodAt)
-          : action === 'end'
-            ? await endReminder(row)
-            : row.status === 'active'
-              ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
-              : await resumeSchedule(row, action);
+      const result = await changeSchedule(row, action);
       if (started !== epoch.current) return;
       if ('row' in result) {
         if (typeof result.at === 'object' && !latest.current.some((item) => canRunEarly(item, row)))

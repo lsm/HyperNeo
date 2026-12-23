@@ -104,7 +104,22 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
     setBusy(true);
     setError('');
     try {
-      const result = await submitReminder({ owner, data, daily, row }, preview);
+      const draft = { owner, data, daily, row };
+      let result = await submitReminder(draft, preview);
+      if (!daily && !preview && result.ok && 'preview' in result) {
+        const issued = result.preview;
+        if (issued.cadence.kind !== 'once' || (row ? !matches(row, issued.edit) : !!issued.edit)) {
+          setError(t('schedules.editUnavailable'));
+          return;
+        }
+        if (connectionState.peek() !== 'connected') return;
+        try {
+          result = await submitReminder(draft, issued);
+        } catch (cause) {
+          setPreview(issued);
+          throw cause;
+        }
+      }
       if (!result.ok) {
         setPreview(null);
         setError(
@@ -229,7 +244,7 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
           </Button>
         )}
         <Button type="submit" size="sm" loading={busy} disabled={disabled}>
-          {preview
+          {preview || !daily
             ? row
               ? t('schedules.saveChanges')
               : t(daily ? 'schedules.saveDaily' : 'schedules.saveReminder')
