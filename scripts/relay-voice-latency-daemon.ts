@@ -103,13 +103,13 @@ await app.db.createSession({
     toolCallCount: 0,
   },
 } as never);
-for (let i = 0; i < 200; i++)
+for (let i = 0; i < 20; i++)
   await app.db.saveSDKMessage(transcriptId, {
     type: 'user',
     uuid: crypto.randomUUID(),
     session_id: transcriptId,
     parent_tool_use_id: null,
-    message: { role: 'user', content: `${i} ${'synthetic transcript line. '.repeat(400)}` },
+    message: { role: 'user', content: `${i} ${'synthetic transcript line. '.repeat(4000)}` },
   } as SDKMessage);
 
 const userMessages = app.db.getDatabase().prepare(
