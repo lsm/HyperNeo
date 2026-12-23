@@ -1,5 +1,7 @@
 import type { Database } from '../../daemon/src/storage/database.ts';
+import { gatewayFor } from '../../daemon/src/storage/db-gateway/db-gateway.ts';
 import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-database.ts';
+import { evolutionLogWrites } from '../../daemon/src/storage/repositories/evolution-repository.ts';
 import { SpaceRepository } from '../../daemon/src/storage/repositories/space-repository.ts';
 import { SPACE_SCHEMA } from '../../daemon/src/storage/schema/space-schema.ts';
 import type { Database as BunDatabase } from '../../daemon/src/storage/sqlite-compat.ts';
@@ -20,11 +22,20 @@ export const spaceDaemonModule = {
   createDaemonExtension: createSpaceDaemonExtension,
   createSpaceManager: (db: BunDatabase, reactiveDb: ReactiveDatabase) =>
     new SpaceManager(db, reactiveDb),
-  createLogEvidenceService: (db: Database) =>
-    new EvolutionLogEvidenceService({
+  createLogEvidenceService: (db: Database) => {
+    const sqlite = db.getDatabase();
+    const gateway = gatewayFor(sqlite);
+    return new EvolutionLogEvidenceService({
       evolutionRepo: db.evolution,
-      spaceRepo: new SpaceRepository(db.getDatabase()),
-    }),
+      spaceRepo: new SpaceRepository(sqlite),
+      writes: {
+        createScope: (params) => gateway.call(evolutionLogWrites, 'createScope', params),
+        createEvidence: (params) => gateway.call(evolutionLogWrites, 'createEvidence', params),
+        updateEvidence: (id, params) =>
+          gateway.call(evolutionLogWrites, 'updateEvidence', id, params),
+      },
+    });
+  },
 };
 
 export type SpaceDaemonModule = typeof spaceDaemonModule;

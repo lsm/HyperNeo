@@ -28,6 +28,7 @@ import type {
   UpdateEvolutionScopeParams,
   UpdateTaskProposalParams,
 } from '@hyperneo/shared';
+import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { SQLiteValue } from '../types.ts';
 
 const MAX_LIST_LIMIT = 200;
@@ -463,6 +464,13 @@ export class EvolutionRepository {
     return rows.map(rowToMetricSnapshot);
   }
 }
+
+export const evolutionLogWrites = defineRepositoryOp(
+  'evolution.logWrite',
+  'write',
+  EvolutionRepository,
+  ['createScope', 'createEvidence', 'updateEvidence']
+);
 
 function rowToScope(row: Record<string, unknown>): EvolutionScope {
   return {

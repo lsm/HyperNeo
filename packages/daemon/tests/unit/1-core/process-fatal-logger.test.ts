@@ -36,6 +36,25 @@ describe('installProcessFatalLogging', () => {
     }
   });
 
+  it('waits for a flush held up by a database write lock before exiting', async () => {
+    const exitCodes: number[] = [];
+    const dispose = installProcessFatalLogging({
+      flush: () => new Promise<void>((resolve) => setTimeout(resolve, 3000)),
+      exit: (code) => exitCodes.push(code),
+    });
+
+    try {
+      process.emit('uncaughtException', new Error('locked-flush'));
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+      expect(exitCodes).toEqual([]);
+
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      expect(exitCodes).toEqual([1]);
+    } finally {
+      dispose();
+    }
+  }, 10_000);
+
   it('logs and exits on unhandledRejection', async () => {
     const events: StructuredLogEvent[] = [];
     const unsubscribe = subscribeToStructuredLogs((event) => events.push(event));

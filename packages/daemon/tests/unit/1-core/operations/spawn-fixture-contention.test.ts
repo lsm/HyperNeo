@@ -5,8 +5,13 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, test } from 'bun:test';
 
-for (const scenario of ['space', 'task']) {
-  test(`${scenario} fixture creation survives an overlapping writer without a retry`, () => {
+const scenarios = [
+  ['space', 'space fixture creation survives an overlapping writer without a retry'],
+  ['task', 'task fixture creation survives an overlapping writer without a retry'],
+  ['warning', 'a daemon warning during an overlapping write does not stall task creation'],
+];
+for (const [scenario, title] of scenarios) {
+  test(title, () => {
     const run = realpathSync(mkdtempSync(join(tmpdir(), 'spawn-contention-')));
     mkdirSync(join(run, 'home'));
     try {
@@ -41,7 +46,11 @@ for (const scenario of ['space', 'task']) {
       expect(result.reply.error).toBeUndefined();
       expect(result.writerValue).toEqual({ value: 1 });
       expect(result.spaceCount).toEqual({ count: 1 });
-      expect(result.taskCount).toEqual({ count: scenario === 'task' ? 1 : 0 });
+      expect(result.taskCount).toEqual({ count: scenario === 'space' ? 0 : 1 });
+      if (scenario === 'warning') {
+        expect(result.warningStored).toEqual({ count: 1 });
+        expect(result.shutdownWarningStored).toEqual({ count: 1 });
+      }
     } finally {
       rmSync(run, { recursive: true, force: true });
     }

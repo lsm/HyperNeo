@@ -483,7 +483,8 @@ async function invalidateInFlightModelLoads(): Promise<void> {
 export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<DaemonAppContext> {
   const { config, verbose = true, standalone = false } = options;
   const oxapEngine = new OxapEngine();
-  let startupLogCaptureCleanup: (() => void) | null = null;
+  let startupLogCaptureCleanup: (() => Promise<void>) | null = null;
+  let flushLogEvidence: () => Promise<void> = () => Promise.resolve();
   let unsubscribeProviderFailureChanges: (() => void) | null = null;
   let eventLoopWatchdog: EventLoopWatchdogHandle | null = null;
   let failedStartupCleanup: (() => Promise<void>) | null = null;
@@ -515,7 +516,9 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     process.env.NODE_ENV === 'test'
       ? null
       : installProcessFatalLogging({
-          flush: () => structuredLogSink?.flush() ?? Promise.resolve(),
+          flush: async () => {
+            await Promise.all([structuredLogSink?.flush(), flushLogEvidence()]);
+          },
         });
   let fileLogCaptureClosed = false;
   const closeFileLogCapture = async (): Promise<void> => {
@@ -577,15 +580,16 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const interruptedTurns = await db.markRestartInterruptedTurns();
     const liveQueries = new LiveQueryEngine(db.getDatabase(), reactiveDb);
     const logEvidenceService = spaceModule?.createLogEvidenceService(db);
+    flushLogEvidence = () => logEvidenceService?.flush() ?? Promise.resolve();
     const unsubscribeEarlyStructuredLogs = subscribeToStructuredLogs((event) => {
       logEvidenceService?.capture(event);
       if (event.level === 'fatal') {
-        logEvidenceService?.flush();
+        void flushLogEvidence();
       }
     });
-    startupLogCaptureCleanup = () => {
-      logEvidenceService?.flush();
+    startupLogCaptureCleanup = async () => {
       unsubscribeEarlyStructuredLogs();
+      await flushLogEvidence();
     };
 
     const logInfo = verbose ? console.log : () => {};
@@ -1502,7 +1506,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         () => {
           const release = startupLogCaptureCleanup;
           startupLogCaptureCleanup = null;
-          release?.();
+          return release?.();
         },
       ]);
       await releaseFailedStartup([() => stopProjectMirror(db.getDbPath()), () => db.close()]);
@@ -2024,8 +2028,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         fileIndex.dispose();
 
         stopEventLoopLagLog();
-        logEvidenceService?.flush();
         unsubscribeStructuredLogs();
+        await flushLogEvidence();
         unsubscribeProviderFailureChanges?.();
         await invalidateInFlightModelLoads();
 
@@ -2036,8 +2040,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       } catch (error) {
         logError('Error during cleanup:', error);
         stopEventLoopLagLog();
-        logEvidenceService?.flush();
         unsubscribeStructuredLogs();
+        await flushLogEvidence();
         unsubscribeProviderFailureChanges?.();
         await invalidateInFlightModelLoads();
         throw error;
@@ -2117,7 +2121,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     await oxapEngine.close();
     stopEventLoopLagLog();
     eventLoopWatchdog?.stop();
-    startupLogCaptureCleanup?.();
+    await startupLogCaptureCleanup?.();
     unsubscribeProviderFailureChanges?.();
     await invalidateInFlightModelLoads();
     restoreConsoleCapture();

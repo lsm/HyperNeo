@@ -1,6 +1,6 @@
 import { emitStructuredLogEvent, withConsoleLogCaptureSuppressed } from './logger.ts';
 
-const FLUSH_TIMEOUT_MS = 2000;
+const FLUSH_TIMEOUT_MS = 6000;
 
 export const SHUTDOWN_ABORT = new DOMException('Aborted for shutdown', 'AbortError');
 

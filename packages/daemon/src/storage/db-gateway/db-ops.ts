@@ -274,6 +274,7 @@ import {
 } from '../repositories/sdk-message-repository.ts';
 import { sessionWrites } from '../repositories/session-repository.ts';
 import { sessionToolPreferenceReads } from '../repositories/session-tool-preference-read.ts';
+import { evolutionLogWrites } from '../repositories/evolution-repository.ts';
 import { spaceTaskViews } from '../repositories/space-task-view.ts';
 import { spaceTaskWrites } from '../repositories/space-task-repository.ts';
 import { createStandaloneTask } from '../tasks/create-task.ts';
@@ -526,6 +527,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     toolDefaultTransitions,
     spaceTaskViews,
     spaceTaskWrites,
+    evolutionLogWrites,
     createStandaloneTask,
     transitionStandaloneTask,
     editStandaloneTaskWithDependencies,

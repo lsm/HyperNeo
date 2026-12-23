@@ -35,6 +35,15 @@ observable rows and fail on the reproduction commit. The barrier waits
 at most 100 ms: a transaction already holding write intent keeps the other writer
 waiting until its own commit. There is no retry loop or swallowed operation error.
 
+Run `warning` in a fresh RUN too. It creates the Space, restarts the daemon, then
+emits one daemon warning while the writer holds the lock. Saving that warning as
+log evidence must not block the daemon: the writer is released on time, the task
+is created and the warning is stored once the lock is free. It then emits a
+second warning and shuts the daemon down at once: shutdown must store it before
+closing the database. In mode `before` the
+daemon froze on its own evidence write, could not release the writer and
+`task.create` returned `database is locked`.
+
 This controlled proof does not replace the existing five lifecycle/SDK tests.
 The approved fix acquires immediate write intent in `createSpaceAtomic` and
 `createTaskWithId` before their uniqueness/task-number reads. Both creation and
