@@ -4,6 +4,26 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.74.0] - 2026-12-22
+
+### Desktop
+- The macOS driver returns smaller window reads: the control tree is sent once, and text-only reads skip the screenshot. Element ids and window versions are unchanged (#14488).
+- The first app consent prompt defaults to all non-sensitive apps, and the setup window can revoke all app access (#14472).
+
+### Scheduled
+- Scheduled tasks run in fresh conversations and report according to the chosen policy (#14476).
+- Reminder controls are simpler: one-time reminders save without a second confirmation (#14458).
+
+### Settings and devices
+- Settings is one flat menu of single pages, with models and entries edited in place (#14470).
+- Neo model lists can drop entries while a saved model is gone (#14479).
+- Paired devices can discover the configured HTTPS origin (#14480).
+- The daemon can open a Relay v1 endpoint; the current phone link is unchanged (#14483).
+
+### Codex and Space
+- Neo is told a queued Codex send is waiting, not failed (#14237).
+- Space repositories, workflow, agent and message delivery files move into the Space package (#14474, #14468, #14464, #14460).
+
 ## [0.73.0] - 2026-12-22
 
 ### Reminders
