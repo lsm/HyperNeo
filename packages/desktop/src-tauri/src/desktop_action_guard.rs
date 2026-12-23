@@ -51,11 +51,15 @@ unsafe fn take(element: ax::AXUIElementRef) -> CFType {
 }
 
 /// Whether a read that gave no text says the element has no such name. An unnamed AppKit text
-/// view fails the read of its description instead of answering that it has none.
+/// view fails the read of its description instead of answering that it has none, so that failure
+/// counts only for a text area that answers for its caret, which is all a click there moves.
 #[cfg(target_os = "macos")]
-fn nameless(role: &Value, attr: &str, error: ax::AXError) -> bool {
+fn nameless(role: &Value, attr: &str, error: ax::AXError, caret: impl FnOnce() -> bool) -> bool {
     matches!(error, ax::kAXErrorNoValue | ax::kAXErrorAttributeUnsupported)
-        || (error == ax::kAXErrorFailure && role == "AXTextArea" && attr == "AXDescription")
+        || (error == ax::kAXErrorFailure
+            && role == "AXTextArea"
+            && attr == "AXDescription"
+            && caret())
 }
 
 #[cfg(target_os = "macos")]
@@ -75,7 +79,8 @@ unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
     let mut row = json!({"role": ax::copy_string_attr(element, "AXRole")});
     for (key, attr) in [("title", "AXTitle"), ("description", "AXDescription")] {
         let text = ax::copy_string_attr(element, attr);
-        if text.is_none() && !nameless(&row["role"], attr, read_error(element, attr)) {
+        let caret = || read_error(element, "AXSelectedTextRange") == ax::kAXErrorSuccess;
+        if text.is_none() && !nameless(&row["role"], attr, read_error(element, attr), caret) {
             return None;
         }
         row[key] = json!(text);
@@ -844,13 +849,14 @@ mod peer_tests {
 
     #[cfg(target_os = "macos")]
     #[test]
-    fn only_a_text_area_may_fail_to_read_its_description() {
+    fn only_a_text_area_with_a_caret_may_fail_to_read_its_description() {
         let area = json!("AXTextArea");
         let button = json!("AXButton");
         for error in [ax::kAXErrorNoValue, ax::kAXErrorAttributeUnsupported] {
-            assert!(nameless(&button, "AXTitle", error));
+            assert!(nameless(&button, "AXTitle", error, || false));
         }
-        assert!(nameless(&area, "AXDescription", ax::kAXErrorFailure));
+        assert!(nameless(&area, "AXDescription", ax::kAXErrorFailure, || true));
+        assert!(!nameless(&area, "AXDescription", ax::kAXErrorFailure, || false));
         for (role, attr, error) in [
             (&button, "AXDescription", ax::kAXErrorFailure),
             (&Value::Null, "AXDescription", ax::kAXErrorFailure),
@@ -859,7 +865,7 @@ mod peer_tests {
             (&area, "AXDescription", ax::kAXErrorInvalidUIElement),
             (&area, "AXDescription", ax::kAXErrorSuccess),
         ] {
-            assert!(!nameless(role, attr, error), "{role} {attr} {error}");
+            assert!(!nameless(role, attr, error, || true), "{role} {attr} {error}");
         }
     }
 
