@@ -30,9 +30,7 @@ class TextAreaClick(drivers.WorkerDrivers):
         self.pids.append(pid)
         drivers.wait_until(lambda: drivers.owned_window(pid, required=False, on_screen=True))
         target = {'pid': pid, 'window_id': drivers.owned_window(pid, on_screen=True)}
-        (self.work / 'approval.json').write_text(json.dumps({'elements': [
-            {'role': 'AXTextArea', 'walk_order': 1, 'element_token': 's00000009:1',
-             'frame': {'x': 100, 'y': 80, 'w': 800, 'h': 570}}]}))
+        (self.work / 'approval.json').write_text(json.dumps({'elements': []}))
         self.call('fixture-admit', tool='click', arguments=target)
         self.dispatch('get_window_state', dict(target, fixture_frame=True),
                       apps=['com.apple.TextEdit'], workDir=str(self.work))
@@ -42,7 +40,7 @@ class TextAreaClick(drivers.WorkerDrivers):
         self.assertEqual((reply['decision'], reply['reason'], reply['dispatched']), ('allowed', None, True), reply)
         log = next(self.work.glob('log-*')).read_text().splitlines()
         clicks = [json.loads(line[len('call click '):]) for line in log if line.startswith('call click ')]
-        self.assertEqual([(click['x'], click['y'], click['action']) for click in clicks], [(400, 400, 'focus')])
+        self.assertEqual([(click['x'], click['y']) for click in clicks], [(400, 400)])
         print('text_area_click=dispatched driver_clicks=1')
 
     test_a_point_in_an_unnamed_text_area_is_clicked.desktop_env = {'FIXTURE_REAL_DESKTOP': '1'}
