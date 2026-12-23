@@ -22,7 +22,10 @@ export function createNeoFrontModelOperation(service: NeoService) {
     .input(['input', 'caller'])
     .pipe(requireLocalUser, 'caller', 'result:admission')
     .pipe(
-      () => ({ models: getAvailableModels('global').filter((model) => model.available !== false) }),
+      () => ({
+        models: getAvailableModels('global').filter((model) => model.available !== false),
+        saved: service.db.getGlobalSettings().neo?.front?.model,
+      }),
       'admission',
       'catalog'
     )
