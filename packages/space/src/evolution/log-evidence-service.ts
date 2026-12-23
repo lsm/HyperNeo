@@ -1,9 +1,14 @@
-import type { StructuredLogEvent, StructuredLogLevel } from '@hyperneo/shared';
+import type {
+  CreateEvolutionScopeParams,
+  StructuredLogEvent,
+  StructuredLogLevel,
+} from '@hyperneo/shared';
 import { isSqliteBusyError } from '../../../daemon/src/storage/busy-retry.ts';
 import type {
   DrainItem,
   EvolutionLogEvidenceServiceDeps,
   LogEvidenceSubscription,
+  LogEvidenceWrites,
 } from './log-evidence-types.ts';
 import { fingerprintLogEvent, matchesSubscription } from './log-event-classification.ts';
 import { findExistingEvidence, writeMatchedEvidence } from './log-evidence-writer.ts';
@@ -74,6 +79,12 @@ export class EvolutionLogEvidenceService {
     let writes = 0;
     while (true) {
       if (this.drainItem === null) {
+        if (this.buffer.length === 0) break;
+        try {
+          await this.createMissingProductScopes();
+        } catch (error) {
+          if (isSqliteBusyError(error)) return this.backOff();
+        }
         const event = this.buffer.shift();
         if (event === undefined) break;
         let subscriptions: LogEvidenceSubscription[];
@@ -87,12 +98,7 @@ export class EvolutionLogEvidenceService {
             continue;
           }
           this.buffer.unshift(event);
-          this.busyRetryCount += 1;
-          this.retryDelayMs = Math.min(
-            BUSY_RETRY_BASE_MS * 2 ** (this.busyRetryCount - 1),
-            MAX_BUSY_RETRY_MS
-          );
-          return;
+          return this.backOff();
         }
         if (subscriptions.length === 0) {
           await yieldToEventLoop();
@@ -115,12 +121,7 @@ export class EvolutionLogEvidenceService {
             item.offset += 1;
             continue;
           }
-          this.busyRetryCount += 1;
-          this.retryDelayMs = Math.min(
-            BUSY_RETRY_BASE_MS * 2 ** (this.busyRetryCount - 1),
-            MAX_BUSY_RETRY_MS
-          );
-          return;
+          return this.backOff();
         }
         if (this.drainItem !== item) return;
         item.offset += 1;
@@ -139,7 +140,8 @@ export class EvolutionLogEvidenceService {
     const interrupted = this.drainItem;
     if (interrupted !== null) {
       this.drainItem = null;
-      for (let i = interrupted.offset; i < interrupted.subscriptions.length; i++) {
+      const from = interrupted.offset + (interrupted.writing ? 1 : 0);
+      for (let i = from; i < interrupted.subscriptions.length; i++) {
         try {
           this.writeEvidence(interrupted.event, interrupted.subscriptions[i]);
         } catch (error) {
@@ -194,16 +196,24 @@ export class EvolutionLogEvidenceService {
       }
     }
     if (busyHit) {
-      this.busyRetryCount += 1;
-      this.retryDelayMs = Math.min(
-        BUSY_RETRY_BASE_MS * 2 ** (this.busyRetryCount - 1),
-        MAX_BUSY_RETRY_MS
-      );
+      this.backOff();
       this.scheduleDrain();
       return;
     }
     this.busyRetryCount = 0;
     this.retryDelayMs = null;
+  }
+
+  private backOff(): void {
+    this.busyRetryCount += 1;
+    this.retryDelayMs = Math.min(
+      BUSY_RETRY_BASE_MS * 2 ** (this.busyRetryCount - 1),
+      MAX_BUSY_RETRY_MS
+    );
+  }
+
+  private get writes(): LogEvidenceWrites {
+    return this.deps.writes ?? this.deps.evolutionRepo;
   }
 
   private cancelScheduledDrain(): void {
@@ -248,14 +258,19 @@ export class EvolutionLogEvidenceService {
       fingerprint
     );
     if (!(await this.continueDrain(item))) return;
-    writeMatchedEvidence(
-      this.deps.evolutionRepo,
-      this.deps.dedupeWindowMs,
-      event,
-      subscription.scopeId,
-      fingerprint,
-      existing
-    );
+    item.writing = true;
+    try {
+      await writeMatchedEvidence(
+        this.writes,
+        this.deps.dedupeWindowMs,
+        event,
+        subscription.scopeId,
+        fingerprint,
+        existing
+      );
+    } finally {
+      item.writing = false;
+    }
   }
 
   private async continueDrain(item: DrainItem): Promise<boolean> {
@@ -277,6 +292,21 @@ export class EvolutionLogEvidenceService {
     return this.cachedDefaultSubscriptions;
   }
 
+  private async createMissingProductScopes(): Promise<void> {
+    if (this.deps.subscriptions || Date.now() < this.nextSubscriptionRefreshAt) return;
+    if (this.deps.evolutionRepo.getScope(PRODUCT_EVOLUTION_SCOPE_ID)) return;
+    for (const space of this.deps.spaceRepo?.listSpaces(false) ?? []) {
+      if (typeof space.id !== 'string' || this.findProductScope(space.id)) continue;
+      await this.writes.createScope(productScopeParams(space.id));
+    }
+  }
+
+  private findProductScope(spaceId: string): string | undefined {
+    return this.deps.evolutionRepo
+      .listScopes({ spaceId })
+      .find((scope) => scope.policy.logEvidenceProductScope === true)?.id;
+  }
+
   private resolveDefaultProductScopes(): string[] {
     const fixedScope = this.deps.evolutionRepo.getScope(PRODUCT_EVOLUTION_SCOPE_ID);
     if (fixedScope) return [fixedScope.id];
@@ -289,23 +319,25 @@ export class EvolutionLogEvidenceService {
   }
 
   private findOrCreateProductScope(spaceId: string): string | null {
-    const existing = this.deps.evolutionRepo
-      .listScopes({ spaceId })
-      .find((scope) => scope.policy.logEvidenceProductScope === true);
-    if (existing) return existing.id;
+    const existing = this.findProductScope(spaceId);
+    if (existing) return existing;
     try {
-      return this.deps.evolutionRepo.createScope({
-        spaceId,
-        kind: 'project',
-        name: 'HyperNeo product runtime evidence',
-        objective:
-          'Capture daemon runtime warnings, errors, and crashes for product Evolution evidence.',
-        policy: { logEvidenceProductScope: true },
-      }).id;
+      return this.deps.evolutionRepo.createScope(productScopeParams(spaceId)).id;
     } catch {
       return null;
     }
   }
+}
+
+function productScopeParams(spaceId: string): CreateEvolutionScopeParams {
+  return {
+    spaceId,
+    kind: 'project',
+    name: 'HyperNeo product runtime evidence',
+    objective:
+      'Capture daemon runtime warnings, errors, and crashes for product Evolution evidence.',
+    policy: { logEvidenceProductScope: true },
+  };
 }
 
 function yieldToEventLoop(): Promise<void> {

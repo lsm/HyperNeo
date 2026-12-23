@@ -1,4 +1,10 @@
-import type { EvidenceRef, StructuredLogEvent, StructuredLogLevel } from '@hyperneo/shared';
+import type {
+  CreateEvidenceRefParams,
+  CreateEvolutionScopeParams,
+  EvidenceRef,
+  StructuredLogEvent,
+  StructuredLogLevel,
+} from '@hyperneo/shared';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 
@@ -9,7 +15,17 @@ export interface LogEvidenceSubscription {
   patterns?: RegExp[];
 }
 
+export interface EvidenceWrites<T = unknown> {
+  createEvidence(params: CreateEvidenceRefParams): T;
+  updateEvidence(id: string, params: Pick<CreateEvidenceRefParams, 'summary' | 'metadata'>): T;
+}
+
+export interface LogEvidenceWrites extends EvidenceWrites {
+  createScope(params: CreateEvolutionScopeParams): unknown;
+}
+
 export interface EvolutionLogEvidenceServiceDeps {
+  writes?: LogEvidenceWrites;
   evolutionRepo: EvolutionRepository;
   spaceRepo?: Pick<SpaceRepository, 'listSpaces'>;
   subscriptions?: LogEvidenceSubscription[];
@@ -27,4 +43,5 @@ export interface DrainItem {
   event: StructuredLogEvent;
   subscriptions: LogEvidenceSubscription[];
   offset: number;
+  writing?: boolean;
 }

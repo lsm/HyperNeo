@@ -1,6 +1,6 @@
 import type { EvidenceRef, StructuredLogEvent } from '@hyperneo/shared';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
-import type { LogEvidenceRepository } from './log-evidence-types.ts';
+import type { EvidenceWrites, LogEvidenceRepository } from './log-evidence-types.ts';
 import { selectEvidenceKind, summarizeLogEvent } from './log-event-classification.ts';
 import { buildMetadata, numberOr } from './log-event-metadata.ts';
 
@@ -25,14 +25,14 @@ export function findExistingEvidence(
   return undefined;
 }
 
-export function writeMatchedEvidence(
-  evolutionRepo: EvolutionRepository,
+export function writeMatchedEvidence<T>(
+  writes: EvidenceWrites<T>,
   dedupeWindowMs: number | undefined,
   event: StructuredLogEvent,
   scopeId: string,
   fingerprint: string,
   existing: EvidenceRef | undefined
-): void {
+): T | undefined {
   const now = event.timestamp;
   const kind = selectEvidenceKind(event);
   const summary = summarizeLogEvent(event);
@@ -41,7 +41,7 @@ export function writeMatchedEvidence(
     const lastSeenAt = numberOr(existing.metadata.lastSeenAt, firstSeenAt);
     if (existing.metadata.lastWriteEventId === event.id) return;
     if (now - lastSeenAt <= (dedupeWindowMs ?? DEFAULT_DEDUPE_WINDOW_MS)) {
-      evolutionRepo.updateEvidence(existing.id, {
+      return writes.updateEvidence(existing.id, {
         summary,
         metadata: buildMetadata(event, fingerprint, {
           count: numberOr(existing.metadata.count, 1) + 1,
@@ -51,10 +51,9 @@ export function writeMatchedEvidence(
             : [],
         }),
       });
-      return;
     }
   }
-  evolutionRepo.createEvidence({
+  return writes.createEvidence({
     scopeId,
     kind,
     sourceId: `log:${fingerprint}`,

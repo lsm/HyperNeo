@@ -764,6 +764,76 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evidence[0].metadata.count).toBe(1);
   });
 
+  it('drains through the write port and retries an event it found busy', async () => {
+    let busy = true;
+    const written: string[] = [];
+    const service = new EvolutionLogEvidenceService({
+      evolutionRepo,
+      spaceRepo: new SpaceRepository(db as never),
+      flushDelayMs: 60_000,
+      writes: {
+        createScope: async (params) => {
+          if (busy) throw new Error('database is locked');
+          written.push('createScope');
+          return evolutionRepo.createScope(params);
+        },
+        createEvidence: async (params) => {
+          written.push('createEvidence');
+          return evolutionRepo.createEvidence(params);
+        },
+        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
+      },
+    });
+    const productScope = () =>
+      evolutionRepo
+        .listScopes({ spaceId })
+        .find((scope) => scope.policy.logEvidenceProductScope === true);
+
+    service.capture(createEvent({ level: 'warn', message: 'port warning' }));
+    await service.flushAsync();
+    expect(productScope()).toBeUndefined();
+
+    busy = false;
+    await service.flushAsync();
+
+    expect(written).toEqual(['createScope', 'createEvidence']);
+    expect(evolutionRepo.listEvidence(productScope()!.id)).toHaveLength(1);
+  });
+
+  it('does not rewrite an in-flight write when flush interrupts it', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const service = new EvolutionLogEvidenceService({
+      evolutionRepo,
+      subscriptions: [{ scopeId, levels: ['warn'] }],
+      flushDelayMs: 60_000,
+      writes: {
+        createScope: async (params) => evolutionRepo.createScope(params),
+        createEvidence: async (params) => {
+          started();
+          await held;
+          return evolutionRepo.createEvidence(params);
+        },
+        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
+      },
+    });
+
+    service.capture(createEvent({ level: 'warn', message: 'in-flight warning' }));
+    const drain = service.flushAsync();
+    await writing;
+    service.flush();
+    release();
+    await drain;
+
+    expect(evolutionRepo.listEvidence(scopeId)).toHaveLength(1);
+  });
+
   it('keeps flush non-throwing when subscription resolution fails', () => {
     const repo = Object.create(evolutionRepo) as EvolutionRepository;
     repo.listScopes = () => {
