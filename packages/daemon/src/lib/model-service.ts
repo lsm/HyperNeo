@@ -1397,7 +1397,9 @@ export function findInModels(models: ModelInfo[], idOrAlias: string): ModelInfo 
   if (!found) {
     const legacyMappedId = LEGACY_MODEL_MAPPINGS[idOrAlias];
     if (legacyMappedId) {
-      found = models.find((m) => m.id === legacyMappedId);
+      found =
+        models.find((m) => m.id === legacyMappedId) ??
+        models.find((m) => m.alias === legacyMappedId);
     }
   }
 

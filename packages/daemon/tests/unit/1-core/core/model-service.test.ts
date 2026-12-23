@@ -1936,6 +1936,13 @@ describe('Model Service', () => {
           .filter((model) => model.provider === 'anthropic')
           .map((model) => model.id);
       expect(anthropicIds()).toEqual(['claude-listed']);
+
+      models[0] = { ...listed, id: 'claude-opus-listed', alias: 'opus' };
+      await refreshModels(undefined, { forceRemote: true });
+      expect(anthropicIds()).toEqual(['claude-opus-listed']);
+      for (const saved of ['opus', 'claude-opus-4-5-20251101']) {
+        expect((await getModelInfo(saved, 'global', 'anthropic'))?.id).toBe('claude-opus-listed');
+      }
     });
 
     it('filters cached and fallback models to the configured provider subset', async () => {
