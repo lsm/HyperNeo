@@ -9,7 +9,7 @@ import {
 import {
   createWorkflowReadOperations,
   type WorkflowReadDependencies,
-} from '../../../../src/lib/workflows/workflow-read-operations.ts';
+} from '../../../../../space/src/workflows/workflow-read-operations.ts';
 
 const SPACE_ID = 'space-workflow-reads';
 

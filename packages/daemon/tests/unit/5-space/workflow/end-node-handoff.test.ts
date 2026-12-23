@@ -6,9 +6,9 @@ import {
   CODING_WORKFLOW,
   RESEARCH_WORKFLOW,
   REVIEW_ONLY_WORKFLOW,
-} from '../../../../src/lib/workflows/built-in-workflows.ts';
-import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../src/lib/workflows/post-approval-merge-template.ts';
-import { interpolatePostApprovalTemplate } from '../../../../src/lib/workflows/post-approval-template.ts';
+} from '../../../../../space/src/workflows/built-in-workflows.ts';
+import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../../space/src/workflows/post-approval-merge-template.ts';
+import { interpolatePostApprovalTemplate } from '../../../../../space/src/workflows/post-approval-template.ts';
 
 function endNodePrompt(wf: SpaceWorkflow): string {
   const endNode = wf.nodes.find((n) => n.id === wf.endNodeId);

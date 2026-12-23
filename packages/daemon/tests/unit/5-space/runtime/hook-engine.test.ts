@@ -12,7 +12,7 @@ import {
   type HookActionMeta,
   type HookActionOutcome,
 } from '../../../../src/lib/hooks/hook-engine';
-import { workflowHookAddressing } from '../../../../src/lib/workflows/hook-matching';
+import { workflowHookAddressing } from '../../../../../space/src/workflows/hook-matching';
 import { HookExecutor } from '../../../../src/lib/hooks/hook-executor';
 import type {
   WorkflowHook,

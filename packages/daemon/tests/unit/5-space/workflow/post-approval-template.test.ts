@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import {
   admitPostApprovalKickoff,
   interpolatePostApprovalTemplate,
-} from '../../../../src/lib/workflows/post-approval-template.ts';
+} from '../../../../../space/src/workflows/post-approval-template.ts';
 
 describe('interpolatePostApprovalTemplate — happy path', () => {
   test('renders all documented context keys', () => {

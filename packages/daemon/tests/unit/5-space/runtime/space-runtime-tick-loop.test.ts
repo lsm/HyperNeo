@@ -18,7 +18,7 @@ import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts'
 import {
   PermanentSpawnError,
   SpawnSupersededError,
-} from '../../../../src/lib/workflows/node-execution-validation.ts';
+} from '../../../../../space/src/workflows/node-execution-validation.ts';
 import { TransientSpawnError } from '../../../../src/lib/session/transient-spawn-error.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';

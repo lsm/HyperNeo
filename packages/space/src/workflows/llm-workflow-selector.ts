@@ -4,9 +4,9 @@ import {
   WORKFLOW_SELECTOR_INSTRUCTIONS,
 } from '@hyperneo/prompts';
 import type { SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
-import { oneShotModelIds, runOneShotModel } from '../agent/one-shot-model.ts';
-import { Logger } from '../logger.ts';
-import { getProviderService } from '../provider-service.ts';
+import { oneShotModelIds, runOneShotModel } from '../../../daemon/src/lib/agent/one-shot-model.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import { getProviderService } from '../../../daemon/src/lib/provider-service.ts';
 
 const log = new Logger('llm-workflow-selector');
 

@@ -12,7 +12,7 @@ import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import type { TaskAgentManagerConfig } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
-import { PermanentSpawnError } from '../../../../src/lib/workflows/node-execution-validation.ts';
+import { PermanentSpawnError } from '../../../../../space/src/workflows/node-execution-validation.ts';
 import { TransientSpawnError } from '../../../../src/lib/session/transient-spawn-error.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

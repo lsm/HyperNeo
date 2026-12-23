@@ -95,7 +95,7 @@ import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/wor
 import { SpaceMessageResolver } from '../messaging/space-adapter.ts';
 import { agentMemoryCapabilityContribution } from '../tools/agent-memory-briefing.ts';
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
-import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
+import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
 import { ChannelRouter } from '../messaging/channel-router.ts';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
 import {
@@ -104,9 +104,9 @@ import {
   isAgentTargetLifecycleEligible,
   runEnsureAgentSession,
 } from '../../../daemon/src/lib/session/ensure-agent-session.ts';
-import type { SelectWorkflowWithLlm } from '../../../daemon/src/lib/workflows/llm-workflow-selector.ts';
-import { selectWorkflowWithLlmDefault } from '../../../daemon/src/lib/workflows/llm-workflow-selector.ts';
-import type { PostApprovalRouteResult } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
+import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.ts';
+import { selectWorkflowWithLlmDefault } from '../workflows/llm-workflow-selector.ts';
+import type { PostApprovalRouteResult } from '../workflows/post-approval-router.ts';
 import { createDirectKickoffReconciler } from '../tasks/reconcile-direct-kickoff.ts';
 import type { RenderPendingDigestOutcome } from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
 import type { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';

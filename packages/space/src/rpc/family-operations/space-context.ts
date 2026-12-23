@@ -31,7 +31,7 @@ import type { ScheduleService } from '../../../../daemon/src/lib/schedule/schedu
 import type { SpaceRuntimeService } from '../../runtime/space-runtime-service.ts';
 import type { TaskAgentManager } from '../../runtime/task-agent-manager.ts';
 import type { SpaceTaskManager } from '../../tasks/task-manager.ts';
-import type { CodingArtifactProfile } from '../../../../daemon/src/lib/workflows/coding-artifact-profile.ts';
+import type { CodingArtifactProfile } from '../../workflows/coding-artifact-profile.ts';
 import type { SpaceWorkflowManager } from '../../../../daemon/src/lib/workflows/workflow-manager.ts';
 import type { SpaceManager } from '../../managers/space-manager.ts';
 import type { FamilyOperationContext } from '../../../../daemon/src/lib/rpc-handlers/family-operations/context.ts';

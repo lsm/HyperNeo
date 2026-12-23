@@ -23,7 +23,7 @@ import {
 import {
   CODER_ONLY_PROMPT,
   CODER_ONLY_WORKFLOW,
-} from '../../../../src/lib/workflows/built-in-workflows';
+} from '../../../../../space/src/workflows/built-in-workflows';
 
 describe('SpaceWorkflowManager', () => {
   let db: Database;

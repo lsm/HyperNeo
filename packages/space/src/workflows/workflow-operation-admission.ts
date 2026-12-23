@@ -1,7 +1,10 @@
 import type { Session } from '@hyperneo/shared';
-import type { OperationCaller, OperationCallerRole } from '../operations/registry.ts';
-import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
-import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+import type {
+  OperationCaller,
+  OperationCallerRole,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { resolveSessionSpaceId } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
+import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 
 export type WorkflowScopeRejection = 'space_not_resolved' | 'caller_not_admitted';
 

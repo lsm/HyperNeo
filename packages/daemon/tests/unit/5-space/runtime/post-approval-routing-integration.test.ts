@@ -4,7 +4,7 @@ import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents.
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
 import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
-import {} from '../../../../src/lib/workflows/post-approval-route-selection.ts';
+import {} from '../../../../../space/src/workflows/post-approval-route-selection.ts';
 import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-runtime.ts';
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
 import { createTaskCompletion } from '../../../../../space/src/tasks/complete-task.ts';
@@ -13,9 +13,9 @@ import { createTestSession } from '../../../helpers/database';
 import {
   CODING_WORKFLOW,
   REVIEW_ONLY_WORKFLOW,
-} from '../../../../src/lib/workflows/built-in-workflows.ts';
-import { seedBuiltInWorkflows } from '../../../../src/lib/workflows/seed-built-in-workflows.ts';
-import { CodingArtifactProfile } from '../../../../src/lib/workflows/coding-artifact-profile.ts';
+} from '../../../../../space/src/workflows/built-in-workflows.ts';
+import { seedBuiltInWorkflows } from '../../../../../space/src/workflows/seed-built-in-workflows.ts';
+import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';

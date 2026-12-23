@@ -8,7 +8,7 @@ import {
   type StrandedExecutionRecoveryResult,
   type TickResult,
   type TickSkipReason,
-} from '../../../../src/lib/workflows/run-tick-contract.ts';
+} from '../../../../../space/src/workflows/run-tick-contract.ts';
 
 const SKIP_REASONS: TickSkipReason[] = [
   'missing_run',
