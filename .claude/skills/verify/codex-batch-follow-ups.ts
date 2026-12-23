@@ -1,3 +1,4 @@
+import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 process.env.HYPERNEO_SPACE ??= 'on';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -7,7 +8,9 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { connectCodexAppServer } from '../../../packages/daemon/src/lib/drivers/codex-app-server.ts';
+import { neoFolder } from '../../../packages/daemon/src/lib/neo/folder.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
+import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { codexStatePath } from '../../../packages/daemon/src/storage/codex-desktop-read.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
@@ -40,7 +43,6 @@ const until = async (
     await sleep(50);
   }
 };
-
 
 const marker = (text: string) => /(?:FIRST|BATCH)-\d/.exec(text)?.[0] ?? text.slice(0, 80);
 const asked: { text: string; at: number }[] = [];
@@ -168,13 +170,38 @@ try {
     () => app!.sessionManager.getOperationRegistry(),
     () => ({ sessionId, role: 'neo' })
   );
-  const batch = ['BATCH-1', 'BATCH-2', 'BATCH-3', 'BATCH-4'];
-  const sentAt = Date.now();
-  for (const message of batch) {
-    const reply = await handler({ name: 'work.send', input: { ref, message } });
+  new NeoAskTodoRepository(db).openMatter({
+    id: 'synthetic-ask',
+    projectId: null,
+    sessionId,
+    originMessageId: 'neo-track:synthetic-ask',
+    title: 'Synthetic follow-ups',
+    sourcePlan: null,
+    request: 'Send several follow-ups to one Codex worker',
+    createdAt: 1,
+  });
+  const invoke = async (name: string, input: unknown) => {
+    const reply = await handler({ name, input: withTodoOperationWork(name, input) });
     const result = JSON.parse((reply.content[0] as { text: string }).text);
     assert.equal(result.ok, true, JSON.stringify(result));
-  }
+    return result;
+  };
+  const added = await invoke('neo.todo.add', {
+    plan: false,
+    after: [],
+    askId: 'synthetic-ask',
+    title: 'Busy worker',
+    doneWhen: 'Follow-ups run once each',
+    check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'missing-proof') } },
+    instruction: 'FIRST-1',
+    target: { verb: 'send', ref, provider: 'openai', model: 'gpt-5.5', effort: 'medium' },
+  });
+  await until('the instruction reaches the model', () =>
+    asked.some((entry) => entry.text === 'FIRST-1')
+  );
+  const batch = ['BATCH-1', 'BATCH-2', 'BATCH-3', 'BATCH-4'];
+  const sentAt = Date.now();
+  for (const message of batch) await invoke('work.send', { ref, message, todoId: added.todo.id });
   const reached = () => batch.map((text) => asked.find((entry) => entry.text === text));
   await until('the whole batch reaches the model', () => reached().every(Boolean), 300_000);
   const seconds = reached().map((entry) => Math.round((entry!.at - sentAt) / 100) / 10);
@@ -182,7 +209,7 @@ try {
   console.log(`seconds after send: ${seconds.join(', ')}`);
   assert.deepEqual(
     asked.map((entry) => entry.text),
-    ['FIRST-0', ...batch]
+    ['FIRST-0', 'FIRST-1', ...batch]
   );
   assert(seconds.at(-1)! < 45, 'the queued batch must drain without a minute between messages');
   console.log('PASS: four queued follow-ups drain in order, seconds apart');
