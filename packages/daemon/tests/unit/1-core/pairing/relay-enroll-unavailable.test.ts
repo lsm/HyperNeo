@@ -1,5 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import { Logger } from '../../../../src/lib/logger.ts';
+import { RelaySignInRequired } from '../../../../src/lib/relay/relay-account.ts';
 import {
   createRelayDeviceEnrollmentHandler,
   type RelayInvitationIssuer,
@@ -31,6 +32,24 @@ describe('createRelayDeviceEnrollmentHandler', () => {
     });
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'relay_unavailable' });
+  });
+
+  test('asks for sign-in when the account is missing or expired', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const enroll = createRelayDeviceEnrollmentHandler(
+      async () => ({ kind: 'human', deviceId: 'phone-device' }),
+      async () => {
+        throw new RelaySignInRequired();
+      }
+    );
+    const response = await enroll({
+      request: request(),
+      peer: '127.0.0.1',
+      allowedHosts: ['daemon.example'],
+    });
+    expect(response.status).toBe(503);
+    expect(await response.json()).toEqual({ error: 'relay_sign_in_required' });
+    warn.mockRestore();
   });
 
   test('logs why an invitation could not be issued', async () => {
