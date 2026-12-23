@@ -21,7 +21,7 @@ export interface EvidenceWrites<T = unknown> {
 }
 
 export interface LogEvidenceWrites extends EvidenceWrites {
-  createScope(params: CreateEvolutionScopeParams): unknown;
+  createScope(params: CreateEvolutionScopeParams): { id: string } | Promise<{ id: string }>;
 }
 
 export interface EvolutionLogEvidenceServiceDeps {
@@ -43,5 +43,4 @@ export interface DrainItem {
   event: StructuredLogEvent;
   subscriptions: LogEvidenceSubscription[];
   offset: number;
-  writing?: boolean;
 }

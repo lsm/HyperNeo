@@ -7,6 +7,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { emitStructuredLogEvent } from '../../../packages/daemon/src/lib/logger.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 
 const [scenario, mode, path] = process.argv.slice(2), run = resolve(path);
 assert(['space', 'task', 'warning'].includes(scenario));
@@ -112,6 +113,12 @@ try {
     while ((stored.get() as { count: number }).count === 0 && Date.now() < deadline) await new Promise(done => setTimeout(done, 100));
     evidence.warningStored = stored.get();
     assert.deepEqual(evidence.warningStored, { count: 1 });
+    emitStructuredLogEvent({ level: 'warn', source: 'logger', module: 'hyperneo:verify', args: ['Synthetic shutdown warning'] });
+    ws.close(); await app!.cleanup(); app = undefined;
+    const reopened = new Database(join(run, 'data/daemon.db'));
+    evidence.shutdownWarningStored = reopened.prepare("SELECT COUNT(*) AS count FROM evolution_evidence WHERE summary LIKE '%Synthetic shutdown warning%'").get();
+    reopened.close();
+    assert.deepEqual(evidence.shutdownWarningStored, { count: 1 });
   }
   evidence.verified = true;
   console.log(JSON.stringify(evidence));

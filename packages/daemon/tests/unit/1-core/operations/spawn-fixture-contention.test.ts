@@ -47,7 +47,10 @@ for (const [scenario, title] of scenarios) {
       expect(result.writerValue).toEqual({ value: 1 });
       expect(result.spaceCount).toEqual({ count: 1 });
       expect(result.taskCount).toEqual({ count: scenario === 'space' ? 0 : 1 });
-      if (scenario === 'warning') expect(result.warningStored).toEqual({ count: 1 });
+      if (scenario === 'warning') {
+        expect(result.warningStored).toEqual({ count: 1 });
+        expect(result.shutdownWarningStored).toEqual({ count: 1 });
+      }
     } finally {
       rmSync(run, { recursive: true, force: true });
     }

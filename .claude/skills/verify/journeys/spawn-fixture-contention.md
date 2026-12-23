@@ -38,7 +38,9 @@ waiting until its own commit. There is no retry loop or swallowed operation erro
 Run `warning` in a fresh RUN too. It creates the Space, restarts the daemon, then
 emits one daemon warning while the writer holds the lock. Saving that warning as
 log evidence must not block the daemon: the writer is released on time, the task
-is created and the warning is stored once the lock is free. In mode `before` the
+is created and the warning is stored once the lock is free. It then emits a
+second warning and shuts the daemon down at once: shutdown must store it before
+closing the database. In mode `before` the
 daemon froze on its own evidence write, could not release the writer and
 `task.create` returned `database is locked`.
 

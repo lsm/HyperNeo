@@ -34,7 +34,7 @@ describe('EvolutionLogEvidenceService', () => {
     }).id;
   });
 
-  it('creates evidence for error-level log events', () => {
+  it('creates evidence for error-level log events', async () => {
     const service = new EvolutionLogEvidenceService({
       evolutionRepo,
       subscriptions: [{ scopeId, levels: ['error'] }],
@@ -47,7 +47,7 @@ describe('EvolutionLogEvidenceService', () => {
         stack: 'Error: MCP connection failed\n    at connect',
       })
     );
-    service.flush();
+    await service.flushAsync();
 
     const evidence = evolutionRepo.listEvidence(scopeId);
     expect(evidence).toHaveLength(1);
@@ -58,7 +58,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evidence[0].metadata.process).toMatchObject({ pid: 123 });
   });
 
-  it('deduplicates identical signatures within the window', () => {
+  it('deduplicates identical signatures within the window', async () => {
     let listEvidenceCalls = 0;
     let findLatestEvidenceBySourceCalls = 0;
     const repo = Object.create(evolutionRepo) as EvolutionRepository & {
@@ -80,7 +80,7 @@ describe('EvolutionLogEvidenceService', () => {
 
     service.capture(createEvent({ level: 'warn', message: 'session dropped 12345678901' }));
     service.capture(createEvent({ level: 'warn', message: 'session dropped 99999999999' }));
-    service.flush();
+    await service.flushAsync();
 
     const evidence = evolutionRepo.listEvidence(scopeId);
     expect(evidence).toHaveLength(1);
@@ -91,7 +91,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(listEvidenceCalls).toBe(0);
   });
 
-  it('resolves default product scope dynamically when the fixed scope is absent', () => {
+  it('resolves default product scope dynamically when the fixed scope is absent', async () => {
     const dynamicSpaceId = new SpaceRepository(db as never).createSpace({
       workspacePath: '/workspace/log-evidence-dynamic',
       slug: 'log-evidence-dynamic',
@@ -113,7 +113,7 @@ describe('EvolutionLogEvidenceService', () => {
 
     service.capture(createEvent({ level: 'error', message: 'dynamic scope failure' }));
     service.capture(createEvent({ level: 'warn', message: 'dynamic scope warning' }));
-    service.flush();
+    await service.flushAsync();
 
     const scope = evolutionRepo
       .listScopes({ spaceId: dynamicSpaceId })
@@ -123,7 +123,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(listSpacesCalls).toBe(1);
   });
 
-  it('refreshes empty default subscriptions when spaces are created later', () => {
+  it('refreshes empty default subscriptions when spaces are created later', async () => {
     let spaces: { id: string }[] = [];
     let listSpacesCalls = 0;
     const service = new EvolutionLogEvidenceService({
@@ -139,7 +139,7 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'error', message: 'before space exists' }));
-    service.flush();
+    await service.flushAsync();
     expect(listSpacesCalls).toBe(1);
 
     const laterSpaceId = new SpaceRepository(db as never).createSpace({
@@ -150,7 +150,7 @@ describe('EvolutionLogEvidenceService', () => {
     spaces = [{ id: laterSpaceId }];
 
     service.capture(createEvent({ level: 'error', message: 'after space exists' }));
-    service.flush();
+    await service.flushAsync();
 
     const scope = evolutionRepo
       .listScopes({ spaceId: laterSpaceId })
@@ -160,7 +160,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(listSpacesCalls).toBe(2);
   });
 
-  it('caches default subscriptions between log events', () => {
+  it('caches default subscriptions between log events', async () => {
     const firstSpaceId = new SpaceRepository(db as never).createSpace({
       workspacePath: '/workspace/log-evidence-first',
       slug: 'log-evidence-first',
@@ -180,7 +180,7 @@ describe('EvolutionLogEvidenceService', () => {
 
     service.capture(createEvent({ level: 'error', message: 'first cached error' }));
     service.capture(createEvent({ level: 'error', message: 'second cached error' }));
-    service.flush();
+    await service.flushAsync();
 
     const firstScope = evolutionRepo
       .listScopes({ spaceId: firstSpaceId })
@@ -190,7 +190,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(listSpacesCalls).toBe(1);
   });
 
-  it('refreshes default subscriptions after the refresh interval', () => {
+  it('refreshes default subscriptions after the refresh interval', async () => {
     const firstSpaceId = new SpaceRepository(db as never).createSpace({
       workspacePath: '/workspace/log-evidence-first',
       slug: 'log-evidence-first',
@@ -206,7 +206,7 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'error', message: 'first space error' }));
-    service.flush();
+    await service.flushAsync();
     const firstScope = evolutionRepo
       .listScopes({ spaceId: firstSpaceId })
       .find((item) => item.policy.logEvidenceProductScope === true);
@@ -221,7 +221,7 @@ describe('EvolutionLogEvidenceService', () => {
     spaces = [{ id: firstSpaceId }, { id: secondSpaceId }];
 
     service.capture(createEvent({ level: 'error', message: 'second space error' }));
-    service.flush();
+    await service.flushAsync();
 
     const secondScope = evolutionRepo
       .listScopes({ spaceId: secondSpaceId })
@@ -230,7 +230,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(secondScope!.id)).toHaveLength(1);
   });
 
-  it('drops archived spaces from refreshed default subscriptions', () => {
+  it('drops archived spaces from refreshed default subscriptions', async () => {
     const spaceRepo = new SpaceRepository(db as never);
     const activeSpaceId = spaceRepo.createSpace({
       workspacePath: '/workspace/log-evidence-active',
@@ -249,7 +249,7 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'error', message: 'before archive' }));
-    service.flush();
+    await service.flushAsync();
     const archivedScope = evolutionRepo
       .listScopes({ spaceId: archivedSpaceId })
       .find((item) => item.policy.logEvidenceProductScope === true);
@@ -257,7 +257,7 @@ describe('EvolutionLogEvidenceService', () => {
     spaceRepo.archiveSpace(archivedSpaceId);
 
     service.capture(createEvent({ level: 'error', message: 'after archive' }));
-    service.flush();
+    await service.flushAsync();
 
     const activeScope = evolutionRepo
       .listScopes({ spaceId: activeSpaceId })
@@ -267,7 +267,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(archivedScope!.id)).toHaveLength(1);
   });
 
-  it('replaces dynamic scopes when the fixed product scope appears', () => {
+  it('replaces dynamic scopes when the fixed product scope appears', async () => {
     const spaceRepo = new SpaceRepository(db as never);
     const dynamicSpaceId = spaceRepo.createSpace({
       workspacePath: '/workspace/log-evidence-dynamic-fixed',
@@ -286,7 +286,7 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'error', message: 'dynamic before fixed' }));
-    service.flush();
+    await service.flushAsync();
     const dynamicScope = evolutionRepo
       .listScopes({ spaceId: dynamicSpaceId })
       .find((item) => item.policy.logEvidenceProductScope === true);
@@ -300,7 +300,7 @@ describe('EvolutionLogEvidenceService', () => {
     ).run(PRODUCT_EVOLUTION_SCOPE_ID, fixedSpaceId, Date.now(), Date.now());
 
     service.capture(createEvent({ level: 'error', message: 'fixed after refresh' }));
-    service.flush();
+    await service.flushAsync();
 
     expect(evolutionRepo.listEvidence(dynamicScope!.id)).toHaveLength(1);
     expect(evolutionRepo.listEvidence(PRODUCT_EVOLUTION_SCOPE_ID)).toHaveLength(1);
@@ -329,7 +329,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(latest?.summary).toBe('new same source');
   });
 
-  it('uses process event metadata in dedupe fingerprints', () => {
+  it('uses process event metadata in dedupe fingerprints', async () => {
     const service = new EvolutionLogEvidenceService({
       evolutionRepo,
       subscriptions: [{ scopeId, levels: ['fatal'] }],
@@ -346,7 +346,7 @@ describe('EvolutionLogEvidenceService', () => {
         metadata: { processEvent: 'uncaughtException' },
       })
     );
-    service.flush();
+    await service.flushAsync();
 
     const evidence = evolutionRepo.listEvidence(scopeId);
     expect(evidence).toHaveLength(2);
@@ -356,7 +356,7 @@ describe('EvolutionLogEvidenceService', () => {
     ]);
   });
 
-  it('classifies process crash events by processEvent metadata', () => {
+  it('classifies process crash events by processEvent metadata', async () => {
     const service = new EvolutionLogEvidenceService({
       evolutionRepo,
       subscriptions: [{ scopeId, levels: ['fatal'] }],
@@ -369,12 +369,12 @@ describe('EvolutionLogEvidenceService', () => {
         metadata: { processEvent: 'uncaughtException' },
       })
     );
-    service.flush();
+    await service.flushAsync();
 
     expect(evolutionRepo.listEvidence(scopeId)[0].kind).toBe('uncaught_exception');
   });
 
-  it('does not capture unsubscribed levels and redacts secrets', () => {
+  it('does not capture unsubscribed levels and redacts secrets', async () => {
     const service = new EvolutionLogEvidenceService({
       evolutionRepo,
       subscriptions: [{ scopeId, levels: ['error'] }],
@@ -388,7 +388,7 @@ describe('EvolutionLogEvidenceService', () => {
         metadata: { apiKey: 'sk-test-secret' },
       })
     );
-    service.flush();
+    await service.flushAsync();
 
     const evidence = evolutionRepo.listEvidence(scopeId);
     expect(evidence).toHaveLength(1);
@@ -564,36 +564,6 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(productScope()!.id)).toHaveLength(1);
   });
 
-  it('requeues evidence interrupted by a busy synchronous flush', async () => {
-    let failWrites = true;
-    const repo = Object.create(evolutionRepo) as EvolutionRepository;
-    repo.createEvidence = (params: CreateEvidenceRefParams) => {
-      if (failWrites) throw new Error('database is locked');
-      return evolutionRepo.createEvidence(params);
-    };
-    const service = new EvolutionLogEvidenceService({
-      evolutionRepo: repo,
-      subscriptions: [{ scopeId, levels: ['warn'] }],
-      flushDelayMs: 60_000,
-    });
-
-    service.capture(createEvent({ level: 'warn', message: 'flush busy warning' }));
-    const drain = service.flushAsync();
-    await new Promise((resolve) => setTimeout(resolve, 1));
-    service.flush();
-    await drain;
-
-    failWrites = false;
-    const deadline = Date.now() + 6000;
-    while (evolutionRepo.listEvidence(scopeId).length === 0 && Date.now() < deadline) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-
-    const evidence = evolutionRepo.listEvidence(scopeId);
-    expect(evidence).toHaveLength(1);
-    expect(evidence[0].metadata.count).toBe(1);
-  });
-
   it('counts distinct same-millisecond occurrences separately', async () => {
     const timestamp = Date.now();
     const service = new EvolutionLogEvidenceService({
@@ -670,7 +640,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(totalEvidence()).toBe(6);
   });
 
-  it('drains all fan-out writes synchronously in flush', () => {
+  it('drains all fan-out writes in one flush', async () => {
     const scope2 = evolutionRepo.createScope({
       spaceId,
       kind: 'project',
@@ -695,73 +665,13 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'warn', message: 'shutdown drain' }));
-    service.flush();
+    await service.flushAsync();
 
     const total =
       evolutionRepo.listEvidence(scopeId).length +
       evolutionRepo.listEvidence(scope2).length +
       evolutionRepo.listEvidence(scope3).length;
     expect(total).toBe(3);
-  });
-
-  it('requeues a busy batch suffix exactly once', async () => {
-    let failWrites = true;
-    let findCalls = 0;
-    const repo = Object.create(evolutionRepo) as EvolutionRepository;
-    repo.createEvidence = (params: CreateEvidenceRefParams) => {
-      if (failWrites) throw new Error('database is locked');
-      return evolutionRepo.createEvidence(params);
-    };
-    repo.findLatestEvidenceBySource = (sid: string, sourceId: string) => {
-      if (!failWrites) findCalls += 1;
-      return evolutionRepo.findLatestEvidenceBySource(sid, sourceId);
-    };
-    const service = new EvolutionLogEvidenceService({
-      evolutionRepo: repo,
-      subscriptions: [{ scopeId, levels: ['warn'] }],
-      flushDelayMs: 60_000,
-    });
-
-    for (let i = 0; i < 3; i++) {
-      service.capture(createEvent({ level: 'warn', message: `suffix warning ${i}` }));
-    }
-    service.flush();
-    failWrites = false;
-
-    await service.flushAsync();
-    await service.flushAsync();
-
-    expect(findCalls).toBe(3);
-    expect(evolutionRepo.listEvidence(scopeId)).toHaveLength(3);
-    for (const evidence of evolutionRepo.listEvidence(scopeId)) {
-      expect(evidence.metadata.count).toBe(1);
-    }
-  });
-
-  it('does not double-write evidence when flush interrupts an active drain', async () => {
-    const sleepSync = (ms: number): void => {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-    };
-    const repo = Object.create(evolutionRepo) as EvolutionRepository;
-    repo.getScope = (id: string) => {
-      sleepSync(10);
-      return evolutionRepo.getScope(id);
-    };
-    const service = new EvolutionLogEvidenceService({
-      evolutionRepo: repo,
-      subscriptions: [{ scopeId, levels: ['warn'] }],
-      flushDelayMs: 60_000,
-    });
-
-    service.capture(createEvent({ level: 'warn', message: 'raced warning' }));
-    const drain = service.flushAsync();
-    await new Promise((resolve) => setTimeout(resolve, 1));
-    service.flush();
-    await drain;
-
-    const evidence = evolutionRepo.listEvidence(scopeId);
-    expect(evidence).toHaveLength(1);
-    expect(evidence[0].metadata.count).toBe(1);
   });
 
   it('drains through the write port and retries an event it found busy', async () => {
@@ -800,44 +710,6 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(productScope()!.id)).toHaveLength(1);
   });
 
-  it('does not create a second product scope when flush interrupts its creation', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let started!: () => void;
-    const creating = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const service = new EvolutionLogEvidenceService({
-      evolutionRepo,
-      spaceRepo: new SpaceRepository(db as never),
-      flushDelayMs: 60_000,
-      writes: {
-        createScope: async (params) => {
-          started();
-          await held;
-          return evolutionRepo.createScope(params);
-        },
-        createEvidence: async (params) => evolutionRepo.createEvidence(params),
-        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
-      },
-    });
-
-    service.capture(createEvent({ level: 'warn', message: 'first scope warning' }));
-    const drain = service.flushAsync();
-    await creating;
-    service.flush();
-    release();
-    await drain;
-
-    const scopes = evolutionRepo
-      .listScopes({ spaceId })
-      .filter((scope) => scope.policy.logEvidenceProductScope === true);
-    expect(scopes).toHaveLength(1);
-    expect(evolutionRepo.listEvidence(scopes[0].id)).toHaveLength(1);
-  });
-
   it('retries an in-flight write that fails after a flush', async () => {
     let fail!: (error: Error) => void;
     let started!: () => void;
@@ -865,69 +737,12 @@ describe('EvolutionLogEvidenceService', () => {
     service.capture(createEvent({ level: 'warn', message: 'failing in-flight warning' }));
     const drain = service.flushAsync();
     await writing;
-    service.flush();
+    const shutdownFlush = service.flushAsync();
     fail(new Error('database is locked'));
-    await drain;
+    await Promise.all([drain, shutdownFlush]);
     await service.flushAsync();
 
     expect(evolutionRepo.listEvidence(scopeId)).toHaveLength(1);
-  });
-
-  it('does not rewrite an in-flight write when flush interrupts it', async () => {
-    let release!: () => void;
-    const held = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    let started!: () => void;
-    const writing = new Promise<void>((resolve) => {
-      started = resolve;
-    });
-    const service = new EvolutionLogEvidenceService({
-      evolutionRepo,
-      subscriptions: [{ scopeId, levels: ['warn'] }],
-      flushDelayMs: 60_000,
-      writes: {
-        createScope: async (params) => evolutionRepo.createScope(params),
-        createEvidence: async (params) => {
-          started();
-          await held;
-          return evolutionRepo.createEvidence(params);
-        },
-        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
-      },
-    });
-
-    service.capture(createEvent({ level: 'warn', message: 'in-flight warning' }));
-    const drain = service.flushAsync();
-    await writing;
-    service.flush();
-    release();
-    await drain;
-
-    expect(evolutionRepo.listEvidence(scopeId)).toHaveLength(1);
-  });
-
-  it('keeps flush non-throwing when subscription resolution fails', () => {
-    const repo = Object.create(evolutionRepo) as EvolutionRepository;
-    repo.listScopes = () => {
-      throw new Error('database is locked');
-    };
-    const failingSpaceRepo = Object.create(new SpaceRepository(db as never)) as SpaceRepository;
-    failingSpaceRepo.listSpaces = () => {
-      throw new Error('database is locked');
-    };
-    repo.getScope = () => {
-      throw new Error('database is locked');
-    };
-    const service = new EvolutionLogEvidenceService({
-      evolutionRepo: repo,
-      spaceRepo: failingSpaceRepo,
-      subscriptionRefreshMs: 0,
-    });
-
-    service.capture(createEvent({ level: 'warn', message: 'locked out warning' }));
-
-    expect(() => service.flush()).not.toThrow();
   });
 });
 
