@@ -191,14 +191,15 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         plan.repo
       );
       const sessions = new NeoTodoSessionRepository(db);
-      const todo = draft.target
+      const targeted = draft.target
         ? recordNeoTodoTarget(store, sessions, inserted, draft.target, input.now)
-        : input.routingRefusal
-          ? (store.commitState(inserted.id, {}, input.now, {
-              state: 'failed',
-              reason: input.routingRefusal,
-            }).todo ?? inserted)
-          : inserted;
+        : inserted;
+      const todo = input.routingRefusal
+        ? (store.commitState(targeted.id, {}, input.now, {
+            state: 'failed',
+            reason: input.routingRefusal,
+          }).todo ?? targeted)
+        : targeted;
       if (draft.target) changes.notifyChange('neo_todo_sessions');
       if (
         task &&
@@ -214,7 +215,9 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       return {
         ok: true,
         todo,
-        ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
+        ...(draft.target && draft.target.verb !== 'bind' && !input.routingRefusal
+          ? { start: todo.id }
+          : {}),
         ...(draft.records?.length ? { records: draft.records } : {}),
       };
     },

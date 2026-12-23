@@ -28,7 +28,7 @@ import {
   neoQuestionCoversTodo,
 } from './todo-state.ts';
 import { neoStartRetryDue } from './daemon-cards.ts';
-import { neoTodoPrerequisiteRefusal } from './todo-start-gate.ts';
+import { neoTodoPrerequisiteRefusal, neoTodoStartRouting } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
@@ -1008,7 +1008,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   ): Promise<Gate<NeoTodoTarget | null> & { note?: string; promotion?: StartPromotion }> => {
     const packs = deps.packs().filter((pack) => pack.workerTarget);
     const ranker = enabledPacks().find((entry) => entry.rankStart);
-    if (!packs.length && !ranker) return { value: null };
     const context = await sessions.read(
       'workerTargetContext',
       todoId,
@@ -1018,11 +1017,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (!context) return { value: null };
     const { todo, ask } = context;
     let { target } = context;
-    const routing = todo.named?.routing as
-      | { harder?: unknown; providerPinned?: boolean; providerNamed?: boolean }
-      | undefined;
+    const routing = neoTodoStartRouting(todo);
+    const blockRouting = async (reason: string) => {
+      const blocked = await recompute(todo, planNeoTodoFailure(todo, reason) ?? {}, Date.now());
+      await noteState(blocked);
+      return record(blocked, reason);
+    };
+    if (routing?.pending && !ranker?.rankStart)
+      return blockRouting('Model routing is unavailable.');
     let promotion;
-    if (routing?.harder && target.verb === 'start' && ranker?.rankStart) {
+    if ((routing?.harder || routing?.pending) && target.verb === 'start' && ranker?.rankStart) {
       const draft = todo;
       const selected = await ranker.rankStart({
         draft,
@@ -1040,7 +1044,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           projectId: ask.projectId ?? undefined,
         },
       });
-      if ('reason' in selected) return fail(selected.reason);
+      if ('reason' in selected)
+        return routing.pending ? blockRouting(selected.reason) : fail(selected.reason);
       const { rankingId, provider, model, effort, place } = selected;
       target = { ...target, provider, model, effort, ...(place ? { place } : {}) };
       promotion = {

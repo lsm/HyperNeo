@@ -133,8 +133,19 @@ export async function recordNeoTodoAdmission(
 ): Promise<Result> {
   const routing = draft.desktopScope?.length
     ? null
-    : neoTodoRouting(controls.enabledPacks?.() ?? [], { rankingId, draft, target: draft.target });
-  const routed = routing ? { ...draft, named: { ...draft.named, routing } } : draft;
+    : neoTodoRouting(controls.enabledPacks?.() ?? [], {
+        rankingId,
+        draft,
+        target: draft.target,
+      });
+  const pending = routingRefusal
+    ? {
+        pending: true,
+        providerPinned: draft.target?.verb === 'start' && !!draft.target.provider,
+      }
+    : null;
+  const selection = pending ?? routing;
+  const routed = selection ? { ...draft, named: { ...draft.named, routing: selection } } : draft;
   const result = await admitNeoTodo(
     store,
     sessions,
@@ -343,7 +354,13 @@ export function wireNeoTodoAdd(
           };
         if ('reason' in selected)
           return caller.source === 'internal' && caller.scheduledTodo
-            ? { value: { ...input, target: undefined, routingRefusal: selected.reason } }
+            ? {
+                value: {
+                  ...input,
+                  target: { ...target, provider: target.provider ?? fixed },
+                  routingRefusal: selected.reason,
+                },
+              }
             : { reason: { ok: false, reason: selected.reason } };
         const { rankingId, warning, ...identity } = selected;
         return {
@@ -365,7 +382,7 @@ export function wireNeoTodoAdd(
         return resolveNeoTodoDraft(
           input,
           controls.resolveTarget,
-          input.desktopApps ? undefined : controls.identity
+          input.desktopApps || input.routingRefusal ? undefined : controls.identity
         );
       },
       'outcome',

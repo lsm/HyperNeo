@@ -1,3 +1,9 @@
+import type { SDKMessage } from '@hyperneo/shared/sdk';
+import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner';
+import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
+import { makeSessionOfKind } from '../../helpers/session-kinds';
+import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract';
 import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations';
@@ -43,12 +49,17 @@ describe('sessionScheduleRunWrites direct reminder', () => {
   });
   afterEach(() => db.close());
 
-  const create = (sourceKind = 'direct_reminder', target = owner, repeat = false) => {
+  const create = (
+    sourceKind = 'direct_reminder',
+    target = owner,
+    repeat = false,
+    policy = 'errors'
+  ) => {
     const schedule = scheduler.create(
       {
         sourceKind,
         sourceId:
-          sourceKind === 'scheduled_task' ? JSON.stringify([owner, 'call', 'errors']) : 'call',
+          sourceKind === 'scheduled_task' ? JSON.stringify([owner, 'call', policy]) : 'call',
         target: { adapter: 'hyperneo', id: target },
         note: 'Call the venue',
         cadence: repeat ? { kind: 'every', everyMs: 60000 } : { kind: 'once', at },
@@ -103,6 +114,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return {
       store,
       sessions,
+      packs,
       advances: () => advances,
       fire: createSessionScheduleFire({
         scheduler,
@@ -132,6 +144,9 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       model: 'sonnet',
       effort: 'low',
     });
+    store.updateTodo(store.getTodo(first)!, { state: 'done', finishedAt: now }, now);
+    store.settleMatter(store.getMatter(matterId)!, 'done', 'First run finished', now);
+    expect(store.getMatter(matterId)?.status).toBe('done');
     const next = scheduler.repo.get(schedule.id)?.nextRunAt;
     expect(next).toBe(at + 60000);
     const time = spyOn(Date, 'now').mockReturnValue(next!);
@@ -142,6 +157,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       time.mockRestore();
     }
     expect(advances()).toBe(2);
+    expect(store.getMatter(matterId)?.status).toBe('open');
     expect(
       store
         .listTodos(matterId)
@@ -156,16 +172,124 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
   });
 
-  test('records a blocked Todo without dispatch when all routes are unavailable', async () => {
+  test('reranks the same blocked Todo on retry when a route becomes available', async () => {
     const { job, schedule } = create('scheduled_task');
-    const { fire, store, advances } = scheduledFire(async () => ({
-      reason: 'No provider available',
-    }));
+    let available = false;
+    const { fire, store, sessions, packs, advances } = scheduledFire(async () =>
+      available
+        ? {
+            provider: 'anthropic',
+            model: 'sonnet',
+            effort: 'low',
+            rankingId: 'ranked',
+          }
+        : { reason: 'No provider available' }
+    );
     expect(await fire(job)).toEqual({ outcome: 'fired' });
-    expect(store.listTodos(scheduledMatterId(schedule.id))).toMatchObject([
-      { state: 'blocked', blockedBy: 'failure', blockedReason: 'No provider available' },
-    ]);
+    const id = scheduledTodoId(schedule.id, at);
+    expect(store.getTodo(id)).toMatchObject({
+      state: 'blocked',
+      blockedBy: 'failure',
+      blockedReason: 'No provider available',
+    });
     expect(advances()).toBe(0);
+    const started: unknown[] = [];
+    const gateway = gatewayFor(db);
+    const runner = createNeoTodoRunner({
+      limits: () => ({ running: 0, perGroup: 0 }),
+      write: gateway.run.bind(gateway),
+      store,
+      sessions,
+      packs: () => packs,
+      tell: async () => {},
+      attend: async () => {},
+      changed: () => {},
+      invoke: recordedWorkInvoke(sessions.inputs, async (_caller, name, input) => {
+        if (name === 'work.start') started.push(input);
+        return {
+          kind: 'completed',
+          value: {
+            ok: true,
+            value: { ref: { adapter: 'hyperneo', id: 'worker' } },
+          },
+        };
+      }),
+    });
+    await runner.retry(id);
+    expect(store.getTodo(id)?.state).toBe('blocked');
+    expect(started).toEqual([]);
+    available = true;
+    expect(await runner.retry(id)).toMatchObject({
+      ok: true,
+      todo: { id, state: 'doing' },
+    });
+    expect(started).toMatchObject([{ model: 'sonnet', provider: 'anthropic', effort: 'low' }]);
+    expect(store.listTodos(scheduledMatterId(schedule.id))).toHaveLength(1);
+  });
+
+  test('settles an in-flight legacy session once and excludes ordinary Todos from recovery', async () => {
+    const { job, schedule } = create('scheduled_task', owner, true);
+    const sessionId = `scheduled:${schedule.id}:${at}`;
+    const gateway = gatewayFor(db);
+    new SessionRepository(db).createSession(makeSessionOfKind('non_space', { id: sessionId }));
+    await scheduler.startRun(job);
+    await gateway.call(sessionScheduleRunWrites, 'finish', {
+      schedule,
+      outcome: 'fired',
+      digest: null,
+      messageId: sessionId,
+      now,
+    });
+    const pending = () => gateway.call(sessionScheduleRunWrites, 'unsettledLegacyTasks');
+    const settle = () =>
+      gateway.call(sessionScheduleRunWrites, 'reportLegacyTask', sessionId, true);
+    expect(await pending()).toEqual([sessionId]);
+    expect(await settle()).toBe(conversation);
+    await settle();
+    expect(publications()).toHaveLength(1);
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'failed' }]);
+    const next = scheduler.repo.get(schedule.id)!.nextRunAt!;
+    const time = spyOn(Date, 'now').mockReturnValue(next);
+    try {
+      const [second] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+      expect(await scheduledFire().fire(second)).toEqual({ outcome: 'fired' });
+    } finally {
+      time.mockRestore();
+    }
+    expect(await pending()).toEqual([]);
+  });
+
+  test('recovers a completed legacy session from its persisted result', async () => {
+    const { job, schedule } = create('scheduled_task', owner, false, 'always');
+    const sessionId = `scheduled:${schedule.id}:${at}`;
+    const gateway = gatewayFor(db);
+    new SessionRepository(db).createSession(makeSessionOfKind('non_space', { id: sessionId }));
+    await scheduler.startRun(job);
+    await gateway.call(sessionScheduleRunWrites, 'finish', {
+      schedule,
+      outcome: 'fired',
+      digest: null,
+      messageId: sessionId,
+      now,
+    });
+    const report = () =>
+      gateway.call(sessionScheduleRunWrites, 'reportLegacyTask', sessionId, false);
+    await report();
+    expect(publications()).toHaveLength(0);
+    const messages = new SDKMessageRepository(db);
+    expect(
+      messages.saveSDKMessage(sessionId, {
+        type: 'result',
+        subtype: 'success',
+        is_error: false,
+        result: 'Report ready',
+        uuid: neoDerivedId('legacy-result'),
+        session_id: sessionId,
+      } as SDKMessage)
+    ).toBe(true);
+    expect(await report()).toBe(conversation);
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'completed' }]);
+    expect(publications()).toHaveLength(1);
   });
 
   test.each(['target_gone', 'superseded'] as const)(

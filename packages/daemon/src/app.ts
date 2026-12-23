@@ -126,7 +126,8 @@ import {
   routeSessionExternalEvent,
   type SessionEventRouteDeps,
 } from './lib/external-events/session-event-routing.ts';
-import { deliverMessage } from './lib/agent/message-delivery.ts';
+import type { StructuredError } from './lib/error-manager.ts';
+import { deliverMessage, isTerminalTurnError } from './lib/agent/message-delivery.ts';
 import {
   RESTART_RECOVERY_NOTE,
   RESTART_RECOVERY_PREFIX,
@@ -259,6 +260,8 @@ import { readHubOptions, type OxapSettingsDeps } from './lib/oxap/oxap-settings.
 import { installOxapHub, type OxapHubBinary } from './lib/oxap/oxap-install.ts';
 import { getDataDir } from './lib/data-dir.ts';
 import { providerRpcWrites, providerWriter } from './storage/repositories/provider-rpc-writes.ts';
+
+import { sessionScheduleRunWrites } from './storage/repositories/session-schedule-run-write.ts';
 
 const mailboxLog = new Logger('mailbox');
 
@@ -1820,6 +1823,49 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     );
 
+    const reportLegacyTask = async (sessionId: string, failed: boolean) => {
+      if (!sessionId.startsWith('scheduled:')) return;
+      const conversationId = await gatewayFor(rpcHandlers.sessionScheduler.db).call(
+        sessionScheduleRunWrites,
+        'reportLegacyTask',
+        sessionId,
+        failed
+      );
+      if (conversationId) messageHub.event('neo.publications.changed', { conversationId });
+    };
+    internalEventBus.subscribe(
+      'session.updated',
+      ({ sessionId, processingState }) => {
+        if (processingState?.status === 'idle' || processingState?.status === 'interrupted')
+          return reportLegacyTask(sessionId, false);
+      },
+      { subscriberName: 'scheduledTask.result' }
+    );
+    internalEventBus.subscribe(
+      'messages.statusChanged',
+      ({ sessionId, status }) => {
+        if (sessionId && status === 'failed') return reportLegacyTask(sessionId, true);
+      },
+      { subscriberName: 'scheduledTask.deliveryFailure' }
+    );
+    internalEventBus.subscribe(
+      'session.errorObserved',
+      ({ sessionId, details }) => {
+        const error = details as StructuredError | undefined;
+        if (
+          error &&
+          (isTerminalTurnError(error) ||
+            (error.category === 'message' && error.metadata?.messageId))
+        )
+          return reportLegacyTask(sessionId, true);
+      },
+      { subscriberName: 'scheduledTask.executionFailure' }
+    );
+    const unfinished = await gatewayFor(rpcHandlers.sessionScheduler.db).call(
+      sessionScheduleRunWrites,
+      'unsettledLegacyTasks'
+    );
+    for (const id of unfinished) await reportLegacyTask(id, false);
     jobProcessor.register(
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
