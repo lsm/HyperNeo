@@ -355,6 +355,64 @@ describe('goal creation from an ask', () => {
     }
   );
 
+  test('a step limit approved before the upgrade follows the goal', async () => {
+    let saved = '';
+    const { db, call, goals } = setup(async () => saved);
+    try {
+      openMatter(db, 'ask');
+      const store = new NeoAskTodoRepository(db);
+      const path = 'goals/ask/mandate.md';
+      const approve = (id: string, at: number, limit: { stepLimit?: number }) => {
+        saved = JSON.stringify({
+          destination: { kind: 'existing', matterId: 'ask' },
+          fields: {
+            ...draft,
+            ...limit,
+            evidence: 'Log',
+            firstAction: 'Read',
+            resources: 'Read only',
+            limits: 'Once',
+            stopConditions: 'Before edits',
+            reporting: 'When ready',
+          },
+        });
+        const sha256 = createHash('sha256').update(saved).digest('hex');
+        store.askQuestion(
+          id,
+          'ask',
+          {
+            kind: 'choice',
+            text: `Approve ${path} ${sha256}`,
+            document: saved,
+            confirm: { path, sha256 },
+            options: ['Approve'],
+            multiple: false,
+            yesLabel: null,
+            noLabel: null,
+          },
+          at
+        );
+        store.answerQuestion(store.getQuestion(id)!, ['Approve'], 'button', at);
+      };
+      approve('capped', 2, { stepLimit: 1 });
+      const request = { ...draft, askId: 'ask', mandateRef: path, mandateRev: 'first' };
+
+      const created = await call('goal.session.create', request);
+
+      expect(created).toMatchObject({ accepted: true, goal: { stepLimit: 1 } });
+      expect(await call('goal.session.create', request)).toEqual(created);
+
+      approve('revised', 3, {});
+      const context = await new NeoGoalAskLink(store).roundContext(
+        goals.get(created.goal.id)!,
+        async (_path, _revision, use) => use(saved)
+      );
+      expect(context[0]).toBe('Confirmed preview (context only):');
+    } finally {
+      db.close();
+    }
+  });
+
   test('an outdated client cannot silently create an unlimited goal from a capped request', () => {
     const { db, call } = setup();
     try {
