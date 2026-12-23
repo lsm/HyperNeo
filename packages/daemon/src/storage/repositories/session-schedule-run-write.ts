@@ -184,30 +184,50 @@ export class SessionScheduleRunWriter {
     return { schedule, owner, note: schedule.note, dueAt: schedule.nextRunAt };
   }
 
-  prepareTask(claim: ScheduledTodoClaim, now: number) {
-    const ready = this.checkTask(claim, now);
-    if ('outcome' in ready) return ready;
-    const matter = openScheduledMatter(
-      this.db,
-      this.changes,
-      ready.schedule,
-      ready.owner,
-      ready.note
-    );
-    if (matter.status !== 'open') {
-      this.db
-        .prepare(
-          "UPDATE neo_matters SET status='open', outcome=NULL, settled_at=NULL, updated_at=? WHERE id=?"
-        )
-        .run(now, matter.id);
-      this.changes?.notifyChange('neo_matters');
-    }
-    return {
-      owner: ready.owner,
-      note: ready.note,
-      folder: new SessionRepository(this.db).getSession(ready.owner)?.workspacePath?.trim(),
-    };
-  }
+  readonly prepareTask = (superpipe({})('sessionSchedule.prepareTask') as PipelineAPI)
+    .input(['claim', 'now'])
+    .pipe(
+      (claim: ScheduledTodoClaim, now: number) => {
+        const ready = this.checkTask(claim, now);
+        return 'outcome' in ready ? { reason: ready } : { value: ready };
+      },
+      ['claim', 'now'],
+      'result:outcome'
+    )
+    .pipe(
+      ({ schedule, owner, note }: { schedule: SessionSchedule; owner: string; note: string }) => {
+        const matter = openScheduledMatter(this.db, this.changes, schedule, owner, note);
+        const folder = new SessionRepository(this.db).getSession(owner)?.workspacePath?.trim();
+        return { owner, note, folder, reopen: matter.status === 'open' ? null : matter.id };
+      },
+      'outcome',
+      'matter'
+    )
+    .pipe(
+      (
+        {
+          reopen,
+          ...ready
+        }: { owner: string; note: string; folder?: string; reopen: string | null },
+        now: number
+      ) => {
+        if (reopen) {
+          this.db
+            .prepare(
+              "UPDATE neo_matters SET status='open', outcome=NULL, settled_at=NULL, updated_at=? WHERE id=?"
+            )
+            .run(now, reopen);
+          this.changes?.notifyChange('neo_matters');
+        }
+        return ready;
+      },
+      ['matter', 'now'],
+      'outcome'
+    )
+    .end('outcome') as (
+    claim: ScheduledTodoClaim,
+    now: number
+  ) => { outcome: 'superseded' | 'target_gone' } | { owner: string; note: string; folder?: string };
 
   unsettledLegacyTasks() {
     const rows = this.db
