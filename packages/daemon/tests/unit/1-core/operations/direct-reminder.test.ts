@@ -1,5 +1,18 @@
 import type { SDKMessage } from '@hyperneo/shared/sdk';
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner';
+import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
+import { makeSessionOfKind } from '../../helpers/session-kinds';
+import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke';
+import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks';
+import type { NeoPack } from '../../../../src/lib/neo/pack-contract';
+import { createNeoTodoOperations } from '../../../../src/lib/neo/todo-operations';
+import { createOperationRegistry } from '../../../../src/lib/operations/registry';
+import { scheduledMatterId, scheduledTodoId } from '../../../../src/lib/scheduler/scheduled-task';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository';
+import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
+import { existingTodoTarget } from '../../helpers/todo-check-packs';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
 import {
@@ -13,18 +26,9 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
-import {
-  type ScheduledTaskClaim,
-  SessionRepository,
-} from '../../../../src/storage/repositories/session-repository';
-import {
-  ScheduledTaskDispatchRefused,
-  sessionScheduleRunWrites,
-} from '../../../../src/storage/repositories/session-schedule-run-write';
+import { sessionScheduleRunWrites } from '../../../../src/storage/repositories/session-schedule-run-write';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
-import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { makeSessionOfKind } from '../../helpers/session-kinds';
 
 describe('sessionScheduleRunWrites direct reminder', () => {
   let db: Database;
@@ -72,141 +76,234 @@ describe('sessionScheduleRunWrites direct reminder', () => {
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
 
-  const open = async (id: string, title: string, _owner: string, claim: ScheduledTaskClaim) => {
-    const result = await gatewayFor(db).call(
-      sessionScheduleRunWrites,
-      'dispatchTask',
-      claim,
-      id,
-      now,
-      { session: makeSessionOfKind('non_space', { id, title }), options: {} }
-    );
-    if (result.outcome === 'superseded' || result.outcome === 'target_gone')
-      throw new ScheduledTaskDispatchRefused(result.outcome);
-    expect(result.outcome).toBe('fired');
-  };
-
-  test.each(['always', 'errors', 'silent'])(
-    'dispatches once and reports a failure once under %s',
-    async (policy) => {
-      const { job, schedule } = create('scheduled_task', owner, false, policy);
-      const sessions: string[] = [];
-      const fire = createSessionScheduleFire({
-        scheduler,
-        openTask: async (id, title, ownerSessionId, claim) => {
-          expect(title).toBe('Call the venue');
-          expect(ownerSessionId).toBe(owner);
-          await open(id, title, ownerSessionId, claim);
-          sessions.push(id);
+  function scheduledFire(
+    rankStart: NonNullable<NeoPack['rankStart']> = async () => ({
+      provider: 'anthropic',
+      model: 'sonnet',
+      effort: 'low',
+      rankingId: 'ranked',
+    })
+  ) {
+    let advances = 0;
+    const store = new NeoAskTodoRepository(db);
+    const sessions = new NeoTodoSessionRepository(db);
+    const packs = [
+      createCoreTodoPack(db, async () => null),
+      { id: 'routing', describe: 'Model routing', instructions: () => '', rankStart },
+    ];
+    const registry = createOperationRegistry(
+      createNeoTodoOperations(
+        store,
+        sessions,
+        {
+          enabledPacks: () => packs,
+          resolveTarget: existingTodoTarget,
+          advance: async () => {
+            advances++;
+          },
+          recompute: async (todo) => todo,
+          proceed: async () => ({ ok: false, reason: 'unexpected proceed' }),
+          retry: async () => ({ ok: false, reason: 'unexpected retry' }),
+          stop: async () => null,
+          readWorkerStatus: async () => null,
         },
+        () => packs,
+        () => null
+      )
+    );
+    return {
+      store,
+      sessions,
+      packs,
+      advances: () => advances,
+      fire: createSessionScheduleFire({
+        scheduler,
+        operations: () => registry,
+        workspaceRoot: '/test',
         status: async () => 'running',
         deliver: async () => {
           throw new Error('Unexpected owner wake');
         },
-      });
-      expect(await fire(job)).toEqual({ outcome: 'fired' });
-      expect(await fire(job)).toEqual({ outcome: 'superseded' });
-      expect(sessions).toHaveLength(1);
-      expect(new SessionRepository(db).getSession(sessions[0])?.title).toBe('Call the venue');
-      expect(jobs.listJobs({ queue: 'mailbox' })).toMatchObject([
-        {
-          payload: {
-            to: { sessionId: sessions[0] },
-            message: { inputKind: 'task', message: { content: schedule.note } },
-          },
-        },
-      ]);
-      const unfinished = () => gatewayFor(db).call(sessionScheduleRunWrites, 'unsettledTasks');
-      const report = (failed = true) =>
-        gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessions[0], failed);
-      await report(false);
-      expect(await unfinished()).toEqual(sessions);
-      await report();
-      await report();
-      expect(await unfinished()).toEqual([]);
-      expect(publications()).toHaveLength(policy === 'silent' ? 0 : 1);
-      expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
-    }
-  );
+      }),
+    };
+  }
 
-  test('waits for the fallback result after an intercepted billing error', async () => {
-    const { job, schedule } = create('scheduled_task', owner, false, 'always');
-    const fire = createSessionScheduleFire({
-      scheduler,
-      openTask: open,
-      status: async () => 'running',
-      deliver: async () => {},
-    });
+  test('uses normal Todo routing once per occurrence under the same Matter', async () => {
+    const { job, schedule } = create('scheduled_task', owner, true);
+    const { fire, store, sessions, advances } = scheduledFire();
+    const matterId = scheduledMatterId(schedule.id);
     expect(await fire(job)).toEqual({ outcome: 'fired' });
-    const sessionId = `scheduled:${schedule.id}:${schedule.nextRunAt}`;
+    expect(await fire(job)).toEqual({ outcome: 'superseded' });
+    expect(advances()).toBe(1);
+    expect(store.getMatter(matterId)).toMatchObject({ sessionId: owner, title: schedule.note! });
+    const first = scheduledTodoId(schedule.id, at);
+    expect(store.listTodos(matterId)).toMatchObject([{ id: first, instruction: schedule.note! }]);
+    expect(sessions.get(first)).toMatchObject({
+      verb: 'start',
+      provider: 'anthropic',
+      model: 'sonnet',
+      effort: 'low',
+    });
+    store.updateTodo(store.getTodo(first)!, { state: 'done', finishedAt: now }, now);
+    store.settleMatter(store.getMatter(matterId)!, 'done', 'First run finished', now);
+    expect(store.getMatter(matterId)?.status).toBe('done');
+    const next = scheduler.repo.get(schedule.id)?.nextRunAt;
+    expect(next).toBe(at + 60000);
+    const time = spyOn(Date, 'now').mockReturnValue(next!);
+    try {
+      const [second] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+      expect(await fire(second)).toEqual({ outcome: 'fired' });
+    } finally {
+      time.mockRestore();
+    }
+    expect(advances()).toBe(2);
+    expect(store.getMatter(matterId)?.status).toBe('open');
+    expect(
+      store
+        .listTodos(matterId)
+        .map(({ id }) => id)
+        .sort()
+    ).toEqual([first, scheduledTodoId(schedule.id, next!)].sort());
+    expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([
+      { outcome: 'fired', messageId: scheduledTodoId(schedule.id, next!) },
+      { outcome: 'fired', messageId: first },
+    ]);
+    expect(publications()).toHaveLength(0);
+    expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+  });
+
+  test('reranks the same blocked Todo on retry when a route becomes available', async () => {
+    const { job, schedule } = create('scheduled_task');
+    let available = false;
+    const { fire, store, sessions, packs, advances } = scheduledFire(async () =>
+      available
+        ? {
+            provider: 'anthropic',
+            model: 'sonnet',
+            effort: 'low',
+            rankingId: 'ranked',
+          }
+        : { reason: 'No provider available' }
+    );
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    const id = scheduledTodoId(schedule.id, at);
+    expect(store.getTodo(id)).toMatchObject({
+      state: 'blocked',
+      blockedBy: 'failure',
+      blockedReason: 'No provider available',
+    });
+    expect(advances()).toBe(0);
+    const started: unknown[] = [];
+    const gateway = gatewayFor(db);
+    const runner = createNeoTodoRunner({
+      limits: () => ({ running: 0, perGroup: 0 }),
+      write: gateway.run.bind(gateway),
+      store,
+      sessions,
+      packs: () => packs,
+      tell: async () => {},
+      attend: async () => {},
+      changed: () => {},
+      invoke: recordedWorkInvoke(sessions.inputs, async (_caller, name, input) => {
+        if (name === 'work.start') started.push(input);
+        return {
+          kind: 'completed',
+          value: {
+            ok: true,
+            value: { ref: { adapter: 'hyperneo', id: 'worker' } },
+          },
+        };
+      }),
+    });
+    await runner.retry(id);
+    expect(store.getTodo(id)?.state).toBe('blocked');
+    expect(started).toEqual([]);
+    available = true;
+    expect(await runner.retry(id)).toMatchObject({
+      ok: true,
+      todo: { id, state: 'doing' },
+    });
+    expect(started).toMatchObject([{ model: 'sonnet', provider: 'anthropic', effort: 'low' }]);
+    expect(store.listTodos(scheduledMatterId(schedule.id))).toHaveLength(1);
+  });
+
+  test('settles an in-flight legacy session once and excludes ordinary Todos from recovery', async () => {
+    const { job, schedule } = create('scheduled_task', owner, true);
+    const sessionId = `scheduled:${schedule.id}:${at}`;
+    const gateway = gatewayFor(db);
+    new SessionRepository(db).createSession(makeSessionOfKind('non_space', { id: sessionId }));
+    await scheduler.startRun(job);
+    await gateway.call(sessionScheduleRunWrites, 'finish', {
+      schedule,
+      outcome: 'fired',
+      digest: null,
+      messageId: sessionId,
+      now,
+    });
+    const pending = () => gateway.call(sessionScheduleRunWrites, 'unsettledLegacyTasks');
+    const settle = () =>
+      gateway.call(sessionScheduleRunWrites, 'reportLegacyTask', sessionId, true);
+    expect(await pending()).toEqual([sessionId]);
+    expect(await settle()).toBe(conversation);
+    await settle();
+    expect(publications()).toHaveLength(1);
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'failed' }]);
+    const next = scheduler.repo.get(schedule.id)!.nextRunAt!;
+    const time = spyOn(Date, 'now').mockReturnValue(next);
+    try {
+      const [second] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
+      expect(await scheduledFire().fire(second)).toEqual({ outcome: 'fired' });
+    } finally {
+      time.mockRestore();
+    }
+    expect(await pending()).toEqual([]);
+  });
+
+  test('recovers a completed legacy session from its persisted result', async () => {
+    const { job, schedule } = create('scheduled_task', owner, false, 'always');
+    const sessionId = `scheduled:${schedule.id}:${at}`;
+    const gateway = gatewayFor(db);
+    new SessionRepository(db).createSession(makeSessionOfKind('non_space', { id: sessionId }));
+    await scheduler.startRun(job);
+    await gateway.call(sessionScheduleRunWrites, 'finish', {
+      schedule,
+      outcome: 'fired',
+      digest: null,
+      messageId: sessionId,
+      now,
+    });
+    const report = () =>
+      gateway.call(sessionScheduleRunWrites, 'reportLegacyTask', sessionId, false);
+    await report();
+    expect(publications()).toHaveLength(0);
     const messages = new SDKMessageRepository(db);
-    const record = (uuid: string, result: string, isError: boolean) =>
+    expect(
       messages.saveSDKMessage(sessionId, {
         type: 'result',
         subtype: 'success',
-        is_error: isError,
-        result,
-        uuid,
+        is_error: false,
+        result: 'Report ready',
+        uuid: neoDerivedId('legacy-result'),
         session_id: sessionId,
-      } as SDKMessage);
-    const report = () =>
-      gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessionId, false);
-    expect(record('billing', 'Billing limit reached', true)).toBe(true);
-    messages.markResultRecoveryIntercepted(sessionId, 'billing', true);
-    await report();
-    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'fired' }]);
-    expect(publications()).toHaveLength(0);
-
-    expect(record('fallback', 'Report ready', false)).toBe(true);
-    await report();
+      } as SDKMessage)
+    ).toBe(true);
+    expect(await report()).toBe(conversation);
     expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'completed' }]);
     expect(publications()).toHaveLength(1);
   });
 
-  test.each([false, true])(
-    'only settles a failed start on the final attempt (repeat=%s)',
-    async (repeat) => {
-      const { job, schedule } = create('scheduled_task', owner, repeat);
-      const fire = createSessionScheduleFire({
-        scheduler,
-        openTask: async () => {
-          throw new Error('Unavailable');
-        },
-        status: async () => 'running',
-        deliver: async () => {},
-      });
-      await expect(fire(job)).rejects.toThrow('Unavailable');
-      expect(publications()).toHaveLength(0);
-      expect(await fire({ ...job, retryCount: job.maxRetries })).toEqual({ outcome: 'failed' });
-      expect(publications()).toHaveLength(1);
-      expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
-      const next = scheduler.repo.get(schedule.id);
-      expect(next?.status).toBe(repeat ? 'active' : 'done');
-      expect(next?.pendingJobId).not.toBe(job.id);
-    }
-  );
-
   test.each(['target_gone', 'superseded'] as const)(
-    'an abandoned handoff (%s) leaves no session or mailbox message',
+    'does not add a Todo if %s while routing',
     async (outcome) => {
-      const { job } = create('scheduled_task');
-      let sessionId = '';
-      const fire = createSessionScheduleFire({
-        scheduler,
-        openTask: async (id, title, ownerSessionId, claim) => {
-          sessionId = id;
-          if (outcome === 'target_gone') db.exec('DELETE FROM neo_conversation');
-          else jobs.requeue(job.id, at, job.claimToken);
-          await open(id, title, ownerSessionId, claim);
-        },
-        status: async () => 'running',
-        deliver: async () => {
-          throw new Error('Unexpected owner wake');
-        },
+      const { job, schedule } = create('scheduled_task');
+      const { fire, store } = scheduledFire(async () => {
+        if (outcome === 'target_gone') db.exec('DELETE FROM neo_conversation');
+        else jobs.requeue(job.id, at, job.claimToken);
+        return { provider: 'anthropic', model: 'sonnet', effort: 'low', rankingId: 'ranked' };
       });
       expect(await fire(job)).toEqual({ outcome });
-      expect(new SessionRepository(db).getSession(sessionId)).toBeNull();
-      expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+      expect(store.listTodos(scheduledMatterId(schedule.id))).toHaveLength(0);
+      expect(publications()).toHaveLength(0);
     }
   );
 

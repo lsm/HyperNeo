@@ -33,7 +33,7 @@ import { stampActiveAttempt } from './lib/tasks/direct-attempt-flag.ts';
 import { homedir } from 'os';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm, stat } from 'node:fs/promises';
+import { mkdir, rm } from 'node:fs/promises';
 import { codexStatePath } from './storage/codex-desktop-read.ts';
 import type { Config } from './config.ts';
 import type { WebSocketData } from './types/websocket.ts';
@@ -260,6 +260,7 @@ import { readHubOptions, type OxapSettingsDeps } from './lib/oxap/oxap-settings.
 import { installOxapHub, type OxapHubBinary } from './lib/oxap/oxap-install.ts';
 import { getDataDir } from './lib/data-dir.ts';
 import { providerRpcWrites, providerWriter } from './storage/repositories/provider-rpc-writes.ts';
+
 import { sessionScheduleRunWrites } from './storage/repositories/session-schedule-run-write.ts';
 
 const mailboxLog = new Logger('mailbox');
@@ -1822,11 +1823,11 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     );
 
-    const reportTask = async (sessionId: string, failed: boolean) => {
+    const reportLegacyTask = async (sessionId: string, failed: boolean) => {
       if (!sessionId.startsWith('scheduled:')) return;
       const conversationId = await gatewayFor(rpcHandlers.sessionScheduler.db).call(
         sessionScheduleRunWrites,
-        'reportTask',
+        'reportLegacyTask',
         sessionId,
         failed
       );
@@ -1836,14 +1837,14 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       'session.updated',
       ({ sessionId, processingState }) => {
         if (processingState?.status === 'idle' || processingState?.status === 'interrupted')
-          return reportTask(sessionId, false);
+          return reportLegacyTask(sessionId, false);
       },
       { subscriberName: 'scheduledTask.result' }
     );
     internalEventBus.subscribe(
       'messages.statusChanged',
       ({ sessionId, status }) => {
-        if (sessionId && status === 'failed') return reportTask(sessionId, true);
+        if (sessionId && status === 'failed') return reportLegacyTask(sessionId, true);
       },
       { subscriberName: 'scheduledTask.deliveryFailure' }
     );
@@ -1856,33 +1857,21 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           (isTerminalTurnError(error) ||
             (error.category === 'message' && error.metadata?.messageId))
         )
-          return reportTask(sessionId, true);
+          return reportLegacyTask(sessionId, true);
       },
       { subscriberName: 'scheduledTask.executionFailure' }
     );
     const unfinished = await gatewayFor(rpcHandlers.sessionScheduler.db).call(
       sessionScheduleRunWrites,
-      'unsettledTasks'
+      'unsettledLegacyTasks'
     );
-    for (const id of unfinished) await reportTask(id, false);
+    for (const id of unfinished) await reportLegacyTask(id, false);
     jobProcessor.register(
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
-        openTask: async (sessionId, title, ownerSessionId, scheduledTask) => {
-          const workspacePath =
-            db.getSession(ownerSessionId)?.workspacePath?.trim() || config.workspaceRoot?.trim();
-          if (!workspacePath || !(await stat(workspacePath)).isDirectory())
-            throw new Error('Scheduled task workspace is unavailable');
-          await sessionManager.createSession({
-            sessionId,
-            title,
-            workspacePath,
-            worktreeMode: 'direct',
-            detectGit: false,
-            scheduledTask,
-          });
-        },
+        operations: () => sessionManager.getOperationRegistry(),
+        workspaceRoot: config.workspaceRoot,
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });
         },

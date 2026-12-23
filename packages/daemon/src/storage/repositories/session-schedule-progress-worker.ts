@@ -1,3 +1,5 @@
+import { scheduledMatterId } from '../../lib/scheduler/scheduled-task.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { isOwnerPlan } from '../../lib/scheduler/session-schedule-cadence.ts';
 import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -44,7 +46,13 @@ class SessionScheduleProgress {
 
   currentReminders() {
     const current = this.currentSession();
-    return { current, rows: current ? this.listOwned(current) : [] };
+    const matters = new NeoMatterRepository(this.db);
+    const rows = (current ? this.listOwned(current) : []).map((row) => {
+      const matter =
+        row.sourceKind === 'scheduled_task' && matters.getMatter(scheduledMatterId(row.id));
+      return matter && matter.sessionId === current ? { ...row, matterId: matter.id } : row;
+    });
+    return { current, rows };
   }
 
   selfWakes(target: SessionSchedule['target']): SessionSchedule[] {

@@ -1559,7 +1559,11 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
             )}
             {showTab('scheduled') && (
               <>
-                <SessionSchedules sessionId={neo.sessionId} inline />
+                <SessionSchedules
+                  sessionId={neo.sessionId}
+                  inline
+                  onMatter={(id) => openWork(`neo-ref-ask-${id}`)}
+                />
                 {!!scheduleRuns?.length && publicConversation?.conversationId && (
                   <section aria-labelledby="neo-schedule-runs" class="mt-5 space-y-2">
                     <h2 id="neo-schedule-runs" class="px-1 text-xs font-medium text-fg-muted">

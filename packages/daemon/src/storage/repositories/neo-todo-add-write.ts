@@ -1,3 +1,9 @@
+import {
+  type ScheduledTodoClaim,
+  scheduledMatterId,
+  scheduledTodoId,
+} from '../../lib/scheduler/scheduled-task.ts';
+import { SessionScheduleRunWriter } from './session-schedule-run-write.ts';
 import { neoSourcePlanRefusal } from '../../lib/neo/source-plan.ts';
 import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -27,6 +33,8 @@ import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 
 type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
   saved?: string | null;
+  scheduledTodo?: ScheduledTodoClaim;
+  routingRefusal?: string;
   todoId: string;
   draft: ResolvedNeoTodoDraft;
   now: number;
@@ -59,6 +67,26 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
     ['db', 'changes'],
     'store'
   )
+  .pipe(
+    (db: Database, input: Input, changes: ChangeRecorder) => {
+      if (!input.scheduledTodo) return { value: { input } };
+      const writer = new SessionScheduleRunWriter(db, changes);
+      const task = writer.checkTask(input.scheduledTodo, input.now);
+      if ('outcome' in task) return { reason: { ok: false, reason: task.outcome } };
+      if (!('askId' in input) || input.askId !== scheduledMatterId(task.schedule.id))
+        return { reason: { ok: false, reason: 'target_gone' } };
+      return {
+        value: {
+          input: { ...input, todoId: scheduledTodoId(task.schedule.id, task.dueAt) },
+          task: { writer, schedule: task.schedule },
+        },
+      };
+    },
+    ['db', 'input', 'changes'],
+    'result:outcome'
+  )
+  .pipe((occurrence: { input: Input }) => occurrence, 'outcome', 'occurrence')
+  .pipe((occurrence: { input: Input }) => occurrence.input, 'occurrence', 'input')
   .pipe(
     (
       db: Database,
@@ -139,7 +167,15 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       store: NeoAskTodoRepository,
       input: Input,
       plan: Plan,
-      changes: ChangeRecorder
+      changes: ChangeRecorder,
+      {
+        task,
+      }: {
+        task?: {
+          writer: SessionScheduleRunWriter;
+          schedule: Parameters<SessionScheduleRunWriter['finish']>[0]['schedule'];
+        };
+      }
     ): Receipt => {
       const { draft } = plan;
       const held = store.holdInactiveGoalStep(draft.check, input.now);
@@ -155,18 +191,37 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         plan.repo
       );
       const sessions = new NeoTodoSessionRepository(db);
-      const todo = draft.target
+      const targeted = draft.target
         ? recordNeoTodoTarget(store, sessions, inserted, draft.target, input.now)
         : inserted;
+      const todo = input.routingRefusal
+        ? (store.commitState(targeted.id, {}, input.now, {
+            state: 'failed',
+            reason: input.routingRefusal,
+          }).todo ?? targeted)
+        : targeted;
       if (draft.target) changes.notifyChange('neo_todo_sessions');
+      if (
+        task &&
+        !task.writer.finish({
+          schedule: task.schedule,
+          outcome: 'fired',
+          digest: null,
+          messageId: todo.id,
+          now: input.now,
+        })
+      )
+        throw new Error('Scheduled occurrence lost its claim');
       return {
         ok: true,
         todo,
-        ...(draft.target && draft.target.verb !== 'bind' ? { start: todo.id } : {}),
+        ...(draft.target && draft.target.verb !== 'bind' && !input.routingRefusal
+          ? { start: todo.id }
+          : {}),
         ...(draft.records?.length ? { records: draft.records } : {}),
       };
     },
-    ['db', 'store', 'input', 'outcome', 'changes'],
+    ['db', 'store', 'input', 'outcome', 'changes', 'occurrence'],
     'outcome'
   )
   .end('outcome') as (db: Database, input: Input, changes: ChangeRecorder) => Receipt;

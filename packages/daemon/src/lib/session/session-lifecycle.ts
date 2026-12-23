@@ -109,7 +109,6 @@ export interface CreateSessionParams {
   detectGit?: false;
   title?: string;
   sessionId?: string;
-  scheduledTask?: SessionCreationOptions['scheduledTask'];
   executionProjectPath?: string;
   lobbyId?: string;
   spaceId?: string;
@@ -397,7 +396,6 @@ export class SessionLifecycle {
       const options: SessionCreationOptions = {
         enforceWorkspaceOwnership: true,
         ownershipPath: baseWorkspacePath ?? undefined,
-        scheduledTask: params.scheduledTask,
       };
       if (params.exclusiveWorkspace && worktreeMetadata) {
         const folder = realpathSync.native(worktreeMetadata.worktreePath);

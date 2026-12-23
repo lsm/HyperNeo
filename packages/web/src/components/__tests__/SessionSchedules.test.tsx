@@ -163,8 +163,7 @@ describe('SessionSchedules', () => {
     });
     render(<SessionSchedules sessionId="neo:current" inline />);
     fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
-    fireEvent.click(screen.getByLabelText(/Run in a new conversation/));
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'errors' } });
+    fireEvent.click(screen.getByLabelText('Task'));
     fireEvent.input(screen.getByLabelText('Task instructions'), {
       target: { value: 'Write report' },
     });
@@ -175,9 +174,17 @@ describe('SessionSchedules', () => {
     fireEvent.click(save);
     await waitFor(() =>
       expect(saves).toMatchObject([
-        { preview: { taskReport: 'errors' }, confirmTask: true, confirmRecurring: false },
+        { preview: { task: true }, confirmTask: true, confirmRecurring: false },
       ])
     );
+  });
+
+  it('opens the existing Matter from its scheduled task title', async () => {
+    rows = [{ ...row, sourceKind: 'scheduled_task', matterId: 'scheduled-matter' }];
+    const onMatter = vi.fn();
+    render(<SessionSchedules sessionId="neo:root" inline onMatter={onMatter} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ship guide' }));
+    expect(onMatter).toHaveBeenCalledWith('scheduled-matter');
   });
 
   it.each([false, true])(

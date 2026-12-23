@@ -1,3 +1,4 @@
+import { reminderTitle } from './scheduled-task.ts';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { generateUUID } from '@hyperneo/shared';
 import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-schedule';
@@ -51,7 +52,7 @@ const Create = z.object({
 });
 const ReminderDraft = Create.pick({ note: true, cadence: true })
   .extend({
-    taskReport: z.enum(['always', 'errors', 'silent']).optional(),
+    task: z.literal(true).optional(),
     edit: z
       .object({
         scheduleId: z.string().min(1),
@@ -75,9 +76,9 @@ const ReminderDraft = Create.pick({ note: true, cadence: true })
 const PreviewFields = ReminderDraft.extend({
   title: z.string(),
   action: z.enum(['direct_reminder', 'scheduled_task']),
-  executor: z.enum(['daemon', 'session']),
-  evidence: z.enum(['notification_recorded', 'session_result']),
-  reporting: z.enum(['conversation', 'always', 'errors', 'silent']),
+  executor: z.enum(['daemon', 'todo']),
+  evidence: z.enum(['notification_recorded', 'todo_created']),
+  reporting: z.literal('conversation').optional(),
   requestId: z.string(),
   previewAt: z.number(),
   dates: z.array(z.number()).min(1).max(2),
@@ -195,12 +196,6 @@ const RunsResult = z.union([
   }),
 ]);
 
-function reminderTitle(note: string) {
-  return Array.from(note.trim().split(/[\r\n]/, 1)[0])
-    .slice(0, 60)
-    .join('');
-}
-
 export function admitScheduleCaller(caller: OperationCaller): Gate<OperationCaller> {
   return isLocalUser(caller) || caller.role === 'neo'
     ? { value: caller }
@@ -301,11 +296,11 @@ export function createSessionScheduleOperations(
     .pipe(
       async (
         owner: string,
-        { edit, taskReport }: z.infer<typeof ReminderDraft>,
+        { edit, task }: z.infer<typeof ReminderDraft>,
         caller: OperationCaller
       ): Promise<Gate<Previous>> => {
         const gateway = gatewayFor(scheduler.db);
-        if (taskReport && (edit || !isLocalUser(caller))) return fail('confirmation_required');
+        if (task && (edit || !isLocalUser(caller))) return fail('confirmation_required');
         if (edit) {
           if (!isLocalUser(caller)) return fail('confirmation_required');
           const prior = await gateway.call(sessionScheduleProgressReads, 'editable', owner, edit);
@@ -331,10 +326,10 @@ export function createSessionScheduleOperations(
           ...times,
           requestId: generateUUID(),
           title: reminderTitle(draft.note),
-          action: draft.taskReport ? 'scheduled_task' : 'direct_reminder',
-          executor: draft.taskReport ? 'session' : 'daemon',
-          evidence: draft.taskReport ? 'session_result' : 'notification_recorded',
-          reporting: draft.taskReport ?? 'conversation',
+          action: draft.task ? 'scheduled_task' : 'direct_reminder',
+          executor: draft.task ? 'todo' : 'daemon',
+          evidence: draft.task ? 'todo_created' : 'notification_recorded',
+          ...(!draft.task && { reporting: 'conversation' }),
         },
       }),
       ['input', 'outcome'],
@@ -358,7 +353,7 @@ export function createSessionScheduleOperations(
         caller: OperationCaller,
         { preview, confirmRecurring, confirmTask }: z.infer<typeof SaveReminder>
       ) => {
-        if (preview.taskReport && (!isLocalUser(caller) || !confirmTask))
+        if (preview.task && (!isLocalUser(caller) || !confirmTask))
           return fail('confirmation_required');
         if (preview.edit && !isLocalUser(caller)) return fail('confirmation_required');
         if (!canReadOwner(caller, preview.owner)) return fail('owner_changed');
@@ -393,7 +388,7 @@ export function createSessionScheduleOperations(
       (preview: z.infer<typeof ReminderPreview>) =>
         gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', {
           owner: preview.owner,
-          taskReport: preview.taskReport,
+          task: preview.task,
           requestId: preview.requestId,
           note: preview.note,
           cadence: preview.cadence,
@@ -768,7 +763,7 @@ export function createSessionScheduleOperations(
     defineOperation({
       name: 'schedule.reminder.preview',
       description:
-        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. Direct reminders use no model. Only the local user may preview a taskReport for a fresh session.',
+        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. Direct reminders use no model. Only the local user may preview a task that creates a Todo per occurrence.',
       inputSchema: ReminderDraft,
       resultSchema: z.union([
         ListFailure,
