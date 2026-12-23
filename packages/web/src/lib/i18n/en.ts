@@ -205,6 +205,8 @@ export const en = {
   'schedules.title': 'Schedules',
   'schedules.recentRuns': 'Recent runs',
   'schedules.runHistory': 'Run history',
+  'schedules.unfiredHistory': 'Triggers without a Todo',
+  'schedules.unfiredEmpty': 'No triggers without a Todo',
   'schedules.detailsFor': 'Schedule details for {title}',
   'schedules.runHistoryFor': 'Run history for {title}',
   'schedules.runsLoading': 'Loading run history…',

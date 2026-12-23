@@ -78380,6 +78380,10 @@
           "scheduleId": {
             "minLength": 1,
             "type": "string"
+          },
+          "unfiredOnly": {
+            "const": true,
+            "type": "boolean"
           }
         },
         "required": [

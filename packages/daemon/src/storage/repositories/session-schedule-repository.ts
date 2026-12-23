@@ -133,12 +133,18 @@ export class SessionScheduleRepository {
       .get(sourceKind, sourceId, since) as { fired: number; noticed: number };
   }
 
-  listRuns(scheduleId: string, limit: number, outcome: string | null = null): SessionScheduleRun[] {
+  listRuns(
+    scheduleId: string,
+    limit: number,
+    outcome: string | null = null,
+    unfiredOnly = false
+  ): SessionScheduleRun[] {
     return (
       this.db
         .prepare(`SELECT period_at, due_at, fired_at, outcome, message_id FROM session_schedule_runs
-        WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) ORDER BY id DESC LIMIT ?3`)
-        .all(scheduleId, outcome, limit) as {
+        WHERE schedule_id = ?1 AND (?2 IS NULL OR outcome = ?2) AND (NOT ?4 OR outcome <> 'fired')
+        ORDER BY id DESC LIMIT ?3`)
+        .all(scheduleId, outcome, limit, Number(unfiredOnly)) as {
         period_at: number | null;
         due_at: number | null;
         fired_at: number;

@@ -179,7 +179,7 @@ describe('SessionSchedules', () => {
     );
   });
 
-  it('opens the existing Matter and keeps task outcomes there', async () => {
+  it('opens the Matter and shows triggers that did not create a Todo', async () => {
     rows = [
       {
         ...row,
@@ -189,14 +189,26 @@ describe('SessionSchedules', () => {
         lastSkipReason: null,
       },
     ];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, schedules: rows };
+      if (name !== 'schedule.session.runs') throw new Error(name);
+      expect(input).toEqual({ scheduleId: row.id, unfiredOnly: true });
+      return {
+        ok: true,
+        runs: [
+          { firedAt: row.lastRunAt, dueAt: row.lastRunAt, outcome: 'failed', skipReason: null },
+        ],
+      };
+    });
     const onMatter = vi.fn();
     render(<SessionSchedules sessionId="neo:root" inline onMatter={onMatter} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Ship guide' }));
     expect(onMatter).toHaveBeenCalledWith('scheduled-matter');
     fireEvent.click(screen.getByRole('button', { name: 'Schedule details for Ship guide' }));
     expect(screen.getByText('Triggered')).toBeTruthy();
-    expect(screen.queryByRole('region', { name: 'Run history' })).toBeNull();
-    expect(request.mock.calls.some(([, op]) => op.name === 'schedule.session.runs')).toBe(false);
+    const history = await screen.findByRole('region', { name: 'Triggers without a Todo' });
+    expect(await within(history).findByText('Failed')).toBeTruthy();
+    expect(within(history).queryByText('Triggered')).toBeNull();
   });
 
   it.each([false, true])(

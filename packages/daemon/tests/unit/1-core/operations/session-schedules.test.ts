@@ -277,6 +277,10 @@ describe('session schedules', () => {
         )
       ).toMatchObject({ ok: true, created: false });
       expect(pending()).toEqual([{ scheduleId: row.id, runAt: next }]);
+      const byId = { scheduleId: row.id };
+      expect(await call('schedule.session.pause', byId, human)).toMatchObject({ ok: true });
+      expect(await call('schedule.session.resume', byId, human)).toMatchObject({ ok: true });
+      expect(pending()).toEqual([{ scheduleId: row.id, runAt: next }]);
       expect(scheduler.repo.listRuns(row.id, 5)).toHaveLength(1);
     } finally {
       clock.mockRestore();

@@ -202,6 +202,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'schedules.title': '定时检查',
   'schedules.recentRuns': '最近运行',
   'schedules.runHistory': '运行记录',
+  'schedules.unfiredHistory': '未创建待办的触发记录',
+  'schedules.unfiredEmpty': '没有未创建待办的触发',
   'schedules.detailsFor': '{title}的定时详情',
   'schedules.runHistoryFor': '查看{title}的运行记录',
   'schedules.runsLoading': '正在加载运行记录…',

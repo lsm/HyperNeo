@@ -66,15 +66,36 @@ describe('schedule.session.runs', () => {
     return row.nextRunAt!;
   };
   const coordinator: OperationCaller = { source: 'mcp', role: 'neo', sessionId: 'neo:root' };
-  const runs = async (scheduleId: string, limit?: number, caller = coordinator) => {
+  const runs = async (
+    scheduleId: string,
+    limit?: number,
+    caller = coordinator,
+    unfiredOnly?: true
+  ) => {
     const outcome = await invokeOperation(
       createOperationRegistry(createSessionScheduleOperations(scheduler)),
       'schedule.session.runs',
-      limit === undefined ? { scheduleId } : { scheduleId, limit },
+      { scheduleId, limit, unfiredOnly },
       caller
     );
     return outcome.kind === 'completed' ? outcome.value : outcome;
   };
+
+  test('filters successful handoffs before limiting the history', async () => {
+    const row = create('history');
+    scheduler.repo.recordRun(row, 'failed', null, now);
+    scheduler.repo.recordRun(
+      { ...row, nextRunAt: row.nextRunAt! + 60000 },
+      'fired',
+      'ordinary-todo',
+      now + 1
+    );
+    expect(await runs(row.id, 1)).toMatchObject({ ok: true, runs: [{ outcome: 'fired' }] });
+    expect(await runs(row.id, 1, coordinator, true)).toMatchObject({
+      ok: true,
+      runs: [{ outcome: 'failed' }],
+    });
+  });
 
   test('owned history requires both the current conversation and its caller', async () => {
     const reminder = (sourceId: string, createdBySession: string | null) =>

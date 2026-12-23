@@ -113,14 +113,15 @@ function groupAttempts(result: RunReply): RunGroup[] | 'error' {
 }
 
 const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
-  .input('scheduleId')
+  .input(['scheduleId', 'task'])
   .pipe(
-    (scheduleId: string) => call<RunReply>('schedule.session.runs', { scheduleId }),
-    'scheduleId',
+    (scheduleId: string, task: boolean) =>
+      call<RunReply>('schedule.session.runs', { scheduleId, ...(task && { unfiredOnly: true }) }),
+    ['scheduleId', 'task'],
     'reply'
   )
   .pipe(groupAttempts, 'reply', 'groups')
-  .endAsync('groups') as (scheduleId: string) => Promise<RunGroup[] | 'error'>;
+  .endAsync('groups') as (scheduleId: string, task: boolean) => Promise<RunGroup[] | 'error'>;
 
 function outcomeLabel(sourceKind: string, outcome: string) {
   if (outcome.startsWith('skipped_')) return t('schedules.skipped');
@@ -200,9 +201,11 @@ function ScheduleRunHistory({
 }) {
   const [state, setState] = useState<RunGroup[] | 'error' | null>(null);
   const [retry, setRetry] = useState(0);
+  const task = sourceKind === 'scheduled_task';
+  const heading = t(task ? 'schedules.unfiredHistory' : 'schedules.runHistory');
   useEffect(() => {
     let active = true;
-    void readHistory(scheduleId)
+    void readHistory(scheduleId, task)
       .then((groups) => {
         if (active) setState(groups);
       })
@@ -212,14 +215,11 @@ function ScheduleRunHistory({
     return () => {
       active = false;
     };
-  }, [scheduleId, version, retry]);
+  }, [scheduleId, task, version, retry]);
 
   return (
-    <section
-      aria-label={t('schedules.runHistory')}
-      class="mt-3 border-t border-line pt-2 text-xs text-fg-muted"
-    >
-      <h3 class="font-medium">{t('schedules.runHistory')}</h3>
+    <section aria-label={heading} class="mt-3 border-t border-line pt-2 text-xs text-fg-muted">
+      <h3 class="font-medium">{heading}</h3>
       {state === null ? (
         <p role="status" class="mt-2">
           {t('schedules.runsLoading')}
@@ -232,7 +232,7 @@ function ScheduleRunHistory({
           </button>
         </p>
       ) : state.length === 0 ? (
-        <p class="mt-2">{t('schedules.runsEmpty')}</p>
+        <p class="mt-2">{t(task ? 'schedules.unfiredEmpty' : 'schedules.runsEmpty')}</p>
       ) : (
         <ol class="mt-1 divide-y divide-line">
           {state.map((group, index) => (
@@ -757,14 +757,12 @@ function ScheduleStrip({
                               )}
                             </button>
                           )}
-                          {row.sourceKind !== 'scheduled_task' && (
-                            <ScheduleRunHistory
-                              sourceKind={row.sourceKind}
-                              key={row.id}
-                              scheduleId={row.id}
-                              version={version}
-                            />
-                          )}
+                          <ScheduleRunHistory
+                            sourceKind={row.sourceKind}
+                            key={row.id}
+                            scheduleId={row.id}
+                            version={version}
+                          />
                         </>
                       )}
                     </li>

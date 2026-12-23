@@ -84,11 +84,13 @@ class SessionScheduleProgress {
     };
   }
 
-  runs(id: string, limit: number) {
+  runs(id: string, limit: number, unfiredOnly?: true) {
     const { schedule, ...access } = this.access(id);
     return {
       ...access,
-      history: schedule ? new SessionScheduleRepository(this.db).listRuns(id, limit) : null,
+      history: schedule
+        ? new SessionScheduleRepository(this.db).listRuns(id, limit, null, unfiredOnly)
+        : null,
     };
   }
 

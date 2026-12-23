@@ -143,7 +143,10 @@ const EndReminder = ById.extend({
   pendingJobId: z.string().nullable(),
 });
 const Resume = ById.extend({ confirmOverdueAt: z.number().int().optional() });
-const Runs = ById.extend({ limit: z.number().int().min(1).max(500).default(100) });
+const Runs = ById.extend({
+  limit: z.number().int().min(1).max(500).default(100),
+  unfiredOnly: z.literal(true).optional(),
+});
 
 const ScheduleShape = z.object({ id: z.string(), status: z.string() }).passthrough();
 const ScheduleResult = z.union([
@@ -569,7 +572,8 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
           sessionScheduleProgressReads,
           'runs',
           input.scheduleId,
-          input.limit
+          input.limit,
+          input.unfiredOnly
         ),
       'input',
       'snapshot'
