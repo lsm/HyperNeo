@@ -4,6 +4,22 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.75.0] - 2026-12-23
+
+### Desktop
+- The macOS driver moves to 0.84.1 (#14511).
+- A click at a point in an unnamed text view is sent instead of refused (#14503).
+- An expired approval now says it expired rather than blaming a page change (#14501).
+
+### Scheduled
+- Scheduled is limited to reminders and Todos, with a simpler list and details (#14496, #14499, #14506).
+
+### Devices, delivery and fixes
+- Relay v1 pairs are saved and phone sessions run on the Relay SDK (#14490).
+- Queued follow-ups to a busy worker are delivered seconds apart, not a minute apart (#14494).
+- A staged worker question survives the end of its turn (#14497).
+- A periodic delivery check no longer reads the database on the main thread (#14507).
+
 ## [0.74.0] - 2026-12-22
 
 ### Desktop
