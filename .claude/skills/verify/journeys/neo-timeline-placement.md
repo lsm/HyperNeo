@@ -20,6 +20,6 @@ done
 ```
 
 Check both logs for 56 asks, 55 publications, 14 answers and one notice.
-Confirm the open question stays at the end and the wake remains under Scheduled.
+Confirm the open question stays at the end and the wake stays out of the chat and Scheduled.
 Inspect any differences for clock changes or spinner frames. Both reports must
 show timeline reads and zero legacy reads.

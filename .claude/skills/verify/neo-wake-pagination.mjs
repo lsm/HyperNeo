@@ -38,7 +38,8 @@ const observed=[];
   assert(Math.abs(after.y-before.y)<2,`Load earlier moved retained reply by ${after.y-before.y}px`);
   if (width < 1120) await page.getByRole('button', { name: /^Your work(?:,.*)?$/ }).click();
   await page.getByRole('button', { name: 'Scheduled', exact: true }).click();
-  await wake.waitFor({ state: 'visible' });
+  await page.locator('#neo-preview-work-panel [data-session-schedules]').waitFor();
+  assert.equal(await wake.count(), 0);
  }
 return observed;
 }

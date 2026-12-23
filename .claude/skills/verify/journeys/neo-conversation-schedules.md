@@ -14,7 +14,7 @@ finally and the wrapper preserves evidence before deleting synthetic data.
 
 The browser checks 1280px desktop and 390px touch layouts. The human request and
 Neo reply stay in chat. Neither scheduled rows nor schedule controls appear in
-chat. The existing work panel contains completed and running schedule rows;
-settlement text is invisible until more and hidden again after less. Inspect
-conversation-1280.png and conversation-390.png alongside browser.json. This does
-not verify native iOS or live deployment.
+chat. The Scheduled tab shows the schedule list and keeps wake bookkeeping and
+internal settlement text hidden. Inspect conversation-1280.png and
+conversation-390.png alongside browser.json. This does not verify native iOS or
+live deployment.

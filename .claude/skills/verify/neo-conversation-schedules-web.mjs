@@ -26,17 +26,11 @@ try {
       if (width === 390) await page.getByRole('button', { name: /^Your work(?:,.*)?$/ }).click();
       assert.equal(await panel.locator('[data-wake]').count(), 0);
       await panel.getByRole('button', { name: 'Scheduled', exact: true }).click();
-      const completed = panel.locator(`[data-wake="${fixture.wake}"]`);
-      await completed.waitFor({ state: 'visible' });
-      assert.match(await completed.locator('[data-wake-summary]').innerText(), /Completed/);
-      assert.match(await panel.locator(`[data-wake="${fixture.active}"]`).innerText(), /Running/);
-      assert.equal(await page.getByText(fixture.internal, { exact: true }).isVisible(), false);
-      await completed.locator('summary').click();
-      assert.equal(await completed.getByText(fixture.internal, { exact: true }).isVisible(), true);
-      await completed.locator('summary').click();
-      assert.equal(await page.getByText(fixture.internal, { exact: true }).isVisible(), false);
+      await panel.locator('[data-session-schedules]').waitFor();
+      assert.equal(await panel.locator('[data-wake]').count(), 0);
+      assert.equal(await page.getByText(fixture.internal, { exact: true }).count(), 0);
       await page.screenshot({ path: `${evidence}/conversation-${width}.png`, fullPage: true });
-      observations.push({ width, chatWakes: 0, panelWakes: await panel.locator('[data-wake]').count(), replyCount: 1, settlementOnlyInDetails: true });
+      observations.push({ width, chatWakes: 0, panelWakes: await panel.locator('[data-wake]').count(), replyCount: 1, settlementHidden: true });
     } catch (error) {
       writeFileSync(`${evidence}/browser-failure.txt`, await page.locator('body').innerText());
       await page.screenshot({ path: `${evidence}/browser-failure.png`, fullPage: true });
