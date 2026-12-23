@@ -224,6 +224,10 @@ pub(crate) struct Control {
 }
 
 /// The guardian ships as its own helper app so privacy settings show its name and icon.
+pub(crate) fn revoke_all_app_access() -> std::result::Result<(), String> {
+    grants::revoke_all()
+}
+
 pub(crate) fn locked_use_guardian(driver: &Path) -> PathBuf {
     driver
         .parent()

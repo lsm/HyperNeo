@@ -30,6 +30,8 @@ For Command Code balances, check [partial credit replies](journeys/command-code-
 
 For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
 
+For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
+
 For a desktop todo the human asked for directly, check [no approval card](journeys/desktop-direct-instruction.md).
 For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
 For a site added during the work, check [the site card](journeys/desktop-site-card.md).

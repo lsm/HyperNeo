@@ -64,5 +64,10 @@
   finish.addEventListener('click', function () {
     act('finish_desktop_setup');
   });
+  document.getElementById('revoke-all-apps').addEventListener('click', function () {
+    act('revoke_all_app_access').then(function () {
+      if (!message.textContent) message.textContent = 'All-apps access revoked.';
+    });
+  });
   refresh();
 })();

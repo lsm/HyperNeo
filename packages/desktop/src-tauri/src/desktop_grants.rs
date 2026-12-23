@@ -145,6 +145,13 @@ fn write_grant(account: &str, value: &str, keep: bool) -> Result<(), String> {
     result.map_err(|error| format!("grant_store_refused: {}", error.code()))
 }
 
+pub(super) fn revoke_all() -> Result<(), String> {
+    match write_grant(WILDCARD, WILDCARD, false) {
+        Err(error) if error.ends_with(&NOT_FOUND.to_string()) => Ok(()),
+        other => other,
+    }
+}
+
 #[cfg(test)]
 pub(super) fn record(
     bundle_id: &str,
@@ -196,9 +203,9 @@ fn dialog_text(app_name: &str, class: &str, wildcard: bool) -> Option<String> {
     };
     if wildcard {
         text.push_str(if zh {
-            "\n\n允许所有应用：其他应用也不再问；终端、编辑器、密码类应用和系统设置除外。"
+            "\n\n允许所有非敏感应用：其他应用也不再问；终端、编辑器、密码类应用和系统设置除外。"
         } else {
-            "\n\nAllow all apps covers other apps too, except terminals, editors, password apps and System Settings."
+            "\n\nAllow all non-sensitive apps covers other apps too, except terminals, editors, password apps and System Settings."
         });
     }
     Some(text)
@@ -238,17 +245,22 @@ fn prepare_alert(alert: &NSAlert, app_name: &str, message: &str, wildcard: bool)
     };
     alert.setMessageText(&NSString::from_str(&title));
     alert.setInformativeText(&NSString::from_str(message));
-    let allow = if zh {
-        format!("允许 {app_name}")
-    } else {
-        format!("Allow {app_name}")
-    };
-    alert.addButtonWithTitle(&NSString::from_str(&allow));
     if wildcard {
         alert.addButtonWithTitle(&NSString::from_str(if zh {
-            "允许所有应用"
+            "允许所有非敏感应用"
         } else {
-            "Allow all apps"
+            "Allow all non-sensitive apps"
+        }));
+        alert.addButtonWithTitle(&NSString::from_str(if zh {
+            "仅此应用"
+        } else {
+            "Only this app"
+        }));
+    } else {
+        alert.addButtonWithTitle(&NSString::from_str(&if zh {
+            format!("允许 {app_name}")
+        } else {
+            format!("Allow {app_name}")
         }));
     }
     alert
@@ -358,10 +370,12 @@ fn owner_allows(bundle_id: &str, requirement: &str, class: &str) -> Option<Owner
             #[allow(deprecated)]
             NSApplication::sharedApplication(mtm).activateIgnoringOtherApps(true);
             let response = alert.runModal();
-            Some(if response == NSAlertFirstButtonReturn {
-                OwnerAnswer::App
-            } else if wildcard && response == NSAlertSecondButtonReturn {
+            Some(if wildcard && response == NSAlertFirstButtonReturn {
                 OwnerAnswer::AllApps
+            } else if response == NSAlertFirstButtonReturn
+                || (wildcard && response == NSAlertSecondButtonReturn)
+            {
+                OwnerAnswer::App
             } else {
                 OwnerAnswer::Declined
             })
