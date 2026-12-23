@@ -187,37 +187,6 @@ function ScheduleRunHistory({
   );
 }
 
-const readSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI)
-  .input(['sessionId', 'owned'])
-  .pipe(
-    (sessionId: string, owned: boolean) => ({
-      target: { adapter: 'hyperneo', id: sessionId },
-      ...(owned && { scope: 'owner' }),
-    }),
-    ['sessionId', 'owned'],
-    'request'
-  )
-  .pipe(
-    (request: unknown) => call<SessionScheduleListResult>('schedule.session.list', request),
-    'request',
-    'result'
-  )
-  .pipe(
-    (result: SessionScheduleListResult, owned: boolean) => {
-      if (!result.ok) throw new Error(result.reason);
-      return { schedules: result.schedules, targetOnly: owned && result.scope !== 'owner' };
-    },
-    ['result', 'owned'],
-    'view'
-  )
-  .endAsync('view') as (
-  sessionId: string,
-  owned: boolean
-) => Promise<{
-  schedules: SessionScheduleView[];
-  targetOnly: boolean;
-}>;
-
 type ChangeResult = { ok: boolean; reason?: string };
 type Confirmation = { row: SessionScheduleView; at: number | 'end' };
 
@@ -287,6 +256,62 @@ function statusSection(row: SessionScheduleView): Section {
   return row.status === 'paused' ? 'paused' : 'upcoming';
 }
 
+function scheduleRefresh(result: SessionScheduleListResult, owned: boolean) {
+  if (!result.ok) throw new Error(result.reason);
+  const { schedules } = result;
+  const targetOnly = owned && result.scope !== 'owner';
+  return {
+    schedules,
+    targetOnly,
+    keepConfirmation(current: Confirmation | null): Confirmation | null {
+      if (!current) return null;
+      const row = schedules.find((item) => item.id === current.row.id);
+      if (!row || row.updatedAt !== current.row.updatedAt) return null;
+      const valid =
+        current.at === 'end'
+          ? !targetOnly &&
+            canEnd(row) &&
+            row.status === current.row.status &&
+            row.pendingJobId === current.row.pendingJobId
+          : row.status === 'paused' && row.cadence.kind === 'once' && row.cadence.at === current.at;
+      return valid ? current : null;
+    },
+    sectionFor(history: string | null) {
+      const row = schedules.find((item) => item.id === history);
+      return row && statusSection(row);
+    },
+  };
+}
+
+type ScheduleRefresh = ReturnType<typeof scheduleRefresh>;
+
+const refreshSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI)
+  .input(['sessionId', 'owned', 'publish'])
+  .pipe(
+    (sessionId: string, owned: boolean) => ({
+      target: { adapter: 'hyperneo', id: sessionId },
+      ...(owned && { scope: 'owner' }),
+    }),
+    ['sessionId', 'owned'],
+    'request'
+  )
+  .pipe(
+    (request: unknown) => call<SessionScheduleListResult>('schedule.session.list', request),
+    'request',
+    'result'
+  )
+  .pipe(scheduleRefresh, ['result', 'owned'], 'view')
+  .pipe(
+    (view: ScheduleRefresh, publish: (value: ScheduleRefresh) => void) => publish(view),
+    ['view', 'publish'],
+    'published'
+  )
+  .endAsync('published') as (
+  sessionId: string,
+  owned: boolean,
+  publish: (value: ScheduleRefresh) => void
+) => Promise<void>;
+
 function scheduleSections(rows: SessionScheduleView[]) {
   return order.flatMap((key) => {
     const items = rows.filter((row) => statusSection(row) === key);
@@ -336,44 +361,24 @@ function ScheduleStrip({
       }),
     []
   );
-  const refresh = useActivityRefresh({
+  const refresh = useActivityRefresh<ScheduleRefresh>({
     kind: 'schedule',
     scope: connected ? String(epoch.current) : 'offline',
     match: (mark) =>
       mark.kind === 'schedule.changed' &&
       ((owned && mark.ownerSessionId === sessionId) ||
         (mark.target.adapter === 'hyperneo' && mark.target.id === sessionId)),
-    read: async () => {
-      if (!connected) return null;
+    run: async (publish) => {
+      if (!connected) return;
       setLoading(true);
       setError('');
-      return readSchedules(sessionId, owned);
+      await refreshSchedules(sessionId, owned, publish);
     },
-    apply: (result) => {
-      if (!result) return;
-      const { schedules, targetOnly } = result;
+    apply: ({ schedules, targetOnly, keepConfirmation, sectionFor }) => {
       setFresh(true);
       setTargetOnly(targetOnly);
-      setConfirmation((current) =>
-        current &&
-        schedules.some(
-          (item) =>
-            item.id === current.row.id &&
-            item.updatedAt === current.row.updatedAt &&
-            (current.at === 'end'
-              ? !targetOnly &&
-                canEnd(item) &&
-                item.status === current.row.status &&
-                item.pendingJobId === current.row.pendingJobId
-              : item.status === 'paused' &&
-                item.cadence.kind === 'once' &&
-                item.cadence.at === current.at)
-        )
-          ? current
-          : null
-      );
-      const current = schedules.find((row) => row.id === history);
-      const key = current && statusSection(current);
+      setConfirmation(keepConfirmation);
+      const key = sectionFor(history);
       if (key === 'paused' || key === 'finished') {
         setExpanded((prev) => ({ ...prev, [key]: true }));
       }
