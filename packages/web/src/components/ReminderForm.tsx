@@ -46,7 +46,7 @@ type Preview = {
 type Reply =
   | { ok: false; reason: string }
   | { ok: true; preview: Preview }
-  | { ok: true; created: boolean; schedule: SessionSchedule };
+  | { ok: true; schedule: SessionSchedule };
 function prepare({ owner, data, daily, task, row }: Draft, preview: Preview | null) {
   if (preview)
     return {
@@ -102,7 +102,7 @@ type Props = {
   row?: SessionSchedule;
   owner: string;
   disabled: boolean;
-  onSaved: (created: SessionSchedule | null) => void;
+  onSaved: () => void;
 };
 export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
   const [task, setTask] = useState(false);
@@ -159,7 +159,7 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
         else setPreview(result.preview);
       } else {
         close();
-        onSaved(result.created ? result.schedule : null);
+        onSaved();
       }
     } catch {
       setError(t('schedules.retryReminder'));
