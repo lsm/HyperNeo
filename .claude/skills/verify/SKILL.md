@@ -43,6 +43,8 @@ For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-
 
 For desktop action placement, check [worker report validation](journeys/worker-report-action.md).
 
+For a question relayed after the worker stopped, check [the ended turn relay](journeys/worker-question-turn-end.md).
+
 For combined delete approvals, check the [client confirmation](journeys/combined-approval-clients.md)
 and the [exact dialog journey](journeys/worker-delete-dialog.md).
 
