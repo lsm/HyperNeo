@@ -771,7 +771,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.session.runs',
       description:
-        "List a session schedule's newest runs first (limit, default 100): due time, fired time, outcome, skip reason and the message id when one was sent.",
+        "List a schedule's newest runs first (limit defaults to 100). Set unfiredOnly to true to omit fired runs before applying the limit. Each row includes due time, fired time, outcome, skip reason and any recorded message or Todo ID.",
       inputSchema: Runs,
       resultSchema: RunsResult,
       policy: policy('read'),
