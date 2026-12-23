@@ -187,7 +187,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
-  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion', 'saved'])
+  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion'])
   .pipe(
     (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string) => {
       const todo = store.getTodo(id);
@@ -253,8 +253,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
   id: string,
   now: number,
   trackerHold: string | null,
-  promotion?: StartPromotion,
-  saved?: string | null
+  promotion?: StartPromotion
 ) => Claim;
 
 class NeoTodoRunnerState {
@@ -297,15 +296,9 @@ class NeoTodoRunnerState {
       changed: this.changed,
     };
   }
-  claim(
-    id: string,
-    now: number,
-    trackerHold: string | null = null,
-    promotion?: StartPromotion,
-    saved: string | null = null
-  ) {
+  claim(id: string, now: number, trackerHold: string | null = null, promotion?: StartPromotion) {
     return {
-      ...claim(this.store, this.sessions, id, now, trackerHold, promotion, saved),
+      ...claim(this.store, this.sessions, id, now, trackerHold, promotion),
       changed: this.changed,
     };
   }
