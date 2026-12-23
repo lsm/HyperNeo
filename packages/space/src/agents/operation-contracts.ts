@@ -1,13 +1,13 @@
-import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
+import { ThinkingLevelSchema } from '../../../daemon/src/lib/operations/thinking-level-schema.ts';
 import { type Session, type SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { z } from 'zod';
 import type {
   OperationCaller,
   OperationCallerRole,
   OperationPolicy,
-} from '../operations/registry.ts';
-import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
-import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+} from '../../../daemon/src/lib/operations/registry.ts';
+import { resolveSessionSpaceId } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
+import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
 
 export const AgentStatusSchema = z.enum(['active', 'paused', 'disabled', 'archived']);
 

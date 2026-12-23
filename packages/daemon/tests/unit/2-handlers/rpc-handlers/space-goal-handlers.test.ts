@@ -21,7 +21,7 @@ import { createTriggerGoalTaskOperation } from '../../../../../space/src/goals/g
 import { createListGoalEventsOperation } from '../../../../../space/src/goals/list-goal-events-operation.ts';
 import { createUpdateGoalOperation } from '../../../../../space/src/goals/update-goal-operation.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
-import { createSetGoalOwnerOperation } from '../../../../src/lib/agents/assign-agent-operation.ts';
+import { createSetGoalOwnerOperation } from '../../../../../space/src/agents/assign-agent-operation.ts';
 
 const SPACE_ID = 'space-1';
 const GOAL_ID = 'goal-1';

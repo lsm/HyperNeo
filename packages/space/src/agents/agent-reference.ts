@@ -1,8 +1,11 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
-import { defineOperation } from '../operations/registry.ts';
-import { AgentReferenceSchema, type AgentReference } from '../messaging/agent-reference-schema.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { defineOperation } from '../../../daemon/src/lib/operations/registry.ts';
+import {
+  AgentReferenceSchema,
+  type AgentReference,
+} from '../../../daemon/src/lib/messaging/agent-reference-schema.ts';
 
 export interface ReferenceSpace {
   id: string;

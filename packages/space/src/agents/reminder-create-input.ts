@@ -1,5 +1,8 @@
 import type { CreateSpaceLongHorizonAgentReminderParams } from '@hyperneo/shared';
-import { getNextRunAt, isValidCronExpression } from '../scheduler/cron-utils.ts';
+import {
+  getNextRunAt,
+  isValidCronExpression,
+} from '../../../daemon/src/lib/scheduler/cron-utils.ts';
 
 export interface AgentReminderCreateInput {
   spaceId: string;

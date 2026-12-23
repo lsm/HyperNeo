@@ -1,4 +1,4 @@
-import { Logger } from '../logger';
+import { Logger } from '../../../daemon/src/lib/logger';
 import { reconcileInactivityClaim } from './inactivity-claim-reconciliation';
 import type {
   InactivityNagDeliveryOutcome,
