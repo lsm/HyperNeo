@@ -103,6 +103,15 @@ try {
   open('empty-ask');
   open('live-ask', false, true);
   open('card-ask', true);
+  open('goal-ask');
+  const goalStep = service!.todos.addTodo(
+    'goal-step',
+    'goal-ask',
+    { title: 'First step', doneWhen: 'Merged', check: null, instruction: null, named: null },
+    at
+  );
+  service!.todos.updateTodo(goalStep, { state: 'done', evidence: 'Merged' }, at);
+  await service!.todos.editMatter({ id: 'goal-ask', sessionId: root }, 'done_when', '100 users', at);
   const step = service!.todos.addTodo(
     'step',
     'finished-ask',
@@ -133,7 +142,7 @@ try {
         consumedSeq,
         kind === 'result' ? 1 : 0
       );
-  for (const askId of ['finished-ask', 'empty-ask', 'live-ask', 'card-ask']) {
+  for (const askId of ['finished-ask', 'empty-ask', 'live-ask', 'card-ask', 'goal-ask']) {
     sdk('user', wakeUuid(askId), 10 + seq);
     sdk('result', `result-${askId}`, 20 + seq);
   }
@@ -156,6 +165,11 @@ try {
   assert.equal(rows['empty-ask']!.status, 'open', 'an ask that never had a todo stays open');
   assert.equal(rows['live-ask']!.status, 'open', 'a live todo keeps the ask open');
   assert.equal(rows['card-ask']!.status, 'open', 'an open card keeps the ask open');
+  assert.equal(rows['goal-ask']!.status, 'open', 'a goal is never settled by itself');
+  assert.deepEqual(
+    service.todos.listStalledMatters(null, false, 'finished').map(({ id, doneWhen }) => ({ id, doneWhen })),
+    [{ id: 'goal-ask', doneWhen: '100 users' }]
+  );
   evidence.passed = true;
 } catch (error) {
   evidence.error = String(error);

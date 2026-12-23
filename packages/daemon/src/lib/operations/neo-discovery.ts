@@ -38,6 +38,7 @@ export const NEO_RARE_OPERATION_NAMES = [
   'message.status',
   'microsoft.accounts',
   'neo.matter.doneTodos',
+  'neo.matter.doneWhen',
   'neo.matter.history',
   'neo.coding.assign',
   'neo.coding.merge.human',

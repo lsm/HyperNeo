@@ -6,7 +6,8 @@ export type NeoTurnEntry = Pick<NeoTodo, 'id' | 'title'> & {
   detail?: string;
 } & (
     | { reason: NeoStepReason }
-    | { reason: 'ask_finished' | 'follow_up_missing'; askId: string }
+    | { reason: 'ask_finished'; askId: string; doneWhen?: string }
+    | { reason: 'follow_up_missing'; askId: string }
     | { reason: 'message_unanswered'; sessionId: string }
   );
 export type NeoTurnTold = { id: string; since: number; times: number };
@@ -84,7 +85,9 @@ export function renderNeoTurnEntry(item: NeoTurnEntry): string {
         : 'Todo';
   const action =
     item.reason === 'ask_finished'
-      ? ', write the outcome with neo.matter.settle or add the next todo'
+      ? item.doneWhen
+        ? `. It is a goal, done when: ${item.doneWhen}\nYour job is to bring this goal closer. Read its results so far, then add the todo that moves it forward most. If something failed or is stuck, find another way and have an agent do it. Before you ask the human anything, use memory.search for how they want such work done; what they leave to agents, an agent does. Once the goal is met, show them the evidence and settle after they agree`
+        : ', write the outcome with neo.matter.settle or add the next todo'
       : item.reason === 'follow_up_missing' && !item.detail
         ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`
         : '';

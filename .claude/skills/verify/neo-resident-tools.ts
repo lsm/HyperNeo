@@ -98,7 +98,7 @@ try {
     const oldList = await invoke('operations.list', { prefix: 'neo.ask', all: true });
     assert.deepEqual(oldList.value, { total: 0, names: [], next: null });
     const matterList = await invoke('operations.list', { prefix: 'neo.matter' });
-    assert.deepEqual(matterList.value, { total: 2, names: ['neo.matter.doneTodos', 'neo.matter.history'], next: null });
+    assert.deepEqual(matterList.value, { total: 3, names: ['neo.matter.doneTodos', 'neo.matter.doneWhen', 'neo.matter.history'], next: null });
     evidence.push({ opened, read, oldList, matterList, refusedLegacyCalls: verbs.length });
     const index = await invoke('operations.list', {});
     assert.deepEqual(await invoke('operations.list', { all: true }), index);

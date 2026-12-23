@@ -240,7 +240,7 @@ describe('immutable human settings proposals', () => {
   test.each([undefined, false])(
     'a settings card stands alone and holds no other work (hold=%s)',
     async (hold) => {
-      await service.todos.setMatterTopic(service.todos.getMatter('ask')!, 'Research', 2);
+      await service.todos.editMatter(service.todos.getMatter('ask')!, 'topic', 'Research', 2);
       service.todos.addTodo(
         'work',
         'ask',

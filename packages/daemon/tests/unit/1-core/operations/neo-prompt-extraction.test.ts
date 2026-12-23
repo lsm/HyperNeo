@@ -66,6 +66,7 @@ const extractedToolDescriptions = {
     'neo.matter.propose',
     'neo.matter.outcome',
     'neo.matter.topic',
+    'neo.matter.doneWhen',
     'neo.matter.settle',
     'neo.topic.merge',
   ],

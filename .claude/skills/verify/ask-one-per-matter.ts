@@ -218,7 +218,7 @@ try {
       assert.equal(raced.reason, 'ask_settled: this ask is done.');
       assert.equal(mainTopicWrites, 0, 'Edit the topic in the worker');
       gateway.call = (async (...args) => {
-        if (args[1] === 'commitMatterTopic') {
+        if (args[1] === 'commitMatterEdit') {
           db.prepare("UPDATE neo_matters SET session_id = 'other' WHERE id = ?").run(matter.id);
         }
         return send(...args);

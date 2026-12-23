@@ -4,6 +4,7 @@ export type NeoMatterLifecycleFacts = {
   hasOpenChild: number;
   sessionStatus: string | null;
   goalStatus: string | null;
+  doneWhen: string | null;
   updatedAt: number;
 };
 
@@ -30,6 +31,7 @@ export function decideNeoMatterLifecycle(facts: NeoMatterLifecycleFacts, scan?: 
   return {
     settlementCandidate:
       !outstanding &&
+      facts.doneWhen === null &&
       todoStates.length > 0 &&
       !inProgress &&
       !blocked &&

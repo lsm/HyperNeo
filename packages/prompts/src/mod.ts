@@ -244,6 +244,7 @@ import mdToolMatterDoneTodos from './neo/tools/neo.matter.doneTodos.md' with { t
 import mdToolMatterRead from './neo/tools/neo.matter.read.md' with { type: 'text' };
 import mdToolMatterPropose from './neo/tools/neo.matter.propose.md' with { type: 'text' };
 import mdToolMatterOutcome from './neo/tools/neo.matter.outcome.md' with { type: 'text' };
+import mdToolMatterDoneWhen from './neo/tools/neo.matter.doneWhen.md' with { type: 'text' };
 import mdToolMatterTopic from './neo/tools/neo.matter.topic.md' with { type: 'text' };
 import mdToolMatterSettle from './neo/tools/neo.matter.settle.md' with { type: 'text' };
 import mdToolTopicMerge from './neo/tools/neo.topic.merge.md' with { type: 'text' };
@@ -781,6 +782,7 @@ export const NEO_TOOL_DESCRIPTIONS: Readonly<Record<string, string>> = Object.fr
     'neo/tools/neo.matter.read.md': mdToolMatterRead,
     'neo/tools/neo.matter.propose.md': mdToolMatterPropose,
     'neo/tools/neo.matter.outcome.md': mdToolMatterOutcome,
+    'neo/tools/neo.matter.doneWhen.md': mdToolMatterDoneWhen,
     'neo/tools/neo.matter.topic.md': mdToolMatterTopic,
     'neo/tools/neo.matter.settle.md': mdToolMatterSettle,
     'neo/tools/neo.topic.merge.md': mdToolTopicMerge,

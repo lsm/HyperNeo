@@ -346,6 +346,7 @@ export function requireNeoMatterTurnedSettle(
   current: TurnedSnapshot | Rejection
 ): { value: TurnedSnapshot } | { reason: Rejection } {
   if ('ok' in current) return { reason: current };
+  if (current.matter.doneWhen) return { reason: { ok: false, reason: 'goal_open' } };
   if (!current.todos.length) return { reason: { ok: false, reason: 'todos_empty' } };
   if (current.todos.some((todo) => ['todo', 'doing', 'blocked'].includes(todo.state)))
     return { reason: { ok: false, reason: 'todos_live' } };

@@ -169,6 +169,7 @@ describe('the Neo attention sweep', () => {
                   {
                     id: ask.id,
                     title: ask.title,
+                    doneWhen: null,
                     since: T0 + HOUR,
                     updatedAt: T0 + HOUR,
                     sessionId: ROOT,
@@ -180,6 +181,17 @@ describe('the Neo attention sweep', () => {
         )
       ).toEqual(expected);
     });
+  });
+
+  test('a goal whose todos finished asks for the next step toward doneWhen', async () => {
+    store.updateTodo(add('first'), { state: 'done', finishedAt: T0 }, T0);
+    await store.editMatter({ id: 'ask-1', sessionId: ROOT }, 'done_when', '100 users', T0);
+    await sweep(T0 + 10 * 60_000);
+    expect(wakes()).toEqual([
+      expect.stringMatching(
+        /done when: 100 users\n.*add the todo that moves it forward most.*memory\.search/
+      ),
+    ]);
   });
 
   test('a failed todo with an idle worker is one message to Neo', async () => {

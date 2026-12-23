@@ -19,6 +19,7 @@ existing `ask_settled` receipt.
 After button approval, repeating the proposal returns the same matter. Seed a
 synthetic focused session link and record its outcome through `neo.matter.outcome`.
 The matter read RPC returns the recorded outcome on the open matter across restart.
+It also returns the `doneWhen` set through `neo.matter.doneWhen`.
 
 On the WebSocket, `neo.snapshot` keeps its topic fields. The `neo.matter.*` readers return the recorded topic, completed todo and
 history. Repeat these reads after restarting
