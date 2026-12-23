@@ -167,8 +167,8 @@ try {
   assert.equal(rows['card-ask']!.status, 'open', 'an open card keeps the ask open');
   assert.equal(rows['goal-ask']!.status, 'open', 'a goal is never settled by itself');
   assert.deepEqual(
-    service.todos.listStalledMatters(null, false, 'finished').map(({ id, doneWhen }) => ({ id, doneWhen })),
-    [{ id: 'goal-ask', doneWhen: '100 users' }]
+    service.todos.listStalledMatters(null, false, 'finished').map(({ id }) => id),
+    ['goal-ask']
   );
   evidence.passed = true;
 } catch (error) {

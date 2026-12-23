@@ -147,6 +147,7 @@ describe('the Neo attention round and one-day card', () => {
         })),
       now: () => Date.now(),
       named: () => {},
+      goalRounds: { running: () => false, start: async () => {} },
       clone: {
         state: () => ({ running: false, held: new Set(), free: () => true }),
         start: async ({ text }) => started.resolve(text),
@@ -186,6 +187,7 @@ describe('the Neo attention round and one-day card', () => {
       held: async () => [],
       now: () => T0,
       named: () => {},
+      goalRounds: { running: () => false, start: async () => {} },
       clone: {
         state: () => ({ running: false, held: new Set(), free: () => true }),
         start: async () => {},
@@ -224,6 +226,7 @@ describe('the Neo attention round and one-day card', () => {
       held: async () => [],
       now: () => T0 + 10 * MINUTE,
       named: () => {},
+      goalRounds: { running: () => false, start: async () => {} },
       clone: {
         state: () => ({ running: false, held: new Set(), free: () => true }),
         start: async () => {},

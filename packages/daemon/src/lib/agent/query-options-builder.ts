@@ -61,6 +61,7 @@ import { neoReadAccess } from '../neo/read-access.ts';
 import { neoSecretReadRules } from '../neo/secret-read-rules.ts';
 import { neoHelperTools, neoReadTools } from '../neo/session-config.ts';
 import {
+  isNeoHelper,
   NEO_NIGHTLY_PREFIX,
   neoCloneParent,
   neoCompactionView,
@@ -1414,7 +1415,7 @@ export class QueryOptionsBuilder {
   }
 
   private isNeoHelper(session: Session = this.ctx.session): boolean {
-    return !!neoCloneParent(this.ctx.db, session.id);
+    return isNeoHelper({ cloneSessionId: session.id }) && !!neoCloneParent(this.ctx.db, session.id);
   }
 
   private async getSDKCliPath(): Promise<string | undefined> {

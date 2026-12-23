@@ -169,7 +169,6 @@ describe('the Neo attention sweep', () => {
                   {
                     id: ask.id,
                     title: ask.title,
-                    doneWhen: null,
                     since: T0 + HOUR,
                     updatedAt: T0 + HOUR,
                     sessionId: ROOT,
@@ -183,15 +182,70 @@ describe('the Neo attention sweep', () => {
     });
   });
 
-  test('a goal whose todos finished asks for the next step toward doneWhen', async () => {
-    store.updateTodo(add('first'), { state: 'done', finishedAt: T0 }, T0);
-    await store.editMatter({ id: 'ask-1', sessionId: ROOT }, 'done_when', '100 users', T0);
-    await sweep(T0 + 10 * 60_000);
-    expect(wakes()).toEqual([
-      expect.stringMatching(
-        /done when: 100 users\n.*add the todo that moves it forward most.*memory\.search/
-      ),
-    ]);
+  describe('goals', () => {
+    const goal = async (id: string) => {
+      if (id !== 'ask-1')
+        store.openMatter({
+          id,
+          title: id,
+          request: id,
+          sessionId: ROOT,
+          projectId: null,
+          originMessageId: null,
+          createdAt: T0,
+        });
+      const todo = store.addTodo(`${id}-step`, id, draft, T0);
+      store.updateTodo(todo, { state: 'done', finishedAt: T0 }, T0);
+      await store.editMatter({ id, sessionId: ROOT }, 'done_when', `${id} has 100 users`, T0);
+    };
+
+    test('each finished goal gets its own round at once', async () => {
+      await goal('ask-1');
+      await goal('ask-2');
+      await sweep(T0 + 1);
+      expect(sweep.goals.rounds).toEqual([
+        { goalId: 'ask-1', text: expect.stringContaining('done when: ask-1 has 100 users') },
+        { goalId: 'ask-2', text: expect.stringContaining('done when: ask-2 has 100 users') },
+      ]);
+      expect(sweep.goals.rounds[0].text).not.toContain('ask-2');
+    });
+
+    test('a round that left no next step is retried, but not while it still runs', async () => {
+      await goal('ask-1');
+      await sweep(T0 + 1);
+      await sweep(T0 + HOUR / 4);
+      expect(sweep.goals.rounds).toHaveLength(1);
+      sweep.goals.running.add('ask-1');
+      await sweep(T0 + HOUR);
+      expect(sweep.goals.rounds).toHaveLength(1);
+      sweep.goals.running.clear();
+      await sweep(T0 + HOUR);
+      expect(sweep.goals.rounds).toHaveLength(2);
+    });
+
+    test('an open card holds the goal and its answer starts the next round', async () => {
+      await goal('ask-1');
+      await sweep(T0 + 1);
+      const card = store.askQuestion(
+        'met',
+        'ask-1',
+        {
+          text: 'Is the goal met?',
+          kind: 'yesno',
+          options: null,
+          multiple: false,
+          noLabel: 'No',
+          yesLabel: 'Yes',
+          confirm: null,
+        },
+        T0 + 2
+      );
+      await sweep(T0 + HOUR);
+      expect(sweep.goals.rounds).toHaveLength(1);
+      store.answerQuestion(card, 'no', 'button', T0 + HOUR);
+      await sweep(T0 + HOUR + 1);
+      expect(sweep.goals.rounds).toHaveLength(2);
+    });
   });
 
   test('a failed todo with an idle worker is one message to Neo', async () => {

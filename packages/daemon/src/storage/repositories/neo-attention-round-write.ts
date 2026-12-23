@@ -30,6 +30,7 @@ import {
 
 type Input = {
   sessionId: string;
+  deliverTo?: string;
   deliveryMode: MailboxDeliveryMode;
   now: number;
   plan: ReturnType<typeof planNeoRound>;
@@ -70,13 +71,16 @@ function readCommit(jobs: JobQueueRepository, input: Input, key: string) {
   return { value: rows.slice(0, consume.length) };
 }
 
-function submitRound(jobs: JobQueueRepository, { sessionId, plan, deliveryMode }: Input): Receipt {
+function submitRound(
+  jobs: JobQueueRepository,
+  { sessionId, deliverTo = sessionId, plan, deliveryMode }: Input
+): Receipt {
   if (!plan.message) return { kind: 'consumed' };
   const { uuid, text, content = text } = plan.message;
   const outcome = enqueueMailboxEntry(
     jobs,
     createMailboxEntry({
-      to: { kind: 'session', sessionId },
+      to: { kind: 'session', sessionId: deliverTo },
       origin: 'neo.attention',
       messageUuid: uuid,
       deliveryMode,

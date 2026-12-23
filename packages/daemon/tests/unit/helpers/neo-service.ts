@@ -1,5 +1,6 @@
 import { neoAttentionRecordHelperReport } from '../../../src/storage/repositories/neo-attention-round-write.ts';
 import { JobQueueRepository } from '../../../src/storage/repositories/job-queue-repository.ts';
+import { briefNeoGoalRound } from '../../../src/lib/neo/attention/goal-round.ts';
 import { createNeoAttentionRound } from '../../../src/lib/neo/attention/round.ts';
 import { createNeoAttentionSweep } from '../../../src/lib/neo/attention/sweep.ts';
 import { type NeoTurnChat, neoTurnEffects } from '../../../src/lib/neo/attention/turn-beat.ts';
@@ -37,6 +38,7 @@ export function createNeoStepSweep(
 ) {
   let now = 0;
   const helped: string[] = [];
+  const goals = { rounds: [] as { goalId: string; text: string }[], running: new Set<string>() };
   const neo = { busy: false };
   const gateway = gatewayFor(db);
   const run = gateway.run.bind(gateway);
@@ -52,6 +54,14 @@ export function createNeoStepSweep(
     runDbOp: run,
     now: () => now,
     named: () => {},
+    goalRounds: {
+      running: (id) => goals.running.has(id),
+      start: async (item, commit) => {
+        const plan = briefNeoGoalRound(item);
+        if (await commit(sessionId, plan))
+          goals.rounds.push({ goalId: item.goal.id, text: plan.message?.text ?? '' });
+      },
+    },
     clone: {
       state: () => ({ running: false, held: new Set(), free: () => true }),
       start: async (batch) => {
@@ -88,6 +98,6 @@ export function createNeoStepSweep(
       now = at;
       return sweep(at);
     },
-    { helped, neo }
+    { helped, neo, goals }
   );
 }

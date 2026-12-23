@@ -192,6 +192,8 @@ import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
+import { createNeoGoalRounds } from './attention/goal-round.ts';
+import type { CreateSessionParams } from '../session/session-lifecycle.ts';
 import { archiveEndedNeoChild } from './child-session.ts';
 import { createNeoMatterGuard } from './matter-guard.ts';
 import { createNeoMatterHolds } from './matter-holds.ts';
@@ -250,6 +252,7 @@ export class NeoService {
   readonly todoRunner: NeoTodoRunner;
   readonly attention: ReturnType<typeof createNeoAttention>;
   readonly attentionClone: ReturnType<typeof createNeoAttentionClone>;
+  readonly goalRounds: ReturnType<typeof createNeoGoalRounds>;
   readonly matterHolds = createNeoMatterHolds();
   private neoTurnRunning = false;
   private readonly attentionRound: ReturnType<typeof createNeoAttentionRound>;
@@ -529,21 +532,29 @@ export class NeoService {
     ];
     const busy = (id: string) =>
       parseProcessingState(this.db.getSession(id)?.processingState).status !== 'idle';
-    this.attentionClone = createNeoAttentionClone({
+    const childSessions = {
       neo: () => {
         const id = this.defaultSessionId();
         return id ? this.db.getSession(id) : null;
       },
-      create: (params) => this.sessions.createSession(params),
-      jobQueue: () => this.db.getJobQueueRepo(),
+      create: (params: CreateSessionParams) => this.sessions.createSession(params),
       sessions: () => this.sessions.listSessions(),
-      close: async (id) => {
+      close: async (id: string) => {
         await this.db.updateSession(id, { status: 'ended' });
         void this.sessions
           .interruptInMemorySession(id)
           .catch((error) => this.log.warn(`Neo clone ${id} cleanup failed`, error));
       },
-      archive: (id) => archiveEndedNeoChild(this.sessions, id),
+      archive: (id: string) => archiveEndedNeoChild(this.sessions, id),
+      failed: (error: unknown) => this.log.warn('Neo clone failed', error),
+      released: () => {
+        if (!this.disposed) void this.attentionRound.trigger('p1');
+      },
+    };
+    this.goalRounds = createNeoGoalRounds(childSessions);
+    this.attentionClone = createNeoAttentionClone({
+      ...childSessions,
+      jobQueue: () => this.db.getJobQueueRepo(),
       succeeded: (id) => {
         const last = this.db.getSDKMessageRepo().getLastSDKMessage(id);
         return last?.type === 'result' && last.subtype === 'success' && !last.is_error;
@@ -552,15 +563,12 @@ export class NeoService {
         this.log.warn(`Stopping Neo clone ${id}; its unreported items go back in the queue`);
         await (await this.sessions.getSessionForControl(id))?.handleInterrupt();
       },
-      failed: (error) => this.log.warn('Neo clone failed', error),
       holds: this.matterHolds,
-      released: () => {
-        if (!this.disposed) void this.attentionRound.trigger('p1');
-      },
     });
     this.attentionRound = createNeoAttentionRound({
       ...attentionReads,
       clone: this.attentionClone,
+      goalRounds: this.goalRounds,
       turns: neoTurnEffects(
         this.todos,
         this.runDbOp,
@@ -746,6 +754,7 @@ export class NeoService {
       async ({ sessionId, processingState, session }) => {
         const status = processingState?.status;
         this.attentionClone.observe(sessionId, status);
+        this.goalRounds.observe(sessionId, status);
         const bound = status || session?.status ? this.repo.getBindingBySession(sessionId) : null;
         if (bound?.kind === 'neo') {
           const publication = this.noteWorking();
@@ -973,6 +982,7 @@ export class NeoService {
     if (this.watching) await this.watching;
     await this.attentionRound.dispose();
     await this.attentionClone.dispose();
+    await this.goalRounds.dispose();
     await this.sessionWatcher.flushSessionNoticeGroup();
     await this.speech.dispose();
   }
@@ -2470,6 +2480,10 @@ export class NeoService {
         .listActiveByPayload('mailbox', { 'to.sessionId': sessionId, messageUuid: messageId })
         .length > 0
     );
+  }
+
+  advanceGoals(): Promise<void> {
+    return this.attentionRound.trigger('sweep');
   }
 
   deliverForward(

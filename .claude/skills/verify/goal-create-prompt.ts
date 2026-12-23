@@ -11,7 +11,6 @@ import { createHash } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { NEO_ROOT_PROMPT } from '../../../packages/prompts/src/mod.ts';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
@@ -35,12 +34,6 @@ const until = async <T>(read: () => T | null | undefined | false, what: string):
   }
   throw new Error(`timed out waiting for ${what}`);
 };
-
-const instruction = NEO_ROOT_PROMPT.split(/(?<=\.)\s/).find((sentence) => sentence.includes('goal.session.create'));
-assert(instruction, 'Neo’s root prompt has no goal.session.create instruction');
-for (const part of ["doneTest:<the human's done-when>", 'planner:{provider,model,effort}', 'sink:{id:"neo.todo"', 'verb:"start"', 'adapter:"hyperneo"']) assert(instruction.includes(part), `the instruction lacks ${part}`);
-for (const stale of ['cadence', 'nudgeEvery']) assert(!instruction.includes(stale), `the instruction still names ${stale}`);
-evidence.instruction = instruction;
 
 writeFileSync(join(run, 'home/.gitconfig'), '[user]\n name = Goal Preview\n email = verify@example.invalid\n');
 const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableWorktrees: true }, verbose: false });
