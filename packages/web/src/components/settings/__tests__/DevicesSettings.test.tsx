@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useEffect } from 'preact/hooks';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
 
 const { mockRequest, connected } = vi.hoisted(() => {
@@ -282,6 +283,37 @@ describe('DevicesSettings', () => {
       '/pair'
     );
   });
+
+  it.each(['ready', 'unpaired', 'failed'])(
+    'keeps the sections below mounted from loading to %s',
+    async (outcome) => {
+      const mounted = vi.fn();
+      const Below = () => {
+        useEffect(() => mounted(), []);
+        return <div>Other daemons</div>;
+      };
+      const open = connected.connectLater();
+      daemon({ paired: outcome !== 'unpaired' });
+      if (outcome === 'failed') mockRequest.mockRejectedValue(new Error('synthetic offline'));
+      render(
+        <DevicesSettings>
+          <Below />
+        </DevicesSettings>
+      );
+      expect(screen.getByText('Loading devices...')).toBeTruthy();
+      expect(screen.getByText('Other daemons')).toBeTruthy();
+      open();
+      await screen.findByText(
+        {
+          ready: 'Relay on iMac',
+          unpaired: 'Pair this browser to manage devices.',
+          failed: /synthetic offline/,
+        }[outcome]!
+      );
+      expect(screen.getByText('Other daemons')).toBeTruthy();
+      expect(mounted).toHaveBeenCalledTimes(1);
+    }
+  );
 
   it('loads once the connection to the daemon comes up after the tab opened', async () => {
     const open = connected.connectLater();

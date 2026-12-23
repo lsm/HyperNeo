@@ -1,4 +1,4 @@
-import type { ComponentChildren } from 'preact';
+import { Fragment, type ComponentChildren } from 'preact';
 import { PairConfirmInput, pairApprovalReady } from './PairConfirmInput.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../../lib/connection-manager';
@@ -197,30 +197,40 @@ export function DevicesSettings({ children }: { children?: ComponentChildren }) 
       return made.ok ? call('device.revoke', { deviceId: device.id }) : made;
     });
 
+  const otherDevices = <Fragment key="other-devices">{children}</Fragment>;
   if (view.kind === 'loading')
     return (
-      <SettingsSection title="Paired devices">
-        <div class="px-1 text-xs text-fg-faint">Loading devices...</div>
-      </SettingsSection>
+      <>
+        <SettingsSection title="Paired devices">
+          <div class="px-1 text-xs text-fg-faint">Loading devices...</div>
+        </SettingsSection>
+        {otherDevices}
+      </>
     );
   if (view.kind === 'unpaired')
     return (
-      <SettingsSection title="Paired devices">
-        <SettingsGroup>
-          <div class="st-block text-sm text-fg-soft">
-            <p>Pair this browser to manage devices.</p>
-            <a class="font-medium text-accent hover:underline" href="/pair">
-              Pair this browser
-            </a>
-          </div>
-        </SettingsGroup>
-      </SettingsSection>
+      <>
+        <SettingsSection title="Paired devices">
+          <SettingsGroup>
+            <div class="st-block text-sm text-fg-soft">
+              <p>Pair this browser to manage devices.</p>
+              <a class="font-medium text-accent hover:underline" href="/pair">
+                Pair this browser
+              </a>
+            </div>
+          </SettingsGroup>
+        </SettingsSection>
+        {otherDevices}
+      </>
     );
   if (view.kind === 'failed')
     return (
-      <SettingsSection title="Paired devices">
-        <div class="px-1 text-xs text-danger">{view.reason}</div>
-      </SettingsSection>
+      <>
+        <SettingsSection title="Paired devices">
+          <div class="px-1 text-xs text-danger">{view.reason}</div>
+        </SettingsSection>
+        {otherDevices}
+      </>
     );
 
   const link = code ? `${location.origin}/pair#${code.code}` : '';
@@ -373,7 +383,7 @@ export function DevicesSettings({ children }: { children?: ComponentChildren }) 
           ))}
         </SettingsGroup>
       </SettingsSection>
-      {children}
+      {otherDevices}
       <SettingsDisclosure title="Advanced">
         <div>
           {view.pending.length === 0 && (
