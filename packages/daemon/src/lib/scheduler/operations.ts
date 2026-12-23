@@ -40,13 +40,6 @@ const Create = z.object({
     z.object({ kind: z.literal('once'), at: z.number().int().describe('Epoch milliseconds') }),
   ]),
   note: z.string().trim().min(1).max(2000),
-  nudgeEvery: z
-    .number()
-    .int()
-    .min(1)
-    .max(100)
-    .default(1)
-    .describe('Legacy compatibility only; never forces a turn when facts are unchanged.'),
 });
 const CreateReminder = z
   .object({
@@ -250,7 +243,6 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
           sourceId: generateUUID(),
           note: input.note,
           cadence: input.cadence,
-          nudgeEvery: input.nudgeEvery,
           createdBySession: caller.sessionId ?? null,
         }),
       }),
@@ -468,7 +460,6 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
             sourceId: caller.sessionId as string,
             note: input.note,
             cadence: input.cadence,
-            nudgeEvery: 1,
             createdBySession: caller.sessionId as string,
           },
           Date.now()
@@ -584,7 +575,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.session.create',
       description:
-        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron are fact-driven: they set check times, not forced turns; after the first delivery, unchanged reminders stay quiet and back off, because due time is not a new fact. once always fires: it delivers at its time even if nothing changed, waits while the target is busy, then the schedule is done. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. nudgeEvery is legacy compatibility only. The target is a work ref from work.find. Neo or the user only.',
+        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron deliver at each due time and skip that time while the target is busy. once waits while the target is busy, delivers, then the schedule is done. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. The target is a work ref from work.find. Neo or the user only.',
       inputSchema: Create,
       resultSchema: ScheduleResult,
       policy: policy('mutate'),

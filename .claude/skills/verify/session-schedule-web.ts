@@ -25,7 +25,7 @@ const surfaces = [];
 for (const [name, sessionId, title] of [['neo', root, 'Ship root guide'], ['session', worker, 'Publish worker notes']]) {
   const target = { adapter: 'hyperneo', id: sessionId };
   const created = await rpc('schedule.session.create', {
-    target, cadence: { kind: 'every', everyMs: 3600000 }, note: title, nudgeEvery: 4,
+    target, cadence: { kind: 'every', everyMs: 3600000 }, note: title,
   });
   assert(created.ok, JSON.stringify(created));
   const schedule = created.schedule;

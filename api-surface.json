@@ -75860,13 +75860,6 @@
             "minLength": 1,
             "type": "string"
           },
-          "nudgeEvery": {
-            "default": 1,
-            "description": "Legacy compatibility only; never forces a turn when facts are unchanged.",
-            "maximum": 100,
-            "minimum": 1,
-            "type": "integer"
-          },
           "target": {
             "properties": {
               "adapter": {

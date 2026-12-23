@@ -24,8 +24,6 @@ import { type ScheduledTodoClaim, scheduledMatterId } from '../../lib/scheduler/
 import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { openScheduledMatter } from './session-schedule-create-write.ts';
 
-const MAX_BACKOFF_MS = 28_800_000;
-
 type DueJob = Pick<Job, 'id' | 'runAt' | 'claimToken'>;
 
 function nextRunAfter(
@@ -42,24 +40,19 @@ function nextRunAfter(
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, sourceKind } = schedule;
   const anchor =
-    (sourceKind === 'reminder' || isOwnerPlan(sourceKind)) && outcome !== 'progress'
+    sourceKind === 'reminder' || isOwnerPlan(sourceKind)
       ? (latestIntervalAt(schedule, now) ?? now)
       : now;
   const from =
     isOwnerPlan(sourceKind) && schedule.nextRunAt !== null
       ? Math.max(anchor, schedule.nextRunAt)
       : anchor;
-  const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, from, schedule.sourceKind);
-  if (next === null || outcome !== 'skipped_unchanged') return next;
-  const wait = next - anchor;
-  const backedOff = wait * 2 ** Math.min(Math.max(0, schedule.dueCount - 2), 30);
-  return anchor + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
+  return once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, from, schedule.sourceKind);
 }
 
 type Finish = {
   schedule: SessionSchedule;
   outcome: string;
-  digest: string | null;
   messageId: string | null;
   now: number;
 };
@@ -90,13 +83,13 @@ const finishRun = (superpipe({})('sessionSchedule.finishRun') as PipelineAPI)
   .pipe(
     (schedules: SessionScheduleRepository, { schedule, outcome, messageId, now }: Finish) => {
       const newMessage = messageId !== schedule.lastMessageId ? messageId : null;
-      if (outcome !== 'progress') schedules.recordRun(schedule, outcome, newMessage, now);
+      schedules.recordRun(schedule, outcome, newMessage, now);
     },
     ['schedules', 'run']
   )
   .pipe(
     (schedules: SessionScheduleRepository, run: Finish) =>
-      schedules.recordOutcome(run.schedule, run.outcome, run.digest, run.messageId)
+      schedules.recordOutcome(run.schedule, run.outcome, run.messageId)
         ? { value: true }
         : { reason: false },
     ['schedules', 'run'],
@@ -254,7 +247,7 @@ export class SessionScheduleRunWriter {
       links: [],
     });
     if (!receipt.accepted) throw new Error('Direct reminder refused: ' + receipt.reason);
-    if (!this.finish({ schedule, outcome: 'fired', digest: null, messageId, now }))
+    if (!this.finish({ schedule, outcome: 'fired', messageId, now }))
       throw new Error('Direct reminder failed to advance');
     return { outcome: 'fired' as const, conversationId, created: receipt.created };
   }
@@ -270,7 +263,6 @@ export class SessionScheduleRunWriter {
     return this.finish({
       schedule,
       outcome,
-      digest: schedule.factsDigest,
       messageId: schedule.lastMessageId,
       now,
     });
@@ -359,21 +351,6 @@ export class SessionScheduleRunWriter {
       throw new Error('Schedule lost its paused revision');
     return this.schedules.get(id);
   }
-
-  progress(id: string, jobId: string, now: number): boolean {
-    const schedule = this.schedules.get(id);
-    if (
-      schedule?.status !== 'active' ||
-      !schedule.dueCount ||
-      schedule.pendingJobId !== jobId ||
-      this.jobs.getJob(jobId)?.status !== 'pending'
-    )
-      return false;
-    const { factsDigest: digest, lastMessageId: messageId } = schedule;
-    if (!this.finish({ schedule, outcome: 'progress', digest, messageId, now })) return false;
-    this.jobs.deleteJob(jobId);
-    return true;
-  }
 }
 
 export const sessionScheduleRunWrites = defineRepositoryOp(
@@ -384,7 +361,6 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'start',
     'skip',
     'finish',
-    'progress',
     'remove',
     'prepareTask',
     'notify',

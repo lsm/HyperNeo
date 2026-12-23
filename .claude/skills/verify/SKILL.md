@@ -695,8 +695,6 @@ Check [worker wake lists](journeys/self-wake-list.md) when changing schedule fil
 Check [schedule run history](journeys/schedule-run-history.md) when changing history reads.
 Check [schedule list reads](journeys/schedule-list-reads.md) when changing reminder labels.
 Check [schedule source facts](journeys/schedule-source-facts.md) when changing note lookups.
-Check [schedule progress](journeys/schedule-progress.md) after reminder activity.
-Check [reminders awaiting repair](journeys/schedule-progress-repair.md) when changing refresh eligibility.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.

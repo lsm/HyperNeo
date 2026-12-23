@@ -38,8 +38,7 @@ describe('schedule.session.runs', () => {
     gone = false;
     scheduler.registerSource({
       kind: 'goal',
-      facts: async () => (gone ? null : { digest: 'a', summary: 'Goal changed' }),
-      message: (_id, change) => change.summary,
+      facts: async () => (gone ? null : { summary: 'Goal changed' }),
     });
   });
   afterEach(() => {
@@ -53,7 +52,6 @@ describe('schedule.session.runs', () => {
       sourceId,
       note: 'Read the checklist',
       cadence: { kind: 'every', everyMs: 60000 },
-      nudgeEvery: 1,
       createdBySession: null,
     });
   const fire = async (id: string) => {
@@ -106,7 +104,6 @@ describe('schedule.session.runs', () => {
         sourceId,
         note: 'Read the report',
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         createdBySession,
       });
     const human: OperationCaller = { source: 'rpc', principal: 'local' };
@@ -138,7 +135,6 @@ describe('schedule.session.runs', () => {
         sourceId,
         note: 'Check the report',
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         createdBySession: 'neo:root',
       });
     reserveNeoConversation(db, 'root', 1);
@@ -183,7 +179,6 @@ describe('schedule.session.runs', () => {
       sourceId: 'once',
       note: 'Check the report',
       cadence: { kind: 'once', at },
-      nudgeEvery: 1,
       createdBySession: 'neo:root',
     });
     status = 'running';
@@ -252,7 +247,7 @@ describe('schedule.session.runs', () => {
   test('every firing leaves one run with its outcome, newest first', async () => {
     const row = create('kept');
     const fired = await fire(row.id);
-    const unchanged = await fire(row.id);
+    const again = await fire(row.id);
     status = 'running';
     const busy = await fire(row.id);
     status = 'needs_you';
@@ -285,11 +280,11 @@ describe('schedule.session.runs', () => {
           messageId: null,
         },
         {
-          dueAt: unchanged,
-          firedAt: unchanged,
-          outcome: 'skipped_unchanged',
-          skipReason: 'unchanged',
-          messageId: null,
+          dueAt: again,
+          firedAt: again,
+          outcome: 'fired',
+          skipReason: null,
+          messageId: `schedule:${row.id}:${again}`,
         },
         {
           dueAt: fired,

@@ -154,7 +154,6 @@ import { runMigration452 } from './m452-neo-question-source.ts';
 import { runMigration451 } from './m451-stalled-ask-wake.ts';
 import { runMigration450 } from './m450-neo-question-artifacts.ts';
 import { runMigration449 } from './m449-retire-stale-sdk-indexes.ts';
-import { runMigration448 } from './m448-session-schedule-quiet-count.ts';
 import { runMigration447 } from './m447-neo-todo-removed-index.ts';
 import { runMigration446 } from './m446-neo-question-todo.ts';
 import { runMigration445 } from './m445-job-queue-message-lookup-index.ts';
@@ -1082,7 +1081,7 @@ export function runMigrations(
   run(migrationMarkerKey(445), () => runMigration445(db));
   run(migrationMarkerKey(446), () => runMigration446(db));
   run(migrationMarkerKey(447), () => runMigration447(db));
-  run(migrationMarkerKey(448), () => runMigration448(db));
+  run(migrationMarkerKey(448), () => {});
   run(migrationMarkerKey(449), () => runMigration449(db));
   run(migrationMarkerKey(450), () => runMigration450(db));
   run(migrationMarkerKey(451), () => runMigration451(db));

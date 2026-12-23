@@ -500,7 +500,6 @@ export async function measureWakeSample() {
       sourceKind: 'reminder',
       sourceId: 'release',
       note: 'Check the release PR',
-      nudgeEvery: 1,
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: 'neo:root',
     });

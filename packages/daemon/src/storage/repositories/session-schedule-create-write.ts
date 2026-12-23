@@ -56,7 +56,6 @@ export class SessionScheduleCreator {
       sourceId,
       note,
       cadence,
-      nudgeEvery: 1,
       target: { adapter: 'hyperneo', id: owner },
       createdBySession: owner,
     };

@@ -161,7 +161,6 @@ describe('session schedules', () => {
           target: { adapter: 'hyperneo', id: owner },
           createdBySession: owner,
           cadence: { kind: 'cron', cron: '0 9 * * *', timezone: 'America/New_York' },
-          nudgeEvery: 1,
         },
         now - 3600000
       );
@@ -351,7 +350,6 @@ describe('session schedules', () => {
         sourceId: sourceKind,
         note: 'Call',
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         createdBySession: 'neo:root',
       });
     const goal = make('goal');
@@ -406,7 +404,6 @@ describe('session schedules', () => {
         sourceId: id,
         note: text,
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         createdBySession: local.id,
       });
     }
@@ -433,7 +430,6 @@ describe('session schedules', () => {
       sourceId: 'old-source',
       note: null,
       cadence: { kind: 'every', everyMs: 3_600_000 },
-      nudgeEvery: 4,
       createdBySession: null,
     });
     expect(await call('schedule.session.list', { target }, human)).toMatchObject({
@@ -531,7 +527,6 @@ describe('session schedules', () => {
       sourceId: 'resume',
       note: 'Call',
       cadence: { kind: 'every', everyMs: 60000 },
-      nudgeEvery: 1,
       createdBySession: 'neo:root',
     });
     return new SessionScheduleRunWriter(db).pause(row)!;
@@ -571,7 +566,6 @@ describe('session schedules', () => {
         sourceId: 'crossing',
         note: 'Call',
         cadence: { kind: 'once', at },
-        nudgeEvery: 1,
         createdBySession: 'neo:root',
       },
       at - 60000
@@ -615,7 +609,6 @@ describe('session schedules', () => {
         sourceId: 'late',
         note: 'Call back',
         cadence: { kind: 'once', at },
-        nudgeEvery: 1,
         createdBySession: neo.sessionId!,
       },
       at - 60_000
@@ -655,7 +648,6 @@ describe('session schedules', () => {
         sourceId: 'manual',
         note: 'Call',
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         createdBySession: owner,
       },
       Date.now() - 120000
@@ -743,7 +735,6 @@ describe('session schedules', () => {
         sourceId: 'g-past',
         note: null,
         cadence: { kind: 'cron', cron: '0 0 1 1 * 2001', timezone: 'UTC' },
-        nudgeEvery: 4,
         createdBySession: null,
       })
     ).toThrow(/invalid_cadence/);
@@ -758,7 +749,6 @@ describe('session schedules', () => {
       sourceId: 'g-race',
       note: null,
       cadence: { kind: 'every', everyMs: 3_600_000 },
-      nudgeEvery: 4,
       createdBySession: null,
     });
     const refired = jobs.enqueue({
@@ -781,7 +771,6 @@ describe('session schedules', () => {
       sourceId: 'g-1',
       note: null,
       cadence: { kind: 'every', everyMs: 3_600_000 },
-      nudgeEvery: 4,
       createdBySession: null,
     });
     expect(
@@ -791,7 +780,6 @@ describe('session schedules', () => {
         sourceId: 'g-1',
         note: null,
         cadence: { kind: 'every', everyMs: 60_000 },
-        nudgeEvery: 4,
         createdBySession: null,
       }).id
     ).toBe(created.id);

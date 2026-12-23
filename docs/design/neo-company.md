@@ -275,11 +275,8 @@ it through their subsystem (for goals, through goals).
 | `target` | JSON `WorkRef` of the session to wake (any adapter; local HyperNeo first) |
 | `source_kind`, `source_id` | who owns it, e.g. `goal`/`<goalId>`; unique together |
 | `cadence_kind`, `every_ms`, `cron`, `timezone` | interval or cron |
-| `nudge_every` | retained for stored/API compatibility; never forces an unchanged turn |
 | `status` | `active`, `paused`, `done` |
 | `next_run_at`, `pending_job_id` | as in `task_schedules`; CAS on `pending_job_id` |
-| `due_count` | consecutive unchanged wakes; busy and unconfirmed attempts do not increment it |
-| `facts_digest` | the source's facts digest at the last fire |
 | `last_run_at`, `last_outcome`, `last_skip_reason`, `last_message_id` | shown on the session page |
 | `created_by_session`, `created_at`, `updated_at` | |
 
@@ -288,31 +285,21 @@ it through their subsystem (for goals, through goals).
 ```ts
 interface ScheduleSource {
   kind: string;                                    // 'goal'
-  facts(id: string): Promise<{ digest: string; summary: string } | null>; // null: source gone
-  message(id: string, change: { summary: string; nudge: boolean }): string;
+  facts(id: string): Promise<{ summary: string } | null>; // null: source gone
 }
 ```
 
-The scheduler is domain-free: it compares digests and delivers the source's message.
+The scheduler is domain-free: it delivers the source's summary.
 Goals (section 3) supply the facts: metrics, task/todo states, the coding pack's ledger
 rows for the goal's repos, and answered questions.
 
 ### Fire rule (`sessionSchedule.fire` job)
 
 1. Load the active row matching `pending_job_id` and record the due time.
-2. A busy, queued or needs-you recipient skips at the configured cadence without
-   incrementing the quiet counter.
+2. A busy, queued or needs-you recipient skips that time and keeps the configured
+   cadence.
 3. Read the source facts; a missing source completes the schedule.
-4. Fire only when the digest changes. Unchanged wakes increment `due_count` and
-   enqueue no model input. After two quiet wakes, double the next interval on each
-   wake, capped at eight hours (never shorten a longer configured cadence).
-5. On the third quiet wake, publish one human idle card. Remain quiet for the rest
-   of that idle stretch. Real progress resets the counter and next due time to the
-   configured interval immediately. Session input refreshes are scoped and ignore
-   unchanged human/task input keys; unrelated DB tables do not refresh facts.
-6. On confirmed fire, store the facts digest and reset the quiet count. Re-enqueue
-   using the configured cadence. Upgrade migration 448 resets the old due-run
-   counts once; later restarts preserve the new consecutive quiet count.
+4. Otherwise deliver at every due time and re-enqueue using the configured cadence.
 
 Delivery reuses `NeoService.sendToRef`'s routing: direct for local HyperNeo sessions,
 `work.send` for other adapters, with the scheduler as the logged origin.

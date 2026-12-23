@@ -12,12 +12,9 @@ export interface SessionSchedule {
   sourceId: string;
   note: string | null;
   cadence: SessionScheduleCadence;
-  nudgeEvery: number;
   status: SessionScheduleStatus;
   nextRunAt: number | null;
   pendingJobId: string | null;
-  dueCount: number;
-  factsDigest: string | null;
   lastRunAt: number | null;
   lastOutcome: string | null;
   lastSkipReason: string | null;

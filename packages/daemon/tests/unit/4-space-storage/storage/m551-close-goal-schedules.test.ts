@@ -22,13 +22,11 @@ describe('migration 551: goal schedules close without losing rows', () => {
           sourceId,
           note: 'Wake',
           cadence: { kind: 'every', everyMs: 60_000 },
-          nudgeEvery: 4,
           createdBySession: null,
         });
       scheduler.registerSource({
         kind: 'goal_review',
-        facts: async () => ({ digest: 'x', summary: '' }),
-        message: () => 'Review',
+        facts: async () => ({ summary: '' }),
       });
       const work = create('goal', 'g1');
       const review = create('goal_review', 'g1');
@@ -67,7 +65,6 @@ describe('migration 551: goal schedules close without losing rows', () => {
       expect(await fire(jobs.getJob(work.pendingJobId!)!)).toMatchObject({
         outcome: 'superseded',
       });
-      await scheduler.refreshProgress();
     } finally {
       db.close();
     }
