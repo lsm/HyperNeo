@@ -1,7 +1,7 @@
 import type { NeoQuestion } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
-  ACTION_CARD_LIFETIME_MS,
+  actionCardExpired,
   type NeoMatterRepository,
 } from '../../storage/repositories/neo-matter-repository.ts';
 import { CARD_VIEW_KINDS, sameActionCard } from '../desktop/approval-snapshot.ts';
@@ -14,7 +14,7 @@ type Store = Pick<NeoMatterRepository, 'inTransaction' | 'getQuestion' | 'retire
 const CHANGED = new Set(['target_changed', 'context_changed', 'target_unverified']);
 
 export function planCardCheck(card: NeoQuestion, now: number): Plan {
-  if (now >= card.createdAt + ACTION_CARD_LIFETIME_MS) return 'retire';
+  if (actionCardExpired(card, now)) return 'retire';
   const { action, sourceSession, todoId, heldAt } = card;
   const stored = action?.snapshot;
   if (action?.call.tool !== 'click' || heldAt != null || !sourceSession || !todoId) return 'keep';

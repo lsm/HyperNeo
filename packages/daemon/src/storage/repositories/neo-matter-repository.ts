@@ -285,6 +285,8 @@ export type NeoQuestionDraft = Pick<
   };
 
 export const ACTION_CARD_LIFETIME_MS = 10 * 60_000;
+export const actionCardExpired = ({ createdAt }: Pick<NeoQuestion, 'createdAt'>, now: number) =>
+  now >= createdAt + ACTION_CARD_LIFETIME_MS;
 
 const QUESTION_SELECT = `SELECT id, matter_id AS askId, session_id AS sessionId, input_message_id AS inputMessageId, todo_id AS todoId, text, kind, options, option_details_json AS optionDetailsJson, recommended, multiple, no_label AS noLabel,
   yes_label AS yesLabel, todos, state, answer, answered_by AS answeredBy,
@@ -1793,12 +1795,15 @@ export class NeoMatterRepository {
   }
 
   retireActionCard(card: NeoQuestion, now: number) {
+    const reason = actionCardExpired(card, now)
+      ? 'approval expired after 10 minutes'
+      : 'page changed';
     return this.inTransaction(() =>
       this.retireQuestionAndNotify(
         card,
-        'page changed, the worker will ask again',
+        `${reason}, the worker will ask again`,
         now,
-        `Desktop approval ${card.id} expired or changed. No input was sent. Have the worker read the page and request one fresh approval if still needed.`,
+        `Desktop approval ${card.id} closed: ${reason}. No input was sent. Have the worker read the page and request one fresh approval if still needed.`,
         new NeoRepository(this.db).defaultBinding()?.sessionId
       )
     );
@@ -2157,9 +2162,9 @@ export class NeoMatterRepository {
     matterKey: NeoMatterKey = () => null,
     desktopInputs?: DesktopInputs
   ): NeoQuestion | null | string {
-    if (question.action && now >= question.createdAt + ACTION_CARD_LIFETIME_MS) {
+    if (question.action && actionCardExpired(question, now)) {
       this.retireActionCard(question, now);
-      return 'question_closed: page changed, the worker will ask again';
+      return 'question_closed: approval expired after 10 minutes, the worker will ask again';
     }
     let settingsChanged: 'rules' | 'preferences' | undefined;
     const changed = this.db.transaction(() => {
