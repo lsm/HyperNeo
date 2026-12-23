@@ -1,3 +1,4 @@
+import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
@@ -12,9 +13,18 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
-import { sessionScheduleRunWrites } from '../../../../src/storage/repositories/session-schedule-run-write';
+import {
+  type ScheduledTaskClaim,
+  SessionRepository,
+} from '../../../../src/storage/repositories/session-repository';
+import {
+  ScheduledTaskDispatchRefused,
+  sessionScheduleRunWrites,
+} from '../../../../src/storage/repositories/session-schedule-run-write';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { makeSessionOfKind } from '../../helpers/session-kinds';
 
 describe('sessionScheduleRunWrites direct reminder', () => {
   let db: Database;
@@ -35,11 +45,17 @@ describe('sessionScheduleRunWrites direct reminder', () => {
   });
   afterEach(() => db.close());
 
-  const create = (sourceKind = 'direct_reminder', target = owner, repeat = false) => {
+  const create = (
+    sourceKind = 'direct_reminder',
+    target = owner,
+    repeat = false,
+    policy = 'errors'
+  ) => {
     const schedule = scheduler.create(
       {
         sourceKind,
-        sourceId: 'call',
+        sourceId:
+          sourceKind === 'scheduled_task' ? JSON.stringify([owner, 'call', policy]) : 'call',
         target: { adapter: 'hyperneo', id: target },
         note: 'Call the venue',
         cadence: repeat ? { kind: 'every', everyMs: 60000 } : { kind: 'once', at },
@@ -55,6 +71,144 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     return { post, schedule, job };
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
+
+  const open = async (id: string, title: string, _owner: string, claim: ScheduledTaskClaim) => {
+    const result = await gatewayFor(db).call(
+      sessionScheduleRunWrites,
+      'dispatchTask',
+      claim,
+      id,
+      now,
+      { session: makeSessionOfKind('non_space', { id, title }), options: {} }
+    );
+    if (result.outcome === 'superseded' || result.outcome === 'target_gone')
+      throw new ScheduledTaskDispatchRefused(result.outcome);
+    expect(result.outcome).toBe('fired');
+  };
+
+  test.each(['always', 'errors', 'silent'])(
+    'dispatches once and reports a failure once under %s',
+    async (policy) => {
+      const { job, schedule } = create('scheduled_task', owner, false, policy);
+      const sessions: string[] = [];
+      const fire = createSessionScheduleFire({
+        scheduler,
+        openTask: async (id, title, ownerSessionId, claim) => {
+          expect(title).toBe('Call the venue');
+          expect(ownerSessionId).toBe(owner);
+          await open(id, title, ownerSessionId, claim);
+          sessions.push(id);
+        },
+        status: async () => 'running',
+        deliver: async () => {
+          throw new Error('Unexpected owner wake');
+        },
+      });
+      expect(await fire(job)).toEqual({ outcome: 'fired' });
+      expect(await fire(job)).toEqual({ outcome: 'superseded' });
+      expect(sessions).toHaveLength(1);
+      expect(new SessionRepository(db).getSession(sessions[0])?.title).toBe('Call the venue');
+      expect(jobs.listJobs({ queue: 'mailbox' })).toMatchObject([
+        {
+          payload: {
+            to: { sessionId: sessions[0] },
+            message: { inputKind: 'task', message: { content: schedule.note } },
+          },
+        },
+      ]);
+      const unfinished = () => gatewayFor(db).call(sessionScheduleRunWrites, 'unsettledTasks');
+      const report = (failed = true) =>
+        gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessions[0], failed);
+      await report(false);
+      expect(await unfinished()).toEqual(sessions);
+      await report();
+      await report();
+      expect(await unfinished()).toEqual([]);
+      expect(publications()).toHaveLength(policy === 'silent' ? 0 : 1);
+      expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
+    }
+  );
+
+  test('waits for the fallback result after an intercepted billing error', async () => {
+    const { job, schedule } = create('scheduled_task', owner, false, 'always');
+    const fire = createSessionScheduleFire({
+      scheduler,
+      openTask: open,
+      status: async () => 'running',
+      deliver: async () => {},
+    });
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    const sessionId = `scheduled:${schedule.id}:${schedule.nextRunAt}`;
+    const messages = new SDKMessageRepository(db);
+    const record = (uuid: string, result: string, isError: boolean) =>
+      messages.saveSDKMessage(sessionId, {
+        type: 'result',
+        subtype: 'success',
+        is_error: isError,
+        result,
+        uuid,
+        session_id: sessionId,
+      } as SDKMessage);
+    const report = () =>
+      gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessionId, false);
+    expect(record('billing', 'Billing limit reached', true)).toBe(true);
+    messages.markResultRecoveryIntercepted(sessionId, 'billing', true);
+    await report();
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'fired' }]);
+    expect(publications()).toHaveLength(0);
+
+    expect(record('fallback', 'Report ready', false)).toBe(true);
+    await report();
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'completed' }]);
+    expect(publications()).toHaveLength(1);
+  });
+
+  test.each([false, true])(
+    'only settles a failed start on the final attempt (repeat=%s)',
+    async (repeat) => {
+      const { job, schedule } = create('scheduled_task', owner, repeat);
+      const fire = createSessionScheduleFire({
+        scheduler,
+        openTask: async () => {
+          throw new Error('Unavailable');
+        },
+        status: async () => 'running',
+        deliver: async () => {},
+      });
+      await expect(fire(job)).rejects.toThrow('Unavailable');
+      expect(publications()).toHaveLength(0);
+      expect(await fire({ ...job, retryCount: job.maxRetries })).toEqual({ outcome: 'failed' });
+      expect(publications()).toHaveLength(1);
+      expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
+      const next = scheduler.repo.get(schedule.id);
+      expect(next?.status).toBe(repeat ? 'active' : 'done');
+      expect(next?.pendingJobId).not.toBe(job.id);
+    }
+  );
+
+  test.each(['target_gone', 'superseded'] as const)(
+    'an abandoned handoff (%s) leaves no session or mailbox message',
+    async (outcome) => {
+      const { job } = create('scheduled_task');
+      let sessionId = '';
+      const fire = createSessionScheduleFire({
+        scheduler,
+        openTask: async (id, title, ownerSessionId, claim) => {
+          sessionId = id;
+          if (outcome === 'target_gone') db.exec('DELETE FROM neo_conversation');
+          else jobs.requeue(job.id, at, job.claimToken);
+          await open(id, title, ownerSessionId, claim);
+        },
+        status: async () => 'running',
+        deliver: async () => {
+          throw new Error('Unexpected owner wake');
+        },
+      });
+      expect(await fire(job)).toEqual({ outcome });
+      expect(new SessionRepository(db).getSession(sessionId)).toBeNull();
+      expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+    }
+  );
 
   test.each([
     [

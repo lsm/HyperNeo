@@ -56,7 +56,10 @@ export function sessionConfigReplacer(key: string, value: unknown): unknown {
   return value;
 }
 
+export type ScheduledTaskClaim = { scheduleId: string; jobId: string; claimToken: string | null };
+
 export interface SessionCreationOptions {
+  scheduledTask?: ScheduledTaskClaim;
   enforceWorkspaceOwnership?: boolean;
   ownershipPath?: string;
   initialSkillOverrides?: SkillEnablementOverride[];

@@ -1,3 +1,4 @@
+import { isOwnerPlan } from '../../lib/scheduler/session-schedule-cadence.ts';
 import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
@@ -17,7 +18,7 @@ class SessionScheduleProgress {
   list(target?: SessionSchedule['target']): SessionSchedule[] {
     return new SessionScheduleRepository(this.db)
       .list(target)
-      .filter((row) => row.sourceKind !== 'direct_reminder');
+      .filter((row) => !isOwnerPlan(row.sourceKind));
   }
 
   listOwned(sessionId: string): SessionSchedule[] {
@@ -66,9 +67,9 @@ class SessionScheduleProgress {
   access(id: string) {
     const row = this.get(id);
     const owner = row ? reminderOwner(row) : undefined;
-    const schedule = row?.sourceKind === 'direct_reminder' && !owner ? null : row;
+    const schedule = isOwnerPlan(row?.sourceKind) && !owner ? null : row;
     return {
-      reminder: schedule?.sourceKind === 'reminder' || schedule?.sourceKind === 'direct_reminder',
+      reminder: schedule?.sourceKind === 'reminder' || isOwnerPlan(schedule?.sourceKind),
       owner,
       current: owner ? this.currentSession() : undefined,
       schedule,

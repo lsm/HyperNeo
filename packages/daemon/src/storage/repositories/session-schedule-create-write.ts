@@ -22,6 +22,7 @@ export class SessionScheduleCreator {
   direct(
     input: {
       owner: string;
+      taskReport?: 'always' | 'errors' | 'silent';
       requestId: string;
       note: string;
       cadence: SessionSchedule['cadence'];
@@ -55,8 +56,10 @@ export class SessionScheduleCreator {
         throw new Error('Reminder lost its revision');
       return { ok: true as const, created: false, schedule: schedules.get(edit.scheduleId)! };
     }
-    const sourceKind = 'direct_reminder';
-    const sourceId = JSON.stringify([owner, requestId]);
+    const sourceKind = input.taskReport ? 'scheduled_task' : 'direct_reminder';
+    const sourceId = JSON.stringify(
+      input.taskReport ? [owner, requestId, input.taskReport] : [owner, requestId]
+    );
     const existing = schedules.getBySource(sourceKind, sourceId);
     if (existing) {
       if (

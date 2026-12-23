@@ -125,6 +125,7 @@ const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
 
 function outcomeLabel(sourceKind: string, outcome: string) {
   if (outcome.startsWith('skipped_')) return t('schedules.skipped');
+  if (sourceKind === 'scheduled_task' && outcome === 'fired') return t('schedules.started');
   if (sourceKind === 'direct_reminder' && outcome === 'fired')
     return t('schedules.outcome.recorded');
   return factLabel('outcome', outcome);
@@ -289,7 +290,7 @@ type ChangeResult = { ok: boolean; reason?: string };
 type Confirmation = { row: SessionScheduleView; at: number | 'end' | { periodAt: number } };
 
 const canEnd = (row: SessionScheduleView) =>
-  (row.sourceKind === 'reminder' || row.sourceKind === 'direct_reminder') &&
+  ['reminder', 'direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
   (row.status === 'active' || row.status === 'paused');
 
 const canRunEarly = (row: SessionScheduleView, selected = row) =>
@@ -555,7 +556,7 @@ function ScheduleStrip({
     rows.find(
       (item) =>
         item.id === created.id &&
-        item.sourceKind === 'direct_reminder' &&
+        ['direct_reminder', 'scheduled_task'].includes(item.sourceKind) &&
         item.status === 'active' &&
         item.pendingJobId &&
         item.pendingJobId === created.pendingJobId &&
@@ -571,7 +572,9 @@ function ScheduleStrip({
     typeof confirmation?.at === 'object'
       ? t('schedules.runEarly')
       : confirmation?.at === 'end'
-        ? t('schedules.end')
+        ? t(
+            confirmation.row.sourceKind === 'scheduled_task' ? 'schedules.endTask' : 'schedules.end'
+          )
         : t('schedules.resume');
   const prompt = confirmation && !readonly && connected && (
     <ConfirmModal
@@ -755,7 +758,7 @@ function ScheduleStrip({
                       </button>
                       {history === row.id && (
                         <>
-                          {row.sourceKind === 'direct_reminder' &&
+                          {['direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
                             row.note &&
                             row.note !== row.sourceLabel && (
                               <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
@@ -794,7 +797,11 @@ function ScheduleStrip({
                               disabled={locked}
                               onClick={() => setConfirmation({ row, at: 'end' })}
                             >
-                              {t('schedules.end')}
+                              {t(
+                                row.sourceKind === 'scheduled_task'
+                                  ? 'schedules.endTask'
+                                  : 'schedules.end'
+                              )}
                             </button>
                           )}
                           <ScheduleRunHistory

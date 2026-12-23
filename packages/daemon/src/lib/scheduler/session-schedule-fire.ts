@@ -1,7 +1,11 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
+import type { ScheduledTaskClaim } from '../../storage/repositories/session-repository.ts';
 import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
-import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
+import {
+  ScheduledTaskDispatchRefused,
+  sessionScheduleRunWrites,
+} from '../../storage/repositories/session-schedule-run-write.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
 import type { WorkRef, WorkStatus } from '../drivers/types.ts';
@@ -11,6 +15,12 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
+  openTask?(
+    sessionId: string,
+    title: string,
+    ownerSessionId: string,
+    claim: ScheduledTaskClaim
+  ): Promise<void>;
   notified?(conversationId: string): void;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
@@ -79,6 +89,37 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     )
     .pipe(
       async (schedule: SessionSchedule, job: Job): Promise<Gate<SessionSchedule>> => {
+        if (schedule.sourceKind === 'scheduled_task') {
+          const gateway = gatewayFor(scheduler.db);
+          const owner = await gateway.call(sessionScheduleProgressReads, 'directOwner');
+          if (!owner || owner !== schedule.createdBySession)
+            return skipRun(job, schedule, 'target_gone');
+          const id = ['scheduled', schedule.id, schedule.nextRunAt].join(':');
+          if (!deps.openTask) throw new Error('Scheduled sessions unavailable');
+          const claim = { scheduleId: schedule.id, jobId: job.id, claimToken: job.claimToken };
+          try {
+            await deps.openTask(
+              id,
+              schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task',
+              owner,
+              claim
+            );
+            return { reason: { outcome: 'fired' } };
+          } catch (error) {
+            if (error instanceof ScheduledTaskDispatchRefused)
+              return { reason: { outcome: error.outcome } };
+            if (job.retryCount < job.maxRetries) throw error;
+            const { outcome } = await gateway.call(
+              sessionScheduleRunWrites,
+              'dispatchTask',
+              claim,
+              id,
+              Date.now()
+            );
+            if (outcome === 'failed') deps.notified?.(owner.slice(4));
+            return { reason: { outcome } };
+          }
+        }
         if (schedule.sourceKind !== 'direct_reminder') return { value: schedule };
         const result = await gatewayFor(scheduler.db).call(
           sessionScheduleRunWrites,
