@@ -264,7 +264,7 @@ describe('PairPhoneFlow with pairing v2', () => {
   let status: { state: string; expiresAt: number; name: string | null };
   let cancelReply: Response;
   let firstDevice: boolean;
-  let relay: { relay_host: string } | undefined;
+  let relay: { core_url: string } | undefined;
   const posted: string[] = [];
 
   beforeEach(() => {
@@ -417,7 +417,7 @@ describe('PairPhoneFlow with pairing v2', () => {
   });
 
   it('cancels the combined QR before offering typed address pairing', async () => {
-    relay = { relay_host: 'relay.example' };
+    relay = { core_url: 'https://relay.example' };
     render(<PairPhoneFlow pollMs={5000} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
     await screen.findByRole('img', { name: 'Pairing QR code' });
@@ -434,7 +434,7 @@ describe('PairPhoneFlow with pairing v2', () => {
 
   it('shows a relay-only QR on loopback and keeps typed pairing available', async () => {
     vi.stubGlobal('location', new URL('http://localhost:8484/settings?tab=devices'));
-    relay = { relay_host: 'relay.example' };
+    relay = { core_url: 'https://relay.example' };
     render(<PairPhoneFlow pollMs={5000} />);
     fireEvent.click(screen.getByRole('button', { name: 'Start pairing' }));
     await screen.findByRole('img', { name: 'Pairing QR code' });

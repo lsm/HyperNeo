@@ -10,19 +10,22 @@ import {
   saveRelayPeerCertificate,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { Logger } from '../logger.ts';
+import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { type RelayEndpointOptions, startRelayEndpoint } from './relay-endpoint.ts';
-import type { RelayFlow } from './relay-link.ts';
-import { createRelayTunnel, type RelayTunnelHandlers } from './relay-phone.ts';
+import { createRelayTunnel, type RelayFlow, type RelayTunnelHandlers } from './relay-phone.ts';
+import { createRelayRevoker } from './relay-revocations.ts';
 
 const log = new Logger('relay-pairs');
 const WINDOW_BYTES = 4 * 1024 * 1024;
 const ACKNOWLEDGE_MS = 30_000;
-const plain = { open: (frame: Buffer) => frame, seal: (chunk: Uint8Array) => [Buffer.from(chunk)] };
+const NOTICE_TTL_SECONDS = 3600;
+const NODE_WAIT_LIMIT = 8;
 const hex = (value: Uint8Array) => Buffer.from(value).toString('hex');
 const bytes = (value: string) => Buffer.from(value, 'hex');
 const peerOf = (record: Uint8Array) => hex(record.subarray(64, 96));
 
-type Invitation = { credential: string; psk: string; deviceInvitation: boolean };
+type Invitation = { credential: string; psk: string };
+type Core = ReturnType<typeof startRelayEndpoint>['core'];
 type Attach = ReturnType<typeof createRelayTunnel>['attach'];
 type PhoneOptions = {
   routes: RelayRoutes;
@@ -42,10 +45,9 @@ type Options<T> = Omit<RelayEndpointOptions, 'onRoutes' | 'onEnvelope'> & {
 const savePair = (superpipe({})('relay.pair.save') as PipelineAPI)
   .input(['db', 'host', 'invitation', 'pair'])
   .pipe(
-    (host: string, { credential, deviceInvitation }: Invitation, pair: NewPair) => ({
+    (host: string, { credential }: Invitation, pair: NewPair) => ({
       host,
       credential,
-      deviceInvitation,
       peerId: peerOf(pair.record),
       peerKey: hex(pair.peerKey),
       record: hex(pair.record),
@@ -74,6 +76,7 @@ function openPhone(options: PhoneOptions) {
   const id = peerOf(pair.record);
   let stopped = false;
   let end = () => {};
+  let session: RelaySession;
 
   function open() {
     let ended = false;
@@ -97,6 +100,8 @@ function openPhone(options: PhoneOptions) {
       },
     });
 
+    session = link;
+
     function connect() {
       let attached = true;
       let unacknowledged = 0;
@@ -110,7 +115,7 @@ function openPhone(options: PhoneOptions) {
         clearTimeout(overdue);
         overdue = unacknowledged ? setTimeout(close, ACKNOWLEDGE_MS) : undefined;
       };
-      const peer = attach(id, plain, {
+      const peer = attach(id, {
         current,
         close,
         canWrite: () => unacknowledged <= WINDOW_BYTES,
@@ -147,9 +152,19 @@ function openPhone(options: PhoneOptions) {
   }
 
   open();
-  return () => {
-    stopped = true;
-    end();
+  return {
+    peerId: id,
+    notify: (core: Core, sealed: Uint8Array) =>
+      session.notify(core, {
+        message: new Uint8Array(),
+        sealed,
+        storeTtl: NOTICE_TTL_SECONDS,
+        wake: true,
+      })(),
+    close() {
+      stopped = true;
+      end();
+    },
   };
 }
 
@@ -157,13 +172,13 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
   const { host } = endpointOptions.coreUrl;
   const { attach } = createRelayTunnel(handlers);
   const invitations = new Map<string, ReturnType<typeof invitePeer>>();
-  const phones = new Map<string, () => void>();
+  const phones = new Map<string, ReturnType<typeof openPhone>>();
   const lifetime = new AbortController();
   let routes: RelayRoutes | undefined;
 
   function reset() {
     for (const invitation of invitations.values()) invitation.close();
-    for (const close of phones.values()) close();
+    for (const phone of phones.values()) phone.close();
     invitations.clear();
     phones.clear();
   }
@@ -176,7 +191,7 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
   function connect(opened: RelayRoutes, credential: string, pair: NewPair) {
     const peerId = peerOf(pair.record);
     let linked: Promise<unknown> = Promise.resolve();
-    phones.get(credential)?.();
+    phones.get(credential)?.close();
     phones.set(
       credential,
       openPhone({
@@ -187,7 +202,9 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
         onStream() {
           endInvitation(credential);
           linked = db.run(linkRelayPair, credential);
-          linked.catch((error: unknown) => log.warn('Could not link a Relay pair', error));
+          linked.then(revokePeers, (error: unknown) =>
+            log.warn('Could not link a Relay pair', error)
+          );
         },
         async current() {
           await linked;
@@ -212,6 +229,8 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
     const { credential, psk } = invitation;
     const opened = routes;
     if (!opened || invitations.has(credential)) return;
+    const waiting = [...invitations.keys()].filter((id) => !phones.has(id));
+    for (const oldest of waiting.slice(0, 1 - NODE_WAIT_LIMIT)) endInvitation(oldest);
     const inviting = invitePeer({
       routes: opened,
       credentialId: bytes(credential),
@@ -249,7 +268,7 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
       for (const join of joins) {
         const { credential_id: credential, psk, record, peer_key, peer_certificate } = join;
         try {
-          if (psk) invite({ credential, psk, deviceInvitation: join.device_id !== null });
+          if (psk) invite({ credential, psk });
           else if (record && peer_key && peer_certificate && join.pair_secret)
             connect(opened, credential, {
               record: bytes(record),
@@ -261,7 +280,25 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
           log.warn('Could not open a saved Relay pair', error);
         }
       }
+      void revokePeers();
     },
+  });
+  const revokePeers = createRelayRevoker({
+    db,
+    host,
+    core: endpoint.core,
+    signal: lifetime.signal,
+    closePeer(peerId) {
+      for (const [credential, phone] of phones) {
+        if (phone.peerId !== peerId) continue;
+        endInvitation(credential);
+        phones.delete(credential);
+        phone.close();
+      }
+    },
+  });
+  const unsubscribe = onDeviceRevoked(() => {
+    if (routes) void revokePeers();
   });
 
   return {
@@ -269,7 +306,10 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
     renew: endpoint.renew,
     status: endpoint.status,
     invite,
+    notify: (credential: string, sealed: Uint8Array) =>
+      phones.get(credential)?.notify(endpoint.core, sealed),
     stop() {
+      unsubscribe();
       lifetime.abort();
       reset();
       endpoint.stop();

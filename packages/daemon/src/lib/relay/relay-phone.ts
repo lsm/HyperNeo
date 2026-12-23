@@ -1,9 +1,20 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RuntimeSocket, RuntimeWebSocketHandler } from '../runtime-server/types.ts';
-import { type RelayPin, startRelayLink } from './relay-link.ts';
 import { decideTunnelHeader, encodeTunnelMessage, TunnelReader } from './tunnel-frames.ts';
 
-type Link = Parameters<typeof startRelayLink>[0];
+export type RelayPin = {
+  peer: Uint8Array;
+  credential: Uint8Array;
+  host: string;
+  deviceId: string | null;
+  target: 'code' | 'ticket' | null;
+};
+export type RelayFlow = {
+  current(): Promise<RelayPin | undefined>;
+  canWrite(): boolean;
+  send(frame: Uint8Array): Promise<void>;
+  close(): void;
+};
 type Auth<T> = { value: T } | { reason: 'refused' | 'retry' };
 type Type = 1 | 2 | 3 | 4;
 type Check<T> = (token: unknown) => Promise<Auth<T>>;
@@ -36,9 +47,7 @@ const openSession = (superpipe({})('relay.session.open') as PipelineAPI)
 ) => Promise<unknown>;
 const budget = 92 * 1024 * 1024 - 65_535 - 72;
 type Peer = { bytes: number; canWrite(): boolean; flush(): boolean; close(): void };
-export function createRelayTunnel<T>(
-  options: RelayTunnelHandlers<T>
-): Required<Pick<Link, 'attach'>> {
+export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
   const peers = new Set<Peer>();
   const waiting = new Set<Peer>();
   let retained = 0;
@@ -57,7 +66,7 @@ export function createRelayTunnel<T>(
     if (waiting.size) timer ??= setTimeout(drain, 10);
   }
   return {
-    attach(id, session, flow) {
+    attach(id: string, flow: RelayFlow) {
       const output: Buffer[] = [];
       const input: Buffer[] = [];
       let offset = 0;
@@ -75,7 +84,7 @@ export function createRelayTunnel<T>(
           if (!frame) return false;
           try {
             const chunk = frame.subarray(offset, offset + 65_502);
-            const sent = flow.send(session.seal(chunk)[0]);
+            const sent = flow.send(chunk);
             offset += chunk.length;
             if (offset === frame.length) {
               output.shift();
@@ -84,10 +93,7 @@ export function createRelayTunnel<T>(
             }
             clearTimeout(stalled);
             stalled = output.length ? setTimeout(flow.close, 30_000) : undefined;
-            if (refused && !output.length) {
-              if (sent) void sent.then(flow.close);
-              else flow.close();
-            }
+            if (refused && !output.length) void sent.then(flow.close);
             return output.length > 0;
           } catch {
             flow.close();
@@ -178,7 +184,7 @@ export function createRelayTunnel<T>(
         try {
           while (peers.has(peer) && !refused && input.length) {
             const frame = input[0];
-            await reader.read(session.open(frame));
+            await reader.read(frame);
             input.shift();
             account(-frame.length);
             if (reader.partial) partial ??= setTimeout(flow.close, 60_000);
@@ -188,7 +194,7 @@ export function createRelayTunnel<T>(
         }
       }
       return {
-        receive(frame) {
+        receive(frame: Buffer) {
           if (refused || !account(frame.length)) return;
           input.push(frame);
           if (input.length === 1) void consume();
@@ -205,8 +211,4 @@ export function createRelayTunnel<T>(
       };
     },
   };
-}
-
-export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelHandlers<T>) {
-  return startRelayLink({ ...options, ...createRelayTunnel(options) });
 }

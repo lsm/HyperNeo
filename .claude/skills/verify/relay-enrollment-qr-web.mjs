@@ -9,7 +9,7 @@ import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 
-export async function verifyRelayEnrollmentPage(run, credential, expectedEndpoint) {
+export async function verifyRelayEnrollmentPage(run, credential, expected, stackFile) {
   const { chromium } = createRequire(import.meta.url)('playwright');
   const probe = createServer();
   probe.listen(0, '127.0.0.1');
@@ -19,9 +19,13 @@ export async function verifyRelayEnrollmentPage(run, credential, expectedEndpoin
   assert.notEqual(port, 8399);
   const base = `http://127.0.0.1:${port}`;
   const daemon = spawn('bun', [
+    '--preload', './packages/daemon/scripts/relay-v1-stack.ts',
     'packages/cli/main.ts', '--port', String(port), '--host', '127.0.0.1',
     '--db-path', join(run, 'data/daemon.db'),
-  ], { stdio: ['ignore', 'pipe', 'inherit'] });
+  ], {
+    env: { ...process.env, VERIFY_RELAY_STACK: stackFile },
+    stdio: ['ignore', 'pipe', 'inherit'],
+  });
   const daemonExit = once(daemon, 'close');
   const lines = createInterface({ input: daemon.stdout });
   const ready = new Promise((resolve, reject) => {
@@ -74,15 +78,18 @@ export async function verifyRelayEnrollmentPage(run, credential, expectedEndpoin
       const payload = JSON.parse(execFileSync('swift', [
         '.claude/skills/verify/qr-read.swift', qr
       ], { encoding: 'utf8' }));
-      assert.equal(payload.e_id, expectedEndpoint);
+      assert.equal(payload.e_id, expected.e_id);
+      assert.equal(payload.version, 1);
+      assert.equal(payload.core_url, expected.core_url);
       assert.equal(payload.v, 2);
       assert.equal(typeof payload.t, 'string');
       return payload;
     };
+    const relayPath = `Relay: ${new URL(expected.core_url).host}`;
     const local = await context.newPage();
     await local.goto(`${base}/settings?tab=devices`);
     await local.getByRole('button', { name: 'Start pairing' }).click();
-    await local.getByText(/^Relay: /).waitFor();
+    await local.getByText(relayPath, { exact: true }).waitFor();
     assert.equal((await decode(local, 'relay-loopback-qr.png')).a, undefined);
     await local.getByRole('button', { name: 'Pair by address' }).click();
     await local.getByText('Enter this pairing code:').waitFor();
@@ -91,7 +98,7 @@ export async function verifyRelayEnrollmentPage(run, credential, expectedEndpoin
     const page = await context.newPage();
     await page.goto(`${secure}/settings?tab=devices`);
     await page.getByRole('button', { name: 'Start pairing' }).click();
-    await page.getByText(/^Relay: /).waitFor();
+    await page.getByText(relayPath, { exact: true }).waitFor();
     assert.equal((await decode(page, 'relay-code.png')).a, secure);
     await page.getByRole('button', { name: 'Pair by address' }).click();
     await page.getByText('Enter this pairing code:').waitFor();

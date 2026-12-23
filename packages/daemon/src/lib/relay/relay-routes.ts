@@ -5,7 +5,7 @@ import type { createPair2Route } from '../pairing/pair2-route.ts';
 import { AttachmentVideoType, MAX_IMAGE_BYTES } from '../rpc-handlers/attachment-upload-route.ts';
 import { SERVED_MEDIA_TYPES } from '../rpc-handlers/message-image-link.ts';
 import { MESSAGE_IMAGE_PATH } from '../rpc-handlers/message-image-route.ts';
-import type { RelayPin } from './relay-link.ts';
+import type { RelayPin } from './relay-phone.ts';
 import { decideTunnelHeader, MAX_RELAY_VIDEO_BYTES } from './tunnel-frames.ts';
 
 const envelope = z.strictObject({

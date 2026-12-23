@@ -13,13 +13,65 @@ import {
   readLiveRelayQr,
 } from '../../../../src/storage/repositories/relay-qr-repository.ts';
 
+const relay = vi.hoisted(() => ({
+  registered: new Set<string>(),
+  issued: 0,
+  invited: [] as string[],
+}));
+
+vi.mock('hyperneo-relay', async () => {
+  const { createHash, createPublicKey } = await import('node:crypto');
+  type KeyObject = import('node:crypto').KeyObject;
+  const reply = (status: number, body: object) => ({
+    status,
+    body: Buffer.from(JSON.stringify(body)),
+  });
+  return {
+    recoverLists: async () => {},
+    RelayListStore: class {},
+    RelayRoutes: class {
+      renew() {}
+      close() {}
+    },
+    RelaySession: class {},
+    invitePeer: ({ credentialId }: { credentialId: Buffer }) => {
+      relay.invited.push(credentialId.toString('hex'));
+      return { receive: () => false, close() {} };
+    },
+    RelayCoreClient: class {
+      endpoint: string;
+      constructor(_url: URL, signingKey: KeyObject) {
+        const spki = createPublicKey(signingKey).export({ type: 'spki', format: 'der' });
+        this.endpoint = createHash('sha256').update(spki.subarray(-32)).digest('hex');
+      }
+      signed(status: number, body: object) {
+        return async () =>
+          relay.registered.has(this.endpoint)
+            ? reply(status, body)
+            : reply(401, { code: 'authentication_failed' });
+      }
+      renewCertificate() {
+        return this.signed(201, { certificate: '01' });
+      }
+      issueJoinCredential() {
+        return this.signed(201, { credential_id: String(++relay.issued).padStart(64, '0') });
+      }
+      resumePairReports = async () => {};
+      reportPair = async () => {};
+    },
+  };
+});
+
 describe('relayEnrollmentFor', () => {
   let data: string;
   let tokenFile: string;
   const databases: Database[] = [];
+  const running: { stop(): void }[] = [];
   const origin = 'https://relay.example';
 
   beforeEach(async () => {
+    relay.registered.clear();
+    relay.issued = relay.invited.length = 0;
     data = await mkdtemp(join(tmpdir(), 'relay-enrollment-'));
     tokenFile = join(data, 'account-token');
     await writeFile(tokenFile, 'synthetic-initial-token', { mode: 0o600 });
@@ -29,6 +81,7 @@ describe('relayEnrollmentFor', () => {
   });
 
   afterEach(async () => {
+    for (const enrollment of running.splice(0)) enrollment.stop();
     await Promise.all(databases.splice(0).map((db) => db.close()));
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
@@ -41,6 +94,13 @@ describe('relayEnrollmentFor', () => {
     await db.initialize(createReactiveDatabase(db));
     const draft = (now = Date.now()) =>
       new PairingRequestRepository(db.getDatabase()).createRequest(now);
+    const enrollment = relayEnrollmentFor(db)!;
+    running.push(enrollment);
+    enrollment.start({
+      authenticate: async () => ({ reason: 'refused' }),
+      handlers: { open() {}, close() {}, message() {} },
+      http: async () => undefined,
+    });
     return { db, draft };
   }
 
@@ -55,7 +115,6 @@ describe('relayEnrollmentFor', () => {
   });
 
   function observeRelay(oauth?: (url: URL, init: RequestInit) => Response) {
-    let nextId = 0;
     const requests: { url: string; authorization: string | null }[] = [];
     vi.stubGlobal('fetch', async (url: URL, init: RequestInit) => {
       requests.push({
@@ -63,17 +122,13 @@ describe('relayEnrollmentFor', () => {
         authorization: new Headers(init.headers).get('authorization'),
       });
       if (oauth && url.pathname.startsWith('/oauth/')) return oauth(url, init);
-      if (url.pathname === '/v1/endpoints') {
-        const body = JSON.parse(String(init.body)) as { signing_public_key: string };
-        return Response.json({
-          endpoint_id: createHash('sha256')
-            .update(Buffer.from(body.signing_public_key, 'hex'))
-            .digest('hex'),
-        });
-      }
-      if (url.pathname === '/v1/join-credentials')
-        return Response.json({ credential_id: String(++nextId).padStart(64, '0') });
-      throw new Error('unexpected relay request');
+      if (url.pathname !== '/v1/endpoints') throw new Error('unexpected relay request');
+      const { signing_public_key } = JSON.parse(String(init.body)) as Record<string, string>;
+      const endpoint_id = createHash('sha256')
+        .update(Buffer.from(signing_public_key, 'hex'))
+        .digest('hex');
+      relay.registered.add(endpoint_id);
+      return Response.json({ endpoint_id });
     });
     return requests;
   }
@@ -113,31 +168,52 @@ describe('relayEnrollmentFor', () => {
     expect((await stat(join(data, 'relay-account.json'))).mode & 0o777).toBe(0o600);
 
     const { db, draft } = await createStore();
-    expect(await relayEnrollmentFor(db)!.issue(draft())).toMatchObject({
-      credential_id: '1'.padStart(64, '0'),
-    });
+    const enrollment = relayEnrollmentFor(db)!;
+    const invitation = (await enrollment.issue(draft()))!;
+    expect(invitation).toMatchObject({ version: 1, core_url: origin });
+    expect(invitation).not.toHaveProperty('relay_host');
+    await vi.waitFor(() => expect(relay.invited).toEqual([invitation.credential_id]));
     expect(requests).toEqual([
       { url: `${origin}/oauth/device/code`, authorization: null },
       { url: `${origin}/oauth/token`, authorization: null },
       { url: `${origin}/v1/endpoints`, authorization: `Bearer ${accessToken}` },
-      { url: `${origin}/v1/join-credentials`, authorization: `Bearer ${accessToken}` },
     ]);
   });
 
-  it('reuses registration and reads the current token for each invitation', async () => {
+  it('registers once and keeps issuing invitations after the account token is gone', async () => {
     const requests = observeRelay();
     const { db, draft } = await createStore();
-    const first = (await relayEnrollmentFor(db)!.issue(draft()))!;
-    await writeFile(tokenFile, 'synthetic-rotated-token');
-    const second = (await relayEnrollmentFor(db)!.issue(draft()))!;
+    const enrollment = relayEnrollmentFor(db)!;
+    const first = (await enrollment.issue(draft()))!;
+    await rm(tokenFile);
+    const second = (await enrollment.issue(draft()))!;
 
     expect(second.e_id).toBe(first.e_id);
     expect(second.credential_id).not.toBe(first.credential_id);
     expect(requests).toEqual([
       { url: `${origin}/v1/endpoints`, authorization: 'Bearer synthetic-initial-token' },
-      { url: `${origin}/v1/join-credentials`, authorization: 'Bearer synthetic-initial-token' },
-      { url: `${origin}/v1/join-credentials`, authorization: 'Bearer synthetic-rotated-token' },
     ]);
+    await vi.waitFor(async () => expect(await enrollment.status()).toEqual({ state: 'connected' }));
+  });
+
+  it('asks for a phone before the first registration and for sign-in without an account', async () => {
+    const enrollment = relayEnrollmentFor((await createStore()).db)!;
+    expect(await enrollment.status()).toMatchObject({ state: 'offline' });
+    await rm(tokenFile);
+    expect(await enrollment.status()).toEqual({ state: 'signed-out' });
+  });
+
+  it('reports a broken endpoint file without failing replies', async () => {
+    await writeFile(join(data, 'relay-endpoint.json'), 'broken');
+    const enrollment = relayEnrollmentFor((await createStore()).db)!;
+    await expect(enrollment.sendReply('conversation')).resolves.toBeUndefined();
+    await vi.waitFor(async () =>
+      expect(await enrollment.status()).toEqual({
+        state: 'offline',
+        lastError: 'Could not start the Relay connection.',
+      })
+    );
+    await expect(enrollment.sendReply('conversation')).resolves.toBeUndefined();
   });
 
   it('converges on one durable endpoint when initial key writes race', async () => {
@@ -162,24 +238,27 @@ describe('relayEnrollmentFor', () => {
   it('does not return a relay invite after its local target was cancelled', async () => {
     observeRelay();
     const { db, draft } = await createStore();
+    const enrollment = relayEnrollmentFor(db)!;
     const target = draft();
     new PairingRequestRepository(db.getDatabase()).cancelRequest(target.requestId, Date.now());
-    expect(await relayEnrollmentFor(db)!.issue(target)).toBeUndefined();
+    expect(await enrollment.issue(target)).toBeUndefined();
   });
 
   it('allows a replacement phone invitation at the previous ticket expiry', async () => {
     observeRelay();
     const { db, draft } = await createStore();
+    const enrollment = relayEnrollmentFor(db)!;
     const now = Date.now();
     const target = draft(now - 1000);
-    const enrollment = relayEnrollmentFor(db)!;
     const first = (await enrollment.issue(target))!;
     const replacement = (await enrollment.issue(draft(now)))!;
     const peer = {
-      host: first.relay_host,
+      host: new URL(first.core_url).host,
       peerId: 'ab'.repeat(32),
       peerKey: 'cd'.repeat(32),
-      signature: 'ef'.repeat(64),
+      record: 'ef'.repeat(224),
+      peerCertificate: '0a',
+      pairSecret: '0b',
     };
     expect(
       await db.gateway.run(commitRelayQrPin, { ...peer, credential: first.credential_id, now })
@@ -194,13 +273,12 @@ describe('relayEnrollmentFor', () => {
       {
         credential_id: replacement.credential_id,
         device_id: null,
-        pair_secret: null,
-        peer_certificate: null,
+        pair_secret: peer.pairSecret,
+        peer_certificate: peer.peerCertificate,
         peer_id: peer.peerId,
         peer_key: peer.peerKey,
         psk: null,
-        record: null,
-        signature: peer.signature,
+        record: peer.record,
       },
     ]);
   });

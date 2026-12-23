@@ -1,10 +1,10 @@
 # Recover a lost pairing authorization reply
 
-Run with pinned Bun and a local Relay node entry as in [QR enrollment](relay-enrollment-qr.md).
+Run with pinned Bun and a local v1 relay as in [QR enrollment](relay-enrollment-qr.md).
 
 ```sh
 VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
-  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_NODE_ENTRY" --grants
+  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_STACK" --grants
 ```
 
 Using the isolated daemon and Relay, repeat a v2 bind and check that the request

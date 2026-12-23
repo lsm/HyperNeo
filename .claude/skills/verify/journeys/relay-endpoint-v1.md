@@ -22,9 +22,10 @@ with an SDK phone on the other end. The log must report:
 - a restarted phone app signing in without a message the daemon had queued for
   the closed one (SDK 0.3.1 delivers it first, and the phone refuses it)
 - a disallowed path restarting the stream, after which the phone signs in again
+- the same device paired again: its old pair keeps working until the phone first
+  connects with the new one, and only then is deleted
 - a revoked device losing its saved pair and tunnel, with its sign-in ignored
 - the revoked phone endpoint offline
 
 The wrapper must exit zero within 60 seconds. The local relay must start at
 revocation sequence 0, where a new client must still fetch the revocation list.
-The daemon does not start this code yet; the v0 journeys cover its live link.

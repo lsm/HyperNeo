@@ -1,6 +1,7 @@
 import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { announceDeviceRevoked } from '../../../../src/lib/pairing/upgrade-auth.ts';
 import { startRelayPairs } from '../../../../src/lib/relay/relay-pairs.ts';
 import { encodeTunnelMessage } from '../../../../src/lib/relay/tunnel-frames.ts';
 import { Database } from '../../../../src/storage/database.ts';
@@ -36,6 +37,9 @@ const relay = vi.hoisted(() => ({
   invitations: [] as unknown[],
   sessions: [] as unknown[],
   reports: [] as string[],
+  notices: [] as object[],
+  revoke: vi.fn(),
+  resumePairReports: vi.fn(),
 }));
 const invitations = relay.invitations as Inviting[];
 const sessions = relay.sessions as Session[];
@@ -48,7 +52,8 @@ vi.mock('hyperneo-relay', () => ({
       status: 201,
       body: Buffer.from('{"certificate":"01"}'),
     });
-    resumePairReports = async () => {};
+    resumePairReports = relay.resumePairReports;
+    revoke = (peer: Buffer) => () => relay.revoke(peer.toString('hex'));
     reportPair = async (record: Buffer) => void relay.reports.push(record.toString('hex'));
   },
   RelayRoutes: class {
@@ -77,6 +82,9 @@ vi.mock('hyperneo-relay', () => ({
       this.sent.push({ frame, acknowledge: resolve });
       return promise;
     }
+    notify(_core: unknown, notice: object) {
+      return async () => void relay.notices.push(notice);
+    }
     close() {
       this.closed = true;
       this.onRestart();
@@ -94,7 +102,9 @@ describe('startRelayPairs', () => {
   const hub = { open: vi.fn(), close: vi.fn(), message: vi.fn() };
 
   beforeEach(async () => {
-    invitations.length = sessions.length = relay.reports.length = 0;
+    invitations.length = sessions.length = relay.reports.length = relay.notices.length = 0;
+    relay.revoke.mockReset().mockResolvedValue({ status: 200, body: Buffer.alloc(0) });
+    relay.resumePairReports.mockReset().mockResolvedValue(undefined);
     for (const call of Object.values(hub)) call.mockReset();
     database = new Database(':memory:');
     await database.initialize(createReactiveDatabase(database));
@@ -141,7 +151,7 @@ describe('startRelayPairs', () => {
       target: { requestId },
       ...invitation,
     });
-    return { requestId, ...invitation, deviceInvitation: false };
+    return { requestId, ...invitation };
   }
 
   const redeem = (credential: string): Pair => ({
@@ -233,7 +243,7 @@ describe('startRelayPairs', () => {
     };
     const target = { deviceId: 'phone' };
     await database.gateway.run(recordRelayQr, { host, now: now(), target, ...invitation });
-    pairs.invite({ ...invitation, deviceInvitation: true });
+    pairs.invite(invitation);
     const pair = redeem(invitation.credential);
     await invitations.at(-1)!.onPaired(pair);
     return { ...invitation, peerId: pair.record.subarray(64, 96).toString('hex') };
@@ -275,7 +285,8 @@ describe('startRelayPairs', () => {
     await vi.waitFor(() => expect(hub.open).toHaveBeenCalledTimes(1));
     expect(linked()).toBe(second.credential);
     expect(await credentials()).toEqual([second.credential]);
-    expect(revoked()).toEqual([first.peerId]);
+    await vi.waitFor(() => expect(relay.revoke).toHaveBeenCalledExactlyOnceWith(first.peerId));
+    await vi.waitFor(() => expect(revoked()).toEqual([]));
   });
 
   it('keeps a new pair whose phone first connects after a restart', async () => {
@@ -409,5 +420,77 @@ describe('startRelayPairs', () => {
     await vi.advanceTimersByTimeAsync(10_000);
     expect(quiet.session.closed).toBe(true);
     expect(other.session.closed).toBe(false);
+  });
+
+  it('keeps only the 8 newest invitations waiting', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    await pairPhone(pairs);
+    for (let count = 0; count < 10; count++) pairs.invite(await draft());
+    expect(invitations.map(({ closed }) => closed)).toEqual([
+      false,
+      true,
+      true,
+      ...Array<boolean>(8).fill(false),
+    ]);
+  });
+
+  it('sends a notice only through the session of its own phone', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    const { credential } = await pairPhone(pairs);
+    await pairPhone(pairs);
+    const sealed = Buffer.from('sealed');
+    await pairs.notify(credential, sealed);
+    expect(relay.notices).toEqual([
+      { message: new Uint8Array(), sealed, storeTtl: 3600, wake: true },
+    ]);
+    expect(pairs.notify('ff'.repeat(32), sealed)).toBeUndefined();
+  });
+
+  const refusal = (code: string) => ({
+    status: 403,
+    body: Buffer.from(JSON.stringify({ code })),
+  });
+  const revokePhone = () =>
+    new DevicePairingRepository(database.getDatabase()).revokeDevice('phone', now());
+
+  it('closes a revoked phone before the relay answers and leaves other phones open', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    const { revoked, first } = await linkedDevice(pairs);
+    const other = await signedIn(pairs);
+    const { promise, resolve } = Promise.withResolvers<object>();
+    relay.revoke.mockReturnValue(promise);
+    revokePhone();
+    announceDeviceRevoked('phone');
+    await vi.waitFor(() => expect(relay.revoke).toHaveBeenCalledExactlyOnceWith(first.peerId));
+    expect(sessions[0].closed).toBe(true);
+    expect(other.session.closed).toBe(false);
+    expect(revoked()).toEqual([first.peerId]);
+    resolve({ status: 200, body: Buffer.alloc(0) });
+    await vi.waitFor(() => expect(revoked()).toEqual([]));
+  });
+
+  it('asks the relay again after a failed revocation', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    const { revoked } = await linkedDevice(pairs);
+    relay.revoke.mockRejectedValueOnce(new Error('offline'));
+    revokePhone();
+    announceDeviceRevoked('phone');
+    await vi.waitFor(() => expect(revoked()).toEqual([]), 7_000);
+    expect(relay.revoke).toHaveBeenCalledTimes(2);
+  }, 10_000);
+
+  it('reports waiting pairs before it accepts that the relay does not know a phone', async () => {
+    database
+      .getDatabase()
+      .prepare('INSERT INTO relay_revocations (relay_host, peer_id) VALUES (?, ?)')
+      .run(host, 'ab'.repeat(32));
+    relay.revoke.mockResolvedValue(refusal('pair_not_allowed'));
+    await connected(startRelayPairs(options()));
+    const left = database.getDatabase().prepare('SELECT peer_id FROM relay_revocations');
+    await vi.waitFor(() => expect(left.all()).toEqual([]));
+    expect(relay.revoke).toHaveBeenCalledTimes(2);
+    expect(relay.resumePairReports.mock.invocationCallOrder.at(-1)).toBeLessThan(
+      relay.revoke.mock.invocationCallOrder[1]
+    );
   });
 });

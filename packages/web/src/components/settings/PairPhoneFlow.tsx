@@ -22,7 +22,7 @@ type Made = {
   ticket: string;
   expiresAt: number;
   firstDevice: boolean;
-  relay?: { relay_host: string };
+  relay?: { core_url: string };
 };
 type Seen = { state: string; name: string | null };
 
@@ -149,7 +149,7 @@ export function PairPhoneFlow({
       image,
       address,
       link,
-      relay: made.relay?.relay_host,
+      relay: made.relay && new URL(made.relay.core_url).host,
       expiresAt,
       firstDevice,
     });

@@ -12,7 +12,7 @@ const certificateReply = z.object({ certificate: z.string().regex(/^(?:[0-9a-f]{
 const refusal = z.object({ code: z.string() });
 
 type CoreReply = { status: number; body: Buffer };
-type RelayEndpointStatus =
+export type RelayEndpointStatus =
   | { state: 'connecting' | 'connected' | 'signed-out' }
   | { state: 'offline' | 'retrying'; lastError: string };
 type Renewal = { value: Buffer } | { reason: RelayEndpointStatus };
@@ -25,7 +25,7 @@ export type RelayEndpointOptions = Pick<RoutesOptions, 'open' | 'onEnvelope'> & 
   onRoutes(routes: RelayRoutes): void | Promise<void>;
 };
 
-function parseBody(body: Buffer): unknown {
+export function parseRelayBody(body: Buffer): unknown {
   try {
     return JSON.parse(body.toString());
   } catch {
@@ -33,12 +33,13 @@ function parseBody(body: Buffer): unknown {
   }
 }
 
+export const relayRefusal = (body: Buffer) => refusal.safeParse(parseRelayBody(body)).data?.code;
+
 export function decideRenewal({ status, body }: CoreReply): Renewal {
-  const reply = parseBody(body);
-  const issued = certificateReply.safeParse(reply);
+  const issued = certificateReply.safeParse(parseRelayBody(body));
   if (status === 201 && issued.success)
     return { value: Buffer.from(issued.data.certificate, 'hex') };
-  const code = refusal.safeParse(reply).data?.code ?? `status ${status}`;
+  const code = relayRefusal(body) ?? `status ${status}`;
   if (code === 'authentication_failed') return { reason: { state: 'signed-out' } };
   if (code === 'revoked')
     return { reason: { state: 'offline', lastError: 'The Relay endpoint was revoked.' } };

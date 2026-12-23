@@ -1,10 +1,10 @@
 # Confirm or expire a pairing grant
 
-Set up the local Relay entry and pinned Bun from [QR enrollment](relay-enrollment-qr.md).
+Set up the local v1 relay and pinned Bun from [QR enrollment](relay-enrollment-qr.md).
 
 ```sh
 VERIFY_PROOF_PREFIX=c- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
-  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_NODE_ENTRY" --confirmation
+  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_STACK" --confirmation
 ```
 
 Use a real Address WebSocket and a Relay auth frame to confirm two v2 grants.

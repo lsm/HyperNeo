@@ -1,181 +1,153 @@
 import assert from 'node:assert/strict';
-import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
-import { on, once } from 'node:events';
-import { setTimeout as delay } from 'node:timers/promises';
-import { beginPair, beginSession } from 'hyperneo-relay';
-import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
 import {
-  challengeResponse,
-  readRelayEnvelope,
-  relayEnvelope,
-} from '../src/lib/relay/relay-wire.ts';
+  createHash,
+  createPublicKey,
+  generateKeyPairSync,
+  type KeyObject,
+  sign,
+} from 'node:crypto';
+import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
+import { joinInviter, type NewPair, type RelayRoutes, RelaySession } from 'hyperneo-relay';
+import { startRelayEndpoint } from '../src/lib/relay/relay-endpoint.ts';
+import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
+import { type RelayStack, seedNodeList } from './relay-v1-stack.ts';
+
+const bytes = (hex: string) => Buffer.from(hex, 'hex');
+const raw = (key: KeyObject) =>
+  createPublicKey(key).export({ type: 'spki', format: 'der' }).subarray(-32);
 
 export function createProofPhone() {
-  const signing = generateKeyPairSync('ed25519');
-  const encryption = generateKeyPairSync('x25519');
-  const signingKey = signing.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32);
-  const encryptionKey = encryption.publicKey.export({ type: 'spki', format: 'der' }).subarray(-32);
-  const local = createHash('sha256').update(signingKey).digest();
-  return { signing, encryption, signingKey, encryptionKey, local };
+  const signing = generateKeyPairSync('ed25519').privateKey;
+  const encryption = generateKeyPairSync('x25519').privateKey;
+  return { signing, encryption, local: createHash('sha256').update(raw(signing)).digest() };
 }
 
 export async function verifyRelayRedemption(
-  origin: string,
+  stack: RelayStack,
+  run: string,
   qr: RelayQrFields,
-  beforeConfirm?: () => Promise<void>,
-  { signing, encryption, signingKey, encryptionKey, local } = createProofPhone()
+  { signing, encryption, local } = createProofPhone()
 ) {
-  const bytes = (hex: string) => Buffer.from(hex, 'hex');
-  const endpoint = bytes(qr.e_id);
-  const pair = [bytes(qr.credential_id), endpoint, local] as const;
-  const record = Buffer.concat([Buffer.from('relay-v0/pair\0'), ...pair]);
-  const proof = sign(null, record, signing.privateKey);
-  const binding = Buffer.concat([Buffer.from('relay-v0/key-binding\0'), encryptionKey]);
-  const signal = AbortSignal.timeout(12_000);
-  const redeem = () =>
-    fetch(`${origin}/v1/join-credentials/redeem`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      signal,
-      body: JSON.stringify({
-        credential_id: qr.credential_id,
-        r: qr.r,
-        signing_public_key: signingKey.toString('hex'),
-        encryption_public_key: encryptionKey.toString('hex'),
-        key_binding_signature: sign(null, binding, signing.privateKey).toString('hex'),
-        p_signature: proof.toString('hex'),
-      }),
-    });
-  const redeemed = await redeem();
-  assert.equal(redeemed.status, 201, 'phone redeems the QR with the relay');
-  await redeemed.body?.cancel();
-
-  const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/v1/connect`);
-  socket.binaryType = 'arraybuffer';
-  const inbox = on(socket, 'message', { signal, close: ['close'] });
-  async function read() {
-    const next = await inbox.next();
-    assert(!next.done, 'phone relay socket closed');
-    return (next.value[0] as MessageEvent<string | ArrayBuffer>).data;
-  }
-  const readControl = async () => JSON.parse(String(await read()));
-  try {
-    const challenge = await readControl();
-    assert.equal(challenge.type, 'challenge');
-    socket.send(challengeResponse(local, signing.privateKey, challenge.challenge));
-    assert.deepEqual(await readControl(), { type: 'ready' });
-    const pending = await beginPair({
-      pair,
-      staticSeed: encryption.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32),
-      peer: bytes(qr.e_encryption_key),
-      signingKey: signing.privateKey,
-      psk: bytes(qr.p),
-    });
-    try {
-      const sendFirst = async () => {
-        socket.send(relayEnvelope(local, endpoint, 1, pending.message1));
-        return read();
+  const signal = AbortSignal.timeout(50_000);
+  const directory = join(run, 'phones', local.toString('hex').slice(0, 12));
+  seedNodeList(stack, directory);
+  const signed = (domain: string, ...fields: Uint8Array[]) =>
+    sign(null, Buffer.concat([Buffer.from(domain), ...fields]), signing).toString('hex');
+  const staticSeed = encryption.export({ type: 'pkcs8', format: 'der' }).subarray(-32);
+  const ready = Promise.withResolvers<RelayRoutes>();
+  let receive = (_node: Uint8Array, _wire: Uint8Array) => {};
+  const endpoint = startRelayEndpoint({
+    directory,
+    coreUrl: new URL(qr.core_url),
+    signingKey: signing,
+    onEnvelope: (node, wire) => receive(node, wire),
+    onRoutes: ready.resolve,
+  });
+  const credential = bytes(qr.credential_id);
+  const redemption = await endpoint.core.redeemJoinCredential({
+    credential_id: qr.credential_id,
+    r: qr.r,
+    signing_public_key: raw(signing).toString('hex'),
+    encryption_public_key: raw(encryption).toString('hex'),
+    key_binding_signature: signed('relay-v0/key-binding\0', raw(encryption)),
+    p_signature: signed('relay-v0/pair\0', credential, bytes(qr.e_id), local),
+  })(signal);
+  assert.equal(redemption.status, 201, redemption.body.toString());
+  await endpoint.renew();
+  const routes = await ready.promise;
+  const pairing = Promise.withResolvers<NewPair>();
+  const joining = await joinInviter({
+    routes,
+    store: endpoint.store,
+    ticket: bytes(JSON.parse(redemption.body.toString()).pending_ticket),
+    firstSentAt: redemption.firstSentAt,
+    inviter: { signingKey: bytes(qr.e_signing_key), encryptionKey: bytes(qr.e_encryption_key) },
+    psk: bytes(qr.p),
+    staticSeed,
+    onFailed: (code) => pairing.reject(new Error(`pairing failed: ${code}`)),
+    onPaired: pairing.resolve,
+  });
+  receive = (node, wire) => void joining.receive(node, wire);
+  let session: RelaySession | undefined;
+  return {
+    peerId: local.toString('hex'),
+    peerKey: raw(encryption).toString('hex'),
+    paired: pairing.promise,
+    async openTunnel() {
+      const pair = await pairing.promise;
+      session?.close();
+      const chunks: Buffer[] = [];
+      let streams = 0;
+      let empty = 0;
+      let wake = Promise.withResolvers<void>();
+      const until = async (done: () => boolean) => {
+        while (!done()) {
+          signal.throwIfAborted();
+          wake = Promise.withResolvers();
+          await Promise.race([wake.promise, delay(200)]);
+        }
       };
-      let response = await sendFirst();
-      while (typeof response === 'string' && JSON.parse(response).code === 'peer_offline') {
-        await delay(50, undefined, { signal });
-        response = await sendFirst();
+      const opened = new RelaySession(routes, {
+        ...pair,
+        peer: pair.peerKey,
+        staticSeed,
+        savePeerCertificate() {},
+        onData(chunk) {
+          if (chunk.length) chunks.push(Buffer.from(chunk));
+          else empty++;
+          wake.resolve();
+        },
+        onRestart() {
+          streams++;
+          chunks.length = 0;
+          wake.resolve();
+        },
+      });
+      session = opened;
+      await until(() => streams > 0);
+      const first = streams;
+      return {
+        send: (body: Uint8Array) => void opened.send(body).catch(() => {}),
+        async read() {
+          await until(() => chunks.length > 0);
+          return chunks.shift()!;
+        },
+        notices: () => empty,
+        waitForClose: () => until(() => streams > first),
+        close: () => opened.close(),
+      };
+    },
+    async registerApns(token: string) {
+      const register = () => endpoint.core.registerAPNSToken(credential, bytes(token))(signal);
+      let reply = await register();
+      while (reply.status === 403) {
+        await delay(200, undefined, { signal });
+        reply = await register();
       }
-      assert(response instanceof ArrayBuffer, `Daemon did not answer pairing: ${String(response)}`);
-      const frame = readRelayEnvelope(Buffer.from(response), local);
-      assert(
-        frame?.peer.equals(endpoint) && frame.kind === 1,
-        'daemon answers the pairing handshake'
-      );
-      const confirmation = pending.finish(frame.body);
-      await beforeConfirm?.();
-      socket.send(relayEnvelope(local, endpoint, 2, confirmation));
-    } finally {
-      pending.close();
-    }
-    const eKey = createPublicKey({
-      format: 'der',
-      type: 'spki',
-      key: bytes(`302a300506032b6570032100${qr.e_signing_key}`),
-    });
-    return {
-      async openTunnel() {
-        const opening = await beginSession({
-          pair,
-          staticSeed: encryption.privateKey.export({ type: 'pkcs8', format: 'der' }).subarray(-32),
-          peer: bytes(qr.e_encryption_key),
-        });
-        const send = (kind: number, body: Uint8Array) =>
-          socket.send(relayEnvelope(local, endpoint, kind, body));
-        const receive = async (kind: number) => {
-          for (;;) {
-            const response = await read();
-            assert(response instanceof ArrayBuffer, String(response));
-            const frame = readRelayEnvelope(Buffer.from(response), local);
-            assert(frame?.peer.equals(endpoint));
-            if (kind === 3 && frame.kind === 2) continue;
-            assert.equal(frame.kind, kind);
-            return frame.body;
-          }
-        };
-        try {
-          send(1, opening.message1);
-          const session = opening.finish(await receive(1));
-          return {
-            send: (body: Uint8Array) => {
-              for (const frame of session.seal(body)) send(2, frame);
-            },
-            read: async () => session.open(await receive(2)),
-            waitForClose: () => receive(3),
-            close: () => opening.close(),
-          };
-        } catch (error) {
-          opening.close();
-          throw error;
-        }
-      },
-      peerId: local.toString('hex'),
-      peerKey: encryptionKey.toString('hex'),
-      signal,
-      async repeatRedemption() {
-        const response = await redeem();
-        if (response.status === 409) {
-          assert.equal((await response.json()).code, 'credential_used');
-        } else {
-          assert.equal(response.status, 201);
-          await response.body?.cancel();
-        }
-      },
-      async readPair() {
-        socket.send(JSON.stringify({ type: 'get_pair', credential_id: qr.credential_id }));
-        const answer = await readControl();
-        assert(
-          ['pair_pending', 'pair_active'].includes(answer.type),
-          'relay returned a pair record'
-        );
-        if (answer.type !== 'pair_active') return false;
-        assert.equal(answer.record.slice(0, 320), Buffer.concat([...pair, proof]).toString('hex'));
-        assert(
-          verify(null, record, eKey, bytes(answer.record.slice(320))),
-          'verify the active relay record'
-        );
-        return true;
-      },
-      async registerApns(token: string) {
-        socket.send(
-          JSON.stringify({ type: 'register_apns', credential_id: qr.credential_id, token })
-        );
-        assert.deepEqual(await readControl(), { type: 'apns_registered' });
-      },
-      close: () => socket.close(),
-      waitForClose: () => once(socket, 'close', { signal }),
-    };
-  } catch (error) {
-    socket.close();
-    throw error;
-  }
-}
-
-export async function checkActivation(phone: Awaited<ReturnType<typeof verifyRelayRedemption>>) {
-  while (!(await phone.readPair())) await delay(30, undefined, { signal: phone.signal });
+      assert.equal(reply.status, 200, reply.body.toString());
+    },
+    async takeNotices() {
+      const reply = await endpoint.core.takeNotifications()(signal);
+      assert.equal(reply.status, 200, reply.body.toString());
+      return JSON.parse(reply.body.toString()).notices as string[];
+    },
+    async waitForRevocation() {
+      while (endpoint.status().state !== 'offline') {
+        await endpoint.renew();
+        if (endpoint.status().state !== 'offline') await delay(200, undefined, { signal });
+      }
+      assert.deepEqual(endpoint.status(), {
+        state: 'offline',
+        lastError: 'The Relay endpoint was revoked.',
+      });
+    },
+    status: endpoint.status,
+    renew: endpoint.renew,
+    close() {
+      session?.close();
+      joining.close();
+      endpoint.stop();
+    },
+  };
 }
