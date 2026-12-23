@@ -1,3 +1,4 @@
+import { workerInputWrites } from '../../storage/repositories/worker-input-worker.ts';
 import type { NeoAttentionEvent } from '../neo/attention/decide.ts';
 import {
   neoExternalEventAttention,
@@ -555,6 +556,12 @@ export async function setupRPCHandlers<SpaceServices = never>(
     defaultNeoSession: () => neoService.defaultSessionId(),
     desktopQueued: neoService.desktopQueued,
     neoChanged: () => neoService.notifyChanged(),
+    wakeGoalQueue: (goalId, resume) => {
+      if (resume) void neoService.todoRunner.advance();
+      void deps.db.gateway
+        .call(workerInputWrites, 'wakeGoalInputs', goalId)
+        .catch((error) => log.warn('Goal inputs will be checked on their next queue tick', error));
+    },
     neoSessionLinkChanged: neoService.notifySessionLinkChanged,
     ensureNeo: () => neoService.openDefault(),
     executionPreparations: () => neoService.packs(),
@@ -592,7 +599,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ),
     ...createNeoHomeOperations(neoService, neoHome),
     createNeoHomeGithubOperation(neoService, neoHome),
-    ...createSessionScheduleOperations(sessionScheduler),
+    ...createSessionScheduleOperations(sessionScheduler, (conversationId) => {
+      deps.messageHub.event('neo.publications.changed', { conversationId });
+    }),
     createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await neoService.attentionClone.recover();

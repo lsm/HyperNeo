@@ -8,8 +8,8 @@ import {
   requireDeadStartReservation,
   requireLinkedStart,
   requireStartNotFinished,
-} from '../../../../src/lib/tasks/direct-start-jobs';
-import { directTaskStartIdentity } from '../../../../src/lib/tasks/start-direct-task';
+} from '../../../../../space/src/tasks/direct-start-jobs';
+import { directTaskStartIdentity } from '../../../../../space/src/tasks/start-direct-task';
 import { DIRECT_TASK_PARK_BUDGET } from '../../../../src/lib/job-handlers/park-budget';
 
 const input = { taskId: 't1', requestKey: 'k' };

@@ -7,7 +7,7 @@ import {
   isCanonicalTaskTerminalForSpawn,
   isParkedAwaitingApproval,
   selectPromotablePendingExecutions,
-} from '../../../../src/lib/workflows/run-spawn-decisions';
+} from '../../../../../space/src/workflows/run-spawn-decisions';
 
 function makeExecution(overrides: Partial<NodeExecution> = {}): NodeExecution {
   return {

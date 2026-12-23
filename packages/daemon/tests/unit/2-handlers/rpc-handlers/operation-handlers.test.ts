@@ -1,7 +1,7 @@
 import { createDaemonOperationCatalog } from '../../../../src/lib/operations/catalog.ts';
-import { createTaskCatalogOperations } from '../../../../src/lib/tasks/catalog-operations.ts';
+import { createTaskCatalogOperations } from '../../../../../space/src/tasks/catalog-operations.ts';
 import { transitionStandaloneTask } from '../../../../src/storage/tasks/transition-task';
-import { createStandaloneTaskMetadataEditor } from '../../../../src/lib/tasks/metadata-standalone';
+import { createStandaloneTaskMetadataEditor } from '../../../../../space/src/tasks/metadata-standalone';
 import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';

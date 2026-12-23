@@ -39,10 +39,10 @@ import {
   REVIEW_THREAD_RESOLUTION_GUIDANCE,
   REVIEWER_POST_APPROVAL_BLOCKER_PARAGRAPH,
   REVIEWER_ZERO_FINDINGS_GATE,
-} from '../../../../src/lib/workflows/built-in-workflows.ts';
-import { buildSelectionPrompt } from '../../../../src/lib/workflows/llm-workflow-selector.ts';
-import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../src/lib/workflows/post-approval-merge-template.ts';
-import { appendPostApprovalCompletionInstructions } from '../../../../src/lib/workflows/post-approval-route-selection.ts';
+} from '../../../../../space/src/workflows/built-in-workflows.ts';
+import { buildSelectionPrompt } from '../../../../../space/src/workflows/llm-workflow-selector.ts';
+import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../../space/src/workflows/post-approval-merge-template.ts';
+import { appendPostApprovalCompletionInstructions } from '../../../../../space/src/workflows/post-approval-route-selection.ts';
 
 const GOLDEN: Record<string, string> = {
   CODEX_REACTION_APPROVAL_GUIDANCE:

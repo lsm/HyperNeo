@@ -19787,6 +19787,12 @@
             ],
             "type": "object"
           },
+          "stepLimit": {
+            "description": "Maximum total step handoffs for this goal, including held and failed attempts. Zero allows no steps. This does not grant permission to spend.",
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
           "summary": {
             "type": "string"
           },
@@ -19997,6 +20003,11 @@
                       "archived"
                     ],
                     "type": "string"
+                  },
+                  "stepLimit": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   "summary": {
                     "type": "string"
@@ -20281,6 +20292,11 @@
                     ],
                     "type": "string"
                   },
+                  "stepLimit": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
+                  },
                   "summary": {
                     "type": "string"
                   },
@@ -20561,6 +20577,11 @@
                         "archived"
                       ],
                       "type": "string"
+                    },
+                    "stepLimit": {
+                      "maximum": 9007199254740991,
+                      "minimum": 0,
+                      "type": "integer"
                     },
                     "summary": {
                       "type": "string"
@@ -20928,6 +20949,11 @@
                       "archived"
                     ],
                     "type": "string"
+                  },
+                  "stepLimit": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer"
                   },
                   "summary": {
                     "type": "string"
@@ -77073,6 +77099,30 @@
               }
             ]
           },
+          "edit": {
+            "additionalProperties": false,
+            "properties": {
+              "pendingJobId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "scheduleId": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "updatedAt": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "scheduleId",
+              "updatedAt",
+              "pendingJobId"
+            ],
+            "type": "object"
+          },
           "note": {
             "maxLength": 2000,
             "minLength": 1,
@@ -77211,6 +77261,30 @@
                     "minItems": 1,
                     "type": "array"
                   },
+                  "edit": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "pendingJobId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "scheduleId": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "updatedAt": {
+                        "maximum": 9007199254740991,
+                        "minimum": -9007199254740991,
+                        "type": "integer"
+                      }
+                    },
+                    "required": [
+                      "scheduleId",
+                      "updatedAt",
+                      "pendingJobId"
+                    ],
+                    "type": "object"
+                  },
                   "evidence": {
                     "const": "notification_recorded",
                     "type": "string"
@@ -77278,6 +77352,84 @@
             "required": [
               "ok",
               "preview"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "confirmPeriodAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          },
+          "pendingJobId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "scheduleId": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "updatedAt": {
+            "maximum": 9007199254740991,
+            "minimum": -9007199254740991,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "scheduleId",
+          "updatedAt",
+          "pendingJobId"
+        ],
+        "type": "object"
+      },
+      "name": "schedule.reminder.run",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "periodAt": {
+                "maximum": 9007199254740991,
+                "minimum": -9007199254740991,
+                "type": "integer"
+              },
+              "recorded": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "recorded",
+              "periodAt"
             ],
             "type": "object"
           }
@@ -77368,6 +77520,30 @@
                 "maxItems": 2,
                 "minItems": 1,
                 "type": "array"
+              },
+              "edit": {
+                "additionalProperties": false,
+                "properties": {
+                  "pendingJobId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "scheduleId": {
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "maximum": 9007199254740991,
+                    "minimum": -9007199254740991,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "scheduleId",
+                  "updatedAt",
+                  "pendingJobId"
+                ],
+                "type": "object"
               },
               "evidence": {
                 "const": "notification_recorded",
@@ -78309,6 +78485,24 @@
                         "string",
                         "null"
                       ]
+                    },
+                    "missed": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "atLeast": {
+                          "type": "boolean"
+                        },
+                        "count": {
+                          "exclusiveMinimum": 0,
+                          "maximum": 9007199254740991,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "atLeast"
+                      ],
+                      "type": "object"
                     },
                     "outcome": {
                       "type": "string"
@@ -89910,6 +90104,7 @@
                   "remote_control_on",
                   "archive_refused",
                   "archive_not_delivered",
+                  "starter_not_running",
                   "input_unverified",
                   "worktree_in_use",
                   "worktree_unverified",

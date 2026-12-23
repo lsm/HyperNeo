@@ -784,7 +784,7 @@ export class NeoMatterRepository {
 
   withCommittedHomeDocument?: ReadGoalMandate;
 
-  private goalForStep(check: NeoTodo['check']) {
+  goalForStep(check: NeoTodo['check']) {
     const id = neoGoalStepId({ check });
     const step = id ? new GoalStepRows(this.db).get(id) : null;
     return step && new SessionGoalRepository(this.db).get(step.goalId);
@@ -802,8 +802,23 @@ export class NeoMatterRepository {
     return goalMandateProblem(this, goal, saved, matter);
   }
 
+  goalStepStartHold(todo: Pick<NeoTodo, 'check'>): string | null {
+    const goal = this.goalForStep(todo.check);
+    return goal && goal.status !== 'active'
+      ? 'goal_inactive: this goal is paused or closed.'
+      : null;
+  }
+
   linkedGoalStatus(goalId: string) {
     return new SessionGoalRepository(this.db).get(goalId)?.status ?? null;
+  }
+
+  holdInactiveGoalStep(check: NeoTodo['check'], now: number): string | null {
+    const id = neoGoalStepId({ check });
+    if (!id) return null;
+    const held = this.goalStepStartHold({ check });
+    if (held) new GoalStepRows(this.db).applyReceipt(id, { held }, now);
+    return held;
   }
 
   linkMatterGoal(id: string, goalId: string, now: number): boolean {

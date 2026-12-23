@@ -3,7 +3,7 @@ import {
   createDatabaseDirectTaskQueryAdmission,
   createDirectTaskQueryAdmission,
   requireRunningDirectTaskQuery,
-} from '../../../../src/lib/tasks/direct-task-query-admission';
+} from '../../../../../space/src/tasks/direct-task-query-admission';
 import {
   loadDirectTaskWorkerEvidence,
   requireDirectTaskWorkerIdentity,

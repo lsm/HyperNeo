@@ -4,11 +4,11 @@ import type { NodeExecutionStatus, SpaceWorkflow } from '@hyperneo/shared';
 import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-bus.ts';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager.ts';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
 import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
 import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-runtime.ts';
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
-import { PermanentSpawnError } from '../../../../src/lib/workflows/node-execution-validation.ts';
+import { PermanentSpawnError } from '../../../../../space/src/workflows/node-execution-validation.ts';
 import {
   ChannelCycleRepository,
   DEAD_LOOP_WINDOW_MS,

@@ -9,13 +9,14 @@ import { sessionScheduleProgressReads } from '../../storage/repositories/session
 import type {
   SessionSchedule,
   SessionScheduleRun,
+  SessionScheduleRepository,
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { nextScheduleRun } from './session-schedule-cadence.ts';
+import { afterSettledPeriod, nextScheduleRun } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -50,6 +51,14 @@ const Create = z.object({
 });
 const ReminderDraft = Create.pick({ note: true, cadence: true })
   .extend({
+    edit: z
+      .object({
+        scheduleId: z.string().min(1),
+        updatedAt: z.number().int(),
+        pendingJobId: z.string().min(1),
+      })
+      .strict()
+      .optional(),
     owner: z
       .string()
       .regex(/^neo:[^:\s]+$/)
@@ -90,7 +99,12 @@ const SaveReminder = z
   })
   .strict();
 
-function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now: number) {
+type Previous = ReturnType<SessionScheduleRepository['editable']>;
+function previewTimes(
+  { cadence, timezone }: z.infer<typeof ReminderDraft>,
+  now: number,
+  previous: Previous = null
+) {
   try {
     new Intl.DateTimeFormat('en', { timeZone: timezone });
   } catch {
@@ -103,7 +117,15 @@ function previewTimes({ cadence, timezone }: z.infer<typeof ReminderDraft>, now:
   const valid = requireValidCadence(cadence, now);
   if ('reason' in valid) return fail(valid.reason);
   const dates: number[] = [];
-  let after = now;
+  if (previous && previous.next <= now) return fail('refresh_reminder');
+  let after =
+    previous &&
+    cadence.kind === 'every' &&
+    previous.cadence.kind === 'every' &&
+    cadence.everyMs === previous.cadence.everyMs
+      ? previous.next - cadence.everyMs
+      : now;
+  after = afterSettledPeriod(cadence, after, previous?.settled);
   for (let i = 0; i < (cadence.kind === 'once' ? 1 : 2); i++) {
     const next = nextScheduleRun(cadence, after, 'direct_reminder');
     if (next === null || next <= after || !Number.isFinite(new Date(next).getTime()))
@@ -121,6 +143,10 @@ const EndReminder = ById.extend({
   updatedAt: z.number().int(),
   pendingJobId: z.string().nullable(),
 });
+const RunReminder = EndReminder.extend({
+  pendingJobId: z.string().min(1),
+  confirmPeriodAt: z.number().int().optional(),
+}).strict();
 const Resume = ById.extend({ confirmOverdueAt: z.number().int().optional() });
 const Runs = ById.extend({ limit: z.number().int().min(1).max(500).default(100) });
 
@@ -134,6 +160,10 @@ const ResumeResult = z.union([
   ScheduleResult.options[1],
 ]);
 const ListFailure = z.object({ ok: z.literal(false), reason: z.string() });
+const RunReminderResult = z.union([
+  ListFailure,
+  z.object({ ok: z.literal(true), recorded: z.boolean(), periodAt: z.number().int() }),
+]);
 const SavedReminder = z.union([
   ListFailure,
   z.object({ ok: z.literal(true), created: z.boolean(), schedule: ScheduleShape }),
@@ -152,6 +182,7 @@ const RunsResult = z.union([
     runs: z.array(
       z.object({
         periodAt: z.number().optional(),
+        missed: z.object({ count: z.number().int().positive(), atLeast: z.boolean() }).optional(),
         dueAt: z.number().nullable(),
         firedAt: z.number(),
         outcome: z.string(),
@@ -229,7 +260,10 @@ export function requireScheduleStatus(
     : fail(`wrong_status: the schedule is ${schedule.status}, not ${status}.`);
 }
 
-export function createSessionScheduleOperations(scheduler: SessionScheduler) {
+export function createSessionScheduleOperations(
+  scheduler: SessionScheduler,
+  notified?: (conversationId: string) => void
+) {
   const byId = (pipeline: ReturnType<SuperPipeFactory>, status: SessionSchedule['status'] | null) =>
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
@@ -263,19 +297,27 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       'result:outcome'
     )
     .pipe(
-      async (owner: string) => {
-        const current = await gatewayFor(scheduler.db).call(
-          sessionScheduleProgressReads,
-          'directOwner'
-        );
-        return current === owner ? { value: owner } : fail('owner_changed');
+      async (
+        owner: string,
+        { edit }: z.infer<typeof ReminderDraft>,
+        caller: OperationCaller
+      ): Promise<Gate<Previous>> => {
+        const gateway = gatewayFor(scheduler.db);
+        if (edit) {
+          if (!isLocalUser(caller)) return fail('confirmation_required');
+          const prior = await gateway.call(sessionScheduleProgressReads, 'editable', owner, edit);
+          return prior ? { value: prior } : fail('refresh_reminder');
+        }
+        const current = await gateway.call(sessionScheduleProgressReads, 'directOwner');
+        return current === owner ? { value: null } : fail('owner_changed');
       },
-      'outcome',
+      ['outcome', 'input', 'caller'],
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof ReminderDraft>) => previewTimes(input, Date.now()),
-      'input',
+      (input: z.infer<typeof ReminderDraft>, previous: Previous) =>
+        previewTimes(input, Date.now(), previous),
+      ['input', 'outcome'],
       'result:outcome'
     )
     .pipe(
@@ -310,6 +352,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
     .pipe(
       (caller: OperationCaller, { preview, confirmRecurring }: z.infer<typeof SaveReminder>) => {
+        if (preview.edit && !isLocalUser(caller)) return fail('confirmation_required');
         if (!canReadOwner(caller, preview.owner)) return fail('owner_changed');
         if (preview.cadence.kind !== 'once' && (!isLocalUser(caller) || !confirmRecurring))
           return fail('confirmation_required');
@@ -323,6 +366,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         const { proof, ...fields } = preview;
         if (!timingSafeEqual(previewMac(fields), Buffer.from(proof, 'hex')))
           return fail('preview_changed');
+        if (preview.edit) return { value: preview };
         const times = previewTimes(preview, preview.previewAt);
         if ('reason' in times) return times;
         const dates = times.value.dates;
@@ -345,6 +389,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
           note: preview.note,
           cadence: preview.cadence,
           previewAt: preview.previewAt,
+          ...(preview.edit && { revision: { edit: preview.edit, next: preview.dates[0] } }),
         }),
       'outcome',
       'outcome'
@@ -500,6 +545,45 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const remove = deleteSchedule(byId(superpipe({})('schedule.session.delete'), null));
 
   const refreshReminder = fail('changed: refresh the reminder before ending it.');
+  const runReminder = byId(superpipe({})('schedule.reminder.run'), 'active')
+    .pipe(
+      (
+        row: SessionSchedule,
+        input: z.infer<typeof RunReminder>,
+        caller: OperationCaller
+      ): Gate<number> =>
+        isLocalUser(caller) &&
+        row.sourceKind === 'direct_reminder' &&
+        row.updatedAt === input.updatedAt &&
+        row.pendingJobId === input.pendingJobId &&
+        row.nextRunAt !== null &&
+        row.nextRunAt > Date.now() &&
+        (input.confirmPeriodAt === undefined || row.nextRunAt === input.confirmPeriodAt)
+          ? { value: row.nextRunAt }
+          : fail('refresh_reminder'),
+      ['outcome', 'input', 'caller'],
+      'result:outcome'
+    )
+    .pipe(
+      async (periodAt: number, input: z.infer<typeof RunReminder>) => {
+        if (input.confirmPeriodAt === undefined) return { ok: true, recorded: false, periodAt };
+        const receipt = await gatewayFor(scheduler.db).call(
+          sessionScheduleRunWrites,
+          'runNow',
+          input.scheduleId,
+          input.updatedAt,
+          input.pendingJobId,
+          periodAt
+        );
+        if (!receipt) return fail('refresh_reminder').reason;
+        if (receipt.created) notified?.(receipt.conversationId);
+        return { ok: true, recorded: true, periodAt };
+      },
+      ['outcome', 'input'],
+      'outcome'
+    )
+    .endAsync('outcome');
+
   const endReminder = byId(superpipe({})('schedule.reminder.end'), null)
     .pipe(
       (
@@ -652,6 +736,16 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     roles: ['universal_read' as const],
   });
   return [
+    defineOperation({
+      name: 'schedule.reminder.run',
+      description:
+        'Preview the next direct reminder occurrence. A local user may confirm that period to record it now instead of at its scheduled time.',
+      inputSchema: RunReminder,
+      resultSchema: RunReminderResult,
+      policy: policy('mutate'),
+      execute: async (input, caller) =>
+        (runReminder as Run)(input, caller) as z.infer<typeof RunReminderResult>,
+    }),
     defineOperation({
       name: 'schedule.reminder.end',
       description:

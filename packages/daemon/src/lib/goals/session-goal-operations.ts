@@ -10,6 +10,7 @@ import { z } from 'zod';
 import type { SessionGoalRepository } from '../../storage/repositories/session-goal-repository.ts';
 import {
   applyGoalCardSync,
+  queueHeldGoalStepSubmits,
   type GoalCardSyncPlan,
   type GoalCardSyncStore,
   planGoalCardSync,
@@ -108,6 +109,13 @@ const Create = z
     ...Owner,
     ...Fields,
     title: z.string().min(1),
+    stepLimit: z
+      .int()
+      .nonnegative()
+      .optional()
+      .describe(
+        'Maximum total step handoffs for this goal, including held and failed attempts. Zero allows no steps. This does not grant permission to spend.'
+      ),
     newMatterId: z
       .uuid()
       .optional()
@@ -200,6 +208,7 @@ const GoalSchema = z.object({
   nextSteps: z.array(z.string()),
   mandateRef: z.string().nullable(),
   mandateRev: z.string().nullable(),
+  stepLimit: z.int().nonnegative().optional(),
   createdAt: z.number(),
   updatedAt: z.number(),
   completedAt: z.number().nullable(),
@@ -349,10 +358,15 @@ function syncGoalCards(
     goal,
     patch,
     now,
-    () => applyGoalCardSync(cards, cardSync, now),
+    () => {
+      applyGoalCardSync(cards, cardSync, now);
+      if (status === 'active')
+        queueHeldGoalStepSubmits(cardSync.jobs, cardSync.db, { goalId: goal.id }, true);
+    },
     goalActor(caller)
   );
   if (status) cardSync.changed?.(updated);
+  if (status && status !== 'paused') cardSync.wakeQueue?.(goal.id, status === 'active');
   return done(updated);
 }
 

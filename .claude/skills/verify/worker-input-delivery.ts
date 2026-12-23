@@ -1,3 +1,5 @@
+import { GoalStepRepository } from '../../../packages/daemon/src/storage/repositories/goal-step-repository.ts';
+import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
 import { createNeoWorkerQuestionWriter } from '../../../packages/daemon/src/lib/neo/question-operations.ts';
@@ -40,7 +42,7 @@ const until = async (condition: () => boolean, label: string) => {
   while (!condition() && Date.now() < deadline) await new Promise((done) => setTimeout(done, 25));
   assert(condition(), `${label}: ${JSON.stringify(db().prepare("SELECT queue,status,error,result,payload FROM job_queue WHERE queue = 'worker_input'").all())}`);
 };
-try {
+async function verify() {
   assert(![8399, 8499].includes(app.server.port));
   for (const id of [root, worker]) await app.db.createSession({ id, title: 'Synthetic delivery proof', workspacePath: run, createdAt: new Date().toISOString(), lastActiveAt: new Date().toISOString(), status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   new NeoRepository(db()).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
@@ -53,7 +55,11 @@ try {
   const deliverySessions = new NeoTodoSessionRepository(db());
   const startedAt = Date.now();
   deliveryTodos.openMatter({ id: 'queued-follow-up-ask', title: 'Synthetic worker delivery', request: 'Prove worker delivery', sessionId: root, projectId: null, originMessageId: null, createdAt: startedAt });
-  const deliveryTodo = deliveryTodos.addTodo('queued-follow-up-todo', 'queued-follow-up-ask', { title: 'Synthetic worker delivery', doneWhen: 'Both follow-ups reach the worker', instruction: 'Wait for follow-ups', check: null, named: null }, startedAt);
+  const goals = new SessionGoalRepository(db());
+  const tracked = goals.create(root, { title: 'Delivery', doneTest: 'Both inputs received.' }, startedAt);
+  assert(deliveryTodos.linkMatterGoal('queued-follow-up-ask', tracked.id, startedAt));
+  db().prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('queued-step', tracked.id, 'Send', 'Delivered', 'Send follow-up', startedAt);
+  const deliveryTodo = deliveryTodos.addTodo('queued-follow-up-todo', 'queued-follow-up-ask', { title: 'Synthetic worker delivery', doneWhen: 'Both follow-ups reach the worker', instruction: 'Wait for follow-ups', check: { pack: 'core', kind: 'goal_step', params: {stepId: 'queued-step', doneWhen: 'Delivered'} }, named: null }, startedAt);
   deliverySessions.bind(deliveryTodo.id, { ...ref, name: 'Synthetic worker', label: 'Synthetic worker', provider: 'Synthetic', link: null }, startedAt);
   deliveryTodos.updateTodo(deliveryTodo, { state: 'doing', startedAt }, startedAt);
   const first = await invokeOperation(registry, 'work.send', { ref, notice: true, message: 'First retained follow-up' }, caller);
@@ -68,6 +74,7 @@ try {
   assert(inputs().every((input) => input.outcome === null && input.deadline > Date.now() + 60000));
   assert.equal(messages().length, 0);
   evidence.beforeRestart = inputs();
+  goals.update(tracked, {status:'paused'}, Date.now());
   await app.cleanup();
   app = await start();
   assert(![8399, 8499].includes(app.server.port));
@@ -86,6 +93,24 @@ try {
   await until(() => inputs()[0].outcome !== null, 'first input dispatches after restart and turn completion');
   await until(() => messages().some((text) => text.includes('First retained follow-up')), 'first input reaches the SDK receiver');
   await workerSession.stateManager.setIdle();
+  wakeInputs();
+  const deferred = () => app.jobQueue.listJobs({queue:'worker_input'}).find(j => j.payload.inputId === inputs()[1].id);
+  await until(() => inputs()[1].outcome !== null || !!deferred()?.error?.includes('goal_inactive'), 'goal pause or delivery');
+  evidence.paused = {outcome: inputs()[1].outcome, reason: deferred()?.error};
+  assert.equal(inputs()[1].outcome, null);
+  assert(!messages().some(text => text.includes('Second retained follow-up')));
+  state('waiting_for_input');
+  const waiting = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.status', {ref}, caller);
+  assert.match(JSON.stringify(waiting), /needs_you/);
+  db().prepare("UPDATE job_queue SET run_at = 0, error = NULL WHERE id = ?").run(deferred()!.id);
+  await until(() => inputs()[1].outcome !== null || !!deferred()?.error, 'paused while waiting for a person');
+  assert.equal(inputs()[1].outcome, null);
+  assert.match(deferred()!.error!, /goal_inactive/);
+  console.log('PASS: a bound worker waiting for a person retained the paused follow-up');
+  db().prepare('UPDATE sessions SET processing_state = ? WHERE id = ?').run(JSON.stringify({status: 'idle'}), worker);
+  assert(deferred()!.runAt > Date.now() + 30000);
+  const resumed = await invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.session.update', { ownerSessionId: root, goalId: tracked.id, status: 'active' }, caller);
+  assert(resumed.kind === 'completed' && resumed.value.accepted, JSON.stringify(resumed));
   await until(() => inputs()[1].outcome !== null, 'second input dispatches');
   await until(() => messages().some((text) => text.includes('Second retained follow-up')), 'second input reaches the SDK receiver');
   const received = messages().filter((text) => text.includes('retained follow-up'));
@@ -95,6 +120,74 @@ try {
   assert(inputs().every((input) => input.deadline < Date.now() + 31000));
   evidence.afterRestart = inputs();
   evidence.received = received;
+  if (process.argv.includes('--goal-pause')) {
+    await app.jobProcessor.stop();
+    const acceptedAt = Date.now() - 40 * 60_000;
+    const store = new NeoAskTodoRepository(db());
+    const unboundGoals = new SessionGoalRepository(db());
+    const unbound = unboundGoals.create(root, {title: 'Pending', doneTest: 'Read'}, acceptedAt);
+    store.openMatter({ id: 'pending-matter', title: 'Pending', request: 'Read', sessionId: root, projectId: null, originMessageId: null, createdAt: acceptedAt });
+    assert(store.linkMatterGoal('pending-matter', unbound.id, acceptedAt));
+    db().prepare('INSERT INTO goal_steps (id, goal_id, title, done_when, instruction, created_at) VALUES (?, ?, ?, ?, ?, ?)').run('pending-step', unbound.id, 'Read', 'Read', 'Read', acceptedAt);
+    const pending = store.addTodo('pending-todo', 'pending-matter', { title: 'Pending', doneWhen: 'Read', instruction: 'Read', check: { pack: 'core', kind: 'goal_step', params: { stepId: 'pending-step', doneWhen: 'Read' } }, named: null }, acceptedAt);
+    const inputId = await app.db.gateway.call(workerInputWrites, 'accept', {todoId: pending.id, continuation: true, message: 'Before startup'}, root, caller);
+    db().prepare('UPDATE work_delivery_inputs SET accepted_at = ? WHERE id = ?').run(acceptedAt, inputId);
+    const pause = unboundGoals.update(unbound, {status: 'paused'}, acceptedAt + 5 * 60_000);
+    unboundGoals.update(pause, {status: 'active'}, Date.now());
+    app.jobProcessor.start();
+    const parked = () => app.jobQueue.listJobs({queue: 'worker_input'}).find(j => j.payload.inputId === inputId);
+    const retained = () => inputs().find(input => input.id === inputId)!;
+    await until(() => retained().outcome !== null || !!parked()?.error, 'a long pause preserves the unbound input');
+    evidence.afterLongPause = { input: retained(), reason: parked()?.error };
+    assert.equal(retained().outcome, null);
+    assert.equal(parked()?.status, 'pending');
+    console.log('PASS: 35 paused minutes left the unbound input pending');
+    const ended = await invokeOperation(app.sessionManager.getOperationRegistry(), 'goal.session.update', { ownerSessionId: root, goalId: unbound.id, status: 'archived' }, caller);
+    assert(ended.kind === 'completed' && ended.value.accepted, JSON.stringify(ended));
+    await until(() => retained().outcome !== null, 'archiving refuses the unbound input without waiting for startup');
+    assert.deepEqual(JSON.parse(retained().outcome!), {failure: 'The goal has ended.', notSent: true});
+    console.log('PASS: archived goal refused pending input before worker startup');
+    await app.jobProcessor.stop();
+    await workerSession.stateManager.setIdle();
+    const steps = new GoalStepRepository(db());
+    const previous = store.getTodo(deliveryTodo.id)!;
+    store.updateTodo(previous, {state: 'done', report: 'Verified'}, Date.now());
+    const {revision} = db().prepare('SELECT revision FROM neo_todos WHERE id = ?').get(previous.id) as {revision:number};
+    const completed = await steps.saveStatus('queued-step', {status: 'settled', working: false, outcome: 'done', handoff: 'Evidence retained', note: '', settledAt: Date.now(), reportRevision: revision}, 'neo');
+    assert(completed);
+    const queued = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.todo.continue', {todoId: previous.id, message: 'Do not deliver after closure'}, caller);
+    assert.match(JSON.stringify(queued), /queued: follow-up .* is saved/);
+    const second = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.todo.continue', {todoId: previous.id, message: 'Do not deliver after closure either'}, caller);
+    assert.match(JSON.stringify(second), /queued: follow-up .* is saved/);
+    assert.equal((await steps.get('queued-step'))?.status, 'open');
+    unboundGoals.update(unboundGoals.get(tracked.id)!, {status: 'archived'}, Date.now());
+    const queuedInputs = inputs().filter(i => i.message.includes('Do not deliver after closure'));
+    assert.equal(queuedInputs.length, 2);
+    db().prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'worker_input' AND json_extract(payload, '$.inputId') = ?").run(Date.now() + 3600000, queuedInputs[1].id);
+    await app.cleanup();
+    app = await start();
+    db().prepare("UPDATE job_queue SET run_at = 0 WHERE queue = 'worker_input' AND json_extract(payload, '$.inputId') = ?").run(queuedInputs[0].id);
+    const refused = () => inputs().find(input => input.message.includes('Do not deliver after closure'));
+    await until(() => !!refused()?.outcome, 'the closed goal refuses the queued message');
+    assert.equal(JSON.parse(refused()!.outcome!).notSent, true);
+    const firstJob = () => app.jobQueue.listJobs({queue:'worker_input'}).find(j => j.payload.inputId === queuedInputs[0].id);
+    await until(() => firstJob()?.status === 'completed', 'first refusal completed');
+    assert(app.jobQueue.cleanupCompleted('worker_input', Date.now() + 1) > 0);
+    assert(!firstJob());
+    assert.equal(inputs().find(i => i.id === queuedInputs[1].id)?.outcome, null);
+    wakeInputs();
+    await until(() => inputs().filter(i => i.message.includes('Do not deliver after closure') && i.outcome && JSON.parse(i.outcome).notSent).length === 2, 'both inputs refused');
+    assert(!messages().some(text => text.includes('Do not deliver after closure')));
+    const restored = await new GoalStepRepository(db()).get('queued-step');
+    evidence.restored = restored;
+    assert.equal(restored?.status, 'settled');
+    assert.equal(restored?.handoff, completed.handoff);
+    assert.equal(restored?.settledAt, completed.settledAt);
+    console.log('PASS: refused delivery after restart preserved the completed step');
+    evidence.passed = true;
+    console.log(JSON.stringify({ passed: true, received: received.length, restartRecovered: true }));
+    return;
+  }
   await app.jobProcessor.stop();
   const uncertain = await invokeOperation(app.sessionManager.getOperationRegistry(), 'work.send', { ref, notice: true, message: 'Retain the interrupted dispatch' }, { ...caller, sessionId: recoveringNeo });
   assert(uncertain.kind === 'completed' && SendWorkResultSchema.parse(uncertain.value).ok);
@@ -258,6 +351,9 @@ try {
   evidence.port = app.server.port;
   evidence.passed = true;
   console.log(JSON.stringify({ passed: true, accepted: inputs().length, received: received.length, uncertaintyReports: uncertaintyReports.length, notificationRecovered: true, questionAccepted: true, restartRecovered: true, waitingReports: waitingReports.length, refusalReports: refusalReports.length, exhaustedReports: exhaustedReports.length, initialBindings: 1, changedRefusalReports: changedRefusalReports.length, ordinaryWaitReports: ordinaryWaitReports.length, unkeyedWaitNotices: 2 }));
+}
+try {
+  await verify();
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

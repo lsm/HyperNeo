@@ -1,8 +1,8 @@
 import type { CallContext } from '@hyperneo/shared';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
-import { createSpaceOperationRegistryProvider } from '../../../../src/lib/tasks/operations';
+import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
@@ -19,19 +19,19 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
-import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
+import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import {
   admitManagedSubmission,
   admitSubmission,
-} from '../../../../src/lib/tasks/submit-for-review';
+} from '../../../../../space/src/tasks/submit-for-review';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { SpaceTransitionTaskInputSchema } from '../../../../src/lib/tasks/transition-task-admission';
-import { readDirectFinalizationRequest } from '../../../../src/lib/tasks/finalize-direct-attempt';
+import { SpaceTransitionTaskInputSchema } from '../../../../../space/src/tasks/transition-task-admission';
+import { readDirectFinalizationRequest } from '../../../../../space/src/tasks/finalize-direct-attempt';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import {
   createDirectOutcomeHandler,
   enqueueDirectOutcome,
-} from '../../../../src/lib/tasks/direct-outcome-jobs';
+} from '../../../../../space/src/tasks/direct-outcome-jobs';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { runDbOpOn } from '../../helpers/run-db-op';
 

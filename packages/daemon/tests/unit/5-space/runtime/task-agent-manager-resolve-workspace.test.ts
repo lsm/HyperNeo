@@ -3,7 +3,7 @@ import { Database as BunDatabase } from 'bun:sqlite';
 import { configureLogger, LogLevel, subscribeToStructuredLogs } from '../../../../src/lib/logger';
 import type { SpaceTask, Space } from '@hyperneo/shared';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
-import type { SpawnExecutionFlowDeps } from '../../../../src/lib/tasks/spawn-flow.ts';
+import type { SpawnExecutionFlowDeps } from '../../../../../space/src/tasks/spawn-flow.ts';
 import {
   WorkspaceNotGitRepositoryError,
   type SpaceWorktreeManager,
@@ -11,7 +11,7 @@ import {
 import {
   isPermanentSpawnError,
   PermanentSpawnError,
-} from '../../../../src/lib/workflows/node-execution-validation.ts';
+} from '../../../../../space/src/workflows/node-execution-validation.ts';
 
 describe('TaskAgentManager resolveWorkspacePath — spawn callback decision table (WS02a)', () => {
   const SPACE_ID = 'space-ws02a';

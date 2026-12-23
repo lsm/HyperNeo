@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpaceTaskStatus } from '@hyperneo/shared';
-import { decideSpawnExecutionAdmissionViaPipeline } from '../../../../src/lib/tasks/spawn-admission-decision-pipeline';
-import type { SpawnExecutionAdmissionDecision } from '../../../../src/lib/tasks/spawn-admission-gates';
+import { decideSpawnExecutionAdmissionViaPipeline } from '../../../../../space/src/tasks/spawn-admission-decision-pipeline';
+import type { SpawnExecutionAdmissionDecision } from '../../../../../space/src/tasks/spawn-admission-gates';
 
 const ALL_STATUSES: SpaceTaskStatus[] = [
   'draft',

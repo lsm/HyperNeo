@@ -398,6 +398,8 @@ function writeNeoTodo(
   if (frozen) return { ok: false, reason: frozen };
   const unfinished = neoTodoBindRefusal(draft.target, family, dependsOn);
   if (unfinished) return { ok: false, reason: unfinished };
+  const held = todos.holdInactiveGoalStep(draft.check, now);
+  if (held) return { ok: false, reason: held };
   const invalid = todos.stepMandateProblem(draft.check, ask, saved);
   if (invalid) return { ok: false, reason: invalid };
   if (opens) todos.openMatter(ask);

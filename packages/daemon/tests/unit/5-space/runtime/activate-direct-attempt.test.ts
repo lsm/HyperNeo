@@ -3,7 +3,7 @@ import { mailboxEntryExpired } from '../../../../src/lib/mailbox/entry';
 import {
   recordDirectKickoffAtomically,
   readDirectKickoffIntent,
-} from '../../../../src/lib/tasks/direct-kickoff-intent';
+} from '../../../../../space/src/tasks/direct-kickoff-intent';
 import { afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
@@ -16,7 +16,7 @@ import { DirectTaskExecutionRepository } from '../../../../src/storage/repositor
 import {
   activateDirectAttemptAtomically,
   requireDirectActivation,
-} from '../../../../src/lib/tasks/activate-direct-attempt';
+} from '../../../../../space/src/tasks/activate-direct-attempt';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 

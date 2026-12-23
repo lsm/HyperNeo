@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
-import { createUpdateTaskOperation } from '../../../../src/lib/tasks/update-operation';
+import { createUpdateTaskOperation } from '../../../../../space/src/tasks/update-operation';
 
 test.each(['rpc', 'mcp', 'internal'] as const)(
   'forwards trusted %s caller with normalized metadata',

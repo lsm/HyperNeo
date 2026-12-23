@@ -42,7 +42,7 @@ mock.module('../../../../src/lib/provider-service.ts', () => ({
 describe('selectWorkflowWithLlmDefault provider env release', () => {
   it('passes the provider env to the SDK query without touching process.env', async () => {
     const { selectWorkflowWithLlmDefault } = await import(
-      '../../../../src/lib/workflows/llm-workflow-selector'
+      '../../../../../space/src/workflows/llm-workflow-selector'
     );
     const task = {
       title: 'Ship the release',

@@ -1,17 +1,17 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { createAgentTemplateOperations } from '../../../../src/lib/agents/agent-template-operations';
-import { createResolveAgentOperation } from '../../../../src/lib/agents/agent-reference';
-import { createListAgentsOperation } from '../../../../src/lib/agents/list-agents-operation';
-import { createGetAgentOperation } from '../../../../src/lib/agents/get-agent-operation';
-import { createCreateAgentOperation } from '../../../../src/lib/agents/create-agent-operation';
-import { createUpdateAgentOperation } from '../../../../src/lib/agents/update-agent-operation';
-import { createEnsureAgentSessionOperation } from '../../../../src/lib/agents/ensure-agent-session-operation';
+import { createAgentTemplateOperations } from '../../../../../space/src/agents/agent-template-operations';
+import { createResolveAgentOperation } from '../../../../../space/src/agents/agent-reference';
+import { createListAgentsOperation } from '../../../../../space/src/agents/list-agents-operation';
+import { createGetAgentOperation } from '../../../../../space/src/agents/get-agent-operation';
+import { createCreateAgentOperation } from '../../../../../space/src/agents/create-agent-operation';
+import { createUpdateAgentOperation } from '../../../../../space/src/agents/update-agent-operation';
+import { createEnsureAgentSessionOperation } from '../../../../../space/src/agents/ensure-agent-session-operation';
 import {
   createCancelAgentReminderOperation,
   createCreateAgentReminderOperation,
   createListAgentRemindersOperation,
-} from '../../../../src/lib/agents/reminder-operations';
+} from '../../../../../space/src/agents/reminder-operations';
 
 const entered = vi.hoisted(() => [] as string[]);
 

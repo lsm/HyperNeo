@@ -90,7 +90,7 @@ import {
   releaseModelPoolReservation,
   reserveModelPoolSlot,
 } from '../../../daemon/src/lib/session/model-pool-scheduler.ts';
-import { readRestartRecoveryNote } from '../../../daemon/src/lib/tasks/restart-recovery-note.ts';
+import { readRestartRecoveryNote } from '../tasks/restart-recovery-note.ts';
 import type { SpaceRuntimeService } from './space-runtime-service.ts';
 import type { NodeAgentTemplateSource } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
 export interface SubSessionMemberInfo {
@@ -125,7 +125,7 @@ import {
   resolveAgentInit,
 } from '../../../daemon/src/lib/agents/custom-agent.ts';
 import type { EvolutionScopeService } from '../evolution/scope-service.ts';
-import { TERMINAL_NODE_EXECUTION_STATUSES } from '../../../daemon/src/lib/workflows/node-execution-manager.ts';
+import { TERMINAL_NODE_EXECUTION_STATUSES } from '../workflows/node-execution-manager.ts';
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
 import {
   createDbQueryMcpServer,
@@ -137,36 +137,36 @@ import {
   decideActivationRouting,
   resolveNodeAgentName,
   selectWorkflowNodeForAgent,
-} from '../../../daemon/src/lib/tasks/activation-routing.ts';
+} from '../tasks/activation-routing.ts';
 import {
   type AgentMessageDeliveryDeps,
   deliverAgentMessageToTarget,
-} from '../../../daemon/src/lib/messaging/delivery-pipeline.ts';
-import { AgentMessageRouter } from '../../../daemon/src/lib/messaging/agent-message-router.ts';
-import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
+} from '../messaging/delivery-pipeline.ts';
+import { AgentMessageRouter } from '../messaging/agent-message-router.ts';
+import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
 import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
-import type { NodeMessagingRuntime } from '../../../daemon/src/lib/messaging/node-messaging-context.ts';
-import { ChannelRouter } from '../../../daemon/src/lib/messaging/channel-router.ts';
+import type { NodeMessagingRuntime } from '../messaging/node-messaging-context.ts';
+import { ChannelRouter } from '../messaging/channel-router.ts';
 import {
   HookExecutor,
   type HookExecutorConfig,
 } from '../../../daemon/src/lib/hooks/hook-executor.ts';
-import type { InjectionDeliveryRowDeps } from '../../../daemon/src/lib/messaging/injection-delivery-steps.ts';
+import type { InjectionDeliveryRowDeps } from '../messaging/injection-delivery-steps.ts';
 import {
   flipDeliveryRowToDeferred,
   reopenFailedDeliveryRow,
   settleDeliveryRowStatus,
-} from '../../../daemon/src/lib/messaging/injection-delivery-steps.ts';
-import { collectDispatchablePostApprovalRoutes } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
-import type { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
-import { decideRestoredWorkerAdmission } from '../../../daemon/src/lib/tasks/restored-worker-admission-decision-pipeline.ts';
-import { isCanonicalTaskTerminalForSpawn } from '../../../daemon/src/lib/workflows/run-spawn-decisions.ts';
+} from '../messaging/injection-delivery-steps.ts';
+import { collectDispatchablePostApprovalRoutes } from '../workflows/post-approval-router.ts';
+import type { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
+import { decideRestoredWorkerAdmission } from '../tasks/restored-worker-admission-decision-pipeline.ts';
+import { isCanonicalTaskTerminalForSpawn } from '../workflows/run-spawn-decisions.ts';
 import {
   isSpawnFlowReusedSession,
   isSpawnFlowWaitConcurrent,
   runSpawnExecutionFlow,
   type SpawnExecutionFlowDeps,
-} from '../../../daemon/src/lib/tasks/spawn-flow.ts';
+} from '../tasks/spawn-flow.ts';
 import {
   assembleNodeAgentSessionInit,
   buildSlotOverrides,
@@ -180,11 +180,8 @@ import {
   resolveWorkflowNodeSlot,
   spaceAgentTemplateToNodeSource,
 } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
-import type { VerifiedSessionStop } from '../../../daemon/src/lib/tasks/stop-verification-gates.ts';
-import {
-  runVerifiedStopFlow,
-  type VerifiedStopFlowDeps,
-} from '../../../daemon/src/lib/tasks/verified-stop-flow.ts';
+import type { VerifiedSessionStop } from '../tasks/stop-verification-gates.ts';
+import { runVerifiedStopFlow, type VerifiedStopFlowDeps } from '../tasks/verified-stop-flow.ts';
 import {
   runLiveWorkspaceSyncFlow,
   type LiveWorkspaceSyncFlowDeps,
@@ -202,7 +199,7 @@ import {
   HookEngine,
   QUEUED_RETRYABLE_ACTION_STATE_KEY,
 } from '../../../daemon/src/lib/hooks/hook-engine.ts';
-import { workflowHookAddressing } from '../../../daemon/src/lib/workflows/hook-matching.ts';
+import { workflowHookAddressing } from '../workflows/hook-matching.ts';
 import {
   assertExecutionValidAgainstWorkflow,
   formatMissingTemplateReference,
@@ -213,7 +210,7 @@ import {
   SPAWN_RESERVABLE_TASK_STATUSES,
   SpawnSupersededError,
   validateTaskAllowsSpawn,
-} from '../../../daemon/src/lib/workflows/node-execution-validation.ts';
+} from '../workflows/node-execution-validation.ts';
 
 const log = new Logger('task-agent-manager');
 
@@ -299,13 +296,11 @@ export interface TaskAgentManagerConfig {
     explicitMessageId?: string,
     options?: {
       onConsumed?: (settledSessionId: string) => void;
-      lateSettlement?: import('../../../daemon/src/lib/messaging/session-message-delivery.ts').SessionLateSettlementOwner;
+      lateSettlement?: import('../messaging/session-message-delivery.ts').SessionLateSettlementOwner;
       onLateFailure?: () => void;
       disposeSignal?: AbortSignal;
     }
-  ) => Promise<
-    import('../../../daemon/src/lib/messaging/session-message-delivery.ts').SessionInjectionOutcome
-  >;
+  ) => Promise<import('../messaging/session-message-delivery.ts').SessionInjectionOutcome>;
   scheduleService?: import('../../../daemon/src/lib/schedule/schedule-service.ts').ScheduleService;
   replyRoutingRegistry?: ReplyRoutingRegistry;
   memoryRepo?: AgentMemoryRepository;

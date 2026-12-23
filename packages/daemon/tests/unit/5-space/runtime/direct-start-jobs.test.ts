@@ -1,10 +1,10 @@
-import { SpaceTaskManager } from '../../../../src/lib/tasks/task-manager';
+import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { createPendingCompletionOperation } from '../../../../src/lib/tasks/pending-completion';
-import { createSpaceOperationRegistryProvider } from '../../../../src/lib/tasks/operations';
+import { createPendingCompletionOperation } from '../../../../../space/src/tasks/pending-completion';
+import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
-import { createStartTaskOperation } from '../../../../src/lib/tasks/start-task';
+import { createStartTaskOperation } from '../../../../../space/src/tasks/start-task';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
@@ -24,22 +24,22 @@ import {
   JobQueueRepository,
   type Job,
 } from '../../../../src/storage/repositories/job-queue-repository';
-import { createDirectTaskStarter } from '../../../../src/lib/tasks/start-direct-task';
+import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import {
   registerDirectStartJobs,
   createDirectStartRequester,
   createDirectStartDeadHandler,
   createDirectStartJobHandler,
-} from '../../../../src/lib/tasks/direct-start-jobs';
+} from '../../../../../space/src/tasks/direct-start-jobs';
 import {
   expediteDirectStart,
   readDirectStartRequest,
   DIRECT_TASK_START,
-} from '../../../../src/lib/tasks/direct-start-request';
+} from '../../../../../space/src/tasks/direct-start-request';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
-import { createDirectTaskFinalizer } from '../../../../src/lib/tasks/finalize-direct-attempt';
-import { readDirectKickoffIntent } from '../../../../src/lib/tasks/direct-kickoff-intent';
+import { createDirectTaskFinalizer } from '../../../../../space/src/tasks/finalize-direct-attempt';
+import { readDirectKickoffIntent } from '../../../../../space/src/tasks/direct-kickoff-intent';
 import { runDbOpOn } from '../../helpers/run-db-op';
 
 let db: Database;

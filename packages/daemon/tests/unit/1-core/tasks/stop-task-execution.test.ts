@@ -5,7 +5,7 @@ import {
   requireStoppingExecutor,
   requireStopTarget,
   stopTaskExecution,
-} from '../../../../src/lib/tasks/stop-task-execution.ts';
+} from '../../../../../space/src/tasks/stop-task-execution.ts';
 
 const task: TaskCore = {
   id: 'task-1',

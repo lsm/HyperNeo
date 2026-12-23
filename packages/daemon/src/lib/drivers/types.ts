@@ -153,6 +153,8 @@ export const AdapterIdentitySchema = z.object({
 export type AdapterIdentity = z.infer<typeof AdapterIdentitySchema>;
 
 export const REMOTE_CONTROL_ON = 'remote_control_on';
+export const DESKTOP_STARTER_NOT_RUNNING =
+  'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.';
 
 export const WorkRejectionSchema = z.enum([
   ...workStartConfiguration.refusalSchema.options,

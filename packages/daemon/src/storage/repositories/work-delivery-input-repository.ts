@@ -20,7 +20,7 @@ type InputRow = {
 
 const SELECT = `SELECT id, todo_id AS todoId, origin_session_id AS originSessionId,
   target, message, accepted_at AS acceptedAt, deadline_at AS deadlineAt,
-  outcome, observed_at AS observedAt, rowid AS seq FROM work_delivery_inputs`;
+  json_remove(outcome, '$.reopen') AS outcome, observed_at AS observedAt, rowid AS seq FROM work_delivery_inputs`;
 
 function readInput({ seq: _seq, ...row }: InputRow & { seq: number }) {
   return {

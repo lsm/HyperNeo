@@ -6,8 +6,8 @@ import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts'
 import {
   ORPHANED_IN_PROGRESS_GRACE_MS,
   selectOrphanedInProgressTasks,
-} from '../../../../src/lib/tasks/orphaned-task-recovery.ts';
-import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../src/lib/tasks/capacity.ts';
+} from '../../../../../space/src/tasks/orphaned-task-recovery.ts';
+import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../../space/src/tasks/capacity.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';

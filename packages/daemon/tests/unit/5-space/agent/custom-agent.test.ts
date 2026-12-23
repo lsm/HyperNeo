@@ -22,7 +22,7 @@ import {
   CODING_WORKFLOW,
   EXTERNAL_REVIEW_BOTS_GUIDANCE,
   REVIEW_POLICY_GUIDANCE,
-} from '../../../../src/lib/workflows/built-in-workflows.ts';
+} from '../../../../../space/src/workflows/built-in-workflows.ts';
 import { REVIEWER_SYSTEM_CONTRACT } from '../../../helpers/system-contracts.ts';
 
 function makeAgent(overrides?: Partial<SpaceLongHorizonAgent>): SpaceLongHorizonAgent {

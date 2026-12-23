@@ -13,7 +13,7 @@ import {
 import { DESKTOP_SESSION_SERVER, requireDesktopSendAllowed } from './claude-helper-permissions.ts';
 import { writeAtomic } from './claude-native-writes.ts';
 import { createHelper, starterNotRunning } from './claude-remote-control.ts';
-import type { Rejected } from './types.ts';
+import { DESKTOP_STARTER_NOT_RUNNING, type Rejected } from './types.ts';
 import { reject } from './work-operations.ts';
 
 type Gate<Value> = { value: Value } | { reason: Rejected };
@@ -58,10 +58,10 @@ const knownStarters = (records: readonly ClaudeDesktopRecord[], folder: string) 
     .sort((a, b) => b.lastActivityAt - a.lastActivityAt)
     .flatMap((record) => (isStarterRecord(record, folder) ? [record.cliSessionId] : []));
 
-const starterStopped = (): Rejected & { [starterNotRunning]?: true } => ({
+const starterStopped = (cause?: string): Rejected & { [starterNotRunning]?: true } => ({
   ...reject(
     'not_delivered',
-    'Open the HyperNeo starter in Claude Desktop and send it one word, then tap Open again.'
+    cause ? `${DESKTOP_STARTER_NOT_RUNNING} ${cause}` : DESKTOP_STARTER_NOT_RUNNING
   ),
   [starterNotRunning]: true,
 });
@@ -73,18 +73,19 @@ async function openStarter(
   policy: StarterPolicy
 ): Promise<Gate<string>> {
   const folder = starterFolder(deps);
+  const running = await deps.liveSessions();
   const live = new Set(
-    (await deps.liveSessions())
-      .filter((session) => !policy || (session.owner === 'desktop' && !session.spare))
-      .map((session) => session.sessionId)
+    running.filter((session) => session.owner === 'desktop').map((session) => session.sessionId)
   );
   const records = await loadClaudeDesktopRecords(deps, new Map());
   const known = knownStarters(records, folder);
   const unopened = unopenedStarters.get(deps);
   if (records.some((record) => record.cliSessionId === unopened)) unopenedStarters.delete(deps);
   if (known.some((id) => live.has(id))) return { value: folder };
+  if (known.some((id) => running.some((session) => session.sessionId === id)))
+    return { reason: starterStopped() };
   let id = known[0] ?? unopenedStarters.get(deps);
-  if (id && policy) return { reason: starterStopped() };
+  const fresh = !id;
   await writeStartHook(folder);
   if (!id) {
     const made = await createHelper(deps, starterTitle, folder, CLAUDE_DESKTOP_START_SESSION);
@@ -93,8 +94,11 @@ async function openStarter(
     unopenedStarters.set(deps, id);
   }
   const imported = await importClaudeDesktopSession(id, folder, deps);
-  if (!imported.ok) return { reason: imported };
-  if (!policy && (await waitUntilLive(id, deps)) !== null) return { value: folder };
+  if (!imported.ok)
+    return {
+      reason: imported.reason === 'not_delivered' ? starterStopped(imported.detail) : imported,
+    };
+  if (!(fresh && policy) && (await waitUntilLive(id, deps)) !== null) return { value: folder };
   return { reason: starterStopped() };
 }
 

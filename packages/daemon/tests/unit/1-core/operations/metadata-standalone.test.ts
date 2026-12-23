@@ -5,7 +5,7 @@ import { createStandaloneTask } from '../../../../src/storage/tasks/create-task'
 import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { createStandaloneTaskMetadataEditor } from '../../../../src/lib/tasks/metadata-standalone';
+import { createStandaloneTaskMetadataEditor } from '../../../../../space/src/tasks/metadata-standalone';
 import { fixtureChanges, runDbOpOn } from '../../helpers/run-db-op';
 
 let db: Database;

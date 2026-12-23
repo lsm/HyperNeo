@@ -17,8 +17,8 @@ import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories
 import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceGoalService } from '../../../../../space/src/goals/service';
-import { CodingArtifactProfile } from '../../../../src/lib/workflows/coding-artifact-profile';
-import type { WorkflowArtifactProfile } from '../../../../src/lib/workflows/artifact-profile';
+import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile';
+import type { WorkflowArtifactProfile } from '../../../../../space/src/workflows/artifact-profile';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('EvolutionEpisodeService', () => {

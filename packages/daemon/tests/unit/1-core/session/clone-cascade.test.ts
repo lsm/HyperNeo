@@ -4,7 +4,7 @@ import {
   createResolveClones,
   type CloneCascadeDependencies,
 } from '../../../../src/lib/session/clone-cascade';
-import { nameClonedAgent } from '../../../../src/lib/agents/agent-identity.ts';
+import { nameClonedAgent } from '../../../../../space/src/agents/agent-identity.ts';
 
 function child(id: string, title = id): Session {
   const now = new Date().toISOString();

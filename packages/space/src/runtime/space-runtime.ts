@@ -17,16 +17,16 @@ import {
   assertTaskTransitionSnapshot,
   StaleTaskGuardError,
   type TaskTransitionExpectation,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
-import { settleTaskDependents } from '../../../daemon/src/lib/tasks/settle-dependents.ts';
-import { createDirectOutcomeRequester } from '../../../daemon/src/lib/tasks/direct-outcome-jobs.ts';
-import { prepareSpaceTaskStatusUpdate } from '../../../daemon/src/lib/tasks/status-preparation.ts';
+} from '../tasks/task-manager.ts';
+import { settleTaskDependents } from '../tasks/settle-dependents.ts';
+import { createDirectOutcomeRequester } from '../tasks/direct-outcome-jobs.ts';
+import { prepareSpaceTaskStatusUpdate } from '../tasks/status-preparation.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../daemon/src/lib/tasks/capacity.ts';
+import { TASK_SLOT_STATUSES, availableTaskSlots } from '../tasks/capacity.ts';
 import { orderWork } from '../../../daemon/src/lib/work-queue/order.ts';
-import { selectOrphanedInProgressTasks } from '../../../daemon/src/lib/tasks/orphaned-task-recovery.ts';
+import { selectOrphanedInProgressTasks } from '../tasks/orphaned-task-recovery.ts';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { PendingCompletionSupersededError } from '../../../daemon/src/lib/tasks/pending-completion-guard.ts';
+import { PendingCompletionSupersededError } from '../tasks/pending-completion-guard.ts';
 import type {
   CreateNodeExecutionParams,
   NodeExecution,
@@ -107,7 +107,7 @@ import type {
   InternalEventPayload,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import type { SpaceActorRegistryAdapter } from '../../../daemon/src/lib/messaging/actor-registry.ts';
+import type { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
 import { MAX_AGENT_SLOT_EVENT_INTERESTS } from '../../../daemon/src/lib/workflows/agent-slot-limits.ts';
 import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
@@ -116,7 +116,7 @@ import {
   isValidSpaceTaskTransition,
   SpaceTaskManager,
   VALID_SPACE_TASK_TRANSITIONS,
-} from '../../../daemon/src/lib/tasks/task-manager.ts';
+} from '../tasks/task-manager.ts';
 import { TaskRejection } from '../../../daemon/src/lib/tasks/transitions.ts';
 import {
   isReservedWorkflowAgentName,
@@ -127,9 +127,9 @@ import {
   runTemplateResolves,
   runTemplateSnapshotRecord,
 } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
-import { normalizeMeaningfulTaskResult } from '../../../daemon/src/lib/tasks/result-utils.ts';
-import type { WorkflowArtifactProfile } from '../../../daemon/src/lib/workflows/artifact-profile.ts';
-import { CompletionDetector } from '../../../daemon/src/lib/workflows/completion-detector.ts';
+import { normalizeMeaningfulTaskResult } from '../tasks/result-utils.ts';
+import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
+import { CompletionDetector } from '../workflows/completion-detector.ts';
 import {
   DEFAULT_AGENT_NO_PROGRESS_THRESHOLD_MS,
   DEFAULT_AGENT_STUCK_NAG_GRACE_MS,
@@ -145,7 +145,7 @@ import {
   decideStuckLadderAction,
   observeExecutionProgress,
   type AgentStuckRecoveryState,
-} from '../../../daemon/src/lib/tasks/stuck-ladder-gates.ts';
+} from '../tasks/stuck-ladder-gates.ts';
 import {
   DEFAULT_EXTERNAL_EVENT_QUEUE_TTL_MS,
   isQueuedExternalEventExpired,
@@ -164,12 +164,12 @@ import {
 import {
   type RequeuePendingDeliveryDeps,
   runRequeuePendingDelivery,
-} from '../../../daemon/src/lib/messaging/requeue-pending-delivery-pipeline.ts';
+} from '../messaging/requeue-pending-delivery-pipeline.ts';
 import {
   type RestoreIdleSessionsDeps,
   type RestoreIdleSessionsOutcome,
   runRestoreIdleSessions,
-} from '../../../daemon/src/lib/tasks/restore-idle-sessions-pipeline.ts';
+} from '../tasks/restore-idle-sessions-pipeline.ts';
 import {
   DETERMINISTIC_DIGEST_UUID_PREFIX,
   type RenderPendingDigestDeps,
@@ -177,17 +177,17 @@ import {
   runRenderPendingDigest,
 } from '../../../daemon/src/lib/messaging/render-pending-digest-pipeline.ts';
 import { classifyLastMessageForIdleAgent } from '../../../daemon/src/lib/session/last-message-classifier.ts';
-import type { SelectWorkflowWithLlm } from '../../../daemon/src/lib/workflows/llm-workflow-selector.ts';
+import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.ts';
 import {
   clearedPendingCompletion,
   type PostApprovalRouteContext,
   type PostApprovalRouteResult,
   PostApprovalRouter,
-} from '../../../daemon/src/lib/workflows/post-approval-router.ts';
+} from '../workflows/post-approval-router.ts';
 import {
   runPostApprovalRetry,
   TaskScopedRetrySerializer,
-} from '../../../daemon/src/lib/workflows/post-approval-retry.ts';
+} from '../workflows/post-approval-retry.ts';
 import {
   buildPromptTooLongContinueNag,
   COMPACT_RESULT_TIMEOUT_MS,
@@ -197,7 +197,7 @@ import {
   type PromptTooLongRecoveryState,
 } from '../../../daemon/src/lib/session/prompt-too-long-recovery.ts';
 import type { TaskAgentManager } from './task-agent-manager.ts';
-import { WorkflowExecutor } from '../../../daemon/src/lib/workflows/workflow-executor.ts';
+import { WorkflowExecutor } from '../workflows/workflow-executor.ts';
 import {
   findMissingNodeAgentReferences,
   formatMissingAgentReference,
@@ -207,9 +207,9 @@ import {
   isSpawnSupersededError,
   isTransientSpawnError,
   MissingWorkflowAgentError,
-} from '../../../daemon/src/lib/workflows/node-execution-validation.ts';
+} from '../workflows/node-execution-validation.ts';
 import { canTransition as canTransitionRunStatus } from '../../../daemon/src/lib/workflows/run-status-machine.ts';
-import { selectTimedOutExecutions } from '../../../daemon/src/lib/workflows/run-tick-admission-gates.ts';
+import { selectTimedOutExecutions } from '../workflows/run-tick-admission-gates.ts';
 import type {
   AdmitSpawnExecutionOutcome,
   ExecutorMeta,
@@ -217,8 +217,8 @@ import type {
   SpaceWorkflowRunTickDeps,
   SpawnPendingExecutionsOutcome,
   StrandedExecutionRecoveryResult,
-} from '../../../daemon/src/lib/workflows/run-tick-contract.ts';
-import { runSpaceWorkflowRunTick } from '../../../daemon/src/lib/workflows/run-tick-pipeline.ts';
+} from '../workflows/run-tick-contract.ts';
+import { runSpaceWorkflowRunTick } from '../workflows/run-tick-pipeline.ts';
 import {
   resolveCompletionSummaries,
   isTaskAlreadyResolved,
@@ -227,13 +227,13 @@ import {
   isSettlementTerminal,
   resolveQuiesceSourceNodeId,
   selectSiblingsToQuiesce,
-} from '../../../daemon/src/lib/workflows/run-completion-settlement.ts';
+} from '../workflows/run-completion-settlement.ts';
 import {
   classifySpawnFailure,
   decideSpawnAdmission,
   hasDriveableExecution,
   selectPromotablePendingExecutions,
-} from '../../../daemon/src/lib/workflows/run-spawn-decisions.ts';
+} from '../workflows/run-spawn-decisions.ts';
 
 const log = new Logger('space-runtime');
 const TASK_BLOCKABLE_FROM_STATUSES: readonly SpaceTaskStatus[] = (

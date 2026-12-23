@@ -9,13 +9,13 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import {
   claimDirectStart,
   createDirectTaskStarter,
-} from '../../../../src/lib/tasks/start-direct-task';
-import { supersedeReservedAttempt } from '../../../../src/lib/tasks/cancel-route';
+} from '../../../../../space/src/tasks/start-direct-task';
+import { supersedeReservedAttempt } from '../../../../../space/src/tasks/cancel-route';
 import {
   readDirectKickoffIntent,
   recordDirectKickoffAtomically,
-} from '../../../../src/lib/tasks/direct-kickoff-intent';
-import { createDirectTaskFinalizer } from '../../../../src/lib/tasks/finalize-direct-attempt';
+} from '../../../../../space/src/tasks/direct-kickoff-intent';
+import { createDirectTaskFinalizer } from '../../../../../space/src/tasks/finalize-direct-attempt';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 

@@ -8,7 +8,7 @@ import {
   selectTaskMetadata,
   type TaskMetadataDependencies,
   type TaskMetadataOwner,
-} from '../../../../src/lib/tasks/metadata-editor.ts';
+} from '../../../../../space/src/tasks/metadata-editor.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 
 const task: TaskCore = {

@@ -1,7 +1,7 @@
 import { expect, mock, test } from 'bun:test';
 import type { SpaceTask } from '@hyperneo/shared';
-import { createWorkflowTaskRecoveryExecutor } from '../../../../src/lib/tasks/recovery-executor.ts';
-import { recoverTaskExecution } from '../../../../src/lib/tasks/recover-task-execution.ts';
+import { createWorkflowTaskRecoveryExecutor } from '../../../../../space/src/tasks/recovery-executor.ts';
+import { recoverTaskExecution } from '../../../../../space/src/tasks/recover-task-execution.ts';
 
 test.each(['open', 'in_progress'] as const)(
   'binds workflow recovery to its space and preserves the task for %s',
