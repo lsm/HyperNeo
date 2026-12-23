@@ -138,7 +138,11 @@ export function ProviderUsage({ provider }: { provider: EnrichedProvider }) {
           {current.error}
         </p>
       )}
-      {!current && <div class="st-empty">Reading usage…</div>}
+      {!current && (
+        <SettingsGroup>
+          <div class="st-empty">Reading usage…</div>
+        </SettingsGroup>
+      )}
       {view?.detail && <p class="break-words px-1 text-sm text-fg-muted">{view.detail}</p>}
       {view?.supported && (
         <SettingsGroup>

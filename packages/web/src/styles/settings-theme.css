@@ -59,7 +59,7 @@
 
 .settings-theme .st-sec {
   scroll-margin-top: 16px;
-  padding-bottom: 30px;
+  padding-bottom: 36px;
 }
 
 .settings-theme .st-sec-head {
@@ -67,20 +67,31 @@
   align-items: flex-end;
   justify-content: space-between;
   gap: 16px;
-  padding: 0 4px;
+  padding: 0 2px;
   margin-bottom: 10px;
 }
 
+@media (max-width: 639px) {
+  .settings-theme .st-sec-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+  }
+}
+
 .settings-theme .st-sec-title {
-  font-size: 13.5px;
-  font-weight: 650;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
   color: var(--fg);
 }
 
 .settings-theme .st-sec-desc {
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 18px;
   color: var(--fg-muted);
   margin-top: 2px;
+  max-width: 64ch;
 }
 
 .settings-theme .st-sec-actions {
@@ -91,7 +102,7 @@
 }
 
 .settings-theme .st-sec-body > * + * {
-  margin-top: 16px;
+  margin-top: 12px;
 }
 
 .settings-theme .st-group {
@@ -111,18 +122,46 @@
 }
 
 .settings-theme .st-group-cap {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
-  font-size: 11px;
+  font-size: 11.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--fg-faint);
-  margin: 28px 4px 8px;
+  margin: 20px 2px 8px;
 }
 
 .settings-theme .st-sec-head + div > .st-group-cap:first-child,
 .settings-theme div:first-child > .st-group-cap:first-child {
   margin-top: 0;
+}
+
+.settings-theme .st-block {
+  padding: 14px 16px;
+}
+
+.settings-theme .st-block > * + * {
+  margin-top: 12px;
+}
+
+.settings-theme .st-panel {
+  background: var(--surface-raised);
+  border: 1px solid var(--line-strong);
+  border-radius: 12px;
+  overflow: hidden;
+}
+
+.settings-theme .st-group .st-panel {
+  border-width: 1px 0 0;
+  border-color: var(--line);
+  border-radius: 0;
+}
+
+.settings-theme .st-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 16px;
 }
 
 .settings-theme .st-row {
@@ -296,6 +335,12 @@
   color: var(--fg-soft);
   min-width: 120px;
   outline: none;
+}
+
+@media (max-width: 639px) {
+  .settings-theme .st-row-ctl .st-select {
+    width: 100%;
+  }
 }
 
 .settings-theme .st-select:focus {

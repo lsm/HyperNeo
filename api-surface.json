@@ -8724,6 +8724,57 @@
         "properties": {},
         "type": "object"
       },
+      "name": "device.connection.httpsAddresses",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "addresses": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "addresses"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
       "name": "device.list",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -47929,6 +47980,16 @@
           {
             "additionalProperties": false,
             "properties": {
+              "liveSwitch": {
+                "enum": [
+                  "now",
+                  "next-turn",
+                  "not-running",
+                  "deferred",
+                  "failed"
+                ],
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -48024,7 +48085,8 @@
             },
             "required": [
               "ok",
-              "preferences"
+              "preferences",
+              "liveSwitch"
             ],
             "type": "object"
           }

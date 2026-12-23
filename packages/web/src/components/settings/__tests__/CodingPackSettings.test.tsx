@@ -340,8 +340,8 @@ test('an older daemon that sends no range keeps the card usable without the wait
   });
   const ui = await page();
   expect(ui.getByRole('combobox', { name: 'Merge policy' })).toBeTruthy();
-  expect(ui.queryByText('Pull request time limits')).toBeNull();
-  expect(ui.queryByRole('spinbutton')).toBeNull();
+  expect(ui.queryByText('Coding: pull request time limits')).toBeNull();
+  expect(ui.queryByRole('spinbutton', { name: /Waiting for CI/ })).toBeNull();
 });
 
 test('a save that finishes after switching repository marks only the scope it wrote', async () => {

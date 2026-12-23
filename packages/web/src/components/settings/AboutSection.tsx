@@ -6,7 +6,7 @@ declare const __APP_VERSION__: string | undefined;
 export function AboutSection() {
   const appVersion = typeof __APP_VERSION__ !== 'undefined' ? __APP_VERSION__ : 'dev';
   return (
-    <SettingsSection title="About">
+    <SettingsSection>
       <SettingsGroup>
         <SettingsRow
           label="HyperNeo"

@@ -13,7 +13,7 @@ const made = Bun.spawnSync(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-
 if (made.exitCode !== 0) throw new Error(made.stderr.toString());
 const upstream = `127.0.0.1:${target}`;
 type Link = { daemon: WebSocket; queued: (string | Uint8Array)[] };
-Bun.serve<Link>({
+const front = Bun.serve<Link>({
   port: Number(listen),
   hostname: '127.0.0.1',
   tls: { cert: Bun.file(cert), key: Bun.file(key) },
@@ -21,8 +21,13 @@ Bun.serve<Link>({
     const url = new URL(req.url);
     const headers = new Headers(req.headers);
     if (req.headers.get('upgrade')?.toLowerCase() === 'websocket') {
+      const upgradeHeaders = new Headers();
+      for (const name of ['authorization', 'cookie', 'origin']) {
+        const value = headers.get(name);
+        if (value !== null) upgradeHeaders.set(name, value);
+      }
       const daemon = new WebSocket(`ws://${upstream}${url.pathname}${url.search}`, {
-        headers: { cookie: headers.get('cookie') ?? '', origin: headers.get('origin') ?? '' },
+        headers: upgradeHeaders.toJSON(),
       } as unknown as string[]);
       return server.upgrade(req, { data: { daemon, queued: [] } }) ? undefined : new Response('no upgrade', { status: 400 });
     }
@@ -51,4 +56,4 @@ Bun.serve<Link>({
     },
   },
 });
-console.log(`tls front on https://127.0.0.1:${listen}`);
+console.log(`tls front on https://127.0.0.1:${front.port}`);

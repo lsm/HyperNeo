@@ -53,12 +53,20 @@ const browser = await chromium.launch({
   ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
 });
 const result = { tabs: [] };
-const TABS = [
-  ['providers', 'Providers', 'Providers'],
-  ['accounts', 'Accounts', 'Accounts'],
-  ['devices', 'Devices', 'Devices'],
-  ['remote-daemons', 'Remote Daemons', 'Remote Daemons'],
-  ['web-search', 'Web search', 'Exa Web Search'],
+const PAGES = [
+  ['providers', 'Providers', 'Model providers'],
+  ['connectors', 'Connectors', 'Connected accounts'],
+  ['tools', 'Tools', 'Skills'],
+  ['packs', 'Packs', 'What Neo can take on'],
+  ['devices', 'Devices', 'Paired devices'],
+];
+const MOVED = [
+  ['accounts', 'Connectors', 'Connected accounts'],
+  ['skills', 'Tools', 'Skills'],
+  ['mcp-servers', 'Tools', 'MCP servers'],
+  ['web-search', 'Tools', 'Web search'],
+  ['remote-daemons', 'Devices', 'Other daemons'],
+  ['coding-pack', 'Packs', 'Coding: merge rules'],
 ];
 try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
@@ -74,12 +82,12 @@ try {
   await page.getByText('This browser is paired.').waitFor({ timeout: 10000 });
 
   const before = settingsHash();
-  const tabs = page.getByRole('navigation', { name: 'Connections & Services' });
+  const sidebar = page.getByRole('navigation', { name: 'Settings sections' });
   const open = async (label, heading) => {
-    await tabs.locator('[aria-current="page"]', { hasText: new RegExp(`^${label}$`) }).waitFor({ timeout: 5000 });
+    await page.getByRole('heading', { name: `Settings / ${label}` }).or(page.getByRole('heading', { name: `Settings ${label}` })).first().waitFor({ timeout: 5000 });
     await page.getByRole('heading', { name: heading, exact: true }).first().waitFor();
   };
-  for (const [section, label, heading] of TABS) {
+  for (const [section, label, heading] of [...PAGES, ...MOVED]) {
     await page.goto(`${base}/settings?tab=${section}`);
     await open(label, heading);
     await page.reload();
@@ -88,39 +96,34 @@ try {
     result.tabs.push({ section, label, deepLink: true });
   }
 
-  const sidebar = page.getByRole('navigation', { name: 'Settings sections' });
   result.sidebar = await sidebar.getByRole('button').allInnerTexts();
-  for (const gone of ['Providers', 'Connections', 'Devices', 'Remote Daemons', 'Exa Search'])
-    assert(!result.sidebar.includes(gone), `${gone} is still in the sidebar`);
-  await sidebar.getByRole('button', { name: 'Connections & Services' }).click();
-  await open('Providers', 'Providers');
-  for (const [section, label, heading] of TABS.slice(1)) {
-    await tabs.getByRole('button', { name: label, exact: true }).click();
+  for (const [, label] of PAGES) assert(result.sidebar.includes(label), `${label} is not in the sidebar`);
+  for (const [section, label, heading] of PAGES) {
+    await sidebar.getByRole('button', { name: label, exact: true }).click();
     await open(label, heading);
     assert(page.url().endsWith(`/settings?tab=${section}`), page.url());
   }
   await page.waitForTimeout(200);
   await page.goBack();
-  await open('Remote Daemons', 'Remote Daemons');
+  await open('Packs', 'What Neo can take on');
   await page.goForward();
-  await open('Web search', 'Exa Web Search');
+  await open('Devices', 'Paired devices');
   assert.equal(settingsHash(), before, 'opening and moving between tabs wrote settings');
   result.zeroWrites = true;
 
-  await page.goto(`${base}/settings?tab=web-search`);
-  await page.getByRole('heading', { name: 'Exa Web Search', exact: true }).waitFor();
+  await page.goto(`${base}/settings?tab=tools`);
+  await page.getByRole('heading', { name: 'Web search', exact: true }).waitFor();
   const webSearchText = await page.locator('body').innerText();
-  assert(!webSearchText.includes('Thinking'), 'Web search shows a thinking control');
-  assert(!webSearchText.includes('GitHub polling interval'), 'Web search still shows GitHub polling');
+  assert(!webSearchText.includes('Check GitHub every'), 'Tools shows GitHub polling');
   const saved = () => execFileSync('sqlite3', ['-readonly', db, 'SELECT * FROM global_settings'], { encoding: 'utf8' });
-  await page.getByRole('switch').click();
+  await page.locator('.st-row', { hasText: 'Use Exa' }).getByRole('switch').click();
   for (let tries = 0; tries < 50 && !/"exa":\{[^}]*"enabled":true/.test(saved()); tries += 1)
     await page.waitForTimeout(100);
   assert(/"exa":\{[^}]*"enabled":true/.test(saved()), 'Exa switch not saved');
   result.exaEnabledSaved = true;
 
-  await page.goto(`${base}/settings?tab=coding-pack`);
-  await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
+  await page.goto(`${base}/settings?tab=packs`);
+  await page.getByRole('heading', { name: 'Coding: repositories', exact: true }).waitFor();
   const interval = page.locator('input[type="number"][placeholder="120"]');
   const pollingSaved = async (value) => {
     await interval.fill(String(value));
@@ -137,11 +140,11 @@ try {
   assert.equal(await interval.inputValue(), '60');
   assert(saved().includes('"githubPollingInterval":60'));
   await page.reload();
-  await page.getByRole('heading', { name: 'GitHub', exact: true }).waitFor();
+  await page.getByRole('heading', { name: 'Coding: repositories', exact: true }).waitFor();
   assert.equal(await interval.inputValue(), '60');
   result.polling = { zero: true, sixty: true, refused: true };
 
-  await page.goto(`${base}/settings?tab=accounts`);
+  await page.goto(`${base}/settings?tab=connectors`);
   await page.getByRole('button', { name: 'Connect Google' }).waitFor();
   await page.getByText('No accounts connected.').waitFor();
 
@@ -161,10 +164,11 @@ try {
   await page.getByText('No codes are waiting for Allow.').waitFor({ timeout: 10000 });
   result.deviceAllow = true;
 
-  await page.goto(`${base}/settings?tab=remote-daemons`);
+  await page.goto(`${base}/settings?tab=devices`);
+  await page.getByRole('button', { name: 'Attach daemon', exact: true }).click();
   await page.getByPlaceholder('ws://host:8484/ws').fill('ws://127.0.0.1:9/ws');
   const quiet = new Set((await page.locator('body').innerText()).split('\n'));
-  await page.getByRole('button', { name: 'Test', exact: true }).first().click();
+  await page.getByRole('region', { name: 'Attach daemon' }).getByRole('button', { name: 'Test', exact: true }).click();
   await page.waitForFunction(
     (known) => document.body.innerText.split('\n').some((line) => line.trim() && !known.includes(line)),
     [...quiet],
@@ -177,7 +181,7 @@ try {
   await page.goto(`${base}/settings?tab=providers`);
   await page.getByText('Synthetic endpoint', { exact: true }).click();
   await page.getByRole('button', { name: 'Edit', exact: true }).click();
-  const dialog = page.getByRole('dialog');
+  const dialog = page.getByTestId('settings-inline-editor');
   const start = requests.length;
   await dialog.getByRole('button', { name: 'Test connection', exact: true }).click();
   await page.getByText(/^Reached /).waitFor({ timeout: 8000 });
@@ -191,11 +195,10 @@ try {
   failProbe = false;
   result.endpointTest = { probe, failureShown: true };
   await page.setViewportSize({ width: 390, height: 844 });
-  for (const [section, label, heading] of TABS) {
+  for (const [section, label, heading] of PAGES) {
     await page.goto(`${base}/settings?tab=${section}`);
     await open(label, heading);
-    const box = await tabs.boundingBox();
-    assert(box && box.x >= 0 && box.x + box.width <= 390, `${section} tabs leave the phone width`);
+    assert(await page.locator('.settings-theme').evaluate((element) => element.scrollWidth <= element.clientWidth), `${section} leaves the phone width`);
     await page.screenshot({ path: join(evidence, `${section}-390.png`) });
   }
   result.phoneWidth = true;

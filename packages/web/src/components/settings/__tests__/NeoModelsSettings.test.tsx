@@ -7,7 +7,7 @@ import type { GlobalSettings } from '@hyperneo/shared';
 
 const { request, auth } = vi.hoisted(() => ({ request: vi.fn(), auth: vi.fn() }));
 vi.mock('../PackSettings.tsx', () => ({
-  DelegationSettings: () => <h2>What Neo may do for you</h2>,
+  DelegationSettings: () => <h2>What Neo may do for the user</h2>,
 }));
 vi.mock('../../../lib/state.ts', () => ({
   globalSettings: signal(null),
@@ -120,6 +120,52 @@ test('one list shows the primary first and Make primary moves another model to t
   );
 });
 
+test.each([
+  ['now', 'Neo’s current conversation switched to glm-5.'],
+  ['next-turn', 'Neo switches after its current reply.'],
+  ['not-running', 'Applies to Neo’s next conversation.'],
+  ['deferred', 'Neo will switch when glm-5 is available again.'],
+  [
+    'failed',
+    'Saved, but Neo could not switch its current conversation. It keeps its current model.',
+  ],
+  [undefined, null],
+])('says how a new primary reaches Neo when the live switch is %s', async (liveSwitch, line) => {
+  request.mockImplementation(async (method, data) => {
+    if (method === 'models.list') return { models };
+    if (method === 'operation.invoke') return { ok: true, preferences: data.input, liveSwitch };
+    throw new Error(`Unexpected ${method}`);
+  });
+  const ui = await editor();
+  fireEvent.click(ui.getByRole('button', { name: 'Make Neo model 2 primary' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Confirm' }));
+  await waitFor(() => expect(request).toHaveBeenCalledWith('operation.invoke', expect.anything()));
+  await waitFor(() =>
+    expect(ui.getByRole('button', { name: 'Change Neo primary' }).hasAttribute('disabled')).toBe(
+      false
+    )
+  );
+  const shown = document.querySelector('[data-neo-live-switch]');
+  if (line) expect(shown?.textContent).toBe(line);
+  else expect(shown).toBeNull();
+});
+
+test('shows no live switch line when only a fallback effort changes', async () => {
+  request.mockImplementation(async (method, data) => {
+    if (method === 'models.list') return { models };
+    if (method === 'operation.invoke')
+      return { ok: true, preferences: data.input, liveSwitch: 'now' };
+    throw new Error(`Unexpected ${method}`);
+  });
+  const ui = await editor();
+  fireEvent.change(ui.getByLabelText('Neo model 2 thinking'), { target: { value: 'off' } });
+  await waitFor(() => expect(request).toHaveBeenCalledWith('operation.invoke', expect.anything()));
+  await waitFor(() =>
+    expect(ui.getByLabelText('Neo model 1 thinking').hasAttribute('disabled')).toBe(false)
+  );
+  expect(document.querySelector('[data-neo-live-switch]')).toBeNull();
+});
+
 test('saves compaction limits on one model and drops them when its primary is replaced', async () => {
   const ui = await editor();
   const after = ui.getByLabelText('Neo model 1 compact after a turn above') as HTMLInputElement;
@@ -211,11 +257,8 @@ test('lists only runnable providers and offers each model its thinking levels', 
   const ui = await editor();
   fireEvent.click(ui.getByRole('button', { name: 'Add fallback model' }));
   expect(screen.queryByRole('button', { name: 'router/test' })).toBeNull();
-  fireEvent.click(
-    screen
-      .getByText('Add fallback model', { selector: 'h3' })
-      .parentElement!.querySelector('button')!
-  );
+  fireEvent.click(ui.getByRole('button', { name: 'Cancel Add fallback model' }));
+  expect(ui.queryByRole('group', { name: 'Add fallback model' })).toBeNull();
   const values = (index: number) =>
     [...ui.getByLabelText(`Neo model ${index} thinking`).querySelectorAll('option')].map(
       (option) => option.value
@@ -337,8 +380,14 @@ test('says nothing about support while the catalog is loading', async () => {
 test('primary and fallback controls are visible without writing', async () => {
   const ui = await editor();
   expect(ui.queryByText('Advanced')).toBeNull();
-  expect(ui.getByLabelText('Neo model 1 thinking').closest('details')).toBeNull();
-  expect(ui.getByLabelText('Neo model 2 thinking').closest('details')).toBeNull();
+  expect(
+    ui.getByLabelText('Neo model 1 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
+  expect(
+    ui.getByLabelText('Neo model 2 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
   expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
 });
 
@@ -470,7 +519,10 @@ test('turning on Fast replies without a model picks one first, then turns them o
     name: 'neo.front.set',
     input: { enabled: true },
   });
-  fireEvent.click(await screen.findByRole('button', { name: 'glm-5' }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(front.getByText('Choose a model to turn on Fast replies', { selector: 'p' })).toBeTruthy();
+  const picker = front.getByRole('group', { name: 'Choose a model to turn on Fast replies' });
+  fireEvent.click(within(picker).getByRole('button', { name: 'glm-5' }));
   await waitFor(() =>
     expect(request).toHaveBeenCalledWith('operation.invoke', {
       name: 'neo.front.set',
@@ -735,6 +787,28 @@ test.each(['refused', 'failed'])(
   }
 );
 
+test('picking a fast reply fallback as the model promotes it with its own thinking', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: {
+      preferences: primary,
+      front: {
+        enabled: true,
+        model: { ...primary, fallbacks: [{ ...glm, thinkingLevel: 'low' }] },
+      },
+    },
+  } as GlobalSettings;
+  await editor();
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
+  fireEvent.click(front.getByRole('button', { name: 'Choose fast reply model' }));
+  fireEvent.click(await front.findByRole('button', { name: 'glm-5' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.front.model.set',
+      input: { ...glm, thinkingLevel: 'low' },
+    })
+  );
+});
+
 test('adds a fast reply fallback through the targeted front operation', async () => {
   await frontEditor();
   const convo = within(screen.getByRole('region', { name: 'Fast replies' }));
@@ -790,8 +864,14 @@ test('Neo and Front render the same model row component', async () => {
 test('all Neo model controls are visible without an Advanced disclosure', async () => {
   const ui = await editor();
   expect(ui.queryByText('Advanced')).toBeNull();
-  expect(ui.getByLabelText('Neo model 2 thinking').closest('details')).toBeNull();
-  expect(ui.getByLabelText('Neo model 3 thinking').closest('details')).toBeNull();
+  expect(
+    ui.getByLabelText('Neo model 2 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
+  expect(
+    ui.getByLabelText('Neo model 3 thinking').closest('details')?.querySelector('summary')
+      ?.textContent
+  ).toMatch(/^Thinking /);
 });
 
 test('Front saves thinking from the saved model when its provider is absent from the authenticated catalog', async () => {
@@ -813,4 +893,54 @@ test('Front saves thinking from the saved model when its provider is absent from
     })
   );
   expect(globalSettings.value?.neo?.preferences?.model).toBe(primary.model);
+});
+
+test('collapsing the Fast replies picker without a pick leaves the switch off', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: { preferences: primary },
+  } as GlobalSettings;
+  await editor();
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
+  const toggle = front.getByRole('checkbox', { name: 'Fast replies' }) as HTMLInputElement;
+  fireEvent.click(toggle);
+  const picker = front.getByRole('group', { name: 'Choose a model to turn on Fast replies' });
+  fireEvent.keyDown(within(picker).getByRole('button', { name: 'glm-5' }), { key: 'Escape' });
+  expect(front.queryByRole('group')).toBeNull();
+  expect(toggle.checked).toBe(false);
+  expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
+});
+
+test.each(['Change Neo primary', 'Add fallback model'])(
+  '%s opens its picker inside the Neo card without a dialog',
+  async (action) => {
+    const ui = await editor();
+    fireEvent.click(ui.getByRole('button', { name: action }));
+    const picker = ui.getByRole('group', { name: action });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Neo models' }).contains(picker)).toBe(true);
+    expect(within(picker).queryByRole('button', { name: 'opus' })).toBeNull();
+    fireEvent.click(within(picker).getByRole('button', { name: `Cancel ${action}` }));
+    expect(ui.queryByRole('group', { name: action })).toBeNull();
+    expect(request).not.toHaveBeenCalledWith('operation.invoke', expect.anything());
+  }
+);
+
+test('Choose Neo model opens inline and only one picker stays open on the page', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: { front: { enabled: true, model: primary } },
+  } as GlobalSettings;
+  render(<NeoModelSettings />);
+  const neo = within(await screen.findByRole('region', { name: 'Neo models' }));
+  const choose = neo.getByRole('button', { name: 'Choose Neo model' });
+  await waitFor(() => expect(choose.hasAttribute('disabled')).toBe(false));
+  fireEvent.click(choose);
+  expect(neo.getByRole('group', { name: 'Choose Neo model' })).toBeTruthy();
+  expect(screen.queryByRole('dialog')).toBeNull();
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
+  fireEvent.click(front.getByRole('button', { name: 'Choose fast reply model' }));
+  expect(front.getByRole('group', { name: 'Choose fast reply model' })).toBeTruthy();
+  expect(neo.queryByRole('group', { name: 'Choose Neo model' })).toBeNull();
+  expect(
+    screen.getAllByRole('group').filter((g) => g.hasAttribute('data-inline-model-picker'))
+  ).toHaveLength(1);
 });

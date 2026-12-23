@@ -39,20 +39,20 @@ try {
   const sidebar = page.getByRole('navigation', { name: 'Settings sections' });
   await sidebar.getByRole('button', { name: 'Neo', exact: true }).click();
   assert(page.url().endsWith('/settings?tab=neo'), page.url());
-  const delegation = page.getByRole('region', { name: 'What Neo may do for you', exact: true });
-  await delegation.getByRole('combobox', { name: 'Who signs in?', exact: true }).waitFor();
+  const delegation = page.getByRole('region', { name: 'What Neo may do for the user', exact: true });
+  await delegation.getByRole('combobox', { name: 'Signing in', exact: true }).waitFor();
   const delegationList = () => rpc('pack.preferences.list', { pack: 'delegation' }).preferences;
   assert.deepEqual(delegationList(), []);
   assert.equal(await delegation.getByRole('combobox').count(), 6);
-  const payment = delegation.getByRole('combobox', { name: 'Who completes payments?', exact: true });
-  assert.equal(await payment.inputValue(), '');
-  assert.match(await payment.locator('option:checked').innerText(), /^Default: /);
+  const payment = delegation.getByRole('combobox', { name: 'Payments', exact: true });
+  assert.equal(await payment.inputValue(), 'self');
+  assert.equal(await payment.locator('option:checked').innerText(), 'User pays');
   assert(!(await delegation.innerText()).includes('Unanswered'), 'Delegation still says Unanswered');
   await payment.selectOption('fillStop');
-  await delegation.getByText('Saved', { exact: true }).waitFor();
+  await page.waitForFunction(() => { const select = document.querySelector('select[aria-label="Payments"]'); return select && !select.disabled && select.value === 'fillStop'; });
   assert.deepEqual(delegationList().map(({ scope, key, value, setBy }) => ({ scope, key, value, setBy })), [{ scope: global, key: 'payment', value: 'fillStop', setBy: 'human' }]);
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('select[aria-label="Who completes payments?"]')?.value === 'fillStop');
+  await page.waitForFunction(() => document.querySelector('select[aria-label="Payments"]')?.value === 'fillStop');
   evidence.delegationSaved = delegationList();
   await delegation.scrollIntoViewIfNeeded();
   await page.screenshot({ path: `${run}/evidence/delegation-settings-1280.png`, fullPage: true, animations: 'disabled' });
@@ -62,18 +62,17 @@ try {
   await page.screenshot({ path: `${run}/evidence/delegation-settings-390.png`, fullPage: true, animations: 'disabled' });
   rpc('rpc:settings.global.update', { updates: { language: 'zh-Hans' } });
   await page.reload();
-  const chinese = page.getByRole('region', { name: 'Neo 可以替你做什么', exact: true });
-  await chinese.getByRole('combobox', { name: '需要我操作时用什么设备？', exact: true }).waitFor();
-  assert.equal(await chinese.getByRole('option', { name: '只发到我的手机', exact: true }).count(), 1);
+  const chinese = page.getByRole('region', { name: 'Neo 可以替用户做什么', exact: true });
+  await chinese.getByRole('combobox', { name: '需要用户动手时', exact: true }).waitFor();
+  assert.equal(await chinese.getByRole('option', { name: '只用手机', exact: true }).count(), 1);
   await chinese.scrollIntoViewIfNeeded();
   evidence.delegationBilingualMobile = true;
   await page.screenshot({ path: `${run}/evidence/delegation-settings-zh-390.png`, fullPage: true, animations: 'disabled' });
   rpc('rpc:settings.global.update', { updates: { language: 'en' } });
   await page.reload();
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await sidebar.getByRole('button', { name: 'Capabilities', exact: true }).click();
-  await page.getByRole('button', { name: 'Coding pack', exact: true }).click();
-  assert.equal(await page.getByRole('region', { name: 'What Neo may do for you', exact: true }).count(), 0);
+  await sidebar.getByRole('button', { name: 'Packs', exact: true }).click();
+  assert.equal(await page.getByRole('region', { name: 'What Neo may do for the user', exact: true }).count(), 0);
   const section = page.getByRole('region', { name: 'Coding pack settings', exact: true });
   const state = (label) => section.getByRole('group', { name: label, exact: true }).locator('[data-state]');
   const merge = section.getByRole('combobox', { name: 'Merge policy', exact: true });
@@ -173,10 +172,10 @@ try {
         rpc('rpc:settings.global.update', { updates: { language } });
         await page.setViewportSize({ width, height: 1600 });
         await page.evaluate((value) => localStorage.setItem('theme', value), theme);
-        await page.goto(`http://127.0.0.1:${port}/settings?tab=coding-pack`);
+        await page.goto(`http://127.0.0.1:${port}/settings?tab=packs`);
         const zh = language === 'zh-Hans';
         await section.getByRole('combobox', { name: zh ? '仓库' : 'Repository', exact: true }).fill('acme/app');
-        const heading = section.getByRole('heading', { name: zh ? '拉取请求等待时限' : 'Pull request time limits', exact: true });
+        const heading = section.getByRole('heading', { name: zh ? '写代码：拉取请求等待时限' : 'Coding: pull request time limits', exact: true });
         await heading.waitFor();
         const ci = zh ? '等待 CI（分钟）' : 'Waiting for CI (minutes)';
         const human = zh ? '等待人工审查或批准（小时）' : 'Waiting for human review or sign-off (hours)';
@@ -193,7 +192,7 @@ try {
   rpc('rpc:settings.global.update', { updates: { language: 'en' } });
   await page.evaluate(() => localStorage.removeItem('theme'));
   await page.setViewportSize({ width: 1280, height: 1000 });
-  await page.goto(`http://127.0.0.1:${port}/settings?tab=coding-pack`);
+  await page.goto(`http://127.0.0.1:${port}/settings?tab=packs`);
   await scopeTo('acme/app');
   await state('Merge policy').getByText('Saved for acme/app').waitFor();
 
@@ -212,7 +211,7 @@ try {
 
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 1000 });
-    await page.goto(`http://127.0.0.1:${port}/settings?tab=coding-pack`);
+    await page.goto(`http://127.0.0.1:${port}/settings?tab=packs`);
     await scopeTo('acme/app');
     await state('Merge policy').getByText('Saved for acme/app').waitFor();
     assert.equal(await watchBox.inputValue(), 'acme/app\nother/repo');

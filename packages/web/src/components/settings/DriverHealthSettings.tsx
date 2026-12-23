@@ -4,7 +4,8 @@ import { globalSettings } from '../../lib/state.ts';
 import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 import { Button } from '../ui/Button.tsx';
-import { SettingsSection } from './SettingsSection.tsx';
+import { cn } from '../../lib/utils.ts';
+import { SettingsBlock, SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 
 const names: Record<string, string> = {
   hyperneo: 'HyperNeo',
@@ -40,51 +41,68 @@ export function DriverHealthSettings() {
   }
   return (
     <SettingsSection
-      title="Worker client health"
-      description="Checked when HyperNeo starts and once a day. Newer unverified versions remain usable when their health is available."
+      title="Worker apps"
+      description="Whether the apps that run workers are working. Checked at start and once a day."
       actions={
-        <Button disabled={busy} onClick={check}>
+        <Button variant="secondary" size="sm" disabled={busy} onClick={check}>
           {busy ? 'Checking…' : 'Check now'}
         </Button>
       }
     >
       {error && (
-        <p role="alert" class="text-sm text-danger">
+        <p role="alert" class="text-xs text-danger">
           {error}
         </p>
       )}
-      {!Object.keys(health).length && (
-        <p class="text-sm text-fg-faint">
-          {busy ? 'Checking worker clients…' : 'No results yet. Select Check now to check them.'}
-        </p>
-      )}
-      {Object.entries(health).map(([id, result]) => (
-        <div key={id} class="space-y-1 py-3 border-b border-line">
-          <div class="text-sm font-semibold">
-            {names[id] ?? id}{' '}
-            <span class="font-normal text-fg-faint">
-              {result.status === 'ok'
-                ? 'Available'
-                : result.status === 'degraded'
-                  ? 'Needs attention'
-                  : 'Unavailable'}
-            </span>
-          </div>
-          <p class="text-sm text-fg-soft">{result.reason}</p>
-          <p class="text-xs text-fg-faint">
-            {Object.entries(result.clientVersions)
-              .map(([name, version]) => `${name} ${version}`)
-              .join(' · ')}
-          </p>
-          {result.unverifiedVersion && <p class="text-xs text-warning">Unverified version</p>}
-          <p class="text-xs text-fg-faint">
-            Checked {new Date(result.checkedAt).toLocaleString()}
-            {result.verifiedVersions
-              ? ` · Verified ${Object.values(result.verifiedVersions).join(' / ')}`
-              : ''}
-          </p>
-        </div>
-      ))}
+      <SettingsGroup>
+        {!Object.keys(health).length && (
+          <SettingsBlock>
+            <p class="text-xs text-fg-faint">
+              {busy
+                ? 'Checking worker clients…'
+                : 'No results yet. Select Check now to check them.'}
+            </p>
+          </SettingsBlock>
+        )}
+        {Object.entries(health).map(([id, result]) => (
+          <SettingsBlock key={id}>
+            <div class="space-y-1">
+              <div class="st-row-label">
+                {names[id] ?? id}{' '}
+                <span
+                  class={cn(
+                    'font-normal',
+                    result.status === 'ok'
+                      ? 'text-fg-faint'
+                      : result.status === 'degraded'
+                        ? 'text-warning'
+                        : 'text-danger'
+                  )}
+                >
+                  {result.status === 'ok'
+                    ? 'Available'
+                    : result.status === 'degraded'
+                      ? 'Needs attention'
+                      : 'Unavailable'}
+                </span>
+              </div>
+              <p class="text-[13px] text-fg-soft">{result.reason}</p>
+              <p class="text-xs text-fg-faint">
+                {Object.entries(result.clientVersions)
+                  .map(([name, version]) => `${name} ${version}`)
+                  .join(' · ')}
+              </p>
+              {result.unverifiedVersion && <p class="text-xs text-warning">Unverified version</p>}
+              <p class="text-xs text-fg-faint">
+                Checked {new Date(result.checkedAt).toLocaleString()}
+                {result.verifiedVersions
+                  ? ` · Verified ${Object.values(result.verifiedVersions).join(' / ')}`
+                  : ''}
+              </p>
+            </div>
+          </SettingsBlock>
+        ))}
+      </SettingsGroup>
     </SettingsSection>
   );
 }

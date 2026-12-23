@@ -7,7 +7,7 @@ no Relay account or token file. Set `HYPERNEO_RELAY_ORIGIN` and
 `HYPERNEO_RELAY_CLIENT_ID` for a loopback Relay Core whose registered client
 callback is `/callback`.
 
-1. Open Settings → Connections & Services → Remote Daemons. Expect
+1. Open Settings → Devices → Other daemons. Expect
    “Not signed in.” Choose Sign in and check that Core serves the provider
    selection page in a new window. Close it. Expect “Not signed in,” a
    reason, and Retry. Retry should open a fresh authorization request. No

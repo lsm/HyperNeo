@@ -37,13 +37,10 @@ let mockCurrentSpaceViewModeSignal!: Signal<'overview' | 'goals' | 'tasks' | 'co
 let mockSettingsSectionSignal!: Signal<
   | 'preferences'
   | 'providers'
-  | 'accounts'
   | 'devices'
-  | 'remote-daemons'
-  | 'web-search'
-  | 'mcp-servers'
-  | 'skills'
-  | 'coding-pack'
+  | 'connectors'
+  | 'tools'
+  | 'packs'
   | 'models'
   | 'usage'
   | 'about'
@@ -324,49 +321,36 @@ describe('ContextPanel', () => {
     expect(mockNavigateToSettings).toHaveBeenCalledTimes(1);
   });
 
-  it.each(['providers', 'accounts', 'devices', 'remote-daemons', 'web-search'] as const)(
-    'lists one Connections & Services entry, active on %s',
-    (section) => {
-      mockNavSectionSignal.value = 'settings';
-      mockSettingsSectionSignal.value = section;
-      render(<ContextPanel />);
-
-      const nav = within(screen.getByRole('navigation', { name: 'Settings sections' }));
-      const entry = nav.getByRole('button', { name: 'Connections & Services' });
-      expect(entry.className).toContain('bg-fill text-fg');
-      for (const name of ['Providers', 'Connections', 'Devices', 'Remote Daemons', 'Exa Search'])
-        expect(nav.queryByRole('button', { name })).toBeNull();
-
-      fireEvent.click(entry);
-      expect(mockNavigateToSettings).toHaveBeenCalledWith('providers');
-    }
-  );
-
-  it.each(['skills', 'mcp-servers', 'coding-pack'] as const)(
-    'shows the six main entries and highlights Capabilities for %s',
-    (section) => {
-      mockNavSectionSignal.value = 'settings';
-      mockSettingsSectionSignal.value = section;
-      render(<ContextPanel />);
-      const nav = within(screen.getByRole('navigation', { name: 'Settings sections' }));
-      expect(nav.getAllByRole('button').map((button) => button.textContent)).toEqual([
-        'Preferences',
-        'Neo',
-        'Sessions & Clients',
-        'Connections & Services',
-        'Capabilities',
-        'Voice',
-        'Usage',
-        'Shortcuts',
-        'About',
-      ]);
-      expect(nav.getByRole('button', { name: 'Capabilities' }).className).toContain(
-        'bg-fill text-fg'
-      );
-      fireEvent.click(nav.getByRole('button', { name: 'Capabilities' }));
-      expect(mockNavigateToSettings).toHaveBeenCalledWith('skills');
-    }
-  );
+  it.each([
+    ['providers', 'Providers'],
+    ['connectors', 'Connectors'],
+    ['tools', 'Tools'],
+    ['packs', 'Packs'],
+    ['devices', 'Devices'],
+  ] as const)('lists every page once and highlights %s', (section, label) => {
+    mockNavSectionSignal.value = 'settings';
+    mockSettingsSectionSignal.value = section;
+    render(<ContextPanel />);
+    const nav = within(screen.getByRole('navigation', { name: 'Settings sections' }));
+    expect(nav.getAllByRole('button').map((button) => button.textContent)).toEqual([
+      'Preferences',
+      'Neo',
+      'Packs',
+      'Sessions',
+      'Providers',
+      'Connectors',
+      'Tools',
+      'Devices',
+      'Voice',
+      'Usage',
+      'Shortcuts',
+      'About',
+    ]);
+    const entry = nav.getByRole('button', { name: label });
+    expect(entry.className).toContain('bg-fill text-fg');
+    fireEvent.click(entry);
+    expect(mockNavigateToSettings).toHaveBeenCalledWith(section);
+  });
 
   it('opens the create space dialog directly from the mobile switcher', () => {
     mockCurrentSpaceIdSignal.value = null;

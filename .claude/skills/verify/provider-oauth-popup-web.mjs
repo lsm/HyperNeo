@@ -37,8 +37,9 @@ try {
   await open.waitFor({ timeout: 30000 });
   await page.waitForTimeout(1500);
   result.opensBeforeClick = result.opens.length;
-  result.modalText = (await page.getByRole('dialog').last().innerText()).split('\n').slice(0, 4);
-  await page.screenshot({ path: `${evidence}/provider-oauth-${expect}-modal.png`, animations: 'disabled' });
+  assert.equal(await page.getByRole('dialog').count(), 0, 'the sign-in opened as a popup');
+  result.modalText = (await page.getByRole('region', { name: 'Sign in to OpenAI Codex' }).innerText()).split('\n').slice(0, 4);
+  await page.screenshot({ path: `${evidence}/provider-oauth-${expect}-panel.png`, animations: 'disabled' });
   const popup = context.waitForEvent('page', { timeout: 10000 });
   await open.click();
   await (await popup).waitForLoadState();

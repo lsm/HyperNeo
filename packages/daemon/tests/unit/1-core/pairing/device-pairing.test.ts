@@ -69,6 +69,55 @@ const door: OperationCaller = { source: 'mcp', principal: 'session-door', sessio
 const agent: OperationCaller = { source: 'mcp', sessionId: 'neo:root', role: 'neo' };
 
 describe('device pairing', () => {
+  test('only an active paired human can read the configured HTTPS origin', async () => {
+    const { db, call, pair } = setup();
+    const { HYPERNEO_PUBLIC_URL, PUBLIC_URL } = process.env;
+    const name = 'device.connection.httpsAddresses';
+    try {
+      const code = await call('device.pair.create', { kind: 'human' }, door);
+      const phone = await pair(code.code);
+      const caller = pairedHuman(phone.body.deviceId);
+      const relayCode = await call('device.pair.create', { kind: 'relay' }, caller);
+      const relay = await pair(relayCode.code, 'Relay');
+      expect(relay.status).toBe(200);
+
+      process.env.HYPERNEO_PUBLIC_URL = 'https://hub.example:8443/some/path?x=y#fragment';
+      process.env.PUBLIC_URL = 'https://alias.example';
+      expect(await call(name, {}, caller)).toEqual({
+        ok: true,
+        addresses: ['https://hub.example:8443'],
+      });
+      for (const denied of [
+        human,
+        door,
+        agent,
+        pairedHuman('local-rpc:synthetic'),
+        { ...human, device: { deviceId: relay.body.deviceId, kind: 'relay' as const } },
+      ]) {
+        expect(await call(name, {}, denied)).toMatchObject({ ok: false });
+      }
+      for (const invalid of ['http://hub.example', 'missing-scheme.example']) {
+        process.env.HYPERNEO_PUBLIC_URL = invalid;
+        expect(await call(name, {}, caller)).toEqual({ ok: true, addresses: [] });
+      }
+      delete process.env.HYPERNEO_PUBLIC_URL;
+      expect(await call(name, {}, caller)).toEqual({
+        ok: true,
+        addresses: ['https://alias.example'],
+      });
+      delete process.env.PUBLIC_URL;
+      expect(await call(name, {}, caller)).toEqual({ ok: true, addresses: [] });
+      await call('device.revoke', { deviceId: caller.device?.deviceId }, door);
+      expect(await call(name, {}, caller)).toMatchObject({ ok: false });
+    } finally {
+      if (HYPERNEO_PUBLIC_URL === undefined) delete process.env.HYPERNEO_PUBLIC_URL;
+      else process.env.HYPERNEO_PUBLIC_URL = HYPERNEO_PUBLIC_URL;
+      if (PUBLIC_URL === undefined) delete process.env.PUBLIC_URL;
+      else process.env.PUBLIC_URL = PUBLIC_URL;
+      db.close();
+    }
+  });
+
   test('a paired human can rename only their current device', async () => {
     const { db, call, pair } = setup();
     try {

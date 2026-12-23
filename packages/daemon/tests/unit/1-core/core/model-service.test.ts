@@ -1893,6 +1893,58 @@ describe('Model Service', () => {
       expect(kimiIds).toContain('kimi-visible');
     });
 
+    it('lists only the models an uncurated provider returned, without built-ins beside them', async () => {
+      const { refreshModels } = await import('../../../../src/lib/model-service');
+      type ProviderLike = Parameters<ReturnType<typeof getProviderRegistry>['register']>[0];
+      const listed = {
+        id: 'claude-listed',
+        name: 'Claude Listed',
+        alias: 'claude-listed',
+        family: 'opus',
+        provider: 'anthropic',
+        contextWindow: 200000,
+        description: '',
+        releaseDate: '',
+        available: true,
+      } as ModelInfo;
+      const models: ModelInfo[] = [listed];
+      const registry = getProviderRegistry();
+      registry.register({
+        id: 'anthropic',
+        displayName: 'Anthropic',
+        isAvailable: async () => true,
+        getModels: async () => models,
+        listRemoteModels: async () => models,
+        ownsModel: () => true,
+        getModelForTier: () => undefined,
+        buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: true }),
+      } as unknown as ProviderLike);
+      registry.register({
+        id: 'kimi',
+        displayName: 'Kimi',
+        isAvailable: async () => true,
+        getModels: async () => KimiProvider.MODELS.slice(0, 1),
+        listRemoteModels: async () => KimiProvider.MODELS.slice(0, 1),
+        ownsModel: () => true,
+        getModelForTier: () => undefined,
+        buildSdkConfig: () => ({ envVars: {}, isAnthropicCompatible: false }),
+      } as unknown as ProviderLike);
+
+      await refreshModels(undefined, { forceRemote: true });
+      const anthropicIds = () =>
+        getAvailableModels('global')
+          .filter((model) => model.provider === 'anthropic')
+          .map((model) => model.id);
+      expect(anthropicIds()).toEqual(['claude-listed']);
+
+      models[0] = { ...listed, id: 'claude-opus-listed', alias: 'opus' };
+      await refreshModels(undefined, { forceRemote: true });
+      expect(anthropicIds()).toEqual(['claude-opus-listed']);
+      for (const saved of ['opus', 'claude-opus-4-5-20251101']) {
+        expect((await getModelInfo(saved, 'global', 'anthropic'))?.id).toBe('claude-opus-listed');
+      }
+    });
+
     it('filters cached and fallback models to the configured provider subset', async () => {
       const { getProviderRegistry } = await import('../../../../src/lib/providers/registry');
       getProviderRegistry().setCuratedModels('anthropic', [{ id: 'sonnet' }]);

@@ -4,7 +4,8 @@ import {
   loginProvider,
   submitProviderCallback,
 } from '../../lib/api-helpers.ts';
-import { OAuthModal, type OAuthFlowState } from './OAuthModal.tsx';
+import { Modal } from '../ui/Modal.tsx';
+import { OAuthSignIn, type OAuthFlowState } from './OAuthSignIn.tsx';
 
 export function useProviderSignIn(options?: {
   prepare?: () => Promise<unknown>;
@@ -63,19 +64,20 @@ export function useProviderSignIn(options?: {
   };
 
   const modal = flow && (
-    <OAuthModal
-      providerName={flow.providerName}
-      authUrl={flow.authUrl}
-      userCode={flow.userCode}
-      verificationUri={flow.verificationUri}
-      onCancel={() => setFlow(null)}
-      onComplete={complete}
-      onSubmitCallback={
-        flow.providerId === 'anthropic'
-          ? (input) => submitProviderCallback(flow.providerId, input)
-          : undefined
-      }
-    />
+    <Modal isOpen onClose={() => setFlow(null)} title={`Sign in to ${flow.providerName}`} size="sm">
+      <OAuthSignIn
+        authUrl={flow.authUrl}
+        userCode={flow.userCode}
+        verificationUri={flow.verificationUri}
+        onCancel={() => setFlow(null)}
+        onComplete={complete}
+        onSubmitCallback={
+          flow.providerId === 'anthropic'
+            ? (input) => submitProviderCallback(flow.providerId, input)
+            : undefined
+        }
+      />
+    </Modal>
   );
   return { signIn, pending, error, modal };
 }

@@ -41,17 +41,14 @@ export const rightPanelTargetSignal = signal<RightPanelTarget | null>(null);
 
 export type SettingsSection =
   | 'preferences'
-  | 'providers'
-  | 'accounts'
-  | 'voice'
-  | 'web-search'
-  | 'mcp-servers'
-  | 'devices'
-  | 'remote-daemons'
-  | 'skills'
-  | 'coding-pack'
   | 'neo'
   | 'sessions'
+  | 'providers'
+  | 'connectors'
+  | 'tools'
+  | 'packs'
+  | 'devices'
+  | 'voice'
   | 'usage'
   | 'shortcuts'
   | 'about';

@@ -76,7 +76,8 @@ try {
     await page.goto(`http://127.0.0.1:${port}/settings?tab=providers`);
     await page.getByText(`Synthetic ${id} endpoint`, { exact: true }).click();
     await page.getByRole('button', { name: 'Edit', exact: true }).click();
-    const dialog = page.getByRole('dialog');
+    const dialog = page.getByRole('region', { name: `Edit Synthetic ${id} endpoint`, exact: true });
+    assert.equal(await page.getByRole('dialog').count(), 0, 'the server editor opened as a popup');
     await dialog.getByLabel('Server address', { exact: true }).fill(`http://127.0.0.1:${endpointPort}/${id}/v1/${id === 'anthropic' ? 'messages' : 'chat/completions'}?editor=1`);
     const start = requests.length;
     await dialog.getByRole('button', { name: 'Find models', exact: true }).click();

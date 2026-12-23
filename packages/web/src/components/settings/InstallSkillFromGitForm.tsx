@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { skillsStore } from '../../lib/skills-store';
 import { toast } from '../../lib/toast';
 import { FORM_LABEL_CLASS, FormActions, formControlClass } from '../ui/FormField';
-import { Modal } from '../ui/Modal';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { cn } from '../../lib/utils';
 
 function deriveCommandName(url: string): string {
@@ -36,12 +36,11 @@ const EMPTY_FORM: FormState = {
   commandNameTouched: false,
 };
 
-interface InstallSkillFromGitDialogProps {
-  isOpen: boolean;
+interface InstallSkillFromGitFormProps {
   onClose: () => void;
 }
 
-export function InstallSkillFromGitDialog({ isOpen, onClose }: InstallSkillFromGitDialogProps) {
+export function InstallSkillFromGitForm({ onClose }: InstallSkillFromGitFormProps) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -82,7 +81,7 @@ export function InstallSkillFromGitDialog({ isOpen, onClose }: InstallSkillFromG
         commandName: form.commandName.trim(),
       });
       toast.success(`Installed "${skill.displayName || skill.name}" from Git`);
-      handleClose();
+      onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to install skill');
     } finally {
@@ -91,26 +90,14 @@ export function InstallSkillFromGitDialog({ isOpen, onClose }: InstallSkillFromG
   };
 
   const handleClose = () => {
+    if (isSubmitting) return;
     setForm(EMPTY_FORM);
     setErrors({});
     onClose();
   };
 
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={handleClose}
-      title="Install Skill from Git"
-      size="md"
-      footer={
-        <FormActions
-          onCancel={handleClose}
-          submitLabel="Install"
-          submitting={isSubmitting}
-          formId="install-skill-git-form"
-        />
-      }
-    >
+    <SettingsPanel title="Install skill from Git" onClose={handleClose}>
       <form id="install-skill-git-form" onSubmit={handleSubmit} class="space-y-4">
         <p class="text-xs text-fg-faint">
           Paste a GitHub tree URL (e.g.{' '}
@@ -130,7 +117,6 @@ export function InstallSkillFromGitDialog({ isOpen, onClose }: InstallSkillFromG
             onInput={(e) => handleUrlChange((e.target as HTMLInputElement).value)}
             class={cn(formControlClass(Boolean(errors.repoUrl)), 'font-mono')}
             placeholder="https://github.com/owner/repo/tree/main/skills/my-skill"
-            autoFocus
           />
           {errors.repoUrl && <p class="text-xs text-danger mt-1">{errors.repoUrl}</p>}
         </div>
@@ -159,7 +145,14 @@ export function InstallSkillFromGitDialog({ isOpen, onClose }: InstallSkillFromG
             <code class="font-mono">~/.hyperneo/skills/playwright/</code>).
           </p>
         </div>
+
+        <FormActions
+          onCancel={handleClose}
+          submitLabel="Install"
+          submitting={isSubmitting}
+          formId="install-skill-git-form"
+        />
       </form>
-    </Modal>
+    </SettingsPanel>
   );
 }

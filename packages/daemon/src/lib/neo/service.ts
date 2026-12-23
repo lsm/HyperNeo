@@ -174,6 +174,7 @@ import { openNeoDefaultSession } from './inbox.ts';
 import {
   effectiveNeoPreference,
   isNeoPreferenceLimited,
+  type NeoLiveSwitch,
   planNeoAlignment,
   planPreferredReturn,
   preferenceFromSession,
@@ -825,7 +826,9 @@ export class NeoService {
     );
   }
 
-  async saveModelPreference(preferences: NeoModelPreference): Promise<NeoModelPreference> {
+  async saveModelPreference(
+    preferences: NeoModelPreference
+  ): Promise<{ preferences: NeoModelPreference; liveSwitch: NeoLiveSwitch }> {
     const before = this.db.getGlobalSettings().neo?.preferences;
     const updated = await gatewayFor(this.db.getDatabase()).call(
       globalSettingsWrites,
@@ -835,7 +838,7 @@ export class NeoService {
     const saved = updated.neo!.preferences!;
     this.publishSettings?.(updated);
     const root = this.repo.defaultBinding();
-    if (!root) return saved;
+    if (!root) return { preferences: saved, liveSwitch: 'not-running' };
     const session = this.db.getSession(root.sessionId);
     if (
       session &&
@@ -845,8 +848,9 @@ export class NeoService {
       await this.sessions.updateSession(root.sessionId, {
         config: { ...session.config, thinkingLevel: saved.thinkingLevel },
       });
-    await this.alignModelPreference(root.sessionId).catch((error) => {
+    const liveSwitch = await this.alignModelPreference(root.sessionId).catch((error) => {
       this.log.warn('Neo model preference not applied', error);
+      return 'failed' as const;
     });
     const active = this.db.getSession(root.sessionId)?.config;
     if (
@@ -860,7 +864,7 @@ export class NeoService {
         .getSessionForControl(root.sessionId)
         .then((live) => live?.restartQuery())
         .catch((error) => this.log.warn('Neo compaction limit not applied', error));
-    return saved;
+    return { preferences: saved, liveSwitch };
   }
 
   readonly adoptSessionPick = (superpipe({})('neo.preferences.adoptSessionPick') as PipelineAPI)
@@ -898,22 +902,23 @@ export class NeoService {
     sessionId: string,
     preference: NeoModelPreference | null = this.modelPreference(),
     stillWanted?: () => boolean
-  ): Promise<'deferred' | undefined> {
+  ): Promise<NeoLiveSwitch> {
     const stored = this.db.getSession(sessionId);
-    const plan = preference && stored ? planNeoAlignment(stored.config, preference) : null;
-    if (!preference || !plan) return;
-    if (plan.model && isNeoPreferenceLimited(preference, stored?.metadata.modelLimits, Date.now()))
+    if (!stored) return 'not-running';
+    const plan = preference ? planNeoAlignment(stored.config, preference) : null;
+    if (!preference || !plan) return 'now';
+    if (plan.model && isNeoPreferenceLimited(preference, stored.metadata.modelLimits, Date.now()))
       return 'deferred';
     const live = await this.sessions.getSessionForControl(sessionId);
-    if (!live) return 'deferred';
+    if (!live) return 'not-running';
     if (live.isLimitRecoveryPending?.() || live.getRateLimitWatchdogState?.().lastUserMessage)
       return 'deferred';
-    if (stillWanted && !stillWanted()) return;
+    if (stillWanted && !stillWanted()) return 'failed';
     if (!plan.model) {
       await this.sessions.updateSession(sessionId, {
         config: { ...live.getSessionData().config, thinkingLevel: preference.thinkingLevel },
       });
-      return;
+      return 'now';
     }
     const switched = await live.requestModelSwitch(
       preference.model,
@@ -921,8 +926,9 @@ export class NeoService {
       stillWanted,
       preference.thinkingLevel
     );
-    if (!switched.success)
-      this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
+    if (switched.success) return switched.pending ? 'next-turn' : 'now';
+    this.log.warn(`Neo session ${sessionId} keeps its model: ${switched.error ?? ''}`);
+    return 'failed';
   }
 
   async returnToPreferredModels(now = Date.now()): Promise<void> {
@@ -950,8 +956,8 @@ export class NeoService {
       const live = await this.sessions.getSessionForControl(sessionId);
       if (!live) continue;
       const due = () => plan(live.getSessionData()) === 'return';
-      if (due() && (await this.alignModelPreference(sessionId, preference, due)) === 'deferred')
-        continue;
+      const outcome = due() && (await this.alignModelPreference(sessionId, preference, due));
+      if (outcome === 'deferred' || outcome === 'not-running') continue;
       await live.forgetModelLimits?.();
     }
   }

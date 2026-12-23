@@ -1,19 +1,22 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/preact';
-import { OAuthModal } from '../OAuthModal.tsx';
+import { OAuthSignIn } from '../OAuthSignIn.tsx';
 
-const device = { userCode: 'ABCD-1234', verificationUri: 'https://example.test/verify' };
+const device = {
+  userCode: 'ABCD-1234',
+  verificationUri: 'https://example.test/verify',
+};
 const authUrl = 'https://example.test/auth';
 
-function show(props: Partial<Parameters<typeof OAuthModal>[0]>) {
+function show(props: Partial<Parameters<typeof OAuthSignIn>[0]>) {
   const handlers = { onCancel: vi.fn(), onComplete: vi.fn() };
-  render(<OAuthModal providerName="Example" {...handlers} {...props} />);
+  render(<OAuthSignIn {...handlers} {...props} />);
   return handlers;
 }
 
 const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement;
 
-describe('OAuthModal', () => {
+describe('OAuthSignIn', () => {
   const openWindow = vi.fn(() => null);
   const writeText = vi.fn();
 
@@ -21,7 +24,10 @@ describe('OAuthModal', () => {
     openWindow.mockClear();
     writeText.mockReset().mockResolvedValue(undefined);
     vi.stubGlobal('open', openWindow);
-    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
   });
 
   afterEach(() => {
@@ -31,7 +37,7 @@ describe('OAuthModal', () => {
 
   it('copies the device code and opens the page in one click', async () => {
     show(device);
-    expect(screen.getByRole('dialog', { name: 'Sign in to Example' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect(screen.getByText('ABCD-1234')).toBeTruthy();
     expect(screen.getByText(/Waiting for you/)).toBeTruthy();
     expect(openWindow).not.toHaveBeenCalled();
@@ -80,7 +86,9 @@ describe('OAuthModal', () => {
     expect(button('Finish').disabled).toBe(true);
     expect(screen.queryByText(/Waiting for you/)).toBeNull();
 
-    fireEvent.input(screen.getByLabelText('Code from the page'), { target: { value: ' a#b ' } });
+    fireEvent.input(screen.getByLabelText('Code from the page'), {
+      target: { value: ' a#b ' },
+    });
     fireEvent.click(button('Finish'));
 
     await waitFor(() => expect(onComplete).toHaveBeenCalledTimes(1));
@@ -93,20 +101,18 @@ describe('OAuthModal', () => {
       authUrl,
       onSubmitCallback: async () => ({ success: false, error }),
     });
-    fireEvent.input(screen.getByLabelText('Code from the page'), { target: { value: 'old' } });
+    fireEvent.input(screen.getByLabelText('Code from the page'), {
+      target: { value: 'old' },
+    });
     fireEvent.click(button('Finish'));
 
     expect((await screen.findByRole('alert')).textContent).toBe(error);
     expect(onComplete).not.toHaveBeenCalled();
   });
 
-  it.each([
-    ['Cancel', () => fireEvent.click(button('Cancel'))],
-    ['the close button', () => fireEvent.click(button('Close modal'))],
-    ['Escape', () => fireEvent.keyDown(document, { key: 'Escape' })],
-  ])('cancels once with %s', (_name, leave) => {
+  it('cancels once with Cancel', () => {
     const { onCancel } = show({ authUrl });
-    leave();
+    fireEvent.click(button('Cancel'));
     expect(onCancel).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,16 +8,6 @@ import { VoiceRecordingIndicator } from '../components/voice/VoiceRecordingIndic
 import { VoiceSurfaceContext } from '../hooks/useVoiceRecorder';
 import { MobileMenuButton } from '../components/ui/MobileMenuButton.tsx';
 
-import {
-  CapabilitiesPage,
-  isCapabilitiesSection,
-} from '../components/settings/CapabilitiesPage.tsx';
-
-import {
-  ConnectionsServicesPage,
-  isConnectionsSection,
-} from '../components/settings/ConnectionsServicesPage.tsx';
-
 const ChatContainer = lazy(() => import('./ChatContainer.tsx'));
 const SessionsPage = lazy(() =>
   import('./SessionsPage.tsx').then((m) => ({ default: m.SessionsPage }))
@@ -33,39 +23,22 @@ const ProvidersSettings = lazy(() =>
     default: m.ProvidersSettings,
   }))
 );
+const VoiceSettings = lazy(() =>
+  import('../components/settings/VoiceSettings.tsx').then((m) => ({ default: m.VoiceSettings }))
+);
+const DevicesPage = lazy(() =>
+  import('../components/settings/DevicesPage.tsx').then((m) => ({ default: m.DevicesPage }))
+);
 const ConnectionsSettings = lazy(() =>
   import('../components/settings/ConnectionsSettings.tsx').then((m) => ({
     default: m.ConnectionsSettings,
   }))
 );
-const VoiceSettings = lazy(() =>
-  import('../components/settings/VoiceSettings.tsx').then((m) => ({ default: m.VoiceSettings }))
+const ToolsSettings = lazy(() =>
+  import('../components/settings/ToolsSettings.tsx').then((m) => ({ default: m.ToolsSettings }))
 );
-const ExaSettings = lazy(() =>
-  import('../components/settings/ExaSettings.tsx').then((m) => ({ default: m.ExaSettings }))
-);
-const AppMcpServersSettings = lazy(() =>
-  import('../components/settings/AppMcpServersSettings.tsx').then((m) => ({
-    default: m.AppMcpServersSettings,
-  }))
-);
-const DevicesSettings = lazy(() =>
-  import('../components/settings/DevicesSettings.tsx').then((m) => ({
-    default: m.DevicesSettings,
-  }))
-);
-const RemoteDaemonsSettings = lazy(() =>
-  import('../components/settings/RemoteDaemonsSettings.tsx').then((m) => ({
-    default: m.RemoteDaemonsSettings,
-  }))
-);
-const SkillsRegistry = lazy(() =>
-  import('../components/settings/SkillsRegistry.tsx').then((m) => ({ default: m.SkillsRegistry }))
-);
-const PackSettings = lazy(() =>
-  import('../components/settings/PackSettings.tsx').then((m) => ({
-    default: m.PackSettings,
-  }))
+const PacksSettings = lazy(() =>
+  import('../components/settings/PacksSettings.tsx').then((m) => ({ default: m.PacksSettings }))
 );
 const NeoModelSettings = lazy(() =>
   import('../components/settings/NeoModelSettings.tsx').then((m) => ({
@@ -168,27 +141,16 @@ export default function MainContent() {
               </h2>
             </div>
           </div>
-          <div class="settings-theme scrollbar-dark min-h-0 flex-1 overflow-y-auto px-4 py-4 pr-3 sm:px-6 sm:py-5 sm:pr-4">
-            <div class="mx-auto w-full max-w-5xl">
+          <div class="settings-theme scrollbar-dark min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-10 sm:px-8 sm:pt-7">
+            <div class="mx-auto w-full max-w-3xl">
               <Suspense fallback={lazyFallback}>
                 {settingsSection === 'preferences' && <PreferencesSettings />}
-                {isConnectionsSection(settingsSection) && (
-                  <ConnectionsServicesPage section={settingsSection} fallback={lazyFallback}>
-                    {settingsSection === 'providers' && <ProvidersSettings />}
-                    {settingsSection === 'accounts' && <ConnectionsSettings />}
-                    {settingsSection === 'devices' && <DevicesSettings />}
-                    {settingsSection === 'remote-daemons' && <RemoteDaemonsSettings />}
-                    {settingsSection === 'web-search' && <ExaSettings />}
-                  </ConnectionsServicesPage>
-                )}
+                {settingsSection === 'providers' && <ProvidersSettings />}
+                {settingsSection === 'connectors' && <ConnectionsSettings />}
+                {settingsSection === 'tools' && <ToolsSettings />}
+                {settingsSection === 'packs' && <PacksSettings />}
+                {settingsSection === 'devices' && <DevicesPage />}
                 {settingsSection === 'voice' && <VoiceSettings />}
-                {isCapabilitiesSection(settingsSection) && (
-                  <CapabilitiesPage section={settingsSection} fallback={lazyFallback}>
-                    {settingsSection === 'mcp-servers' && <AppMcpServersSettings />}
-                    {settingsSection === 'skills' && <SkillsRegistry />}
-                    {settingsSection === 'coding-pack' && <PackSettings />}
-                  </CapabilitiesPage>
-                )}
                 {settingsSection === 'neo' && <NeoModelSettings />}
                 {settingsSection === 'sessions' && <SessionsHarnessSettings />}
                 {settingsSection === 'usage' && <UsageLedger />}

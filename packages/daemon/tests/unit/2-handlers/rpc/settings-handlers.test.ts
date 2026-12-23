@@ -633,6 +633,30 @@ describe('Settings RPC Handlers', () => {
       );
     });
 
+    it('removes an inline key in the two saves the settings page sends', async () => {
+      const credentialManager = createMockCredentialManager();
+      const voice = { enabled: true, endpoint: 'https://old.example/transcribe', model: 'test' };
+      let stored = { ...defaultGlobalSettings, voice: { ...voice, apiKey: 'legacy-secret' } };
+      settingsManagerData.mocks.getGlobalSettings.mockImplementation(() => stored);
+      settingsManagerData.mocks.updateGlobalSettings.mockImplementation(
+        (updates: Partial<typeof stored>) => (stored = { ...stored, ...updates })
+      );
+      const hubData = createMockMessageHub();
+      registerSettingsHandlers(
+        hubData.hub,
+        settingsManagerData.settingsManager,
+        internalEventBusData.bus,
+        dbData.db,
+        credentialManager.manager
+      );
+      const handler = hubData.handlers.get('settings.global.update')!;
+      await handler({ updates: { voice: { ...voice, hostKey: { host: 'old.example' } } } }, {});
+      expect(stored.voice.apiKey).toBe('legacy-secret');
+      await handler({ updates: { voice: { ...voice, hasApiKey: false } } }, {});
+      expect(JSON.stringify(stored)).not.toContain('legacy-secret');
+      expect(credentialManager.removeCredentials).toHaveBeenCalledWith('voice-transcription');
+    });
+
     it('removes stored voice credentials when hasApiKey is cleared', async () => {
       const credentialManager = createMockCredentialManager();
       settingsManagerData.mocks.getGlobalSettings.mockReturnValue({

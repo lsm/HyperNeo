@@ -1,4 +1,4 @@
-import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
+import { SettingsGroup, SettingsGroupCaption, SettingsSection } from './SettingsSection.tsx';
 import {
   commandRegistry,
   categoryLabel,
@@ -21,26 +21,21 @@ function groupedCommands(): Array<[string, CommandDescriptor[]]> {
 export function ShortcutsSettings() {
   const groups = groupedCommands();
   return (
-    <SettingsSection
-      title="Keyboard Shortcuts"
-      description="Press ⌘K (or Ctrl+K) to open the command palette and run any command."
-    >
+    <SettingsSection description="Press ⌘K (or Ctrl+K) to open the command palette and run any command.">
       {groups.length === 0 ? (
         <p class="text-sm text-fg-faint">No shortcuts registered.</p>
       ) : (
-        <div class="space-y-6">
+        <div>
           {groups.map(([category, cmds]) => (
             <div key={category}>
-              <h3 class="text-xs font-semibold text-fg-muted uppercase tracking-wider mb-2 px-1">
-                {category}
-              </h3>
+              <SettingsGroupCaption>{category}</SettingsGroupCaption>
               <SettingsGroup>
                 {cmds.map((cmd) => (
-                  <li key={cmd.id} class="flex items-center justify-between px-4 py-2.5">
+                  <li key={cmd.id} class="flex items-center justify-between gap-3 px-4 py-3">
                     <div class="min-w-0">
-                      <div class="text-sm text-fg-soft truncate">{cmd.label}</div>
+                      <div class="truncate text-[13px] font-[550] text-fg">{cmd.label}</div>
                       {cmd.description && (
-                        <div class="text-xs text-fg-faint truncate">{cmd.description}</div>
+                        <div class="truncate text-xs text-fg-muted">{cmd.description}</div>
                       )}
                     </div>
                     {cmd.shortcut && (

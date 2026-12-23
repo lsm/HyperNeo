@@ -11,6 +11,7 @@ import type { PairWaits } from './pair-waits.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import { createDeviceRevoker } from './revoke-device.ts';
 import { RelayQrFieldsSchema, type RelayInvitationIssuer } from '../relay/relay-enrollment.ts';
+import { configuredPublicUrl } from '../system/public-url.ts';
 
 export const SESSION_DOOR_PRINCIPAL = 'session-door';
 
@@ -129,6 +130,24 @@ export function createDevicePairingOperations({
     pairing().isActiveDevice(caller.device.deviceId);
   const isPhone = (caller: OperationCaller) =>
     isPairedHuman(caller) && !caller.device?.deviceId.startsWith('local-rpc:');
+  const httpsAddresses = (superpipe({})('device.connection.httpsAddresses') as PipelineAPI)
+    .input(['input', 'caller'])
+    .pipe(
+      (caller: OperationCaller): Gate<OperationCaller> =>
+        isPhone(caller) ? { value: caller } : { reason: refused },
+      'caller',
+      'result:addresses'
+    )
+    .pipe(configuredPublicUrl, 'addresses', 'url')
+    .pipe(
+      (url: URL | null) => ({
+        ok: true as const,
+        addresses: url?.protocol === 'https:' ? [url.origin] : [],
+      }),
+      'url',
+      'addresses'
+    )
+    .endAsync('addresses') as Run<{ ok: true; addresses: string[] }>;
   const isLocal = (caller: OperationCaller) => isLocalUser(caller) || fromDoor(caller);
   const requireLocal = (caller: OperationCaller): Gate<OperationCaller> =>
     isLocal(caller) ? { value: caller } : { reason: refused };
@@ -331,6 +350,17 @@ export function createDevicePairingOperations({
     .endAsync('reset') as Run<{ ok: true }>;
 
   return [
+    defineOperation({
+      name: 'device.connection.httpsAddresses',
+      description: 'List configured HTTPS origins for this daemon for a paired human device.',
+      policy: { safetyClass: 'human_only' },
+      inputSchema: z.object({}).strict(),
+      resultSchema: z.union([
+        z.object({ ok: z.literal(true), addresses: z.array(z.string()) }),
+        Refused,
+      ]),
+      execute: (input, caller) => httpsAddresses(input, caller),
+    }),
     defineOperation({
       name: 'device.pair.create',
       description:

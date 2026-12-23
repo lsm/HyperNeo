@@ -1,10 +1,11 @@
 import { ComponentChildren, isValidElement } from 'preact';
 import { cn } from '../../lib/utils.ts';
+import { ModelChevronDownIcon } from '../icons/panel-icons.tsx';
 
 export interface SettingsSectionProps {
   id?: string;
-  title: ComponentChildren;
-  description?: string;
+  title?: ComponentChildren;
+  description?: ComponentChildren;
   actions?: ComponentChildren;
   children: ComponentChildren;
   class?: string;
@@ -20,20 +21,58 @@ export function SettingsSection({
 }: SettingsSectionProps) {
   return (
     <section id={id} class={cn('st-sec', className)}>
-      <div class="st-sec-head">
-        <div class="min-w-0">
-          <h3 class="st-sec-title">{title}</h3>
-          {description && <p class="st-sec-desc">{description}</p>}
+      {(title || description || actions) && (
+        <div class="st-sec-head">
+          <div class="min-w-0">
+            {title && <h3 class="st-sec-title">{title}</h3>}
+            {description && <p class="st-sec-desc">{description}</p>}
+          </div>
+          {actions && <div class="st-sec-actions">{actions}</div>}
         </div>
-        {actions && <div class="st-sec-actions">{actions}</div>}
-      </div>
+      )}
       <div class="st-sec-body">{children}</div>
     </section>
   );
 }
 
+export function SettingsDisclosure({
+  title,
+  description,
+  children,
+}: {
+  title: string;
+  description?: string;
+  children: ComponentChildren;
+}) {
+  return (
+    <details class="group/disclosure">
+      <summary class="flex cursor-pointer list-none items-start gap-2 pb-9 [&::-webkit-details-marker]:hidden">
+        <span
+          aria-hidden="true"
+          class="mt-0.5 text-fg-muted transition-transform -rotate-90 group-open/disclosure:rotate-0"
+        >
+          <ModelChevronDownIcon />
+        </span>
+        <span class="min-w-0">
+          <span class="st-sec-title block">{title}</span>
+          {description && <span class="st-sec-desc block">{description}</span>}
+        </span>
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 export function SettingsGroup({ children }: { children: ComponentChildren }) {
   return <div class="st-group">{children}</div>;
+}
+
+export function SettingsBlock({ children }: { children: ComponentChildren }) {
+  return <div class="st-block">{children}</div>;
+}
+
+export function SettingsGroupCaption({ children }: { children: ComponentChildren }) {
+  return <div class="st-group-cap">{children}</div>;
 }
 
 export function SettingsDangerGroup({ children }: { children: ComponentChildren }) {

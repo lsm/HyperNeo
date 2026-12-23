@@ -28,7 +28,8 @@ const redeem = options.includes('--redeem');
 const grants = options.includes('--grants');
 const confirmation = options.includes('--confirmation');
 const push = options.includes('--push');
-const tunnel = push || options.includes('--tunnel');
+const httpsAddresses = options.includes('--https-addresses');
+const tunnel = push || httpsAddresses || options.includes('--tunnel');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -226,6 +227,7 @@ try {
       app,
       run,
       base,
+      httpsAddresses,
       wake: push ? wake.promise : undefined,
       suspendRevocation: () => {
         holdRevoke = () => {};
