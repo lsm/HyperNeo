@@ -51,7 +51,6 @@ import type { SdkMessageWriteMethod } from './repositories/sdk-message-writes.ts
 import { globalSettingsRevision, SettingsRepository } from './repositories/settings-repository.ts';
 import type { SpaceSessionPort } from '../lib/agent/space-session-port.ts';
 import { JobQueueRepository } from './repositories/job-queue-repository.ts';
-import { SessionGoalRepository } from './repositories/session-goal-repository.ts';
 import { AppMcpServerRepository } from './repositories/app-mcp-server-repository.ts';
 import { McpEnablementRepository } from './repositories/mcp-enablement-repository.ts';
 import { SkillRepository } from './repositories/skill-repository.ts';
@@ -72,7 +71,6 @@ import {
 import { EvolutionRepository } from './repositories/evolution-repository.ts';
 import { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 import { ProviderRepository } from './repositories/provider-repository.ts';
-import { openGoalRoundSession } from './repositories/goal-round-worker.ts';
 import type { ReactiveDatabase } from './reactive-database.ts';
 
 export type { SendStatus } from './repositories/sdk-message-repository.ts';
@@ -117,7 +115,6 @@ export class Database {
   private logger = new Logger('Database');
   private core: DatabaseCore;
   private sessionRepo!: SessionRepository;
-  private sessionGoalRepo!: SessionGoalRepository;
   private sdkMessageRepo!: SDKMessageRepository;
   private settingsRepo!: SettingsRepository;
   private globalSettingsCache?: { version: number; settings: GlobalSettings };
@@ -181,7 +178,6 @@ export class Database {
     const db = this.core.getDb();
     this.shortIdAllocator = new ShortIdAllocator(db);
     this.sessionRepo = new SessionRepository(db);
-    this.sessionGoalRepo = new SessionGoalRepository(db, reactiveDb);
     this.sdkMessageRepo = new SDKMessageRepository(db, reactiveDb);
     this.settingsRepo = new SettingsRepository(db);
     this.jobQueueRepo = new JobQueueRepository(db);
@@ -245,10 +241,6 @@ export class Database {
 
   getSession(id: string): Session | null {
     return this.sessionRepo.getSession(id);
-  }
-
-  isOpenGoalRoundSession(sessionId: string): boolean {
-    return openGoalRoundSession(this.core.getDb(), sessionId);
   }
 
   getSessionIncarnation(id: string): number | null {
@@ -353,10 +345,6 @@ export class Database {
   async deleteSession(id: string): Promise<void> {
     await this.gateway.call(sessionWrites, 'deleteSession', id);
     this.reactiveDb?.forgetSessionTask(id);
-  }
-
-  ownsActiveGoal(sessionId: string): boolean {
-    return this.sessionGoalRepo.list(sessionId, false).length > 0;
   }
 
   listChildSessions(parentId: string): Session[] {

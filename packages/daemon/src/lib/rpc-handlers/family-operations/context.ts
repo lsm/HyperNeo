@@ -33,15 +33,9 @@ export interface FamilyOperationContext {
   readonly driverChecks?: DriverCheck[];
   readonly sessionScheduler: SessionScheduler;
   readonly startupTasks?: Promise<void>[];
-  readonly withCommittedHomeDocument?: <T>(
-    path: string,
-    revision: string,
-    use: (content: string | null) => T | Promise<T>
-  ) => Promise<T>;
   readonly defaultNeoSession?: () => string | undefined;
   readonly desktopQueued?: (todoId: string, occupied: number) => Promise<void>;
   readonly neoChanged?: () => void;
-  readonly wakeGoalQueue?: (goalId: string, resume: boolean) => void;
   readonly neoSessionLinkChanged?: (ref: WorkRef, state: RemoteControlState) => void;
   readonly ensureNeo?: () => Promise<string>;
   readonly neoPacks: () => readonly NeoPack[];

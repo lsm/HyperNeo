@@ -50,8 +50,8 @@ async function list(
 function fixture() {
   let enabled: string[] = [];
   const registry = registryFor([
-    entry('goal.journal.list'),
-    entry('goal.session.get'),
+    entry('desktop.access.request'),
+    entry('desktop.call'),
     entry('neo.snapshot'),
     entry(
       'neo.coding.pr.file',
@@ -80,7 +80,7 @@ describe('Neo compact prefix discovery', () => {
     const { registry } = fixture();
     expect(await list(registry)).toEqual({
       prefixes: [
-        { prefix: 'goal', count: 2 },
+        { prefix: 'desktop', count: 2 },
         { prefix: 'neo', count: 1 },
       ],
     });
@@ -89,19 +89,23 @@ describe('Neo compact prefix discovery', () => {
     const { registry } = fixture();
     const result = await list(registry, { all: true });
     expect(result).toEqual(await list(registry));
-    expect(await list(registry, { all: true, query: 'journal' })).toEqual({
-      prefixes: [{ prefix: 'goal', count: 1 }],
+    expect(await list(registry, { all: true, query: 'request' })).toEqual({
+      prefixes: [{ prefix: 'desktop', count: 1 }],
     });
     expect(JSON.stringify(result)).not.toContain('Description');
   });
   test('a prefix follows segment boundaries and excludes resident and denied names', async () => {
     const { registry } = fixture();
-    expect(await list(registry, { prefix: 'goal.journal' })).toEqual({
+    expect(await list(registry, { prefix: 'desktop.access' })).toEqual({
       total: 1,
-      names: ['goal.journal.list'],
+      names: ['desktop.access.request'],
       next: null,
     });
-    expect(await list(registry, { prefix: 'goal.j' })).toEqual({ total: 0, names: [], next: null });
+    expect(await list(registry, { prefix: 'desktop.a' })).toEqual({
+      total: 0,
+      names: [],
+      next: null,
+    });
     expect(await list(registry, { prefix: 'work', all: true })).toEqual({
       total: 0,
       names: [],
@@ -116,7 +120,7 @@ describe('Neo compact prefix discovery', () => {
   });
   test('a cursor without a prefix returns the index and documents that fallback', async () => {
     const { registry } = fixture();
-    expect(await list(registry, { cursor: 'goal.session.get' })).toEqual(await list(registry));
+    expect(await list(registry, { cursor: 'desktop.call' })).toEqual(await list(registry));
     const description = await invokeOperation(
       registry,
       'operations.describe',
@@ -289,7 +293,7 @@ describe('Neo compact prefix discovery', () => {
       { source: 'mcp', role: 'workflow_worker' },
       { source: 'mcp', role: 'long_term_agent' },
     ] as OperationCaller[]) {
-      for (const input of [{}, { all: true }, { query: 'journal' }]) {
+      for (const input of [{}, { all: true }, { query: 'request' }]) {
         expect(JSON.stringify(await list(registry, input, caller))).toBe(
           JSON.stringify(
             listOperationSummaries(

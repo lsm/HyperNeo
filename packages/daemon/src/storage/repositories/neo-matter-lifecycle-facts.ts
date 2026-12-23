@@ -29,8 +29,7 @@ export function readOpenMatterLifecycleFacts(db: Database, ignoreTurnCard = fals
       WHERE q.matter_id = a.id AND q.state = 'open'
         AND (NOT ?1 OR (q.cause IS NOT ?2 AND q.cause IS NOT (?2 || ':' || a.id)))) AS openQuestionAdvisory,
     a.id IN (SELECT parent_id FROM neo_matters WHERE status = 'open' AND parent_id IS NOT NULL) AS hasOpenChild,
-    (SELECT s.status FROM sessions s WHERE s.id = a.session_id) AS sessionStatus,
-    (SELECT g.status FROM neo_goals g WHERE g.id = a.goal_id) AS goalStatus
+    (SELECT s.status FROM sessions s WHERE s.id = a.session_id) AS sessionStatus
     FROM neo_matters a WHERE a.status = 'open'`)
     .all(ignoreTurnCard ? 1 : 0, NEO_ASK_TURN_OVERDUE) as Row[];
   return rows.map(({ todos, openQuestionAdvisory, answeredAt, ...row }) => {

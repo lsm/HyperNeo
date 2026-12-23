@@ -1,5 +1,3 @@
-import { NeoGoalAskLink } from '../../../../src/lib/neo/goal-ask-link.ts';
-import { createSessionGoalOperations } from '../../../../src/lib/goals/session-goal-operations.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { approveMatter } from '../../helpers/approved-matter.ts';
 import { withTodoOperationWork } from '../../helpers/todo-work.ts';
@@ -11,7 +9,6 @@ import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import {
   createNeoMatterRecordOperations,
   requireMatterSession,
-  requireNeoMatterGoal,
   requireNeoMatterProject,
   requireNeoMatterSession,
 } from '../../../../src/lib/neo/matter-record-operations.ts';
@@ -25,7 +22,6 @@ import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-a
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
-import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 
 const turn = (_messageId: string, _human = true): OperationCaller => ({
   source: 'mcp',
@@ -46,7 +42,6 @@ function setup(language?: 'en' | 'zh-Hans') {
     "INSERT INTO neo_concerns (id, title, summary, context, revision, created_at, updated_at) VALUES ('project-1', 'P', '', '', 1, 1, 1)"
   );
   const store = new NeoAskTodoRepository(db);
-  const goals = new SessionGoalRepository(db);
   const sessions = new NeoTodoSessionRepository(db);
   const started: string[] = [];
   const stopped: string[] = [];
@@ -85,7 +80,6 @@ function setup(language?: 'en' | 'zh-Hans') {
       (sessionId) => ['neo-a', 'neo-other'].includes(sessionId),
       () => [{ id: 'project-1', title: 'P' }],
       () => createTodoCheckPacks(db),
-      (id) => goals.get(id),
       undefined,
       { gateway: gatewayFor(db), changed: () => {}, language: () => language }
     ).map((op) => [op.name, op])
@@ -100,7 +94,6 @@ function setup(language?: 'en' | 'zh-Hans') {
       title?: string;
       request?: string;
       projectId?: string | null;
-      goalId?: string | null;
       todos?: unknown[];
     };
     if (
@@ -109,16 +102,14 @@ function setup(language?: 'en' | 'zh-Hans') {
       draft.title &&
       draft.request &&
       caller.sessionId &&
-      (!draft.goalId || goals.get(draft.goalId)) &&
       (!draft.projectId || draft.projectId === 'project-1') &&
-      !store.findMatter(caller.sessionId, null, draft.title, draft.goalId ?? null)
+      !store.findMatter(caller.sessionId, null, draft.title)
     ) {
       approveMatter(
         store,
         store.openMatter({
           id: crypto.randomUUID(),
           projectId: draft.projectId ?? null,
-          goalId: draft.goalId ?? null,
           sessionId: caller.sessionId,
           originMessageId: null,
           title: draft.title,
@@ -139,7 +130,7 @@ function setup(language?: 'en' | 'zh-Hans') {
   return {
     db,
     store,
-    goals,
+
     sessions,
     call,
     approve,
@@ -895,41 +886,6 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     expect(h.store.getMatter(matter.id)?.outcome).toBe('Finished');
   });
 
-  test('an ask links any existing goal; retries and repo splits retain that goal', async () => {
-    const { store, goals, legacyCall: call, started } = setup();
-    const mine = goals.create('neo-a', { title: 'Ship', doneTest: 'Released' }, 1);
-    const other = goals.create('neo-other', { title: 'Other', doneTest: 'Released' }, 1);
-    expect(
-      await call('neo.matter.propose', { ...opening, goalId: 'missing' }, turn('m1'))
-    ).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('goal_not_found'),
-    });
-    expect(store.listMatters(undefined, 100)).toEqual([]);
-    expect(started).toEqual([]);
-    const foreign = await call('neo.matter.propose', { ...opening, goalId: other.id }, turn('m1'));
-    expect(foreign.ok && foreign.matter.goalId).toBe(other.id);
-    const result = await call('neo.matter.propose', { ...opening, goalId: mine.id }, turn('m1'));
-    if (!result.ok) throw new Error(result.reason);
-    expect(result.matter.goalId).toBe(mine.id);
-    expect(
-      await call('neo.matter.propose', { ...opening, goalId: mine.id }, turn('m1'))
-    ).toMatchObject({
-      ok: true,
-      matter: { id: result.matter.id },
-    });
-    const independent = await call('neo.matter.propose', { ...opening, todos: [] }, turn('m1'));
-    expect(independent).toMatchObject({ ok: true, proposal: { questionId: expect.any(String) } });
-    const child = store.openMatter({
-      ...result.matter,
-      id: 'historical-child',
-      parentId: result.matter.id,
-    });
-    expect(child.goalId).toBe(mine.id);
-    expect(store.listGoalMatters(mine.id).map((ask) => ask.id)).toEqual(
-      expect.arrayContaining([result.matter.id, child.id])
-    );
-  });
   test('a legacy ask keeps its todos on retry and starts the ones with work', async () => {
     const { legacyCall: call, started, sessions } = setup();
     const first = await call('neo.matter.propose', opening, turn('m1'));
@@ -967,66 +923,6 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     if (!opened.ok) throw new Error(opened.reason);
     expect(started).toEqual([opened.todos[0].id]);
   });
-
-  test.each([false, true])(
-    'settlement prevents a concurrent goal change during stops (linked: %s)',
-    async (linked) => {
-      const { legacyCall, db, store, goals, onStop, stopFails } = setup();
-      const goal = goals.create('neo-a', { title: 'Ship', doneTest: 'Released' }, 1);
-      goals.update(goal, { status: 'archived' }, 2);
-      const opened = await legacyCall(
-        'neo.matter.propose',
-        { ...opening, goalId: linked ? goal.id : null },
-        turn('m6')
-      );
-      if (!opened.ok) throw new Error(opened.reason);
-      const ops = createSessionGoalOperations({
-        goals,
-        cardSync: { store, jobs: new JobQueueRepository(db), db },
-        askLink: new NeoGoalAskLink(store, (id) => id),
-        sessionExists: () => true,
-        parentProblem: async () => null,
-        canReturn: () => true,
-        startSession: async () => 'unused',
-        releaseSession: async () => {},
-        audit: () => {},
-      });
-      const op = ops.find(
-        (o) => o.name === (linked ? 'goal.session.update' : 'goal.session.create')
-      )!;
-      const change = () =>
-        op.execute(
-          op.inputSchema.parse(
-            linked
-              ? { goalId: goal.id, status: 'active' }
-              : {
-                  askId: opened.matter.id,
-                  title: 'Ship',
-                  doneTest: 'Released',
-                  planner: { provider: 'anthropic', model: 'sonnet', effort: 'off' },
-                  sink: { id: 'neo.todo', settings: {} },
-                }
-          ),
-          turn('m6')
-        );
-      let result: unknown;
-      onStop.value = async () => {
-        result = await change();
-      };
-      stopFails.value = true;
-      const settled = await legacyCall(
-        'neo.matter.settle',
-        { matterId: opened.matter.id, status: 'dropped', outcome: 'x' },
-        turn('m6')
-      );
-      expect(result).toMatchObject({
-        accepted: false,
-        reason: expect.stringContaining('matter_settling'),
-      });
-      expect(settled).toMatchObject({ ok: false, reason: expect.stringContaining('stop_failed') });
-      expect(await change()).toMatchObject({ accepted: true });
-    }
-  );
 
   test('a start that lands while settle stops other sessions is stopped after the ask settles', async () => {
     const { legacyCall: call, sessions, stopped, onStop } = setup();
@@ -1184,8 +1080,8 @@ describe('requireNeoMatterSession', () => {
   });
 });
 
-describe('requireMatterSession and requireNeoMatterGoal', () => {
-  test('any agent session opens an ask and may name a goal another session owns', () => {
+describe('requireMatterSession', () => {
+  test('any agent session opens an ask', () => {
     expect(
       requireMatterSession({ source: 'mcp', role: 'direct_task_worker', sessionId: 'worker-1' })
     ).toEqual({ value: 'worker-1' });
@@ -1200,10 +1096,6 @@ describe('requireMatterSession and requireNeoMatterGoal', () => {
     expect(requireMatterSession({ source: 'rpc', principal: 'local' })).toMatchObject({
       reason: { ok: false, reason: 'no_session: opening an ask needs an agent session.' },
     });
-    const goal = { ownerSessionId: 'neo:root' } as unknown as Parameters<
-      typeof requireNeoMatterGoal
-    >[2];
-    expect(requireNeoMatterGoal('goal-1', 'worker-1', goal)).toEqual({ value: 'goal-1' });
   });
 });
 

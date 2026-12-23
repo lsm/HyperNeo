@@ -4,7 +4,6 @@ import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { createMailboxDeliveryHandler } from '../../../../src/lib/mailbox/delivery.ts';
 import { createCleanupHandler } from '../../../../src/lib/job-handlers/cleanup.handler.ts';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { createNeoService } from '../../helpers/neo-service.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { createTestDb } from '../../../helpers/database.ts';
@@ -158,47 +157,6 @@ test('only the idle ask contributes a digest line', async () => {
   expect(digests()).toEqual([idle('empty')]);
   expect(wakes()).toEqual([]);
 });
-
-test.each(['active', 'paused'] as const)(
-  'an ask whose goal is %s is not told as finished or idle until the goal ends',
-  async (status) => {
-    const goals = new SessionGoalRepository(db.getDatabase());
-    const goal = goals.create(root, { title: 'Synthetic goal' }, clock);
-    if (status === 'paused') goals.update(goal, { status }, clock);
-    for (const id of ['goal-finished', 'goal-empty'])
-      service.todos.openMatter({
-        id,
-        goalId: goal.id,
-        sessionId: root,
-        projectId: null,
-        originMessageId: null,
-        title: id,
-        request: 'Synthetic work',
-        createdAt: clock - 2 * hour,
-      });
-    todo('goal-finished', 'done');
-    ask('plain-finished');
-    todo('plain-finished', 'done');
-    await service.refreshDriverWork();
-    await service.sweepPacks();
-    expect(mailed()).toHaveLength(1);
-    expect(mailed()[0]).toContain('Ask "plain-finished"');
-    expect(mailed()[0]).not.toContain('Ask "goal-finished"');
-    expect(digests()).toEqual([]);
-    goals.update(goals.get(goal.id)!, { status: 'completed' }, clock);
-    await service.refreshDriverWork();
-    await service.sweepPacks();
-    expect(mailed()).toHaveLength(2);
-    expect(mailed()[1]).toContain('Ask "goal-finished"');
-    expect(mailed()[1]).not.toContain('- Ask "plain-finished"');
-    expect(digests()).toEqual([idle('goal-empty')]);
-    clock += 40 * 60_000;
-    await service.sweepPacks();
-    expect(mailed()).toHaveLength(3);
-    expect(mailed()[2]).toContain('- Ask "plain-finished"');
-    expect(mailed()[2]).toContain('- Ask "goal-finished"');
-  }
-);
 
 test('an unfinished ask still waits two hours', async () => {
   ask('removed', clock);

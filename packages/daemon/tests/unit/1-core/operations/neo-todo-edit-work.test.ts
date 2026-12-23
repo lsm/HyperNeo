@@ -79,7 +79,6 @@ function setup() {
       () => [],
       () => packs,
       undefined,
-      undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),
   ];
@@ -230,7 +229,6 @@ describe('todos given work later', () => {
         store.openMatter({
           id: 'coding-ask',
           projectId: null,
-          goalId: null,
           sessionId: caller.sessionId!,
           originMessageId: 'coding-origin',
           title: 'Coding',

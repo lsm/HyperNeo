@@ -51,7 +51,6 @@ for (const phase of ['initial', 'reopen']) {
       ...createNeoMatterRecordOperations(store, sessions, controls, () => null, () => true, () => [],
       () => packs,
       undefined,
-      undefined,
       { gateway: gatewayFor(db), changed: () => {} }
 ),
       ...createNeoQuestionOperations(store, unexpected),

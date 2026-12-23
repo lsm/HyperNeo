@@ -3,7 +3,6 @@ export type NeoMatterLifecycleFacts = {
   openQuestionAdvisory: readonly number[];
   hasOpenChild: number;
   sessionStatus: string | null;
-  goalStatus: string | null;
   doneWhen: string | null;
   updatedAt: number;
 };
@@ -14,13 +13,8 @@ type StallScan = {
   kind: 'any' | 'idle' | 'finished';
 };
 
-export const goalOutstanding = (status: string | null) =>
-  status === 'active' || status === 'paused';
-
 export function decideNeoMatterLifecycle(facts: NeoMatterLifecycleFacts, scan?: StallScan) {
-  const { todoStates, openQuestionAdvisory, hasOpenChild, sessionStatus, goalStatus, updatedAt } =
-    facts;
-  const outstanding = goalOutstanding(goalStatus);
+  const { todoStates, openQuestionAdvisory, hasOpenChild, sessionStatus, updatedAt } = facts;
   const inProgress = todoStates.includes('todo') || todoStates.includes('doing');
   const blocked = todoStates.includes('blocked');
   const questionOpen = openQuestionAdvisory.includes(0);
@@ -30,7 +24,6 @@ export function decideNeoMatterLifecycle(facts: NeoMatterLifecycleFacts, scan?: 
     todoStates.every((state) => state === 'done' || state === 'removed');
   return {
     settlementCandidate:
-      !outstanding &&
       facts.doneWhen === null &&
       todoStates.length > 0 &&
       !inProgress &&
@@ -40,7 +33,6 @@ export function decideNeoMatterLifecycle(facts: NeoMatterLifecycleFacts, scan?: 
     stalled:
       scan !== undefined &&
       sessionStatus === 'active' &&
-      !outstanding &&
       !inProgress &&
       !questionOpen &&
       (scan.includeBlocked || !blocked) &&

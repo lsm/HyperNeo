@@ -116,21 +116,6 @@ try {
 
   const root = await invoke<{ sessionId: string }>('neo.open');
   const target = { ...fixture, verb: 'start', adapter: 'hyperneo', effort: ' XHIGH ' };
-  const planner = { ...fixture, effort: 'medium' };
-  const goalDraft = { ownerSessionId: root.sessionId, title: 'Synthetic goal', doneTest: 'Observe the saved configuration.',
-    planner, sink: { id: 'neo.todo', settings: { target } } };
-  const goal = await invoke<{ accepted: boolean; goal: { planner: unknown; sink: unknown } }>('goal.session.create', goalDraft);
-  assert.equal(goal.accepted, true, JSON.stringify(goal));
-  assert.deepEqual(goal.goal.planner, { ...planner, effort: 'medium' });
-  assert.deepEqual(goal.goal.sink, { id: 'neo.todo', settings: { target: { ...target, effort: 'xhigh' } } });
-  const nativeTarget = { ...target, adapter: 'claude-code', effort: 'ultracode' };
-  const native = await invoke<typeof goal>('goal.session.create', { ...goalDraft, title: 'Native goal',
-    sink: { id: 'neo.todo', settings: { target: nativeTarget } } });
-  assert.deepEqual(native.goal.sink, { id: 'neo.todo', settings: { target: nativeTarget } });
-  const refused = await invoke('goal.session.create', { ...goalDraft, planner: { ...planner, effort: 'THINK16K' } });
-  assert.deepEqual(refused, { accepted: false, reason: 'unsupported_thinking' });
-  evidence.goals = [goal.goal, native.goal, refused];
-
   const mcp = createOperationMcpHandler(app.sessionManager.getOperationRegistry(), () => ({ sessionId: root.sessionId, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) => JSON.parse((await mcp({ name, input: withTodoOperationWork(name, input) })).content[0].text);
   const opened = await fromNeo('neo.matter.propose', { title: 'Thinking settings', sourcePlan: null, request: 'Verify saved todo efforts.' });

@@ -5,8 +5,6 @@ import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
 import { agentMemoryPageRead } from '../repositories/agent-memory-page-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
-import { goalRoundReads, goalRoundWrites } from '../repositories/goal-round-worker.ts';
-import { goalStepReads, goalStepWrites } from '../repositories/goal-step-worker.ts';
 import { workerOwnershipWrites } from '../repositories/worker-ownership-write-worker.ts';
 import { workerOwnershipFacts } from '../repositories/worker-ownership-read-worker.ts';
 import { workerInputReads, workerInputWrites } from '../repositories/worker-input-worker.ts';
@@ -575,10 +573,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     agentMemoryPageRead,
     neoMemoryReads,
     neoMemoryWrites,
-    goalRoundReads,
-    goalRoundWrites,
-    goalStepReads,
-    goalStepWrites,
     neoPlanCheckWrites,
     recordWorkDeliveryOutcome,
     retargetWorkDeliveryInput,

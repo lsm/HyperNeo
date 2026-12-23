@@ -273,7 +273,6 @@ describe.each(['writer', 'fallback'])('a placed todo through the %s', (route) =>
       questionId: 'card',
       draft: {
         projectId: null,
-        goalId: null,
         title: 'Proposed',
         topic: null,
         request: 'Release',

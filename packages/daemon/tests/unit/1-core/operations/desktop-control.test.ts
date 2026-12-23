@@ -207,7 +207,6 @@ function neoOperations() {
       () => true,
       () => [],
       () => createTodoCheckPacks(db),
-      () => null,
       undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),

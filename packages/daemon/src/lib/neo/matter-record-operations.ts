@@ -1,4 +1,3 @@
-import { withMatterSettlement } from './goal-ask-link.ts';
 import { matterSchema, matterText, toMatter } from './matter-operation.ts';
 import { findNeoMatterByKey, proposalCardRecord } from './proposal.ts';
 import { neoProposalCard } from './proposal-text.ts';
@@ -48,7 +47,6 @@ import {
 import type { NeoPack, NeoTodoPolicyScope } from './pack-contract.ts';
 import { neoTodoRepository } from './pack-contract.ts';
 import { neoAskPlanGap } from './todo-follow-up.ts';
-import type { SessionGoal } from '@hyperneo/shared/types/session-goal';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
   neoMatterSettlementReads,
@@ -75,7 +73,6 @@ const Open = z.object({
   yesLabel: Text.max(24).optional(),
   noLabel: Text.max(24).optional(),
   projectId: Text.nullable().optional(),
-  goalId: Text.nullable().optional(),
   replaces: Text.optional().describe('An open proposal card from this session to replace.'),
   sourcePlan: Text.max(300)
     .nullable()
@@ -153,21 +150,6 @@ export function requireMatterSession(caller: OperationCaller): Gate<string> {
     : { reason: { ok: false, reason: 'no_session: opening an ask needs an agent session.' } };
 }
 
-export function requireNeoMatterGoal(
-  goalId: string | null,
-  _sessionId: string,
-  goal: SessionGoal | null
-): Gate<string | null> {
-  return !goalId || goal
-    ? { value: goalId }
-    : {
-        reason: {
-          ok: false,
-          reason: 'goal_not_found: no such goal.',
-        },
-      };
-}
-
 export function requireNeoMatterProject(
   input: { projectId?: string | null },
   resolveProject: (projectId: string) => string | null,
@@ -217,7 +199,6 @@ export function createNeoMatterRecordOperations(
   isNeoSession: (sessionId: string) => boolean,
   knownProjects: () => readonly { id: string; title: string }[],
   packs: () => readonly NeoPack[] = () => [],
-  readGoal: (id: string) => SessionGoal | null = () => null,
   project: <T extends NeoTodo>(todos: readonly T[]) => Promise<T[]> = async (todos) => [...todos],
   settlement: { gateway: DbGateway; changed(): void; language?(): LanguageSetting | undefined }
 ) {
@@ -235,25 +216,13 @@ export function createNeoMatterRecordOperations(
       'result:outcome'
     )
     .pipe(
-      (
-        { sessionId, projectId }: { sessionId: string; projectId: string | null },
-        input: z.infer<typeof Open>
-      ) => {
-        const id = input.goalId ?? null;
-        const goal = requireNeoMatterGoal(id, sessionId, id ? readGoal(id) : null);
-        return 'value' in goal ? { value: { sessionId, projectId, goalId: goal.value } } : goal;
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
       async (
-        context: { sessionId: string; projectId: string | null; goalId: string | null },
+        context: { sessionId: string; projectId: string | null },
         input: z.infer<typeof Open>
       ) => ({
         ...context,
         priorMatter: input.todos.length
-          ? await store.read('proposalTodoMatter', context.sessionId, input.title, context.goalId)
+          ? await store.read('proposalTodoMatter', context.sessionId, input.title)
           : null,
       }),
       ['outcome', 'input'],
@@ -290,12 +259,10 @@ export function createNeoMatterRecordOperations(
         {
           sessionId,
           projectId,
-          goalId,
           priorMatter,
         }: {
           sessionId: string;
           projectId: string | null;
-          goalId: string | null;
           priorMatter: NeoAsk | null;
         },
         input: z.infer<typeof Open>
@@ -395,7 +362,7 @@ export function createNeoMatterRecordOperations(
         const refreshed = priorMatter ? await store.read('proposalReceipt', priorMatter.id) : null;
         const current = refreshed
           ? refreshed.ask
-          : await store.read('findMatter', sessionId, origin, input.title, goalId);
+          : await store.read('findMatter', sessionId, origin, input.title);
         if (priorMatter && !current) return { ok: false, reason: 'not_found: no such ask.' };
         if (
           input.todos.length &&
@@ -453,14 +420,12 @@ export function createNeoMatterRecordOperations(
                   'human_decision_required: replace only an open proposal card.'
                 );
             }
-            const existing = store.findMatter(sessionId, origin, input.title, goalId);
+            const existing = store.findMatter(sessionId, origin, input.title);
             if (existing && desktop) return desktopAppRefusal;
             if (existing)
               return { ok: true, ask: existing, todos: store.proposalTodos(existing.id) };
             const pending = allPending.filter(({ questionId }) => questionId !== replaced?.id);
-            const same = pending.find(
-              (item) => item.title === input.title && item.goalId === goalId
-            );
+            const same = pending.find((item) => item.title === input.title);
             if (same && same.sourcePlan !== input.sourcePlan)
               return refuseProposal(`source_plan_fixed: retry with ${same.sourcePlan ?? 'null'}.`);
             if (
@@ -497,7 +462,6 @@ export function createNeoMatterRecordOperations(
               questionId,
               draft: {
                 projectId,
-                goalId,
                 title: input.title,
                 topic: input.topic ?? null,
                 request: input.request,
@@ -898,12 +862,7 @@ export function createNeoMatterRecordOperations(
       inputSchema: Settle.omit({ askId: true }).extend({ matterId: Text }),
       resultSchema: matterSchema(LegacyMatterResult),
       policy: { safetyClass: 'mutate', roles: ['neo'] },
-      execute: async (input, caller) =>
-        toMatter(
-          await present(
-            await withMatterSettlement(store, input.matterId, () => settle(input, caller))
-          )
-        ),
+      execute: async (input, caller) => toMatter(await present(await settle(input, caller))),
     }),
     merge,
   ];

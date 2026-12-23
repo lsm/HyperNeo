@@ -64,7 +64,7 @@ export const proposalCardRecord = (questionId: string) =>
 export type NeoMatterProposalDraft = Pick<
   NeoAsk,
   'projectId' | 'title' | 'topic' | 'request' | 'desktopApps'
-> & { goalId: string | null; sourcePlan: string | null };
+> & { sourcePlan: string | null };
 
 export type NeoMatterKey = (
   draft: Pick<NeoAsk, 'title' | 'request' | 'projectId'>
@@ -95,7 +95,6 @@ export function findNeoMatterByKey<
 type ProposalCandidate = {
   id: string;
   title: string;
-  goalId: string | null;
   key: string | null;
   originMessageId?: string | null;
 };
@@ -103,32 +102,18 @@ type ProposalCandidate = {
 export function planNeoProposalYes(
   facts: {
     projectExists: boolean;
-    goalExists: boolean;
     matterKey: string | null;
     openMatters: readonly ProposalCandidate[];
     pendingProposals: readonly ProposalCandidate[];
   },
   draft: NeoMatterProposalDraft & { questionId: string; sessionId: string }
 ) {
-  const {
-    questionId,
-    sessionId,
-    projectId,
-    goalId,
-    title,
-    topic,
-    request,
-    sourcePlan,
-    desktopApps,
-  } = draft;
+  const { questionId, sessionId, projectId, title, topic, request, sourcePlan, desktopApps } =
+    draft;
   if (projectId && !facts.projectExists)
     return { reason: `proposal_stale: unknown_project: no project ${projectId}.` };
-  if (goalId && !facts.goalExists)
-    return { reason: `proposal_stale: goal_not_found: no goal ${goalId}.` };
   const conflicts = (candidate: ProposalCandidate) =>
-    (candidate.originMessageId == null &&
-      candidate.title === title &&
-      candidate.goalId === goalId) ||
+    (candidate.originMessageId == null && candidate.title === title) ||
     (facts.matterKey !== null && candidate.key === facts.matterKey);
   const conflict =
     facts.openMatters.find(conflicts) ??
@@ -141,7 +126,6 @@ export function planNeoProposalYes(
     value: {
       sessionId,
       projectId,
-      goalId,
       title,
       topic,
       request,

@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoAsk, NeoQuestion, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { WorkRef } from '../../lib/drivers/types.ts';
-import { decideNeoMatterLifecycle, goalOutstanding } from '../../lib/neo/matter-lifecycle.ts';
+import { decideNeoMatterLifecycle } from '../../lib/neo/matter-lifecycle.ts';
 import { neoLegacyFinishedAskUuids } from '../../lib/neo/stalled-asks.ts';
 import { requireNeoOpenAsk } from '../../lib/neo/todo-operations.ts';
 import { defineDbOp, defineRepositoryOp } from '../db-gateway/db-op.ts';
@@ -37,36 +37,12 @@ type Receipt = {
 } & Snapshot;
 type Changes = Pick<ReactiveDatabase, 'notifyChange'> | undefined;
 
-const snapshot = (superpipe({})('neo.matter.settlement-snapshot') as PipelineAPI)
-  .input(['store', 'id'])
-  .pipe(
-    (store: NeoMatterRepository, id: string) => requireNeoOpenAsk(store.getMatter(id)),
-    ['store', 'id'],
-    'result:outcome'
-  )
-  .pipe(
-    (store: NeoMatterRepository, matter: NeoAsk) =>
-      matter.goalId && goalOutstanding(store.linkedGoalStatus(matter.goalId))
-        ? {
-            reason: {
-              ok: false,
-              reason:
-                'goal_outstanding: keep this matter open until the linked goal is achieved or explicitly stopped.',
-            },
-          }
-        : { value: matter },
-    ['store', 'outcome'],
-    'result:outcome'
-  )
-  .pipe(
-    (store: NeoMatterRepository, matter: NeoAsk) => ({
-      matter,
-      todos: store.listTodos(matter.id),
-    }),
-    ['store', 'outcome'],
-    'outcome'
-  )
-  .end('outcome') as (store: NeoMatterRepository, id: string) => Snapshot | Rejection;
+const snapshot = (store: NeoMatterRepository, id: string): Snapshot | Rejection => {
+  const open = requireNeoOpenAsk(store.getMatter(id));
+  return 'value' in open
+    ? { matter: open.value, todos: store.listTodos(open.value.id) }
+    : open.reason;
+};
 
 export function requireNeoMatterSettlement(
   current: Snapshot | Rejection,

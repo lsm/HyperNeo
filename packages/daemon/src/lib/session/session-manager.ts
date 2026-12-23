@@ -547,7 +547,6 @@ export class SessionManager {
     if (neoCoordinatorBinding(this.db, sessionId)) return { role: 'neo' as const };
     const neo = neoCloneParent(this.db, sessionId);
     if (neo) return { role: 'neo' as const, sessionId: neo, cloneSessionId: sessionId };
-    if (this.db.isOpenGoalRoundSession(sessionId)) return { role: 'goal_round' as const };
     return this.callerScopeResolver(sessionId);
   }
 

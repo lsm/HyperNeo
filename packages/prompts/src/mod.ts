@@ -183,7 +183,6 @@ import mdagentTaskNotificationContinue from './agent/task-notification-continue.
 };
 import mdagentsInactivityNag from './agents/inactivity-nag.md' with { type: 'text' };
 import mdgoalsOutcomeReady from './goals/outcome-ready.md' with { type: 'text' };
-import mdgoalsRound from './goals/round.md' with { type: 'text' };
 import mddriversClaudeDesktopRelay from './drivers/claude-desktop-relay.md' with { type: 'text' };
 import mddriversCodexWorker from './drivers/codex-worker.md' with { type: 'text' };
 import mddriversClaudeDesktopPrepare from './drivers/claude-desktop-prepare.md' with {
@@ -520,7 +519,6 @@ const registry: Record<string, string> = {
   'agent/task-notification-continue.md': mdagentTaskNotificationContinue,
   'agents/inactivity-nag.md': mdagentsInactivityNag,
   'goals/outcome-ready.md': mdgoalsOutcomeReady,
-  'goals/round.md': mdgoalsRound,
   'drivers/claude-desktop-relay.md': mddriversClaudeDesktopRelay,
   'drivers/codex-worker.md': mddriversCodexWorker,
   'drivers/claude-desktop-prepare.md': mddriversClaudeDesktopPrepare,
@@ -605,7 +603,6 @@ export const {
   NEO_PACK_COMPUTER_USE_WORKER,
   NEO_PACK_COMPUTER_USE_WORKER_GUIDANCE,
   NEO_SESSION_TRACK,
-  GOAL_ROUND,
   NEO_QUICK_ACK,
   NEO_QUICK_ACK_LISTENING,
   NEO_FOCUSED_DISCUSSION,

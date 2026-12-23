@@ -101,7 +101,6 @@ function setup(repository: string | null, seedPeer = true) {
     () => true,
     () => [],
     () => packs,
-    () => null,
     async (todos) => [...todos],
     { gateway: gatewayFor(db), changed: () => {} }
   ).find((op) => op.name === 'neo.matter.propose')!;

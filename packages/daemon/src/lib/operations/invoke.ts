@@ -199,7 +199,6 @@ export function isOperationAdmitted(
     (!isNeoHelper(caller) ||
       policy?.safetyClass === 'read' ||
       NEO_HELPER_OPERATIONS.has(operation.name)) &&
-    (caller.role !== 'goal_round' || policy?.roles?.includes('goal_round') === true) &&
     isDeviceAdmitted(operation, caller) &&
     (operation.policy?.caller !== 'local_user' || isLocalUser(caller))
   );

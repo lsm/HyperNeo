@@ -10,13 +10,9 @@ const ALLOWED = new Set([
 ]);
 const WRITE = /\.(askQuestion|replaceQuestion)\(/;
 const ASKED_BY_NEO_OR_WORKER = new Set(
-  [
-    'human-card',
-    'daemon-card-write',
-    'goal-sink',
-    'matter-record-operations',
-    'question-operations',
-  ].map((file) => `${SOURCE_ROOT}/lib/neo/${file}.ts`)
+  ['human-card', 'daemon-card-write', 'matter-record-operations', 'question-operations'].map(
+    (file) => `${SOURCE_ROOT}/lib/neo/${file}.ts`
+  )
 );
 const OPEN = /\bopenHumanCard\(/;
 

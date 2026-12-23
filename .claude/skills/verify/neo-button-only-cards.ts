@@ -176,7 +176,6 @@ try {
     proposal: seed(proposalQuestionId(askId)).id,
     relay: seed('relay', { cause: 'relay-session-proposal' }).id,
     archive: seed('archive', { archive: { refs: [{ adapter: 'hyperneo', id: 'synthetic-old-session' }] } }).id,
-    goal: seed('goal-confirm', { cause: 'goal-confirm', kind: 'yesno', options: null }).id,
     homeSave: seed('home-save', { confirm: { path: 'direction.md', sha256: 'a'.repeat(64) } }).id,
   };
   const send = (questionId: string, requestId: string, content: string) =>

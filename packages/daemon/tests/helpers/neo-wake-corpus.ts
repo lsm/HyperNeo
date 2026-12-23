@@ -4,17 +4,11 @@ import { NeoAskTodoRepository } from '../../src/storage/repositories/neo-ask-tod
 import { SessionScheduleRepository } from '../../src/storage/repositories/session-schedule-repository.ts';
 import { NeoPublicationRepository } from '../../src/storage/repositories/neo-publication-repository.ts';
 import { SDKMessageRepository } from '../../src/storage/repositories/sdk-message-repository.ts';
-import { SessionGoalRepository } from '../../src/storage/repositories/session-goal-repository.ts';
-import { insertGoalJournalRow } from './goal-journal-row.ts';
+import { insertGoalJournalRow, insertGoalRow } from './goal-journal-row.ts';
 
 export function seedNeoWake(db: Database, conversationId: string, additions = true) {
   const sessionId = `neo:${conversationId}`;
-  const goals = new SessionGoalRepository(db);
-  const goal = goals.create(
-    sessionId,
-    { title: 'Publish the guide', doneTest: 'Published' },
-    Date.now()
-  );
+  const goal = insertGoalRow(db, sessionId, 'Publish the guide', Date.now());
   const scheduleId = crypto.randomUUID();
   const messageId = `schedule:${scheduleId}:${Date.now()}`;
   const sdk = new SDKMessageRepository(db);

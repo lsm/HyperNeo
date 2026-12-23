@@ -5,10 +5,6 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NeoAskTodoRepository } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import { ArtifactFileReadRepository } from '../../storage/repositories/artifact-file-read-repository.ts';
-import {
-  type FiledGoalStepHandoff,
-  GoalStepRepository,
-} from '../../storage/repositories/goal-step-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { SESSION_REUSE_PREFERENCE } from './session-reuse.ts';
 import { neoTodoWaitsOn } from './todo-dependencies.ts';
@@ -31,10 +27,6 @@ const Check = z.discriminatedUnion('kind', [
       z.strictObject({ path: Text.refine(isAbsolute, 'Use an absolute file path') }),
       z.strictObject({ url: Text.url().regex(/^https:\/\//) }),
     ]),
-  }),
-  z.object({
-    kind: z.literal('goal_step'),
-    params: z.strictObject({ stepId: Text, doneWhen: Text }),
   }),
 ]);
 type CoreCheck = z.infer<typeof Check>;
@@ -63,19 +55,11 @@ export function neoCardWaitResult(card: WaitCard, askId: string | undefined, id:
 export type NeoLinkExists = (url: string) => Promise<boolean | null>;
 const unmet: NeoTodoCheckResult = { done: false, evidence: null };
 
-function goalStepCheck(filed: FiledGoalStepHandoff | null): NeoTodoCheckResult {
-  if (!filed) return unmet;
-  return filed.outcome === 'done'
-    ? { done: true, evidence: filed.handoff }
-    : { ...unmet, failed: filed.handoff };
-}
-
 export const WORKER_RESPONSE_EVIDENCE = 'The worker returned a response.';
 
 function sentence(check: CoreCheck): string {
   if (check.kind === 'worker_response') return 'The worker returns a response.';
   if (check.kind === 'human_confirmed') return `The human answers card ${check.params.questionId}.`;
-  if (check.kind === 'goal_step') return check.params.doneWhen;
   if ('artifact' in check.params) return `Registered artifact ${check.params.artifact} exists.`;
   return 'url' in check.params
     ? `Link ${check.params.url} exists.`
@@ -164,11 +148,10 @@ export const coreTodoPolicy = {
 export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): NeoPack {
   const store = new NeoAskTodoRepository(db);
   const artifacts = new ArtifactFileReadRepository(db);
-  const steps = new GoalStepRepository(db);
   type Scope = Pick<NeoTodo, 'id' | 'askId' | 'blockedBy' | 'report'> | null;
   async function observe(
     scope: Scope,
-    check: Exclude<CoreCheck, { kind: 'goal_step' | 'worker_response' }>
+    check: Exclude<CoreCheck, { kind: 'worker_response' }>
   ): Promise<boolean | null> {
     if (check.kind === 'human_confirmed') {
       const question = store.getQuestion(check.params.questionId);
@@ -211,10 +194,6 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
     )
     .pipe(
       async (scope: Scope, rule: CoreCheck): Promise<NeoTodoCheckResult> => {
-        if (rule.kind === 'goal_step')
-          return scope
-            ? goalStepCheck(await steps.filedHandoff(rule.params.stepId, scope.id))
-            : unmet;
         if (rule.kind === 'worker_response')
           return scope?.blockedBy === 'worktree' && scope.report
             ? { done: true, evidence: WORKER_RESPONSE_EVIDENCE }
@@ -256,9 +235,6 @@ export function createCoreTodoPack(db: Database, linkExists: NeoLinkExists): Neo
       sessionReuse: SESSION_REUSE_PREFERENCE,
     },
     instructions: () => null,
-    workerTarget: async (todo, target) => ({
-      value: todo.check?.kind === 'goal_step' ? target : null,
-    }),
     readFacts: check,
     judge: (_todo, facts): NeoTodoJudgement => {
       const result = facts as NeoTodoCheckResult;

@@ -153,7 +153,6 @@ Each of these opens or uses an ask on purpose, and stays as it is:
 
 | Path                                                                                                                                      | Why it keeps an ask                                            |
 | ----------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| Goal cards: `lib/neo/goal-sink.ts` card pipeline, and the goal RPC status callback (`statusChanged` → `syncGoalCards`)                    | the goal's matter is where its steps go through `neo.todo.add` |
 | Relay of a tracked worker session (`lib/neo/service.ts`, `neo-session-track-write.ts`, `:relay-pending`)                                  | it adopts a todo before the card, with its own failure cleanup |
 | Overdue step cards (`lib/neo/attention/sweep.ts`), and worker follow-up retirement (`completeFollowUp`, `neo-todo-session-repository.ts`) | they are about a todo                                          |
 | `settleAsk` retiring cards and requeueing goal questions                                                                                  | it acts on a matter's own cards                                |
@@ -227,8 +226,6 @@ are not changed by this design beyond what part 1 says; each gets its own issue:
   pure function or table test of its own. Both flows stay as they are.
 - `lib/drivers/codex-setup-question.ts` is a plain object of effects; part 1 changes only
   what it writes.
-- The goal RPC status callback (`lib/rpc-handlers/family-operations/goals.ts`, `statusChanged`)
-  calls `syncGoalCards` imperatively.
 - Worker follow-up retirement (`completeFollowUp`,
   `storage/repositories/neo-todo-session-repository.ts`) retires a todo's open cards inline.
 

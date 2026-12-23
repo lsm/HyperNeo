@@ -1,9 +1,3 @@
-import type { GoalStepReopen } from './goal-step-worker.ts';
-import {
-  type GoalStepReopenResult,
-  reopenNeoGoalStep,
-  restoreNeoGoalStep,
-} from '../../lib/neo/goal-sink.ts';
 import { type NeoWorkerBlocker, recordWorkerBlocker } from '../../lib/neo/worker-blocker.ts';
 import type { WorkRef } from '../../lib/drivers/types.ts';
 import { type RecoveredStart, recoverNeoTodoStart } from './neo-todo-start-recovery.ts';
@@ -193,7 +187,7 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
 ) => State;
 
 const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
-  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion', 'saved'])
+  .input(['store', 'sessions', 'id', 'now', 'trackerHold', 'promotion'])
   .pipe(
     (store: NeoAskTodoRepository, sessions: NeoTodoSessionRepository, id: string) => {
       const todo = store.getTodo(id);
@@ -216,7 +210,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
           todo,
           store.listFamilyTodos(ask.id),
           store.gateQuestions(ask),
-          trackerHold ?? store.goalStepStartHold(todo)
+          trackerHold
         );
       return reason ? { reason: { ok: false as const, reason } } : requireNeoTodoStartable(facts);
     },
@@ -229,8 +223,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
       sessions: NeoTodoSessionRepository,
       plan: Start,
       now: number,
-      promotion: StartPromotion | undefined,
-      saved: string | null
+      promotion: StartPromotion | undefined
     ) => {
       const routing = neoTodoStartRouting(plan.todo);
       if ((promotion && !routing?.harder && !routing?.pending) || (routing?.pending && !promotion))
@@ -240,21 +233,6 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
             reason: 'placement_changed: the target changed.',
           },
         };
-      const problem = store.stepMandateProblem(plan.todo.check, plan.ask, saved);
-      if (problem) {
-        store.updateTodo(
-          plan.todo,
-          {
-            state: 'blocked',
-            blockedBy: 'failure',
-            blockedReason:
-              'The approved goal limits or completion standard changed before this task could start.',
-            nextAction: 'Review the current goal limits and plan a new step.',
-          },
-          now
-        );
-        return { reason: { ok: false as const, reason: problem } };
-      }
       const todo = store.claimStart(plan.todo, now);
       if (!todo)
         return { reason: { ok: false as const, reason: 'already_started: this todo started.' } };
@@ -265,7 +243,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
         value: { ...plan, target: promotion.target, todo: store.updateTodo(todo, { named }, now) },
       };
     },
-    ['store', 'sessions', 'outcome', 'now', 'promotion', 'saved'],
+    ['store', 'sessions', 'outcome', 'now', 'promotion'],
     'result:outcome'
   )
   .pipe((plan: Start) => ({ ok: true as const, ...plan }), 'outcome', 'outcome')
@@ -275,8 +253,7 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
   id: string,
   now: number,
   trackerHold: string | null,
-  promotion?: StartPromotion,
-  saved?: string | null
+  promotion?: StartPromotion
 ) => Claim;
 
 class NeoTodoRunnerState {
@@ -319,15 +296,9 @@ class NeoTodoRunnerState {
       changed: this.changed,
     };
   }
-  claim(
-    id: string,
-    now: number,
-    trackerHold: string | null = null,
-    promotion?: StartPromotion,
-    saved: string | null = null
-  ) {
+  claim(id: string, now: number, trackerHold: string | null = null, promotion?: StartPromotion) {
     return {
-      ...claim(this.store, this.sessions, id, now, trackerHold, promotion, saved),
+      ...claim(this.store, this.sessions, id, now, trackerHold, promotion),
       changed: this.changed,
     };
   }
@@ -351,15 +322,6 @@ class NeoTodoRunnerState {
     );
     return { todo: result, changed: this.changed };
   }
-  reopenGoalStep(id: string, saved: string | null): GoalStepReopenResult {
-    const todo = this.store.getTodo(id);
-    return todo
-      ? reopenNeoGoalStep(this.db, todo, this.store, saved, this.changes)
-      : { reason: 'not_found: no such todo.' };
-  }
-  restoreGoalStep(id: string, reopen: GoalStepReopen, now: number) {
-    restoreNeoGoalStep(this.db, reopen, this.store.getTodo(id), now, this.changes);
-  }
   recover(id: string, claimedAt: number, recovered: RecoveredStart | null, now: number) {
     const recovery =
       recoverNeoTodoStart(this.store, this.sessions, id, claimedAt, recovered, now) ?? null;
@@ -372,5 +334,5 @@ export const neoTodoRunnerWrites = defineRepositoryOp(
   'neo.todoRunnerWrites',
   'write',
   NeoTodoRunnerState,
-  ['recompute', 'claim', 'recover', 'blocker', 'reopenGoalStep', 'restoreGoalStep']
+  ['recompute', 'claim', 'recover', 'blocker']
 );

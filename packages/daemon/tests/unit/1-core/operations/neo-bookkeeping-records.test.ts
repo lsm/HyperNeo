@@ -92,7 +92,6 @@ function setup() {
       () => [],
       () => createTodoCheckPacks(db),
       undefined,
-      undefined,
       { gateway: gatewayFor(db), changed: () => {} }
     ),
     ...createNeoQuestionOperations(store, async () => {}),

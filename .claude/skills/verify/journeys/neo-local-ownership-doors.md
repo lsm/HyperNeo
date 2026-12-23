@@ -10,12 +10,11 @@ node .claude/skills/verify/neo-local-ownership-doors.mjs 9385 "$RUN"
 ```
 
 The helper drives the real daemon over the RPC door as the local user.
-daemon.session.inspect returns excerpts for the live Neo session,
-neo.project.move still refuses the Inbox by name (not by role), and
-goal.session.create/list work for a named owner. Evidence:
+daemon.session.inspect returns excerpts for the live Neo session and
+neo.project.move still refuses the Inbox by name (not by role). Evidence:
 evidence/neo-local-ownership-doors.json.
 
 No model/provider calls, credentials, live DB, desktop GUI or port 8399
-are used. The worker-session cuts (goals, tree moves, asks, inspection)
-are covered by the registry-level suites in goal-session-operations,
+are used. The worker-session cuts (tree moves, asks, inspection)
+are covered by the registry-level suites in
 neo-project-tree, neo-ask-record and session-inspection tests.

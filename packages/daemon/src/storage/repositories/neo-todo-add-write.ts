@@ -178,10 +178,6 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
       }
     ): Receipt => {
       const { draft } = plan;
-      const held = store.holdInactiveGoalStep(draft.check, input.now);
-      if (held) return { ok: false, reason: held };
-      const invalid = store.stepMandateProblem(draft.check, plan.ask, input.saved ?? null);
-      if (invalid) return { ok: false, reason: invalid };
       if (plan.opens) store.openMatter(plan.ask);
       const inserted = store.addTodo(
         input.todoId,

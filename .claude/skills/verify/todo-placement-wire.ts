@@ -4,7 +4,6 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { createNeoTodoSink } from '../../../packages/daemon/src/lib/neo/goal-sink.ts';
 import { proposalQuestionId } from '../../../packages/daemon/src/lib/neo/proposal.ts';
 import { NeoService } from '../../../packages/daemon/src/lib/neo/service.ts';
 import { type NeoSessionNotice, neoSessionKey } from '../../../packages/daemon/src/lib/neo/session-watch.ts';
@@ -14,7 +13,6 @@ import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repos
 import { NeoMatterRepository } from '../../../packages/daemon/src/storage/repositories/neo-matter-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
-import { SessionGoalRepository } from '../../../packages/daemon/src/storage/repositories/session-goal-repository.ts';
 import { withTodoOperationWork } from '../../../packages/daemon/tests/unit/helpers/todo-work.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import type { NeoAsk, NeoTodo } from '../../../packages/shared/src/types/neo-ask.ts';
@@ -165,13 +163,9 @@ try {
   matter('relay-live');
   step('relay-live-step', 'relay-live');
   store.askQuestion('relay-live-card', 'relay-live', { text: 'Change the plan?', kind: 'yesno', options: null, multiple: false, noLabel: null, yesLabel: null, cause: 'relay-session-proposal' }, 1);
-  const goal = new SessionGoalRepository(db).create(root, { title: 'Synthetic goal', doneTest: 'Observed' }, 1);
-  matter('goal-only', { originMessageId: null, goalId: goal.id });
-  step('goal-only-step', 'goal-only');
   accepted.liveUnagreed = {
     after: await refused('not_authorized', () => add('Continue it', { after: ['relay-live-step'] })),
     askId: await refused('not_authorized', () => add('Continue it', { askId: 'relay-live' })),
-    goalLinkOnly: await refused('not_authorized', () => add('Continue it', { after: ['goal-only-step'] })),
   };
 
   const ref = { adapter: 'hyperneo', id: 'synthetic-tracked' };
@@ -257,17 +251,6 @@ try {
   const settled = await neo('neo.matter.settle', { matterId: 'plan-matter', status: 'done', outcome: 'Built' });
   assert(settled.ok, JSON.stringify(settled));
   accepted.oldPlan = { settleBeforeStep: early.reason?.split(':')[0], stepJoins: true, settleAfterStep: 'done' };
-
-  matter('goal-matter', { originMessageId: null });
-  step('goal-earlier', 'goal-matter', 48 * HOUR);
-  const sink = createNeoTodoSink(
-    { askId: 'goal-matter', sessionId: root, target: { verb: 'bind', ref: { adapter: 'hyperneo', id: 'other-neo' } } } as never,
-    { invoke: (name, input, caller) => invokeOperation(app.sessionManager.getOperationRegistry(), name, input, caller), todos: async (id) => store.listTodos(id), startPlace: () => null } as never
-  );
-  const submitted = await sink.submit({ stepId: 'goal-step', goalId: goal.id, title: 'Next goal step', doneWhen: 'Observed', instruction: 'Observe it.', plan: false });
-  assert('ref' in submitted, JSON.stringify(submitted));
-  assert.equal(store.getTodo(submitted.ref)?.askId, 'goal-matter');
-  accepted.goalStepStays = true;
   accepted.passed = true;
 } finally {
   NeoMatterRepository.prototype.writerAddPacks = writerAddPacks;
