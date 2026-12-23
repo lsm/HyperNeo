@@ -36,6 +36,7 @@ export class EvolutionLogEvidenceService {
   private drainItem: DrainItem | null = null;
   private retryDelayMs: number | null = null;
   private busyRetryCount = 0;
+  private creatingScope = false;
 
   constructor(private deps: EvolutionLogEvidenceServiceDeps) {}
 
@@ -157,7 +158,7 @@ export class EvolutionLogEvidenceService {
       }
     }
     const batch = this.buffer.splice(0);
-    if (batch.length > 0 && this.drainItem !== null) {
+    if (batch.length > 0 && (this.drainItem !== null || this.creatingScope)) {
       for (let remain = batch.length - 1; remain >= 0; remain--) {
         this.buffer.unshift(batch[remain]);
       }
@@ -297,7 +298,12 @@ export class EvolutionLogEvidenceService {
     if (this.deps.evolutionRepo.getScope(PRODUCT_EVOLUTION_SCOPE_ID)) return;
     for (const space of this.deps.spaceRepo?.listSpaces(false) ?? []) {
       if (typeof space.id !== 'string' || this.findProductScope(space.id)) continue;
-      await this.writes.createScope(productScopeParams(space.id));
+      this.creatingScope = true;
+      try {
+        await this.writes.createScope(productScopeParams(space.id));
+      } finally {
+        this.creatingScope = false;
+      }
     }
   }
 
