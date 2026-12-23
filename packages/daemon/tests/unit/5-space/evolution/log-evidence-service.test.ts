@@ -710,7 +710,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(productScope()!.id)).toHaveLength(1);
   });
 
-  it('retries an in-flight write that fails after a flush', async () => {
+  it('retries an in-flight write that fails during a shutdown flush', async () => {
     let fail!: (error: Error) => void;
     let started!: () => void;
     const writing = new Promise<void>((resolve) => {
@@ -740,7 +740,6 @@ describe('EvolutionLogEvidenceService', () => {
     const shutdownFlush = service.flush();
     fail(new Error('database is locked'));
     await Promise.all([drain, shutdownFlush]);
-    await service.flushAsync();
 
     expect(evolutionRepo.listEvidence(scopeId)).toHaveLength(1);
   });
