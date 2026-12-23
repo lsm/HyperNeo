@@ -640,7 +640,7 @@ describe('EvolutionLogEvidenceService', () => {
     expect(totalEvidence()).toBe(6);
   });
 
-  it('gives up a flush after three busy attempts', async () => {
+  it('gives up a flush after three back-to-back busy attempts', async () => {
     let attempts = 0;
     const service = new EvolutionLogEvidenceService({
       evolutionRepo,
@@ -657,9 +657,11 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'warn', message: 'locked out warning' }));
+    const startedAt = Date.now();
     await service.flush();
 
     expect(attempts).toBe(3);
+    expect(Date.now() - startedAt).toBeLessThan(900);
   });
 
   it('drains all fan-out writes in one flush', async () => {
