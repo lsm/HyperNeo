@@ -25,7 +25,9 @@ export function renderNeoGoalSteps(todos: readonly Step[]): string {
   const shown: string[] = [];
   let left = STEPS_CHARS;
   for (const { id, title, report, evidence } of done.toReversed()) {
-    const result = report || evidence || 'no result was saved; read the todo and its worker.';
+    const result =
+      [report, evidence && `Closed on: ${evidence}`].filter(Boolean).join('\n') ||
+      'no result was saved; read the todo and its worker.';
     const text = result.length > STEP_CHARS ? `${result.slice(0, STEP_CHARS)}… [cut]` : result;
     const line = `- ${title} (${id}): ${text.replace(/\r?\n/g, '\n  ')}`;
     if (line.length > left) break;

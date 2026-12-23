@@ -40,12 +40,15 @@ describe('renderNeoGoalSteps', () => {
       { ...step('c', 3, null), evidence: 'PR merged' },
       step('d', 4, null),
       { ...step('open', 5, 'Halfway'), state: 'doing' },
+      { ...step('e', 6, 'Halfway'), evidence: 'Neo saw it live' },
     ]);
     expect(text.split('\n')).toEqual([
       '- Step a (a): Coverage 60%',
       '- Step b (b): Coverage 62%',
-      '- Step c (c): PR merged',
+      '- Step c (c): Closed on: PR merged',
       '- Step d (d): no result was saved; read the todo and its worker.',
+      '- Step e (e): Halfway',
+      '  Closed on: Neo saw it live',
     ]);
     expect(renderNeoGoalSteps([])).toBe('None yet.');
   });

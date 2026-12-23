@@ -12,6 +12,7 @@ const ENGINES: Record<string, string> = {
   'claude-desktop': 'Claude',
   'copilot-cli': 'Copilot',
   'antigravity-cli': 'Antigravity',
+  'antigravity-desktop': 'Antigravity',
   'cursor-cli': 'Cursor',
   copilot: 'Copilot',
   opencode: 'OpenCode',

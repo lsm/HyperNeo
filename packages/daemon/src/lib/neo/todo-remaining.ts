@@ -65,7 +65,7 @@ export function neoDoneByDoer(facts: {
       message: `Your check passed. ${
         byCommand
           ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
-          : `Reply with message.send kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}:`
+          : `Reply with the report tool, kind done and remaining: items. Without that tool, use message.send, kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}. In items, list`
       } what in your instruction is still not done, or [] if all of it is. In ${byCommand ? '<text>' : 'text'}, write the result for whoever does the next step, who sees nothing else of your work: what you did, what came of it with exact numbers, and the state now. Your instruction:\n\n${todo.instruction ?? ''}`,
     };
   if (input?.failure)
@@ -78,6 +78,6 @@ export function neoDoneByDoer(facts: {
   return {
     kind: 'continue',
     asked: current,
-    message: `Not done yet. Continue with: ${report.items.join('; ')}. When you finish, reply with ${byCommand ? 'hyperneo send --remaining' : 'message.send kind done and remaining'}, as before.`,
+    message: `Not done yet. Continue with: ${report.items.join('; ')}. When you finish, reply with ${byCommand ? 'hyperneo send --remaining' : 'report or message.send, kind done and remaining'}, as before.`,
   };
 }

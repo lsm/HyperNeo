@@ -292,8 +292,15 @@ describe('Writer-backed todo operation activation', () => {
     ).toMatchObject({ ok: true, todo: { state: 'done', report: 'Merged 3 PRs' } });
   });
 
-  test('done overrides a doer that has not answered', async () => {
+  test('done needs a result: the doer is asked unless a reason gives it', async () => {
     new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    expect(await call('neo.todo.done', { todoId: 'first' })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^remaining_unreported:/),
+    });
+    expect(store.getTodo('first')?.state).not.toBe('done');
+    expect(askedDoers).toEqual(['first']);
+    askedDoers.length = 0;
     expect(
       await call('neo.todo.done', { todoId: 'first', reason: 'Verified merged' })
     ).toMatchObject({ ok: true, todo: { state: 'done' } });

@@ -92,11 +92,12 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
   .pipe(
     (db: Database, plan: Plan, args: Input) => {
       const facts =
-        args.input.kind !== 'done' && plan.patch.state === 'done'
+        plan.patch.state === 'done'
           ? new neoPlanCheckReads.Repository(db).remaining(plan.todo.id)
           : null;
       const byDoer = facts && neoDoneByDoer({ todo: plan.todo, ...facts });
-      if (!byDoer) return { value: plan };
+      const closedByHand = args.input.kind === 'done' && args.input.reason;
+      if (!byDoer || (closedByHand && byDoer.kind !== 'done')) return { value: plan };
       return byDoer.kind === 'done'
         ? {
             value: byDoer.report
