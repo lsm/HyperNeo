@@ -319,7 +319,7 @@ def finder():
     return int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Finder']).split()[0])
 
 
-def owned_window(pid, required=True):
+def owned_window(pid, required=True, on_screen=False):
     graphics = ctypes.CDLL('/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics')
     foundation = ctypes.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
     graphics.CGWindowListCopyWindowInfo.restype = ctypes.c_void_p
@@ -337,7 +337,7 @@ def owned_window(pid, required=True):
             info, ctypes.c_void_p.in_dll(graphics, key)), 4, ctypes.byref(value))
         return value.value
 
-    windows = graphics.CGWindowListCopyWindowInfo(0, 0)
+    windows = graphics.CGWindowListCopyWindowInfo(int(on_screen), 0)
     for index in range(foundation.CFArrayGetCount(windows)):
         info = foundation.CFArrayGetValueAtIndex(windows, index)
         if number(info, 'kCGWindowOwnerPID') == pid:
