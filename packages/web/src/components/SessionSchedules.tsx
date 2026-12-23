@@ -392,7 +392,6 @@ const unresolved = new Set([
   'skipped_needs_you',
   'skipped_budget',
   'failed',
-  'check_failed',
 ]);
 
 function statusSection(row: SessionScheduleView) {
@@ -458,9 +457,10 @@ function ScheduleStrip({
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const row = history ? rows.find((item) => item.id === history) : undefined;
+  const listRef = useRef<HTMLDivElement>(null);
   const back = useRef<HTMLButtonElement>(null);
   const origin = useRef<{
-    button: HTMLButtonElement;
+    id: string;
     pane: HTMLElement | null;
     top: number;
   } | null>(null);
@@ -470,7 +470,11 @@ function ScheduleStrip({
     if (saved.pane) saved.pane.scrollTop = history ? 0 : saved.top;
     if (history) back.current?.focus({ preventScroll: true });
     else {
-      saved.button.focus({ preventScroll: true });
+      const list = listRef.current;
+      const target = Array.from(list?.querySelectorAll<HTMLElement>('[data-schedule]') ?? [])
+        .find((item) => item.dataset.schedule === saved.id)
+        ?.querySelector<HTMLButtonElement>('button[data-details]');
+      (target && !target.disabled ? target : list)?.focus({ preventScroll: true });
       origin.current = null;
     }
   }, [history]);
@@ -649,8 +653,23 @@ function ScheduleStrip({
     />
   );
   if (inline) {
+    const pauseButton = (item: SessionScheduleView) =>
+      !readonly &&
+      item.status !== 'done' &&
+      item.target.adapter === 'hyperneo' &&
+      item.target.id === sessionId &&
+      !item.target.daemon && (
+        <button
+          type="button"
+          class="min-h-11 shrink-0 px-2 text-sm text-fg-muted hover:text-fg disabled:opacity-50"
+          disabled={locked}
+          onClick={() => void change(item)}
+        >
+          {t(item.status === 'active' ? 'schedules.pause' : 'schedules.resume')}
+        </button>
+      );
     const list = (
-      <div hidden={!!row}>
+      <div hidden={!!row} ref={listRef} tabIndex={-1}>
         {!readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
           <ReminderForm
             owner={sessionId}
@@ -699,7 +718,6 @@ function ScheduleStrip({
                   aria-expanded={open}
                   class="flex min-h-10 w-full items-center gap-2 text-xs font-medium text-fg-muted hover:text-fg"
                   onClick={() => {
-                    if (open && items.some((row) => row.id === history)) setHistory(null);
                     setExpanded((prev) => ({ ...prev, [key]: !open }));
                   }}
                 >
@@ -732,34 +750,20 @@ function ScheduleStrip({
                             {cadenceText(row, true)}
                           </p>
                         </div>
-                        {row.status !== 'done' &&
-                          row.target.adapter === 'hyperneo' &&
-                          row.target.id === sessionId &&
-                          !row.target.daemon && (
-                            <button
-                              type="button"
-                              class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
-                              disabled={locked}
-                              onClick={() => void change(row)}
-                            >
-                              {row.status === 'active'
-                                ? t('schedules.pause')
-                                : t('schedules.resume')}
-                            </button>
-                          )}
+                        {pauseButton(row)}
                       </div>
                       <button
                         type="button"
                         aria-label={t('schedules.runHistoryFor', {
                           title: row.sourceLabel ?? t('schedules.unavailable'),
                         })}
-                        aria-expanded={history === row.id}
-                        disabled={!connected && history !== row.id}
+                        data-details
+                        disabled={!connected}
                         class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
                         onClick={(event) => {
                           const button = event.currentTarget;
                           const pane = button.closest<HTMLElement>('.neo-work-body');
-                          origin.current = { button, pane, top: pane?.scrollTop ?? 0 };
+                          origin.current = { id: row.id, pane, top: pane?.scrollTop ?? 0 };
                           setHistory(row.id);
                         }}
                       >
@@ -786,10 +790,7 @@ function ScheduleStrip({
                             </span>
                           )}
                         </span>
-                        <NeoIcon
-                          name="chevron"
-                          class={`!h-4 !w-4 ${history === row.id ? '' : 'rotate-180'}`}
-                        />
+                        <NeoIcon name="chevron" class="!h-4 !w-4 rotate-90" />
                       </button>
                     </li>
                   ))}
@@ -885,20 +886,7 @@ function ScheduleStrip({
                   {t('schedules.runEarly')}
                 </button>
               )}
-              {!readonly &&
-                row.status !== 'done' &&
-                row.target.adapter === 'hyperneo' &&
-                row.target.id === sessionId &&
-                !row.target.daemon && (
-                  <button
-                    type="button"
-                    class="min-h-11 px-2 text-sm text-fg disabled:opacity-50"
-                    disabled={locked}
-                    onClick={() => void change(row)}
-                  >
-                    {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
-                  </button>
-                )}
+              {pauseButton(row)}
               {!readonly && !targetOnly && canEnd(row) && (
                 <button
                   type="button"
@@ -909,7 +897,7 @@ function ScheduleStrip({
                   {t('schedules.end')}
                 </button>
               )}
-            </div>{' '}
+            </div>
             <ScheduleRunHistory
               sourceKind={row.sourceKind}
               key={row.id}

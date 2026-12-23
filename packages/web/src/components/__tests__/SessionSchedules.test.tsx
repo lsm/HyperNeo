@@ -104,21 +104,6 @@ describe('SessionSchedules', () => {
     expect(screen.getByText('Recent')).toBeTruthy();
   });
 
-  it('keeps failed checks visible ahead of ended plans', async () => {
-    rows = [
-      {
-        ...row,
-        sourceKind: 'goal_journal_check',
-        lastOutcome: 'check_failed',
-        lastSkipReason: null,
-        status: 'done',
-      },
-    ];
-    render(<SessionSchedules sessionId="root" inline />);
-    await screen.findByText('Check failed');
-    expect(screen.getByRole('heading', { name: 'Needs attention · 1' })).toBeTruthy();
-  });
-
   it.each([true, false])(
     'edits only the displayed revision in the original zone (daily=%s)',
     async (daily) => {
@@ -163,10 +148,10 @@ describe('SessionSchedules', () => {
         daily ? '09:15' : '2035-06-01T09:30'
       );
       fireEvent.input(field, { target: { value: 'Updated' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-      const save = await screen.findByRole('button', { name: 'Save changes' });
+      if (daily) fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(saves).toHaveLength(1));
       expect(issued).toMatchObject({ owner: 'neo:current', note: 'Updated', cadence, edit });
-      fireEvent.click(save);
       await waitFor(() => expect(saves).toEqual([{ preview: issued, confirmRecurring: daily }]));
       expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     }
@@ -190,12 +175,12 @@ describe('SessionSchedules', () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit reminder' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(request.mock.calls.some(([, op]) => op.name === 'schedule.reminder.save')).toBe(false);
   });
   it.each([false, true])(
-    'previews before saving and retries the same issued reminder (daily=%s)',
+    'only asks for daily confirmation and retries the same issued reminder (daily=%s)',
     async (daily) => {
       const saves: unknown[] = [];
       let issued: unknown;
@@ -224,9 +209,13 @@ describe('SessionSchedules', () => {
       fireEvent.input(screen.getByLabelText('When'), {
         target: { value: daily ? '09:15' : '2035-06-01T09:15' },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      if (daily) fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
       const name = daily ? 'Save daily reminder' : 'Save reminder';
       const save = await screen.findByRole('button', { name });
+      if (!daily) {
+        fireEvent.click(save);
+        await screen.findByRole('alert');
+      }
       expect(issued).toMatchObject({
         owner: 'neo:current',
         note: 'Call home',
@@ -240,13 +229,15 @@ describe('SessionSchedules', () => {
       });
       expect(save.hasAttribute('disabled')).toBe(true);
       fireEvent.submit(save.closest('form')!);
-      expect(saves).toHaveLength(0);
+      expect(saves).toHaveLength(daily ? 0 : 1);
       act(() => {
         connectionState.value = 'connected';
       });
       await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
-      fireEvent.click(save);
-      await screen.findByRole('alert');
+      if (daily) {
+        fireEvent.click(save);
+        await screen.findByRole('alert');
+      }
       fireEvent.click(save);
       await screen.findByRole('button', { name: 'New reminder' });
       expect(saves).toEqual(Array(2).fill({ preview: issued, confirmRecurring: daily }));
@@ -281,8 +272,7 @@ describe('SessionSchedules', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
     fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
     fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Save reminder' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save reminder' }));
     const undo = await screen.findByRole('button', { name: 'Undo' });
     act(() => {
       connectionState.value = 'disconnected';
@@ -686,7 +676,7 @@ describe('SessionSchedules', () => {
     });
     await screen.findByText('Finished · 1');
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(screen.getByRole('button', { name: history })).toBeTruthy();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: history }));
     expect(screen.queryByText('End reminder')).toBeNull();
   });
 
