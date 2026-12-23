@@ -24,8 +24,8 @@ import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus';
-import { computeWorkflowHash } from '../../../../src/lib/workflows/template-hash';
-import { getBuiltInWorkflows } from '../../../../src/lib/workflows/built-in-workflows';
+import { computeWorkflowHash } from '../../../../../space/src/workflows/template-hash';
+import { getBuiltInWorkflows } from '../../../../../space/src/workflows/built-in-workflows';
 
 type RequestHandler = (data: unknown) => Promise<unknown>;
 

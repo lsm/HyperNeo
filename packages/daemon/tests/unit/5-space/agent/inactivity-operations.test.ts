@@ -5,7 +5,7 @@ import { SessionRepository } from '../../../../src/storage/repositories/session-
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
-} from '../../../../src/storage/repositories/space-agent-inactivity-repository';
+} from '../../../../../space/src/storage/space-agent-inactivity-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';

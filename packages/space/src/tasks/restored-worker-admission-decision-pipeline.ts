@@ -6,7 +6,7 @@ import {
   type SpaceWorkflowRun,
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI, type Result } from 'superpipe';
-import { isCanonicalTaskTerminalForSpawn } from '../../../daemon/src/lib/workflows/run-spawn-decisions.ts';
+import { isCanonicalTaskTerminalForSpawn } from '../workflows/run-spawn-decisions.ts';
 
 export interface RestoredWorkerAdmissionInput {
   settleReplayProvisioning: boolean;

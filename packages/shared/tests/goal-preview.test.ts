@@ -28,6 +28,22 @@ const input = {
 };
 
 describe('previewGoal', () => {
+  it('keeps an explicit zero and highlights a changed or removed step allowance', () => {
+    const previous = { destination: input.destination, fields: { ...draft, stepLimit: 2 } };
+    expect(previewGoal({ ...input, draft: { ...draft, stepLimit: 0 }, previous })).toMatchObject({
+      kind: 'preview',
+      preview: { fields: { stepLimit: 0 } },
+      changed: ['limits'],
+    });
+    expect(previewGoal({ ...input, previous })).toMatchObject({ changed: ['limits'] });
+    for (const stepLimit of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+      expect(previewGoal({ ...input, draft: { ...draft, stepLimit } })).toEqual({
+        kind: 'clarify',
+        field: 'limits',
+      });
+    }
+  });
+
   it('never guesses a matter or silently creates a replacement', () => {
     expect(previewGoal({ ...input, destination: null })).toEqual({ kind: 'choose_matter' });
     expect(previewGoal({ ...input, entry: null })).toEqual({ kind: 'matter_unavailable' });

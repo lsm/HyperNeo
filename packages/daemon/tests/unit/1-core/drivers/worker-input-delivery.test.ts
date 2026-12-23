@@ -652,6 +652,88 @@ describe('durable worker follow-ups', () => {
     expect(reads).toBe(readsAfterWait);
   });
 
+  const busyAfterOwnDelivery = [
+    ['a running turn', { status: 'running' }],
+    [
+      'a turn being confirmed',
+      { reason: 'busy', detail: 'The Codex thread state is being confirmed; read it again.' },
+    ],
+  ] as const;
+
+  test.each(busyAfterOwnDelivery)(
+    'the next input behind our own delivery retries in seconds during %s',
+    async (_name, busy) => {
+      let delivered = false;
+      const h = fixture('codex-desktop', {
+        status: async (ref) => {
+          if (delivered && 'reason' in busy) return { ok: false, ...busy };
+          return {
+            ok: true,
+            value: {
+              ref,
+              title: 'Synthetic worker',
+              place: { machine: 'synthetic', name: 'Synthetic', folder: '/tmp/synthetic-worker' },
+              status: delivered ? 'running' : 'done',
+              lastActivityAt: 1,
+            },
+          };
+        },
+        send: async () => {
+          delivered = true;
+          return { ok: true, value: { delivered: true, confirmedAt: Date.now() } };
+        },
+      });
+      await h.send('First of the batch');
+      await h.send('Second of the batch');
+      await h.send('Third of the batch');
+      const step = async () => {
+        for (const job of h.jobs.dequeue('worker_input', 1)) await h.delivery.run(job);
+      };
+      const nextPending = () => {
+        const { id } = h.db
+          .prepare("SELECT id FROM job_queue WHERE status = 'pending' ORDER BY created_at, rowid")
+          .get() as { id: string };
+        return h.jobs.getJob(id)!;
+      };
+      h.db.prepare('UPDATE job_queue SET run_at = ? WHERE status = ?').run(Date.now(), 'pending');
+      await step();
+      expect(delivered).toBe(true);
+      h.db
+        .prepare(
+          "UPDATE job_queue SET run_at = ? WHERE queue = 'worker_input' AND status = 'pending'"
+        )
+        .run(Date.now() + 60_000);
+      h.db.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(nextPending().id);
+      const before = Date.now();
+      await step();
+      expect(nextPending().runAt).toBeLessThanOrEqual(Date.now() + 5_000);
+      expect(nextPending().runAt).toBeGreaterThan(before);
+      h.db
+        .prepare('UPDATE work_delivery_inputs SET observed_at = ? WHERE observed_at IS NOT NULL')
+        .run(Date.now() - 120_001);
+      h.db.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(nextPending().id);
+      const later = Date.now();
+      await step();
+      expect(nextPending().runAt).toBeGreaterThanOrEqual(later + 60_000);
+    }
+  );
+
+  test('a delivery wakes the next input queued for the same worker', async () => {
+    const h = fixture();
+    h.setStatus('done');
+    await h.send('First of the batch');
+    await h.send('Second of the batch');
+    const [first, second] = h.db
+      .prepare('SELECT id FROM job_queue ORDER BY created_at, rowid')
+      .all() as { id: string }[];
+    h.db
+      .prepare('UPDATE job_queue SET run_at = ? WHERE id = ?')
+      .run(Date.now() + 60_000, second.id);
+    for (const job of h.jobs.dequeue('worker_input', 1)) await h.delivery.run(job);
+    expect(h.jobs.getJob(first.id)?.status).toBe('completed');
+    expect(h.jobs.getJob(second.id)?.runAt).toBeLessThanOrEqual(Date.now() + 5_000);
+  });
+
   test('retrying the same answer reports a persistent refusal once', async () => {
     const h = fixture();
     h.setStatus('needs_you');

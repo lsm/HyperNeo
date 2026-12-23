@@ -15,7 +15,7 @@ import { createReactiveDatabase } from '../../../../src/storage/reactive-databas
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
-} from '../../../../src/storage/repositories/space-agent-inactivity-repository';
+} from '../../../../../space/src/storage/space-agent-inactivity-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { DaemonExtensions } from '../../../../src/lib/extensions/contract.ts';

@@ -1824,6 +1824,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
+        operations: () => sessionManager.getOperationRegistry(),
+        workspaceRoot: config.workspaceRoot,
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });
         },

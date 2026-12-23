@@ -22,7 +22,7 @@ import {
 import { SessionGoalRepository } from '../../../../src/storage/repositories/session-goal-repository.ts';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { insertGoalJournalRow } from '../../../helpers/goal-journal-row.ts';
@@ -136,6 +136,8 @@ describe('goal creation from an ask', () => {
   test.each([
     'title',
     'doneTest',
+    'omitted limit',
+    'increased limit',
     'missing revision',
     'old revision',
     'during start',
@@ -167,6 +169,11 @@ describe('goal creation from an ask', () => {
                   evidence: 'Log',
                   resources: 'Read only',
                   limits: 'Once',
+                  ...(change === 'omitted limit' ||
+                  change === 'increased limit' ||
+                  change === 'matching'
+                    ? { stepLimit: 1 }
+                    : {}),
                   stopConditions: 'Before edits',
                   reporting: 'When ready',
                 },
@@ -208,6 +215,8 @@ describe('goal creation from an ask', () => {
         mandateRev:
           change === 'missing revision' ? '   ' : change === 'old revision' ? 'old' : 'first',
         ownSession: start,
+        ...(change === 'matching' ? { stepLimit: 1 } : {}),
+        ...(change === 'increased limit' ? { stepLimit: 2 } : {}),
         ...(change === 'title' || change === 'doneTest' ? { [change]: 'Changed' } : {}),
       });
       if (change === 'matching' || change === 'fragment') {
@@ -354,6 +363,30 @@ describe('goal creation from an ask', () => {
       }
     }
   );
+
+  test('a step allowance survives reads and cannot be raised on retry or update', async () => {
+    const { db, call } = setup();
+    try {
+      const local = { ...human, principal: 'local' };
+      const request = {
+        ...draft,
+        ownerSessionId: 'neo:root',
+        newMatterId: crypto.randomUUID(),
+        mandateRef: 'mandate.md',
+        mandateRev: 'one',
+        stepLimit: 0,
+      };
+      const created = await call('goal.session.create', request, local);
+      const goalId = created.goal.id;
+      expect(
+        (await call('goal.session.create', { ...request, stepLimit: 2 }, local)).accepted
+      ).toBe(false);
+      expect(() => call('goal.session.update', { goalId, stepLimit: 2 })).toThrow();
+      expect((await call('goal.session.get', { goalId })).goal.stepLimit).toBe(0);
+    } finally {
+      db.close();
+    }
+  });
 
   test('only the local user can start a new matter and retry one accepted goal', async () => {
     const { db, call, audited, started, statusChanges } = setup();

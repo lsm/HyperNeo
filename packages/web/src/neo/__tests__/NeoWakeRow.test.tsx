@@ -1,8 +1,7 @@
 import type { NeoConversationWake } from '@hyperneo/shared/types/neo-wake';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
+import { cleanup, render, screen } from '@testing-library/preact';
 import { afterEach, describe, expect, it } from 'vitest';
-import { NeoWakeRow } from '../NeoWakeRow.tsx';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
 import { projectFixture as projectNeoPublicConversation } from './timeline-fixture.ts';
 import { locale } from '../../lib/i18n/index.ts';
@@ -83,30 +82,5 @@ describe('scheduled work stays outside the public conversation', () => {
     rerender(<NeoPublicConversation conversation={view} />);
     expect(container.querySelector('[data-wake]')).toBeNull();
     expect(container.textContent).not.toContain(wake.title);
-  });
-  it('shows title and state in the work panel and opens details from the summary row', () => {
-    const internal = 'That ask was already settled as done after its todo completed.';
-    const { container, rerender } = render(
-      <NeoWakeRow entryKey="wake" wake={{ ...wake, summary: internal }} conversationId={id} />
-    );
-    const row = container.querySelector('details')!;
-    expect(row.open).toBe(false);
-    expect(row.querySelector('summary')?.textContent).toContain(wake.title);
-    expect(row.querySelector('summary')?.textContent).toContain('Completed');
-    expect(row.querySelector('summary')?.textContent).not.toContain(internal);
-    fireEvent.click(row.querySelector('summary')!);
-    expect(row.open).toBe(true);
-    expect(within(row).getByText(internal)).toBeTruthy();
-    rerender(
-      <NeoWakeRow entryKey="wake" wake={{ ...wake, settledAt: null }} conversationId={id} />
-    );
-    expect(row.querySelector('summary')?.textContent).toContain('Running');
-    locale.value = 'zh-Hans';
-    rerender(
-      <NeoWakeRow entryKey="wake" wake={{ ...wake, settledAt: null }} conversationId={id} />
-    );
-    expect(row.querySelector('summary')?.textContent).toContain('运行中');
-    rerender(<NeoWakeRow entryKey="wake" wake={wake} conversationId={id} />);
-    expect(row.querySelector('summary')?.textContent).toContain('已完成');
   });
 });

@@ -675,6 +675,24 @@ try {
     assert.equal(requests.slice(start).filter(read => read.approvedCard).length, 0);
     currentPath = '/inbox';
     console.log(`PASS changed page path: retired=1 copies=0 open=0 inputs=0 reads=${reads}`);
+    const aged = addFixtureTodo('aged');
+    assert.equal((await report(click, 'en', aged.id)).kind, 'accepted');
+    const second = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+      { kind: 'relay', todoId: aged.id, text: 'Review action', options: [] },
+      { source: 'mcp', sessionId: neo, role: 'neo' });
+    assert(second.kind === 'completed');
+    const expiring = (second.value as { question: { id: string } }).question.id;
+    const expired = () => store.getQuestion(expiring)?.state === 'retired';
+    reads = 0;
+    beforeReadReply = () => { reads++; };
+    await sweeps(2, expired);
+    assert.equal(store.getQuestion(expiring)?.state, 'open');
+    db.prepare('UPDATE neo_questions SET created_at = ? WHERE id = ?').run(Date.now() - 600_000, expiring);
+    await sweeps(Number.POSITIVE_INFINITY, expired);
+    beforeReadReply = undefined;
+    const closed = (await rpc('neo.question.get', { questionId: expiring })).question;
+    assert.equal(closed.retiredReason, 'approval expired after 10 minutes, the worker will ask again');
+    console.log('PASS unchanged page: card open until ten minutes, then retired as expired');
   }
   const deleteWeb = process.argv.includes('--delete-web');
   if (deleteWeb || process.argv.includes('--delete-dialog')) {

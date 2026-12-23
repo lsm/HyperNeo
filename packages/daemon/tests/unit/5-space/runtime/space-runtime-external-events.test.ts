@@ -21,18 +21,18 @@ import { createInternalCommandBus } from '../../../../src/lib/internal-command-b
 import { createDaemonInternalEventBus } from '../../../../src/lib/internal-event-bus';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
-import type { WorkflowArtifactProfile } from '../../../../src/lib/workflows/artifact-profile';
+import type { WorkflowArtifactProfile } from '../../../../../space/src/workflows/artifact-profile';
 import {
   parsePositiveIntegerEnv,
   SpaceRuntime,
   type SpaceRuntimeConfig,
 } from '../../../../../space/src/runtime/space-runtime';
-import { CodingArtifactProfile } from '../../../../src/lib/workflows/coding-artifact-profile';
+import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
-import { SpaceAgentSubscriptionRepository } from '../../../../src/storage/repositories/space-agent-subscription-repository';
-import { SpaceSessionEventSubscriptionRepository } from '../../../../src/storage/repositories/space-session-event-subscription-repository';
+import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
+import { SpaceSessionEventSubscriptionRepository } from '../../../../../space/src/storage/space-session-event-subscription-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';

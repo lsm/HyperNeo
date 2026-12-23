@@ -110,18 +110,9 @@ vi.mock('../../../lib/connection-manager.ts', () => ({
   },
 }));
 
-vi.mock('../OAuthModal.tsx', () => ({
-  OAuthModal: ({
-    providerName,
-    onCancel,
-    onComplete,
-  }: {
-    providerName: string;
-    onCancel: () => void;
-    onComplete: () => void;
-  }) => (
-    <div data-testid="oauth-modal">
-      <span data-testid="oauth-provider-name">{providerName}</span>
+vi.mock('../OAuthSignIn.tsx', () => ({
+  OAuthSignIn: ({ onCancel, onComplete }: { onCancel: () => void; onComplete: () => void }) => (
+    <div data-testid="oauth-sign-in">
       <button data-testid="oauth-cancel-btn" onClick={onCancel}>
         Cancel
       </button>
@@ -132,8 +123,8 @@ vi.mock('../OAuthModal.tsx', () => ({
   ),
 }));
 
-vi.mock('../AddProviderModal.tsx', () => ({
-  AddProviderModal: ({
+vi.mock('../AddProviderPanel.tsx', () => ({
+  AddProviderPanel: ({
     onClose,
     onProviderAdded,
     onSignInStarted,
@@ -142,14 +133,19 @@ vi.mock('../AddProviderModal.tsx', () => ({
     onProviderAdded: () => void;
     onSignInStarted: (flow: { providerId: string; providerName: string }) => void;
   }) => (
-    <div data-testid="add-provider-modal">
+    <div data-testid="add-provider-panel">
       <input data-testid="add-modal-input" />
       <button data-testid="add-modal-close" onClick={onClose}>
         Close
       </button>
       <button
         data-testid="add-modal-sign-in"
-        onClick={() => onSignInStarted({ providerId: 'anthropic-codex', providerName: 'Codex' })}
+        onClick={() =>
+          onSignInStarted({
+            providerId: 'anthropic-codex',
+            providerName: 'Codex',
+          })
+        }
       >
         Sign in
       </button>
@@ -201,7 +197,7 @@ vi.mock('../../ui/Button.tsx', () => ({
 }));
 
 vi.mock('../CustomEndpointEditor.tsx', () => ({
-  EditorModal: () => <div data-testid="editor-modal">Editor</div>,
+  EndpointEditor: () => <div data-testid="endpoint-editor">Editor</div>,
   presetToEditor: vi.fn(),
   editorToConfig: vi.fn(),
   validateEditor: vi.fn(() => null),
@@ -266,7 +262,10 @@ describe('ProvidersSettings', () => {
     mockOnEvent.mockReset();
     mockOnEvent.mockReturnValue(mockUnsubscribe);
     mockGetHubIfConnected.mockReset();
-    mockGetHubIfConnected.mockReturnValue({ onEvent: mockOnEvent, request: mockRequest });
+    mockGetHubIfConnected.mockReturnValue({
+      onEvent: mockOnEvent,
+      request: mockRequest,
+    });
     mockRequest.mockReset();
     mockRequest.mockResolvedValue({ models: [], cached: true });
     mockListProviderRemoteModels.mockReset();
@@ -400,11 +399,11 @@ describe('ProvidersSettings', () => {
     });
 
     await waitFor(() => expect(mockListProviders).toHaveBeenCalledTimes(3));
-    expect(screen.getByTestId('add-provider-modal')).toBeTruthy();
+    expect(screen.getByTestId('add-provider-panel')).toBeTruthy();
     expect((screen.getByTestId('add-modal-input') as HTMLInputElement).value).toBe('draft key');
   });
 
-  it('keeps the add-provider modal mounted while refreshing after it adds a provider', async () => {
+  it('keeps the add-provider panel mounted while refreshing after it adds a provider', async () => {
     connectionState.value = 'connected';
     mockListProviders.mockResolvedValueOnce({ providers: [] }).mockResolvedValueOnce({
       providers: [createMockProvider('1', 'anthropic', { displayName: 'Anthropic' })],
@@ -423,13 +422,13 @@ describe('ProvidersSettings', () => {
       expect(mockListProviders).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain('Anthropic');
     });
-    expect(screen.getByTestId('add-provider-modal')).toBeTruthy();
+    expect(screen.getByTestId('add-provider-panel')).toBeTruthy();
     expect((screen.getByTestId('add-modal-input') as HTMLInputElement).value).toBe(
       'oauth in progress'
     );
   });
 
-  it('replaces the add dialog with the sign-in and closes it once signed in', async () => {
+  it('replaces the add panel with the inline sign-in and closes it once signed in', async () => {
     mockListProviders.mockResolvedValue({
       providers: [createMockProvider('1', 'anthropic-codex', { authType: 'oauth' })],
     });
@@ -437,13 +436,20 @@ describe('ProvidersSettings', () => {
     fireEvent.click(await screen.findByRole('button', { name: /add provider/i }));
     fireEvent.click(screen.getByTestId('add-modal-sign-in'));
 
-    expect(screen.queryByTestId('add-provider-modal')).toBeNull();
-    expect(screen.getByTestId('oauth-provider-name').textContent).toBe('Codex');
+    expect(screen.queryByTestId('add-provider-panel')).toBeNull();
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      screen
+        .getByRole('region', { name: 'Sign in to Codex' })
+        .contains(screen.getByTestId('oauth-sign-in'))
+    ).toBe(true);
 
     mockListProviderAuthStatus.mockResolvedValue({
       providers: [{ id: 'anthropic-codex', displayName: 'Codex', isAuthenticated: true }],
     });
-    await waitFor(() => expect(screen.queryByTestId('oauth-modal')).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByTestId('oauth-sign-in')).toBeNull(), {
+      timeout: 4000,
+    });
   });
 
   it.each([
@@ -451,7 +457,14 @@ describe('ProvidersSettings', () => {
     ['failed', () => mockToastError, 'Codex sign-in did not finish. Try again.'],
   ])('waits for this sign-in although another credential works: %s', async (end, toast, text) => {
     const status = (signIn: string) => ({
-      providers: [{ id: 'anthropic-codex', displayName: 'Codex', isAuthenticated: true, signIn }],
+      providers: [
+        {
+          id: 'anthropic-codex',
+          displayName: 'Codex',
+          isAuthenticated: true,
+          signIn,
+        },
+      ],
     });
     mockListProviders.mockResolvedValue({
       providers: [createMockProvider('1', 'anthropic-codex', { authType: 'oauth' })],
@@ -465,10 +478,12 @@ describe('ProvidersSettings', () => {
       () => expect(mockListProviderAuthStatus.mock.calls.length).toBeGreaterThan(before),
       { timeout: 4000 }
     );
-    expect(screen.getByTestId('oauth-modal')).toBeTruthy();
+    expect(screen.getByTestId('oauth-sign-in')).toBeTruthy();
 
     mockListProviderAuthStatus.mockResolvedValue(status(end));
-    await waitFor(() => expect(screen.queryByTestId('oauth-modal')).toBeNull(), { timeout: 4000 });
+    await waitFor(() => expect(screen.queryByTestId('oauth-sign-in')).toBeNull(), {
+      timeout: 4000,
+    });
     expect(toast()).toHaveBeenCalledWith(text);
   });
 
@@ -500,7 +515,7 @@ describe('ProvidersSettings', () => {
       expect(mockListProviders).toHaveBeenCalledTimes(2);
       expect(container.textContent).toContain('Kimi');
     });
-    expect(screen.getByTestId('add-provider-modal')).toBeTruthy();
+    expect(screen.getByTestId('add-provider-panel')).toBeTruthy();
     expect((screen.getByTestId('add-modal-input') as HTMLInputElement).value).toBe('draft key');
   });
 
@@ -562,13 +577,16 @@ describe('ProvidersSettings', () => {
         },
       ],
     });
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
+    mockLoginProvider.mockResolvedValue({
+      success: true,
+      authUrl: 'https://example.com/oauth',
+    });
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
     fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
     fireEvent.click(screen.getByText('Sign in'));
-    await waitFor(() => expect(screen.getByTestId('oauth-modal')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('oauth-sign-in')).toBeTruthy());
 
     mockListProviders.mockResolvedValue({ providers: [] });
     const eventHandler = mockOnEvent.mock.calls
@@ -578,7 +596,7 @@ describe('ProvidersSettings', () => {
       eventHandler();
     });
 
-    await waitFor(() => expect(screen.queryByTestId('oauth-modal')).toBeNull());
+    await waitFor(() => expect(screen.queryByTestId('oauth-sign-in')).toBeNull());
   });
 
   it('leaves opening the OAuth consent page to the user click in the modal', async () => {
@@ -599,13 +617,16 @@ describe('ProvidersSettings', () => {
         },
       ],
     });
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
+    mockLoginProvider.mockResolvedValue({
+      success: true,
+      authUrl: 'https://example.com/oauth',
+    });
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
     fireEvent.click(container.querySelector('[class*="cursor-pointer"]')!);
     fireEvent.click(screen.getByText('Sign in'));
-    await waitFor(() => expect(screen.getByTestId('oauth-modal')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('oauth-sign-in')).toBeTruthy());
 
     expect(openMock).not.toHaveBeenCalled();
     openMock.mockRestore();
@@ -688,11 +709,17 @@ describe('ProvidersSettings', () => {
 
   it('toggles provider enabled state', async () => {
     const providers = [
-      createMockProvider('1', 'anthropic', { displayName: 'Anthropic', isEnabled: true }),
+      createMockProvider('1', 'anthropic', {
+        displayName: 'Anthropic',
+        isEnabled: true,
+      }),
     ];
     mockListProviders.mockResolvedValue({ providers });
     mockListProviderAuthStatus.mockResolvedValue({ providers: [] });
-    mockUpdateProvider.mockResolvedValue({ success: true, provider: providers[0] });
+    mockUpdateProvider.mockResolvedValue({
+      success: true,
+      provider: providers[0],
+    });
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Anthropic'));
@@ -705,15 +732,20 @@ describe('ProvidersSettings', () => {
     });
   });
 
-  it('links the provider default explanation to Sessions & Clients', async () => {
+  it('links the provider default explanation to Sessions', async () => {
     render(<ProvidersSettings />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Sessions & Clients' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Sessions' }));
     expect(mockNavigateToSettings).toHaveBeenCalledWith('sessions');
   });
 
   it("shows how much of the plan is used on a provider's page", async () => {
     mockListProviders.mockResolvedValue({
-      providers: [createMockProvider('2', 'kimi', { displayName: 'Kimi', available: true })],
+      providers: [
+        createMockProvider('2', 'kimi', {
+          displayName: 'Kimi',
+          available: true,
+        }),
+      ],
     });
     render(<ProvidersSettings />);
     fireEvent.click(await screen.findByText('Kimi'));
@@ -767,7 +799,10 @@ describe('ProvidersSettings', () => {
         },
       ],
     });
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
+    mockLoginProvider.mockResolvedValue({
+      success: true,
+      authUrl: 'https://example.com/oauth',
+    });
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
@@ -788,7 +823,12 @@ describe('ProvidersSettings', () => {
 
   it('shows the signed-in Claude account on the Anthropic provider row', async () => {
     mockListProviders.mockResolvedValue({
-      providers: [createMockProvider('1', 'anthropic', { authType: 'oauth', available: true })],
+      providers: [
+        createMockProvider('1', 'anthropic', {
+          authType: 'oauth',
+          available: true,
+        }),
+      ],
     });
     mockListProviderAuthStatus.mockResolvedValue({
       providers: [
@@ -821,7 +861,7 @@ describe('ProvidersSettings', () => {
     if (addButton) fireEvent.click(addButton);
 
     await waitFor(() => {
-      expect(getByTestId('add-provider-modal')).toBeTruthy();
+      expect(getByTestId('add-provider-panel')).toBeTruthy();
     });
   });
 
@@ -1165,7 +1205,11 @@ describe('ProvidersSettings', () => {
           baseUrl: 'http://localhost:1234/v1',
           defaultModelId: 'qwen',
           models: [
-            { id: 'qwen', name: 'Qwen Coder', capabilities: { maxContextTokens: 256000 } },
+            {
+              id: 'qwen',
+              name: 'Qwen Coder',
+              capabilities: { maxContextTokens: 256000 },
+            },
             { id: 'gpt-oss' },
           ],
         }),
@@ -1180,16 +1224,21 @@ describe('ProvidersSettings', () => {
     expect(screen.getByText('Default · 256k context')).toBeTruthy();
     expect(screen.getByText('gpt-oss')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Edit server' })).toBeTruthy();
-    expect(screen.queryByTestId('editor-modal')).toBeNull();
+    expect(screen.queryByTestId('endpoint-editor')).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
-    expect(await screen.findByTestId('editor-modal')).toBeTruthy();
+    const editor = await screen.findByTestId('endpoint-editor');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(editor.closest('section')?.textContent).toContain('Connection');
   });
 
   it('says so when the settings of a custom server are missing', async () => {
     mockListProviders.mockResolvedValue({
       providers: [
-        createMockProvider('1', 'custom:lm', { displayName: 'Lab', kind: 'custom_endpoint' }),
+        createMockProvider('1', 'custom:lm', {
+          displayName: 'Lab',
+          kind: 'custom_endpoint',
+        }),
       ],
     });
     render(<ProvidersSettings />);
@@ -1198,7 +1247,7 @@ describe('ProvidersSettings', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Edit models' }));
     expect(mockToastError).toHaveBeenCalledWith(expect.stringContaining('settings of this server'));
-    expect(screen.queryByTestId('editor-modal')).toBeNull();
+    expect(screen.queryByTestId('endpoint-editor')).toBeNull();
   });
 
   it('applies only the latest load when overlapping reloads resolve out of order', async () => {
@@ -1237,7 +1286,10 @@ describe('ProvidersSettings', () => {
           },
         ],
       });
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
+    mockLoginProvider.mockResolvedValue({
+      success: true,
+      authUrl: 'https://example.com/oauth',
+    });
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
@@ -1252,7 +1304,7 @@ describe('ProvidersSettings', () => {
     if (loginButton) fireEvent.click(loginButton);
 
     await waitFor(() => {
-      expect(screen.getByTestId('oauth-modal')).toBeTruthy();
+      expect(screen.getByTestId('oauth-sign-in')).toBeTruthy();
     });
 
     const flushMicrotasks = async () => {
@@ -1304,7 +1356,10 @@ describe('ProvidersSettings', () => {
         },
       ],
     });
-    mockLoginProvider.mockResolvedValue({ success: true, authUrl: 'https://example.com/oauth' });
+    mockLoginProvider.mockResolvedValue({
+      success: true,
+      authUrl: 'https://example.com/oauth',
+    });
 
     const { container } = render(<ProvidersSettings />);
     await waitFor(() => expect(container.textContent).toContain('Copilot'));
@@ -1319,19 +1374,24 @@ describe('ProvidersSettings', () => {
     if (loginButton) fireEvent.click(loginButton);
 
     await waitFor(() => {
-      expect(screen.getByTestId('oauth-modal')).toBeTruthy();
+      expect(screen.getByTestId('oauth-sign-in')).toBeTruthy();
     });
 
     mockListProviderAuthStatus.mockResolvedValue({
       providers: [
-        { id: 'anthropic-copilot', displayName: 'Copilot', isAuthenticated: true, method: 'oauth' },
+        {
+          id: 'anthropic-copilot',
+          displayName: 'Copilot',
+          isAuthenticated: true,
+          method: 'oauth',
+        },
       ],
     });
 
     vi.advanceTimersByTime(2500);
 
     await waitFor(() => {
-      expect(screen.queryByTestId('oauth-modal')).toBeNull();
+      expect(screen.queryByTestId('oauth-sign-in')).toBeNull();
     });
 
     vi.useRealTimers();
@@ -1359,7 +1419,11 @@ describe('ProvidersSettings', () => {
     await waitFor(() => expect(mockListProviders.mock.calls.length).toBeGreaterThan(before));
     await waitFor(() =>
       expect(
-        (screen.getByRole('button', { name: 'Test connection' }) as HTMLButtonElement).disabled
+        (
+          screen.getByRole('button', {
+            name: 'Test connection',
+          }) as HTMLButtonElement
+        ).disabled
       ).toBe(false)
     );
     expect(screen.getByText('Unsaved changes')).toBeTruthy();
@@ -1392,7 +1456,10 @@ describe('ProvidersSettings', () => {
     mockListProviders.mockResolvedValue({
       providers: [
         createMockProvider('1', 'kimi', { displayName: 'Kimi' }),
-        createMockProvider('2', 'custom:lab', { displayName: 'Lab', kind: 'custom_endpoint' }),
+        createMockProvider('2', 'custom:lab', {
+          displayName: 'Lab',
+          kind: 'custom_endpoint',
+        }),
       ],
     });
     render(<ProvidersSettings />);

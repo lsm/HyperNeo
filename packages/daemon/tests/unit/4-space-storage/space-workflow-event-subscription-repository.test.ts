@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { SpaceWorkflowEventSubscriptionRepository } from '../../../src/storage/repositories/space-workflow-event-subscription-repository';
+import { SpaceWorkflowEventSubscriptionRepository } from '../../../../space/src/storage/space-workflow-event-subscription-repository';
 import { createWorkflowEventSubscriptionTables } from '../../../src/storage/schema/workflow-event-subscriptions';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 

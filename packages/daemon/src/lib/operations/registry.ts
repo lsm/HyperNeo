@@ -1,3 +1,4 @@
+import type { ScheduledTodoClaim } from '../scheduler/scheduled-task.ts';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import type { z } from 'zod';
 import type { SessionToolProfile } from '@hyperneo/shared/types/session-tool-choice';
@@ -15,6 +16,7 @@ export type OperationCallerRole =
 
 export interface OperationCaller {
   readonly releaseSince?: number;
+  readonly scheduledTodo?: ScheduledTodoClaim;
   readonly consumedInputId?: string;
   readonly consumedInputIds?: readonly string[];
   readonly planCheckAttempt?: string;

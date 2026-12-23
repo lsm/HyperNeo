@@ -36,7 +36,9 @@ const openSession = (superpipe({})('relay.session.open') as PipelineAPI)
 ) => Promise<unknown>;
 const budget = 92 * 1024 * 1024 - 65_535 - 72;
 type Peer = { bytes: number; canWrite(): boolean; flush(): boolean; close(): void };
-export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelHandlers<T>) {
+export function createRelayTunnel<T>(
+  options: RelayTunnelHandlers<T>
+): Required<Pick<Link, 'attach'>> {
   const peers = new Set<Peer>();
   const waiting = new Set<Peer>();
   let retained = 0;
@@ -44,10 +46,7 @@ export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelH
   function drain() {
     timer = undefined;
     for (const peer of waiting) {
-      if (!peer.canWrite()) {
-        timer = setTimeout(drain, 10);
-        return;
-      }
+      if (!peer.canWrite()) continue;
       waiting.delete(peer);
       if (peer.flush()) {
         waiting.add(peer);
@@ -55,9 +54,9 @@ export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelH
         return;
       }
     }
+    if (waiting.size) timer ??= setTimeout(drain, 10);
   }
-  return startRelayLink({
-    ...options,
+  return {
     attach(id, session, flow) {
       const output: Buffer[] = [];
       const input: Buffer[] = [];
@@ -75,8 +74,8 @@ export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelH
           const frame = output[0];
           if (!frame) return false;
           try {
-            const chunk = frame.subarray(offset, offset + 65_519);
-            flow.send(session.seal(chunk)[0]);
+            const chunk = frame.subarray(offset, offset + 65_502);
+            const sent = flow.send(session.seal(chunk)[0]);
             offset += chunk.length;
             if (offset === frame.length) {
               output.shift();
@@ -85,7 +84,10 @@ export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelH
             }
             clearTimeout(stalled);
             stalled = output.length ? setTimeout(flow.close, 30_000) : undefined;
-            if (refused && !output.length) flow.close();
+            if (refused && !output.length) {
+              if (sent) void sent.then(flow.close);
+              else flow.close();
+            }
             return output.length > 0;
           } catch {
             flow.close();
@@ -202,5 +204,9 @@ export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelH
         },
       };
     },
-  });
+  };
+}
+
+export function startRelayTunnel<T>(options: Omit<Link, 'attach'> & RelayTunnelHandlers<T>) {
+  return startRelayLink({ ...options, ...createRelayTunnel(options) });
 }

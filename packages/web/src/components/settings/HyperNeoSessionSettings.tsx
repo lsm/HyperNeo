@@ -4,8 +4,19 @@ import { PERMISSION_MODE_LABELS } from '@hyperneo/shared/types/permission-labels
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { globalSettings } from '../../lib/state.ts';
 import { toast } from '../../lib/toast.ts';
-import { FORM_CHECKBOX_CLASS } from '../ui/FormField.tsx';
-import { SettingsGroup, SettingsRow, SettingsSection, SettingsSelect } from './SettingsSection.tsx';
+import {
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  SettingsSelect,
+  SettingsToggle,
+} from './SettingsSection.tsx';
+
+const SETTING_SOURCES: { source: SettingSource; label: string; path: string }[] = [
+  { source: 'user', label: 'User settings', path: '~/.claude/settings.json' },
+  { source: 'project', label: 'Project settings', path: '.claude/settings.json' },
+  { source: 'local', label: 'Local settings', path: '.claude/settings.local.json' },
+];
 
 const PERMISSION_MODE_OPTIONS = [
   { value: 'default', label: `${PERMISSION_MODE_LABELS.bypassPermissions} (default)` },
@@ -21,121 +32,80 @@ function permissionModeOptions(saved: string) {
   return [...PERMISSION_MODE_OPTIONS, { value: saved, label }];
 }
 
-export function HyperNeoSessionSettings() {
-  const settings = globalSettings.value;
-  const [localPermissionMode, setLocalPermissionMode] = useState<PermissionMode>(
-    settings?.permissionMode ?? 'default'
-  );
-  const [localSettingSources, setLocalSettingSources] = useState<SettingSource[]>(
-    settings?.settingSources ?? ['user', 'project', 'local']
-  );
+export function SessionPermissionRow() {
+  const saved = globalSettings.value?.permissionMode ?? 'default';
+  const [mode, setMode] = useState<PermissionMode>(saved);
   const [isUpdating, setIsUpdating] = useState(false);
+  useEffect(() => setMode(saved), [saved]);
 
-  useEffect(() => {
-    if (settings) {
-      setLocalPermissionMode(settings.permissionMode ?? 'default');
-      setLocalSettingSources(settings.settingSources ?? ['user', 'project', 'local']);
-    }
-  }, [settings]);
-
-  const handlePermissionModeChange = async (value: string) => {
-    const mode = value as PermissionMode;
-    setLocalPermissionMode(mode);
+  const change = async (value: string) => {
+    const next = value as PermissionMode;
+    setMode(next);
     setIsUpdating(true);
     try {
-      await updateGlobalSettings({ permissionMode: mode });
+      await updateGlobalSettings({ permissionMode: next });
     } catch {
       toast.error('Failed to update permission mode');
-      setLocalPermissionMode(settings?.permissionMode ?? 'default');
-    } finally {
-      setIsUpdating(false);
-    }
-  };
-
-  const toggleSettingSource = async (source: SettingSource) => {
-    const next = localSettingSources.includes(source)
-      ? localSettingSources.filter((s) => s !== source)
-      : [...localSettingSources, source];
-    setLocalSettingSources(next);
-    setIsUpdating(true);
-    try {
-      await updateGlobalSettings({ settingSources: next });
-    } catch {
-      toast.error('Failed to update setting sources');
-      setLocalSettingSources(settings?.settingSources ?? ['user', 'project', 'local']);
+      setMode(saved);
     } finally {
       setIsUpdating(false);
     }
   };
 
   return (
-    <SettingsSection title="HyperNeo session permissions">
-      <SettingsGroup>
-        <SettingsRow
-          label="Permission Mode"
-          description="How much new HyperNeo sessions may do without asking you. Running sessions keep theirs."
-        >
-          <SettingsSelect
-            value={localPermissionMode}
-            onChange={handlePermissionModeChange}
-            options={permissionModeOptions(localPermissionMode)}
-            disabled={isUpdating}
-          />
-        </SettingsRow>
+    <SettingsRow label="Permissions" description="What it may do without asking.">
+      <SettingsSelect
+        value={mode}
+        onChange={change}
+        options={permissionModeOptions(mode)}
+        disabled={isUpdating}
+      />
+    </SettingsRow>
+  );
+}
 
-        <SettingsRow
-          label="Setting Sources"
-          description="Which on-disk settings files the SDK loads"
-          layout="stacked"
-        >
-          <div class="grid gap-2 sm:grid-cols-3">
-            <label class="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-line bg-bg px-3 py-2 transition-colors hover:border-line-strong">
-              <input
-                type="checkbox"
-                checked={localSettingSources.includes('user')}
-                onChange={() => toggleSettingSource('user')}
-                disabled={isUpdating}
-                class={FORM_CHECKBOX_CLASS}
-              />
-              <span class="min-w-0">
-                <span class="block text-xs font-medium text-fg-soft">User settings</span>
-                <span class="block truncate font-mono text-[11px] text-fg-faint">
-                  ~/.claude/settings.json
-                </span>
-              </span>
-            </label>
-            <label class="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-line bg-bg px-3 py-2 transition-colors hover:border-line-strong">
-              <input
-                type="checkbox"
-                checked={localSettingSources.includes('project')}
-                onChange={() => toggleSettingSource('project')}
-                disabled={isUpdating}
-                class={FORM_CHECKBOX_CLASS}
-              />
-              <span class="min-w-0">
-                <span class="block text-xs font-medium text-fg-soft">Project settings</span>
-                <span class="block truncate font-mono text-[11px] text-fg-faint">
-                  .claude/settings.json
-                </span>
-              </span>
-            </label>
-            <label class="flex min-w-0 cursor-pointer items-start gap-2 rounded-lg border border-line bg-bg px-3 py-2 transition-colors hover:border-line-strong">
-              <input
-                type="checkbox"
-                checked={localSettingSources.includes('local')}
-                onChange={() => toggleSettingSource('local')}
-                disabled={isUpdating}
-                class={FORM_CHECKBOX_CLASS}
-              />
-              <span class="min-w-0">
-                <span class="block text-xs font-medium text-fg-soft">Local settings</span>
-                <span class="block truncate font-mono text-[11px] text-fg-faint">
-                  .claude/settings.local.json
-                </span>
-              </span>
-            </label>
-          </div>
-        </SettingsRow>
+export function SettingSourcesSettings() {
+  const settings = globalSettings.value;
+  const [sources, setSources] = useState<SettingSource[]>(
+    settings?.settingSources ?? ['user', 'project', 'local']
+  );
+  const [isUpdating, setIsUpdating] = useState(false);
+  useEffect(() => {
+    if (settings) setSources(settings.settingSources ?? ['user', 'project', 'local']);
+  }, [settings]);
+
+  const toggle = async (source: SettingSource) => {
+    const next = sources.includes(source)
+      ? sources.filter((item) => item !== source)
+      : [...sources, source];
+    setSources(next);
+    setIsUpdating(true);
+    try {
+      await updateGlobalSettings({ settingSources: next });
+    } catch {
+      toast.error('Failed to update setting sources');
+      setSources(settings?.settingSources ?? ['user', 'project', 'local']);
+    } finally {
+      setIsUpdating(false);
+    }
+  };
+
+  return (
+    <SettingsSection
+      title="Claude settings files"
+      description="Which of these files HyperNeo sessions read."
+    >
+      <SettingsGroup>
+        {SETTING_SOURCES.map(({ source, label, path }) => (
+          <SettingsRow key={source} label={label} description={path}>
+            <SettingsToggle
+              aria-label={label}
+              checked={sources.includes(source)}
+              onChange={() => toggle(source)}
+              disabled={isUpdating}
+            />
+          </SettingsRow>
+        ))}
       </SettingsGroup>
     </SettingsSection>
   );

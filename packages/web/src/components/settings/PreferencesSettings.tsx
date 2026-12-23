@@ -93,54 +93,59 @@ export function PreferencesSettings() {
   };
 
   return (
-    <SettingsSection title="Preferences">
-      <SettingsGroup>
-        <SettingsRow
-          label="Language"
-          description="Language for Neo on the web and on iOS. Most Settings labels stay in English."
-        >
-          <SettingsSelect
-            value={localLanguage}
-            onChange={handleLanguageChange}
-            options={LANGUAGE_OPTIONS}
-            disabled={isUpdating}
-          />
-        </SettingsRow>
+    <>
+      <SettingsSection title="Language and appearance">
+        <SettingsGroup>
+          <SettingsRow
+            label="Language"
+            description="Language for Neo on the web and on iOS. Most Settings labels stay in English."
+          >
+            <SettingsSelect
+              value={localLanguage}
+              onChange={handleLanguageChange}
+              options={LANGUAGE_OPTIONS}
+              disabled={isUpdating}
+            />
+          </SettingsRow>
 
-        <SettingsRow
-          label="Theme"
-          description="Follow your OS appearance, or pin HyperNeo to a theme. Saved in this browser only."
-        >
-          <SettingsSelect
-            value={themeSetting.value}
-            onChange={(value) => setTheme(value as ThemeSetting)}
-            options={THEME_OPTIONS}
-          />
-        </SettingsRow>
+          <SettingsRow
+            label="Theme"
+            description="Follow your OS appearance, or pin HyperNeo to a theme. Saved in this browser only."
+          >
+            <SettingsSelect
+              value={themeSetting.value}
+              onChange={(value) => setTheme(value as ThemeSetting)}
+              options={THEME_OPTIONS}
+            />
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsSection>
+      <SettingsSection title="Chats">
+        <SettingsGroup>
+          <SettingsRow
+            label="Default chat view"
+            description="Compact shows one line per tool call, Minimal only replies. Each chat can override it."
+          >
+            <SettingsSelect
+              value={localDisplayMode}
+              onChange={handleDisplayModeChange}
+              options={CHAT_DISPLAY_MODE_OPTIONS}
+              disabled={isUpdating}
+            />
+          </SettingsRow>
 
-        <SettingsRow
-          label="Default chat view"
-          description="Compact shows one line per tool call, Minimal only replies; each chat can override it"
-        >
-          <SettingsSelect
-            value={localDisplayMode}
-            onChange={handleDisplayModeChange}
-            options={CHAT_DISPLAY_MODE_OPTIONS}
-            disabled={isUpdating}
-          />
-        </SettingsRow>
-
-        <SettingsRow
-          label="Show Archived Sessions"
-          description="Display archived sessions in lists"
-        >
-          <SettingsToggle
-            checked={localShowArchived}
-            onChange={handleShowArchivedChange}
-            disabled={isUpdating}
-          />
-        </SettingsRow>
-      </SettingsGroup>
-    </SettingsSection>
+          <SettingsRow
+            label="Show archived sessions"
+            description="Keep archived sessions in the session lists."
+          >
+            <SettingsToggle
+              checked={localShowArchived}
+              onChange={handleShowArchivedChange}
+              disabled={isUpdating}
+            />
+          </SettingsRow>
+        </SettingsGroup>
+      </SettingsSection>
+    </>
   );
 }

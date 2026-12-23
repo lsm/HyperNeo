@@ -3,7 +3,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
-} from '../../../../src/storage/repositories/space-agent-inactivity-repository';
+} from '../../../../../space/src/storage/space-agent-inactivity-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

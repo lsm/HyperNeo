@@ -1,3 +1,5 @@
+import { reminderTitle, scheduledMatterId } from '../../lib/scheduler/scheduled-task.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { isDeepStrictEqual } from 'node:util';
 import { NeoRepository } from './neo-repository.ts';
 import { reminderOwner } from './activity-marks-worker.ts';
@@ -22,6 +24,7 @@ export class SessionScheduleCreator {
   direct(
     input: {
       owner: string;
+      task?: true;
       requestId: string;
       note: string;
       cadence: SessionSchedule['cadence'];
@@ -55,7 +58,7 @@ export class SessionScheduleCreator {
         throw new Error('Reminder lost its revision');
       return { ok: true as const, created: false, schedule: schedules.get(edit.scheduleId)! };
     }
-    const sourceKind = 'direct_reminder';
+    const sourceKind = input.task ? 'scheduled_task' : 'direct_reminder';
     const sourceId = JSON.stringify([owner, requestId]);
     const existing = schedules.getBySource(sourceKind, sourceId);
     if (existing) {
@@ -79,7 +82,9 @@ export class SessionScheduleCreator {
       target: { adapter: 'hyperneo', id: owner },
       createdBySession: owner,
     };
-    return { ok: true as const, ...this.enqueue(schedules, plan, next, now) };
+    const saved = this.enqueue(schedules, plan, next, now);
+    if (input.task) openScheduledMatter(this.db, this.changes, saved.schedule, owner, note);
+    return { ok: true as const, ...saved };
   }
 
   create(input: NewSessionSchedule, now: number): SessionSchedule {
@@ -110,6 +115,29 @@ export class SessionScheduleCreator {
       throw new Error('Schedule lost its pending job');
     return { created: true, schedule: schedules.get(created.id) as SessionSchedule };
   }
+}
+
+export function openScheduledMatter(
+  db: Database,
+  changes: Pick<ReactiveDatabase, 'notifyChange'> | undefined,
+  schedule: SessionSchedule,
+  owner: string,
+  note: string
+) {
+  const store = new NeoMatterRepository(db, () => changes?.notifyChange('neo_matters'));
+  const id = scheduledMatterId(schedule.id);
+  return (
+    store.getMatter(id) ??
+    store.openMatter({
+      id,
+      sessionId: owner,
+      projectId: null,
+      originMessageId: null,
+      title: reminderTitle(note),
+      request: note,
+      createdAt: schedule.createdAt,
+    })
+  );
 }
 
 export const sessionScheduleCreateWrites = defineRepositoryOp(

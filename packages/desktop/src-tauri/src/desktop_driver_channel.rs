@@ -29,7 +29,7 @@ pub(crate) fn spawn_lock() -> std::sync::MutexGuard<'static, ()> {
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 #[cfg(target_os = "macos")]
 const TRANSPORT_FD: i32 = 3;
-pub(super) const DRIVER_VERSION: &str = "0.77.0";
+pub(super) const DRIVER_VERSION: &str = "0.84.1";
 
 trait Transport: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + Sync {}
 impl<T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + Sync> Transport for T {}
@@ -125,12 +125,10 @@ impl Channel {
         };
         let initialization = serde_json::to_value(WorkerInitialization {
             configured_driver: ConfiguredDriverOptions {
-                claude_code_compatibility: false,
                 authorization: RuntimeAuthorizationOptions {
                     allowed_modes: vec![SessionPermissionMode::Standard],
                     compatibility_mode: SessionPermissionMode::Standard,
                     compatibility_capability_manifest_path: None,
-                    compatibility_bounded_manifest_path: None,
                     unrestricted_acknowledged: false,
                     max_session_ttl_seconds: 3600,
                     max_idle_ttl_seconds: 900,

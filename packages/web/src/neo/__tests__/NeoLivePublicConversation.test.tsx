@@ -676,7 +676,8 @@ describe('NeoLive durable conversation activation', () => {
         expect(container.querySelector('#neo-preview-work-panel [data-wake]')).toBeNull();
         expect(main.scrollTop).toBe(200);
         fireEvent.click(screen.getByText('Scheduled', { selector: 'button' }));
-        expect(container.querySelector('#neo-preview-work-panel [data-wake]')).toBeTruthy();
+        expect(container.querySelector('#neo-preview-work-panel [data-wake]')).toBeNull();
+        expect(screen.queryByText('Guide check')).toBeNull();
       } finally {
         rect.mockRestore();
       }

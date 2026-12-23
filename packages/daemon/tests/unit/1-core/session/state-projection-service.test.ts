@@ -167,6 +167,23 @@ describe('StateProjectionService', () => {
         entries.forEach(([name], index) => set(name, previous[index]));
       }
     });
+
+    it.each([
+      ['http://127.0.0.1:8200', true],
+      [undefined, false],
+    ])('reports whether the environment names a speech server (%s)', async (url, expected) => {
+      const previous = process.env.HYPERNEO_SPEECH_URL;
+      const set = (value: string | undefined) => {
+        if (value === undefined) delete process.env.HYPERNEO_SPEECH_URL;
+        else process.env.HYPERNEO_SPEECH_URL = value;
+      };
+      try {
+        set(url);
+        expect((await service.getGlobalSystemSnapshot()).system.speechFromEnv).toBe(expected);
+      } finally {
+        set(previous);
+      }
+    });
   });
 
   describe('GLOBAL_SNAPSHOT handler', () => {

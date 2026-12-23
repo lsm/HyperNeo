@@ -545,12 +545,20 @@ describe('NeoGoals list', () => {
   });
 });
 describe('NeoGoals goal page', () => {
+  it.each([0, 3, 5])('counts settled and queued work against a %i-step limit', async (limit) => {
+    goals.find((goal) => goal.id === 'users')!.stepLimit = limit;
+    render(<NeoGoals sessionId="root" />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open goal Ten paying users' }));
+    expect(screen.getByText(`Steps remaining: ${limit === 5 ? 2 : 0} of ${limit}`)).toBeTruthy();
+  });
+
   it('opens a goal with Now, Aim, Summary and History, and goes back to the list', async () => {
     const onOpenTodo = vi.fn();
     render(<NeoGoals sessionId="root" onOpenTodo={onOpenTodo} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Open goal Ten paying users' }));
     expect(screen.getByRole('heading', { name: 'Ten paying users' })).toBeTruthy();
     expect(screen.queryByRole('region', { name: /^Needs you/ })).toBeNull();
+    expect(screen.queryByText(/Steps remaining:/)).toBeNull();
     const nowSection = screen.getByRole('region', { name: 'Now' });
     expect(nowSection.textContent).toContain('Email 20 cafés in Lisbon');
     expect(nowSection.textContent).toContain('Waiting for replies');

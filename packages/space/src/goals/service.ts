@@ -14,10 +14,10 @@ import type {
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import type { SpaceGoalEventRepository } from '../../../daemon/src/storage/repositories/space-goal-event-repository.ts';
-import type { SpaceGoalOutcomeNotificationRepository } from '../../../daemon/src/storage/repositories/space-goal-outcome-notification-repository.ts';
-import type { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
-import type { SpaceAgentGoalScopeRepository } from '../../../daemon/src/storage/repositories/space-agent-goal-scope-repository.ts';
+import type { SpaceGoalEventRepository } from '../storage/space-goal-event-repository.ts';
+import type { SpaceGoalOutcomeNotificationRepository } from '../storage/space-goal-outcome-notification-repository.ts';
+import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
+import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
 import type { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
 import type { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
 import type { GoalAutomationService } from './automation-service.ts';

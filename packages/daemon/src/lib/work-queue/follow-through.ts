@@ -72,7 +72,8 @@ function continuesIncident(prior: FollowThroughIncident, since: number) {
 }
 
 export function liveTurnQuestionStage(prior: FollowThroughIncident | null) {
-  if (prior?.turnQuestionWait === undefined) return {};
+  if (prior?.turnQuestionWait === undefined)
+    return prior?.workerQuestion ? { workerQuestion: prior.workerQuestion } : {};
   return {
     turnQuestion: prior.turnQuestion,
     turnQuestionWait: prior.turnQuestionWait,

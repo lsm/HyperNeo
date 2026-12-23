@@ -7,7 +7,7 @@ import type {
   SpaceGoalStatus,
   SpaceTask,
 } from '@hyperneo/shared';
-import type { SpaceAgentGoalScopeRepository } from '../../../daemon/src/storage/repositories/space-agent-goal-scope-repository.ts';
+import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,

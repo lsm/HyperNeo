@@ -21,6 +21,7 @@ import {
   readDriverSent,
 } from '../neo/driver-work.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import type { WorkRef } from './types.ts';
 import {
   isBusyWork,
   pickRoute,
@@ -115,6 +116,7 @@ export function createWorkerInputDelivery(
     detail: string;
     report?: true;
     busyHyperneoId?: string;
+    busyRef?: WorkRef;
   } => {
     const probe = facts.payload.caller.waitProbe;
     if (
@@ -168,6 +170,10 @@ export function createWorkerInputDelivery(
         ...(!live && !facts.payload.caller.quietRefusal ? { report: true as const } : {}),
         ...(live && !facts.ref.daemon && facts.ref.adapter === 'hyperneo'
           ? { busyHyperneoId: facts.ref.id }
+          : {}),
+        ...((live && isBusyWork(live.status)) ||
+        (!facts.status?.ok && facts.status?.reason === 'busy')
+          ? { busyRef: facts.ref }
           : {}),
         detail: live
           ? 'Waiting for the current worker turn to end.'
@@ -237,7 +243,8 @@ export function createWorkerInputDelivery(
         plan.detail,
         reported,
         undefined,
-        plan.busyHyperneoId
+        plan.busyHyperneoId,
+        plan.busyRef
       );
       return { waiting: plan.detail };
     }

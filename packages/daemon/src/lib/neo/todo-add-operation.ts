@@ -1,3 +1,4 @@
+import type { ScheduledTodoClaim } from '../scheduler/scheduled-task.ts';
 import { proposalQuestionId, requireAcceptedAsk, requireNeoTodoAddAsk } from './proposal.ts';
 import type { NeoAsk, NeoDesktopApp, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { type DesktopAppName, resolveDesktopApps } from '../desktop/app-scope.ts';
@@ -37,6 +38,7 @@ type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   desktopApps?: string[];
   rankingId?: string;
   routingWarning?: string;
+  routingRefusal?: string;
 };
 type Result = { ok: false; reason: string } | { ok: true; todo?: NeoTodo; records?: string[] };
 
@@ -125,13 +127,35 @@ export async function recordNeoTodoAdmission(
   destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[],
-  rankingId?: string
+  rankingId?: string,
+  scheduledTodo?: ScheduledTodoClaim,
+  routingRefusal?: string
 ): Promise<Result> {
   const routing = draft.desktopScope?.length
     ? null
-    : neoTodoRouting(controls.enabledPacks?.() ?? [], { rankingId, draft, target: draft.target });
-  const routed = routing ? { ...draft, named: { ...draft.named, routing } } : draft;
-  const result = await admitNeoTodo(store, sessions, controls, destination, routed, packs);
+    : neoTodoRouting(controls.enabledPacks?.() ?? [], {
+        rankingId,
+        draft,
+        target: draft.target,
+      });
+  const pending = routingRefusal
+    ? {
+        pending: true,
+        providerPinned: draft.target?.verb === 'start' && !!draft.target.provider,
+      }
+    : null;
+  const selection = pending ?? routing;
+  const routed = selection ? { ...draft, named: { ...draft.named, routing: selection } } : draft;
+  const result = await admitNeoTodo(
+    store,
+    sessions,
+    controls,
+    destination,
+    routed,
+    packs,
+    scheduledTodo,
+    routingRefusal
+  );
   if (!result.ok || !result.todo || draft.target?.verb !== 'bind') return result;
   await controls.refreshIdentity?.(result.todo.id);
   const sent = await controls.proceed(result.todo.id, draft.instruction);
@@ -146,17 +170,21 @@ async function admitNeoTodo(
   controls: Pick<NeoTodoControls, 'advance' | 'userFolder'>,
   destination: NeoTodoDestination,
   draft: ResolvedNeoTodoDraft,
-  packs: readonly NeoPack[]
+  packs: readonly NeoPack[],
+  scheduledTodo?: ScheduledTodoClaim,
+  routingRefusal?: string
 ): Promise<Result> {
   const pack = packs.find((entry) => entry.id === draft.check.pack);
   const covered = pack?.todos?.writerAdd && (await store.writerAddPacks()).includes(pack.id);
-  if (!covered) {
+  if (!covered && !scheduledTodo) {
     const { recordNeoTodo } = await import('./todo-operations.ts');
     return recordNeoTodo(store, sessions, controls, destination, draft, packs);
   }
   const input = {
     ...('ask' in destination ? { askId: destination.ask.id } : destination),
     todoId: crypto.randomUUID(),
+    scheduledTodo,
+    routingRefusal,
     draft,
     now: Date.now(),
     userFolder: controls.userFolder ?? neoUserFolder(),
@@ -296,7 +324,7 @@ export function wireNeoTodoAdd(
     )
     .pipe(planTodoWorker, ['input', 'desktopModels'], 'result:outcome')
     .pipe(
-      async (input: AddInput, ask: NeoAsk) => {
+      async (input: AddInput, ask: NeoAsk, caller: OperationCaller) => {
         const { target } = input;
         if (input.desktopApps || target?.verb !== 'start') return { value: input };
         const enabled = controls.enabledPacks?.() ?? [];
@@ -324,7 +352,16 @@ export function wireNeoTodoAdd(
                 ? { ...input, routingWarning: selected.warning }
                 : input,
           };
-        if ('reason' in selected) return { reason: { ok: false, reason: selected.reason } };
+        if ('reason' in selected)
+          return caller.source === 'internal' && caller.scheduledTodo
+            ? {
+                value: {
+                  ...input,
+                  target: { ...target, provider: target.provider ?? fixed },
+                  routingRefusal: selected.reason,
+                },
+              }
+            : { reason: { ok: false, reason: selected.reason } };
         const { rankingId, warning, ...identity } = selected;
         return {
           value: {
@@ -335,7 +372,7 @@ export function wireNeoTodoAdd(
           },
         };
       },
-      ['outcome', 'ask'],
+      ['outcome', 'ask', 'caller'],
       'result:outcome'
     )
     .pipe((input: AddInput) => input, 'outcome', 'selected')
@@ -345,7 +382,7 @@ export function wireNeoTodoAdd(
         return resolveNeoTodoDraft(
           input,
           controls.resolveTarget,
-          input.desktopApps ? undefined : controls.identity
+          input.desktopApps || input.routingRefusal ? undefined : controls.identity
         );
       },
       'outcome',
@@ -384,7 +421,8 @@ export function wireNeoTodoAdd(
         draft: ResolvedNeoTodoDraft,
         ask: NeoAsk,
         placement: NeoTodoPlacementWrite | null,
-        input: AddInput
+        input: AddInput,
+        caller: OperationCaller
       ) =>
         recordNeoTodoAdmission(
           store,
@@ -393,9 +431,11 @@ export function wireNeoTodoAdd(
           placement ? { placement } : { ask },
           draft,
           packs(),
-          input.rankingId
+          input.rankingId,
+          caller.source === 'internal' ? caller.scheduledTodo : undefined,
+          input.routingRefusal
         ),
-      ['outcome', 'ask', 'placement', 'selected'],
+      ['outcome', 'ask', 'placement', 'selected', 'caller'],
       'outcome'
     )
     .pipe(

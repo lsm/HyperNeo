@@ -5,7 +5,7 @@ import {
   pickByReference,
   resolveAgentReference,
   type AgentReferenceLookups,
-} from '../../../../src/lib/agents/agent-reference';
+} from '../../../../../space/src/agents/agent-reference';
 import { createSendMessageOperation } from '../../../../src/lib/messaging/message-send';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';

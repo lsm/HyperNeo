@@ -227,10 +227,11 @@ export class Database {
   }
 
   async createSession(session: Session, options?: SessionCreationOptions): Promise<void> {
+    const prepared = structuredClone(postable(session));
     const result = await this.gateway.call(
       sessionWrites,
       'createSessionWithToolDefaults',
-      structuredClone(postable(session)),
+      prepared,
       options ? structuredClone(options) : undefined
     );
     if ('rejected' in result) throw new ExclusiveWorkspaceCreationRejected(result.rejected);

@@ -19,6 +19,9 @@ import { readDriverOutcome, type DriverSent } from '../../lib/neo/driver-work.ts
 import { hyperneoSessionBusy } from '../../lib/drivers/hyperneo-adapter.ts';
 import { readHyperneoSession } from './hyperneo-adapter-reads.ts';
 
+const OWN_DELIVERY_WINDOW_MS = 2 * 60_000;
+const OWN_DELIVERY_RETRY_MS = 3_000;
+
 export type WorkerInput = {
   message: string;
   todoId?: string;
@@ -57,6 +60,21 @@ const resumeGoalInputs = (superpipe({})('goal.resumeInputs') as PipelineAPI)
   .input(['db', 'goalId'])
   .pipe(releasePendingInputs, ['db', 'goalId'], 'count')
   .end('count') as (db: Database, goalId: string) => number;
+
+function pullNextInputForward(db: Database, sessionId: string): number {
+  return db
+    .prepare(`UPDATE job_queue SET run_at = MIN(run_at, ?) WHERE id = (
+      SELECT id FROM job_queue
+      WHERE queue = 'worker_input' AND status = 'pending'
+        AND json_extract(payload, '$.sessionId') = ?
+      ORDER BY created_at, rowid LIMIT 1)`)
+    .run(Date.now() + OWN_DELIVERY_RETRY_MS, sessionId).changes;
+}
+
+const wakeNextInput = (superpipe({})('worker.wakeNextInput') as PipelineAPI)
+  .input(['db', 'sessionId'])
+  .pipe(pullNextInputForward, ['db', 'sessionId'], 'count')
+  .end('count') as (db: Database, sessionId: string) => number;
 
 export class WorkerInputJobs {
   constructor(
@@ -253,10 +271,24 @@ export class WorkerInputJobs {
     detail: string | null,
     reported = false,
     delayMs = 60_000,
-    busyHyperneoId?: string
+    busyHyperneoId?: string,
+    busyRef?: WorkRef
   ): void {
     const worker = busyHyperneoId ? readHyperneoSession(this.db, busyHyperneoId) : null;
-    const delay = worker && !hyperneoSessionBusy(worker) ? 0 : delayMs;
+    const justDelivered =
+      busyRef &&
+      this.db
+        .prepare(`SELECT 1 FROM work_delivery_inputs
+        WHERE json_extract(outcome, '$.ref.adapter') = ? AND json_extract(outcome, '$.ref.id') = ?
+          AND json_extract(outcome, '$.ref.daemon') IS ? AND observed_at >= ? LIMIT 1`)
+        .get(
+          busyRef.adapter,
+          busyRef.id,
+          busyRef.daemon ?? null,
+          Date.now() - OWN_DELIVERY_WINDOW_MS
+        );
+    const delay =
+      worker && !hyperneoSessionBusy(worker) ? 0 : justDelivered ? OWN_DELIVERY_RETRY_MS : delayMs;
     const waiting = new JobQueueRepository(this.db).requeueWaiting(
       job.id,
       Date.now() + delay,
@@ -335,6 +367,7 @@ export class WorkerInputJobs {
     if (!jobs.complete(job.id, {}, job.claimToken!)) return;
     if (!this.read(job).outcome)
       this.recordOutcome(job, { id: job.payload.inputId as string, outcome, now: Date.now() });
+    if ('ref' in outcome) wakeNextInput(this.db, job.payload.sessionId as string);
     if (job.payload.continuation && 'ref' in outcome && !outcome.delivery?.unconfirmed) {
       new NeoTodoSessionRepository(this.db).completeFollowUp(
         this.read(job).todoId!,

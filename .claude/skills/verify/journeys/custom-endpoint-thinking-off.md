@@ -20,7 +20,7 @@ The other cases forward effort unchanged, and all cases preserve unrelated
 template settings.
 Require twelve successful requests across the two cases.
 
-In the web app, open Settings, Connections & Services, Providers. Edit an
+In the web app, open Settings, Providers. Edit an
 Anthropic Messages custom endpoint. Enable "llama.cpp compatibility for Thinking
 Off", save, and reopen the editor to confirm it persisted. This option applies
 to every model on the endpoint. Check that the option is hidden when the

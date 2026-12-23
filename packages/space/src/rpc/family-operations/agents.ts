@@ -2,17 +2,17 @@ import { McpAuditLogRepository } from '../../../../daemon/src/storage/repositori
 import {
   type AgentTemplateOperationDependencies,
   createAgentTemplateOperations,
-} from '../../../../daemon/src/lib/agents/agent-template-operations.ts';
-import type { CreateAgentDependencies } from '../../../../daemon/src/lib/agents/create-agent-operation.ts';
+} from '../../agents/agent-template-operations.ts';
+import type { CreateAgentDependencies } from '../../agents/create-agent-operation.ts';
 import { createInactivityOperations } from '../../agents/inactivity-operations.ts';
 import { reminderOccurrenceIsClaimed } from '../../../../daemon/src/lib/agents/reminder-delivery-registry.ts';
 import { resolveAgentSessionId } from '../../../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
-import { createAgentOperations } from '../../../../daemon/src/lib/agents/operations.ts';
+import { createAgentOperations } from '../../agents/operations.ts';
 import {
   publishSpaceAgentV2Mirror,
   publishUnifiedAgentCreated,
   publishUnifiedAgentUpdated,
-} from '../../../../daemon/src/lib/agents/unified-agent-events.ts';
+} from '../../agents/unified-agent-events.ts';
 import type { OperationDefinition } from '../../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceFamilyContext } from './space-context.ts';
 

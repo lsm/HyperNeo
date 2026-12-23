@@ -3,7 +3,7 @@ import type { SpaceWorkflow } from '@hyperneo/shared';
 import {
   buildWorkflowFingerprint,
   computeWorkflowHash,
-} from '../../../../src/lib/workflows/template-hash';
+} from '../../../../../space/src/workflows/template-hash';
 
 function makeWorkflow(overrides: Partial<SpaceWorkflow> = {}): SpaceWorkflow {
   return {

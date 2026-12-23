@@ -59,6 +59,38 @@ describe('session schedules', () => {
     timezone: 'America/New_York',
   };
 
+  test('only the local human can authorize a scheduled Todo', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const task = { ...draft, task: true };
+    expect(await call(preview, task, neo)).toMatchObject({ ok: false });
+    const issued = (await call(preview, task, human)) as { preview: Record<string, unknown> };
+    expect(issued.preview).toMatchObject({ task: true });
+    const save = 'schedule.reminder.save';
+    const request = { preview: issued.preview, confirmRecurring: true, confirmTask: true };
+    expect(await call(save, request, neo)).toMatchObject({ ok: false });
+    expect(await call(save, { ...request, confirmTask: false }, human)).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await call(save, { ...request, preview: { ...issued.preview, task: undefined } }, human)
+    ).toMatchObject({ ok: false });
+    expect(await call(save, request, human)).toMatchObject({ ok: true, created: true });
+    expect(await call(save, request, human)).toMatchObject({ ok: true, created: false });
+    expect(scheduler.repo.list(undefined, { owner: draft.owner })).toMatchObject([
+      { sourceKind: 'scheduled_task' },
+    ]);
+    const list = await call(
+      'schedule.session.list',
+      { scope: 'owner', target: { adapter: 'hyperneo', id: draft.owner } },
+      human
+    );
+    expect(list).toMatchObject({ ok: true, schedules: [{ matterId: expect.any(String) }] });
+    expect(db.prepare('SELECT session_id, request FROM neo_matters').all()).toEqual([
+      { session_id: draft.owner, request: draft.note.trim() },
+    ]);
+    expect(pending()).toHaveLength(1);
+  });
+
   test('preview gives the same direct route to the owner and local client without scheduling', async () => {
     reserveNeoConversation(db, 'root', 1);
     for (const caller of [human, neo]) {
@@ -69,10 +101,6 @@ describe('session schedules', () => {
           ...draft,
           note: 'Check the report\rKeep details here',
           title: 'Check the report',
-          executor: 'daemon',
-          action: 'direct_reminder',
-          evidence: 'notification_recorded',
-          reporting: 'conversation',
           requestId: expect.any(String),
         },
       });
@@ -248,6 +276,10 @@ describe('session schedules', () => {
           human
         )
       ).toMatchObject({ ok: true, created: false });
+      expect(pending()).toEqual([{ scheduleId: row.id, runAt: next }]);
+      const byId = { scheduleId: row.id };
+      expect(await call('schedule.session.pause', byId, human)).toMatchObject({ ok: true });
+      expect(await call('schedule.session.resume', byId, human)).toMatchObject({ ok: true });
       expect(pending()).toEqual([{ scheduleId: row.id, runAt: next }]);
       expect(scheduler.repo.listRuns(row.id, 5)).toHaveLength(1);
     } finally {
@@ -473,123 +505,6 @@ describe('session schedules', () => {
     });
   });
 
-  const runNow = 'schedule.reminder.run';
-  function upcoming(cadence: Parameters<SessionScheduler['create']>[0]['cadence'] = hourly) {
-    const conversation = crypto.randomUUID();
-    reserveNeoConversation(db, conversation, Date.now());
-    const owner = 'neo:' + conversation;
-    const row = scheduler.create({
-      sourceKind: 'direct_reminder',
-      sourceId: 'manual',
-      target: { adapter: 'hyperneo', id: owner },
-      createdBySession: owner,
-      note: 'Review notes',
-      cadence,
-      nudgeEvery: 1,
-    });
-    const revision = {
-      scheduleId: row.id,
-      updatedAt: row.updatedAt,
-      pendingJobId: row.pendingJobId!,
-    };
-    return { row, revision, confirmed: { ...revision, confirmPeriodAt: row.nextRunAt! } };
-  }
-
-  test('running now settles the displayed slot exactly once without shifting the next one', async () => {
-    const { row, revision, confirmed } = upcoming();
-    expect(await call(runNow, revision, human)).toEqual({
-      ok: true,
-      recorded: false,
-      periodAt: row.nextRunAt,
-    });
-    expect(scheduler.repo.listRuns(row.id, 10)).toHaveLength(0);
-    expect(await call(runNow, confirmed, neo)).toMatchObject({ ok: false });
-    expect(await call(runNow, { ...confirmed, updatedAt: 0 }, human)).toMatchObject({ ok: false });
-    expect(await call(runNow, { ...confirmed, confirmPeriodAt: 1 }, human)).toMatchObject({
-      ok: false,
-    });
-    const results = await Promise.all([
-      call(runNow, confirmed, human),
-      call(runNow, confirmed, human),
-    ]);
-    expect(results.filter((result) => (result as { recorded?: boolean }).recorded)).toHaveLength(1);
-    expect(jobs.getJob(revision.pendingJobId)).toBeNull();
-    expect(pending()).toEqual([{ scheduleId: row.id, runAt: row.nextRunAt! + hourly.everyMs }]);
-    const runs = scheduler.repo.listRuns(row.id, 10);
-    expect(runs).toHaveLength(1);
-    expect(runs[0]).toMatchObject({ periodAt: row.nextRunAt, outcome: 'fired' });
-    expect(runs[0].firedAt).toBeLessThan(row.nextRunAt!);
-    expect(db.prepare('SELECT publication_id FROM neo_publications').all()).toEqual([
-      { publication_id: runs[0].messageId },
-    ]);
-    expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
-  });
-  test('a one-time reminder run in advance is finished', async () => {
-    const { row, confirmed } = upcoming({ kind: 'once', at: Date.now() + 600000 });
-    expect(await call(runNow, confirmed, human)).toMatchObject({ ok: true, recorded: true });
-    expect(scheduler.repo.get(row.id)?.status).toBe('done');
-    expect(pending()).toHaveLength(0);
-  });
-  test('resuming a daily reminder cannot reopen tomorrow after running it early', async () => {
-    const hour = (new Date().getUTCHours() + 2) % 24;
-    const { row, confirmed } = upcoming({
-      kind: 'cron',
-      cron: '0 ' + hour + ' * * *',
-      timezone: 'UTC',
-    });
-    const byId = { scheduleId: row.id };
-    expect(await call(runNow, confirmed, human)).toMatchObject({ ok: true, recorded: true });
-    expect(await call('schedule.session.pause', byId, human)).toMatchObject({ ok: true });
-    expect(await call('schedule.session.resume', byId, human)).toMatchObject({ ok: true });
-    expect(pending()).toEqual([{ scheduleId: row.id, runAt: row.nextRunAt! + 86400000 }]);
-  });
-  test('edits cannot reopen a slot that was already recorded early', async () => {
-    const cadence = { kind: 'cron' as const, cron: '0 0 * * *', timezone: 'UTC' };
-    const { row, confirmed } = upcoming(cadence);
-    expect(await call(runNow, confirmed, human)).toMatchObject({ recorded: true });
-    const current = scheduler.repo.get(row.id)!;
-    const edit = {
-      scheduleId: row.id,
-      updatedAt: current.updatedAt,
-      pendingJobId: current.pendingJobId,
-    };
-    const change = (rule: unknown) =>
-      call(
-        preview,
-        {
-          ...draft,
-          owner: row.createdBySession,
-          timezone: 'UTC',
-          cadence: rule,
-          edit,
-        },
-        human
-      );
-    expect(await change({ kind: 'once', at: row.nextRunAt })).toMatchObject({ ok: false });
-    const next = row.nextRunAt! + 3600000;
-    expect(await change({ ...cadence, cron: '0 0,1 * * *' })).toMatchObject({
-      ok: true,
-      preview: { dates: [next, row.nextRunAt! + 86400000] },
-    });
-    const later = (await change({ ...cadence, cron: '0 1 * * *' })) as { preview: unknown };
-    const save = { preview: later.preview, confirmRecurring: true };
-    expect(await call('schedule.reminder.save', save, human)).toMatchObject({ ok: true });
-    const byId = { scheduleId: row.id };
-    expect(await call('schedule.session.pause', byId, human)).toMatchObject({ ok: true });
-    expect(await call('schedule.session.resume', byId, human)).toMatchObject({ ok: true });
-    expect(pending()).toEqual([{ scheduleId: row.id, runAt: next + 86400000 }]);
-  });
-  test('a claim or an owner change invalidates the confirmation', async () => {
-    const { row, confirmed } = upcoming();
-    jobs.reschedulePending(confirmed.pendingJobId, Date.now() - 1);
-    expect(jobs.dequeue(SESSION_SCHEDULE_FIRE)).toHaveLength(1);
-    expect(await call(runNow, confirmed, human)).toMatchObject({ ok: false });
-    db.exec('DELETE FROM neo_conversation');
-    reserveNeoConversation(db, 'other', Date.now());
-    expect(await call(runNow, confirmed, human)).toMatchObject({ ok: false });
-    expect(scheduler.repo.listRuns(row.id, 1)).toHaveLength(0);
-    expect(db.prepare('SELECT publication_id FROM neo_publications').all()).toHaveLength(0);
-  });
   const endReminder = 'schedule.reminder.end';
   const revision = (row: { id: string; updatedAt: number; pendingJobId: string | null }) => ({
     scheduleId: row.id,

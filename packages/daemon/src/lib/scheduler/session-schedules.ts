@@ -14,7 +14,12 @@ import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { isValidCronExpression } from './cron-utils.ts';
-import { MIN_EVERY_MS, nextScheduleRun, requireNextRun } from './session-schedule-cadence.ts';
+import {
+  isOwnerPlan,
+  MIN_EVERY_MS,
+  nextScheduleRun,
+  requireNextRun,
+} from './session-schedule-cadence.ts';
 import { decideWaitProbe } from '../neo/wait-probe.ts';
 import type { ScheduleFireDeps } from './session-schedule-fire.ts';
 import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
@@ -240,9 +245,7 @@ export class SessionScheduler {
       const dueAt = schedule.nextRunAt ?? now;
       const runAt = Math.max(dueAt, now);
       const nextRunAt =
-        schedule.sourceKind === 'reminder' || schedule.sourceKind === 'direct_reminder'
-          ? dueAt
-          : runAt;
+        schedule.sourceKind === 'reminder' || isOwnerPlan(schedule.sourceKind) ? dueAt : runAt;
       const jobId = this.enqueue(schedule.id, runAt);
       if (this.repo.setPending(schedule.id, schedule.pendingJobId, jobId, nextRunAt)) recovered++;
       else this.jobQueue.deleteJob(jobId);

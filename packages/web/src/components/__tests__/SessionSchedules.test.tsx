@@ -121,12 +121,11 @@ describe('SessionSchedules', () => {
         daily ? '09:15' : '2035-06-01T09:30'
       );
       fireEvent.input(field, { target: { value: 'Updated' } });
-      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-      const save = await screen.findByRole('button', { name: 'Save changes' });
+      if (daily) fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+      await waitFor(() => expect(saves).toHaveLength(1));
       expect(issued).toMatchObject({ owner: 'neo:current', note: 'Updated', cadence, edit });
-      fireEvent.click(save);
       await waitFor(() => expect(saves).toEqual([{ preview: issued, confirmRecurring: daily }]));
-      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     }
   );
 
@@ -148,12 +147,71 @@ describe('SessionSchedules', () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
     fireEvent.click(await screen.findByRole('button', { name: 'Edit reminder' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByRole('alert')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Save changes' })).toBeNull();
+    expect(request.mock.calls.some(([, op]) => op.name === 'schedule.reminder.save')).toBe(false);
   });
+  it('requires explicit confirmation even for a single scheduled task', async () => {
+    const saves: unknown[] = [];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: [] };
+      if (name === 'schedule.reminder.preview')
+        return { ok: true, preview: { ...input, title: 'Write report', dates: [1000] } };
+      saves.push(input);
+      return { ok: true, created: false, schedule: row };
+    });
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
+    fireEvent.click(screen.getByLabelText('Task'));
+    fireEvent.input(screen.getByLabelText('Task instructions'), {
+      target: { value: 'Write report' },
+    });
+    fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+    const save = await screen.findByRole('button', { name: 'Schedule task' });
+    expect(saves).toHaveLength(0);
+    fireEvent.click(save);
+    await waitFor(() =>
+      expect(saves).toMatchObject([
+        { preview: { task: true }, confirmTask: true, confirmRecurring: false },
+      ])
+    );
+  });
+
+  it('opens the Matter and shows triggers that did not create a Todo', async () => {
+    rows = [
+      {
+        ...row,
+        sourceKind: 'scheduled_task',
+        matterId: 'scheduled-matter',
+        lastOutcome: 'fired',
+        lastSkipReason: null,
+      },
+    ];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, schedules: rows };
+      if (name !== 'schedule.session.runs') throw new Error(name);
+      expect(input).toEqual({ scheduleId: row.id, unfiredOnly: true });
+      return {
+        ok: true,
+        runs: [
+          { firedAt: row.lastRunAt, dueAt: row.lastRunAt, outcome: 'failed', skipReason: null },
+        ],
+      };
+    });
+    const onMatter = vi.fn();
+    render(<SessionSchedules sessionId="neo:root" inline onMatter={onMatter} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Ship guide' }));
+    expect(onMatter).toHaveBeenCalledWith('scheduled-matter');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule details for Ship guide' }));
+    expect(screen.getByText('Triggered')).toBeTruthy();
+    const history = await screen.findByRole('region', { name: 'Triggers without a Todo' });
+    expect(await within(history).findByText('Failed')).toBeTruthy();
+    expect(within(history).queryByText('Triggered')).toBeNull();
+  });
+
   it.each([false, true])(
-    'previews before saving and retries the same issued reminder (daily=%s)',
+    'only asks for daily confirmation and retries the same issued reminder (daily=%s)',
     async (daily) => {
       const saves: unknown[] = [];
       let issued: unknown;
@@ -176,15 +234,19 @@ describe('SessionSchedules', () => {
         throw new Error(name);
       });
       render(<SessionSchedules sessionId="neo:current" inline />);
-      fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+      fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
       fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
       if (daily) fireEvent.click(screen.getByLabelText('Daily'));
       fireEvent.input(screen.getByLabelText('When'), {
         target: { value: daily ? '09:15' : '2035-06-01T09:15' },
       });
-      fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
+      if (daily) fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
       const name = daily ? 'Save daily reminder' : 'Save reminder';
       const save = await screen.findByRole('button', { name });
+      if (!daily) {
+        fireEvent.click(save);
+        await screen.findByRole('alert');
+      }
       expect(issued).toMatchObject({
         owner: 'neo:current',
         note: 'Call home',
@@ -198,20 +260,22 @@ describe('SessionSchedules', () => {
       });
       expect(save.hasAttribute('disabled')).toBe(true);
       fireEvent.submit(save.closest('form')!);
-      expect(saves).toHaveLength(0);
+      expect(saves).toHaveLength(daily ? 0 : 1);
       act(() => {
         connectionState.value = 'connected';
       });
       await waitFor(() => expect(save.hasAttribute('disabled')).toBe(false));
+      if (daily) {
+        fireEvent.click(save);
+        await screen.findByRole('alert');
+      }
       fireEvent.click(save);
-      await screen.findByRole('alert');
-      fireEvent.click(save);
-      await screen.findByRole('button', { name: 'New reminder' });
+      await screen.findByRole('button', { name: 'New reminder or task' });
       expect(saves).toEqual(Array(2).fill({ preview: issued, confirmRecurring: daily }));
     }
   );
 
-  it('undo ends only the newly saved revision and stays disabled offline', async () => {
+  it('refreshes the list after saving and uses End reminder to stop it', async () => {
     const saved = {
       ...row,
       sourceKind: 'direct_reminder',
@@ -236,24 +300,18 @@ describe('SessionSchedules', () => {
       throw new Error(name);
     });
     render(<SessionSchedules sessionId="neo:current" inline />);
-    fireEvent.click(await screen.findByRole('button', { name: 'New reminder' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
     fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
     fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Preview' }));
-    fireEvent.click(await screen.findByRole('button', { name: 'Save reminder' }));
-    const undo = await screen.findByRole('button', { name: 'Undo' });
-    act(() => {
-      connectionState.value = 'disconnected';
-    });
-    expect(undo.hasAttribute('disabled')).toBe(true);
-    fireEvent.click(undo);
-    expect(ends).toEqual([]);
-    act(() => {
-      connectionState.value = 'connected';
-    });
-    await waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
-    fireEvent.click(undo);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Save reminder' }));
+    await screen.findByText('Call home');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Run history for Call home' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End reminder' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(ends).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End reminder' }));
+    await screen.findByRole('button', { name: 'Finished · 1' });
     expect(ends).toEqual([
       { scheduleId: saved.id, updatedAt: saved.updatedAt, pendingJobId: saved.pendingJobId },
     ]);
@@ -262,7 +320,7 @@ describe('SessionSchedules', () => {
   it('keeps target-only lists read-only for reminder creation', async () => {
     render(<SessionSchedules sessionId="neo:current" inline />);
     await open();
-    expect(screen.queryByRole('button', { name: 'New reminder' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'New reminder or task' })).toBeNull();
   });
 
   it.each([true, false])(
@@ -328,21 +386,7 @@ describe('SessionSchedules', () => {
     ).toHaveLength(1);
   });
 
-  it('resets the following midnight when tomorrow starts with a clock gap', async () => {
-    vi.stubEnv('TZ', 'America/Santiago');
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2024, 8, 7, 12).getTime());
-    try {
-      rows = [{ ...row, lastOutcome: null, nextRunAt: new Date(2024, 8, 9, 0, 30).getTime() }];
-      render(<SessionSchedules sessionId="root" inline />);
-      await open();
-      expect(screen.getByRole('heading', { name: 'Later · 1' })).toBeTruthy();
-    } finally {
-      clock.mockRestore();
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('keeps unresolved outcomes visible and folds settled groups in local day order', async () => {
+  it('shares three status groups and orders upcoming schedules by their next run', async () => {
     const day = new Date(2026, 2, 8);
     const clock = vi.spyOn(Date, 'now').mockReturnValue(day.getTime());
     const make = (id: string, date: number, hour: number): SessionScheduleView => ({
@@ -359,31 +403,33 @@ describe('SessionSchedules', () => {
         make('Next week', 15, 9),
         make('Morning', 8, 9),
         make('Midnight', 9, 0),
-        { ...row, id: 'waiting' },
+        { ...make('Waiting', 7, 9), id: 'waiting', lastOutcome: 'skipped_busy' },
         { ...make('Settled', 7, 9), status: 'done', lastOutcome: 'fired' },
         {
           ...make('Unconfirmed', 7, 9),
           status: 'done',
           lastOutcome: 'skipped_delivery_unconfirmed',
+          lastSkipReason: 'delivery_unconfirmed',
         },
         { ...make('On hold', 7, 9), status: 'paused' },
       ];
       const { container } = render(<SessionSchedules sessionId="root" inline />);
-      await open();
+      await screen.findByText('Morning');
       const visible = () =>
         Array.from(container.querySelectorAll('[data-schedule]'), (el) =>
           el.getAttribute('data-schedule')
         );
       expect(visible()).toEqual([
-        'Unconfirmed',
         'waiting',
         'Morning',
         'Afternoon',
         'Midnight',
         'Next week',
+        'Settled',
+        'Unconfirmed',
       ]);
-      expect(screen.getByRole('heading', { name: 'Today · 2' })).toBeTruthy();
-      expect(screen.getByRole('heading', { name: 'Tomorrow · 1' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Upcoming · 5' })).toBeTruthy();
+      expect(screen.getByText(/Skipped · Delivery unconfirmed/i)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Run history for Unconfirmed' }));
       await screen.findByRole('region', { name: 'Run history' });
       rows = rows.map((item) =>
@@ -391,13 +437,13 @@ describe('SessionSchedules', () => {
       );
       fireEvent(window, new Event('focus'));
       await screen.findByText('Updated');
-      expect(screen.queryByText('Settled')).toBeNull();
+      expect(screen.getByText('Settled')).toBeTruthy();
       const paused = screen.getByRole('button', { name: 'Paused · 1' });
       fireEvent.click(paused);
-      expect(visible().at(-1)).toBe('On hold');
+      expect(visible()).toContain('On hold');
       fireEvent.click(paused);
-      fireEvent.click(screen.getByRole('button', { name: 'Finished · 1' }));
-      expect(visible().at(-1)).toBe('Settled');
+      fireEvent.click(screen.getByRole('button', { name: 'Finished · 2' }));
+      expect(visible()).not.toContain('Settled');
     } finally {
       clock.mockRestore();
     }
@@ -410,7 +456,8 @@ describe('SessionSchedules', () => {
       name: 'schedule.session.list',
       input: { target: { adapter: 'hyperneo', id: 'root' } },
     });
-    expect(screen.getByText('Hourly')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Upcoming · 1' })).toBeTruthy();
+    expect(screen.getByText('Work · Hourly')).toBeTruthy();
     expect(screen.queryByText(/Nudge/)).toBeNull();
     expect(screen.getByText(/Skipped · Session busy/)).toBeTruthy();
     expect([...container.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
@@ -444,35 +491,11 @@ describe('SessionSchedules', () => {
     expect(summary.textContent).toContain('Recorded in chat');
     fireEvent.click(summary);
     const history = await screen.findByRole('region', { name: 'Run history' });
-    fireEvent.click(await within(history).findByRole('button', { name: /Recorded in chat/ }));
-    expect(history.textContent).toContain('Session busy');
+    expect(await within(history).findByText(/Session busy/)).toBeTruthy();
+    expect(within(history).getByText('Recorded in chat')).toBeTruthy();
     expect(screen.queryByText(/Delivered/)).toBeNull();
   });
-  it('shows exact and bounded missed counts only for runs that recorded them', async () => {
-    const at = row.lastRunAt!;
-    const fired = { dueAt: at, outcome: 'fired', skipReason: null };
-    request
-      .mockResolvedValueOnce({
-        ok: true,
-        scope: 'owner',
-        schedules: [{ ...row, sourceKind: 'direct_reminder' }],
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        runs: [
-          { ...fired, firedAt: at + 300000, missed: { count: 3, atLeast: false } },
-          { ...fired, firedAt: at + 200000, missed: { count: 100, atLeast: true } },
-          { ...fired, firedAt: at + 100000 },
-        ],
-      });
-    render(<SessionSchedules sessionId="root" inline />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
-    const history = await screen.findByRole('region', { name: 'Run history' });
-    expect(await within(history).findByText('Missed runs · 3')).toBeTruthy();
-    expect(within(history).getByText('Missed runs · 100+')).toBeTruthy();
-    expect(within(history).getAllByText(/Missed runs/)).toHaveLength(2);
-  });
-  it('folds only attempts with the same recorded period under the newest result', async () => {
+  it('shows all attempts in one list and keeps the original due time', async () => {
     const at = 1792576800000;
     const retry = at + 60000;
     const busy = { firedAt: at, dueAt: at, outcome: 'skipped_busy', skipReason: 'busy' };
@@ -492,21 +515,15 @@ describe('SessionSchedules', () => {
     render(<SessionSchedules sessionId="root" inline />);
     fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
     const history = await screen.findByRole('region', { name: 'Run history' });
-    await waitFor(() => expect(history.querySelector('button[aria-expanded]')).toBeTruthy());
-    expect(history.querySelector('ol')!.children).toHaveLength(4);
-    expect(history.querySelectorAll('button[aria-expanded]')).toHaveLength(1);
-    const summary = history.querySelector('button[aria-expanded]')!;
-    expect(summary.getAttribute('aria-expanded')).toBe('false');
-    expect(history.querySelector('ol ol')).toBeNull();
-    expect(summary.textContent).toContain('Delivered');
-    expect(summary.textContent).not.toContain('Session busy');
-    expect([...summary.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
+    await within(history).findByText('Delivered');
+    const attempts = within(history).getAllByRole('listitem');
+    expect(attempts).toHaveLength(5);
+    expect(within(history).getAllByText(/Session busy/)).toHaveLength(4);
+    expect(history.querySelector('button[aria-expanded]')).toBeNull();
+    expect([...attempts[0]!.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
       new Date(retry).toISOString(),
       new Date(at).toISOString(),
     ]);
-    fireEvent.click(summary);
-    expect(summary.getAttribute('aria-expanded')).toBe('true');
-    expect(history.querySelector('ol ol')!.textContent).toContain('Session busy');
   });
 
   it('discards end confirmation on disconnect', async () => {
@@ -742,9 +759,11 @@ describe('SessionSchedules', () => {
     ];
     render(<SessionSchedules sessionId="root" />);
     await screen.findByText('Check release');
-    expect(screen.getByText('0 9 * * * · Asia/Shanghai')).toBeTruthy();
+    expect(screen.getByText('Daily 9:00 AM · Asia/Shanghai')).toBeTruthy();
     expect(screen.getByText('Source unavailable')).toBeTruthy();
     expect(screen.getByText(/Session closed/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finished · 1' })).toBeTruthy();
+    expect(screen.queryByText('Finished', { exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });
   it('shows a one-shot time once unless the retry differs from the original slot', async () => {
@@ -768,7 +787,8 @@ describe('SessionSchedules', () => {
     ];
     render(<SessionSchedules sessionId="root" />);
     await screen.findByText('Call the venue');
-    expect(screen.getByText(/^Once:/)).toBeTruthy();
+    expect(screen.getByText('Once')).toBeTruthy();
+    expect(screen.getByText('Next run')).toBeTruthy();
   });
   it.each([
     ['en', 'Daily limit reached'],
@@ -893,31 +913,33 @@ describe('SessionSchedules', () => {
     expect(screen.getByRole('button', { name: '暂停', hidden: true })).toBeTruthy();
   });
   it.each([
-    ['05 9 * * *', 'Daily 9:05 AM'],
-    ['15 17 * * 1-5', 'Mon–Fri 5:15 PM'],
-    ['0 9 * * 1,3', 'Custom schedule'],
-    ['0 24 * * *', 'Custom schedule'],
-  ])('keeps the raw calendar rule %s inside the details', async (cron, label) => {
-    rows = [{ ...row, cadence: { kind: 'cron', cron, timezone: 'Asia/Tokyo' } }];
-    render(<SessionSchedules sessionId="root" inline />);
-    await screen.findByText('Ship guide');
-    expect(document.body.textContent).toContain(label + ' · Asia/Tokyo');
-    const local = new Intl.DateTimeFormat('en', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    });
-    expect(screen.getByText(local.format(row.nextRunAt!))).toBeTruthy();
-    expect(screen.getByText(local.format(row.lastRunAt!))).toBeTruthy();
-    expect(document.body.textContent).not.toContain(cron);
-    const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
-    fireEvent.click(details);
-    expect(await screen.findByText(cron)).toBeTruthy();
-    fireEvent.click(details);
-    expect(document.body.textContent).not.toContain(cron);
-  });
+    ['05 9 * * *', 'Daily 9:05 AM', false],
+    ['15 17 * * 1-5', 'Mon–Fri 5:15 PM', false],
+    ['0 9 * * 1,3', 'Custom schedule', true],
+    ['0 24 * * *', 'Custom schedule', true],
+  ])(
+    'shows the raw rule for %s only when the calendar label is generic',
+    async (cron, label, custom) => {
+      rows = [{ ...row, cadence: { kind: 'cron', cron, timezone: 'Asia/Tokyo' } }];
+      render(<SessionSchedules sessionId="root" inline />);
+      await screen.findByText('Ship guide');
+      expect(document.body.textContent).toContain(label + ' · Asia/Tokyo');
+      const local = new Intl.DateTimeFormat('en', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      });
+      expect(screen.getByText(local.format(row.nextRunAt!))).toBeTruthy();
+      expect(screen.getByText(local.format(row.lastRunAt!))).toBeTruthy();
+      expect(document.body.textContent).not.toContain(cron);
+      const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
+      fireEvent.click(details);
+      await screen.findByRole('region', { name: 'Run history' });
+      expect(screen.queryByText(cron)?.textContent ?? null).toBe(custom ? cron : null);
+    }
+  );
 
   it('builds date formatters once for a long list instead of once per row', async () => {
     rows = Array.from({ length: 200 }, (_, index) => ({

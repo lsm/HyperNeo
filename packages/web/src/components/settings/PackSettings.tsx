@@ -4,8 +4,7 @@ import type { NeoPackSetting } from '@hyperneo/shared/types/neo-snapshot';
 import { connectionManager } from '../../lib/connection-manager';
 import { invokeOperation } from '../../lib/operations.ts';
 import { locale } from '../../lib/i18n/index.ts';
-import { CodingPackSettings } from './CodingPackSettings.tsx';
-import { GitHubPollingSettings } from './GitHubPollingSettings.tsx';
+import { SettingsGroup, SettingsRow, SettingsSection } from './SettingsSection.tsx';
 import { useNeoLanguageSetting } from '../../neo/useNeoLanguageSetting.ts';
 
 type Label = readonly [string, string];
@@ -76,54 +75,51 @@ function EnumPackSettings({ pack, title }: { pack: string; title: Label }) {
     }
   }
   return (
-    <section
-      aria-label={text(title)}
-      class="space-y-4 rounded-xl border border-line bg-surface p-4"
-    >
-      <h4 class="text-[13px] font-semibold text-fg">{text(title)}</h4>
-      <p class="text-xs text-fg-faint">
-        {text([
-          'Neo and every worker follow these when they sign in, fill forms, pay or commit on your behalf. Only you can change them.',
-          'Neo 和所有工作会话在替你登录、填表、付款或作出承诺时都遵循这些设置，仅由你修改。',
+    <section aria-label={text(title)}>
+      <SettingsSection
+        title={text(title)}
+        description={text([
+          'Choose what the user does and what Neo does. This also covers the workers Neo starts. If a setting has not been changed, Neo may check with the user the first time it matters.',
+          '选择哪些事由用户自己做，哪些交给 Neo。Neo 派出的工作会话也按这里的设置做。没改过的项目，第一次用到时 Neo 可能会先问用户。',
         ])}
-      </p>
-      {error && (
-        <p role="alert" class="text-xs text-danger">
-          {error}
-        </p>
-      )}
-      {rows === null ? (
-        <p>{text(['Loading…', '加载中…'])}</p>
-      ) : (
-        Object.entries(fields).map(([key, field]) => (
-          <label key={key} class="block space-y-1">
-            <span class="text-sm font-medium text-fg">
-              {field.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
-            </span>
-            <span class="block text-xs text-fg-faint">
-              {text(values[key] === undefined ? ['Default', '默认'] : ['Saved', '已保存'])}
-            </span>
-            <select
-              aria-label={field.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
-              class="st-select w-full"
-              disabled={saving}
-              value={String(values[key] ?? '')}
-              onChange={(event) => void save(key, event.currentTarget.value)}
-            >
-              <option value="" disabled>
-                {Object.values(field.valueLabels)[0]
-                  ? `${text(['Default', '默认'])}: ${Object.values(field.valueLabels)[0][locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}`
-                  : text(['Not set', '未设置'])}
-              </option>
-              {Object.entries(field.valueLabels).map(([value, label]) => (
-                <option key={value} value={value}>
-                  {label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
-                </option>
-              ))}
-            </select>
-          </label>
-        ))
-      )}
+      >
+        {error && (
+          <p role="alert" class="px-1 text-xs text-danger">
+            {error}
+          </p>
+        )}
+        {rows === null ? (
+          <p class="px-1 text-xs text-fg-faint">{text(['Loading…', '加载中…'])}</p>
+        ) : (
+          <SettingsGroup>
+            {Object.entries(fields).map(([key, field]) => (
+              <SettingsRow
+                key={key}
+                label={field.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
+              >
+                <select
+                  aria-label={field.label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
+                  class="st-select"
+                  disabled={saving}
+                  value={String(values[key] ?? Object.keys(field.valueLabels)[0] ?? '')}
+                  onChange={(event) => void save(key, event.currentTarget.value)}
+                >
+                  {Object.keys(field.valueLabels).length === 0 && (
+                    <option value="" disabled>
+                      {text(['Not set', '未设置'])}
+                    </option>
+                  )}
+                  {Object.entries(field.valueLabels).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label[locale.value === 'zh-Hans' ? 'zh-Hans' : 'en']}
+                    </option>
+                  ))}
+                </select>
+              </SettingsRow>
+            ))}
+          </SettingsGroup>
+        )}
+      </SettingsSection>
     </section>
   );
 }
@@ -131,16 +127,9 @@ function EnumPackSettings({ pack, title }: { pack: string; title: Label }) {
 export function DelegationSettings() {
   useNeoLanguageSetting();
   return (
-    <EnumPackSettings pack="delegation" title={['What Neo may do for you', 'Neo 可以替你做什么']} />
-  );
-}
-
-export function PackSettings() {
-  useNeoLanguageSetting();
-  return (
-    <div class="space-y-4">
-      <CodingPackSettings />
-      <GitHubPollingSettings />
-    </div>
+    <EnumPackSettings
+      pack="delegation"
+      title={['What Neo may do for the user', 'Neo 可以替用户做什么']}
+    />
   );
 }

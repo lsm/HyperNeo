@@ -32,7 +32,8 @@ try {
   await page.goto(`${base}/pair#${browserCode}`);
   await page.getByRole('button', { name: 'Pair this browser' }).click();
   await page.getByText('This browser is paired.').waitFor();
-  await page.goto(`${base}/settings?tab=remote-daemons`);
+  await page.goto(`${base}/settings?tab=devices`);
+  await page.getByRole('button', { name: 'Attach daemon', exact: true }).click();
   await page.getByLabel('Name', { exact: true }).fill('synthetic');
   await page.getByLabel('Address', { exact: true }).fill(`ws://127.0.0.1:${remotePort}/ws`);
   await page.getByLabel('Pairing code (optional)').fill('wrong-code');
@@ -53,7 +54,7 @@ try {
   await page.getByLabel('Pairing code (optional)').fill(remoteCode);
   await page.getByRole('button', { name: 'Attach', exact: true }).click();
   await page.getByText('daemon:synthetic::session:<sessionId>').waitFor();
-  assert.equal(await page.getByLabel('Pairing code (optional)').inputValue(), '');
+  assert.equal(await page.getByLabel('Pairing code (optional)').count(), 0);
   console.log('PASS: wrong code refused visibly; valid code attached and cleared at 1280 and 390 widths');
   await page.getByText(`Attached 'synthetic'. ${guidance}`, { exact: true }).waitFor({ timeout: 5000 });
   await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', 'paired-daemon-guidance.png') });
@@ -67,7 +68,7 @@ try {
 
   const attachedUrl = `ws://127.0.0.1:${remotePort}/ws`;
   const updatedUrl = `${attachedUrl}?address=updated`;
-  const dialog = page.getByRole('dialog', { name: 'Edit remote daemon' });
+  const editor = page.getByRole('region', { name: 'Edit remote daemon' });
   const remoteDevices = () => JSON.parse(rpc(remotePort, 'remote', 'device.list', {}))
     .reply.devices.filter(({ kind }) => kind === 'daemon');
   const pairedDevices = remoteDevices();
@@ -78,20 +79,21 @@ try {
     await edit.scrollIntoViewIfNeeded();
     await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', `remote-daemon-list-${width}.png`) });
     await edit.click();
-    await dialog.waitFor();
-    assert.equal(await dialog.getByLabel('Name', { exact: true }).inputValue(), 'synthetic');
-    assert.equal(await dialog.getByLabel('Address', { exact: true }).inputValue(), attachedUrl);
-    assert.equal(await dialog.getByRole('textbox').count(), 2);
+    await editor.waitFor();
+    assert.equal(await page.getByRole('dialog').count(), 0, 'Editing stays inline in the Settings page');
+    assert.equal(await editor.getByLabel('Name', { exact: true }).inputValue(), 'synthetic');
+    assert.equal(await editor.getByLabel('Address', { exact: true }).inputValue(), attachedUrl);
+    assert.equal(await editor.getByRole('textbox').count(), 2);
     await page.screenshot({ animations: 'disabled', path: join(run, 'local', 'evidence', `remote-daemon-edit-${width}.png`) });
     if (width !== 1280) {
-      await dialog.getByRole('button', { name: 'Cancel' }).click();
-      await dialog.waitFor({ state: 'hidden' });
+      await editor.getByRole('button', { name: 'Cancel' }).click();
+      await editor.waitFor({ state: 'hidden' });
     }
   }
-  await dialog.getByLabel('Name', { exact: true }).fill('Renamed daemon');
-  await dialog.getByLabel('Address', { exact: true }).fill(updatedUrl);
-  await dialog.getByRole('button', { name: 'Save' }).click();
-  await dialog.waitFor({ state: 'hidden' });
+  await editor.getByLabel('Name', { exact: true }).fill('Renamed daemon');
+  await editor.getByLabel('Address', { exact: true }).fill(updatedUrl);
+  await editor.getByRole('button', { name: 'Save' }).click();
+  await editor.waitFor({ state: 'hidden' });
   await page.getByText('Renamed daemon', { exact: true }).waitFor();
   await page.reload();
   await page.getByText('Renamed daemon', { exact: true }).waitFor();

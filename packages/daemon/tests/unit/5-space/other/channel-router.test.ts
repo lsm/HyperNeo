@@ -3,12 +3,15 @@ import type { SpaceWorkflow, WorkflowChannel } from '@hyperneo/shared';
 import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-bus.ts';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
-import { ActivationError, ChannelRouter } from '../../../../src/lib/messaging/channel-router.ts';
+import {
+  ActivationError,
+  ChannelRouter,
+} from '../../../../../space/src/messaging/channel-router.ts';
 import {
   MissingWorkflowAgentError,
   PermanentSpawnError,
-} from '../../../../src/lib/workflows/node-execution-validation.ts';
-import { ChannelCycleRepository } from '../../../../src/storage/repositories/channel-cycle-repository.ts';
+} from '../../../../../space/src/workflows/node-execution-validation.ts';
+import { ChannelCycleRepository } from '../../../../../space/src/storage/channel-cycle-repository.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository.ts';

@@ -20,9 +20,6 @@
   "packages/daemon/src/lib/agent/sdk-runtime-check.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/agents/agent-reference.ts": {
-    "db": 4
-  },
   "packages/daemon/src/lib/agents/legacy-long-horizon-migration.ts": {
     "db": 12
   },
@@ -189,9 +186,6 @@
   },
   "packages/daemon/src/lib/mcp/mcp-import-service.ts": {
     "io": 4
-  },
-  "packages/daemon/src/lib/messaging/session-message-delivery.ts": {
-    "db": 2
   },
   "packages/daemon/src/lib/neo/folder.ts": {
     "io": 1
@@ -449,9 +443,6 @@
   "packages/daemon/src/storage/repositories/card-handoff-source.ts": {
     "db": 4
   },
-  "packages/daemon/src/storage/repositories/channel-cycle-repository.ts": {
-    "db": 14
-  },
   "packages/daemon/src/storage/repositories/claude-desktop-bridge-repository.ts": {
     "db": 18
   },
@@ -647,20 +638,11 @@
   "packages/daemon/src/storage/repositories/skill-repository.ts": {
     "db": 8
   },
-  "packages/daemon/src/storage/repositories/space-agent-goal-scope-repository.ts": {
-    "db": 22
-  },
-  "packages/daemon/src/storage/repositories/space-agent-inactivity-repository.ts": {
-    "db": 30
-  },
   "packages/daemon/src/storage/repositories/space-agent-reminder-repository.ts": {
     "db": 20
   },
   "packages/daemon/src/storage/repositories/space-agent-repository.ts": {
     "db": 26
-  },
-  "packages/daemon/src/storage/repositories/space-agent-subscription-repository.ts": {
-    "db": 20
   },
   "packages/daemon/src/storage/repositories/space-agent-template-repository.ts": {
     "db": 20
@@ -674,23 +656,11 @@
   "packages/daemon/src/storage/repositories/space-external-event-sweep-repository.ts": {
     "db": 6
   },
-  "packages/daemon/src/storage/repositories/space-goal-event-repository.ts": {
-    "db": 16
-  },
-  "packages/daemon/src/storage/repositories/space-goal-outcome-notification-repository.ts": {
-    "db": 22
-  },
-  "packages/daemon/src/storage/repositories/space-goal-repository.ts": {
-    "db": 18
-  },
   "packages/daemon/src/storage/repositories/space-long-horizon-agent-repository.ts": {
     "db": 80
   },
   "packages/daemon/src/storage/repositories/space-repository.ts": {
     "db": 52
-  },
-  "packages/daemon/src/storage/repositories/space-session-event-subscription-repository.ts": {
-    "db": 10
   },
   "packages/daemon/src/storage/repositories/space-storage-hooks.ts": {
     "db": 2
@@ -700,9 +670,6 @@
   },
   "packages/daemon/src/storage/repositories/space-workflow-definition-version-repository.ts": {
     "db": 4
-  },
-  "packages/daemon/src/storage/repositories/space-workflow-event-subscription-repository.ts": {
-    "db": 14
   },
   "packages/daemon/src/storage/repositories/space-workflow-repository.ts": {
     "db": 54
@@ -798,6 +765,9 @@
   "packages/daemon/src/storage/work-turns.ts": {
     "db": 8
   },
+  "packages/space/src/agents/agent-reference.ts": {
+    "db": 4
+  },
   "packages/space/src/drivers/space-adapter.ts": {
     "db": 14
   },
@@ -834,6 +804,9 @@
   "packages/space/src/managers/space-manager.ts": {
     "db": 8
   },
+  "packages/space/src/messaging/session-message-delivery.ts": {
+    "db": 2
+  },
   "packages/space/src/rpc/evolution-handlers.ts": {
     "db": 2
   },
@@ -848,6 +821,33 @@
   },
   "packages/space/src/runtime/task-agent-manager.ts": {
     "db": 18
+  },
+  "packages/space/src/storage/channel-cycle-repository.ts": {
+    "db": 14
+  },
+  "packages/space/src/storage/space-agent-goal-scope-repository.ts": {
+    "db": 22
+  },
+  "packages/space/src/storage/space-agent-inactivity-repository.ts": {
+    "db": 30
+  },
+  "packages/space/src/storage/space-agent-subscription-repository.ts": {
+    "db": 20
+  },
+  "packages/space/src/storage/space-goal-event-repository.ts": {
+    "db": 16
+  },
+  "packages/space/src/storage/space-goal-outcome-notification-repository.ts": {
+    "db": 22
+  },
+  "packages/space/src/storage/space-goal-repository.ts": {
+    "db": 18
+  },
+  "packages/space/src/storage/space-session-event-subscription-repository.ts": {
+    "db": 10
+  },
+  "packages/space/src/storage/space-workflow-event-subscription-repository.ts": {
+    "db": 14
   },
   "packages/space/src/tasks/activate-direct-attempt.ts": {
     "db": 2

@@ -19,10 +19,11 @@ A direct voice.transcribe request also succeeds with the full stored URL.
 The two recorded-stream batch fallbacks and the direct voice.transcribe request
 all carry `X-Speech-Priority: interactive`.
 
-Open `/settings?tab=voice`. Save distinct Batch endpoint and Live endpoint URLs,
-reload, and confirm both values. Clear Live endpoint, reload, and confirm it is
-empty while Batch endpoint is preserved. Inspect desktop and mobile widths;
-retain screenshots. The empty-field description must say batch only.
+Open `/settings?tab=voice`. With both speech to text switches on, choose Own
+server in each, enter distinct addresses, press Save in each card, reload, and
+confirm both values. Turn off Transcribe while speaking, reload, and confirm its
+fields are gone while the other card keeps its address. Inspect desktop and
+mobile widths; retain screenshots.
 
 End state: batch.json records exactly three HTTP requests at the configured paths;
 journey 2 records live transcripts; the settings page exposes two independent

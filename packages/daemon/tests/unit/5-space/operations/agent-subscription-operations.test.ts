@@ -6,7 +6,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
-import { SpaceAgentSubscriptionRepository } from '../../../../src/storage/repositories/space-agent-subscription-repository';
+import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';

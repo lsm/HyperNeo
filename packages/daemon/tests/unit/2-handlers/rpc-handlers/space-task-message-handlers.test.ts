@@ -15,7 +15,7 @@ import {
   type TaskAgentManagerInterface,
 } from '../../../../../space/src/rpc/space-task-message-handlers';
 import type { Database } from '../../../../src/storage/database';
-import { ChannelCycleRepository } from '../../../../src/storage/repositories/channel-cycle-repository';
+import { ChannelCycleRepository } from '../../../../../space/src/storage/channel-cycle-repository';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

@@ -9,9 +9,9 @@ import {
 } from '../../../../src/lib/operations/registry.ts';
 import { ScheduleService } from '../../../../src/lib/schedule/schedule-service.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import { SpaceAgentGoalScopeRepository } from '../../../../src/storage/repositories/space-agent-goal-scope-repository.ts';
-import { SpaceGoalEventRepository } from '../../../../src/storage/repositories/space-goal-event-repository.ts';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository.ts';
+import { SpaceAgentGoalScopeRepository } from '../../../../../space/src/storage/space-agent-goal-scope-repository.ts';
+import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository.ts';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';

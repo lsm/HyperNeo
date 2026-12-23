@@ -3953,6 +3953,47 @@ describe('blocked todos', () => {
     expect(told.filter((note) => note.includes('nothing checks it'))).toHaveLength(2);
   });
 
+  test.each(['response', 'empty', 'blocker'] as const)(
+    'settles a worker-response Todo only on an attributed result: %s',
+    async (scenario) => {
+      const h = setup();
+      try {
+        const todo = h.add({ pack: 'core', kind: 'worker_response', params: {} });
+        await h.runner.start(todo.id);
+        const response =
+          scenario === 'blocker'
+            ? 'Blocked (needs_human): Choose an account.'
+            : 'The scheduled report is ready.';
+        h.setStatus({
+          ok: true,
+          value: {
+            status: 'done',
+            lastActivityAt: 2000,
+            inputEvidence:
+              scenario === 'empty'
+                ? { ...observed(response, 2000), exchange: [] }
+                : observed(response, 2000),
+          },
+        });
+        await h.runner.refresh(warn);
+        expect(h.store.getTodo(todo.id)).toMatchObject(
+          scenario === 'response'
+            ? {
+                state: 'done',
+                report: expect.stringContaining(response),
+                evidence: 'The worker returned a response.',
+              }
+            : { state: 'doing' }
+        );
+        expect(h.events.filter(({ kind }) => kind === 'todo.done')).toHaveLength(
+          scenario === 'response' ? 1 : 0
+        );
+      } finally {
+        h.db.close();
+      }
+    }
+  );
+
   test('start refuses an open card and succeeds once the last card closes', async () => {
     const { store, runner, add } = setup();
     const todo = add();

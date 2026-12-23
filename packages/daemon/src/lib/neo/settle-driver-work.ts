@@ -47,7 +47,11 @@ export interface NeoDriverSettleDeps {
   notifyChanged(): void;
   noteUnsettled(work: NeoWork, ref: WorkRef, outcome: OperationOutcome): Promise<void>;
   forgetActivity(workId: string): void;
-  transition(work: NeoWork, settled: DriverSettled): NeoWork | null;
+  transition(
+    work: NeoWork,
+    settled: DriverSettled,
+    live: DriverLive | null
+  ): NeoWork | null | Promise<NeoWork | null>;
   anchorFollow(workId: string, at: number): void;
   returnReport(work: NeoWork): Promise<void>;
 }
@@ -126,13 +130,14 @@ async function noteUnsettledNeoDriverWork(
   if (!plan.settled) await deps.noteUnsettled(work, ref, evidence.outcome);
 }
 
-function transitionSettledNeoDriverWork(
+async function transitionSettledNeoDriverWork(
   deps: NeoDriverSettleDeps,
   work: NeoWork,
-  settled: DriverSettled
-): { work: NeoWork | null } {
+  settled: DriverSettled,
+  plan: NeoDriverSettlePlan
+): Promise<{ work: NeoWork | null }> {
   deps.forgetActivity(work.id);
-  return { work: deps.transition(work, settled) };
+  return { work: await deps.transition(work, settled, plan.live) };
 }
 
 async function returnSettledNeoDriverWork(
@@ -152,7 +157,7 @@ export const settleNeoDriverWork = (superpipe({})('neo.driver-work.settle') as P
   .pipe(recordNeoDriverProgress, ['deps', 'work', 'ref', 'evidence', 'plan'])
   .pipe(noteUnsettledNeoDriverWork, ['deps', 'work', 'ref', 'evidence', 'plan'])
   .pipe(requireNeoDriverSettled, 'plan', 'result:settled')
-  .pipe(transitionSettledNeoDriverWork, ['deps', 'work', 'settled'], 'done')
+  .pipe(transitionSettledNeoDriverWork, ['deps', 'work', 'settled', 'plan'], 'done')
   .pipe(returnSettledNeoDriverWork, ['deps', 'plan', 'done'])
   .endAsync('settled') as (
   deps: NeoDriverSettleDeps,

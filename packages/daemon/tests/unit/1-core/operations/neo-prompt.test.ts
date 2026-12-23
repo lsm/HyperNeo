@@ -131,6 +131,7 @@ describe('root Neo system prompt', () => {
     expect(send).toContain('an explicit queue returns busy while Codex Desktop owns the thread');
     expect(send).toContain('no queue fallback');
     expect(send).toContain('Never retry or queue an uncertain steer.');
+    expect(send).toContain("accepted into Codex's queue but is not guaranteed to run");
   });
   test('tells Neo to bind parallel running work with after: []', () => {
     expect(neoToolDescription('neo.todo.add')).toContain(

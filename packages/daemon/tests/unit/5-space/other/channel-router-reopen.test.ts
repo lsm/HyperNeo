@@ -10,8 +10,8 @@ import {
   ActivationError,
   ARCHIVED_TASK_ERROR_MESSAGE,
   ChannelRouter,
-} from '../../../../src/lib/messaging/channel-router.ts';
-import { ChannelCycleRepository } from '../../../../src/storage/repositories/channel-cycle-repository.ts';
+} from '../../../../../space/src/messaging/channel-router.ts';
+import { ChannelCycleRepository } from '../../../../../space/src/storage/channel-cycle-repository.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';

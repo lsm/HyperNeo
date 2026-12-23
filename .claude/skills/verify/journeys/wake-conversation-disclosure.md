@@ -1,5 +1,7 @@
 # Wake and conversation disclosure controls (#8098)
 
+> Historical proof for builds before the Scheduled list consolidation. The current web UI omits standalone wake disclosures. Use [the current Scheduled journey](neo-conversation-schedules.md) for current builds.
+
 Use shared setup with a fresh synthetic run, its isolated HOME/data, and a free
 port other than 8399. Build the web package before launch, then seed before the
 daemon starts:

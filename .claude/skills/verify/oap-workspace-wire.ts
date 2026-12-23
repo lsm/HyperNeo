@@ -14,7 +14,7 @@ import { decideReopenFailure } from '../../../packages/daemon/src/lib/oxap/oxap-
 import { getSdkStartupGate } from '../../../packages/daemon/src/lib/agent/sdk-startup-gate.ts';
 import { AnthropicToCodexBridgeProvider } from '../../../packages/daemon/src/lib/providers/anthropic-to-codex-bridge-provider.ts';
 import { getProviderRegistry } from '../../../packages/daemon/src/lib/providers/registry.ts';
-import { deliverAgentMessageToTarget, type AgentMessageDeliveryDeps } from '../../../packages/daemon/src/lib/messaging/delivery-pipeline.ts';
+import { deliverAgentMessageToTarget, type AgentMessageDeliveryDeps } from '../../../packages/space/src/messaging/delivery-pipeline.ts';
 import { createLocalSocket, readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
 import { type LiveQueryDeltaEvent, type LiveQuerySnapshotEvent, MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';

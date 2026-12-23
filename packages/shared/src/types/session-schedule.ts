@@ -27,7 +27,10 @@ export interface SessionSchedule {
   updatedAt: number;
 }
 
-export type SessionScheduleView = SessionSchedule & { sourceLabel: string | null };
+export type SessionScheduleView = SessionSchedule & {
+  sourceLabel: string | null;
+  matterId?: string;
+};
 
 export type SessionScheduleListResult =
   { ok: false; reason: string } | { ok: true; scope?: 'owner'; schedules: SessionScheduleView[] };

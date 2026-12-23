@@ -1,8 +1,10 @@
+import { SessionRepository } from './session-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
 import { NeoRepository } from './neo-repository.ts';
 import {
+  isOwnerPlan,
   afterSettledPeriod,
   latestIntervalAt,
   MIN_EVERY_MS,
@@ -18,6 +20,9 @@ import { reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { sessionScheduleProgressReads } from './session-schedule-progress-worker.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
+import { type ScheduledTodoClaim, scheduledMatterId } from '../../lib/scheduler/scheduled-task.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
+import { openScheduledMatter } from './session-schedule-create-write.ts';
 
 const MAX_BACKOFF_MS = 28_800_000;
 
@@ -31,15 +36,17 @@ function nextRunAfter(
 ): number | null {
   const once = schedule.cadence.kind === 'once';
   const settled =
-    outcome === 'fired' || (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
+    outcome === 'fired' ||
+    outcome === 'failed' ||
+    (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, sourceKind } = schedule;
   const anchor =
-    (sourceKind === 'reminder' || sourceKind === 'direct_reminder') && outcome !== 'progress'
+    (sourceKind === 'reminder' || isOwnerPlan(sourceKind)) && outcome !== 'progress'
       ? (latestIntervalAt(schedule, now) ?? now)
       : now;
   const from =
-    sourceKind === 'direct_reminder' && schedule.nextRunAt !== null
+    isOwnerPlan(sourceKind) && schedule.nextRunAt !== null
       ? Math.max(anchor, schedule.nextRunAt)
       : anchor;
   const next = once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, from, schedule.sourceKind);
@@ -132,7 +139,7 @@ export class SessionScheduleRunWriter {
 
   constructor(
     private readonly db: Database,
-    changes?: Pick<ReactiveDatabase, 'notifyChange'>
+    private readonly changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
     this.schedules = new SessionScheduleRepository(db, changes);
     this.jobs = new JobQueueRepository(db);
@@ -142,6 +149,79 @@ export class SessionScheduleRunWriter {
     if (!this.schedules.dispatchCurrent(this.jobs, id, job.id, job.claimToken)) return null;
     return startRun(this.schedules, id, job, now);
   }
+
+  checkTask(
+    { scheduleId, jobId, claimToken }: ScheduledTodoClaim,
+    now: number
+  ):
+    | { outcome: 'superseded' | 'target_gone' }
+    | {
+        schedule: SessionSchedule;
+        owner: string;
+        note: string;
+        dueAt: number;
+      } {
+    const schedule = this.schedules.get(scheduleId);
+    if (
+      !claimToken ||
+      schedule?.sourceKind !== 'scheduled_task' ||
+      !schedule.note ||
+      schedule.nextRunAt === null ||
+      schedule.nextRunAt > now ||
+      !this.schedules.dispatchCurrent(this.jobs, scheduleId, jobId, claimToken)
+    )
+      return { outcome: 'superseded' } as const;
+    const owner = new sessionScheduleProgressReads.Repository(this.db).directOwner();
+    const matter = new NeoMatterRepository(this.db).getMatter(scheduledMatterId(scheduleId));
+    if (!owner || reminderOwner(schedule) !== owner || (matter && matter.sessionId !== owner))
+      return { outcome: 'target_gone' } as const;
+    return { schedule, owner, note: schedule.note, dueAt: schedule.nextRunAt };
+  }
+
+  readonly prepareTask = (superpipe({})('sessionSchedule.prepareTask') as PipelineAPI)
+    .input(['claim', 'now'])
+    .pipe(
+      (claim: ScheduledTodoClaim, now: number) => {
+        const ready = this.checkTask(claim, now);
+        return 'outcome' in ready ? { reason: ready } : { value: ready };
+      },
+      ['claim', 'now'],
+      'result:outcome'
+    )
+    .pipe(
+      ({ schedule, owner, note }: { schedule: SessionSchedule; owner: string; note: string }) => {
+        const matter = openScheduledMatter(this.db, this.changes, schedule, owner, note);
+        const folder = new SessionRepository(this.db).getSession(owner)?.workspacePath?.trim();
+        return { owner, note, folder, reopen: matter.status === 'open' ? null : matter.id };
+      },
+      'outcome',
+      'matter'
+    )
+    .pipe(
+      (
+        {
+          reopen,
+          ...ready
+        }: { owner: string; note: string; folder?: string; reopen: string | null },
+        now: number
+      ) => {
+        if (reopen) {
+          this.db
+            .prepare(
+              "UPDATE neo_matters SET status='open', outcome=NULL, settled_at=NULL, updated_at=? WHERE id=?"
+            )
+            .run(now, reopen);
+          this.changes?.notifyChange('neo_matters');
+        }
+        return ready;
+      },
+      ['matter', 'now'],
+      'outcome'
+    )
+    .end('outcome') as (
+    claim: ScheduledTodoClaim,
+    now: number
+  ) => { outcome: 'superseded' | 'target_gone' } | { owner: string; note: string; folder?: string };
 
   notify(id: string, jobId: string, claimToken: string | null, now: number) {
     const schedule = this.schedules.get(id);
@@ -160,34 +240,6 @@ export class SessionScheduleRunWriter {
       return { outcome: 'target_gone' as const };
     }
     return this.recordNotification(schedule, conversationId, now);
-  }
-
-  runNow(id: string, updatedAt: number, jobId: string, periodAt: number) {
-    const schedule = this.schedules.get(id);
-    const conversationId = new NeoRepository(this.db).readConversationId();
-    const now = Date.now();
-    const job = this.jobs.getJob(jobId);
-    if (
-      !conversationId ||
-      !schedule ||
-      schedule.sourceKind !== 'direct_reminder' ||
-      reminderOwner(schedule) !== 'neo:' + conversationId ||
-      schedule.updatedAt !== updatedAt ||
-      schedule.status !== 'active' ||
-      schedule.pendingJobId !== jobId ||
-      schedule.nextRunAt !== periodAt ||
-      periodAt <= now ||
-      job?.status !== 'pending' ||
-      job.queue !== SESSION_SCHEDULE_FIRE ||
-      job.payload.scheduleId !== id ||
-      job.runAt !== periodAt ||
-      job.claimToken !== null
-    )
-      return null;
-    const due = startRun(this.schedules, id, job, now);
-    if (!due || !this.jobs.deleteJob(jobId))
-      throw new Error('Reminder lost its pending occurrence');
-    return this.recordNotification(due, conversationId, now);
   }
 
   private recordNotification(schedule: SessionSchedule, conversationId: string, now: number) {
@@ -292,10 +344,10 @@ export class SessionScheduleRunWriter {
     const { cadence } = schedule;
     if (reminder && cadence.kind === 'once' && cadence.at <= now && confirmedAt !== cadence.at)
       return { overdueAt: cadence.at };
-    const settled =
-      schedule.sourceKind === 'direct_reminder'
-        ? this.schedules.listRuns(id, 1, 'fired')[0]?.periodAt
-        : undefined;
+    const settled = isOwnerPlan(schedule.sourceKind)
+      ? this.schedules.listRuns(id, 1, schedule.sourceKind === 'scheduled_task' ? null : 'fired')[0]
+          ?.periodAt
+      : undefined;
     const after = afterSettledPeriod(cadence, now, settled);
     const nextRunAt = requireNextRun(cadence, after, schedule.sourceKind);
     const job = this.jobs.enqueue({
@@ -334,8 +386,8 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'finish',
     'progress',
     'remove',
+    'prepareTask',
     'notify',
-    'runNow',
     'pause',
     'endReminder',
     'resume',

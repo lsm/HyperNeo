@@ -15,13 +15,20 @@ type Join = {
   peer_id: string | null;
   signature: string | null;
   device_id: string | null;
+  peer_key: string | null;
+  record: string | null;
+  peer_certificate: string | null;
+  pair_secret: string | null;
 };
 type Draft = Scope & { target: RelayQrTarget; credential: string; psk: string };
 type Pin = Scope & {
   credential: string;
   peerId: string;
   peerKey: string;
-  signature: string;
+  signature?: string;
+  record?: string;
+  peerCertificate?: string;
+  pairSecret?: string;
   deviceInvitation?: boolean;
 };
 type Revocation = Pick<RelayQrPeer, 'host' | 'peerId'>;
@@ -166,11 +173,13 @@ export const readLiveRelayQr = defineDbOp({
   mode: 'read',
   run: (db, { host, now }: Scope) =>
     db
-      .prepare(`SELECT credential_id, psk, peer_id, signature, device_id
+      .prepare(`SELECT credential_id, psk, peer_id, signature, device_id, peer_key,
+      record, peer_certificate, pair_secret
     FROM relay_qr_joins j WHERE relay_host = ? AND (
       EXISTS (SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = j.credential_id
         AND l.expires_at > ?) OR EXISTS (SELECT 1 FROM paired_devices d
-        WHERE d.relay_credential_id = j.credential_id AND d.revoked_at IS NULL))`)
+        WHERE d.revoked_at IS NULL AND (d.relay_credential_id = j.credential_id
+          OR (d.id = j.device_id AND j.record IS NOT NULL))))`)
       .all(host, now) as Join[],
 });
 
@@ -230,51 +239,60 @@ function replaceDevicePin(db: Database, deviceId: string, credential: string) {
     .get(deviceId) as { relay_credential_id: string | null };
   const previous = device.relay_credential_id;
   if (previous === credential) return;
+  const replaced = `credential_id <> ? AND
+    (credential_id = ? OR (device_id = ? AND record IS NOT NULL AND psk IS NULL))`;
   db.prepare('UPDATE paired_devices SET relay_credential_id = ? WHERE id = ?').run(
     credential,
     deviceId
   );
-  if (!previous) return;
   db.prepare(`INSERT OR IGNORE INTO relay_revocations (relay_host, peer_id)
-    SELECT relay_host, peer_id FROM relay_qr_joins WHERE credential_id = ? AND peer_id IS NOT NULL
-  `).run(previous);
-  db.prepare('DELETE FROM relay_qr_joins WHERE credential_id = ?').run(previous);
+    SELECT relay_host, peer_id FROM relay_qr_joins WHERE ${replaced} AND peer_id IS NOT NULL
+  `).run(credential, previous, deviceId);
+  db.prepare(`DELETE FROM relay_qr_joins WHERE ${replaced}`).run(credential, previous, deviceId);
 }
 
 const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
   .input(['db', 'pin'])
   .pipe(
-    (db: Database, { host, credential, peerId, peerKey, signature, now, deviceInvitation }: Pin) =>
+    (db: Database, { host, credential, peerId, peerKey, now, deviceInvitation, ...pair }: Pin) =>
       db.transaction(() => {
+        const signature = pair.signature ?? null;
+        const record = pair.record ?? null;
         db.prepare(`DELETE FROM relay_qr_joins WHERE peer_id = ? AND NOT EXISTS (
       SELECT 1 FROM paired_devices WHERE relay_credential_id = relay_qr_joins.credential_id
       ) AND NOT EXISTS (
       SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = relay_qr_joins.credential_id
       AND l.expires_at > ?)`).run(peerId, now);
         const saved = db
-          .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, signature = ?
+          .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, signature = ?,
+        record = ?, peer_certificate = ?, pair_secret = ?
       WHERE credential_id = (SELECT credential_id FROM relay_live_qr_joins
         WHERE relay_host = ? AND credential_id = ? AND (
           (expires_at > ? AND psk IS NOT NULL) OR
-          (device_id IS NOT NULL AND peer_id = ? AND peer_key = ? AND signature = ?)
+          (device_id IS NOT NULL AND peer_id = ? AND peer_key = ? AND signature = ?) OR
+          record = ?
         )) AND NOT EXISTS (SELECT 1 FROM relay_revocations WHERE relay_host = ? AND peer_id = ?)
       RETURNING device_id`)
           .get(
             peerId,
             peerKey,
             signature,
+            record,
+            pair.peerCertificate ?? null,
+            pair.pairSecret ?? null,
             host,
             credential,
             now,
             peerId,
             peerKey,
             signature,
+            record,
             host,
             peerId
           ) as {
           device_id: string | null;
         } | null;
-        if (saved?.device_id) replaceDevicePin(db, saved.device_id, credential);
+        if (saved?.device_id && !record) replaceDevicePin(db, saved.device_id, credential);
         if (!saved && deviceInvitation)
           db.prepare(`INSERT OR IGNORE INTO relay_revocations (relay_host, peer_id)
             SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM relay_qr_joins WHERE peer_id = ?)
@@ -287,6 +305,58 @@ const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
   .end('saved') as (db: Database, pin: Pin) => boolean;
 
 export const commitRelayQrPin = defineDbOp({ name: 'relay.qr.pin', mode: 'write', run: commit });
+
+const link = (superpipe({})('relay.pair.link') as PipelineAPI)
+  .input(['db', 'credential'])
+  .pipe(
+    (db: Database, credential: string) =>
+      db.transaction(() => {
+        const join = db
+          .prepare(`SELECT device_id FROM relay_qr_joins WHERE credential_id = ? AND record IS NOT NULL
+            AND device_id IN (SELECT id FROM paired_devices WHERE revoked_at IS NULL)`)
+          .get(credential) as { device_id: string } | null;
+        if (join) replaceDevicePin(db, join.device_id, credential);
+        return Boolean(join);
+      })(),
+    ['db', 'credential'],
+    'linked'
+  )
+  .end('linked') as (db: Database, credential: string) => boolean;
+
+export const linkRelayPair = defineDbOp({ name: 'relay.pair.link', mode: 'write', run: link });
+
+const drop = (superpipe({})('relay.pair.drop') as PipelineAPI)
+  .input(['db', 'credential'])
+  .pipe(
+    (db: Database, credential: string) =>
+      db
+        .prepare('DELETE FROM relay_qr_joins WHERE credential_id = ? AND record IS NOT NULL')
+        .run(credential).changes,
+    ['db', 'credential'],
+    'dropped'
+  )
+  .end('dropped') as (db: Database, credential: string) => number;
+
+export const dropRelayPair = defineDbOp({ name: 'relay.pair.drop', mode: 'write', run: drop });
+
+const renew = (superpipe({})('relay.pair.certificate') as PipelineAPI)
+  .input(['db', 'renewal'])
+  .pipe(
+    (db: Database, { credential, certificate }: { credential: string; certificate: string }) =>
+      db
+        .prepare(`UPDATE relay_qr_joins SET peer_certificate = ?
+          WHERE credential_id = ? AND record IS NOT NULL`)
+        .run(certificate, credential).changes,
+    ['db', 'renewal'],
+    'saved'
+  )
+  .end('saved') as (db: Database, renewal: { credential: string; certificate: string }) => number;
+
+export const saveRelayPeerCertificate = defineDbOp({
+  name: 'relay.pair.certificate',
+  mode: 'write',
+  run: renew,
+});
 
 export const readRelayNoticeRecipients = defineDbOp({
   name: 'relay.notification.recipients',

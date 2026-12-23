@@ -26,14 +26,14 @@ import { resolveAgentSessionId } from '../../daemon/src/lib/session-resolution/l
 import { TaskScheduleRepository } from '../../daemon/src/storage/repositories/task-schedule-repository.ts';
 import { SpaceRepository } from '../../daemon/src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceGoalRepository } from '../../daemon/src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalRepository } from './storage/space-goal-repository.ts';
 import type { DaemonExtension } from '../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts';
 import type { SessionManager } from '../../daemon/src/lib/session/session-manager.ts';
 import type { TaskAgentManager } from './runtime/task-agent-manager.ts';
 import { hostname } from 'node:os';
 import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-database.ts';
-import type { SpaceAgentInactivityWatchdogService } from '../../daemon/src/lib/agents/inactivity-watchdog-service.ts';
+import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-watchdog-service.ts';
 import type { SpaceGoalService } from './goals/service.ts';
 import type { GoalAutomationService } from './goals/automation-service.ts';
 

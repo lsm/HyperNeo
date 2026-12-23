@@ -35,9 +35,9 @@ vi.mock('../../../lib/app-mcp-store.ts', () => ({
   },
 }));
 vi.mock('../../../lib/api-helpers.ts', () => ({ setAppMcpServerEnabled: mocks.saveServer }));
-vi.mock('../AddSkillDialog.tsx', () => ({ AddSkillDialog: () => null }));
-vi.mock('../EditSkillDialog.tsx', () => ({ EditSkillDialog: () => null }));
-vi.mock('../InstallSkillFromGitDialog.tsx', () => ({ InstallSkillFromGitDialog: () => null }));
+vi.mock('../AddSkillForm.tsx', () => ({ AddSkillForm: () => null }));
+vi.mock('../EditSkillForm.tsx', () => ({ EditSkillForm: () => null }));
+vi.mock('../InstallSkillFromGitForm.tsx', () => ({ InstallSkillFromGitForm: () => null }));
 import { globalStore } from '../../../lib/global-store.ts';
 import { skillsStore } from '../../../lib/skills-store.ts';
 import { appMcpStore } from '../../../lib/app-mcp-store.ts';
@@ -72,9 +72,7 @@ const server: AppMcpServer = {
   source: 'user',
 };
 function toggle(name: string) {
-  return within(
-    screen.getByText(name).closest('.flex.items-center.justify-between') as HTMLElement
-  ).getByRole('switch');
+  return within(screen.getByText(name).closest('.st-trow') as HTMLElement).getByRole('switch');
 }
 beforeEach(() => {
   vi.clearAllMocks();
@@ -95,7 +93,7 @@ it('shows saved skill defaults even when legacy flags are off and leaves MCP wra
   render(<SkillsRegistry />);
   expect(toggle('Fixture Guide').getAttribute('aria-checked')).toBe('true');
   expect(screen.queryByText('Fixture Browser')).toBeNull();
-  expect(screen.getByText(/Existing sessions keep their own choices/)).toBeTruthy();
+  expect(screen.getByText(/Defaults for new sessions/)).toBeTruthy();
   expect(screen.getByText(/Tools → Use here/)).toBeTruthy();
   fireEvent.click(toggle('Fixture Guide'));
   await waitFor(() => expect(mocks.saveSkill).toHaveBeenCalledWith('guide', false));

@@ -36,7 +36,7 @@ afterEach(() => {
 describe('GitHubPollingSettings', () => {
   it('shows the saved interval and writes nothing on opening', () => {
     render(<GitHubPollingSettings />);
-    expect(screen.getByText('GitHub polling interval (seconds)')).toBeTruthy();
+    expect(screen.getByText('Check GitHub every (seconds)')).toBeTruthy();
     expect(field().value).toBe('300');
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
@@ -60,7 +60,7 @@ describe('GitHubPollingSettings', () => {
 
   it('says 0 stops polling', () => {
     render(<GitHubPollingSettings />);
-    expect(screen.getByText(/0 disables polling/)).toBeTruthy();
+    expect(screen.getByText(/0 turns this off/)).toBeTruthy();
   });
 
   it('leaves an unchanged value unsaved', () => {

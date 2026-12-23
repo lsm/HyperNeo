@@ -6,7 +6,11 @@ import type { NeoStepRead } from '../../lib/neo/attention/sweep.ts';
 import type { NeoAttentionEvent } from '../../lib/neo/attention/decide.ts';
 import { hasPendingTodoDecision } from '../../lib/neo/proposal.ts';
 import { neoPlanAttention } from '../../lib/neo/todo-follow-up.ts';
-import { neoTodoStartRefusal, neoTodoWaitReason } from '../../lib/neo/todo-start-gate.ts';
+import {
+  neoTodoStartRefusal,
+  neoTodoStartRouting,
+  neoTodoWaitReason,
+} from '../../lib/neo/todo-start-gate.ts';
 import { isNeoCardWait, isNeoTodoWorking, neoTodoCovered } from '../../lib/neo/todo-state.ts';
 import { NeoTurnReportReceipts } from '../../lib/neo/turn-report-receipts.ts';
 import {
@@ -172,6 +176,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       input.observed.model !== undefined || input.observed.effort !== undefined
         ? input.observed
         : recorded;
+    this.dropReplacedWorkerQuestion(input.todoId, input.ref);
     this.recordRef(
       input.todoId,
       input.ref,
@@ -757,6 +762,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const previous = this.readRef(todoId);
     const same =
       previous?.id === ref.id && previous.adapter === ref.adapter && previous.daemon === ref.daemon;
+    this.dropReplacedWorkerQuestion(todoId, ref);
     this.db
       .prepare(`INSERT INTO neo_todo_sessions
       (todo_id, target, ref, started_at, follow_anchor)
@@ -775,6 +781,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         now,
         Number(same)
       );
+  }
+
+  private dropReplacedWorkerQuestion(todoId: string, ref: WorkRef): void {
+    if (neoWorkerKey(this.readRef(todoId)) === neoWorkerKey(ref)) return;
+    const incident = this.readNudge(todoId);
+    if (incident?.workerQuestion)
+      this.recordNudge(todoId, { ...incident, workerQuestion: undefined });
   }
 
   bindStarted(todoId: string, ref: WorkRef, now: number): void {
@@ -905,11 +918,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   workerTargetContext(id: string, hold: string | null, packs: readonly string[]) {
     const { todo, target } = this.queuedTarget(id);
+    const routing = todo && neoTodoStartRouting(todo);
     if (
       !todo?.instruction ||
       !todo.check ||
-      (!packs.includes(todo.check.pack) &&
-        !(todo.named?.routing as { harder?: boolean })?.harder) ||
+      (!packs.includes(todo.check.pack) && !routing?.harder && !routing?.pending) ||
       todo.state !== 'todo' ||
       todo.startedAt !== null ||
       (target?.verb !== 'start' && target?.verb !== 'send')

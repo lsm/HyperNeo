@@ -5,7 +5,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { createAgentOperations } from '../../../../src/lib/agents/operations';
+import { createAgentOperations } from '../../../../../space/src/agents/operations';
 import {
   createOperationRegistry,
   type OperationCaller,

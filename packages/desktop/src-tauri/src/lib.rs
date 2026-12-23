@@ -536,6 +536,7 @@ pub fn run() {
 		desktop_permissions::open_desktop_permission_settings,
 		permissions_page::desktop_setup_status,
 		permissions_page::setup_locked_use,
+		permissions_page::revoke_all_app_access,
 		permissions_page::finish_desktop_setup,
 		desktop_join::pending_choice,
 		desktop_join::run_here,

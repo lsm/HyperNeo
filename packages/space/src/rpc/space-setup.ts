@@ -2,7 +2,7 @@ import { setupAgentMemoryHandlers } from '../../../daemon/src/lib/rpc-handlers/a
 import { createWorkflowTaskRecoveryExecutor } from '../tasks/recovery-executor.ts';
 import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
 import { createCompletionGateBindings } from '../tasks/complete-task-gates.ts';
-import { isCoderOwnedMergeWorkflow } from '../../../daemon/src/lib/workflows/post-approval-router.ts';
+import { isCoderOwnedMergeWorkflow } from '../workflows/post-approval-router.ts';
 import { createSpaceCallerScopeResolver } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
 import { createSpaceScopeResolver } from '../runtime/space-scope-resolver.ts';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
@@ -19,7 +19,7 @@ import { WorkflowHookStateRepository } from '../../../daemon/src/storage/reposit
 import {
   deliverSpaceAgentMessage,
   type SessionInjectionOutcome,
-} from '../../../daemon/src/lib/messaging/session-message-delivery.ts';
+} from '../messaging/session-message-delivery.ts';
 import { resolveDeliverySession } from '../../../daemon/src/lib/session-resolution/resolve-delivery-session.ts';
 import { setupSpaceWorkflowRunHandlers } from './space-workflow-run-handlers.ts';
 import { setupNodeExecutionHandlers } from './space-node-execution-handlers.ts';
@@ -44,15 +44,15 @@ import type { SessionMetadata, SpaceTask } from '@hyperneo/shared';
 import type { SpaceGoalOutcomeNotification } from '@hyperneo/shared';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { setupSpaceHandlers } from './space-handlers.ts';
-import { publishUnifiedAgentCreated } from '../../../daemon/src/lib/agents/unified-agent-events.ts';
+import { publishUnifiedAgentCreated } from '../agents/unified-agent-events.ts';
 import { createResolveClones } from '../../../daemon/src/lib/session/clone-cascade.ts';
-import { nameClonedAgent } from '../../../daemon/src/lib/agents/agent-identity.ts';
+import { nameClonedAgent } from '../agents/agent-identity.ts';
 import { nodeWorkspaceValidationIo } from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
 import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handlers/session-handlers.ts';
 import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
-import { ReplyRoutingRegistry } from '../../../daemon/src/lib/messaging/reply-routing-registry.ts';
+import { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
-import { CodingArtifactProfile } from '../../../daemon/src/lib/workflows/coding-artifact-profile.ts';
+import { CodingArtifactProfile } from '../workflows/coding-artifact-profile.ts';
 import {
   setupSpaceWorkflowHandlers,
   checkBuiltInWorkflowDriftOnStartup,
@@ -74,7 +74,7 @@ import {
   GOAL_AUTOMATION_EXECUTE,
   SPACE_CONVERSATION_FRICTION_ANALYZE,
 } from '../../../daemon/src/lib/job-queue-constants.ts';
-import { ChannelCycleRepository } from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { setupSpaceAgentReminderHandlers } from './space-agent-reminder-handlers.ts';
 import { setupSpaceAgentSubscriptionHandlers } from './space-agent-subscription-handlers.ts';
@@ -84,29 +84,29 @@ import {
   type SpaceAgentV2Deps,
   setupSpaceAgentV2Handlers,
 } from './space-agent-v2-handlers.ts';
-import { buildTemplateExtrasSeeder } from '../../../daemon/src/lib/agents/template-extras-seeding.ts';
+import { buildTemplateExtrasSeeder } from '../agents/template-extras-seeding.ts';
 import { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
 import {
   SpaceLongHorizonAgentRepository,
   templateInstanceScanFromRepo,
 } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
-import { SpaceAgentGoalScopeRepository } from '../../../daemon/src/storage/repositories/space-agent-goal-scope-repository.ts';
+import { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
 import { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
 import { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import { SpaceAgentSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-agent-subscription-repository.ts';
-import { SpaceSessionEventSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-session-event-subscription-repository.ts';
+import { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
+import { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
 import { createAgentTemplateResolverFactory } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import { GOAL_OUTCOME_WAKE_ENABLED } from '../runtime/goal-outcome-wake-flag.ts';
-import { SpaceAgentInactivityWatchdogService } from '../../../daemon/src/lib/agents/inactivity-watchdog-service.ts';
-import type { InactivityWatchdogSessionSnapshot } from '../../../daemon/src/lib/agents/inactivity-watchdog-service.ts';
+import { SpaceAgentInactivityWatchdogService } from '../agents/inactivity-watchdog-service.ts';
+import type { InactivityWatchdogSessionSnapshot } from '../agents/inactivity-watchdog-service.ts';
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
-} from '../../../daemon/src/storage/repositories/space-agent-inactivity-repository.ts';
+} from '../storage/space-agent-inactivity-repository.ts';
 import { TaskScheduleRepository } from '../../../daemon/src/storage/repositories/task-schedule-repository.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import { setupTaskScheduleHandlers } from './task-schedule-handlers.ts';
@@ -119,9 +119,9 @@ import { EvolutionEpisodeService } from '../evolution/episode-service.ts';
 import { EvolutionScopeService } from '../evolution/scope-service.ts';
 import { EvolutionTraceEvidenceService } from '../evolution/trace-evidence-service.ts';
 import { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
-import { SpaceGoalEventRepository } from '../../../daemon/src/storage/repositories/space-goal-event-repository.ts';
-import { SpaceGoalOutcomeNotificationRepository } from '../../../daemon/src/storage/repositories/space-goal-outcome-notification-repository.ts';
-import { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalEventRepository } from '../storage/space-goal-event-repository.ts';
+import { SpaceGoalOutcomeNotificationRepository } from '../storage/space-goal-outcome-notification-repository.ts';
+import { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import { SpaceGoalService } from '../goals/service.ts';
 import { mergeEvolutionPolicy } from '../evolution/scope-service.ts';
 import type { RPCHandlerDependencies } from '../../../daemon/src/lib/rpc-handlers/index.ts';
@@ -1092,7 +1092,7 @@ function setupSpaceTaskAgents(
     explicitMessageId?: string,
     injectorOptions?: {
       onConsumed?: (settledSessionId: string) => void;
-      lateSettlement?: import('../../../daemon/src/lib/messaging/session-message-delivery.ts').SessionLateSettlementOwner;
+      lateSettlement?: import('../messaging/session-message-delivery.ts').SessionLateSettlementOwner;
       onLateFailure?: () => void;
     }
   ): Promise<SessionInjectionOutcome> => {

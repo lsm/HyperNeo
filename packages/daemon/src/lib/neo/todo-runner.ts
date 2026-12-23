@@ -1,3 +1,4 @@
+import { WORKER_RESPONSE_EVIDENCE } from './core-todo-checks.ts';
 import type { GoalStepReopen } from '../../storage/repositories/goal-step-worker.ts';
 import { createNeoPlanSignoffCard } from './plan-signoff-card.ts';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -27,7 +28,7 @@ import {
   neoQuestionCoversTodo,
 } from './todo-state.ts';
 import { neoStartRetryDue } from './daemon-cards.ts';
-import { neoTodoPrerequisiteRefusal } from './todo-start-gate.ts';
+import { neoTodoPrerequisiteRefusal, neoTodoStartRouting } from './todo-start-gate.ts';
 import type { RunDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { NeoMemory } from '../../storage/repositories/neo-memory-repository.ts';
 import { neoTodoMutations } from '../../storage/repositories/neo-todo-mutation-commit.ts';
@@ -79,6 +80,9 @@ import {
   readDriverLastInputAt,
   readDriverHolds,
   readDriverLive,
+  NEO_DRIVER_NO_REPLY,
+  NEO_DRIVER_INCOMPLETE_REPLY,
+  NEO_WORK_LATER_REPLIES_CUT,
   readDriverOutcome,
   readDriverSendBaseline,
   readDriverSent,
@@ -1004,7 +1008,6 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
   ): Promise<Gate<NeoTodoTarget | null> & { note?: string; promotion?: StartPromotion }> => {
     const packs = deps.packs().filter((pack) => pack.workerTarget);
     const ranker = enabledPacks().find((entry) => entry.rankStart);
-    if (!packs.length && !ranker) return { value: null };
     const context = await sessions.read(
       'workerTargetContext',
       todoId,
@@ -1014,11 +1017,16 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     if (!context) return { value: null };
     const { todo, ask } = context;
     let { target } = context;
-    const routing = todo.named?.routing as
-      | { harder?: unknown; providerPinned?: boolean; providerNamed?: boolean }
-      | undefined;
+    const routing = neoTodoStartRouting(todo);
+    const blockRouting = async (reason: string) => {
+      const blocked = await recompute(todo, planNeoTodoFailure(todo, reason) ?? {}, Date.now());
+      await noteState(blocked);
+      return record(blocked, reason);
+    };
+    if (routing?.pending && !ranker?.rankStart)
+      return blockRouting('Model routing is unavailable.');
     let promotion;
-    if (routing?.harder && target.verb === 'start' && ranker?.rankStart) {
+    if ((routing?.harder || routing?.pending) && target.verb === 'start' && ranker?.rankStart) {
       const draft = todo;
       const selected = await ranker.rankStart({
         draft,
@@ -1036,7 +1044,8 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
           projectId: ask.projectId ?? undefined,
         },
       });
-      if ('reason' in selected) return fail(selected.reason);
+      if ('reason' in selected)
+        return routing.pending ? blockRouting(selected.reason) : fail(selected.reason);
       const { rankingId, provider, model, effort, place } = selected;
       target = { ...target, provider, model, effort, ...(place ? { place } : {}) };
       promotion = {
@@ -1466,7 +1475,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       if (!refused()) await noteNeedsYou(card.id, outcome, ref);
     },
     forgetActivity: () => {},
-    transition: (card, settled) => {
+    transition: async (card, settled, live) => {
       const todo = store.getTodo(card.id);
       if (
         refused() ||
@@ -1479,6 +1488,24 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return null;
       }
       const now = Date.now();
+      if (
+        todo.check?.pack === 'core' &&
+        todo.check.kind === 'worker_response' &&
+        settled.status === 'reported' &&
+        settled.report !== NEO_DRIVER_NO_REPLY &&
+        settled.report !== NEO_DRIVER_INCOMPLETE_REPLY &&
+        !settled.report.endsWith(NEO_WORK_LATER_REPLIES_CUT) &&
+        !wasCardWait &&
+        !live?.waitingFor &&
+        !live?.turnQuestion &&
+        !parseNeoWorkerBlocker(settled.report.replace(/^Agent: /gm, ''), deps.packs())
+      ) {
+        const completed = await recompute(todo, { report: settled.report }, now, {
+          state: 'done',
+          evidence: WORKER_RESPONSE_EVIDENCE,
+        });
+        return neoTodoCard(completed, ask);
+      }
       const patch =
         todo.breakdown && settled.status === 'reported' ? null : planNeoTodoSettled(todo, settled);
       return patch ? neoTodoCard(store.updateTodo(todo, patch, now), ask) : null;

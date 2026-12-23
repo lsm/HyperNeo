@@ -203,9 +203,11 @@ export class GoalRoundRows {
           )
           .get(round.goalId) as GoalRoundActFacts['goal'])
       : null;
-    const open = this.db
-      .prepare("SELECT COUNT(*) AS open FROM goal_steps WHERE goal_id = ? AND status = 'open'")
-      .get(round?.goalId ?? '') as { open: number };
+    const counts = this.db
+      .prepare(
+        "SELECT COUNT(*) AS total, COUNT(*) FILTER (WHERE status = 'open') AS open FROM goal_steps WHERE goal_id = ?"
+      )
+      .get(round?.goalId ?? '') as { open: number; total: number };
     const events = round ? this.eventsAfter(round.goalId, 0, -1) : [];
     const confirm =
       round && action === 'complete'
@@ -232,7 +234,15 @@ export class GoalRoundRows {
       round && action === 'wait' && until !== undefined
         ? this.before(round.goalId, round.number, MAX_UNCHANGED_TIMED_WAITS)
         : [];
-    return { round, goal, openSteps: open.open, events, latestConfirm, recentRounds };
+    return {
+      round,
+      goal,
+      openSteps: counts.open,
+      totalSteps: counts.total,
+      events,
+      latestConfirm,
+      recentRounds,
+    };
   }
 
   act(write: GoalRoundActWrite): string | null {
