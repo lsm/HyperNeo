@@ -8,7 +8,7 @@ socket. A socket failure must never retry through standard input.
 In the desktop driver fixture CI job, check that
 `peer_tests::private_worker_stdio_checks_version_and_round_trips` passes.
 Its supervised child reads the initialization on stdin and replies on stdout.
-The host must reject a different version before a tool call, accept 0.77.0,
+The host must reject a different version before a tool call, accept 0.84.1,
 return the window-list reply and reap the child. This exercises the worker
 protocol only. Platform authorization and real desktop input need separate proof.
 
@@ -23,5 +23,5 @@ cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.to
   env -i PATH=/usr/bin:/bin NODE_ENV=test "$CARGO_TARGET_DIR/debug/examples/stdio" "$DRIVER"
 ```
 
-Expect `driver=0.77.0 shutdown=true` and exit zero. The fixture uses a fresh
+Expect `driver=0.84.1 shutdown=true` and exit zero. The fixture uses a fresh
 home, asks for metadata, then shuts down without reading or controlling a window.

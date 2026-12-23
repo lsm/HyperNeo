@@ -35,7 +35,7 @@ fn hold_input(dir: &std::path::Path) {
         }
         let req: ChannelRequest = serde_json::from_str(&line).unwrap();
         let result = match req.name.as_deref() {
-            None => json!({"metadata":{"driver_version":"0.77.0"}}),
+            None => json!({"metadata":{"driver_version":"0.84.1"}}),
             Some("get_window_state") => {
                 let args = req.arguments.unwrap();
                 let mut field = json!({"element_token":"s00000001:1","role":"Edit","enabled":true,

@@ -2285,7 +2285,7 @@ for index, line in enumerate(sys.stdin):
         std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o700)).unwrap();
         let open = async |version: &str| { channel::Channel::open_stdio(&binary, &[("VERSION", version)]).await };
         assert!(matches!(open("0.83.0").await, Err(e) if e.to_string() == "Driver version validation failed"));
-        let mut worker = open("0.77.0").await.unwrap();
+        let mut worker = open("0.84.1").await.unwrap();
         assert_eq!(worker.call("list_windows", None).await.unwrap()["tool"], "list_windows");
         let by = Instant::now() + Duration::from_secs(2);
         let mut views = BTreeMap::new();
@@ -2428,7 +2428,7 @@ for index, line in enumerate(sys.stdin):
             .await
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
-        assert_eq!(build["driverVersion"], "0.77.0");
+        assert_eq!(build["driverVersion"], "0.84.1");
         assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));

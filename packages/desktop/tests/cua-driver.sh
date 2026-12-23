@@ -17,7 +17,7 @@ refuses() {
 
 mkdir -p "$fixture/HyperNeo.app/Contents/MacOS"
 driver="$fixture/HyperNeo.app/Contents/MacOS/cua-driver"
-printf '#!/bin/sh\necho "cua-driver 0.77.0"\n' > "$driver"
+printf '#!/bin/sh\necho "cua-driver 0.84.1"\n' > "$driver"
 chmod +x "$driver"
 
 failed=0
@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ "$url" == "https://github.com/lsm/cua/releases/download/hyperneo-cua-driver-v0.77.0-7/sprint-0.1.3-cua-0.77.0-darwin-universal.tar.gz" ]]
+[[ "$url" == "https://github.com/lsm/cua/releases/download/hyperneo-cua-driver-v0.84.1-1/sprint-0.1.5-cua-0.84.1-darwin-universal.tar.gz" ]]
 printf 'invalid download' > "$output"
 CURL
 chmod +x "$fixture/build/curl"
