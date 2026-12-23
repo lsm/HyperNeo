@@ -6,6 +6,7 @@ import { createDevicePairingOperations } from '../../../../src/lib/pairing/pairi
 import type { DevicePairingRepository } from '../../../../src/storage/repositories/device-pairing-repository';
 
 const inputs: Record<string, unknown> = {
+  'device.connection.httpsAddresses': {},
   'device.pair.create': { kind: 'human' },
   'device.pair.pending': {},
   'device.pair.approve': { codeId: 'code-1' },
