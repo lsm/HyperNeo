@@ -1,4 +1,5 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
+import { Logger } from '../../../../src/lib/logger.ts';
 import {
   createRelayDeviceEnrollmentHandler,
   type RelayInvitationIssuer,
@@ -30,5 +31,24 @@ describe('createRelayDeviceEnrollmentHandler', () => {
     });
     expect(response.status).toBe(503);
     expect(await response.json()).toEqual({ error: 'relay_unavailable' });
+  });
+
+  test('logs why an invitation could not be issued', async () => {
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+    const cause = new Error('Sign in to Relay');
+    const enroll = createRelayDeviceEnrollmentHandler(
+      async () => ({ kind: 'human', deviceId: 'phone-device' }),
+      async () => {
+        throw cause;
+      }
+    );
+    const response = await enroll({
+      request: request(),
+      peer: '127.0.0.1',
+      allowedHosts: ['daemon.example'],
+    });
+    expect(response.status).toBe(503);
+    expect(warn).toHaveBeenCalledWith(expect.any(String), cause);
+    warn.mockRestore();
   });
 });
