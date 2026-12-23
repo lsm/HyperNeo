@@ -239,7 +239,7 @@ export class SessionScheduleRunWriter {
         const terminal = this.db
           .prepare(`SELECT sdk_uuid FROM sdk_messages WHERE session_id=? AND message_type='result'
         AND parent_tool_use_id IS NULL AND is_terminal=1 AND COALESCE(internal_compaction_turn,0)=0
-        AND (COALESCE(recovery_intercepted,0)=0 OR recovery_billing_terminal=1)
+        AND COALESCE(recovery_intercepted,0)=0
         ORDER BY rowid LIMIT 1`)
           .get(sessionId) as { sdk_uuid: string } | null;
         const result = terminal && messages.getMessageByUuid(sessionId, terminal.sdk_uuid);

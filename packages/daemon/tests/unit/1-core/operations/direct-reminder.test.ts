@@ -1,3 +1,4 @@
+import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
@@ -20,9 +21,10 @@ import {
   ScheduledTaskDispatchRefused,
   sessionScheduleRunWrites,
 } from '../../../../src/storage/repositories/session-schedule-run-write';
-import { makeSessionOfKind } from '../../helpers/session-kinds';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
+import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { makeSessionOfKind } from '../../helpers/session-kinds';
 
 describe('sessionScheduleRunWrites direct reminder', () => {
   let db: Database;
@@ -126,6 +128,40 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
     }
   );
+
+  test('waits for the fallback result after an intercepted billing error', async () => {
+    const { job, schedule } = create('scheduled_task', owner, false, 'always');
+    const fire = createSessionScheduleFire({
+      scheduler,
+      openTask: open,
+      status: async () => 'running',
+      deliver: async () => {},
+    });
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    const sessionId = `scheduled:${schedule.id}:${schedule.nextRunAt}`;
+    const messages = new SDKMessageRepository(db);
+    const record = (uuid: string, result: string, isError: boolean) =>
+      messages.saveSDKMessage(sessionId, {
+        type: 'result',
+        subtype: 'success',
+        is_error: isError,
+        result,
+        uuid,
+        session_id: sessionId,
+      } as SDKMessage);
+    const report = () =>
+      gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessionId, false);
+    expect(record('billing', 'Billing limit reached', true)).toBe(true);
+    messages.markResultRecoveryIntercepted(sessionId, 'billing', true);
+    await report();
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'fired' }]);
+    expect(publications()).toHaveLength(0);
+
+    expect(record('fallback', 'Report ready', false)).toBe(true);
+    await report();
+    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'completed' }]);
+    expect(publications()).toHaveLength(1);
+  });
 
   test.each([false, true])(
     'only settles a failed start on the final attempt (repeat=%s)',
