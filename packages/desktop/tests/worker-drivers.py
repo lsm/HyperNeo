@@ -1386,7 +1386,7 @@ open(sys.argv[2], 'w').write(reply.decode())
 
     def test_dialog_puts_allow_on_the_right_as_the_default(self):
         buttons = self.call('fixture-dialog-buttons')['result']['buttons']
-        self.assertEqual(buttons, [['Allow Calculator', '\r'], ['Allow all apps', ''], ["Don't Allow", '\x1b']])
+        self.assertEqual(buttons, [['Allow all non-sensitive apps', '\r'], ['Only this app', ''], ["Don't Allow", '\x1b']])
         guarded = self.call('fixture-dialog-buttons', tool='com.apple.Terminal')['result']['buttons']
         self.assertEqual(guarded, [['Allow Terminal', '\r'], ["Don't Allow", '\x1b']])
         print('dialog_buttons=allow_rightmost_return deny_left_escape')
