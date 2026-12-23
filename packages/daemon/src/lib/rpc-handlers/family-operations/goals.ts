@@ -53,6 +53,7 @@ export function registerSessionGoalOperations(
   context.deps.jobProcessor.register(GOAL_NEEDS_HUMAN, (job) =>
     runNeoGoalNeedsHuman(job, {
       store: asks,
+      db,
       rounds,
       steps,
       goals,

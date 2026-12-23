@@ -280,6 +280,7 @@ type CardPlan = {
 };
 type CardDeps = {
   store: NeoMatterRepository;
+  db: Database;
   rounds: GoalRoundRepository;
   steps: GoalStepRepository;
   goals: Pick<SessionGoalRepository, 'get'>;
@@ -425,7 +426,8 @@ function createNeoGoalNeedsHuman(deps: CardDeps) {
         const now = Date.now();
         const id = retired ? crypto.randomUUID() : question.id;
         return deps.store.inTransaction(() => {
-          if (observed !== undefined && !deps.store.pendingGoalConfirmation(question.id))
+          const rows = new GoalRoundRows(deps.db);
+          if (observed !== undefined && rows.question(question.id)?.answeredAt !== null)
             return { skipped: 'superseded' };
           const open =
             ask ??
