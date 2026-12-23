@@ -16,6 +16,8 @@ import type {
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus';
 import type { Database } from '../../../../src/storage/database';
+import { bindGateway, type DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
+import type { Database as SqliteDatabase } from '../../../../src/storage/sqlite-compat';
 
 function openRequeryEpisode(
   attempts: number,
@@ -315,8 +317,18 @@ describe('AgentSession task-notification requery (incident replay)', () => {
       ...sessionOverrides,
     } as unknown as Session;
 
+    const raw = { prepare: mock(() => ({ get: mock(() => null) })) } as unknown as SqliteDatabase;
+    bindGateway(raw, {
+      run: async (_op: unknown, args: { status: string }) => ({
+        active: [...activeDeliveryUuids],
+        messages: (db.getUserMessageIdsByStatus as (id: string, status: string) => unknown[])(
+          session.id,
+          args.status
+        ),
+      }),
+    } as unknown as DbGateway);
     const db = {
-      getDatabase: mock(() => ({ prepare: mock(() => ({ get: mock(() => null) })) })),
+      getDatabase: mock(() => raw),
       getSession: mock(() => session),
       updateSession: mock(async (_id: string, updates: { metadata?: unknown }) => {
         const partial = updates.metadata as Record<string, unknown> | undefined;
