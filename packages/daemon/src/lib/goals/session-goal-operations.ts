@@ -294,7 +294,7 @@ export interface SessionGoalDependencies {
   ) => Promise<T>;
   readonly askLink: Pick<
     NeoGoalAskLink,
-    'goalAskProblem' | 'linkAsk' | 'newMatterProblem' | 'openGoalMatter'
+    'approvedStepLimit' | 'goalAskProblem' | 'linkAsk' | 'newMatterProblem' | 'openGoalMatter'
   >;
   readonly sessionExists: (sessionId: string) => boolean;
   readonly parentProblem: (sessionId: string) => Promise<'child' | 'inactive' | null>;
@@ -455,6 +455,16 @@ export function createSessionGoalOperations({
     return refuse(problem.reason).reason;
   };
   const create = owner(superpipe({})('goal.session.create') as PipelineAPI)
+    .pipe(
+      (input: z.infer<typeof Create>) => ({
+        ...input,
+        stepLimit: input.askId
+          ? askLink.approvedStepLimit(input.askId, input.mandateRef)
+          : undefined,
+      }),
+      'input',
+      'input'
+    )
     .pipe(requireGoalDoneTest, ['outcome', 'input'], 'result:outcome')
     .pipe(
       (owner: string, input: z.infer<typeof Create>) =>

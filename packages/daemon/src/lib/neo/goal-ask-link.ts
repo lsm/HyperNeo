@@ -48,15 +48,9 @@ const preview = z.object({
   }),
 });
 
-function approvedOutcome(
-  askId: string,
-  questions: readonly NeoQuestion[],
-  draft: GoalOutcome,
-  saved?: string | null
-): { fields: z.infer<typeof preview>['fields'] } | { reason: string } | null {
+function latestApproval(askId: string, questions: readonly NeoQuestion[], requestedPath?: string) {
   const path = `goals/${askId}/mandate.md`;
-  const requestedPath = draft.mandateRef?.split('#')[0];
-  const latest = questions
+  return questions
     .filter(
       (q) =>
         q.askId === askId &&
@@ -69,18 +63,31 @@ function approvedOutcome(
     )
     .sort((a, b) => a.answeredAt! - b.answeredAt!)
     .at(-1);
+}
+
+function readPreview(document: string) {
+  try {
+    return preview.safeParse(JSON.parse(document)).data;
+  } catch {
+    return undefined;
+  }
+}
+
+function approvedOutcome(
+  askId: string,
+  questions: readonly NeoQuestion[],
+  draft: GoalOutcome,
+  saved?: string | null
+): { fields: z.infer<typeof preview>['fields'] } | { reason: string } | null {
+  const path = `goals/${askId}/mandate.md`;
+  const requestedPath = draft.mandateRef?.split('#')[0];
+  const latest = latestApproval(askId, questions, requestedPath);
   if (!latest) return requestedPath === path ? { reason: 'goal_preview_invalid' } : null;
   const invalid = { reason: 'goal_preview_invalid' };
   if (!latest.document || latest.confirm?.path !== path) return invalid;
-  let document: unknown;
-  try {
-    document = JSON.parse(latest.document);
-  } catch {
-    return invalid;
-  }
-  const parsed = preview.safeParse(document);
-  if (!parsed.success) return invalid;
-  const { destination, fields } = parsed.data;
+  const parsed = readPreview(latest.document);
+  if (!parsed) return invalid;
+  const { destination, fields } = parsed;
   const confirmedBytes =
     saved === undefined ||
     (saved !== null &&
@@ -91,7 +98,7 @@ function approvedOutcome(
     draft.mandateRev?.trim() &&
     destination.matterId === askId &&
     fields.title === draft.title &&
-    fields.stepLimit === draft.stepLimit &&
+    (fields.stepLimit ?? draft.stepLimit) === draft.stepLimit &&
     fields.doneTest === draft.doneTest
     ? { fields }
     : { reason: 'goal_preview_changed' };
@@ -196,6 +203,13 @@ export class NeoGoalAskLink {
       projectId: null,
       originMessageId: null,
     });
+  }
+
+  approvedStepLimit(askId: string, mandateRef?: string | null) {
+    const ask = this.matters.getMatter(askId);
+    const approval =
+      ask && latestApproval(askId, this.matters.gateQuestions(ask), mandateRef?.split('#')[0]);
+    return readPreview(approval?.document ?? '')?.fields.stepLimit;
   }
 
   goalAskProblem(
