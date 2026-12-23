@@ -206,7 +206,8 @@ function VoicePart({
   };
 
   const removeKey = async () => {
-    const legacy = voice.hasApiKey && secureHost(voice.apiKeyEndpoint ?? '') === savedHost;
+    const legacyEndpoint = voice.apiKeyEndpoint ?? savedFields(voice, 'recorded').endpoint;
+    const legacy = voice.hasApiKey && secureHost(legacyEndpoint) === savedHost;
     const removed =
       (await run((base) => ({ ...base, hostKey: { host: savedHost! } }))) &&
       (!legacy || (await run((base) => ({ ...base, hasApiKey: false }))));

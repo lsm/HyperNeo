@@ -233,14 +233,25 @@ describe('VoiceSettings', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('removes a host key and the older saved key only after confirming', async () => {
-    show({ ...batch, hasApiKey: true, apiKeyEndpoint: batch.endpoint });
+  it.each([
+    ['with its address', batch.endpoint],
+    ['without an address', undefined],
+  ])('removes a host key and an older key saved %s after confirming', async (_, apiKeyEndpoint) => {
+    show({ ...batch, hasApiKey: true, apiKeyEndpoint });
     press('Remove key');
     expect(updateGlobalSettings).not.toHaveBeenCalled();
     press('Remove');
     await screen.findByText('Key for asr.example.test removed.');
     expect(sent(0).hostKey).toEqual({ host: 'asr.example.test' });
     expect(sent(1)).toMatchObject({ hasApiKey: false });
+  });
+
+  it('keeps an older key of the transcription server when another host key is removed', async () => {
+    show({ ...full, enabled: false, hasApiKey: true });
+    press('Remove key');
+    press('Remove');
+    await screen.findByText('Key for tts.example.test removed.');
+    expect(updateGlobalSettings).toHaveBeenCalledTimes(1);
   });
 
   it('offers no key field for a server without encryption', () => {
