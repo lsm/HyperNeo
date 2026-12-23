@@ -11,6 +11,7 @@ import type { OperationCaller } from '../operations/registry.ts';
 import { isMainNeoBinding } from './binding-roles.ts';
 
 export const NEO_CLONE_PREFIX = 'neo:clone:';
+export const NEO_GOAL_PREFIX = 'neo:goal:';
 export const NEO_NIGHTLY_PREFIX = 'neo:nightly:';
 
 export const isNeoHelper = ({ cloneSessionId }: Pick<OperationCaller, 'cloneSessionId'>) =>
@@ -30,7 +31,8 @@ export function neoCloneParent(
   db: Pick<Database, 'getDatabase' | 'getSession'> | undefined,
   sessionId: string
 ): string | null {
-  if (!sessionId.startsWith(NEO_CLONE_PREFIX) || !db) return null;
+  const child = sessionId.startsWith(NEO_CLONE_PREFIX) || sessionId.startsWith(NEO_GOAL_PREFIX);
+  if (!child || !db) return null;
   const clone = db.getSession(sessionId);
   if (!clone || clone.status === 'ended' || clone.status === 'archived') return null;
   const parent = clone.parentSessionId;

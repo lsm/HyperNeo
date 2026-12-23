@@ -603,6 +603,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await neoService.attentionClone.recover();
+  await neoService.goalRounds.recover();
   await Promise.all(startupTasks);
   await deps.sessionManager.nightlyReview.recover();
   sessionScheduler.recover();

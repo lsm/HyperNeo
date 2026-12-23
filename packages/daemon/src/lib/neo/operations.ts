@@ -1192,14 +1192,16 @@ export function createNeoOperations(
     ),
     ...createNeoQuestionOperations(
       service.todos,
-      (owner, question, note) =>
-        service.deliverForward(
+      async (owner, question, note) => {
+        if (service.todos.getMatter(question.askId)?.doneWhen) return service.advanceGoals();
+        return service.deliverForward(
           owner,
           `${NEO_ANSWER_NOTE.button}${question.id}`,
           note,
           owner,
           'event'
-        ),
+        );
+      },
       async (caller, ids) => {
         if (!caller.sessionId) return [];
         const received = await service.receivedHumanInputs(caller.sessionId, ids);

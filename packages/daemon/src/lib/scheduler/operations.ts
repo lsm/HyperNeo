@@ -1,5 +1,4 @@
 import { reminderTitle } from './scheduled-task.ts';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { generateUUID } from '@hyperneo/shared';
 import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-schedule';
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
@@ -10,14 +9,13 @@ import { sessionScheduleProgressReads } from '../../storage/repositories/session
 import type {
   SessionSchedule,
   SessionScheduleRun,
-  SessionScheduleRepository,
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { afterSettledPeriod, nextScheduleRun } from './session-schedule-cadence.ts';
+import { MIN_EVERY_MS } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
@@ -50,90 +48,29 @@ const Create = z.object({
     .default(1)
     .describe('Legacy compatibility only; never forces a turn when facts are unchanged.'),
 });
-const ReminderDraft = Create.pick({ note: true, cadence: true })
-  .extend({
-    task: z.literal(true).optional(),
-    edit: z
-      .object({
-        scheduleId: z.string().min(1),
-        updatedAt: z.number().int(),
-        pendingJobId: z.string().min(1),
-      })
-      .strict()
-      .optional(),
+const CreateReminder = z
+  .object({
     owner: z
       .string()
       .regex(/^neo:[^:\s]+$/)
       .meta({ examples: ['neo:example'] }),
-    timezone: z
-      .string()
-      .trim()
-      .min(1)
-      .max(100)
-      .meta({ examples: ['America/New_York'] }),
+    requestId: z.string().uuid(),
+    task: z.literal(true).optional(),
+    note: Create.shape.note,
+    cadence: z.discriminatedUnion('kind', [
+      z.object({ kind: z.literal('every'), everyMs: z.number().int().min(MIN_EVERY_MS) }),
+      z.object({
+        kind: z.literal('cron'),
+        cron: z
+          .string()
+          .trim()
+          .regex(/^\S+(\s+\S+){4}$/, 'a reminder cron must have exactly five fields'),
+        timezone: z.string().min(1),
+      }),
+      z.object({ kind: z.literal('once'), at: z.number().int() }),
+    ]),
   })
   .strict();
-const PreviewFields = ReminderDraft.extend({
-  title: z.string(),
-  requestId: z.string(),
-  previewAt: z.number(),
-  dates: z.array(z.number()).min(1).max(2),
-});
-
-const ReminderPreview = PreviewFields.extend({ proof: z.string().regex(/^[a-f0-9]{64}$/) });
-const previewKey = randomBytes(32);
-const previewMac = (fields: z.infer<typeof PreviewFields>) =>
-  createHmac('sha256', previewKey)
-    .update(JSON.stringify(PreviewFields.parse(fields)))
-    .digest();
-
-const SaveReminder = z
-  .object({
-    preview: ReminderPreview.extend({
-      requestId: z.string().uuid(),
-      previewAt: z.number().int().positive(),
-    }),
-    confirmTask: z.boolean().optional(),
-    confirmRecurring: z.boolean().optional(),
-  })
-  .strict();
-
-type Previous = ReturnType<SessionScheduleRepository['editable']>;
-function previewTimes(
-  { cadence, timezone }: z.infer<typeof ReminderDraft>,
-  now: number,
-  previous: Previous = null
-) {
-  try {
-    new Intl.DateTimeFormat('en', { timeZone: timezone });
-  } catch {
-    return fail('invalid_timezone: use an IANA time zone such as America/New_York.');
-  }
-  if (cadence.kind === 'cron' && cadence.timezone !== timezone)
-    return fail('timezone_mismatch: cadence.timezone must match timezone.');
-  if (cadence.kind === 'cron' && cadence.cron.trim().split(/\s+/).length !== 5)
-    return fail('invalid_cadence: a reminder cron must have exactly five fields.');
-  const valid = requireValidCadence(cadence, now);
-  if ('reason' in valid) return fail(valid.reason);
-  const dates: number[] = [];
-  if (previous && previous.next <= now) return fail('refresh_reminder');
-  let after =
-    previous &&
-    cadence.kind === 'every' &&
-    previous.cadence.kind === 'every' &&
-    cadence.everyMs === previous.cadence.everyMs
-      ? previous.next - cadence.everyMs
-      : now;
-  after = afterSettledPeriod(cadence, after, previous?.settled);
-  for (let i = 0; i < (cadence.kind === 'once' ? 1 : 2); i++) {
-    const next = nextScheduleRun(cadence, after, 'direct_reminder');
-    if (next === null || next <= after || !Number.isFinite(new Date(next).getTime()))
-      return fail('invalid_cadence: choose upcoming times within the supported date range.');
-    dates.push(next);
-    after = next;
-  }
-  return { value: { previewAt: now, dates } };
-}
 
 const SelfCreate = Create.pick({ cadence: true, note: true });
 const List = z.object({ target: WorkRefSchema.optional(), scope: z.literal('owner').optional() });
@@ -194,6 +131,16 @@ export function admitScheduleCaller(caller: OperationCaller): Gate<OperationCall
 
 function canReadOwner(caller: OperationCaller, owner: string): boolean {
   return isLocalUser(caller) || (caller.sessionId === owner && !caller.cloneSessionId);
+}
+
+export function requireReminderAuthority(
+  caller: OperationCaller,
+  reminder: z.infer<typeof CreateReminder>
+): Gate<z.infer<typeof CreateReminder>> {
+  if (!canReadOwner(caller, reminder.owner)) return fail('owner_changed');
+  return isLocalUser(caller) || (!reminder.task && reminder.cadence.kind === 'once')
+    ? { value: reminder }
+    : fail('local_user_required: only the local user can create a task or a recurring reminder.');
 }
 
 type ScheduleAccess = { reminder: boolean; owner?: string; current?: string };
@@ -271,113 +218,13 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         'result:outcome'
       );
 
-  const preview = (superpipe({})('schedule.reminder.preview') as PipelineAPI)
+  const createReminder = (superpipe({})('schedule.reminder.create') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
+    .pipe(requireReminderAuthority, ['outcome', 'input'], 'result:outcome')
     .pipe(
-      (caller: OperationCaller, { owner }: z.infer<typeof ReminderDraft>) =>
-        canReadOwner(caller, owner) ? { value: owner } : fail('owner_changed'),
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      async (
-        owner: string,
-        { edit, task }: z.infer<typeof ReminderDraft>,
-        caller: OperationCaller
-      ): Promise<Gate<Previous>> => {
-        const gateway = gatewayFor(scheduler.db);
-        if (task && (edit || !isLocalUser(caller))) return fail('confirmation_required');
-        if (edit) {
-          if (!isLocalUser(caller)) return fail('confirmation_required');
-          const prior = await gateway.call(sessionScheduleProgressReads, 'editable', owner, edit);
-          return prior ? { value: prior } : fail('refresh_reminder');
-        }
-        const current = await gateway.call(sessionScheduleProgressReads, 'directOwner');
-        return current === owner ? { value: null } : fail('owner_changed');
-      },
-      ['outcome', 'input', 'caller'],
-      'result:outcome'
-    )
-    .pipe(
-      (input: z.infer<typeof ReminderDraft>, previous: Previous) =>
-        previewTimes(input, Date.now(), previous),
-      ['input', 'outcome'],
-      'result:outcome'
-    )
-    .pipe(
-      (draft: z.infer<typeof ReminderDraft>, times: { previewAt: number; dates: number[] }) => ({
-        ok: true,
-        preview: {
-          ...draft,
-          ...times,
-          requestId: generateUUID(),
-          title: reminderTitle(draft.note),
-        },
-      }),
-      ['input', 'outcome'],
-      'outcome'
-    )
-    .pipe(
-      ({ preview }: { preview: z.infer<typeof PreviewFields> }) => ({
-        ok: true,
-        preview: { ...preview, proof: previewMac(preview).toString('hex') },
-      }),
-      'outcome',
-      'outcome'
-    )
-    .endAsync('outcome');
-
-  const save = (superpipe({})('schedule.reminder.save') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
-    .pipe(
-      (
-        caller: OperationCaller,
-        { preview, confirmRecurring, confirmTask }: z.infer<typeof SaveReminder>
-      ) => {
-        if (preview.task && (!isLocalUser(caller) || !confirmTask))
-          return fail('confirmation_required');
-        if (preview.edit && !isLocalUser(caller)) return fail('confirmation_required');
-        if (!canReadOwner(caller, preview.owner)) return fail('owner_changed');
-        if (preview.cadence.kind !== 'once' && (!isLocalUser(caller) || !confirmRecurring))
-          return fail('confirmation_required');
-        return { value: preview };
-      },
-      ['outcome', 'input'],
-      'result:outcome'
-    )
-    .pipe(
-      (preview: z.infer<typeof ReminderPreview>) => {
-        const { proof, ...fields } = preview;
-        if (!timingSafeEqual(previewMac(fields), Buffer.from(proof, 'hex')))
-          return fail('preview_changed');
-        if (preview.edit) return { value: preview };
-        const times = previewTimes(preview, preview.previewAt);
-        if ('reason' in times) return times;
-        const dates = times.value.dates;
-        if (
-          dates.length !== preview.dates.length ||
-          dates.some((at, index) => at !== preview.dates[index]) ||
-          reminderTitle(preview.note) !== preview.title
-        )
-          return fail('preview_changed');
-        return { value: preview };
-      },
-      'outcome',
-      'result:outcome'
-    )
-    .pipe(
-      (preview: z.infer<typeof ReminderPreview>) =>
-        gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', {
-          owner: preview.owner,
-          task: preview.task,
-          requestId: preview.requestId,
-          note: preview.note,
-          cadence: preview.cadence,
-          previewAt: preview.previewAt,
-          ...(preview.edit && { revision: { edit: preview.edit, next: preview.dates[0] } }),
-        }),
+      (reminder: z.infer<typeof CreateReminder>) =>
+        gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', reminder),
       'outcome',
       'outcome'
     )
@@ -696,29 +543,14 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         (endReminder as Run)(input, caller) as z.infer<typeof ScheduleResult>,
     }),
     defineOperation({
-      name: 'schedule.reminder.preview',
+      name: 'schedule.reminder.create',
       description:
-        'Preview a direct notification in the current local Neo conversation without saving it. Supply its neo: owner, note and IANA timezone. Use a future once.at in epoch milliseconds, everyMs of at least 60000, or five-field cron with cadence.timezone matching timezone. Direct reminders use no model. Only the local user may preview a task that creates a Todo per occurrence.',
-      inputSchema: ReminderDraft,
-      resultSchema: z.union([
-        ListFailure,
-        z.object({ ok: z.literal(true), preview: ReminderPreview }),
-      ]),
-      policy: policy('read'),
-      execute: async (input, caller) =>
-        (preview as Run)(input, caller) as
-          | { ok: true; preview: z.infer<typeof ReminderPreview> }
-          | Rejection,
-    }),
-    defineOperation({
-      name: 'schedule.reminder.save',
-      description:
-        'Save the unchanged output of schedule.reminder.preview to notify this conversation directly. A task requires local user confirmation with confirmTask. For recurring reminders the local user must set confirmRecurring to true. Reuse the same preview when retrying. After a daemon restart, check existing reminders before requesting a fresh preview.',
-      inputSchema: SaveReminder,
+        'Create a reminder that posts its note in the current local Neo conversation when due, without a model. Supply the neo: owner, the note, a cadence and a new UUID as requestId; reuse that requestId only to retry the same request. Cadence once (at, a future epoch-ms time), every (everyMs, at least 60000) or cron (five fields, IANA timezone). Only the local user can create a recurring reminder, or set task to create a Todo per occurrence instead. To change a reminder, end it and create a new one.',
+      inputSchema: CreateReminder,
       resultSchema: SavedReminder,
       policy: policy('mutate'),
       execute: async (input, caller) =>
-        (save as Run)(input, caller) as z.infer<typeof SavedReminder>,
+        (createReminder as Run)(input, caller) as z.infer<typeof SavedReminder>,
     }),
     defineOperation({
       name: 'schedule.self.create',

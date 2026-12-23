@@ -85,6 +85,7 @@ function isLive(
 ): boolean {
   if (ask.status !== 'open') return false;
   if (
+    ask.doneWhen ||
     todo.state !== 'done' ||
     (todo.finishedAt !== null && now - todo.finishedAt <= LIVE_WINDOW_MS)
   )

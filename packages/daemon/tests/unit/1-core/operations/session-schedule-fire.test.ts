@@ -7,6 +7,7 @@ import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedule
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
 import type { WorkStatus } from '../../../../src/lib/drivers/types';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
+import { SessionScheduleRunWriter } from '../../../../src/storage/repositories/session-schedule-run-write';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import type { SessionSchedule } from '../../../../src/storage/repositories/session-schedule-repository';
@@ -295,7 +296,7 @@ describe('session schedule firing', () => {
     scheduler.registerSource({
       kind: 'goal',
       facts: async () => {
-        scheduler.pause(scheduler.repo.get(row.id)!);
+        new SessionScheduleRunWriter(db).pause(scheduler.repo.get(row.id)!);
         return { digest, summary: '' };
       },
       message: () => '',
@@ -342,7 +343,7 @@ describe('session schedule firing', () => {
     scheduler.registerSource({
       kind: 'goal',
       facts: async () => {
-        scheduler.pause(scheduler.repo.get(row.id)!);
+        new SessionScheduleRunWriter(db).pause(scheduler.repo.get(row.id)!);
         return { digest, summary: 'Changed' };
       },
       message: (_id, change) => change.summary,
@@ -392,7 +393,7 @@ describe('session schedule firing', () => {
   });
   test('a run that ends after its schedule was paused changes nothing', async () => {
     const stale = create();
-    scheduler.pause(stale);
+    new SessionScheduleRunWriter(db).pause(stale);
     const paused = scheduler.repo.get(stale.id);
     expect(await scheduler.finishRun(stale, 'fired', 'next', 'm', now)).toBe(false);
     expect(scheduler.repo.get(stale.id)).toEqual(paused);

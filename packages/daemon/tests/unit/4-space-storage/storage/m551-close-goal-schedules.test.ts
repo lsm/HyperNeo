@@ -2,6 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire.ts';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
+import { SessionScheduleRunWriter } from '../../../../src/storage/repositories/session-schedule-run-write.ts';
 import { runMigration551 } from '../../../../src/storage/schema/m551-close-goal-schedules.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -31,7 +32,7 @@ describe('migration 551: goal schedules close without losing rows', () => {
       });
       const work = create('goal', 'g1');
       const review = create('goal_review', 'g1');
-      const paused = scheduler.pause(create('goal', 'g2'))!;
+      const paused = new SessionScheduleRunWriter(db).pause(create('goal', 'g2'))!;
       const reminder = create('reminder', 'r1');
       const rows = () =>
         db

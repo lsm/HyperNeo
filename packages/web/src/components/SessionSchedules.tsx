@@ -620,15 +620,6 @@ function ScheduleStrip({
                             {row.cadence.cron}
                           </code>
                         )}
-                        {owned && !readonly && !targetOnly && sessionId.startsWith('neo:') && (
-                          <ReminderForm
-                            key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}
-                            owner={sessionId}
-                            disabled={locked}
-                            row={row}
-                            onSaved={refresh}
-                          />
-                        )}
                         {owned && !readonly && !targetOnly && canEnd(row) && (
                           <button
                             type="button"
