@@ -16,15 +16,15 @@ describe('sessionScheduleCreateWrites direct reminder', () => {
   const conversation = 'defe55ed-c3d8-4771-a496-d0de1275f51d';
   const owner = 'neo:' + conversation;
   const now = Date.UTC(2026, 0, 12, 8);
-  const first = now + 60000;
+  const saved = now + 3000;
+  const first = saved + 60000;
   const draft = {
     owner,
     requestId: 'save-1',
     note: 'Call back',
-    previewAt: now,
     cadence: { kind: 'every', everyMs: 60000 } as SessionScheduleCadence,
   };
-  const save = (input = draft, time = now + 3000) =>
+  const save = (input = draft, time = saved) =>
     gatewayFor(db).call(sessionScheduleCreateWrites, 'direct', input, time);
   const jobs = () => new JobQueueRepository(db).listJobs({ queue: SESSION_SCHEDULE_FIRE });
   const rows = () => new SessionScheduleRepository(db).list();
@@ -37,7 +37,7 @@ describe('sessionScheduleCreateWrites direct reminder', () => {
   });
   afterEach(() => db.close());
 
-  test('concurrent saves preserve the preview time and create one job in the current conversation', async () => {
+  test('concurrent saves create one job in the current conversation', async () => {
     const results = await Promise.all([save(), save()]);
     expect(results.map((r) => r.ok && r.created).sort()).toEqual([false, true]);
     expect(rows()).toHaveLength(1);
@@ -46,21 +46,24 @@ describe('sessionScheduleCreateWrites direct reminder', () => {
       createdBySession: owner,
       target: { adapter: 'hyperneo', id: owner },
       nextRunAt: first,
-      createdAt: now + 3000,
+      createdAt: saved,
     });
     expect(jobs()).toHaveLength(1);
     expect(jobs()[0].runAt).toBe(first);
     expect(await save(draft, first + 100)).toMatchObject({ ok: true, created: false });
   });
 
-  test('a stale preview never silently rolls over to a different slot', async () => {
-    expect(await save(draft, first)).toMatchObject({ ok: false, reason: 'preview_expired' });
-    expect(await save({ ...draft, cadence: { kind: 'once', at: first } }, first + 1)).toMatchObject(
-      { ok: false }
-    );
-    expect(await save({ ...draft, previewAt: first })).toMatchObject({ ok: false });
+  test('a time that has passed is refused unless the reminder was already saved', async () => {
+    const once = { ...draft, cadence: { kind: 'once' as const, at: first } };
+    expect(await save(once, first)).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining('invalid_cadence'),
+    });
     expect(rows()).toHaveLength(0);
     expect(jobs()).toHaveLength(0);
+    expect(await save(once)).toMatchObject({ ok: true, created: true });
+    expect(await save(once, first + 1)).toMatchObject({ ok: true, created: false });
+    expect(jobs()).toHaveLength(1);
   });
 
   test('a reused request cannot overwrite a different instruction or cadence', async () => {
@@ -85,12 +88,7 @@ describe('sessionScheduleCreateWrites direct reminder', () => {
     expect(jobs()).toHaveLength(2);
   });
 
-  test('the writer checks the clock when it gets the request and rolls back an unlinked job', async () => {
-    const stale = { ...draft, previewAt: Date.now() - 120000 };
-    expect(await gatewayFor(db).call(sessionScheduleCreateWrites, 'direct', stale)).toEqual({
-      ok: false,
-      reason: 'preview_expired',
-    });
+  test('an unlinked job rolls back the reminder', async () => {
     db.exec(
       'CREATE TRIGGER ignore_link BEFORE UPDATE OF pending_job_id ON session_schedules BEGIN SELECT RAISE(IGNORE); END'
     );

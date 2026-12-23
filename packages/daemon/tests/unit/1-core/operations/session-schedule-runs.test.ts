@@ -13,6 +13,7 @@ import {
 } from '../../../../src/lib/operations/registry';
 import type { WorkStatus } from '../../../../src/lib/drivers/types';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
+import { SessionScheduleRunWriter } from '../../../../src/storage/repositories/session-schedule-run-write';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -221,7 +222,7 @@ describe('schedule.session.runs', () => {
       status: async () => status,
       deliver: async (schedule, messageId) => {
         sent.push(messageId);
-        scheduler.pause(scheduler.repo.get(schedule.id)!);
+        new SessionScheduleRunWriter(db).pause(scheduler.repo.get(schedule.id)!);
       },
     });
     await handler(job);
