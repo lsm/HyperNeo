@@ -59,6 +59,38 @@ describe('session schedules', () => {
     timezone: 'America/New_York',
   };
 
+  test('only the local human can authorize a scheduled Todo', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const task = { ...draft, task: true };
+    expect(await call(preview, task, neo)).toMatchObject({ ok: false });
+    const issued = (await call(preview, task, human)) as { preview: Record<string, unknown> };
+    expect(issued.preview).toMatchObject({ action: 'scheduled_task', executor: 'todo' });
+    const save = 'schedule.reminder.save';
+    const request = { preview: issued.preview, confirmRecurring: true, confirmTask: true };
+    expect(await call(save, request, neo)).toMatchObject({ ok: false });
+    expect(await call(save, { ...request, confirmTask: false }, human)).toMatchObject({
+      ok: false,
+    });
+    expect(
+      await call(save, { ...request, preview: { ...issued.preview, task: undefined } }, human)
+    ).toMatchObject({ ok: false });
+    expect(await call(save, request, human)).toMatchObject({ ok: true, created: true });
+    expect(await call(save, request, human)).toMatchObject({ ok: true, created: false });
+    expect(scheduler.repo.list(undefined, { owner: draft.owner })).toMatchObject([
+      { sourceKind: 'scheduled_task' },
+    ]);
+    const list = await call(
+      'schedule.session.list',
+      { scope: 'owner', target: { adapter: 'hyperneo', id: draft.owner } },
+      human
+    );
+    expect(list).toMatchObject({ ok: true, schedules: [{ matterId: expect.any(String) }] });
+    expect(db.prepare('SELECT session_id, request FROM neo_matters').all()).toEqual([
+      { session_id: draft.owner, request: draft.note.trim() },
+    ]);
+    expect(pending()).toHaveLength(1);
+  });
+
   test('preview gives the same direct route to the owner and local client without scheduling', async () => {
     reserveNeoConversation(db, 'root', 1);
     for (const caller of [human, neo]) {

@@ -532,7 +532,9 @@ export function readDriverLanded(
   return landed?.at ?? null;
 }
 
-const NEO_DRIVER_NO_REPLY = 'It finished without a written reply.';
+export const NEO_DRIVER_NO_REPLY = 'It finished without a written reply.';
+export const NEO_DRIVER_INCOMPLETE_REPLY =
+  'Reply history is incomplete; the consumed turn has no verified terminal reply yet.';
 
 export function readDriverActivity(
   outcome: OperationOutcome
@@ -627,8 +629,7 @@ function attributedDriverReport(attribution: {
   replyAvailability?: 'complete' | 'incomplete';
   replyReport?: string;
 }): string | null {
-  if (attribution.replyAvailability === 'incomplete')
-    return 'Reply history is incomplete; the consumed turn has no verified terminal reply yet.';
+  if (attribution.replyAvailability === 'incomplete') return NEO_DRIVER_INCOMPLETE_REPLY;
   if (attribution.replyReport !== undefined) return attribution.replyReport;
   const report = driverExchangeReport(attribution.replies, false, null);
   return report && attribution.cut ? `${report}\n\n${NEO_WORK_LATER_REPLIES_CUT}` : report;

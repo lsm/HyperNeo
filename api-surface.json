@@ -8724,6 +8724,57 @@
         "properties": {},
         "type": "object"
       },
+      "name": "device.connection.httpsAddresses",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "addresses": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "ok",
+              "addresses"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
       "name": "device.list",
       "resultSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -77135,6 +77186,10 @@
             "pattern": "^neo:[^:\\s]+$",
             "type": "string"
           },
+          "task": {
+            "const": true,
+            "type": "boolean"
+          },
           "timezone": {
             "examples": [
               "America/New_York"
@@ -77184,7 +77239,10 @@
                 "additionalProperties": false,
                 "properties": {
                   "action": {
-                    "const": "direct_reminder",
+                    "enum": [
+                      "direct_reminder",
+                      "scheduled_task"
+                    ],
                     "type": "string"
                   },
                   "cadence": {
@@ -77286,11 +77344,17 @@
                     "type": "object"
                   },
                   "evidence": {
-                    "const": "notification_recorded",
+                    "enum": [
+                      "notification_recorded",
+                      "todo_created"
+                    ],
                     "type": "string"
                   },
                   "executor": {
-                    "const": "daemon",
+                    "enum": [
+                      "daemon",
+                      "todo"
+                    ],
                     "type": "string"
                   },
                   "note": {
@@ -77319,6 +77383,10 @@
                   "requestId": {
                     "type": "string"
                   },
+                  "task": {
+                    "const": true,
+                    "type": "boolean"
+                  },
                   "timezone": {
                     "examples": [
                       "America/New_York"
@@ -77340,7 +77408,6 @@
                   "action",
                   "executor",
                   "evidence",
-                  "reporting",
                   "requestId",
                   "previewAt",
                   "dates",
@@ -77444,11 +77511,17 @@
           "confirmRecurring": {
             "type": "boolean"
           },
+          "confirmTask": {
+            "type": "boolean"
+          },
           "preview": {
             "additionalProperties": false,
             "properties": {
               "action": {
-                "const": "direct_reminder",
+                "enum": [
+                  "direct_reminder",
+                  "scheduled_task"
+                ],
                 "type": "string"
               },
               "cadence": {
@@ -77546,11 +77619,17 @@
                 "type": "object"
               },
               "evidence": {
-                "const": "notification_recorded",
+                "enum": [
+                  "notification_recorded",
+                  "todo_created"
+                ],
                 "type": "string"
               },
               "executor": {
-                "const": "daemon",
+                "enum": [
+                  "daemon",
+                  "todo"
+                ],
                 "type": "string"
               },
               "note": {
@@ -77583,6 +77662,10 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string"
               },
+              "task": {
+                "const": true,
+                "type": "boolean"
+              },
               "timezone": {
                 "examples": [
                   "America/New_York"
@@ -77604,7 +77687,6 @@
               "action",
               "executor",
               "evidence",
-              "reporting",
               "requestId",
               "previewAt",
               "dates",

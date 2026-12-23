@@ -289,7 +289,7 @@ type ChangeResult = { ok: boolean; reason?: string };
 type Confirmation = { row: SessionScheduleView; at: number | 'end' | { periodAt: number } };
 
 const canEnd = (row: SessionScheduleView) =>
-  (row.sourceKind === 'reminder' || row.sourceKind === 'direct_reminder') &&
+  ['reminder', 'direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
   (row.status === 'active' || row.status === 'paused');
 
 const canRunEarly = (row: SessionScheduleView, selected = row) =>
@@ -420,10 +420,12 @@ function ScheduleStrip({
   sessionId,
   readonly,
   inline,
+  onMatter,
 }: {
   sessionId: string;
   readonly?: boolean;
   inline?: boolean;
+  onMatter?: (matterId: string) => void;
 }) {
   const owned = !!inline;
   const [targetOnly, setTargetOnly] = useState(false);
@@ -555,7 +557,7 @@ function ScheduleStrip({
     rows.find(
       (item) =>
         item.id === created.id &&
-        item.sourceKind === 'direct_reminder' &&
+        ['direct_reminder', 'scheduled_task'].includes(item.sourceKind) &&
         item.status === 'active' &&
         item.pendingJobId &&
         item.pendingJobId === created.pendingJobId &&
@@ -571,7 +573,9 @@ function ScheduleStrip({
     typeof confirmation?.at === 'object'
       ? t('schedules.runEarly')
       : confirmation?.at === 'end'
-        ? t('schedules.end')
+        ? t(
+            confirmation.row.sourceKind === 'scheduled_task' ? 'schedules.endTask' : 'schedules.end'
+          )
         : t('schedules.resume');
   const prompt = confirmation && !readonly && connected && (
     <ConfirmModal
@@ -691,7 +695,17 @@ function ScheduleStrip({
                       <div class="flex items-start justify-between gap-2">
                         <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
                         <div class="min-w-0 flex-1 break-words font-medium text-fg">
-                          {row.sourceLabel ?? t('schedules.unavailable')}
+                          {row.matterId && onMatter ? (
+                            <button
+                              type="button"
+                              class="text-left hover:underline"
+                              onClick={() => row.matterId && onMatter(row.matterId)}
+                            >
+                              {row.sourceLabel ?? t('schedules.unavailable')}
+                            </button>
+                          ) : (
+                            (row.sourceLabel ?? t('schedules.unavailable'))
+                          )}
                           <p class="mt-1 text-xs font-normal text-fg-muted">
                             {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
                               <>{factLabel('kind', row.sourceKind)} · </>
@@ -755,7 +769,7 @@ function ScheduleStrip({
                       </button>
                       {history === row.id && (
                         <>
-                          {row.sourceKind === 'direct_reminder' &&
+                          {['direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
                             row.note &&
                             row.note !== row.sourceLabel && (
                               <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
@@ -794,7 +808,11 @@ function ScheduleStrip({
                               disabled={locked}
                               onClick={() => setConfirmation({ row, at: 'end' })}
                             >
-                              {t('schedules.end')}
+                              {t(
+                                row.sourceKind === 'scheduled_task'
+                                  ? 'schedules.endTask'
+                                  : 'schedules.end'
+                              )}
                             </button>
                           )}
                           <ScheduleRunHistory
@@ -880,10 +898,12 @@ export function SessionSchedules({
   sessionId,
   readonly,
   inline,
+  onMatter,
 }: {
   sessionId: string | null;
   readonly?: boolean;
   inline?: boolean;
+  onMatter?: (matterId: string) => void;
 }) {
   return sessionId ? (
     <ScheduleStrip
@@ -891,6 +911,7 @@ export function SessionSchedules({
       sessionId={sessionId}
       readonly={readonly}
       inline={inline}
+      onMatter={onMatter}
     />
   ) : null;
 }

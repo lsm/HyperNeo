@@ -12,7 +12,7 @@ import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { NeoDriverTarget } from '../../lib/neo/driver-work.ts';
 import type { NeoTodoJudgement } from '../../lib/neo/pack-contract.ts';
 import { requireNeoTodoStartable } from '../../lib/neo/todo-runner.ts';
-import { neoTodoStartRefusal } from '../../lib/neo/todo-start-gate.ts';
+import { neoTodoStartRefusal, neoTodoStartRouting } from '../../lib/neo/todo-start-gate.ts';
 import { neoPlanCompletion, type PlanFacts } from '../../lib/neo/todo-follow-up.ts';
 import { type NeoWorkerFolder, sameNeoTodoCheck } from '../../lib/neo/todo-completion.ts';
 import { neoDoneByDoer, type NeoDoerDecision } from '../../lib/neo/todo-remaining.ts';
@@ -232,8 +232,14 @@ const claim = (superpipe({})('neo.todo.claim-start-state') as PipelineAPI)
       promotion: StartPromotion | undefined,
       saved: string | null
     ) => {
-      if (promotion && !(plan.todo.named?.routing as { harder?: boolean })?.harder)
-        return { reason: { ok: false as const, reason: 'placement_changed: the target changed.' } };
+      const routing = neoTodoStartRouting(plan.todo);
+      if ((promotion && !routing?.harder && !routing?.pending) || (routing?.pending && !promotion))
+        return {
+          reason: {
+            ok: false as const,
+            reason: 'placement_changed: the target changed.',
+          },
+        };
       const problem = store.stepMandateProblem(plan.todo.check, plan.ask, saved);
       if (problem) {
         store.updateTodo(

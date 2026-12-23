@@ -16,6 +16,16 @@ import {
   samePlanSteps,
 } from './todo-follow-up.ts';
 
+export const neoTodoStartRouting = (todo: Pick<NeoTodo, 'named'>) =>
+  todo.named?.routing as
+    | {
+        harder?: unknown;
+        pending?: boolean;
+        providerPinned?: boolean;
+        providerNamed?: boolean;
+      }
+    | undefined;
+
 export const NEO_TODO_NOT_APPROVED = 'not_approved: the human has not approved this step.';
 
 const NEO_TODO_QUESTION_OPEN =

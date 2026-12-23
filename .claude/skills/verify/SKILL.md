@@ -150,6 +150,8 @@ For keeping that starter alive past Desktop's idle stop, check [the keep-alive r
 - In-process WebSocket proofs authenticate with `readLocalCredential()` only
   after asserting that `HYPERNEO_DATA_DIR` points inside their fresh synthetic run.
   Never print that disposable credential or use the human's data directory.
+- When a phone operation is available over Relay and HTTPS, prove both routes
+  with the same disposable paired phone credential.
 - Model turns go to a local mock of the Anthropic API (`mock-api.ts`, the same
   server CI's dev-proxy mode uses) on the mock port (8000 unless VERIFY_MOCK_PORT
   overrides it). Give the isolated daemon the

@@ -9,7 +9,13 @@ import { NeoIcon } from '../neo/NeoIcon.tsx';
 import { Button } from './ui/Button.tsx';
 
 type Revision = { scheduleId: string; updatedAt: number; pendingJobId: string };
-type Draft = { owner: string; data: FormData; daily: boolean; row?: SessionSchedule };
+type Draft = {
+  owner: string;
+  data: FormData;
+  daily: boolean;
+  task: boolean;
+  row?: SessionSchedule;
+};
 
 function initialTime({ cadence }: SessionSchedule) {
   if (cadence.kind === 'once') {
@@ -29,6 +35,7 @@ function matches(row: SessionSchedule, edit?: Revision) {
 }
 
 type Preview = {
+  task?: true;
   edit?: Revision;
   title: string;
   note: string;
@@ -40,11 +47,15 @@ type Reply =
   | { ok: false; reason: string }
   | { ok: true; preview: Preview }
   | { ok: true; created: boolean; schedule: SessionSchedule };
-function prepare({ owner, data, daily, row }: Draft, preview: Preview | null) {
+function prepare({ owner, data, daily, task, row }: Draft, preview: Preview | null) {
   if (preview)
     return {
       name: 'schedule.reminder.save' as const,
-      input: { preview, confirmRecurring: preview.cadence.kind === 'cron' },
+      input: {
+        preview,
+        confirmRecurring: preview.cadence.kind !== 'once',
+        ...(preview.task && { confirmTask: true }),
+      },
     };
   const note = String(data.get('note')).trim();
   const when = String(data.get('when'));
@@ -65,7 +76,14 @@ function prepare({ owner, data, daily, row }: Draft, preview: Preview | null) {
   };
   return {
     name: 'schedule.reminder.preview' as const,
-    input: { owner, note, timezone, cadence, ...(edit && { edit }) },
+    input: {
+      owner,
+      note,
+      timezone,
+      cadence,
+      ...(task && { task: true }),
+      ...(edit && { edit }),
+    },
   };
 }
 const submitReminder = (superpipe({})('web.schedule.reminder') as PipelineAPI)
@@ -87,6 +105,7 @@ type Props = {
   onSaved: (created: SessionSchedule | null) => void;
 };
 export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
+  const [task, setTask] = useState(false);
   const [open, setOpen] = useState(false);
   const wasDaily = row?.cadence.kind === 'cron';
   const [daily, setDaily] = useState(wasDaily);
@@ -94,6 +113,7 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   function close() {
+    setTask(false);
     setOpen(false);
     setDaily(wasDaily);
     setPreview(null);
@@ -104,11 +124,15 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
     setBusy(true);
     setError('');
     try {
-      const draft = { owner, data, daily, row };
+      const draft = { owner, data, daily, task, row };
       let result = await submitReminder(draft, preview);
-      if (!daily && !preview && result.ok && 'preview' in result) {
+      if (!task && !daily && !preview && result.ok && 'preview' in result) {
         const issued = result.preview;
-        if (issued.cadence.kind !== 'once' || (row ? !matches(row, issued.edit) : !!issued.edit)) {
+        if (
+          issued.task ||
+          issued.cadence.kind !== 'once' ||
+          (row ? !matches(row, issued.edit) : !!issued.edit)
+        ) {
           setError(t('schedules.editUnavailable'));
           return;
         }
@@ -130,7 +154,8 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
           )
         );
       } else if ('preview' in result) {
-        if (row && !matches(row, result.preview.edit)) setError(t('schedules.editUnavailable'));
+        if (task !== (result.preview.task === true) || (row && !matches(row, result.preview.edit)))
+          setError(t('schedules.editUnavailable'));
         else setPreview(result.preview);
       } else {
         close();
@@ -188,12 +213,20 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
               })}
             </div>
           ))}
-          <p class="text-xs text-fg-muted">{t('schedules.recordPolicy')}</p>
+          <p class="text-xs text-fg-muted">
+            {t(preview.task ? 'schedules.kind.scheduled_task' : 'schedules.recordPolicy')}
+          </p>
         </div>
       )}
       <fieldset hidden={!!preview} disabled={busy} class="min-w-0 space-y-3">
+        {!row && (
+          <label class="flex items-center gap-2">
+            <input type="checkbox" checked={task} onChange={() => setTask(!task)} />
+            {t('schedules.kind.scheduled_task')}
+          </label>
+        )}
         <label class="block">
-          {t('schedules.note')}
+          {t(task ? 'schedules.brief' : 'schedules.note')}
           <textarea
             defaultValue={row?.note ?? undefined}
             class={field}
@@ -244,11 +277,13 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
           </Button>
         )}
         <Button type="submit" size="sm" loading={busy} disabled={disabled}>
-          {preview || !daily
-            ? row
-              ? t('schedules.saveChanges')
-              : t(daily ? 'schedules.saveDaily' : 'schedules.saveReminder')
-            : t('artifact.preview')}
+          {task
+            ? t(preview ? 'schedules.saveTask' : 'artifact.preview')
+            : preview || !daily
+              ? row
+                ? t('schedules.saveChanges')
+                : t(daily ? 'schedules.saveDaily' : 'schedules.saveReminder')
+              : t('artifact.preview')}
         </Button>
       </div>
     </form>

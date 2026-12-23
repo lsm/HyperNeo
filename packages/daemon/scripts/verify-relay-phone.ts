@@ -144,6 +144,7 @@ export async function verifyRelayPhone({
   base,
   suspendRevocation,
   wake,
+  httpsAddresses,
 }: {
   origin: string;
   ticket: Ticket;
@@ -154,6 +155,7 @@ export async function verifyRelayPhone({
   base: string;
   suspendRevocation: () => void;
   wake?: Promise<Wake>;
+  httpsAddresses?: boolean;
 }) {
   const owned: (() => void)[] = [];
   async function phone(qr: RelayQrFields) {
@@ -202,6 +204,19 @@ export async function verifyRelayPhone({
     const ownerClaim = await bind(owner.link, ticket, 'Relay owner');
     const ownerGrant = await grant(owner.link, ownerClaim);
     await owner.link.auth(ownerGrant.credential);
+    if (httpsAddresses) {
+      const { verifyHttpsAddresses } = await import('./verify-https-addresses.ts');
+      await verifyHttpsAddresses({
+        app,
+        run,
+        owner: owner.link,
+        credential: ownerGrant.credential,
+      });
+      const unpaired = await owner.reopen();
+      await unpaired.auth('unpaired', { refused: true });
+      process.stdout.write('Unpaired Relay authentication refusals: 1.\n');
+      return;
+    }
     if (wake) {
       const token = 'ab'.repeat(32);
       await owner.peer.registerApns(token);
