@@ -176,6 +176,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       input.observed.model !== undefined || input.observed.effort !== undefined
         ? input.observed
         : recorded;
+    this.dropReplacedWorkerQuestion(input.todoId, input.ref);
     this.recordRef(
       input.todoId,
       input.ref,
@@ -761,6 +762,7 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
     const previous = this.readRef(todoId);
     const same =
       previous?.id === ref.id && previous.adapter === ref.adapter && previous.daemon === ref.daemon;
+    this.dropReplacedWorkerQuestion(todoId, ref);
     this.db
       .prepare(`INSERT INTO neo_todo_sessions
       (todo_id, target, ref, started_at, follow_anchor)
@@ -779,6 +781,13 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
         now,
         Number(same)
       );
+  }
+
+  private dropReplacedWorkerQuestion(todoId: string, ref: WorkRef): void {
+    if (neoWorkerKey(this.readRef(todoId)) === neoWorkerKey(ref)) return;
+    const incident = this.readNudge(todoId);
+    if (incident?.workerQuestion)
+      this.recordNudge(todoId, { ...incident, workerQuestion: undefined });
   }
 
   bindStarted(todoId: string, ref: WorkRef, now: number): void {

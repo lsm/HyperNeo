@@ -1078,6 +1078,7 @@ export class NeoService {
         const staged = incident?.workerQuestion;
         const ref = this.todoSessions.readRef(todoId);
         return todo &&
+          todo.state !== 'todo' &&
           staged &&
           ref &&
           sessionId &&
