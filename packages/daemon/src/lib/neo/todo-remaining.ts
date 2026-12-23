@@ -4,7 +4,7 @@ import type { WorkRef } from '../drivers/types.ts';
 import { repliesByCommand } from '../messaging/session-reply.ts';
 import { neoWorkerKey } from '../../storage/repositories/neo-todo-session-repository.ts';
 
-export type NeoRemainingReport = { at: number; session: string; items: string[] };
+export type NeoRemainingReport = { at: number; session: string; items: string[]; text?: string };
 
 export type NeoRemaining =
   | { legacy: true }
@@ -16,7 +16,7 @@ export type NeoRemaining =
 export function planNeoRemainingRecord(
   todo: { remaining: NeoRemaining | null; doer: WorkRef | null },
   sender: { session: string; ref: WorkRef },
-  report: { items: string[] },
+  report: { items: string[]; text: string },
   now: number
 ): NeoRemainingReport | null {
   const { doer, remaining } = todo;
@@ -25,10 +25,11 @@ export function planNeoRemainingRecord(
     (remaining && 'legacy' in remaining) ||
     doer.adapter !== sender.ref.adapter ||
     doer.id !== sender.ref.id ||
-    doer.daemon !== sender.ref.daemon
+    doer.daemon !== sender.ref.daemon ||
+    !report.text.trim()
   )
     return null;
-  return { at: now, session: sender.session, items: report.items };
+  return { at: now, session: sender.session, items: report.items, text: report.text.trim() };
 }
 
 export const neoRemainingKey = (todo: Pick<NeoTodo, 'instruction' | 'doneWhen'>) =>
@@ -37,7 +38,8 @@ export const neoRemainingKey = (todo: Pick<NeoTodo, 'instruction' | 'doneWhen'>)
     .digest('hex');
 
 export type NeoDoerDecision =
-  | { kind: 'done' | 'wait' }
+  | { kind: 'wait' }
+  | { kind: 'done'; report?: string }
   | { kind: 'unsent'; reason: string }
   | { kind: 'ask' | 'continue'; asked: { key: string; doer: string }; message: string };
 
@@ -50,9 +52,11 @@ export function neoDoneByDoer(facts: {
 }): NeoDoerDecision {
   const { todo, remaining, doer, input } = facts;
   const accepted = facts.confirmed || todo.blockedBy === 'worktree';
-  if (accepted || !doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
-  const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
+  if (!doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
   const { asked, report } = remaining ?? {};
+  const done = { kind: 'done' as const, ...(report?.text && { report: report.text }) };
+  if (accepted) return done;
+  const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
   const byCommand = repliesByCommand(doer.adapter);
   if (!asked || asked.key !== current.key || asked.doer !== current.doer)
     return {
@@ -62,7 +66,7 @@ export function neoDoneByDoer(facts: {
         byCommand
           ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
           : `Reply with message.send kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}:`
-      } what in your instruction is still not done, or [] if all of it is. Your instruction:\n\n${todo.instruction ?? ''}`,
+      } what in your instruction is still not done, or [] if all of it is. In ${byCommand ? '<text>' : 'text'}, write the result for whoever does the next step, who sees nothing else of your work: what you did, what came of it with exact numbers, and the state now. Your instruction:\n\n${todo.instruction ?? ''}`,
     };
   if (input?.failure)
     return {
@@ -70,7 +74,7 @@ export function neoDoneByDoer(facts: {
       reason: `remaining_unsent: the question to its doer was not delivered (${input.failure}).`,
     };
   if (!report || report.at <= asked.at) return { kind: 'wait' };
-  if (!report.items.length) return { kind: 'done' };
+  if (!report.items.length) return done;
   return {
     kind: 'continue',
     asked: current,

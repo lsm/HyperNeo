@@ -143,7 +143,7 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
     claimDoer(id: string) {
       sessions.claimWorker({ adapter: 'hyperneo', id: 'synthetic-worker' }, id);
     },
-    answer(id: string, items: string[]) {
+    answer(id: string, items: string[], text?: string) {
       const { json } = db
         .prepare('SELECT remaining_json AS json FROM neo_todos WHERE id = ?')
         .get(id) as {
@@ -151,7 +151,7 @@ function fixture(legacyCheck = false, legacyResult?: NeoTodoCheckResult) {
       };
       return gatewayFor(db).run(neoPlanCheckWrites, {
         method: 'recordRemaining',
-        args: [id, { at: JSON.parse(json).asked.at + 1, session: 'synthetic-worker', items }],
+        args: [id, { at: JSON.parse(json).asked.at + 1, session: 'synthetic-worker', items, text }],
       });
     },
     progress: () => {
@@ -364,9 +364,13 @@ describe('ordered ask progression from facts', () => {
     expect(f.store.getTodo('lane')?.state).toBe('doing');
     expect(f.sends).toHaveLength(2);
     expect(f.sends[1]).toContain('Continue with: next PR');
-    await f.answer('lane', []);
+    await f.answer('lane', [], 'Merged 2 PRs; coverage 60% to 62%');
+    f.store.updateTodo(f.store.getTodo('lane')!, { report: 'No response requested.' }, 9);
     await check();
-    expect(f.store.getTodo('lane')?.state).toBe('done');
+    expect(f.store.getTodo('lane')).toMatchObject({
+      state: 'done',
+      report: 'Merged 2 PRs; coverage 60% to 62%',
+    });
     expect(f.sends).toHaveLength(2);
   });
 

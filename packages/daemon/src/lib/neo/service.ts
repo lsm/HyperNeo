@@ -225,6 +225,17 @@ import { neoWorkingKey } from './working.ts';
 import { ProviderCredentialManager } from '../credentials/provider-credential-manager.ts';
 import { resolveSpeechPart, savedVoiceKeys } from '../voice/voice-parts.ts';
 
+type SessionReport = Parameters<SessionReportHandler>[0];
+
+function messageText({ message }: SessionReport): string {
+  const { content } = message.message;
+  return typeof content === 'string'
+    ? content
+    : content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
+}
+
+const reportText = (input: SessionReport) => input.handoff?.text ?? messageText(input);
+
 type RemainingFacts = {
   todo: Parameters<typeof planNeoRemainingRecord>[0];
   sender: Parameters<typeof planNeoRemainingRecord>[1];
@@ -550,7 +561,10 @@ export class NeoService {
         if (!this.disposed) void this.attentionRound.trigger('p1');
       },
     };
-    this.goalRounds = createNeoGoalRounds(childSessions);
+    this.goalRounds = createNeoGoalRounds({
+      ...childSessions,
+      steps: async (matterId) => (await this.todos.read('doneTodoFacts', matterId)).todos,
+    });
     this.attentionClone = createNeoAttentionClone({
       ...childSessions,
       jobQueue: () => this.db.getJobQueueRepo(),
@@ -1456,12 +1470,12 @@ export class NeoService {
           return input.check.attempt
             ? { reason: { kind: 'rejected', reason: 'plan_check_attempt_closed' } }
             : { value: null };
-        const content = input.message.message.content;
-        const text =
-          typeof content === 'string'
-            ? content
-            : content.flatMap((block) => (block.type === 'text' ? [block.text] : [])).join('\n');
-        const outcome = await this.recordPlanCheck(input.sessionId, sender, input.check, text);
+        const outcome = await this.recordPlanCheck(
+          input.sessionId,
+          sender,
+          input.check,
+          messageText(input)
+        );
         return outcome ? { reason: outcome } : { value: null };
       },
       ['input', 'origin'],
@@ -1485,7 +1499,7 @@ export class NeoService {
           facts: todo && {
             todo,
             sender: { session: sender, ref: this.senderRef(sender) },
-            report: input.remaining,
+            report: { items: input.remaining.items, text: reportText(input) },
           },
         };
       },
@@ -1543,11 +1557,7 @@ export class NeoService {
       ) => {
         const content = input.message.message.content;
         const media = typeof content === 'string' ? [] : content.filter((b) => b.type === 'image');
-        const text =
-          input.handoff?.text ??
-          (typeof content === 'string'
-            ? content
-            : content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n'));
+        const text = reportText(input);
         const files = input.handoff?.files ?? [];
         const jobs = this.db.getJobQueueRepo();
         const now = Date.now();

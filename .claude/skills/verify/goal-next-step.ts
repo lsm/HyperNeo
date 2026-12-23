@@ -106,7 +106,7 @@ try {
       { title: 'First step', doneWhen: 'Done', check: null, instruction: null, named: null, approvedAt: at, dependsOn: [] },
       at
     );
-    store.updateTodo(todo, { state: 'done', evidence: 'Done', finishedAt: at }, at);
+    store.updateTodo(todo, { state: 'done', report: `${id} went from 60 to 62`, evidence: 'Done', finishedAt: at }, at);
   }
   const neo = await caller(root);
   for (const id of ['users', 'speed']) {
@@ -123,7 +123,9 @@ try {
   ] as const) {
     assert.equal(round.parent, root);
     assert(round.brief!.includes(`${mine} target met`), round.brief!);
+    assert(round.brief!.includes(`First step (${mine}-first): ${mine} went from 60 to 62`), round.brief!);
     assert(!round.brief!.includes(`${other} target met`));
+    assert(!round.brief!.includes(`${other} went from`));
   }
   const toNeo = app.db.getDatabase()
     .prepare(`SELECT count(*) AS n FROM job_queue WHERE queue = 'mailbox'

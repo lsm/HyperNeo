@@ -54,6 +54,23 @@ describe('neoDoneByDoer', () => {
     expect(messages('claude-desktop')[0]).toContain('apostrophe in items as \\u0027');
   });
 
+  test('the doer is asked for the result, which the finished todo keeps', () => {
+    for (const adapter of ['hyperneo', 'claude-desktop']) {
+      const decision = neoDoneByDoer({
+        todo,
+        remaining: null,
+        doer: { adapter, id: 'worker' },
+        input: null,
+      });
+      expect('message' in decision && decision.message).toMatch(/what you did.*exact numbers/);
+    }
+    const text = 'Added 5 tests; coverage went from 60% to 62%.';
+    const remaining = { asked, report: { at: 20, session: 'worker', items: [], text } };
+    const facts = { todo, remaining, doer, input: null };
+    expect(neoDoneByDoer(facts)).toEqual({ kind: 'done', report: text });
+    expect(neoDoneByDoer({ ...facts, confirmed: true })).toEqual({ kind: 'done', report: text });
+  });
+
   test('a report sent before the question does not count', () => {
     expect(decide({ report: { at: 5, session: 'worker', items: [] } })).toBe('ask');
     expect(decide({ asked, report: { at: 5, session: 'worker', items: [] } })).toBe('wait');

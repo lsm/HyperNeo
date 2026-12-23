@@ -285,11 +285,11 @@ describe('Writer-backed todo operation activation', () => {
     await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
     await gateway.run(neoPlanCheckWrites, {
       method: 'recordRemaining',
-      args: ['first', { at: 6, session: 'worker', items: [] }],
+      args: ['first', { at: 6, session: 'worker', items: [], text: 'Merged 3 PRs' }],
     });
     expect(
       await call('neo.todo.edit', { todoId: 'first', done: 'met', evidence: 'All PRs merged' })
-    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+    ).toMatchObject({ ok: true, todo: { state: 'done', report: 'Merged 3 PRs' } });
   });
 
   test('done overrides a doer that has not answered', async () => {
