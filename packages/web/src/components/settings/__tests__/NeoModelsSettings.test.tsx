@@ -787,6 +787,28 @@ test.each(['refused', 'failed'])(
   }
 );
 
+test('picking a fast reply fallback as the model promotes it with its own thinking', async () => {
+  (globalSettings as { value: GlobalSettings | null }).value = {
+    neo: {
+      preferences: primary,
+      front: {
+        enabled: true,
+        model: { ...primary, fallbacks: [{ ...glm, thinkingLevel: 'low' }] },
+      },
+    },
+  } as GlobalSettings;
+  await editor();
+  const front = within(screen.getByRole('region', { name: 'Fast replies' }));
+  fireEvent.click(front.getByRole('button', { name: 'Choose fast reply model' }));
+  fireEvent.click(await front.findByRole('button', { name: 'glm-5' }));
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'neo.front.model.set',
+      input: { ...glm, thinkingLevel: 'low' },
+    })
+  );
+});
+
 test('adds a fast reply fallback through the targeted front operation', async () => {
   await frontEditor();
   const convo = within(screen.getByRole('region', { name: 'Fast replies' }));

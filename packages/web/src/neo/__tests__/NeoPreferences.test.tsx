@@ -142,7 +142,7 @@ describe('Neo preferences', () => {
       'Primary',
       'Fallback 1',
     ]);
-    expect(rows[0].getAttribute('aria-pressed')).toBe('true');
+    expect(rows.map((row) => row.getAttribute('aria-pressed'))).toEqual(['false', 'true']);
     expect(screen.queryByRole('button', { name: 'Haiku · Anthropic' })).toBeNull();
     expect(screen.queryByRole('searchbox')).toBeNull();
     expect(screen.getByRole('slider', { name: 'Thinking' })).toBeTruthy();
@@ -190,7 +190,7 @@ describe('Neo preferences', () => {
     await waitFor(() =>
       expect(api.request).toHaveBeenCalledWith('operation.invoke', {
         name: 'neo.preferences.set',
-        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'off' },
+        input: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' },
       })
     );
     await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
@@ -276,6 +276,76 @@ describe('Neo preferences', () => {
         input: { model: kept, provider: 'anthropic', thinkingLevel: 'medium' },
       })
     );
+  });
+  it('marks the model waiting for the next turn on /neo', () => {
+    const store = makeStore(true);
+    (store.sessionInfo as unknown as { value: unknown }).value = {
+      config: { model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' },
+      metadata: { pendingModelSwitch: { model: 'haiku', provider: 'anthropic', requestedAt: 1 } },
+    };
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={store}
+        onError={vi.fn()}
+        preference={{
+          model: 'haiku',
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          saved: true,
+          fallbacks: [{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' }],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
+    const pressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    expect(pressed('Haiku · Anthropic')).toBe('true');
+    expect(pressed('Sonnet · Anthropic')).toBe('false');
+  });
+  it.each([
+    ['deferred', 'Neo will switch to Haiku when it is available again.'],
+    ['failed', 'Saved, but Neo could not switch to Haiku yet. It keeps its current model.'],
+  ])('says when a /neo pick is %s and keeps the running model marked', async (liveSwitch, line) => {
+    const store = makeStore();
+    api.request.mockImplementation(async (method: string, params: { input?: object }) =>
+      method === 'operation.invoke'
+        ? {
+            ok: true,
+            liveSwitch,
+            preferences: {
+              ...params.input,
+              fallbacks: [{ model: 'sonnet', provider: 'anthropic', thinkingLevel: 'off' }],
+            },
+          }
+        : { providers: [] }
+    );
+    render(
+      <NeoPreferences
+        sessionId="neo:root"
+        store={store}
+        onError={vi.fn()}
+        preference={{
+          model: 'sonnet',
+          provider: 'anthropic',
+          thinkingLevel: 'off',
+          saved: true,
+          fallbacks: [{ model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' }],
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Model and thinking' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Haiku · Anthropic' }));
+    expect((await screen.findByRole('status')).textContent).toBe(line);
+    const pressed = (name: string) =>
+      screen.getByRole('button', { name }).getAttribute('aria-pressed');
+    expect(pressed('Sonnet · Anthropic')).toBe('true');
+    expect(pressed('Haiku · Anthropic')).toBe('false');
+    (store.sessionInfo as unknown as { value: unknown }).value = {
+      config: { model: 'haiku', provider: 'anthropic', thinkingLevel: 'low' },
+    };
+    await waitFor(() => expect(screen.queryByText(line)).toBeNull());
+    expect(pressed('Haiku · Anthropic')).toBe('true');
   });
   it('closes the Neo menu on Escape and restores trigger focus', () => {
     render(<NeoPreferences sessionId="neo:root" store={makeStore()} onError={vi.fn()} />);

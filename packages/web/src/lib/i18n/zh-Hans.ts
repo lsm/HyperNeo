@@ -708,6 +708,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'neo.models.primary': '主模型',
   'neo.models.fallback': '备用 {n}',
   'neo.models.default': '默认',
+  'neo.models.deferred': '{name} 恢复可用后，Neo 会自动切换过去。',
+  'neo.models.switchFailed': '已保存，但 Neo 暂时没能切换到 {name}，先继续用当前模型。',
   'neo.models.manage': '在设置中管理模型',
   'artifact.fileReferences': '此消息中的文件',
   'artifact.openCurrentNamed': '打开当前文件：{name}',

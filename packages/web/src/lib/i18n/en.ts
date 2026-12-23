@@ -733,6 +733,9 @@ export const en = {
   'neo.models.primary': 'Primary',
   'neo.models.fallback': 'Fallback {n}',
   'neo.models.default': 'Default',
+  'neo.models.deferred': 'Neo will switch to {name} when it is available again.',
+  'neo.models.switchFailed':
+    'Saved, but Neo could not switch to {name} yet. It keeps its current model.',
   'neo.models.manage': 'Manage models in Settings',
   'artifact.fileReferences': 'Files in this message',
   'artifact.openCurrentNamed': 'Open current file: {name}',

@@ -433,7 +433,7 @@ function FrontModelSettings({
   async function save(
     model: Pick<ModelInfo, 'id' | 'provider'>,
     thinkingLevel = preference?.thinkingLevel ?? 'off',
-    nextFallbacks = preference?.fallbacks
+    nextFallbacks?: NeoModelEntry[]
   ) {
     if (busy || savingRef.current) return;
     const turnOnAfterPick = picker === 'enable';
@@ -484,7 +484,12 @@ function FrontModelSettings({
       excludeModels={[]}
       selectionDisabled={busy}
       onClose={() => setPicker(null)}
-      onSelect={save}
+      onSelect={(model) => {
+        const kept = fallbacks.find(
+          (entry) => entry.model === model.id && entry.provider === model.provider
+        );
+        void save(model, kept && (kept.thinkingLevel ?? 'off'));
+      }}
     />
   );
   return (
