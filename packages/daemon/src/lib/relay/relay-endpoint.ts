@@ -1,12 +1,6 @@
 import type { KeyObject } from 'node:crypto';
 import { join } from 'node:path';
-import {
-  coreRequest,
-  RelayCoreClient,
-  RelayListStore,
-  RelayRoutes,
-  recoverLists,
-} from 'hyperneo-relay';
+import { RelayCoreClient, RelayListStore, RelayRoutes, recoverLists } from 'hyperneo-relay';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { Logger } from '../logger.ts';
@@ -15,7 +9,6 @@ const log = new Logger('relay-endpoint');
 const RENEW_MS = 6 * 60 * 60_000;
 const ATTEMPT_MS = 60_000;
 const certificateReply = z.object({ certificate: z.string().regex(/^(?:[0-9a-f]{2})+$/) });
-const listsReply = z.object({ revocation_list: z.string().regex(/^(?:[0-9a-f]{2})+$/) });
 const refusal = z.object({ code: z.string() });
 
 type CoreReply = { status: number; body: Buffer };
@@ -24,12 +17,12 @@ type RelayEndpointStatus =
   | { state: 'offline' | 'retrying'; lastError: string };
 type Renewal = { value: Buffer } | { reason: RelayEndpointStatus };
 type RoutesOptions = NonNullable<ConstructorParameters<typeof RelayRoutes>[2]>;
-type Options = Pick<RoutesOptions, 'open' | 'onEnvelope'> & {
+export type RelayEndpointOptions = Pick<RoutesOptions, 'open' | 'onEnvelope'> & {
   directory: string;
   coreUrl: URL;
   signingKey: KeyObject;
   trust?: { trusted: readonly Uint8Array[]; snapshot: Uint8Array };
-  onRoutes(routes: RelayRoutes): void;
+  onRoutes(routes: RelayRoutes): void | Promise<void>;
 };
 
 function parseBody(body: Buffer): unknown {
@@ -52,18 +45,11 @@ export function decideRenewal({ status, body }: CoreReply): Renewal {
   return { reason: { state: 'retrying', lastError: `Relay refused the certificate (${code}).` } };
 }
 
-async function ensureRevocations(store: RelayListStore, signal: AbortSignal) {
-  if (store.signedLists.revocations) return;
-  const { body } = await coreRequest(store, { path: '/v1/lists' }, signal);
-  store.updateRevocations(Buffer.from(listsReply.parse(parseBody(body)).revocation_list, 'hex'));
-}
-
 const requestCertificate = (superpipe({})('relay.certificate.renew') as PipelineAPI)
   .input(['store', 'core', 'signal'])
   .pipe(
     async (store: RelayListStore, core: RelayCoreClient, signal: AbortSignal) => {
       await recoverLists(store, { signal });
-      await ensureRevocations(store, signal);
       return core.renewCertificate()(signal);
     },
     ['store', 'core', 'signal'],
@@ -76,7 +62,7 @@ const requestCertificate = (superpipe({})('relay.certificate.renew') as Pipeline
   signal: AbortSignal
 ) => Promise<Renewal>;
 
-export function startRelayEndpoint(options: Options) {
+export function startRelayEndpoint(options: RelayEndpointOptions) {
   const { coreUrl, signingKey, trust, open, onEnvelope, onRoutes } = options;
   const directory = join(options.directory, 'relay');
   const store = new RelayListStore(join(directory, 'lists'), { ...trust, coreUrl: coreUrl.origin });
@@ -95,18 +81,19 @@ export function startRelayEndpoint(options: Options) {
     routes?.close();
   }
 
-  function openRoutes(certificate: Buffer) {
+  async function openRoutes(certificate: Buffer) {
     const onRevoked = () =>
       stop({ state: 'offline', lastError: 'The Relay endpoint was revoked.' });
-    routes = new RelayRoutes(
+    const opened = new RelayRoutes(
       store,
       { certificate, key: signingKey },
       { core, open, onEnvelope, onRevoked }
     );
+    routes = opened;
     try {
-      onRoutes(routes);
+      await onRoutes(opened);
     } catch (error) {
-      routes.close();
+      opened.close();
       routes = undefined;
       throw error;
     }
@@ -115,17 +102,15 @@ export function startRelayEndpoint(options: Options) {
     });
   }
 
-  function install(value: Buffer): Renewal {
+  async function install(value: Buffer): Promise<Renewal> {
     try {
       if (routes) routes.renew(value);
-      else openRoutes(value);
+      else await openRoutes(value);
     } catch (error) {
       log.warn('Could not use the renewed Relay certificate', error);
       const lastError = 'Could not use the renewed Relay certificate.';
       return { reason: { state: 'retrying', lastError } };
     }
-    failures = 0;
-    status = { state: 'connected' };
     return { value };
   }
 
@@ -138,8 +123,12 @@ export function startRelayEndpoint(options: Options) {
       return { reason: { state: 'retrying', lastError: 'Relay is unreachable.' } };
     });
     if (lifetime.signal.aborted) return;
-    const renewal = 'value' in reply ? install(reply.value) : reply;
-    if ('reason' in renewal) {
+    const renewal = 'value' in reply ? await install(reply.value) : reply;
+    if (lifetime.signal.aborted) return;
+    if ('value' in renewal) {
+      failures = 0;
+      status = { state: 'connected' };
+    } else {
       if (renewal.reason.state === 'offline') return stop(renewal.reason);
       if (!routes) status = renewal.reason;
     }

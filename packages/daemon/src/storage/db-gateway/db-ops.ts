@@ -36,11 +36,13 @@ import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   acknowledgeRelayRevocation,
   commitRelayQrPin,
+  dropRelayPair,
   readLiveRelayQr,
   readRelayNoticeRecipients,
   readRelayPin,
   readRelayRevocations,
   recordRelayQr,
+  saveRelayPeerCertificate,
 } from '../repositories/relay-qr-repository.ts';
 import {
   pairingRequestReads,
@@ -609,11 +611,13 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     pairingRequestWrites,
     acknowledgeRelayRevocation,
     commitRelayQrPin,
+    dropRelayPair,
     readLiveRelayQr,
     readRelayNoticeRecipients,
     readRelayPin,
     readRelayRevocations,
     recordRelayQr,
+    saveRelayPeerCertificate,
     renameDeviceWrite,
     googleConnectionReads,
     googleConnectionWrites,
