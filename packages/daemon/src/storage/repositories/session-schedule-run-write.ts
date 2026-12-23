@@ -22,6 +22,18 @@ import { type SessionSchedule, SessionScheduleRepository } from './session-sched
 import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
 import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
+import type { Session } from '@hyperneo/shared';
+import {
+  type ScheduledTaskClaim,
+  type SessionCreationOptions,
+  SessionRepository,
+} from './session-repository.ts';
+
+export class ScheduledTaskDispatchRefused extends Error {
+  constructor(readonly outcome: 'superseded' | 'target_gone') {
+    super(outcome);
+  }
+}
 
 const MAX_BACKOFF_MS = 28_800_000;
 
@@ -151,34 +163,37 @@ export class SessionScheduleRunWriter {
   }
 
   dispatchTask(
-    id: string,
-    jobId: string,
-    claim: string | null,
+    { scheduleId, jobId, claimToken }: ScheduledTaskClaim,
     sessionId: string,
     now: number,
-    failed = false
+    start?: { session: Session; options: SessionCreationOptions }
   ) {
-    const schedule = this.schedules.get(id);
+    const schedule = this.schedules.get(scheduleId);
     if (
-      !claim ||
+      !claimToken ||
       schedule?.sourceKind !== 'scheduled_task' ||
       !schedule.note ||
       schedule.nextRunAt === null ||
       schedule.nextRunAt > now ||
-      !this.schedules.dispatchCurrent(this.jobs, id, jobId, claim)
+      !this.schedules.dispatchCurrent(this.jobs, scheduleId, jobId, claimToken)
     )
-      return 'superseded';
+      return { outcome: 'superseded' } as const;
     const owner = new sessionScheduleProgressReads.Repository(this.db).directOwner();
     if (!owner || reminderOwner(schedule) !== owner) {
-      this.skip(schedule, 'target_gone', jobId, claim, now);
-      return 'target_gone';
+      this.skip(schedule, 'target_gone', jobId, claimToken, now);
+      return { outcome: 'target_gone' } as const;
     }
-    if (failed) {
+    if (!start) {
       if (!this.finish({ schedule, outcome: 'failed', digest: null, messageId: null, now }))
         throw new Error('Scheduled task lost its claim');
       this.publishTask({ schedule, sessionId, reply: null }, true);
-      return 'failed';
+      return { outcome: 'failed' } as const;
     }
+    const session = new SessionRepository(this.db, this.changes).createSessionWithToolDefaults(
+      start.session,
+      start.options
+    );
+    if ('rejected' in session) throw new Error(session.rejected);
     const sent = enqueueMailboxEntry(
       this.jobs,
       createMailboxEntry({
@@ -198,7 +213,7 @@ export class SessionScheduleRunWriter {
       !this.finish({ schedule, outcome: 'fired', digest: null, messageId: sessionId, now })
     )
       throw new Error('Scheduled task lost its handoff');
-    return 'fired';
+    return { outcome: 'fired', selection: session.selection } as const;
   }
 
   unsettledTasks() {

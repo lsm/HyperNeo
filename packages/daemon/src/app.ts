@@ -1836,7 +1836,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       'session.updated',
       ({ sessionId, processingState }) => {
         if (processingState?.status === 'idle' || processingState?.status === 'interrupted')
-          return reportTask(sessionId, processingState.status === 'interrupted');
+          return reportTask(sessionId, false);
       },
       { subscriberName: 'scheduledTask.result' }
     );
@@ -1869,8 +1869,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
-        openTask: async (sessionId, title, ownerSessionId) => {
-          if (db.getSession(sessionId)) return;
+        openTask: async (sessionId, title, ownerSessionId, scheduledTask) => {
           const workspacePath =
             db.getSession(ownerSessionId)?.workspacePath?.trim() || config.workspaceRoot?.trim();
           if (!workspacePath || !(await stat(workspacePath)).isDirectory())
@@ -1880,6 +1879,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             title,
             workspacePath,
             worktreeMode: 'direct',
+            detectGit: false,
+            scheduledTask,
           });
         },
         notified: (conversationId) => {

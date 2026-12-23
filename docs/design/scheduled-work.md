@@ -14,7 +14,7 @@ Use the same owner list, pause, resume, end and history controls. Editing and se
 
 ## Boundaries
 
-The existing scheduler owns timing, missed occurrences and job claims. Recheck the owner and job claim at handoff. Use a stable session identity per due time. Run the task in the owning conversation’s workspace, or the configured workspace root if the conversation has no workspace. If the selected workspace is unavailable, mark the run failed. Queue the ordinary mailbox message and advance the schedule in the same transaction. Delivery means the work was handed off.
+The existing scheduler owns timing, missed occurrences and job claims. Recheck the owner and job claim at handoff. Use a stable session identity per due time. Run the task in the owning conversation’s workspace, or the configured workspace root if the conversation has no workspace. If the selected workspace is unavailable, mark the run failed. Create the session, queue the ordinary mailbox message and advance the schedule in the same transaction. Delivery means the work was handed off.
 
 The normal session owns execution, permissions and recovery. A terminal session result or failure updates that occurrence once. Report to the original conversation only if it is still current. An older result cannot overwrite the latest summary. A completed turn does not independently verify an external outcome.
 

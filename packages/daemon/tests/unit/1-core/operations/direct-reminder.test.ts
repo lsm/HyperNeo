@@ -12,7 +12,15 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
-import { sessionScheduleRunWrites } from '../../../../src/storage/repositories/session-schedule-run-write';
+import {
+  type ScheduledTaskClaim,
+  SessionRepository,
+} from '../../../../src/storage/repositories/session-repository';
+import {
+  ScheduledTaskDispatchRefused,
+  sessionScheduleRunWrites,
+} from '../../../../src/storage/repositories/session-schedule-run-write';
+import { makeSessionOfKind } from '../../helpers/session-kinds';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -62,6 +70,20 @@ describe('sessionScheduleRunWrites direct reminder', () => {
   };
   const publications = () => db.prepare('SELECT publication_id FROM neo_publications').all();
 
+  const open = async (id: string, title: string, _owner: string, claim: ScheduledTaskClaim) => {
+    const result = await gatewayFor(db).call(
+      sessionScheduleRunWrites,
+      'dispatchTask',
+      claim,
+      id,
+      now,
+      { session: makeSessionOfKind('non_space', { id, title }), options: {} }
+    );
+    if (result.outcome === 'superseded' || result.outcome === 'target_gone')
+      throw new ScheduledTaskDispatchRefused(result.outcome);
+    expect(result.outcome).toBe('fired');
+  };
+
   test.each(['always', 'errors', 'silent'])(
     'dispatches once and reports a failure once under %s',
     async (policy) => {
@@ -69,9 +91,10 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       const sessions: string[] = [];
       const fire = createSessionScheduleFire({
         scheduler,
-        openTask: async (id, title, ownerSessionId) => {
+        openTask: async (id, title, ownerSessionId, claim) => {
           expect(title).toBe('Call the venue');
           expect(ownerSessionId).toBe(owner);
+          await open(id, title, ownerSessionId, claim);
           sessions.push(id);
         },
         status: async () => 'running',
@@ -82,6 +105,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       expect(await fire(job)).toEqual({ outcome: 'fired' });
       expect(await fire(job)).toEqual({ outcome: 'superseded' });
       expect(sessions).toHaveLength(1);
+      expect(new SessionRepository(db).getSession(sessions[0])?.title).toBe('Call the venue');
       expect(jobs.listJobs({ queue: 'mailbox' })).toMatchObject([
         {
           payload: {
@@ -126,21 +150,29 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     }
   );
 
-  test('a conversation reset during session creation blocks the handoff', async () => {
-    const { job } = create('scheduled_task');
-    const fire = createSessionScheduleFire({
-      scheduler,
-      openTask: async () => {
-        db.exec('DELETE FROM neo_conversation');
-      },
-      status: async () => 'running',
-      deliver: async () => {
-        throw new Error('Unexpected owner wake');
-      },
-    });
-    expect(await fire(job)).toEqual({ outcome: 'target_gone' });
-    expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
-  });
+  test.each(['target_gone', 'superseded'] as const)(
+    'an abandoned handoff (%s) leaves no session or mailbox message',
+    async (outcome) => {
+      const { job } = create('scheduled_task');
+      let sessionId = '';
+      const fire = createSessionScheduleFire({
+        scheduler,
+        openTask: async (id, title, ownerSessionId, claim) => {
+          sessionId = id;
+          if (outcome === 'target_gone') db.exec('DELETE FROM neo_conversation');
+          else jobs.requeue(job.id, at, job.claimToken);
+          await open(id, title, ownerSessionId, claim);
+        },
+        status: async () => 'running',
+        deliver: async () => {
+          throw new Error('Unexpected owner wake');
+        },
+      });
+      expect(await fire(job)).toEqual({ outcome });
+      expect(new SessionRepository(db).getSession(sessionId)).toBeNull();
+      expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+    }
+  );
 
   test.each([
     [

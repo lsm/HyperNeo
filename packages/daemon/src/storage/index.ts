@@ -1,3 +1,7 @@
+import {
+  ScheduledTaskDispatchRefused,
+  sessionScheduleRunWrites,
+} from './repositories/session-schedule-run-write.ts';
 import { sdkYieldDelivery } from './repositories/sdk-yield-delivery-worker.ts';
 import { readSearchRows } from './work-chat-search.ts';
 import { searchNeoCards, type NeoCardSearchPage } from './neo-card-search.ts';
@@ -227,14 +231,30 @@ export class Database {
   }
 
   async createSession(session: Session, options?: SessionCreationOptions): Promise<void> {
-    const result = await this.gateway.call(
-      sessionWrites,
-      'createSessionWithToolDefaults',
-      structuredClone(postable(session)),
-      options ? structuredClone(options) : undefined
-    );
-    if ('rejected' in result) throw new ExclusiveWorkspaceCreationRejected(result.rejected);
-    session.config.toolSelection = result.selection;
+    const prepared = structuredClone(postable(session));
+    if (options?.scheduledTask) {
+      const result = await this.gateway.call(
+        sessionScheduleRunWrites,
+        'dispatchTask',
+        options.scheduledTask,
+        session.id,
+        Date.now(),
+        { session: prepared, options }
+      );
+      if (result.outcome === 'superseded' || result.outcome === 'target_gone')
+        throw new ScheduledTaskDispatchRefused(result.outcome);
+      if (result.outcome !== 'fired') throw new Error('Scheduled task failed to start');
+      session.config.toolSelection = result.selection;
+    } else {
+      const result = await this.gateway.call(
+        sessionWrites,
+        'createSessionWithToolDefaults',
+        prepared,
+        options ? structuredClone(options) : undefined
+      );
+      if ('rejected' in result) throw new ExclusiveWorkspaceCreationRejected(result.rejected);
+      session.config.toolSelection = result.selection;
+    }
     this.reactiveDb?.forgetSessionTask(session.id);
   }
 
