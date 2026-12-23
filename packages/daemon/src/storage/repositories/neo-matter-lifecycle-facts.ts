@@ -12,11 +12,14 @@ type Row = Omit<NeoMatterLifecycleFacts, 'todoStates' | 'openQuestionAdvisory'> 
   title: string;
   todos: string;
   openQuestionAdvisory: string;
+  answeredAt: number | null;
 };
 
 export function readOpenMatterLifecycleFacts(db: Database, ignoreTurnCard = false) {
   const rows = db
     .prepare(`SELECT a.id, a.session_id AS sessionId, a.title, a.done_when AS doneWhen, a.updated_at AS updatedAt,
+    (SELECT MAX(q.answered_at) FROM neo_questions q
+      WHERE a.done_when IS NOT NULL AND q.matter_id = a.id) AS answeredAt,
     (SELECT json_object('since', MAX(CASE
         WHEN t.state = 'removed' THEN t.updated_at
         WHEN t.state = 'done' THEN COALESCE(t.finished_at, t.updated_at)
@@ -30,11 +33,11 @@ export function readOpenMatterLifecycleFacts(db: Database, ignoreTurnCard = fals
     (SELECT g.status FROM neo_goals g WHERE g.id = a.goal_id) AS goalStatus
     FROM neo_matters a WHERE a.status = 'open'`)
     .all(ignoreTurnCard ? 1 : 0, NEO_ASK_TURN_OVERDUE) as Row[];
-  return rows.map(({ todos, openQuestionAdvisory, ...row }) => {
+  return rows.map(({ todos, openQuestionAdvisory, answeredAt, ...row }) => {
     const { since, states } = JSON.parse(todos) as { since: number | null; states: string[] };
     return {
       ...row,
-      since: since ?? row.updatedAt,
+      since: Math.max(since ?? row.updatedAt, answeredAt ?? 0),
       todoStates: states,
       openQuestionAdvisory: JSON.parse(openQuestionAdvisory) as number[],
     };

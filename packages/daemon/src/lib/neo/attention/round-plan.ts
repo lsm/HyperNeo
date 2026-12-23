@@ -32,7 +32,13 @@ export type ScannedNeoAttention = AttentionLine & {
 };
 export type NeoRoundTold = Condition & { times: number; toldAt: number };
 
-type Trigger = { busy: boolean; settled: boolean; p1?: boolean; helperOnly?: boolean };
+type Trigger = {
+  busy: boolean;
+  settled: boolean;
+  p1?: boolean;
+  helperOnly?: boolean;
+  goal?: true;
+};
 export type CloneState = {
   running: boolean;
   held: ReadonlySet<string>;
@@ -227,7 +233,8 @@ function planRound(
   told: readonly NeoRoundTold[],
   now: number,
   stepOnly = false,
-  clone?: CloneState
+  clone?: CloneState,
+  goal = false
 ): RoundPlan {
   const history = new Map(told.map((item) => [conditionKey(item), item]));
   const timesBefore = (item: Condition) => {
@@ -277,7 +284,9 @@ function planRound(
   const lines = stepOnly
     ? due.toSorted((a, b) => a.dueSince - b.dueSince).map(({ line }) => line)
     : sortBy([...heldLines.map(({ line }) => line), ...due.map(({ line }) => line)], subjectKey);
-  const sends = lines.some(isUrgent) || lines.some((line) => deadline(line) <= now);
+  const sends = lines.some(
+    (line) => isUrgent(line) || (goal && line.level === 3) || deadline(line) <= now
+  );
   const chores = [
     ...heldLines.map(({ row, line }) => ({ line, since: row.heldAt })),
     ...due.map(({ line, waitingSince }) => ({ line, since: waitingSince })),
@@ -388,10 +397,10 @@ export const planNeoRound = (
   rows: readonly HeldNeoAttention[],
   scanned: readonly ScannedNeoAttention[],
   told: readonly NeoRoundTold[],
-  _trigger: Trigger,
+  trigger: Trigger,
   now: number,
   clone?: CloneState
-) => planRound(rows, scanned, told, now, false, clone);
+) => planRound(rows, scanned, told, now, false, clone, trigger.goal);
 
 export const planNeoStepRound = (
   scanned: readonly ScannedNeoAttention[],

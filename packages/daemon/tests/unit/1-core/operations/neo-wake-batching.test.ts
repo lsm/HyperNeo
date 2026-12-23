@@ -56,6 +56,7 @@ describe('Neo wake batching', () => {
       held: (sessionId, legacyOnly) => run(heldNeoNotes, { sessionId, legacyOnly }),
       now: () => Date.now(),
       named: () => {},
+      goalRounds: { running: () => false, start: async () => {} },
       clone: {
         state: () => ({ running: false, held: new Set(), free: () => false }),
         start: async () => {

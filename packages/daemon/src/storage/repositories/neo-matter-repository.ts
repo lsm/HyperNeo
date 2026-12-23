@@ -1153,15 +1153,14 @@ export class NeoMatterRepository {
     id: string;
     sessionId: string;
     title: string;
-    doneWhen: string | null;
     since: number;
     updatedAt: number;
   }[] {
     const scan = { before, includeBlocked, kind };
     return readOpenMatterLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
       if (!decideNeoMatterLifecycle(facts, scan).stalled) return [];
-      const { id, sessionId, title, doneWhen, since, updatedAt } = facts;
-      return [{ id, sessionId, title, doneWhen, since, updatedAt }];
+      const { id, sessionId, title, since, updatedAt } = facts;
+      return [{ id, sessionId, title, since, updatedAt }];
     });
   }
 

@@ -5,7 +5,7 @@ import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { stripRejectedSessionConfig } from '../session/create-session-config.ts';
 import type { CreateSessionParams } from '../session/session-lifecycle.ts';
 import type { SessionManager } from '../session/session-manager.ts';
-import { NEO_CLONE_PREFIX, NEO_NIGHTLY_PREFIX } from './session-policy.ts';
+import { NEO_CLONE_PREFIX, NEO_GOAL_PREFIX, NEO_NIGHTLY_PREFIX } from './session-policy.ts';
 
 export const NEO_CHILD_LIMIT = 30 * 60_000;
 
@@ -26,7 +26,9 @@ export function neoChildSession(
 }
 
 export async function archiveEndedNeoChild(sessions: SessionManager, id: string): Promise<void> {
-  const child = id.startsWith(NEO_CLONE_PREFIX) || id.startsWith(NEO_NIGHTLY_PREFIX);
+  const child = [NEO_CLONE_PREFIX, NEO_GOAL_PREFIX, NEO_NIGHTLY_PREFIX].some((prefix) =>
+    id.startsWith(prefix)
+  );
   if (child && sessions.getSessionFromDB(id)?.status === 'ended')
     await sessions.archiveSessionResources(id, 'work_archive');
 }

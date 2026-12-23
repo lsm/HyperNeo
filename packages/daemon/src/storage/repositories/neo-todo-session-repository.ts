@@ -577,6 +577,9 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
       cards: asks.flatMap(({ ask, cards }) =>
         cards.filter((card) => card.askId === ask.id && card.state === 'open')
       ),
+      goals: open.matters.flatMap(({ id, title, doneWhen }) =>
+        doneWhen ? [{ id, title, doneWhen }] : []
+      ),
     };
   }
 
