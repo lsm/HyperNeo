@@ -1,12 +1,12 @@
 # Add Relay to an address-paired phone
 
-Run with a compatible local v0 Relay node, Bun 1.5.0, Node and OpenSSL with
+Run with the v1 relay from [phone pairing QR](relay-enrollment-qr.md), Bun 1.5.0, Node and OpenSSL with
 `req -addext` support. Use a fresh evidence directory and TMPDIR in worker
 scratch, as in [Verify HyperNeo](../SKILL.md).
 
 ```sh
 VERIFY_PROOF_PREFIX=rhd- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
-  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_NODE_ENTRY" --device
+  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_STACK" --device
 ```
 
 A handset pairs through a local TLS proxy and posts to `/relay/enroll` with its
@@ -15,14 +15,13 @@ credentials, ignores a device ID in the body, and gives the authenticated device
 one ten-minute invitation at a time. A sixth request from the same device
 within one minute receives a rate-limit response with retry guidance.
 
-Drop the first activation and restart the isolated daemon. Retry the original
-redemption with the same handset keys, verify the active record, and
-authenticate with the original address credential. Supersede a second
-invitation while its confirmation is outstanding. The superseded peer must
-close and the current pin must survive. Activate the replacement, verify that
-the old tunnel closes, and authenticate with the same address credential.
+Pair Relay from the last invitation, restart the isolated daemon, and
+authenticate over the relay with the original address credential. Ask for two
+more invitations. The first of them must never pair. The old pair keeps working
+until the phone connects with the replacement, and then the relay must refuse
+the old one.
 
-Revoke the device while another confirmation is outstanding. The raced peer
-must close, the device must lose its pin and outstanding invitation, and the
-revocation queue must drain. The proof prints the counts and exits nonzero if
-an assertion fails.
+Revoke the device while another invitation is outstanding. That invitation must
+never pair, the relay must refuse the phone, the device must lose its pin and
+outstanding invitation, and the revocation queue must drain. The proof prints
+the counts and exits nonzero if an assertion fails.

@@ -13,12 +13,9 @@ import {
   TunnelReader,
 } from '../src/lib/relay/tunnel-frames.ts';
 import { MAX_IMAGE_BYTES } from '../src/lib/rpc-handlers/attachment-upload-route.ts';
-import {
-  checkActivation,
-  createProofPhone,
-  verifyRelayRedemption,
-} from './verify-relay-redemption.ts';
-import { verifyRelayReply, type Wake } from './verify-relay-reply.ts';
+import type { RelayStack } from './relay-v1-stack.ts';
+import { createProofPhone, verifyRelayRedemption } from './verify-relay-redemption.ts';
+import { verifyRelayReply } from './verify-relay-reply.ts';
 
 type Ticket = { requestId: string; ticket: string; relay: RelayQrFields };
 type App = Awaited<ReturnType<typeof createDaemonApp>>;
@@ -134,35 +131,162 @@ function maxPhoto() {
   return Buffer.concat([png.subarray(0, -12), chunk, png.subarray(-12)]);
 }
 
+async function createProofSession(app: App, run: string) {
+  const sessionId = crypto.randomUUID();
+  const workspacePath = join(run, 'workspace');
+  await mkdir(workspacePath, { recursive: true });
+  const at = new Date().toISOString();
+  await app.db.createSession({
+    id: sessionId,
+    title: 'Relay photo proof',
+    workspacePath,
+    createdAt: at,
+    lastActiveAt: at,
+    status: 'active',
+    config: { queryMode: 'manual' },
+    metadata: {
+      messageCount: 0,
+      totalTokens: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      totalCost: 0,
+      toolCallCount: 0,
+    },
+  } as never);
+  return sessionId;
+}
+
+type Link = Awaited<ReturnType<typeof connectProofPhone>>;
+async function verifyMedia(
+  app: App,
+  run: string,
+  link: Link,
+  reopen: () => Promise<Link>,
+  credential: string
+) {
+  const sessionId = await createProofSession(app, run);
+  const photo = maxPhoto();
+  const sha = hash(photo);
+  const staged = await link.http('PUT', `/api/attachments/${sha}`, photo, 'image/png');
+  assert.equal(staged.status, 204);
+  const sent = await link.rpc('message.send', {
+    sessionId,
+    content: 'Photo from the relay phone',
+    images: [{ type: 'image', source: { type: 'upload', media_type: 'image/png', sha256: sha } }],
+  });
+  assert((await app.jobProcessor.tick()) > 0);
+  await app.jobProcessor.stop();
+  const downloaded = await link.http(
+    'GET',
+    `/api/sessions/${sessionId}/messages/${sent.messageId}/images/0`
+  );
+  assert.equal(downloaded.status, 200, downloaded.payload.toString());
+  assert.equal(downloaded.contentType, 'image/png');
+  assert.equal(hash(downloaded.payload), sha);
+
+  const readMessage = crypto.randomUUID();
+  const toolId = 'toolu_relay_read';
+  await app.db.saveSDKMessage(sessionId, {
+    type: 'user',
+    uuid: readMessage,
+    session_id: sessionId,
+    parent_tool_use_id: null,
+    message: {
+      role: 'user',
+      content: [
+        {
+          type: 'tool_result',
+          tool_use_id: toolId,
+          content: [
+            {
+              type: 'image',
+              source: { type: 'base64', media_type: 'image/png', data: photo.toString('base64') },
+            },
+          ],
+        },
+      ],
+    },
+  } as SDKMessage);
+  const readPath = `/api/sessions/${sessionId}/messages/${readMessage}/read-images/${toolId}`;
+  const readImage = await link.http('GET', `${readPath}/0`);
+  assert.equal(readImage.status, 200);
+  assert.equal(readImage.contentType, 'image/png');
+  assert.equal(hash(readImage.payload), sha);
+  assert.equal((await link.http('GET', `${readPath}/1`)).status, 404);
+
+  for (const [type, brand] of [
+    ['video/mp4', 'isom'],
+    ['video/quicktime', 'qt  '],
+  ]) {
+    const video = Buffer.alloc(8 * 1024 * 1024);
+    video.writeUInt32BE(16);
+    video.write('ftyp', 4);
+    video.write(brand, 8);
+    const videoSha = hash(video);
+    const upload = await link.http('PUT', `/api/attachments/${videoSha}`, video, type);
+    assert.equal(upload.status, 204, upload.payload.toString());
+    assert.equal(hash(await readFile(join(run, 'data', 'staged-attachments', videoSha))), videoSha);
+  }
+  const overLimit = await reopen();
+  await overLimit.auth(credential);
+  const oversized = Buffer.alloc(8 * 1024 * 1024 + 1);
+  oversized.writeUInt32BE(16);
+  oversized.write('ftypisom', 4);
+  const oversizedSha = hash(oversized);
+  overLimit.send(
+    encodeTunnelMessage(
+      4,
+      JSON.stringify({
+        id: 'oversized-video',
+        method: 'PUT',
+        path: `/api/attachments/${oversizedSha}`,
+        contentType: 'video/mp4',
+        body: oversized.toString('base64'),
+      })
+    )
+  );
+  await overLimit.waitForClose();
+  await assert.rejects(readFile(join(run, 'data', 'staged-attachments', oversizedSha)), {
+    code: 'ENOENT',
+  });
+  process.stdout.write(
+    'Relay media: 1 Read image, 1 missing Read image, 2 staged videos and 1 oversized refusal.\n'
+  );
+}
+
 export async function verifyRelayPhone({
-  origin,
+  stack,
   ticket,
   loopbackQr,
+  addressQr,
   door,
   app,
   run,
   base,
   suspendRevocation,
-  wake,
+  push,
+  media,
   httpsAddresses,
 }: {
-  origin: string;
+  stack: RelayStack;
   ticket: Ticket;
   loopbackQr: () => Promise<Response>;
+  addressQr: () => Promise<Response>;
   door: (name: string, input: object) => Promise<{ value: { ok: boolean } }>;
   app: App;
   run: string;
   base: string;
   suspendRevocation: () => void;
-  wake?: Promise<Wake>;
+  push?: boolean;
+  media?: boolean;
   httpsAddresses?: boolean;
 }) {
   const owned: (() => void)[] = [];
   async function phone(qr: RelayQrFields) {
     const identity = createProofPhone();
-    const peer = await verifyRelayRedemption(origin, qr, undefined, identity);
+    const peer = await verifyRelayRedemption(stack, run, qr, identity);
     owned.push(peer.close);
-    await checkActivation(peer);
+    await peer.paired;
     const reopen = async () => {
       const link = await connectProofPhone(peer);
       owned.push(link.close);
@@ -217,9 +341,8 @@ export async function verifyRelayPhone({
       process.stdout.write('Unpaired Relay authentication refusals: 1.\n');
       return;
     }
-    if (wake) {
-      const token = 'ab'.repeat(32);
-      await owner.peer.registerApns(token);
+    if (media) return await verifyMedia(app, run, owner.link, owner.reopen, ownerGrant.credential);
+    if (push) {
       const registered = await owner.link.rpc('operation.invoke', {
         name: 'client.register',
         input: {
@@ -229,15 +352,13 @@ export async function verifyRelayPhone({
         },
       });
       assert.equal(registered.ok, true);
-      const offline = owner.peer.waitForClose();
-      owner.peer.close();
-      await offline;
-      await verifyRelayReply({ app, run, qr: ticket.relay, identity: owner.identity, token, wake });
+      await verifyRelayReply({ app, run, qr: ticket.relay, ...owner });
       return;
     }
 
     for (let index = 0; index < 19; index++) {
-      const pending = await issue();
+      const pending = (await (await addressQr()).json()) as Ticket;
+      assert.equal(pending.relay, undefined);
       const result = await fetch(base + '/pair2/bind', {
         method: 'POST',
         body: JSON.stringify({
@@ -282,27 +403,7 @@ export async function verifyRelayPhone({
     const link = await claimant.reopen();
     await link.auth(device.credential);
 
-    const sessionId = crypto.randomUUID();
-    const workspacePath = join(run, 'workspace');
-    await mkdir(workspacePath, { recursive: true });
-    const at = new Date().toISOString();
-    await app.db.createSession({
-      id: sessionId,
-      title: 'Relay photo proof',
-      workspacePath,
-      createdAt: at,
-      lastActiveAt: at,
-      status: 'active',
-      config: { queryMode: 'manual' },
-      metadata: {
-        messageCount: 0,
-        totalTokens: 0,
-        inputTokens: 0,
-        outputTokens: 0,
-        totalCost: 0,
-        toolCallCount: 0,
-      },
-    } as never);
+    const sessionId = await createProofSession(app, run);
     const text = await link.rpc('message.send', {
       sessionId,
       content: 'Hello from the relay phone',
@@ -310,71 +411,6 @@ export async function verifyRelayPhone({
     assert(text.messageId);
     assert((await app.jobProcessor.tick()) > 0);
     await app.jobProcessor.stop();
-    const photo = maxPhoto();
-    const sha = hash(photo);
-    const staged = await link.http('PUT', `/api/attachments/${sha}`, photo, 'image/png');
-    assert.equal(staged.status, 204);
-    const sent = await link.rpc('message.send', {
-      sessionId,
-      content: 'Photo from the relay phone',
-      images: [{ type: 'image', source: { type: 'upload', media_type: 'image/png', sha256: sha } }],
-    });
-    assert((await app.jobProcessor.tick()) > 0);
-    await app.jobProcessor.stop();
-    const downloaded = await link.http(
-      'GET',
-      `/api/sessions/${sessionId}/messages/${sent.messageId}/images/0`
-    );
-    assert.equal(downloaded.status, 200, downloaded.payload.toString());
-    assert.equal(downloaded.contentType, 'image/png');
-    assert.equal(hash(downloaded.payload), sha);
-
-    const readMessage = crypto.randomUUID();
-    const toolId = 'toolu_relay_read';
-    await app.db.saveSDKMessage(sessionId, {
-      type: 'user',
-      uuid: readMessage,
-      session_id: sessionId,
-      parent_tool_use_id: null,
-      message: {
-        role: 'user',
-        content: [
-          {
-            type: 'tool_result',
-            tool_use_id: toolId,
-            content: [
-              {
-                type: 'image',
-                source: { type: 'base64', media_type: 'image/png', data: photo.toString('base64') },
-              },
-            ],
-          },
-        ],
-      },
-    } as SDKMessage);
-    const readPath = `/api/sessions/${sessionId}/messages/${readMessage}/read-images/${toolId}`;
-    const readImage = await link.http('GET', `${readPath}/0`);
-    assert.equal(readImage.status, 200);
-    assert.equal(readImage.contentType, 'image/png');
-    assert.equal(hash(readImage.payload), sha);
-    assert.equal((await link.http('GET', `${readPath}/1`)).status, 404);
-
-    for (const [type, brand] of [
-      ['video/mp4', 'isom'],
-      ['video/quicktime', 'qt  '],
-    ]) {
-      const video = Buffer.alloc(8 * 1024 * 1024);
-      video.writeUInt32BE(16);
-      video.write('ftyp', 4);
-      video.write(brand, 8);
-      const videoSha = hash(video);
-      const upload = await link.http('PUT', `/api/attachments/${videoSha}`, video, type);
-      assert.equal(upload.status, 204, upload.payload.toString());
-      assert.equal(
-        hash(await readFile(join(run, 'data', 'staged-attachments', videoSha))),
-        videoSha
-      );
-    }
     const terminal = await door('device.pair.create', {
       kind: 'human',
       confirm: 'two-way',
@@ -396,38 +432,22 @@ export async function verifyRelayPhone({
     await terminalPhone.link.auth(acceptedCode.json().credential);
     await terminalPhone.link.refuse('GET', '/hello');
 
-    const overLimit = await terminalPhone.reopen();
-    await overLimit.auth(acceptedCode.json().credential);
-    const oversized = Buffer.alloc(8 * 1024 * 1024 + 1);
-    oversized.writeUInt32BE(16);
-    oversized.write('ftypisom', 4);
-    const oversizedSha = hash(oversized);
-    overLimit.send(
-      encodeTunnelMessage(
-        4,
-        JSON.stringify({
-          id: 'oversized-video',
-          method: 'PUT',
-          path: `/api/attachments/${oversizedSha}`,
-          contentType: 'video/mp4',
-          body: oversized.toString('base64'),
-        })
-      )
-    );
-    assert.equal((await overLimit.waitForClose()).length, 0);
-    await assert.rejects(readFile(join(run, 'data', 'staged-attachments', oversizedSha)), {
-      code: 'ENOENT',
-    });
-    process.stdout.write(
-      'Relay media: 1 Read image, 1 missing Read image, 2 staged videos and 1 oversized refusal.\n'
-    );
-
     suspendRevocation();
     assert((await door('device.revoke', { deviceId: device.deviceId })).value.ok);
-    assert.equal((await link.waitForClose()).length, 0);
+    assert.equal(
+      await Promise.race([
+        link.rpc('system.health', {}).then(
+          () => 'answered',
+          () => 'closed'
+        ),
+        new Promise((resolve) => setTimeout(resolve, 3000, 'closed')),
+      ]),
+      'closed'
+    );
+    assert.notEqual(claimant.peer.status().state, 'offline');
     assert.equal((await owner.link.rpc('system.health', {})).status, 'ok');
     process.stdout.write(
-      `Relay grants: 3. Paged approvals: ${pages} pages, 20 requests. Chat messages: 2. Photo: ${photo.length} bytes, uploaded and downloaded. Wrong-device credential and disallowed path refused. Revocation closed the phone tunnel before the relay acknowledged it.\n`
+      `Relay grants: 3. Paged approvals: ${pages} pages, 20 requests. Chat messages: 1. Wrong-device credential and disallowed path refused. Revocation closed the phone tunnel before the relay acknowledged it.\n`
     );
   } finally {
     for (const close of owned.reverse()) close();

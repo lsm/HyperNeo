@@ -13,7 +13,6 @@ type Join = {
   credential_id: string;
   psk: string | null;
   peer_id: string | null;
-  signature: string | null;
   device_id: string | null;
   peer_key: string | null;
   record: string | null;
@@ -25,11 +24,9 @@ type Pin = Scope & {
   credential: string;
   peerId: string;
   peerKey: string;
-  signature?: string;
-  record?: string;
-  peerCertificate?: string;
-  pairSecret?: string;
-  deviceInvitation?: boolean;
+  record: string;
+  peerCertificate: string;
+  pairSecret: string;
 };
 type Revocation = Pick<RelayQrPeer, 'host' | 'peerId'>;
 
@@ -173,13 +170,14 @@ export const readLiveRelayQr = defineDbOp({
   mode: 'read',
   run: (db, { host, now }: Scope) =>
     db
-      .prepare(`SELECT credential_id, psk, peer_id, signature, device_id, peer_key,
+      .prepare(`SELECT credential_id, psk, peer_id, device_id, peer_key,
       record, peer_certificate, pair_secret
     FROM relay_qr_joins j WHERE relay_host = ? AND (
       EXISTS (SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = j.credential_id
         AND l.expires_at > ?) OR EXISTS (SELECT 1 FROM paired_devices d
         WHERE d.revoked_at IS NULL AND (d.relay_credential_id = j.credential_id
-          OR (d.id = j.device_id AND j.record IS NOT NULL))))`)
+          OR (d.id = j.device_id AND j.record IS NOT NULL))))
+    ORDER BY j.rowid`)
       .all(host, now) as Join[],
 });
 
@@ -254,49 +252,34 @@ function replaceDevicePin(db: Database, deviceId: string, credential: string) {
 const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
   .input(['db', 'pin'])
   .pipe(
-    (db: Database, { host, credential, peerId, peerKey, now, deviceInvitation, ...pair }: Pin) =>
+    (db: Database, { host, credential, peerId, peerKey, record, now, ...pair }: Pin) =>
       db.transaction(() => {
-        const signature = pair.signature ?? null;
-        const record = pair.record ?? null;
         db.prepare(`DELETE FROM relay_qr_joins WHERE peer_id = ? AND NOT EXISTS (
       SELECT 1 FROM paired_devices WHERE relay_credential_id = relay_qr_joins.credential_id
       ) AND NOT EXISTS (
       SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = relay_qr_joins.credential_id
       AND l.expires_at > ?)`).run(peerId, now);
         const saved = db
-          .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, signature = ?,
-        record = ?, peer_certificate = ?, pair_secret = ?
+          .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, record = ?,
+        peer_certificate = ?, pair_secret = ?
       WHERE credential_id = (SELECT credential_id FROM relay_live_qr_joins
         WHERE relay_host = ? AND credential_id = ? AND (
-          (expires_at > ? AND psk IS NOT NULL) OR
-          (device_id IS NOT NULL AND peer_id = ? AND peer_key = ? AND signature = ?) OR
-          record = ?
+          (expires_at > ? AND psk IS NOT NULL) OR record = ?
         )) AND NOT EXISTS (SELECT 1 FROM relay_revocations WHERE relay_host = ? AND peer_id = ?)
-      RETURNING device_id`)
+      RETURNING credential_id`)
           .get(
             peerId,
             peerKey,
-            signature,
             record,
-            pair.peerCertificate ?? null,
-            pair.pairSecret ?? null,
+            pair.peerCertificate,
+            pair.pairSecret,
             host,
             credential,
             now,
-            peerId,
-            peerKey,
-            signature,
             record,
             host,
             peerId
-          ) as {
-          device_id: string | null;
-        } | null;
-        if (saved?.device_id && !record) replaceDevicePin(db, saved.device_id, credential);
-        if (!saved && deviceInvitation)
-          db.prepare(`INSERT OR IGNORE INTO relay_revocations (relay_host, peer_id)
-            SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM relay_qr_joins WHERE peer_id = ?)
-          `).run(host, peerId, peerId);
+          );
         return Boolean(saved);
       })(),
     ['db', 'pin'],

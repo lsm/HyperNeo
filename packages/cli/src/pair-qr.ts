@@ -13,7 +13,7 @@ type Created = {
   codeId: string;
   code: string;
   expiresAt: number;
-  relay?: { relay_host: string };
+  relay?: { core_url: string };
 };
 
 export type PairWatch =
@@ -140,7 +140,7 @@ export async function runPairQr(args: string[], deps: PairQrDeps): Promise<numbe
   qr.addData(content);
   qr.make();
   deps.print(renderQr((row, col) => qr.isDark(row, col), qr.getModuleCount()));
-  if (made.relay) deps.print(`Relay: ${made.relay.relay_host}`);
+  if (made.relay) deps.print(`Relay: ${new URL(made.relay.core_url).host}`);
   deps.print(`Scan in the HyperNeo app. Expires ${new Date(made.expiresAt).toLocaleTimeString()}.`);
   for (;;) {
     const reply = (await deps.call('device.pair.pending', {})) as PendingReply;

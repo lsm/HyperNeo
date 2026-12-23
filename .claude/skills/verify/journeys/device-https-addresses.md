@@ -1,11 +1,11 @@
 # Read the paired daemon's HTTPS address over Relay and HTTPS
 
-Use the isolated setup in [Verify HyperNeo](../SKILL.md). Supply a compatible
-Relay v0 node entry as in [the phone tunnel journey](relay-phone-tunnel.md).
+Use the isolated setup in [Verify HyperNeo](../SKILL.md). Run the v1
+relay from [phone pairing QR](relay-enrollment-qr.md).
 
 ```sh
 VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
-  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_NODE_ENTRY" --https-addresses
+  packages/daemon/scripts/verify-relay-enrollment-qr.ts "$RELAY_STACK" --https-addresses
 ```
 
 The proof pairs a synthetic phone through Relay and invokes

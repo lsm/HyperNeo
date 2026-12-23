@@ -39,15 +39,13 @@ function admit(request: Input, caller: OperationCaller) {
 function present(value: Reply | Snapshot): Reply {
   if (value.kind !== 'snapshot') return value;
   const { local, status, pending, detail } = value;
-  if (status?.signedIn) {
-    const { state } = status.link;
+  if (status && status.state !== 'signed-out')
     return {
       kind: 'status',
       local,
-      state,
-      detail: 'lastError' in status.link ? status.link.lastError : undefined,
+      state: status.state,
+      detail: 'lastError' in status ? status.lastError : undefined,
     };
-  }
   return {
     kind: 'status',
     local,

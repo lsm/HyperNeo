@@ -1,7 +1,6 @@
 # Phone apps over the e2e relay, as a connection option
 
-Status: design, 2026-12-05, revised 2026-12-20 for the first-time journey.
-Nothing here is built yet.
+Status: the daemon side is built on relay protocol v1 through the relay SDK.
 
 Today the iOS and Android apps reach the daemon through Tailscale Serve
 ([daemon security](daemon-security.md), section 3). They use these HTTP paths:
@@ -14,13 +13,12 @@ Today the iOS and Android apps reach the daemon through Tailscale Serve
   `GET /api/sessions/{id}/messages/{id}/images/{n}`.
 
 This design adds the signed end-to-end relay as a second way to connect, next
-to the saved address (protocol v0: pinned
-keys, `Noise_IKpsk2` pairing, `Noise_IK` sessions, at most 65,519 plaintext bytes
-per Noise transport frame, encrypted notifications). Both ends dial out on TLS
-443; the relay forwards ciphertext only between paired endpoints. The app
-protocol inside is unchanged. The [relay protocol v0 spec](https://github.com/lsm/hyperneo-relay/blob/v0.2.0/spec/protocol-v0.md)
-and the [TypeScript and Swift SDKs at v0.2.0](https://github.com/lsm/hyperneo-relay/releases/tag/v0.2.0)
-define the relay wire format and interoperability contract.
+to the saved address. Both ends dial out on TLS 443; the relay forwards
+ciphertext only between paired endpoints. The app protocol inside is unchanged.
+The [relay SDK](https://github.com/lsm/hyperneo-relay/releases) owns pairing,
+sessions, reconnects and node choice; the daemon is always the inviting side.
+Pairs made with protocol v0 hold no pair secret, so those phones enable Relay or
+pair again once.
 
 Self-hosting users keep entering an address (Tailscale or any URL) or choose the
 relay. A later product step runs the server side in the cloud for users with an
@@ -97,8 +95,9 @@ Address-only phones without an account work as today.
 
 ## Shape
 
-The daemon keeps one outbound relay socket. It is always endpoint E (shows the
-QR); each phone is endpoint P. Each phone has at most one current Noise session.
+The daemon is always endpoint E (shows the QR); each phone is endpoint P. Each
+phone has at most one SDK session. When the SDK restarts its stream, the daemon
+drops that phone's sign-in and partial messages, and the phone signs in again.
 A session carries two kinds of traffic:
 
 - **Virtual `/ws` connection.** After inner auth, an object implementing
@@ -122,8 +121,8 @@ Two gates stay separate, as they are now:
 
 ## Tunnel framing
 
-The SDK's `seal()` splits plaintext into Noise frames but leaves message
-boundaries to the caller. Each application message is:
+The SDK delivers an ordered byte stream and leaves message boundaries to the
+caller. Each application message is:
 
 ```text
 type (1 byte) | length (4 bytes, big-endian) = body bytes | body (UTF-8 JSON)
@@ -211,14 +210,16 @@ working.
 The supported enrollment is the **v2 ticket flow** (`/pair2/*`), the one the web
 QR uses when `HYPERNEO_PAIRING_V2=on`. The code flow (`/pair`, used by `hyperneo pair` and the web fallback)
 works through the same `http` type and is the enrollment when v2 is off, so its response, approval and
-`requestId` retry semantics stay unchanged. Both QR formats add the relay v0
-fields: relay host, E ID and keys, join credential ID, `r`, `p`. The phone scans
-them in the app's own scanner, never through a URL scheme. Then:
+`requestId` retry semantics stay unchanged. Both QR formats and the
+`/relay/enroll` reply add the relay fields: `version: 1`, `core_url` (the core's
+HTTPS origin), E ID and keys, join credential ID, `r`, `p`. A relay node keeps at
+most 8 waiting pairings per daemon, so only the 8 newest codes can pair over the
+relay. The phone scans them in the app's own scanner, never through a URL scheme.
+Then:
 
-1. P redeems the join credential and runs `IKpsk2` with the confirmation frame.
-   E stores P's pin and activates. P verifies the signed active record against
-   the E key from the QR and its own signed tuple before committing E's pin.
-2. P opens an `IK` session and runs the existing flow over `http`: `bind`, then
+1. P redeems the join credential and pairs through the SDK. E saves the pair
+   before the SDK tells P that pairing succeeded, then reports it to the core.
+2. P opens a session and runs the existing flow over `http`: `bind`, then
    `status` polls, then `complete` (v2), or one `/pair` request (v1). First
    device, approval by a paired device and two-way confirmation rules are
    unchanged.
@@ -328,9 +329,10 @@ approved while the older ones stay pending.
 (`pairing-revoke-write.ts`) and the human-device reset (`resetHumanDevices`),
 delete the device's pin and insert a relay-revoke retry row in their own
 transaction. After commit, the `onDeviceRevoked` listener
-(`lib/pairing/upgrade-auth.ts`) closes the live session. The relay link sends
-pending revocations on every connect and deletes each row only when the relay
-acknowledges it, so a restart before acknowledgement retries. Deleting the pin
+(`lib/pairing/upgrade-auth.ts`) closes the live session and sends the
+revocation to the relay core at once, retrying every 5 s and after a restart. It
+deletes each row only when the core accepts it, or refuses it twice because it
+never knew the pair. Deleting the pin
 is the enforcement boundary if the relay ignores revocation. Tests cover both
 writes and a restart before acknowledgement.
 
@@ -340,16 +342,14 @@ Endpoint private keys live in the data directory with mode 0600.
 
 ## Pipelines
 
-- `relay.session.open`: `!handshakeComplete` halt → pin check (pure) → inner
-  auth and peer binding gate (`result:auth`) → effect: replace any older virtual
-  connection for this peer, recheck that the binding is still current, then
-  register the new one.
-- `relay.pair.redeem`: QR or hub-issued fields (pure validation) → redeem →
-  `IKpsk2` → confirmation checks (pure, already in the SDK) → effect: one write
-  that rechecks the target and saves the pin and, for a hub-issued join, binds
-  it to its device → activate that committed pin. If the pin was removed before
-  activation finished, the link queues another relay revoke for it.
-- The socket loop, framing and reconnect timer stay imperative and consult pure
+- `relay.qr.issue`: open the relay → issue a join credential, registering the
+  daemon with its account token only when the core does not know it → save the QR
+  draft and wait for its phone.
+- `relay.pair.save`: read the pair (pure) → one write that rechecks the target and
+  saves it.
+- `relay.peer.revoke`: ask the core → when it does not know the pair, finish the
+  pair reports and ask once more → settled or retry.
+- Framing and the session lifecycle stay imperative and consult pure
   functions.
 
 ## Live voice
@@ -385,42 +385,26 @@ between hub messages only if the contention run fails.
 
 ## Reconnect
 
-The phone always initiates `IK`. Only a side whose relay socket dropped redials
-and answers a new challenge; the other side keeps its ready socket.
-
-- **Phone socket lost:** the phone redials, authenticates, then runs `IK` and
-  `auth`.
-- **Daemon socket lost:** the daemon closes every virtual connection through the
-  normal `close` path and redials. The phone keeps its socket, sees a
-  `peer_offline` reply or a missed hub ping, and retries `IK` on that socket with
-  `nextDelay` until the daemon is ready again.
-- **Session ended on ready sockets** (close envelope, replacement, or the v0
-  24-hour or 2^32-message limit): a new `IK` and `auth` on the same sockets.
-
-When a new session from the same peer completes `IK`, the daemon discards the
-old session's Noise keys. Before the new connection registers, it finishes the
-old virtual connection's close: the transport unregisters it and any voice grace
-starts.
+The SDK redials and moves sessions between nodes on both ends. A stream it cannot
+continue restarts: the daemon closes the old virtual connection through the
+normal `close` path, any voice grace starts, and the phone sends `auth` again.
 
 Existing recovery does the rest: hub clients resubscribe, and a live stream calls
 `voice.stream.resume` under the same device within 120 seconds, then resends its
 retained Opus bytes (with length prefixes) from `receivedBytes` at absolute
 offsets.
 
-Pure delay: `nextDelay(attempt, cause, jitter) → ms`, with `jitter` in [-1, 1]
-passed in. It returns 0 on foreground or network change, then 0.5, 1, 2, 4 … up
-to 30 s, ±20%. `revoked`, `authentication_failed`, `pair_not_allowed` and a
-`{refused}` `auth` are terminal for the relay path; a close or timeout before any
-`auth` reply is retried on a fresh session. In Automatic the app then uses the
+When the relay path ends for good, or `auth` gets a `{refused}` reply, the relay
+path stops retrying. In Automatic the app then uses the
 address and restores the relay through a hub-issued join; the app asks to pair
 again only when every saved path refuses the device.
 
 ## Push
 
-Relay notifications (kind 4) need, per pair, a separate notification key from
-pairing and APNs registration (`register_apns`). The daemon sends each iOS
-notice with `wake = 1` and a positive `store_ttl`; without `wake` an offline
-phone's notice is only queued. iOS moves to them in slice 8. The existing push
+The phone registers its APNs token with the relay core, which accepts it only
+after the daemon has reported the pair. The daemon seals each notice for that
+phone and hands it to the SDK, which delivers it over an online session or
+through the core's push. The existing push
 relay process stays for iOS until, on a real locked iPhone whose relay socket is
 offline, a Neo reply is delivered, the notification opens the app, and the app
 reconnects and resyncs. Phones on an address keep the existing push path.

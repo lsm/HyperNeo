@@ -7,10 +7,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
 import { Database } from '../src/storage/sqlite-compat.ts';
 import { connectProofPhone } from './verify-relay-phone.ts';
-import { checkActivation, verifyRelayRedemption } from './verify-relay-redemption.ts';
+import type { RelayStack } from './relay-v1-stack.ts';
+import { verifyRelayRedemption } from './verify-relay-redemption.ts';
 
 export async function verifyRelayDevice({
-  origin,
+  stack,
   base,
   dbPath,
   run,
@@ -18,7 +19,7 @@ export async function verifyRelayDevice({
   door,
   restart,
 }: {
-  origin: string;
+  stack: RelayStack;
   base: () => string;
   dbPath: string;
   run: string;
@@ -65,7 +66,7 @@ export async function verifyRelayDevice({
       });
     },
   });
-  const signal = AbortSignal.timeout(30_000);
+  const signal = AbortSignal.timeout(50_000);
   const post = (address: string, path: string, input: object, credential?: string) =>
     fetch(address + path, {
       method: 'POST',
@@ -87,21 +88,6 @@ export async function verifyRelayDevice({
     }
   };
   const owned: (() => void)[] = [];
-  const send = WebSocket.prototype.send;
-  let dropActivation: string | undefined;
-  const dropped = Promise.withResolvers<void>();
-  WebSocket.prototype.send = function (body) {
-    if (
-      dropActivation &&
-      typeof body === 'string' &&
-      body.includes('"activate_pair"') &&
-      body.includes(dropActivation)
-    ) {
-      dropped.resolve();
-      return;
-    }
-    send.call(this, body);
-  };
   try {
     const key = generateKeyPairSync('ed25519');
     const phoneKey = key.publicKey
@@ -151,11 +137,16 @@ export async function verifyRelayDevice({
     assert.equal(limited.status, 429);
     assert.equal(limited.headers.get('retry-after'), '60');
 
-    const track = async (qr: RelayQrFields, beforeConfirm?: () => Promise<void>) => {
-      const phone = await verifyRelayRedemption(origin, qr, beforeConfirm);
+    const track = async (qr: RelayQrFields) => {
+      const phone = await verifyRelayRedemption(stack, run, qr);
       owned.push(phone.close);
       return phone;
     };
+    const neverPairs = async (phone: Awaited<ReturnType<typeof track>>) =>
+      assert.equal(
+        await Promise.race([phone.paired, delay(6000, 'unpaired', { signal })]),
+        'unpaired'
+      );
     const binding = () =>
       read('SELECT relay_credential_id FROM paired_devices WHERE id = ?', deviceId);
     const authorize = async (phone: Awaited<ReturnType<typeof track>>) => {
@@ -164,43 +155,28 @@ export async function verifyRelayDevice({
       await link.auth(credential);
       return link;
     };
-    dropActivation = first.credential_id;
     const firstPhone = await track(first);
-    await Promise.race([
-      dropped.promise,
-      delay(5_000, undefined, { signal }).then(() => assert.fail('No activation to drop')),
-    ]);
-    assert.deepEqual(binding(), { relay_credential_id: first.credential_id });
-    assert.equal(await firstPhone.readPair(), false);
-    dropActivation = undefined;
+    await firstPhone.paired;
     await restart();
-    await firstPhone.repeatRedemption();
-    await checkActivation(firstPhone);
     const firstLink = await authorize(firstPhone);
+    assert.deepEqual(binding(), { relay_credential_id: first.credential_id });
 
     const replaced = await issue();
-    let replacement: RelayQrFields | undefined;
-    const superseded = await track(replaced, async () => {
-      replacement = await issue();
-    });
-    await superseded.waitForClose();
+    const replacement = await issue();
     assert.equal(invitationRow(replaced.credential_id), null);
+    const [secondPhone] = await Promise.all([track(replacement), track(replaced).then(neverPairs)]);
+    await secondPhone.paired;
     assert.deepEqual(binding(), { relay_credential_id: first.credential_id });
-
-    assert(replacement);
-    const secondPhone = await track(replacement);
-    const retired = firstLink.waitForClose();
-    await checkActivation(secondPhone);
-    await retired;
-    await authorize(secondPhone);
+    assert.equal((await firstLink.rpc('system.health', {})).status, 'ok');
+    const secondLink = await authorize(secondPhone);
+    await firstPhone.waitForRevocation();
     assert.equal(invitationRow(first.credential_id), null);
     assert.deepEqual(binding(), { relay_credential_id: replacement.credential_id });
+    assert.equal((await secondLink.rpc('system.health', {})).status, 'ok');
 
     const raced = await issue();
-    const racingPhone = await track(raced, async () => {
-      assert.deepEqual((await door('device.revoke', { deviceId })).value, { ok: true });
-    });
-    await racingPhone.waitForClose();
+    assert.deepEqual((await door('device.revoke', { deviceId })).value, { ok: true });
+    await Promise.all([secondPhone.waitForRevocation(), track(raced).then(neverPairs)]);
     while ((read('SELECT count(*) AS count FROM relay_revocations') as { count: number }).count > 0)
       await delay(25, undefined, { signal });
     assert.deepEqual(binding(), { relay_credential_id: null });
@@ -210,10 +186,9 @@ export async function verifyRelayDevice({
     );
     assert.equal((await post(hub, '/relay/enroll', {}, credential)).status, 403);
     process.stdout.write(
-      'HTTPS /relay/enroll: 1 address device authenticated on 2 Relay pins. Activation recovered: 1. Superseded and revoked confirmations refused: 2. Remaining device invitations and revocation rows: 0.\n'
+      'HTTPS /relay/enroll: 1 address device authenticated on 2 Relay pairs, the first until the phone used the second. Superseded and revoked invitations refused: 2. Phones revoked at the relay: 2. Remaining device invitations and revocation rows: 0.\n'
     );
   } finally {
-    WebSocket.prototype.send = send;
     for (const close of owned.reverse()) close();
     proxy.stop(true);
   }

@@ -9052,6 +9052,9 @@
               "relay": {
                 "additionalProperties": false,
                 "properties": {
+                  "core_url": {
+                    "type": "string"
+                  },
                   "credential_id": {
                     "type": "string"
                   },
@@ -9070,17 +9073,14 @@
                   "r": {
                     "type": "string"
                   },
-                  "relay_host": {
-                    "type": "string"
-                  },
                   "version": {
-                    "const": 0,
+                    "const": 1,
                     "type": "number"
                   }
                 },
                 "required": [
                   "version",
-                  "relay_host",
+                  "core_url",
                   "e_id",
                   "e_signing_key",
                   "e_encryption_key",

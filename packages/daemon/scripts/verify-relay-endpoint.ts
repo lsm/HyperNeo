@@ -24,7 +24,11 @@ import type { DbGateway } from '../src/storage/db-gateway/db-gateway.ts';
 import { createReactiveDatabase } from '../src/storage/reactive-database.ts';
 import { DevicePairingRepository } from '../src/storage/repositories/device-pairing-repository.ts';
 import { PairingRequestRepository } from '../src/storage/repositories/pairing-request-repository.ts';
-import { readLiveRelayQr, recordRelayQr } from '../src/storage/repositories/relay-qr-repository.ts';
+import {
+  readLiveRelayQr,
+  recordRelayQr,
+  type RelayQrTarget,
+} from '../src/storage/repositories/relay-qr-repository.ts';
 
 const [stackFile, directory] = process.argv.slice(2);
 const run = resolve(directory);
@@ -156,60 +160,60 @@ await pairs.renew();
 assert.deepEqual(pairs.status(), { state: 'connected' });
 process.stdout.write('Unregistered endpoint: signed-out. After registration: connected.\n');
 
-const [r, psk] = [randomBytes(32), randomBytes(32)];
-const { credential_id } = created(await pairs.core.issueJoinCredential(hash(r))(signal));
-const ticket = new PairingRequestRepository(database.getDatabase()).createRequest(Date.now());
 const { host } = coreUrl;
-const invitation = { credential: credential_id, psk: hex(psk) };
-assert(
-  await db.run(recordRelayQr, {
-    host,
-    now: Date.now(),
-    target: { requestId: ticket.requestId },
-    ...invitation,
-  })
-);
-pairs.invite({ ...invitation, deviceInvitation: false });
-const saved = async () => (await db.run(readLiveRelayQr, { host, now: Date.now() }))[0];
+const saved = async () => db.run(readLiveRelayQr, { host, now: Date.now() });
 
-const handset = identity();
-let receive = (_node: Uint8Array, _wire: Uint8Array) => {};
-const ready = Promise.withResolvers<RelayRoutes>();
-const phone = startRelayEndpoint({
-  ...relay,
-  directory: join(run, 'data', 'phone'),
-  signingKey: handset.signing,
-  onEnvelope: (node, wire) => receive(node, wire),
-  onRoutes: ready.resolve,
-});
-await reach(phone, 'signed-out');
-const credentialId = bytes(credential_id);
-const redemption = await phone.core.redeemJoinCredential({
-  credential_id,
-  r: hex(r),
-  ...handset.registration,
-  p_signature: handset.signed('relay-v0/pair\0', credentialId, daemon.id, handset.id),
-})(signal);
-const { pending_ticket } = created(redemption);
-await phone.renew();
-const routes = await ready.promise;
-const paired = Promise.withResolvers<NewPair>();
-const joining = await joinInviter({
-  routes,
-  store: phone.store,
-  ticket: bytes(pending_ticket),
-  firstSentAt: redemption.firstSentAt,
-  inviter: { signingKey: daemon.signingKey, encryptionKey: daemon.encryptionKey },
-  psk,
-  staticSeed: handset.staticSeed,
-  onFailed: (code) => paired.reject(new Error(`pairing failed: ${code}`)),
-  onPaired: paired.resolve,
-});
-receive = (node, wire) => void joining.receive(node, wire);
-const pair = await paired.promise;
-assert.equal((await saved()).record, hex(pair.record));
-assert.equal((await saved()).pair_secret, hex(pair.pairSecret));
-assert.equal((await saved()).psk, null);
+async function pairPhone(name: string, target: RelayQrTarget) {
+  const [r, psk] = [randomBytes(32), randomBytes(32)];
+  const { credential_id } = created(await pairs.core.issueJoinCredential(hash(r))(signal));
+  const invitation = { credential: credential_id, psk: hex(psk) };
+  assert(await db.run(recordRelayQr, { host, now: Date.now(), target, ...invitation }));
+  pairs.invite(invitation);
+
+  const handset = identity();
+  let receive = (_node: Uint8Array, _wire: Uint8Array) => {};
+  const ready = Promise.withResolvers<RelayRoutes>();
+  const endpoint = startRelayEndpoint({
+    ...relay,
+    directory: join(run, 'data', name),
+    signingKey: handset.signing,
+    onEnvelope: (node, wire) => receive(node, wire),
+    onRoutes: ready.resolve,
+  });
+  await reach(endpoint, 'signed-out');
+  const credentialId = bytes(credential_id);
+  const redemption = await endpoint.core.redeemJoinCredential({
+    credential_id,
+    r: hex(r),
+    ...handset.registration,
+    p_signature: handset.signed('relay-v0/pair\0', credentialId, daemon.id, handset.id),
+  })(signal);
+  const { pending_ticket } = created(redemption);
+  await endpoint.renew();
+  const routes = await ready.promise;
+  const paired = Promise.withResolvers<NewPair>();
+  const joining = await joinInviter({
+    routes,
+    store: endpoint.store,
+    ticket: bytes(pending_ticket),
+    firstSentAt: redemption.firstSentAt,
+    inviter: { signingKey: daemon.signingKey, encryptionKey: daemon.encryptionKey },
+    psk,
+    staticSeed: handset.staticSeed,
+    onFailed: (code) => paired.reject(new Error(`pairing failed: ${code}`)),
+    onPaired: paired.resolve,
+  });
+  receive = (node, wire) => void joining.receive(node, wire);
+  const pair = await paired.promise;
+  const row = (await saved()).find((join) => join.credential_id === credential_id);
+  assert(row);
+  assert.deepEqual([row.record, row.pair_secret], [hex(pair.record), hex(pair.pairSecret)]);
+  assert.equal(row.psk, null);
+  return { credential: credential_id, handset, endpoint, routes, pair };
+}
+
+const ticket = new PairingRequestRepository(database.getDatabase()).createRequest(Date.now());
+let phone = await pairPhone('phone', { requestId: ticket.requestId });
 process.stdout.write('Phone told it is paired: 1. Pair already saved by the daemon: yes.\n');
 
 type Frame = { type: number; body: string };
@@ -235,10 +239,10 @@ const createReader = () =>
   );
 let reader = createReader();
 const openSession = () =>
-  new RelaySession(routes, {
-    ...pair,
-    peer: pair.peerKey,
-    staticSeed: handset.staticSeed,
+  new RelaySession(phone.routes, {
+    ...phone.pair,
+    peer: phone.pair.peerKey,
+    staticSeed: phone.handset.staticSeed,
     savePeerCertificate() {},
     onData(chunk) {
       void reader.read(chunk).catch((error: Error) => {
@@ -335,9 +339,34 @@ await signIn(grant.credential);
 await echo(20);
 process.stdout.write('Disallowed path: stream restarted and the phone signed in again.\n');
 
+const linked = () =>
+  (
+    database
+      .getDatabase()
+      .prepare('SELECT relay_credential_id AS id FROM paired_devices WHERE id = ?')
+      .get(grant.deviceId) as { id: string }
+  ).id;
+const previous = phone;
+phone = await pairPhone('new-phone', { deviceId: grant.deviceId });
+assert.equal(linked(), previous.credential);
+await echo(20);
+const replaced = streams;
+session.close();
+session = openSession();
+while (streams < replaced + 2) await delay(20, undefined, { signal });
+await signIn(grant.credential);
+await echo(20);
+assert.equal(linked(), phone.credential);
+assert.deepEqual(
+  (await saved()).map((join) => join.credential_id),
+  [phone.credential]
+);
+previous.endpoint.stop();
+process.stdout.write('Paired again: the old pair worked until the phone used the new one.\n');
+
 const devices = new DevicePairingRepository(database.getDatabase());
 assert(devices.revokeDevice(grant.deviceId, Date.now()));
-assert.equal(await saved(), undefined);
+assert.deepEqual(await saved(), []);
 const opened = sockets.opened;
 tell(3, 'after revocation');
 while (sockets.closed < opened) await delay(20, undefined, { signal });
@@ -347,16 +376,16 @@ await delay(3_000);
 assert.deepEqual([sockets.opened, streams, inbox], [opened, revokedAt, []]);
 process.stdout.write('Revoked device: pair deleted, tunnel closed, sign-in ignored.\n');
 
-const revoked = await pairs.core.revoke(handset.id)(signal);
+const revoked = await pairs.core.revoke(phone.handset.id)(signal);
 assert.equal(revoked.status, 200, revoked.body.toString());
-await phone.renew();
-assert.deepEqual(phone.status(), {
+await phone.endpoint.renew();
+assert.deepEqual(phone.endpoint.status(), {
   state: 'offline',
   lastError: 'The Relay endpoint was revoked.',
 });
 process.stdout.write('Phone revoked by the daemon: offline and stopped.\n');
 session.close();
-phone.stop();
+phone.endpoint.stop();
 pairs.stop();
 await database.close();
 clearTimeout(deadline);

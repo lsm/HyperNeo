@@ -1,29 +1,29 @@
 import assert from 'node:assert/strict';
 import { createDecipheriv, createPublicKey, diffieHellman, hkdfSync } from 'node:crypto';
 import { join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import type { createDaemonApp } from '../src/app.ts';
 import { invokeOperation } from '../src/lib/operations/invoke.ts';
 import { createOperationMcpHandler } from '../src/lib/operations/mcp-adapter.ts';
 import type { RelayQrFields } from '../src/lib/relay/relay-enrollment.ts';
 import { NeoRepository } from '../src/storage/repositories/neo-repository.ts';
-import type { createProofPhone } from './verify-relay-redemption.ts';
-
-export type Wake = { pair: string; token: string; sealed: string; expiration: number };
+import type { connectProofPhone } from './verify-relay-phone.ts';
+import type { createProofPhone, verifyRelayRedemption } from './verify-relay-redemption.ts';
 
 export async function verifyRelayReply({
   app,
   run,
   qr,
   identity,
-  token,
-  wake,
+  peer,
+  link,
 }: {
   app: Awaited<ReturnType<typeof createDaemonApp>>;
   run: string;
   qr: RelayQrFields;
   identity: ReturnType<typeof createProofPhone>;
-  token: string;
-  wake: Promise<Wake>;
+  peer: Awaited<ReturnType<typeof verifyRelayRedemption>>;
+  link: Awaited<ReturnType<typeof connectProofPhone>>;
 }) {
   const conversationId = crypto.randomUUID();
   const sessionId = `neo:${conversationId}`;
@@ -76,32 +76,40 @@ export async function verifyRelayReply({
   );
 
   const mcp = createOperationMcpHandler(registry, () => ({ sessionId, role: 'neo' }));
-  const reply = await mcp({
-    name: 'neo.publication.publish',
-    input: { requestId: 'relay-proof-reply', text: 'The reply is ready.', replyTo: [requestId] },
-  });
-  assert(!reply.isError, JSON.stringify(reply));
-  assert.equal(JSON.parse(reply.content[0].text).accepted, true, reply.content[0].text);
-
-  const notification = await Promise.race([
-    wake,
-    new Promise<never>((_, reject) =>
-      AbortSignal.timeout(5000).addEventListener('abort', () =>
-        reject(new Error('Offline reply did not request an APNs wake'))
-      )
-    ),
-  ]);
+  const publish = async (id: string) => {
+    const reply = await mcp({
+      name: 'neo.publication.publish',
+      input: { requestId: id, text: `The reply is ready: ${id}.`, replyTo: [requestId] },
+    });
+    assert(!reply.isError, JSON.stringify(reply));
+    assert.equal(JSON.parse(reply.content[0].text).accepted, true, reply.content[0].text);
+  };
+  await peer.registerApns('ab'.repeat(32));
+  await publish('relay-proof-connecting');
+  await delay(11_000);
+  assert.deepEqual([link.notices(), (await peer.takeNotices()).length], [0, 1]);
+  await publish('relay-proof-online');
+  while (!link.notices()) await link.rpc('system.health', {});
+  await delay(500);
+  assert.deepEqual(await peer.takeNotices(), []);
+  assert.equal((await link.rpc('system.health', {})).status, 'ok');
+  link.close();
+  await publish('relay-proof-offline');
+  let notices: string[] = [];
+  while (!notices.length) {
+    await delay(500);
+    notices = await peer.takeNotices();
+  }
+  assert.equal(notices.length, 1);
+  const envelope = Buffer.from(notices[0], 'base64');
   const pair = Buffer.concat([Buffer.from(qr.credential_id + qr.e_id, 'hex'), identity.local]);
-  assert.equal(notification.token, token);
-  assert.equal(notification.pair, pair.toString('base64'));
-  assert(notification.expiration > Date.now() / 1000);
-  const sealed = Buffer.from(notification.sealed, 'base64');
+  const sealed = envelope.subarray(72);
   const publicKey = createPublicKey({
     key: Buffer.from('302a300506032b656e032100' + qr.e_encryption_key, 'hex'),
     type: 'spki',
     format: 'der',
   });
-  const shared = diffieHellman({ privateKey: identity.encryption.privateKey, publicKey });
+  const shared = diffieHellman({ privateKey: identity.encryption, publicKey });
   const key = Buffer.from(
     hkdfSync('sha256', shared, pair, Buffer.from('hyperneo/relay-v0/notification\0'), 32)
   );
@@ -110,5 +118,7 @@ export async function verifyRelayReply({
   decipher.setAuthTag(sealed.subarray(-16));
   const clear = Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()]);
   assert.deepEqual(JSON.parse(clear.toString()), { kind: 'neo.reply', conversationId });
-  console.log('Reply publications: 1. Offline APNs wake requests: 1. Authenticated notices: 1.');
+  process.stdout.write(
+    'Reply publications: 3. Notices queued before the first heartbeat: 1, while online: 0, while offline: 1. Decrypted conversation IDs: 1.\n'
+  );
 }

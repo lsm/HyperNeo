@@ -1,13 +1,12 @@
 import assert from 'node:assert/strict';
-import { execFile, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
 import { lstat, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
+import { RelayCoreClient } from 'hyperneo-relay';
 import { WebSocket as ClientSocket } from 'ws';
 import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
@@ -19,8 +18,8 @@ import { createPair2Route } from '../src/lib/pairing/pair2-route.ts';
 import { createPairingLimiter } from '../src/lib/pairing/pairing-limiter.ts';
 import { createUpgradeAuthenticator } from '../src/lib/pairing/upgrade-auth.ts';
 import { DevicePairingRepository } from '../src/storage/repositories/device-pairing-repository.ts';
-import { commitRelayQrPin } from '../src/storage/repositories/relay-qr-repository.ts';
 import { Database } from '../src/storage/sqlite-compat.ts';
+import { seedNodeList, useRelayStack } from './relay-v1-stack.ts';
 
 const [entry, ...options] = process.argv.slice(2);
 const run = resolve(options.pop()!);
@@ -29,80 +28,34 @@ const grants = options.includes('--grants');
 const confirmation = options.includes('--confirmation');
 const push = options.includes('--push');
 const httpsAddresses = options.includes('--https-addresses');
-const tunnel = push || httpsAddresses || options.includes('--tunnel');
+const media = options.includes('--media');
+const tunnel = push || media || httpsAddresses || options.includes('--tunnel');
 const data = join(run, 'data');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, data);
-const token = randomBytes(32).toString('hex');
-const accounts = join(run, 'accounts.json');
-await writeFile(
-  accounts,
-  JSON.stringify([{ id: 'proof', token, enabled: true, maxConnections: 4 }]),
-  {
-    mode: 0o600,
-  }
-);
-const wake = Promise.withResolvers<{
-  pair: string;
-  token: string;
-  sealed: string;
-  expiration: number;
-}>();
-const pushSocket = join(run, 'apns.sock');
-const mockApns = push
-  ? createServer(async (request, response) => {
-      const chunks = [];
-      for await (const chunk of request) chunks.push(chunk);
-      wake.resolve(JSON.parse(Buffer.concat(chunks).toString()));
-      response.writeHead(204).end();
-    })
-  : undefined;
-if (mockApns) {
-  mockApns.listen(pushSocket);
-  await once(mockApns, 'listening');
-}
-const relay = spawn('node', [resolve(entry), join(run, 'relay.db'), accounts], {
-  env: {
-    NODE_ENV: 'test',
-    ...(push ? { RELAY_APNS_SOCKET: pushSocket } : {}),
-    HOME: join(run, 'home'),
-    TMPDIR: join(run, 'tmp'),
-    PATH: process.env.PATH,
-  },
-  stdio: ['ignore', 'pipe', 'inherit'],
-});
-const relayExit = once(relay, 'close');
-const lines = createInterface({ input: relay.stdout });
-const signal = AbortSignal.timeout(30_000);
-const originalFetch = globalThis.fetch;
+const { stack, counts } = useRelayStack(resolve(entry), run);
+seedNodeList(stack, data);
+const signal = AbortSignal.timeout(55_000);
+setTimeout(() => {
+  process.stderr.write('Relay proof timed out\n');
+  process.exit(1);
+}, 60_000);
+const origin = stack.core_url;
+const token = await (await fetch(stack.token_url, { method: 'POST', signal })).text();
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let holdRevoke: ((peerId: string) => void) | undefined;
+const revokeAtCore = RelayCoreClient.prototype.revoke;
+RelayCoreClient.prototype.revoke = function (endpointId) {
+  if (!holdRevoke) return revokeAtCore.call(this, endpointId);
+  holdRevoke(Buffer.from(endpointId).toString('hex'));
+  return () => Promise.reject(new Error('core_unreachable'));
+};
 try {
-  const [origin] = await Promise.race([once(lines, 'line', { signal }), relayExit.then(() => [])]);
-  assert.match(String(origin), /^http:\/\/127\.0\.0\.1:\d+$/);
-  let registrations = 0;
-  globalThis.fetch = new Proxy(originalFetch, {
-    apply(target, receiver, args) {
-      const [url] = args;
-      if (url instanceof URL && url.origin === origin && url.pathname === '/v1/endpoints')
-        registrations++;
-      if (
-        url instanceof URL &&
-        url.origin === origin &&
-        url.pathname === '/v1/endpoints/revoke' &&
-        holdRevoke
-      ) {
-        holdRevoke(JSON.parse(String(args[1]?.body)).endpoint_id);
-        return Promise.resolve(Response.json({ error: 'fixture_unavailable' }, { status: 503 }));
-      }
-      return Reflect.apply(target, receiver, args);
-    },
-  });
   process.env.HYPERNEO_PAIRING_V2 = 'on';
   process.env.HYPERNEO_RELAY_ORIGIN = origin;
   const tokenFile = join(run, 'relay-account-token');
-  await writeFile(tokenFile, token, { mode: 0o600 });
+  await writeFile(tokenFile, 'invalid-proof-token', { mode: 0o600 });
   process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE = tokenFile;
   const dbPath = join(data, 'daemon.db');
   async function launch() {
@@ -147,20 +100,6 @@ try {
       host: 'proof.example',
       'x-forwarded-proto': 'https',
     });
-  const first = await (await secureRequest()).json();
-  assert(first.relay, 'A paired HTTPS request should receive relay QR fields');
-  assert.equal(first.relay.version, 0);
-  assert.equal(first.relay.relay_host, new URL(origin).host);
-  for (const name of ['e_id', 'e_signing_key', 'e_encryption_key', 'credential_id', 'r', 'p'])
-    assert.match(first.relay[name], /^[a-f0-9]{64}$/);
-  assert(!JSON.stringify(first).includes(token));
-  const next = await (await secureRequest()).json();
-  assert.equal(next.relay.e_id, first.relay.e_id);
-  for (const name of ['credential_id', 'r', 'p'])
-    assert.notEqual(next.relay[name], first.relay[name]);
-  const insecure = await (await request('http://lan.example', { host: 'lan.example' })).json();
-  assert(insecure.ticket);
-  assert.equal(insecure.relay, undefined);
   const door = async (name: string, input: object) =>
     (
       await fetch('http://localhost', {
@@ -173,6 +112,32 @@ try {
     ).json();
   const relayOnly = { kind: 'human', confirm: 'two-way', qr: 'relay-only' };
   const combined = { ...relayOnly, qr: 'combined', address: secure };
+  assert.equal((await loopbackQr()).status, 404);
+  const blocked = await door('device.pair.create', relayOnly);
+  assert.equal(blocked.kind, 'completed');
+  assert.equal(blocked.value.ok, false);
+  assert.match(blocked.value.reason, /No relay or HTTPS/);
+  const addressOnly = await door('device.pair.create', combined);
+  assert.equal(addressOnly.kind, 'completed');
+  assert(addressOnly.value.ok);
+  assert.equal(addressOnly.value.relay, undefined);
+  await writeFile(tokenFile, token);
+  counts.registrations = 0;
+  const first = await (await secureRequest()).json();
+  await writeFile(tokenFile, 'invalid-proof-token');
+  assert(first.relay, 'A paired HTTPS request should receive relay QR fields');
+  assert.equal(first.relay.version, 1);
+  assert.equal(first.relay.core_url, origin);
+  for (const name of ['e_id', 'e_signing_key', 'e_encryption_key', 'credential_id', 'r', 'p'])
+    assert.match(first.relay[name], /^[a-f0-9]{64}$/);
+  assert(!JSON.stringify(first).includes(token));
+  const next = await (await secureRequest()).json();
+  assert.equal(next.relay.e_id, first.relay.e_id);
+  for (const name of ['credential_id', 'r', 'p'])
+    assert.notEqual(next.relay[name], first.relay[name]);
+  const insecure = await (await request('http://lan.example', { host: 'lan.example' })).json();
+  assert(insecure.ticket);
+  assert.equal(insecure.relay, undefined);
   const rpc = await promisify(execFile)(
     process.execPath,
     ['.claude/skills/verify/rpc.ts', 'device.pair.create', JSON.stringify(combined)],
@@ -187,24 +152,12 @@ try {
   assert(terminal.value.ok);
   assert.equal(terminal.value.relay.e_id, first.relay.e_id);
   assert.match(terminal.value.code, /^[A-Z2-9]+$/);
-  assert.equal(registrations, 1, 'Settings and the local terminal share relay registration');
-  await writeFile(tokenFile, 'invalid-proof-token');
-  assert.equal((await loopbackQr()).status, 404);
-  const blocked = await door('device.pair.create', relayOnly);
-  assert.equal(blocked.kind, 'completed');
-  assert.equal(blocked.value.ok, false);
-  assert.match(blocked.value.reason, /No relay or HTTPS/);
-  const addressOnly = await door('device.pair.create', combined);
-  assert.equal(addressOnly.kind, 'completed');
-  assert(addressOnly.value.ok);
-  assert.equal(addressOnly.value.relay, undefined);
-  assert.match(addressOnly.value.code, /^[A-Z2-9]+$/);
-  await writeFile(tokenFile, token);
+  assert.equal(counts.registrations, 1, 'Settings and the local terminal share relay registration');
   assert.equal((await lstat(join(data, 'relay-endpoint.json'))).mode & 0o777, 0o600);
   if (options.includes('--device')) {
     const { verifyRelayDevice } = await import('./verify-relay-device.ts');
     await verifyRelayDevice({
-      origin: String(origin),
+      stack,
       base: () => base,
       dbPath,
       run,
@@ -220,25 +173,25 @@ try {
   if (tunnel) {
     const { verifyRelayPhone } = await import('./verify-relay-phone.ts');
     await verifyRelayPhone({
-      origin: String(origin),
+      stack,
       ticket: first,
       loopbackQr,
+      addressQr: () => request(base),
       door,
       app,
       run,
       base,
       httpsAddresses,
-      wake: push ? wake.promise : undefined,
+      push,
+      media,
       suspendRevocation: () => {
         holdRevoke = () => {};
       },
     });
   }
   if (redeem) {
-    const { verifyRelayRedemption, checkActivation, createProofPhone } = await import(
-      './verify-relay-redemption.ts'
-    );
-    const phone = await verifyRelayRedemption(String(origin), first.relay);
+    const { verifyRelayRedemption } = await import('./verify-relay-redemption.ts');
+    const phone = await verifyRelayRedemption(stack, run, first.relay);
     const firstPin = {
       request_id: first.requestId,
       code_id: null,
@@ -247,7 +200,7 @@ try {
       psk: null,
     };
     try {
-      await checkActivation(phone);
+      await phone.paired;
     } finally {
       phone.close();
     }
@@ -255,7 +208,7 @@ try {
     app = await launch();
     assert.notEqual(app.server.port, 8399);
     base = `http://127.0.0.1:${app.server.port}`;
-    const fromTerminal = await verifyRelayRedemption(String(origin), terminal.value.relay);
+    const fromTerminal = await verifyRelayRedemption(stack, run, terminal.value.relay);
     const secondPin = {
       request_id: null,
       code_id: terminal.value.codeId,
@@ -264,7 +217,7 @@ try {
       psk: null,
     };
     try {
-      await checkActivation(fromTerminal);
+      await fromTerminal.paired;
     } finally {
       fromTerminal.close();
     }
@@ -277,43 +230,16 @@ try {
       });
       assert.equal(response.status, 200, 'the desktop cancels the pairing ticket');
     };
-    const cancelled = await verifyRelayRedemption(String(origin), next.relay, () =>
-      cancel(next.requestId)
-    );
+    await cancel(next.requestId);
+    const cancelled = await verifyRelayRedemption(stack, run, next.relay);
     try {
-      for (let attempt = 0; attempt < 6; attempt++) {
-        assert(!(await cancelled.readPair()), 'the cancelled target must never activate');
-        await delay(30, undefined, { signal });
-      }
+      assert.equal(
+        await Promise.race([cancelled.paired, delay(6000, 'unpaired', { signal })]),
+        'unpaired',
+        'the cancelled target must never pair'
+      );
     } finally {
       cancelled.close();
-    }
-    const stale = await (await secureRequest()).json();
-    const replacement = await (await secureRequest()).json();
-    const returningPhone = createProofPhone();
-    const peerId = returningPhone.local.toString('hex');
-    const peerKey = returningPhone.encryptionKey.toString('hex');
-    assert(
-      await app.db.gateway.run(commitRelayQrPin, {
-        host: stale.relay.relay_host,
-        credential: stale.relay.credential_id,
-        peerId,
-        peerKey,
-        signature: '00'.repeat(64),
-        now: Date.now(),
-      }),
-      'seed a daemon pin for a peer that can register with the relay again'
-    );
-    const replaced = await verifyRelayRedemption(
-      String(origin),
-      replacement.relay,
-      () => cancel(stale.requestId),
-      returningPhone
-    );
-    try {
-      await checkActivation(replaced);
-    } finally {
-      replaced.close();
     }
     const persisted = new Database(dbPath, { readonly: true });
     try {
@@ -322,27 +248,19 @@ try {
       assert.deepEqual(readPin.get(first.relay.credential_id), firstPin);
       assert.deepEqual(readPin.get(terminal.value.relay.credential_id), secondPin);
       assert.equal(readPin.get(next.relay.credential_id), null);
-      assert.equal(readPin.get(stale.relay.credential_id), null, 'retire the cancelled pin');
-      assert.deepEqual(readPin.get(replacement.relay.credential_id), {
-        request_id: replacement.requestId,
-        code_id: null,
-        peer_id: peerId,
-        peer_key: peerKey,
-        psk: null,
-      });
     } finally {
       persisted.close();
     }
     process.stdout.write(
-      'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled during confirmation: 1. Cancelled pins: 0. Replacement pins: 1.\n'
+      'Verified relay activation and durable peer pins for 2 scanned invitations across a daemon restart. Cancelled invitations: 1. Cancelled pins: 0.\n'
     );
   }
   if (grants || confirmation) {
-    const { verifyRelayRedemption, checkActivation } = await import('./verify-relay-redemption.ts');
+    const { verifyRelayRedemption } = await import('./verify-relay-redemption.ts');
     const { connectProofPhone } = await import('./verify-relay-phone.ts');
-    const phone = await verifyRelayRedemption(String(origin), first.relay);
+    const phone = await verifyRelayRedemption(stack, run, first.relay);
     try {
-      await checkActivation(phone);
+      await phone.paired;
       const pair = (path: string, body: object) =>
         fetch(`${base}/pair2/${path}`, {
           method: 'POST',
@@ -493,15 +411,15 @@ try {
         assert.equal((await authenticateAddress(addressRecovered.credential)).status, 200);
       assert.deepEqual(device(owner.deviceId), { revoked_at: null, relay_credential_id: null });
       const ticket = await (await secureRequest()).json();
-      const relayPhone = await verifyRelayRedemption(String(origin), ticket.relay);
-      const codePhone = await verifyRelayRedemption(String(origin), terminal.value.relay);
+      const relayPhone = await verifyRelayRedemption(stack, run, ticket.relay);
+      const codePhone = await verifyRelayRedemption(stack, run, terminal.value.relay);
       try {
-        await checkActivation(relayPhone);
-        await checkActivation(codePhone);
+        await relayPhone.paired;
+        await codePhone.paired;
         const relayLink = await connectProofPhone(relayPhone);
         const codeLink = await connectProofPhone(codePhone);
         const peer = (qr: typeof first.relay, peerId: string) => ({
-          host: qr.relay_host,
+          host: new URL(qr.core_url).host,
           credential: qr.credential_id,
           peerId,
         });
@@ -647,7 +565,6 @@ try {
             'the address credential stops authenticating at the deadline'
           );
           await app.cleanup();
-          const expiredPeerClosed = codePhone.waitForClose();
           app = await launch();
           base = `http://127.0.0.1:${app.server.port}`;
           assert.equal((await hello(replacement.credential)).status, 204);
@@ -661,7 +578,7 @@ try {
             assert.equal(row.relay_credential_id, null);
           }
           assert.equal(pin(codePeer.credential), null);
-          await expiredPeerClosed;
+          await codePhone.waitForRevocation();
           while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
           process.stdout.write(
             'Successful confirmations: 2 (Address and Relay). Wrong-peer refusals preserving recovery: 1. Expired grants revoked: 2. Relay revocations acknowledged: 1.\n'
@@ -687,8 +604,8 @@ try {
           const revoked = device(relayDevice) as { revoked_at: number; relay_credential_id: null };
           assert(revoked.revoked_at);
           assert.equal(revoked.relay_credential_id, null);
-          const relayClosed = relayPhone.waitForClose();
           holdRevoke = undefined;
+          const relayClosed = relayPhone.waitForRevocation();
           assert.equal(
             await Promise.race([
               relayClosed.then(() => 'closed'),
@@ -715,10 +632,9 @@ try {
           app = undefined;
           assert(outbox(codePeer.peerId), 'reset revocation survives shutdown');
           holdRevoke = undefined;
-          const codeClosed = codePhone.waitForClose();
           app = await launch();
           base = `http://127.0.0.1:${app.server.port}`;
-          await codeClosed;
+          await codePhone.waitForRevocation();
           while (outbox(codePeer.peerId)) await delay(30, undefined, { signal });
           process.stdout.write(
             'Relay-bound grants: 2. Wrong-peer refusals: 2. Relay revocations acknowledged: 2 (one on the same link, one after restart).\n'
@@ -738,20 +654,13 @@ try {
     const { verifyRelayEnrollmentPage } = await import(
       '../../../.claude/skills/verify/relay-enrollment-qr-web.mjs'
     );
-    await verifyRelayEnrollmentPage(run, credential, first.relay.e_id);
+    await verifyRelayEnrollmentPage(run, credential, first.relay, resolve(entry));
   }
   process.stdout.write(
-    `Verified combined QR fields on trusted HTTPS and the local terminal, plus address pairing on plain HTTP and during a relay outage. Registrations: ${registrations}.\n`
+    `Verified combined QR fields on trusted HTTPS and the local terminal, plus address pairing on plain HTTP and before the account signs in. Registrations: ${counts.registrations}. Invitations after the account token expired: 2.\n`
   );
 } finally {
-  mockApns?.close();
-  globalThis.fetch = originalFetch;
-  try {
-    await app?.cleanup();
-  } finally {
-    lines.close();
-    relay.kill();
-    await relayExit;
-  }
-  process.stdout.write('Stopped the isolated daemon and relay node\n');
+  await app?.cleanup();
+  process.stdout.write('Stopped the isolated daemon\n');
 }
+process.exit(process.exitCode ?? 0);
