@@ -22,7 +22,7 @@ import { Logger } from '../logger.ts';
 import { LOOPBACK_PEERS } from '../pairing/origin-host.ts';
 import { minuteBudget } from '../pairing/pairing-limiter.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
-import { readRelayAccount, relayOrigin } from './relay-account.ts';
+import { readRelayAccount, relayOrigin, RelaySignInRequired } from './relay-account.ts';
 import { parseRelayBody, type RelayEndpointStatus, relayRefusal } from './relay-endpoint.ts';
 import { createRelayReplySender } from './relay-notice.ts';
 import { startRelayPairs } from './relay-pairs.ts';
@@ -199,7 +199,7 @@ export function createRelayDeviceEnrollmentHandler(
   return async (input: EnrollmentRequest) => {
     const relay = await issueToDevice(input, authenticate, issue, admit).catch((error: unknown) => {
       log.warn('Could not issue a Relay invitation', error);
-      return 'relay_unavailable';
+      return error instanceof RelaySignInRequired ? 'relay_sign_in_required' : 'relay_unavailable';
     });
     const headers = { 'cache-control': 'no-store' };
     if (relay === 'enrollment_rate_limited')
@@ -210,7 +210,10 @@ export function createRelayDeviceEnrollmentHandler(
     if (typeof relay === 'string')
       return Response.json(
         { error: relay },
-        { status: relay === 'relay_unavailable' ? 503 : 403, headers }
+        {
+          status: ['relay_unavailable', 'relay_sign_in_required'].includes(relay) ? 503 : 403,
+          headers,
+        }
       );
     return Response.json({ relay }, { headers });
   };
