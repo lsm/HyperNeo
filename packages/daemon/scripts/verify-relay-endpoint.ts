@@ -101,6 +101,7 @@ const http = createRelayHttp(
   async () => null
 );
 const sockets = { opened: 0, closed: 0 };
+let push = (_body: string) => {};
 function start(failReads = 0) {
   const gateway = new Proxy(db, {
     get(target, key) {
@@ -132,7 +133,10 @@ function start(failReads = 0) {
         return device ? { value: device } : { reason: 'refused' };
       },
       handlers: {
-        open: () => void sockets.opened++,
+        open(socket) {
+          sockets.opened++;
+          push = (body) => void socket.send(body);
+        },
         close: () => void sockets.closed++,
         message: (socket, body) => void socket.send(body),
       },
@@ -230,19 +234,26 @@ const createReader = () =>
     }
   );
 let reader = createReader();
-const session = new RelaySession(routes, {
-  ...pair,
-  peer: pair.peerKey,
-  staticSeed: handset.staticSeed,
-  savePeerCertificate() {},
-  onData: (chunk) => void reader.read(chunk),
-  onRestart() {
-    streams++;
-    authenticated = false;
-    inbox = [];
-    reader = createReader();
-  },
-});
+const openSession = () =>
+  new RelaySession(routes, {
+    ...pair,
+    peer: pair.peerKey,
+    staticSeed: handset.staticSeed,
+    savePeerCertificate() {},
+    onData(chunk) {
+      void reader.read(chunk).catch((error: Error) => {
+        inbox.push({ type: 0, body: `tunnel refused: ${error.message}` });
+        arrived.resolve();
+      });
+    },
+    onRestart() {
+      streams++;
+      authenticated = false;
+      inbox = [];
+      reader = createReader();
+    },
+  });
+let session = openSession();
 async function take() {
   while (!inbox.length) {
     signal.throwIfAborted();
@@ -306,6 +317,16 @@ while (streams === before) await delay(20, undefined, { signal });
 await signIn(grant.credential);
 await echo(20);
 process.stdout.write('Restarted daemon: retried a failed read, then the saved phone signed in.\n');
+
+const resumed = streams;
+session.close();
+await delay(500);
+push('"written for the closed app"');
+session = openSession();
+while (streams < resumed + 2) await delay(20, undefined, { signal });
+await signIn(grant.credential);
+await echo(20);
+process.stdout.write('Restarted phone app: signed in without the message queued before it.\n');
 
 const refusals = streams;
 tell(1, { id: 'refused', method: 'GET', path: '/hello' });

@@ -19,6 +19,8 @@ with an SDK phone on the other end. The log must report:
   messages echoed
 - after a restart whose first database read fails, `retrying`, then the same
   phone signing in without pairing again
+- a restarted phone app signing in without a message the daemon had queued for
+  the closed one (SDK 0.3.1 delivers it first, and the phone refuses it)
 - a disallowed path restarting the stream, after which the phone signs in again
 - a revoked device losing its saved pair and tunnel, with its sign-in ignored
 - the revoked phone endpoint offline
