@@ -88,12 +88,39 @@ describe('sessionScheduleRunWrites direct reminder', () => {
           },
         },
       ]);
-      const report = () =>
-        gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessions[0], true);
+      const unfinished = () => gatewayFor(db).call(sessionScheduleRunWrites, 'unsettledTasks');
+      const report = (failed = true) =>
+        gatewayFor(db).call(sessionScheduleRunWrites, 'reportTask', sessions[0], failed);
+      await report(false);
+      expect(await unfinished()).toEqual(sessions);
       await report();
       await report();
+      expect(await unfinished()).toEqual([]);
       expect(publications()).toHaveLength(policy === 'silent' ? 0 : 1);
       expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
+    }
+  );
+
+  test.each([false, true])(
+    'only settles a failed start on the final attempt (repeat=%s)',
+    async (repeat) => {
+      const { job, schedule } = create('scheduled_task', owner, repeat);
+      const fire = createSessionScheduleFire({
+        scheduler,
+        openTask: async () => {
+          throw new Error('Unavailable');
+        },
+        status: async () => 'running',
+        deliver: async () => {},
+      });
+      await expect(fire(job)).rejects.toThrow('Unavailable');
+      expect(publications()).toHaveLength(0);
+      expect(await fire({ ...job, retryCount: job.maxRetries })).toEqual({ outcome: 'failed' });
+      expect(publications()).toHaveLength(1);
+      expect(scheduler.repo.listRuns(schedule.id, 2)).toMatchObject([{ outcome: 'failed' }]);
+      const next = scheduler.repo.get(schedule.id);
+      expect(next?.status).toBe(repeat ? 'active' : 'done');
+      expect(next?.pendingJobId).not.toBe(job.id);
     }
   );
 

@@ -126,7 +126,8 @@ import {
   routeSessionExternalEvent,
   type SessionEventRouteDeps,
 } from './lib/external-events/session-event-routing.ts';
-import { deliverMessage } from './lib/agent/message-delivery.ts';
+import type { StructuredError } from './lib/error-manager.ts';
+import { deliverMessage, isTerminalTurnError } from './lib/agent/message-delivery.ts';
 import {
   RESTART_RECOVERY_NOTE,
   RESTART_RECOVERY_PREFIX,
@@ -1846,6 +1847,24 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       },
       { subscriberName: 'scheduledTask.deliveryFailure' }
     );
+    internalEventBus.subscribe(
+      'session.errorObserved',
+      ({ sessionId, details }) => {
+        const error = details as StructuredError | undefined;
+        if (
+          error &&
+          (isTerminalTurnError(error) ||
+            (error.category === 'message' && error.metadata?.messageId))
+        )
+          return reportTask(sessionId, true);
+      },
+      { subscriberName: 'scheduledTask.executionFailure' }
+    );
+    const unfinished = await gatewayFor(rpcHandlers.sessionScheduler.db).call(
+      sessionScheduleRunWrites,
+      'unsettledTasks'
+    );
+    for (const id of unfinished) await reportTask(id, false);
     jobProcessor.register(
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({

@@ -87,7 +87,16 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             return skipRun(job, schedule, 'target_gone');
           const id = ['scheduled', schedule.id, schedule.nextRunAt].join(':');
           if (!deps.openTask) throw new Error('Scheduled sessions unavailable');
-          await deps.openTask(id, schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task');
+          let failed = false;
+          try {
+            await deps.openTask(
+              id,
+              schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task'
+            );
+          } catch (error) {
+            if (job.retryCount < job.maxRetries) throw error;
+            failed = true;
+          }
           const outcome = await gateway.call(
             sessionScheduleRunWrites,
             'dispatchTask',
@@ -95,8 +104,10 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             job.id,
             job.claimToken,
             id,
-            Date.now()
+            Date.now(),
+            failed
           );
+          if (outcome === 'failed') deps.notified?.(owner.slice(4));
           return { reason: { outcome } };
         }
         if (schedule.sourceKind !== 'direct_reminder') return { value: schedule };

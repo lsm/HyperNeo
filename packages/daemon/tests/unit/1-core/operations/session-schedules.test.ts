@@ -66,7 +66,7 @@ describe('session schedules', () => {
     const issued = (await call(preview, task, human)) as { preview: Record<string, unknown> };
     expect(issued.preview).toMatchObject({ action: 'scheduled_task', reporting: 'errors' });
     const save = 'schedule.reminder.save';
-    const request = { ...issued, confirmRecurring: true, confirmTask: true };
+    const request = { preview: issued.preview, confirmRecurring: true, confirmTask: true };
     expect(await call(save, request, neo)).toMatchObject({ ok: false });
     expect(await call(save, { ...request, confirmTask: false }, human)).toMatchObject({
       ok: false,

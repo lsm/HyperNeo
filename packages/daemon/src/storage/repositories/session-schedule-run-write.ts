@@ -35,7 +35,9 @@ function nextRunAfter(
 ): number | null {
   const once = schedule.cadence.kind === 'once';
   const settled =
-    outcome === 'fired' || (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
+    outcome === 'fired' ||
+    outcome === 'failed' ||
+    (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, sourceKind } = schedule;
   const anchor =
@@ -148,7 +150,14 @@ export class SessionScheduleRunWriter {
     return startRun(this.schedules, id, job, now);
   }
 
-  dispatchTask(id: string, jobId: string, claim: string | null, sessionId: string, now: number) {
+  dispatchTask(
+    id: string,
+    jobId: string,
+    claim: string | null,
+    sessionId: string,
+    now: number,
+    failed = false
+  ) {
     const schedule = this.schedules.get(id);
     if (
       !claim ||
@@ -163,6 +172,12 @@ export class SessionScheduleRunWriter {
     if (!owner || reminderOwner(schedule) !== owner) {
       this.skip(schedule, 'target_gone', jobId, claim, now);
       return 'target_gone';
+    }
+    if (failed) {
+      if (!this.finish({ schedule, outcome: 'failed', digest: null, messageId: null, now }))
+        throw new Error('Scheduled task lost its claim');
+      this.publishTask({ schedule, sessionId, reply: null }, true);
+      return 'failed';
     }
     const sent = enqueueMailboxEntry(
       this.jobs,
@@ -186,6 +201,15 @@ export class SessionScheduleRunWriter {
     return 'fired';
   }
 
+  unsettledTasks() {
+    const rows = this.db
+      .prepare(
+        "SELECT message_id FROM session_schedule_runs WHERE source_kind='scheduled_task' AND outcome='fired' AND message_id IS NOT NULL"
+      )
+      .all() as { message_id: string }[];
+    return rows.map((row) => row.message_id);
+  }
+
   readonly reportTask = (superpipe({})('sessionSchedule.reportTask') as PipelineAPI)
     .input(['sessionId', 'failed'])
     .pipe(
@@ -196,7 +220,18 @@ export class SessionScheduleRunWriter {
     .pipe(
       (sessionId: string, failed: boolean, schedule: SessionSchedule | null) => {
         if (schedule?.sourceKind !== 'scheduled_task') return { reason: null };
-        const result = new SDKMessageRepository(this.db).getLastSDKMessage(sessionId);
+        const messages = new SDKMessageRepository(this.db);
+        const terminal = this.db
+          .prepare(`SELECT sdk_uuid FROM sdk_messages WHERE session_id=? AND message_type='result'
+        AND parent_tool_use_id IS NULL AND is_terminal=1 AND COALESCE(internal_compaction_turn,0)=0
+        AND (COALESCE(recovery_intercepted,0)=0 OR recovery_billing_terminal=1)
+        ORDER BY rowid LIMIT 1`)
+          .get(sessionId) as { sdk_uuid: string } | null;
+        const result = terminal && messages.getMessageByUuid(sessionId, terminal.sdk_uuid);
+        failed =
+          !result &&
+          (failed ||
+            !!messages.getMessageByStatusAndUuid(sessionId, 'failed', neoDerivedId(sessionId)));
         if (!failed && result?.type !== 'result') return { reason: null };
         const reply =
           !failed && result?.type === 'result' && result.subtype === 'success' && !result.is_error
@@ -237,7 +272,7 @@ export class SessionScheduleRunWriter {
     return true;
   }
 
-  private publishTask({ schedule, sessionId, reply }: TaskReport) {
+  private publishTask({ schedule, sessionId, reply }: TaskReport, startFailed = false) {
     const ok = reply !== null;
     const [, , policy] = JSON.parse(schedule.sourceId);
     const conversationId = new NeoRepository(this.db).readConversationId();
@@ -251,7 +286,7 @@ export class SessionScheduleRunWriter {
     const receipt = new NeoPublicationRepository(this.db).append({
       conversationId,
       publicationId: neoDerivedId(sessionId + ':report'),
-      session: sessionId,
+      session: startFailed ? undefined : sessionId,
       verbatim: true,
       fullText: schedule.note?.split('\n')[0].slice(0, 100) + '\n' + text,
       links: [],
@@ -453,6 +488,7 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'remove',
     'dispatchTask',
     'reportTask',
+    'unsettledTasks',
     'notify',
     'runNow',
     'pause',
