@@ -1,5 +1,5 @@
-import type { ActorResolver, RouteMessageResult } from '../../../../messaging/src/contracts.ts';
-import type { ActorRef, DeliveryRecord, MessageRecord } from '../../../../messaging/src/types.ts';
+import type { ActorResolver, RouteMessageResult } from '../../../messaging/src/contracts.ts';
+import type { ActorRef, DeliveryRecord, MessageRecord } from '../../../messaging/src/types.ts';
 
 export interface SpaceDeliveryFacadeConfig {
   resolver: ActorResolver;

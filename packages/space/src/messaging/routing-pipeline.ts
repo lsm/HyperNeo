@@ -1,4 +1,4 @@
-import { parseAddress } from '../../../../messaging/src/address.ts';
+import { parseAddress } from '../../../messaging/src/address.ts';
 import type { ResolveNodeAgentTargetsOutcome } from './routing-gates.ts';
 
 export type AgentMessageRoutingDecision =

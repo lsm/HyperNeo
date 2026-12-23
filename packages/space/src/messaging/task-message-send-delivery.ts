@@ -1,9 +1,9 @@
 import type { NodeExecution, SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
-import type { DeliveryRecord, MessageRecord } from '../../../../messaging/src/types.ts';
-import { createDeliverTaskWorkerMessagePipeline } from '../tasks/task-message-delivery.ts';
-import type { ToolResult } from '../tools/tool-result.ts';
+import type { DeliveryRecord, MessageRecord } from '../../../messaging/src/types.ts';
+import { createDeliverTaskWorkerMessagePipeline } from '../../../daemon/src/lib/tasks/task-message-delivery.ts';
+import type { ToolResult } from '../../../daemon/src/lib/tools/tool-result.ts';
 import { SpaceDeliveryFacade } from './delivery-facade.ts';
-import { formatAgentMessage } from './envelope.ts';
+import { formatAgentMessage } from '../../../daemon/src/lib/messaging/envelope.ts';
 import type { OutboundSender } from './outbound-sender-identity.ts';
 import { resolveActorResolver } from './task-message-send-target.ts';
 import type {

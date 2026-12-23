@@ -1,13 +1,13 @@
 import type { NodeExecution, SpaceWorkflow } from '@hyperneo/shared';
-import { parseAddress } from '../../../../messaging/src/address.ts';
-import type { ActorRef } from '../../../../messaging/src/types.ts';
+import { parseAddress } from '../../../messaging/src/address.ts';
+import type { ActorRef } from '../../../messaging/src/types.ts';
 import {
   parseWorkerActorId,
   uniqueStrings,
   workerTarget,
   workflowNodeName,
 } from './actor-address.ts';
-import { ChannelResolver } from './channel-resolver.ts';
+import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
 
 export interface LegacyNodeTargetTranslatorConfig {
   spaceId: string;

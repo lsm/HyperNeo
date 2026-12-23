@@ -1,13 +1,16 @@
 import type { NodeExecution, SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { ActorResolver } from '../../../../messaging/src/contracts.ts';
-import type { ActorRef, MessageRecord } from '../../../../messaging/src/types.ts';
-import type { OperationCaller } from '../operations/registry.ts';
-import { defineOperation } from '../operations/registry.ts';
-import type { EnsureSessionOutcome, SessionTarget } from '../session-resolution/target.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../storage/repositories/space-long-horizon-agent-repository.ts';
-import type { TaskWorkerMessageInjector } from '../tasks/task-message-delivery.ts';
+import type { ActorResolver } from '../../../messaging/src/contracts.ts';
+import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
+import { defineOperation } from '../../../daemon/src/lib/operations/registry.ts';
+import type {
+  EnsureSessionOutcome,
+  SessionTarget,
+} from '../../../daemon/src/lib/session-resolution/target.ts';
+import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { TaskWorkerMessageInjector } from '../../../daemon/src/lib/tasks/task-message-delivery.ts';
 import { resolveOutboundSender, type OutboundSender } from './outbound-sender-identity.ts';
 import { deliverToAgent, deliverToWorker } from './task-message-send-delivery.ts';
 import {

@@ -1,4 +1,4 @@
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { AgentMessageRouterConfig } from './agent-message-router.ts';
 
 const log = new Logger('agent-message-router');

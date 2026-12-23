@@ -3,7 +3,7 @@ import type { OperationCaller } from '../../../../src/lib/operations/registry';
 import { createDiscoveryOperations } from '../../../../src/lib/operations/discovery';
 import { createSendMessageOperation } from '../../../../src/lib/messaging/message-send';
 import { createMessageStatusOperation } from '../../../../src/lib/messaging/message-status';
-import { createNodeSendMessageOperation } from '../../../../src/lib/messaging/node-send-message';
+import { createNodeSendMessageOperation } from '../../../../../space/src/messaging/node-send-message';
 import { createSpaceReadOperations } from '../../../../../space/src/space-read-operations';
 
 const entered = vi.hoisted(() => [] as string[]);

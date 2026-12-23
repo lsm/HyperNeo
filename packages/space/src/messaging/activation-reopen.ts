@@ -1,4 +1,7 @@
-import type { DaemonInternalEventMap, InternalEventPayload } from '../internal-event-bus.ts';
+import type {
+  DaemonInternalEventMap,
+  InternalEventPayload,
+} from '../../../daemon/src/lib/internal-event-bus.ts';
 import type { ChannelRouterConfig } from './channel-router.ts';
 
 interface WorkflowRunReopenedEvent {

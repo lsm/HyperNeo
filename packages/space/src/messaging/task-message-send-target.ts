@@ -1,6 +1,6 @@
 import type { NodeExecution, SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
-import { parseAddress, type ParsedAddress } from '../../../../messaging/src/address.ts';
-import type { ActorResolver } from '../../../../messaging/src/contracts.ts';
+import { parseAddress, type ParsedAddress } from '../../../messaging/src/address.ts';
+import type { ActorResolver } from '../../../messaging/src/contracts.ts';
 import {
   describeActor,
   describeAmbiguousTargetActors,
@@ -9,8 +9,8 @@ import {
   resolveNodeExecution,
   resolveWorkerTargetExecution,
   type TaskRoutingTargetResolution,
-} from '../tasks/task-message-delivery.ts';
-import { normalizeAgentNameToken } from './agent-handle.ts';
+} from '../../../daemon/src/lib/tasks/task-message-delivery.ts';
+import { normalizeAgentNameToken } from '../../../daemon/src/lib/messaging/agent-handle.ts';
 import { translateTaskMessageTarget } from './target-translation.ts';
 import type { TaskMessageSendDependencies, TaskMessageSendInput } from './task-message-send.ts';
 
