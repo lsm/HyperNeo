@@ -1558,32 +1558,25 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
               />
             )}
             {showTab('scheduled') && (
-              <SessionSchedules
-                sessionId={neo.sessionId}
-                inline
-                renderRuns={(id) => {
-                  const runs = id
-                    ? scheduleRuns?.filter((entry) => entry.wake.scheduleId === id)
-                    : scheduleRuns;
-                  if (!runs?.length || !publicConversation?.conversationId) return null;
-                  return (
-                    <section aria-labelledby="neo-schedule-runs" class="mt-5 space-y-2">
-                      <h2 id="neo-schedule-runs" class="px-1 text-xs font-medium text-fg-muted">
-                        {t('schedules.recentRuns')}
-                      </h2>
-                      {runs.map((entry) => (
-                        <NeoWakeRow
-                          key={entry.key}
-                          entryKey={entry.key}
-                          wake={entry.wake}
-                          conversationId={publicConversation.conversationId!}
-                          onOpenWork={openWork}
-                        />
-                      ))}
-                    </section>
-                  );
-                }}
-              />
+              <>
+                <SessionSchedules sessionId={neo.sessionId} inline />
+                {!!scheduleRuns?.length && publicConversation?.conversationId && (
+                  <section aria-labelledby="neo-schedule-runs" class="mt-5 space-y-2">
+                    <h2 id="neo-schedule-runs" class="px-1 text-xs font-medium text-fg-muted">
+                      {t('schedules.recentRuns')}
+                    </h2>
+                    {scheduleRuns.map((entry) => (
+                      <NeoWakeRow
+                        key={entry.key}
+                        entryKey={entry.key}
+                        wake={entry.wake}
+                        conversationId={publicConversation.conversationId!}
+                        onOpenWork={openWork}
+                      />
+                    ))}
+                  </section>
+                )}
+              </>
             )}
             {showGoalDraft && matterId && (!goalMatter || goalReadFailed) && (
               <div role="status">

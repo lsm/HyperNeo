@@ -5,8 +5,7 @@ import type {
 } from '@hyperneo/shared/types/session-schedule';
 import type { OperationName } from '@hyperneo/shared/types/operation-names';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { ComponentChildren } from 'preact';
-import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { isMessageKey, locale, t } from '../lib/i18n/index.ts';
@@ -304,83 +303,65 @@ const canRunEarly = (row: SessionScheduleView, selected = row) =>
   row.nextRunAt !== null &&
   row.nextRunAt > Date.now();
 
-type EarlyReply = ChangeResult & { recorded?: boolean; periodAt?: number };
-const runEarly = (superpipe({})('web.schedule.reminder.run') as PipelineAPI)
-  .input(['row', 'period'])
-  .pipe(
-    ({ id, updatedAt, pendingJobId }: SessionScheduleView, confirmPeriodAt?: number) =>
-      call<EarlyReply>('schedule.reminder.run', {
-        scheduleId: id,
-        updatedAt,
-        pendingJobId,
-        ...(confirmPeriodAt === undefined ? {} : { confirmPeriodAt }),
-      }),
-    ['row', 'period'],
-    'reply'
-  )
-  .pipe(
-    (row: SessionScheduleView, period: number | undefined, reply: EarlyReply) => {
-      if (
-        !reply.ok ||
-        reply.recorded !== (period !== undefined) ||
-        reply.periodAt !== row.nextRunAt ||
-        (period !== undefined && reply.periodAt !== period)
-      )
-        return { ok: false, reason: t('schedules.runStale') };
-      return period === undefined ? { row, at: { periodAt: reply.periodAt } } : reply;
-    },
-    ['row', 'period', 'reply'],
-    'result'
-  )
-  .endAsync('result') as (
+type Action = Confirmation['at'] | 'preview' | undefined;
+type Reply = ChangeResult & { recorded?: boolean; periodAt?: number; overdueAt?: number };
+function changeRequest(
+  { id: scheduleId, updatedAt, pendingJobId, status }: SessionScheduleView,
+  action: Action
+): { name: OperationName; input: unknown } {
+  const revision = { scheduleId, updatedAt, pendingJobId };
+  if (action === 'end') return { name: 'schedule.reminder.end', input: revision };
+  if (action === 'preview' || typeof action === 'object')
+    return {
+      name: 'schedule.reminder.run',
+      input: action === 'preview' ? revision : { ...revision, confirmPeriodAt: action.periodAt },
+    };
+  if (status === 'active') return { name: 'schedule.session.pause', input: { scheduleId } };
+  return {
+    name: 'schedule.session.resume',
+    input: action === undefined ? { scheduleId } : { scheduleId, confirmOverdueAt: action },
+  };
+}
+
+function changeResult(
   row: SessionScheduleView,
-  period?: number
-) => Promise<ChangeResult | Confirmation>;
-
-const endReminder = (superpipe({})('web.schedule.reminder.end') as PipelineAPI)
-  .input(['row'])
-  .pipe(
-    ({ id, updatedAt, pendingJobId }: SessionScheduleView) => ({
-      scheduleId: id,
-      updatedAt,
-      pendingJobId,
-    }),
-    'row',
-    'request'
+  action: Action,
+  reply: Reply
+): ChangeResult | Confirmation {
+  if (action === 'preview' || typeof action === 'object') {
+    const confirmed = action !== 'preview';
+    if (
+      !reply.ok ||
+      reply.recorded !== confirmed ||
+      reply.periodAt !== row.nextRunAt ||
+      (confirmed && reply.periodAt !== action.periodAt)
+    )
+      return { ok: false, reason: t('schedules.runStale') };
+    return confirmed ? reply : { row, at: { periodAt: reply.periodAt } };
+  }
+  if (
+    action !== 'end' &&
+    row.status === 'paused' &&
+    !reply.ok &&
+    row.cadence.kind === 'once' &&
+    row.cadence.at === reply.overdueAt
   )
-  .pipe((input: unknown) => call<ChangeResult>('schedule.reminder.end', input), 'request', 'reply')
-  .endAsync('reply') as (row: SessionScheduleView) => Promise<ChangeResult>;
+    return { row, at: reply.overdueAt };
+  return reply;
+}
 
-const resumeSchedule = (superpipe({})('web.schedule.session.resume') as PipelineAPI)
-  .input(['row', 'confirmed'])
+const changeSchedule = (superpipe({})('web.schedule.change') as PipelineAPI)
+  .input(['row', 'action'])
+  .pipe(changeRequest, ['row', 'action'], 'request')
   .pipe(
-    (row: SessionScheduleView, confirmed: number | undefined) => ({
-      scheduleId: row.id,
-      ...(confirmed !== undefined && { confirmOverdueAt: confirmed }),
-    }),
-    ['row', 'confirmed'],
-    'request'
-  )
-  .pipe(
-    (input: unknown) =>
-      call<ChangeResult & { overdueAt?: number }>('schedule.session.resume', input),
+    ({ name, input }: ReturnType<typeof changeRequest>) => call<Reply>(name, input),
     'request',
     'reply'
   )
-  .pipe(
-    (row: SessionScheduleView, reply: ChangeResult & { overdueAt?: number }) =>
-      !reply.ok &&
-      reply.overdueAt !== undefined &&
-      row.cadence.kind === 'once' &&
-      row.cadence.at === reply.overdueAt
-        ? { row, at: reply.overdueAt }
-        : reply,
-    ['row', 'reply'],
-    'outcome'
-  )
-  .endAsync('outcome') as (
+  .pipe(changeResult, ['row', 'action', 'reply'], 'result')
+  .endAsync('result') as (
   row: SessionScheduleView,
-  confirmed?: number
+  action: Action
 ) => Promise<ChangeResult | Confirmation>;
 
 const order = ['attention', 'waiting', 'today', 'tomorrow', 'later', 'paused', 'finished'] as const;
@@ -439,12 +420,10 @@ function ScheduleStrip({
   sessionId,
   readonly,
   inline,
-  renderRuns,
 }: {
   sessionId: string;
   readonly?: boolean;
   inline?: boolean;
-  renderRuns?: (id: string | null) => ComponentChildren;
 }) {
   const owned = !!inline;
   const [targetOnly, setTargetOnly] = useState(false);
@@ -456,28 +435,6 @@ function ScheduleStrip({
   const [created, setCreated] = useState<SessionSchedule | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
-  const row = history ? rows.find((item) => item.id === history) : undefined;
-  const listRef = useRef<HTMLDivElement>(null);
-  const back = useRef<HTMLButtonElement>(null);
-  const origin = useRef<{
-    id: string;
-    pane: HTMLElement | null;
-    top: number;
-  } | null>(null);
-  useLayoutEffect(() => {
-    const saved = origin.current;
-    if (!saved) return;
-    if (saved.pane) saved.pane.scrollTop = history ? 0 : saved.top;
-    if (history) back.current?.focus({ preventScroll: true });
-    else {
-      const list = listRef.current;
-      const target = Array.from(list?.querySelectorAll<HTMLElement>('[data-schedule]') ?? [])
-        .find((item) => item.dataset.schedule === saved.id)
-        ?.querySelector<HTMLButtonElement>('button[data-details]');
-      (target && !target.disabled ? target : list)?.focus({ preventScroll: true });
-      origin.current = null;
-    }
-  }, [history]);
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
   const connected = connectionState.value === 'connected';
   const epoch = useRef(0);
@@ -536,7 +493,6 @@ function ScheduleStrip({
           : null
       );
       const current = schedules.find((row) => row.id === history);
-      if (history && !current) setHistory(null);
       const key = current && statusSection(current);
       if (key === 'paused' || key === 'finished') {
         setExpanded((prev) => ({ ...prev, [key]: true }));
@@ -564,14 +520,7 @@ function ScheduleStrip({
     setBusy(row.id);
     setError('');
     try {
-      const result =
-        action === 'preview' || typeof action === 'object'
-          ? await runEarly(row, action === 'preview' ? undefined : action.periodAt)
-          : action === 'end'
-            ? await endReminder(row)
-            : row.status === 'active'
-              ? await call<ChangeResult>('schedule.session.pause', { scheduleId: row.id })
-              : await resumeSchedule(row, action);
+      const result = await changeSchedule(row, action);
       if (started !== epoch.current) return;
       if ('row' in result) {
         if (typeof result.at === 'object' && !latest.current.some((item) => canRunEarly(item, row)))
@@ -652,24 +601,15 @@ function ScheduleStrip({
       onConfirm={() => void change(confirmation.row, confirmation.at)}
     />
   );
-  if (inline) {
-    const pauseButton = (item: SessionScheduleView) =>
-      !readonly &&
-      item.status !== 'done' &&
-      item.target.adapter === 'hyperneo' &&
-      item.target.id === sessionId &&
-      !item.target.daemon && (
-        <button
-          type="button"
-          class="min-h-11 shrink-0 px-2 text-sm text-fg-muted hover:text-fg disabled:opacity-50"
-          disabled={locked}
-          onClick={() => void change(item)}
-        >
-          {t(item.status === 'active' ? 'schedules.pause' : 'schedules.resume')}
-        </button>
-      );
-    const list = (
-      <div hidden={!!row} ref={listRef} tabIndex={-1}>
+  if (inline)
+    return (
+      <section
+        aria-label={t('schedules.title')}
+        class="mt-2 text-sm"
+        data-session-schedules={sessionId}
+      >
+        {offline}
+        {prompt}
         {!readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
           <ReminderForm
             owner={sessionId}
@@ -699,6 +639,14 @@ function ScheduleStrip({
           </div>
         )}
         {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
+        {connected && error && (
+          <p role="alert" class="py-3 text-danger">
+            {error}{' '}
+            <button type="button" class="text-accent hover:underline" onClick={refresh}>
+              {t('schedules.refresh')}
+            </button>
+          </p>
+        )}
         {connected && loading && !rows.length && (
           <p role="status" class="py-3 text-fg-muted">
             {t('schedules.loading')}
@@ -718,6 +666,7 @@ function ScheduleStrip({
                   aria-expanded={open}
                   class="flex min-h-10 w-full items-center gap-2 text-xs font-medium text-fg-muted hover:text-fg"
                   onClick={() => {
+                    if (open && items.some((row) => row.id === history)) setHistory(null);
                     setExpanded((prev) => ({ ...prev, [key]: !open }));
                   }}
                 >
@@ -750,22 +699,31 @@ function ScheduleStrip({
                             {cadenceText(row, true)}
                           </p>
                         </div>
-                        {pauseButton(row)}
+                        {row.status !== 'done' &&
+                          row.target.adapter === 'hyperneo' &&
+                          row.target.id === sessionId &&
+                          !row.target.daemon && (
+                            <button
+                              type="button"
+                              class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
+                              disabled={locked}
+                              onClick={() => void change(row)}
+                            >
+                              {row.status === 'active'
+                                ? t('schedules.pause')
+                                : t('schedules.resume')}
+                            </button>
+                          )}
                       </div>
                       <button
                         type="button"
                         aria-label={t('schedules.runHistoryFor', {
                           title: row.sourceLabel ?? t('schedules.unavailable'),
                         })}
-                        data-details
-                        disabled={!connected}
+                        aria-expanded={history === row.id}
+                        disabled={!connected && history !== row.id}
                         class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
-                        onClick={(event) => {
-                          const button = event.currentTarget;
-                          const pane = button.closest<HTMLElement>('.neo-work-body');
-                          origin.current = { id: row.id, pane, top: pane?.scrollTop ?? 0 };
-                          setHistory(row.id);
-                        }}
+                        onClick={() => setHistory(history === row.id ? null : row.id)}
                       >
                         <span class="flex flex-wrap gap-x-3 gap-y-1 pl-4">
                           <span>{factLabel('status', row.status)}</span>
@@ -790,8 +748,63 @@ function ScheduleStrip({
                             </span>
                           )}
                         </span>
-                        <NeoIcon name="chevron" class="!h-4 !w-4 rotate-90" />
+                        <NeoIcon
+                          name="chevron"
+                          class={`!h-4 !w-4 ${history === row.id ? '' : 'rotate-180'}`}
+                        />
                       </button>
+                      {history === row.id && (
+                        <>
+                          {row.sourceKind === 'direct_reminder' &&
+                            row.note &&
+                            row.note !== row.sourceLabel && (
+                              <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
+                            )}
+                          {row.cadence.kind === 'cron' && (
+                            <code class="block break-all text-xs text-fg-muted">
+                              {row.cadence.cron}
+                            </code>
+                          )}
+                          {!readonly && !targetOnly && sessionId.startsWith('neo:') && (
+                            <ReminderForm
+                              key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}
+                              owner={sessionId}
+                              disabled={locked}
+                              row={row}
+                              onSaved={() => {
+                                setCreated(null);
+                                refresh();
+                              }}
+                            />
+                          )}
+                          {!readonly && !targetOnly && canRunEarly(row) && (
+                            <button
+                              type="button"
+                              class="min-h-11 px-2 text-sm text-fg disabled:opacity-50"
+                              disabled={locked}
+                              onClick={() => void change(row, 'preview')}
+                            >
+                              {t('schedules.runEarly')}
+                            </button>
+                          )}
+                          {!readonly && !targetOnly && canEnd(row) && (
+                            <button
+                              type="button"
+                              class="min-h-11 px-2 text-sm text-danger disabled:opacity-50"
+                              disabled={locked}
+                              onClick={() => setConfirmation({ row, at: 'end' })}
+                            >
+                              {t('schedules.end')}
+                            </button>
+                          )}
+                          <ScheduleRunHistory
+                            sourceKind={row.sourceKind}
+                            key={row.id}
+                            scheduleId={row.id}
+                            version={version}
+                          />
+                        </>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -799,118 +812,8 @@ function ScheduleStrip({
             </section>
           );
         })}
-      </div>
-    );
-    return (
-      <section
-        aria-label={t('schedules.title')}
-        class="mt-2 text-sm"
-        data-session-schedules={sessionId}
-      >
-        {offline}
-        {prompt}
-        {connected && error && (
-          <p role="alert" class="py-3 text-danger">
-            {error}{' '}
-            <button type="button" class="text-accent hover:underline" onClick={refresh}>
-              {t('schedules.refresh')}
-            </button>
-          </p>
-        )}
-        {row && (
-          <article class="space-y-3 break-words">
-            <button
-              type="button"
-              ref={back}
-              class="flex min-h-11 items-center gap-2 text-sm text-fg-muted hover:text-fg"
-              onClick={() => setHistory(null)}
-            >
-              <NeoIcon name="back" class="!h-4 !w-4" />
-              {t('artifact.back')}
-            </button>
-            <h2 class="text-base font-medium text-fg">
-              {row.sourceLabel ?? t('schedules.unavailable')}
-            </h2>
-            <p class="text-sm text-fg">
-              {row.lastOutcome
-                ? outcomeLabel(row.sourceKind, row.lastOutcome)
-                : factLabel('status', row.status)}
-              {row.lastSkipReason && <> · {factLabel('reason', row.lastSkipReason)}</>}
-              {row.lastRunAt !== null && (
-                <>
-                  {' '}
-                  · <RunTime at={row.lastRunAt} />
-                </>
-              )}
-            </p>
-            {renderRuns?.(row.id)}
-            <p class="text-xs text-fg-muted">
-              {cadenceText(row, true)}
-              {row.nextRunAt !== null && (
-                <span class="block mt-1">
-                  {t('schedules.next')}{' '}
-                  <RunTime at={row.nextRunAt} showZone={row.cadence.kind === 'cron'} />
-                </span>
-              )}
-            </p>
-            {row.sourceKind === 'direct_reminder' && row.note && row.note !== row.sourceLabel && (
-              <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
-            )}
-            {row.cadence.kind === 'cron' && (
-              <details class="text-xs text-fg-muted">
-                <summary class="cursor-pointer">{t('ask.details')}</summary>
-                <code class="block break-all py-2">{row.cadence.cron}</code>
-              </details>
-            )}
-            <div class="flex flex-wrap items-center border-t border-line pt-2 [&>button]:mb-0 [&>form]:w-full">
-              {' '}
-              {!readonly && !targetOnly && sessionId.startsWith('neo:') && (
-                <ReminderForm
-                  key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}
-                  owner={sessionId}
-                  disabled={locked}
-                  row={row}
-                  onSaved={() => {
-                    setCreated(null);
-                    refresh();
-                  }}
-                />
-              )}
-              {!readonly && !targetOnly && canRunEarly(row) && (
-                <button
-                  type="button"
-                  class="min-h-11 px-2 text-sm text-fg disabled:opacity-50"
-                  disabled={locked}
-                  onClick={() => void change(row, 'preview')}
-                >
-                  {t('schedules.runEarly')}
-                </button>
-              )}
-              {pauseButton(row)}
-              {!readonly && !targetOnly && canEnd(row) && (
-                <button
-                  type="button"
-                  class="min-h-11 px-2 text-sm text-danger disabled:opacity-50"
-                  disabled={locked}
-                  onClick={() => setConfirmation({ row, at: 'end' })}
-                >
-                  {t('schedules.end')}
-                </button>
-              )}
-            </div>
-            <ScheduleRunHistory
-              sourceKind={row.sourceKind}
-              key={row.id}
-              scheduleId={row.id}
-              version={version}
-            />
-          </article>
-        )}
-        {list}
-        {!row && renderRuns?.(null)}
       </section>
     );
-  }
   return (
     <section
       aria-label={t('schedules.title')}
@@ -977,12 +880,10 @@ export function SessionSchedules({
   sessionId,
   readonly,
   inline,
-  renderRuns,
 }: {
   sessionId: string | null;
   readonly?: boolean;
   inline?: boolean;
-  renderRuns?: (id: string | null) => ComponentChildren;
 }) {
   return sessionId ? (
     <ScheduleStrip
@@ -990,7 +891,6 @@ export function SessionSchedules({
       sessionId={sessionId}
       readonly={readonly}
       inline={inline}
-      renderRuns={renderRuns}
     />
   ) : null;
 }
