@@ -203,6 +203,18 @@ describe('relayEnrollmentFor', () => {
     expect(await enrollment.status()).toEqual({ state: 'signed-out' });
   });
 
+  it('leaves the relay untouched when a QR is asked for before sign-in', async () => {
+    const requests = observeRelay();
+    await rm(tokenFile);
+    vi.stubEnv('HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE', undefined);
+    const { db, draft } = await createStore();
+    await expect(relayEnrollmentFor(db)!.issue(draft())).rejects.toThrow(
+      'Sign in to Relay with hyperneo remote login'
+    );
+    expect(requests).toEqual([]);
+    expect(await readdir(data)).toEqual([]);
+  });
+
   it('reports a broken endpoint file without failing replies', async () => {
     await writeFile(join(data, 'relay-endpoint.json'), 'broken');
     const enrollment = relayEnrollmentFor((await createStore()).db)!;

@@ -3,18 +3,33 @@ import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { readRelayAccount, saveRelayAccount } from '../../../../src/lib/relay/relay-account.ts';
+import {
+  readRelayAccount,
+  relayClientId,
+  relayOrigin,
+  saveRelayAccount,
+} from '../../../../src/lib/relay/relay-account.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
   return { ...fs, writeFile: vi.fn(fs.writeFile) };
 });
 
+it.each([undefined, ''])('falls back to the public relay when %j is configured', (value) => {
+  expect(relayOrigin(value)?.origin).toBe('https://relay.hyperneo.dev');
+  expect(relayClientId(value)).toBe('hyperneo');
+});
+
+it('keeps a configured relay address and client ID', () => {
+  expect(relayOrigin('https://relay.example')?.origin).toBe('https://relay.example');
+  expect(relayClientId(' self-hosted ')).toBe('self-hosted');
+});
+
 it('gives the sign-in command when the saved account is missing or invalid', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'relay-account-'));
   const origin = new URL('https://relay.example');
   try {
-    const guidance = /^Sign in to Relay again with hyperneo remote login$/;
+    const guidance = /^Sign in to Relay with hyperneo remote login$/;
     await expect(readRelayAccount(directory, origin)).rejects.toThrow(guidance);
     for (const unusable of ['{', '{}']) {
       await writeFile(join(directory, 'relay-account.json'), unusable, { mode: 0o600 });
@@ -35,10 +50,10 @@ it('uses only an unexpired account for the configured Relay origin', async () =>
     expect((await stat(join(directory, 'relay-account.json'))).mode & 0o777).toBe(0o600);
     await expect(readRelayAccount(directory, origin)).resolves.toBe(accessToken);
     await expect(readRelayAccount(directory, new URL('https://different.example'))).rejects.toThrow(
-      'Sign in to Relay again'
+      'Sign in to Relay'
     );
     await saveRelayAccount(directory, { ...stored, expiresAt: 0 });
-    await expect(readRelayAccount(directory, origin)).rejects.toThrow('Sign in to Relay again');
+    await expect(readRelayAccount(directory, origin)).rejects.toThrow('Sign in to Relay');
   } finally {
     await rm(directory, { recursive: true });
   }

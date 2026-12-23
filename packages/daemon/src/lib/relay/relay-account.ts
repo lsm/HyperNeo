@@ -32,19 +32,22 @@ export function saveRelayAccountToken(
 }
 
 export function relayOrigin(value: string | undefined, test = process.env.NODE_ENV === 'test') {
-  if (!value || !URL.canParse(value)) return;
-  const url = new URL(value);
+  const address = value || 'https://relay.hyperneo.dev';
+  if (!URL.canParse(address)) return;
+  const url = new URL(address);
   const loopback = test && url.hostname === '127.0.0.1';
-  if (url.username || url.password || value.replace(/\/$/, '') !== url.origin) return;
+  if (url.username || url.password || address.replace(/\/$/, '') !== url.origin) return;
   if (url.protocol === 'https:' && (!url.port || loopback)) return url;
   if (loopback && url.protocol === 'http:') return url;
 }
+
+export const relayClientId = (value: string | undefined) => value?.trim() || 'hyperneo';
 
 const accountPath = (directory: string) => join(directory, 'relay-account.json');
 
 export class RelaySignInRequired extends Error {
   constructor() {
-    super('Sign in to Relay again with hyperneo remote login');
+    super('Sign in to Relay with hyperneo remote login');
   }
 }
 

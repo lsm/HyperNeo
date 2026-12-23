@@ -43,7 +43,7 @@ async function authorizeDevice({ origin, clientId, present, signal }: Login) {
   const response = await post(origin, '/oauth/device/code', { client_id: clientId }, signal);
   if (!response.ok) {
     if (refusal.safeParse(response.body).data?.error === 'invalid_client') {
-      throw new Error('Relay does not recognize HYPERNEO_RELAY_CLIENT_ID.');
+      throw new Error('Relay does not recognize this client ID.');
     }
     throw new Error('Relay refused to start sign-in. Run hyperneo remote login to retry.');
   }

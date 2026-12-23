@@ -6,7 +6,7 @@ import type { Database } from '../../storage/database.ts';
 import { startLoopbackLogin } from '../connections/loopback-login.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { relayAccountToken, saveRelayAccountToken } from './relay-account.ts';
+import { relayAccountToken, relayClientId, saveRelayAccountToken } from './relay-account.ts';
 import { relayEnrollmentFor } from './relay-enrollment.ts';
 
 const input = z.discriminatedUnion('action', [
@@ -118,10 +118,10 @@ export function createRelaySettings(db: Database) {
       const status = await relay?.status();
       return { kind: 'snapshot', local, pending: !!pending, status, detail };
     }
-    const clientId = process.env.HYPERNEO_RELAY_CLIENT_ID?.trim();
+    const clientId = relayClientId(process.env.HYPERNEO_RELAY_CLIENT_ID);
     if (relay?.usesTokenFile)
       return { kind: 'refused', detail: 'Relay already uses HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE.' };
-    if (!relay || !clientId)
+    if (!relay)
       return { kind: 'refused', detail: 'Relay sign-in is not configured on this daemon.' };
     if (pending && !pending.cancel())
       return { kind: 'refused', detail: 'Relay sign-in is finishing. Wait for it to complete.' };

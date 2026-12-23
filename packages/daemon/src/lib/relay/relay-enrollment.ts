@@ -257,7 +257,8 @@ function createRelayEnrollment(db: Database, directory: string) {
   };
   const issue = (superpipe({})('relay.qr.issue') as PipelineAPI)
     .input('target')
-    .pipe(() => open(), 'target', 'link')
+    .pipe(() => access(path).catch(accountToken), 'target', 'known')
+    .pipe(() => open(), 'known', 'link')
     .pipe(
       async (link: Link): Promise<RelayQrFields> => {
         const r = randomBytes(32);

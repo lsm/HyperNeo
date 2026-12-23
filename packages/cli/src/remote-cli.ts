@@ -1,5 +1,5 @@
 import { getDataDir } from '@hyperneo/daemon/lib/data-dir';
-import { relayOrigin } from '@hyperneo/daemon/lib/relay/relay-account';
+import { relayClientId, relayOrigin } from '@hyperneo/daemon/lib/relay/relay-account';
 import { loginRelayDevice } from '@hyperneo/daemon/lib/relay/relay-device-login';
 
 export async function runRemoteCommand(args: string[], env: Record<string, string | undefined>) {
@@ -12,11 +12,9 @@ export async function runRemoteCommand(args: string[], env: Record<string, strin
     return 1;
   }
   const origin = relayOrigin(env.HYPERNEO_RELAY_ORIGIN, env.NODE_ENV === 'test');
-  const clientId = env.HYPERNEO_RELAY_CLIENT_ID?.trim();
-  if (!origin || !clientId) {
-    console.error(
-      'Set HYPERNEO_RELAY_ORIGIN and a registered HYPERNEO_RELAY_CLIENT_ID to sign in.'
-    );
+  const clientId = relayClientId(env.HYPERNEO_RELAY_CLIENT_ID);
+  if (!origin) {
+    console.error('HYPERNEO_RELAY_ORIGIN is not a valid Relay address.');
     return 1;
   }
   const controller = new AbortController();
