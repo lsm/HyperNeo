@@ -18,12 +18,9 @@ const row: SessionScheduleView = {
   sourceLabel: 'Ship guide',
   note: null,
   cadence: { kind: 'every', everyMs: 3600000 },
-  nudgeEvery: 4,
-  dueCount: 2,
   status: 'active',
   nextRunAt: 1792580400000,
   pendingJobId: 'job',
-  factsDigest: null,
   lastRunAt: 1792576800000,
   lastOutcome: 'skipped_busy',
   lastSkipReason: 'busy',
@@ -399,7 +396,6 @@ describe('SessionSchedules', () => {
       {
         ...row,
         sourceKind: 'direct_reminder',
-        dueCount: 0,
         lastOutcome: 'fired',
         lastSkipReason: null,
       },
@@ -785,7 +781,7 @@ describe('SessionSchedules', () => {
         await vi.advanceTimersByTimeAsync(1);
       });
       const list = container.querySelector('section')!;
-      rows = [{ ...row, dueCount: 0, lastOutcome: 'fired', lastSkipReason: null }];
+      rows = [{ ...row, lastOutcome: 'fired', lastSkipReason: null }];
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30000);
       });
@@ -798,13 +794,6 @@ describe('SessionSchedules', () => {
       vi.useRealTimers();
       Object.defineProperty(document, 'hidden', { value: hidden, configurable: true });
     }
-  });
-  it.each([4, 6])('never promises a forced turn after %s quiet wakes', async (dueCount) => {
-    rows = [{ ...row, dueCount }];
-    render(<SessionSchedules sessionId="root" />);
-    await open();
-    expect(screen.queryByText(/Nudge/)).toBeNull();
-    expect(rows[0].dueCount).toBe(dueCount);
   });
   it('keeps loading and failed reads visible, then shows an actual empty result', async () => {
     let reject!: (error: Error) => void;
@@ -821,16 +810,6 @@ describe('SessionSchedules', () => {
     rows = [];
     fireEvent.click(screen.getByRole('button', { name: 'Refresh schedules' }));
     await screen.findByText('No schedules');
-  });
-  it.each([
-    ['en', 'Reset — new progress'],
-    ['zh-Hans', '有新进展，检查间隔已重置'],
-  ] as const)('localizes a progress reset in %s', async (language, label) => {
-    locale.value = language;
-    rows = [{ ...row, lastOutcome: 'progress', lastSkipReason: null }];
-    render(<SessionSchedules sessionId="root" />);
-    expect(await screen.findByText(new RegExp(label))).toBeTruthy();
-    expect(screen.queryByText('progress')).toBeNull();
   });
   it('localizes the visible strip and controls', async () => {
     locale.value = 'zh-Hans';

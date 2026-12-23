@@ -1,4 +1,3 @@
-import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
 import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
@@ -34,7 +33,6 @@ export interface ScheduleSource {
   dailyRunLimit?(id: string): number | null;
   facts(id: string): Promise<
     | {
-        digest: string;
         summary: string;
         wakeUpdate?: ScheduleWakeUpdate;
         expiresAt?: number;
@@ -42,10 +40,6 @@ export interface ScheduleSource {
     | 'not_due'
     | null
   >;
-  message(
-    id: string,
-    change: { summary: string; nudge: boolean }
-  ): string | null | Promise<string | null>;
 }
 
 type Gate<T> = { value: T } | { reason: string };
@@ -70,7 +64,6 @@ export function requireValidCadence(
 export class SessionScheduler {
   readonly repo: SessionScheduleRepository;
   private readonly sources = new Map<string, ScheduleSource>();
-  private readonly messageProgress = new Map<string, string | null>();
 
   constructor(
     readonly db: BunDatabase,
@@ -83,7 +76,6 @@ export class SessionScheduler {
       label: (_id, note) => note,
       facts: (id) =>
         gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'reminder', id),
-      message: (_id, change) => change.summary,
     });
     this.registerSource({
       kind: 'self_wake',
@@ -91,7 +83,6 @@ export class SessionScheduler {
       dailyRunLimit: () => 1500,
       facts: (id) =>
         gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'self_wake', id),
-      message: (_id, change) => change.summary,
     });
     this.registerSource({
       kind: 'wait_probe',
@@ -104,7 +95,6 @@ export class SessionScheduler {
         );
         return decideWaitProbe(todo, id, queued, Date.now());
       },
-      message: (_id, change) => change.summary,
     });
   }
 
@@ -119,66 +109,7 @@ export class SessionScheduler {
   async facts(schedule: SessionSchedule) {
     const source = this.source(schedule.sourceKind);
     if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
-    const facts = await source.facts(schedule.sourceId);
-    if (!facts || facts === 'not_due') return facts;
-    const digest = await this.progressDigest(schedule, facts.digest);
-    return digest ? { ...facts, digest } : facts;
-  }
-
-  private progressDigest(schedule: SessionSchedule, facts: string | null) {
-    return gatewayFor(this.db).call(sessionScheduleProgressReads, 'digest', schedule, facts);
-  }
-
-  private readonly refreshSchedule = (superpipe({})('sessionSchedule.progress') as PipelineAPI)
-    .input(['schedule'])
-    .pipe(
-      (row: SessionSchedule): { value: SessionSchedule } | { reason: false } =>
-        row.status === 'active' && row.dueCount > 0 && row.pendingJobId
-          ? { value: row }
-          : { reason: false },
-      'schedule',
-      'result:progress'
-    )
-    .pipe(
-      async (row: SessionSchedule) => ({ row, facts: await this.facts(row) }),
-      'progress',
-      'snapshot'
-    )
-    .pipe(
-      ({
-        row,
-        facts,
-      }: {
-        row: SessionSchedule;
-        facts: Awaited<ReturnType<SessionScheduler['facts']>>;
-      }) => {
-        if (!facts || facts === 'not_due' || facts.digest === row.factsDigest) return false;
-        return gatewayFor(this.db).call(
-          sessionScheduleRunWrites,
-          'progress',
-          row.id,
-          row.pendingJobId!,
-          Date.now()
-        );
-      },
-      'snapshot',
-      'progress'
-    )
-    .endAsync('progress') as (schedule: SessionSchedule) => Promise<boolean>;
-
-  async refreshProgress(sessionId?: string): Promise<void> {
-    const rows = await gatewayFor(this.db).call(
-      sessionScheduleProgressReads,
-      'candidates',
-      sessionId
-    );
-    for (const row of rows) {
-      const key = await this.progressDigest(row, null);
-      if (sessionId && this.messageProgress.has(row.id) && this.messageProgress.get(row.id) === key)
-        continue;
-      this.messageProgress.set(row.id, key);
-      await this.refreshSchedule(row);
-    }
+    return source.facts(schedule.sourceId);
   }
 
   private enqueue(scheduleId: string, runAt: number): string {
@@ -215,11 +146,10 @@ export class SessionScheduler {
   finishRun(
     schedule: SessionSchedule,
     outcome: string,
-    digest = schedule.factsDigest,
     messageId = schedule.lastMessageId,
     now = Date.now()
   ): Promise<boolean> {
-    const run = { schedule, outcome, digest, messageId, now };
+    const run = { schedule, outcome, messageId, now };
     return gatewayFor(this.db).call(sessionScheduleRunWrites, 'finish', run);
   }
 

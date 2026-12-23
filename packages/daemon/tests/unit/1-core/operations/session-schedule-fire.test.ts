@@ -1,6 +1,4 @@
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository';
 import { createTestSession } from '../../../helpers/database';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
@@ -17,10 +15,8 @@ describe('session schedule firing', () => {
   let scheduler: SessionScheduler;
   let jobs: JobQueueRepository;
   let status: WorkStatus;
-  let digest: string;
   let gone: boolean;
   let deliveries: { id: string; text: string }[];
-  let notices: string[];
   let clock: ReturnType<typeof spyOn>;
   let now: number;
   beforeEach(() => {
@@ -34,35 +30,28 @@ describe('session schedule firing', () => {
     now = Date.now();
     clock = spyOn(Date, 'now').mockImplementation(() => now);
     status = 'done';
-    digest = 'a';
     gone = false;
     deliveries = [];
-    notices = [];
     scheduler.registerSource({
       kind: 'goal',
-      facts: async () => (gone ? null : { digest, summary: 'Goal changed' }),
-      message: (_id, change) => (change.nudge ? 'Nothing moved: check in' : change.summary),
+      facts: async () => (gone ? null : { summary: 'Goal changed' }),
     });
   });
   afterEach(() => {
     clock.mockRestore();
     db.close();
   });
-  const create = (kind = 'goal', nudgeEvery = 3) =>
+  const create = (kind = 'goal') =>
     scheduler.create({
       target: { adapter: 'hyperneo', id: 'recipient' },
       sourceKind: kind,
       sourceId: 'source',
       note: 'Read the checklist',
       cadence: { kind: 'every', everyMs: 60000 },
-      nudgeEvery,
       createdBySession: null,
     });
   const deps = () => ({
     scheduler,
-    notifyIdle: (schedule: SessionSchedule) => {
-      notices.push(schedule.id);
-    },
     status: async () => status,
     deliver: async (_schedule: SessionSchedule, id: string, text: string) => {
       deliveries.push({ id, text });
@@ -74,122 +63,37 @@ describe('session schedule firing', () => {
     await createSessionScheduleFire(deps())(jobs.getJob(row.pendingJobId!)!);
     return scheduler.repo.get(id)!;
   };
-  test.each(['none', 'human', 'ask', 'todo'])(
-    'upgrade with %s history stays quiet across later restarts',
-    async (history) => {
-      const row = create();
-      await fire(row.id);
-      if (history === 'human')
-        new SDKMessageRepository(db).saveUserMessage(
-          'recipient',
-          {
-            type: 'user',
-            uuid: 'old-human',
-            inputKind: 'human',
-            message: { role: 'user', content: 'Earlier work' },
-            parent_tool_use_id: null,
-            session_id: 'sdk-old',
-          },
-          'consumed'
-        );
-      if (history === 'ask' || history === 'todo') {
-        const asks = new NeoAskTodoRepository(db);
-        const ask = asks.openMatter({
-          id: 'old-ask',
-          sessionId: 'recipient',
-          originMessageId: null,
-          projectId: null,
-          title: 'Earlier work',
-          request: 'Review',
-          createdAt: now,
-          goalId: null,
-        });
-        if (history === 'todo')
-          asks.addTodo(
-            'old-todo',
-            ask.id,
-            {
-              title: 'Review',
-              doneWhen: 'Reviewed',
-              check: null,
-              instruction: null,
-              named: null,
-            },
-            now
-          );
-      }
-      db.prepare(
-        "UPDATE session_schedules SET due_count = 9, last_outcome = 'skipped_busy' WHERE id = ?"
-      ).run(row.id);
-      db.exec("DELETE FROM migration_markers WHERE key = 'migration_448'");
-      runMigrations(db, () => {});
-      const first = await fire(row.id);
-      expect(first.lastOutcome).toBe('skipped_unchanged');
-      expect(first.dueCount).toBe(1);
-      expect(first.nextRunAt).toBe(now + 60000);
-      runMigrations(db, () => {});
-      expect((await fire(row.id)).dueCount).toBe(2);
-      expect(notices).toEqual([]);
-      expect((await fire(row.id)).dueCount).toBe(3);
-      expect(notices).toEqual([]);
-      expect(deliveries).toHaveLength(1);
-    }
-  );
-  test('upgrade still delivers source facts that changed since the stored baseline', async () => {
+  test('an unchanged source delivers at every due time and keeps its cadence', async () => {
     const row = create();
-    await fire(row.id);
-    new SDKMessageRepository(db).saveUserMessage(
-      'recipient',
-      {
-        type: 'user',
-        uuid: 'old-human',
-        inputKind: 'human',
-        message: { role: 'user', content: 'Earlier work' },
-        parent_tool_use_id: null,
-        session_id: 'sdk-old',
-      },
-      'consumed'
-    );
-    digest = 'new-source-facts';
-    db.exec("DELETE FROM migration_markers WHERE key = 'migration_448'");
-    runMigrations(db, () => {});
-    expect((await fire(row.id)).lastOutcome).toBe('fired');
-    expect(deliveries).toHaveLength(2);
-  });
-  test('changed facts fire once, quiet wakes back off without turns, and progress resets', async () => {
-    const initial = create();
-    const first = await fire(initial.id);
-    expect(first).toMatchObject({
-      lastOutcome: 'fired',
-      dueCount: 0,
-      factsDigest: 'a',
-      lastSkipReason: null,
-    });
-    expect(deliveries).toEqual([
-      { id: `schedule:${initial.id}:${initial.nextRunAt}`, text: 'Goal changed' },
-    ]);
-    expect(await fire(initial.id)).toMatchObject({ lastOutcome: 'skipped_unchanged', dueCount: 1 });
-    for (let count = 2; count <= 15; count++) {
-      const quiet = await fire(initial.id);
-      expect(quiet).toMatchObject({ lastOutcome: 'skipped_unchanged', dueCount: count });
-      expect(quiet.nextRunAt).toBe(now + Math.min(60000 * 2 ** Math.max(0, count - 2), 28_800_000));
+    for (let count = 1; count <= 12; count++) {
+      const due = scheduler.repo.get(row.id)!.nextRunAt;
+      const fired = await fire(row.id);
+      expect(fired).toMatchObject({ lastOutcome: 'fired', nextRunAt: now + 60000 });
+      expect(deliveries.at(-1)).toEqual({ id: `schedule:${row.id}:${due}`, text: 'Goal changed' });
+      expect(deliveries).toHaveLength(count);
     }
-    expect(deliveries).toHaveLength(1);
-    expect(notices).toEqual([]);
-    digest = 'b';
-    now += 1;
-    await scheduler.refreshProgress();
-    expect(scheduler.repo.get(initial.id)).toMatchObject({
-      lastOutcome: 'progress',
-      dueCount: 0,
-      nextRunAt: now + 60000,
+  });
+  test('a Codex reminder left backed off by an older version delivers when due', async () => {
+    const row = scheduler.create({
+      target: { adapter: 'codex-desktop', id: 'thread' },
+      sourceKind: 'reminder',
+      sourceId: 'codex',
+      note: 'Read the checklist',
+      cadence: { kind: 'every', everyMs: 60000 },
+      createdBySession: null,
     });
-    expect(await fire(initial.id)).toMatchObject({ lastOutcome: 'fired', factsDigest: 'b' });
-    for (let count = 1; count <= 4; count++) await fire(initial.id);
-    expect(notices).toEqual([]);
+    db.prepare(
+      "UPDATE session_schedules SET due_count = 10, facts_digest = 'reminder', last_outcome = 'skipped_unchanged' WHERE id = ?"
+    ).run(row.id);
+    expect(await fire(row.id)).toMatchObject({ lastOutcome: 'fired', nextRunAt: now + 60000 });
+    expect(await fire(row.id)).toMatchObject({ lastOutcome: 'fired', nextRunAt: now + 60000 });
+    expect(deliveries.map(({ text }) => text)).toEqual([
+      'Read the checklist',
+      'Read the checklist',
+    ]);
   });
   test.each(['running', 'queued', 'stopped', 'needs_you'] as const)(
-    '%s skips without counting quiet wakes or forcing a turn when idle',
+    '%s skips that time and the next free time delivers',
     async (busy) => {
       const row = create();
       await fire(row.id);
@@ -198,113 +102,15 @@ describe('session schedule firing', () => {
         const skipped = await fire(row.id);
         expect(skipped).toMatchObject({
           lastOutcome: busy === 'needs_you' ? 'skipped_needs_you' : 'skipped_busy',
-          dueCount: 0,
         });
         expect(skipped.nextRunAt).toBe(now + 60000);
       }
       expect(deliveries).toHaveLength(1);
       status = 'done';
-      expect(await fire(row.id)).toMatchObject({ lastOutcome: 'skipped_unchanged', dueCount: 1 });
-      expect(deliveries).toHaveLength(1);
+      expect(await fire(row.id)).toMatchObject({ lastOutcome: 'fired' });
+      expect(deliveries).toHaveLength(2);
     }
   );
-  test('a reminder follows the same no-forced-turn rule', async () => {
-    const row = create('reminder', 1);
-    await fire(row.id);
-    await fire(row.id);
-    expect(deliveries.map((d) => d.text)).toEqual(['Read the checklist']);
-  });
-  test('human and task inputs, new asks and todos reset backoff; foreign and system inputs do not', async () => {
-    const row = create();
-    const messages = new SDKMessageRepository(db);
-    const asks = new NeoAskTodoRepository(db);
-    await fire(row.id);
-    const quiet = async () => {
-      for (let i = 0; i < 3; i++) await fire(row.id);
-    };
-    const reset = async () => {
-      now += 1;
-      await scheduler.refreshProgress();
-      expect(scheduler.repo.get(row.id)).toMatchObject({ dueCount: 0, nextRunAt: now + 60000 });
-      await fire(row.id);
-    };
-    for (const inputKind of ['human', 'task'] as const) {
-      await quiet();
-      messages.saveUserMessage(
-        'recipient',
-        {
-          type: 'user',
-          uuid: `new-${inputKind}`,
-          inputKind,
-          message: { role: 'user', content: 'New work' },
-          parent_tool_use_id: null,
-          session_id: 'sdk-fixture',
-        },
-        'enqueued'
-      );
-      await reset();
-    }
-    await quiet();
-    const ask = asks.openMatter({
-      id: 'new-ask',
-      sessionId: 'recipient',
-      originMessageId: null,
-      projectId: null,
-      title: 'New ask',
-      request: 'Review this',
-      createdAt: now,
-      goalId: null,
-    });
-    await reset();
-    await quiet();
-    asks.addTodo(
-      'new-todo',
-      ask.id,
-      { title: 'New todo', doneWhen: 'Reviewed', check: null, instruction: null, named: null },
-      now
-    );
-    await reset();
-    await quiet();
-    const before = scheduler.repo.get(row.id)!;
-    for (const [sessionId, inputKind] of [
-      ['foreign', 'human'],
-      ['recipient', 'system'],
-    ] as const)
-      messages.saveUserMessage(
-        sessionId,
-        {
-          type: 'user',
-          uuid: `ignored-${inputKind}`,
-          inputKind,
-          message: { role: 'user', content: 'Unrelated note' },
-          parent_tool_use_id: null,
-          session_id: 'sdk-fixture',
-        },
-        'enqueued'
-      );
-    await scheduler.refreshProgress();
-    expect(scheduler.repo.get(row.id)).toMatchObject({
-      dueCount: before.dueCount,
-      nextRunAt: before.nextRunAt,
-    });
-  });
-  test('a paused unchanged schedule cannot publish an idle notice', async () => {
-    const row = create();
-    await fire(row.id);
-    await fire(row.id);
-    await fire(row.id);
-    scheduler.registerSource({
-      kind: 'goal',
-      facts: async () => {
-        new SessionScheduleRunWriter(db).pause(scheduler.repo.get(row.id)!);
-        return { digest, summary: '' };
-      },
-      message: () => '',
-    });
-    await fire(row.id);
-    expect(notices).toEqual([]);
-    expect(scheduler.repo.get(row.id)?.status).toBe('paused');
-  });
   test('a deleted source completes the schedule without another job', async () => {
     const row = create();
     gone = true;
@@ -320,8 +126,7 @@ describe('session schedule firing', () => {
     let due = false;
     scheduler.registerSource({
       kind: 'waiting',
-      facts: async () => (due ? { digest: 'due', summary: 'Review now' } : 'not_due'),
-      message: (_id, change) => change.summary,
+      facts: async () => (due ? { summary: 'Review now' } : 'not_due'),
     });
     const row = create('waiting');
     for (let check = 0; check < 3; check++) {
@@ -344,14 +149,13 @@ describe('session schedule firing', () => {
       kind: 'goal',
       facts: async () => {
         new SessionScheduleRunWriter(db).pause(scheduler.repo.get(row.id)!);
-        return { digest, summary: 'Changed' };
+        return { summary: 'Changed' };
       },
-      message: (_id, change) => change.summary,
     });
     expect(await fire(row.id)).toMatchObject({ status: 'paused', pendingJobId: null });
     expect(deliveries).toEqual([]);
   });
-  test('retrying a failed delivery counts the due once and keeps the same idempotency key', async () => {
+  test('retrying a failed delivery keeps the same idempotency key', async () => {
     const row = create();
     const job = jobs.getJob(row.pendingJobId!)!;
     now = row.nextRunAt!;
@@ -364,38 +168,30 @@ describe('session schedule firing', () => {
     await expect(handler(job)).rejects.toThrow('offline');
     now += 1000;
     await expect(handler(job)).rejects.toThrow('offline');
-    expect(scheduler.repo.get(row.id)?.dueCount).toBe(0);
     await createSessionScheduleFire(deps())(job);
     expect(deliveries[0].id).toBe(`schedule:${row.id}:${row.nextRunAt}`);
     await createSessionScheduleFire(deps())(job);
     expect(deliveries).toHaveLength(1);
   });
-  test('a run starts, ends and refreshes without touching its facts or state on the main connection', async () => {
+  test('a run starts and ends without touching its state on the main connection', async () => {
     const row = create();
-    const onMain = (
-      ['countDue', 'recordRun', 'recordOutcome', 'setPending', 'progressKey', 'list'] as const
-    ).map((method) => spyOn(scheduler.repo, method));
+    const onMain = (['countDue', 'recordRun', 'recordOutcome', 'setPending', 'list'] as const).map(
+      (method) => spyOn(scheduler.repo, method)
+    );
     const fired = await fire(row.id);
-    const quiet = await fire(row.id);
-    digest = 'b';
-    await scheduler.refreshProgress('recipient');
-    const refreshed = scheduler.repo.get(row.id)!;
+    status = 'running';
+    const busy = await fire(row.id);
     const calls = onMain.map((method) => method.mock.calls.length);
 
-    expect([fired, quiet, refreshed].map(({ lastOutcome }) => lastOutcome)).toEqual([
-      'fired',
-      'skipped_unchanged',
-      'progress',
-    ]);
-    expect(jobs.getJob(quiet.pendingJobId!)).toBeNull();
-    expect(jobs.getJob(refreshed.pendingJobId!)?.status).toBe('pending');
-    expect(calls).toEqual([0, 0, 0, 0, 0, 0]);
+    expect([fired, busy].map(({ lastOutcome }) => lastOutcome)).toEqual(['fired', 'skipped_busy']);
+    expect(jobs.getJob(busy.pendingJobId!)?.status).toBe('pending');
+    expect(calls).toEqual([0, 0, 0, 0, 0]);
   });
   test('a run that ends after its schedule was paused changes nothing', async () => {
     const stale = create();
     new SessionScheduleRunWriter(db).pause(stale);
     const paused = scheduler.repo.get(stale.id);
-    expect(await scheduler.finishRun(stale, 'fired', 'next', 'm', now)).toBe(false);
+    expect(await scheduler.finishRun(stale, 'fired', 'm', now)).toBe(false);
     expect(scheduler.repo.get(stale.id)).toEqual(paused);
   });
 });

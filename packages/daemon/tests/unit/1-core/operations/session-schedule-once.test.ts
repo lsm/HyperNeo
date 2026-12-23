@@ -244,11 +244,11 @@ describe('one-shot reminder cadence', () => {
     });
   });
 
-  test('the description says which cadences are fact-driven and which always fire', () => {
+  test('the description says when each cadence delivers', () => {
     const description = operations().find(
       (operation) => operation.name === 'schedule.session.create'
     )?.description;
-    expect(description).toContain('every and cron are fact-driven');
-    expect(description).toContain('once always fires');
+    expect(description).toContain('every and cron deliver at each due time');
+    expect(description).toContain('once waits while the target is busy');
   });
 });

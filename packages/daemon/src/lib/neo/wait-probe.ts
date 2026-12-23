@@ -33,7 +33,7 @@ export function decideWaitProbe(
   )
     return null;
   if (queued) return 'not_due';
-  return { digest: sourceId, summary: wait.probe.ask, expiresAt: wait.reviewAt };
+  return { summary: wait.probe.ask, expiresAt: wait.reviewAt };
 }
 
 export function waitProbeExpired(todo: NeoTodo | null, probe: WaitProbeOccurrence, now: number) {

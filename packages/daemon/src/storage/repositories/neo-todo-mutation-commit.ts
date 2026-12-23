@@ -171,7 +171,6 @@ const commit = (superpipe({})('neo.todo.commit-mutation') as PipelineAPI)
             cadence: { kind: 'every', everyMs: wait.probe.every * 60_000 },
             target: plan.probeTarget,
             note: null,
-            nudgeEvery: 1,
             createdBySession: todos.getMatter(plan.todo.askId)?.sessionId ?? null,
           },
           wait.since

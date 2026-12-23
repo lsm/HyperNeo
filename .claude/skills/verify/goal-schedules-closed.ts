@@ -55,7 +55,7 @@ try {
     const goal = new SessionGoalRepository(db).create(root, { title: 'Old goal', doneTest: 'Done' }, Date.now());
     const scheduler = new SessionScheduler(db, new JobQueueRepository(db));
     const target = { adapter: 'hyperneo', id: root };
-    const make = (sourceKind: string) => scheduler.create({ target, sourceKind, sourceId: goal.id, note: null, cadence: { kind: 'every', everyMs: 3_600_000 }, nudgeEvery: 4, createdBySession: root });
+    const make = (sourceKind: string) => scheduler.create({ target, sourceKind, sourceId: goal.id, note: null, cadence: { kind: 'every', everyMs: 3_600_000 }, createdBySession: root });
     const work = make('goal');
     const review = make('goal_review');
     const reminder = (await call('schedule.session.create', { target, cadence: { kind: 'every', everyMs: 3_600_000 }, note: 'Keep me' })).schedule;

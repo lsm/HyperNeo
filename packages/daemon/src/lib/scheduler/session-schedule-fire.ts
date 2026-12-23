@@ -36,7 +36,6 @@ type Run = {
 type Delivery = {
   schedule: SessionSchedule;
   outcome: 'fired' | 'skipped_budget';
-  digest: string | null;
   text: string;
   wakeUpdate?: ScheduleWakeUpdate;
   expiresAt?: number;
@@ -178,7 +177,6 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             value: {
               schedule,
               outcome: 'skipped_budget',
-              digest: schedule.factsDigest,
               text: `${source.label?.(schedule.sourceId, schedule.note) ?? 'This schedule'} reached its daily run limit of ${limit}; due times are skipped until runs from the last 24 hours age out.`,
             },
           };
@@ -186,21 +184,13 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const facts = probeFacts ?? (await scheduler.facts(schedule));
         if (!facts) return skipRun(job, schedule, 'source_gone');
         if (facts === 'not_due') return skipRun(job, schedule, 'skipped_not_due');
-        const nudge = facts.digest === schedule.factsDigest;
-        if (nudge && limit === null && !source.alwaysFire) {
-          const quiet = { ...schedule, dueCount: schedule.dueCount + 1 };
-          return skipRun(job, quiet, 'skipped_unchanged');
-        }
-        const text = await source.message(schedule.sourceId, { summary: facts.summary, nudge });
-        if (text === null) return skipRun(job, schedule, 'source_gone');
         return {
           value: {
             schedule,
             outcome: 'fired',
-            digest: facts.digest,
             wakeUpdate: facts.wakeUpdate,
             expiresAt: facts.expiresAt,
-            text,
+            text: facts.summary,
           },
         };
       },
@@ -223,7 +213,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     )
     .pipe(
       async (
-        { schedule, outcome, digest, text, wakeUpdate, expiresAt }: Delivery,
+        { schedule, outcome, text, wakeUpdate, expiresAt }: Delivery,
         job: Job
       ): Promise<Outcome> => {
         const occurrence =
@@ -248,14 +238,13 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
             outcome: (await scheduler.finishRun(
               schedule,
               'skipped_delivery_unconfirmed',
-              schedule.factsDigest,
               messageId
             ))
               ? 'skipped_delivery_unconfirmed'
               : 'superseded',
           };
         return {
-          outcome: (await scheduler.finishRun(schedule, outcome, digest, messageId))
+          outcome: (await scheduler.finishRun(schedule, outcome, messageId))
             ? outcome
             : 'superseded',
         };

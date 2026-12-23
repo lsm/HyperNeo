@@ -695,7 +695,6 @@ try {
         sourceId: 'question-wake',
         note: 'Synthetic scheduled check',
         cadence: { kind: 'every', everyMs: 60_000 },
-        nudgeEvery: 1,
         createdBySession: 'synthetic-neo',
       },
       Date.now() - 60_000
