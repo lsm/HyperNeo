@@ -6,9 +6,10 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { emitStructuredLogEvent } from '../../../packages/daemon/src/lib/logger.ts';
 
 const [scenario, mode, path] = process.argv.slice(2), run = resolve(path);
-assert(['space', 'task'].includes(scenario));
+assert(['space', 'task', 'warning'].includes(scenario));
 assert(['before', 'verify'].includes(mode));
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -26,14 +27,17 @@ let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let ws: WebSocket | undefined;
 let worker: Worker | undefined;
 const evidence: Record<string, unknown> = { scenario, mode };
-try {
+const start = async () => {
   app = await createDaemonApp({ config: getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), verbose: false });
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
-  const db = app.db.getDatabase();
-  db.exec('CREATE TABLE synthetic_writer (value INTEGER); INSERT INTO synthetic_writer VALUES (0)');
   ws = createLocalSocket(`ws://127.0.0.1:${app.server.port}/ws`);
   await new Promise<void>((done, fail) => { ws!.onopen = () => done(); ws!.onerror = () => fail(new Error('RPC unavailable')); });
+  return app.db.getDatabase();
+};
+try {
+  let db = await start();
+  db.exec('CREATE TABLE synthetic_writer (value INTEGER); INSERT INTO synthetic_writer VALUES (0)');
   const rpc = (method: string, data: unknown) => new Promise<any>((done, fail) => {
     const id = crypto.randomUUID(), timer = setTimeout(() => fail(new Error('RPC deadline')), 15000);
     ws!.onmessage = event => { const m = JSON.parse(String(event.data)); if (m.id !== id && m.requestId !== id) return; clearTimeout(timer); done(m); };
@@ -41,8 +45,12 @@ try {
   });
   const createSpace = () => rpc('space.create', { name: 'Synthetic contention', workspacePath: join(run, 'workspace'), autonomyLevel: 1 });
   let spaceId: string | undefined;
-  if (scenario === 'task') {
+  if (scenario !== 'space') {
     const reply = await createSpace(); assert(!reply.error, JSON.stringify(reply)); spaceId = reply.data.id;
+  }
+  if (scenario === 'warning') {
+    ws.close(); await app!.cleanup();
+    db = await start();
   }
   const barrier = new SharedArrayBuffer(8), state = new Int32Array(barrier);
   worker = new Worker(new URL('./spawn-fixture-writer.ts', import.meta.url).href, { type: 'module' });
@@ -51,7 +59,7 @@ try {
   const completion = new Promise<unknown>(done => { committed = done; });
   worker.onmessage = event => { if (event.data.ready) ready(); else committed(event.data); };
   worker.onerror = event => { ready(); committed({ error: event.message }); };
-  const hold = scenario === 'task';
+  const hold = scenario !== 'space';
   worker.postMessage({ dbPath: join(run, 'data/daemon.db'), barrier, hold });
   await readiness;
   const prepare = db.prepare.bind(db);
@@ -79,7 +87,8 @@ try {
     if (hold) {
       armed = false;
       const pending = rpc('operation.invoke', { name: 'task.create', input: { spaceId, title: 'Synthetic spawn fixture' } });
-      await new Promise(done => setTimeout(done, 250));
+      if (scenario === 'warning') emitStructuredLogEvent({ level: 'warn', source: 'logger', module: 'hyperneo:verify', args: ['Synthetic runtime warning'] });
+      await new Promise(done => setTimeout(done, scenario === 'warning' ? 1500 : 250));
       evidence.createdWhileWriterHeld = db.prepare('SELECT COUNT(*) AS count FROM space_tasks').get();
       Atomics.store(state, 0, 1); Atomics.notify(state, 0);
       reply = await pending;
@@ -97,6 +106,13 @@ try {
   if (mode === 'before') assert.match(typeof reply.error === 'string' ? reply.error : reply.error?.message ?? '', /database is locked/i);
   else assert.equal(reply.error, undefined, JSON.stringify(reply.error));
   if (hold) assert.deepEqual(evidence.createdWhileWriterHeld, { count: 0 });
+  if (scenario === 'warning' && mode === 'verify') {
+    const stored = db.prepare("SELECT COUNT(*) AS count FROM evolution_evidence WHERE summary LIKE '%Synthetic runtime warning%'");
+    const deadline = Date.now() + 10000;
+    while ((stored.get() as { count: number }).count === 0 && Date.now() < deadline) await new Promise(done => setTimeout(done, 100));
+    evidence.warningStored = stored.get();
+    assert.deepEqual(evidence.warningStored, { count: 1 });
+  }
   evidence.verified = true;
   console.log(JSON.stringify(evidence));
 } finally {
