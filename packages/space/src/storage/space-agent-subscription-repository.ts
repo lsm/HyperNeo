@@ -4,10 +4,10 @@ import type {
   UpdateSpaceLongHorizonAgentSubscriptionParams,
 } from '@hyperneo/shared';
 import { generateUUID } from '@hyperneo/shared';
-import { composeSubscriptionRouteKey } from '../../lib/external-events/long-horizon-subscription-pattern.ts';
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
-import type { SpaceAgentRepository } from './space-agent-repository.ts';
-import { rowToSubscription } from './space-agent-repository-helpers.ts';
+import { composeSubscriptionRouteKey } from '../../../daemon/src/lib/external-events/long-horizon-subscription-pattern.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
+import { rowToSubscription } from '../../../daemon/src/storage/repositories/space-agent-repository-helpers.ts';
 
 export class SpaceAgentSubscriptionRepository {
   constructor(

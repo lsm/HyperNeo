@@ -9,8 +9,8 @@ import {
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import { SpaceGoalEventRepository } from '../../../../src/storage/repositories/space-goal-event-repository.ts';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository.ts';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
 import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository.ts';

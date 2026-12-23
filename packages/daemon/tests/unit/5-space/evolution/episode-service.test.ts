@@ -9,8 +9,8 @@ import {
 import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-service';
 import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service';
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
-import { SpaceGoalEventRepository } from '../../../../src/storage/repositories/space-goal-event-repository';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository';
+import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';

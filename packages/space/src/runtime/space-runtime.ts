@@ -55,13 +55,13 @@ import {
   ChannelCycleRepository,
   DEAD_LOOP_THRESHOLD,
   DEAD_LOOP_WINDOW_MS,
-} from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+} from '../storage/channel-cycle-repository.ts';
 import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
 import { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
 import type { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
-import type { SpaceAgentSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-agent-subscription-repository.ts';
-import type { SpaceSessionEventSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-session-event-subscription-repository.ts';
+import type { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
+import type { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
 import {
   type SpaceTaskRepository,
@@ -69,7 +69,7 @@ import {
   type WriteSpaceTask,
 } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
-import { SpaceWorkflowEventSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-workflow-event-subscription-repository.ts';
+import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workflow-event-subscription-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import { TERMINAL_RUN_RECONCILE_SETTLED_TASK_STATUSES } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import { ToolContinuationRecoveryRepository } from '../../../daemon/src/storage/repositories/tool-continuation-recovery-repository.ts';

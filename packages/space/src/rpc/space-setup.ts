@@ -74,7 +74,7 @@ import {
   GOAL_AUTOMATION_EXECUTE,
   SPACE_CONVERSATION_FRICTION_ANALYZE,
 } from '../../../daemon/src/lib/job-queue-constants.ts';
-import { ChannelCycleRepository } from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { setupSpaceAgentReminderHandlers } from './space-agent-reminder-handlers.ts';
 import { setupSpaceAgentSubscriptionHandlers } from './space-agent-subscription-handlers.ts';
@@ -91,11 +91,11 @@ import {
   templateInstanceScanFromRepo,
 } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
-import { SpaceAgentGoalScopeRepository } from '../../../daemon/src/storage/repositories/space-agent-goal-scope-repository.ts';
+import { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
 import { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
 import { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import { SpaceAgentSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-agent-subscription-repository.ts';
-import { SpaceSessionEventSubscriptionRepository } from '../../../daemon/src/storage/repositories/space-session-event-subscription-repository.ts';
+import { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
+import { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
 import { createAgentTemplateResolverFactory } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
@@ -106,7 +106,7 @@ import type { InactivityWatchdogSessionSnapshot } from '../agents/inactivity-wat
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
-} from '../../../daemon/src/storage/repositories/space-agent-inactivity-repository.ts';
+} from '../storage/space-agent-inactivity-repository.ts';
 import { TaskScheduleRepository } from '../../../daemon/src/storage/repositories/task-schedule-repository.ts';
 import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import { setupTaskScheduleHandlers } from './task-schedule-handlers.ts';
@@ -119,9 +119,9 @@ import { EvolutionEpisodeService } from '../evolution/episode-service.ts';
 import { EvolutionScopeService } from '../evolution/scope-service.ts';
 import { EvolutionTraceEvidenceService } from '../evolution/trace-evidence-service.ts';
 import { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
-import { SpaceGoalEventRepository } from '../../../daemon/src/storage/repositories/space-goal-event-repository.ts';
-import { SpaceGoalOutcomeNotificationRepository } from '../../../daemon/src/storage/repositories/space-goal-outcome-notification-repository.ts';
-import { SpaceGoalRepository } from '../../../daemon/src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalEventRepository } from '../storage/space-goal-event-repository.ts';
+import { SpaceGoalOutcomeNotificationRepository } from '../storage/space-goal-outcome-notification-repository.ts';
+import { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import { SpaceGoalService } from '../goals/service.ts';
 import { mergeEvolutionPolicy } from '../evolution/scope-service.ts';
 import type { RPCHandlerDependencies } from '../../../daemon/src/lib/rpc-handlers/index.ts';

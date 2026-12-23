@@ -47,7 +47,7 @@ import { decideInjectDelivery } from '../../../daemon/src/lib/agent/message-deli
 import type { Database } from '../../../daemon/src/storage/database.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import type { AppMcpServerRepository } from '../../../daemon/src/storage/repositories/app-mcp-server-repository.ts';
-import type { ChannelCycleRepository } from '../../../daemon/src/storage/repositories/channel-cycle-repository.ts';
+import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
 import type { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';

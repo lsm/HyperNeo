@@ -7,7 +7,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceGoalRepository } from '../../../../src/storage/repositories/space-goal-repository';
+import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { ScheduleService } from '../../../../src/lib/schedule/schedule-service';
 import { SpaceGoalService } from '../../../../../space/src/goals/service';
 import {

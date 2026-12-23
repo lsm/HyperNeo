@@ -26,7 +26,7 @@ import { resolveAgentSessionId } from '../../daemon/src/lib/session-resolution/l
 import { TaskScheduleRepository } from '../../daemon/src/storage/repositories/task-schedule-repository.ts';
 import { SpaceRepository } from '../../daemon/src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceGoalRepository } from '../../daemon/src/storage/repositories/space-goal-repository.ts';
+import { SpaceGoalRepository } from './storage/space-goal-repository.ts';
 import type { DaemonExtension } from '../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts';
 import type { SessionManager } from '../../daemon/src/lib/session/session-manager.ts';

@@ -6,9 +6,9 @@ import {
   type SpaceGoalServiceDeps,
 } from '../../../../space/src/goals/service';
 import type { GoalOwnerResolutionDecision } from '../../../src/storage/repositories/space-goal-owner-resolution';
-import { SpaceGoalEventRepository } from '../../../src/storage/repositories/space-goal-event-repository';
-import { SpaceGoalRepository } from '../../../src/storage/repositories/space-goal-repository';
-import { SpaceGoalOutcomeNotificationRepository } from '../../../src/storage/repositories/space-goal-outcome-notification-repository';
+import { SpaceGoalEventRepository } from '../../../../space/src/storage/space-goal-event-repository';
+import { SpaceGoalRepository } from '../../../../space/src/storage/space-goal-repository';
+import { SpaceGoalOutcomeNotificationRepository } from '../../../../space/src/storage/space-goal-outcome-notification-repository';
 import { SpaceTaskRepository } from '../../../src/storage/repositories/space-task-repository';
 import { SpaceRepository } from '../../../src/storage/repositories/space-repository';
 import type { SpaceGoal, SpaceGoalOutcomeNotification, SpaceTask } from '@hyperneo/shared';

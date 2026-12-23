@@ -12,7 +12,7 @@ import { PermanentSpawnError } from '../../../../../space/src/workflows/node-exe
 import {
   ChannelCycleRepository,
   DEAD_LOOP_WINDOW_MS,
-} from '../../../../src/storage/repositories/channel-cycle-repository.ts';
+} from '../../../../../space/src/storage/channel-cycle-repository.ts';
 import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';

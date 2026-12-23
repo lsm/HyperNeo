@@ -4,7 +4,7 @@ import type {
   SpaceGoalOutcomeNotificationPayload,
   SpaceGoalOutcomeNotificationStatus,
 } from '@hyperneo/shared';
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 
 export interface CreateGoalOutcomeNotificationParams {
   spaceId: string;

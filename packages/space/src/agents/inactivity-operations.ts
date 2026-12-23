@@ -4,7 +4,7 @@ import type {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfig,
   SpaceAgentInactivityConfigRepository,
-} from '../../../daemon/src/storage/repositories/space-agent-inactivity-repository.ts';
+} from '../storage/space-agent-inactivity-repository.ts';
 import {
   admitEventCallerSpace,
   callerSessionActiveIn,
