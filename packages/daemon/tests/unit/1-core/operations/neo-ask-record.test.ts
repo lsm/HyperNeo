@@ -1245,8 +1245,8 @@ describe('ask topics', () => {
         turn('m1')
       )
     );
-    const edit = h.store.setMatterTopic.bind(h.store);
-    h.store.setMatterTopic = (...args) => {
+    const edit = h.store.editMatter.bind(h.store);
+    h.store.editMatter = (...args) => {
       h.store.settleMatter(opened, 'done', 'Reviewed', 4);
       return edit(...args);
     };
@@ -1294,6 +1294,30 @@ describe('ask topics', () => {
     ).toEqual({ ok: false, reason: 'ask_settled: this ask is done.' });
     expect(h.store.getMatter(opened.id)?.topic).toBe('OAP');
     expect(h.ops['neo.matter.topic'].policy?.roles).toEqual(['neo']);
+  });
+
+  test('neo.matter.doneWhen sets and clears what an open matter works toward', async () => {
+    const h = setup();
+    const opened = h.approve(
+      await h.call<ProposalReceipt>(
+        'neo.matter.propose',
+        { sourcePlan: null, title: 'Grow', request: 'Grow the channel' },
+        turn('m1')
+      )
+    );
+    const set = (doneWhen: string | null, id: string) =>
+      h.call('neo.matter.doneWhen', { matterId: opened.id, doneWhen }, turn(id));
+    expect(await set(' 100 users ', 'm2')).toMatchObject({
+      ok: true,
+      matter: { id: opened.id, topic: opened.topic, doneWhen: '100 users' },
+    });
+    expect(await set(null, 'm3')).toMatchObject({ ok: true, matter: { doneWhen: null } });
+    expect(h.store.getMatter(opened.id)?.doneWhen).toBeNull();
+    h.store.settleMatter(h.store.getMatter(opened.id)!, 'done', 'Grown', 4);
+    expect(await set('200 users', 'm4')).toEqual({
+      ok: false,
+      reason: 'ask_settled: this ask is done.',
+    });
   });
 
   test('neo.topic.merge rewrites every ask picked under the old name and drops it from the list', async () => {

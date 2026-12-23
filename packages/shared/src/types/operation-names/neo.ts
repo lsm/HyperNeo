@@ -19,6 +19,7 @@ export const NEO_OPERATION_NAMES = [
   'neo.home.read',
   'neo.home.save',
   'neo.matter.doneTodos',
+  'neo.matter.doneWhen',
   'neo.matter.history',
   'neo.matter.outcome',
   'neo.matter.propose',

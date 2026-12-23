@@ -11,6 +11,7 @@ const openMatter: Facts = {
   hasOpenChild: 0,
   sessionStatus: 'active',
   goalStatus: null,
+  doneWhen: null,
   updatedAt: 100,
 };
 const scan: Scan = { before: 100, includeBlocked: false, kind: 'any' };
@@ -80,6 +81,11 @@ describe('decideNeoMatterLifecycle', () => {
       name: 'paused goal prevents a stall and settlement',
       facts: { goalStatus: 'paused' },
       decision: { ...ready, stalled: false, settlementCandidate: false },
+    },
+    {
+      name: 'a matter with doneWhen is woken but never settled by itself',
+      facts: { doneWhen: '100 users' },
+      decision: { ...ready, settlementCandidate: false },
     },
     { name: 'completed goal', facts: { goalStatus: 'completed' }, decision: ready },
     { name: 'recent idle matter', facts: { todoStates: [], updatedAt: 101 }, decision: held },

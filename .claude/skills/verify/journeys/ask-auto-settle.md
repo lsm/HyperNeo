@@ -19,7 +19,8 @@ lookup. Its original text, including `neo.ask.settle`, is part of that ID.
 After the refresh the finished ask is `done` with the generated sentence
 "Finished Ship the slice.", and the ask that never had a todo stays `open` —
 asks that only hold a card or discussion are never auto-settled — as are the
-asks with a live todo or an open card. Had
+asks with a live todo or an open card. The ask with `doneWhen` also stays `open`
+and stays on the finished list, so Neo is asked for its next step. Had
 Neo written an outcome the row would carry that instead, and a wake whose
 turn has not ended — or was never delivered — settles nothing; the unit tests
 in `neo-ask-turned-settle.test.ts` cover those cases, the direct-mailbox wake

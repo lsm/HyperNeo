@@ -33055,6 +33055,891 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
+          "doneWhen": {
+            "anyOf": [
+              {
+                "maxLength": 2000,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "matterId": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "doneWhen",
+          "matterId"
+        ],
+        "type": "object"
+      },
+      "name": "neo.matter.doneWhen",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "ok": {
+                "const": false,
+                "type": "boolean"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ok",
+              "reason"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "matter": {
+                "additionalProperties": false,
+                "properties": {
+                  "createdAt": {
+                    "type": "number"
+                  },
+                  "desktopApps": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "bundleId": {
+                          "type": "string"
+                        },
+                        "inputs": {
+                          "const": "task",
+                          "type": "string"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "sites": {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        }
+                      },
+                      "required": [
+                        "bundleId",
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
+                  "doneWhen": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "focusedSession": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "adapter": {
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "type": "string"
+                      },
+                      "id": {
+                        "type": "string"
+                      },
+                      "label": {
+                        "type": "string"
+                      },
+                      "link": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "name": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "provider": {
+                        "type": "string"
+                      },
+                      "remoteControl": {
+                        "anyOf": [
+                          {
+                            "enum": [
+                              "on",
+                              "off",
+                              "connecting",
+                              "refused"
+                            ],
+                            "type": "string"
+                          },
+                          {
+                            "type": "boolean"
+                          }
+                        ]
+                      },
+                      "remoteControlDetail": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "adapter",
+                      "name",
+                      "label",
+                      "provider",
+                      "link"
+                    ],
+                    "type": "object"
+                  },
+                  "goalId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "originMessageId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "outcome": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "parentId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "projectId": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "request": {
+                    "type": "string"
+                  },
+                  "sessionId": {
+                    "type": "string"
+                  },
+                  "settledAt": {
+                    "type": [
+                      "number",
+                      "null"
+                    ]
+                  },
+                  "status": {
+                    "enum": [
+                      "open",
+                      "done",
+                      "dropped"
+                    ],
+                    "type": "string"
+                  },
+                  "title": {
+                    "type": "string"
+                  },
+                  "topic": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "topicKey": {
+                    "type": "string"
+                  },
+                  "topicSource": {
+                    "enum": [
+                      "project",
+                      "repository"
+                    ],
+                    "type": "string"
+                  },
+                  "updatedAt": {
+                    "type": "number"
+                  }
+                },
+                "required": [
+                  "id",
+                  "projectId",
+                  "parentId",
+                  "sessionId",
+                  "originMessageId",
+                  "title",
+                  "topic",
+                  "request",
+                  "status",
+                  "outcome",
+                  "createdAt",
+                  "updatedAt",
+                  "settledAt"
+                ],
+                "type": "object"
+              },
+              "ok": {
+                "const": true,
+                "type": "boolean"
+              },
+              "records": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              "todos": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "addedAfterStart": {
+                      "type": "boolean"
+                    },
+                    "approvalQuestionId": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "approvedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "artifacts": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "artifactId": {
+                            "pattern": "^[A-Za-z0-9][A-Za-z0-9_-]{0,159}$",
+                            "type": "string"
+                          },
+                          "byteLength": {
+                            "maximum": 9007199254740991,
+                            "minimum": 0,
+                            "type": "integer"
+                          },
+                          "daemonId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "kind": {
+                            "enum": [
+                              "markdown",
+                              "html",
+                              "image",
+                              "json",
+                              "log",
+                              "text",
+                              "video"
+                            ],
+                            "type": "string"
+                          },
+                          "title": {
+                            "maxLength": 200,
+                            "minLength": 1,
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "daemonId",
+                          "artifactId",
+                          "title",
+                          "kind",
+                          "byteLength"
+                        ],
+                        "type": "object"
+                      },
+                      "readOnly": true,
+                      "type": "array"
+                    },
+                    "blockedBy": {
+                      "anyOf": [
+                        {
+                          "enum": [
+                            "check",
+                            "worker",
+                            "failure",
+                            "environment",
+                            "stalled",
+                            "worktree",
+                            "held",
+                            "waiting"
+                          ],
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "blockedReason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "check": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "kind": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "pack": {
+                              "minLength": 1,
+                              "type": "string"
+                            },
+                            "params": {
+                              "additionalProperties": {},
+                              "default": {},
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "type": "object"
+                            }
+                          },
+                          "required": [
+                            "pack",
+                            "kind",
+                            "params"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "createdAt": {
+                      "type": "number"
+                    },
+                    "deliveryScope": {
+                      "enum": [
+                        "design",
+                        "implementation"
+                      ],
+                      "type": "string"
+                    },
+                    "dependsOn": {
+                      "anyOf": [
+                        {
+                          "items": {
+                            "type": "string"
+                          },
+                          "type": "array"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "desktopApps": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "bundleId": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "bundleId",
+                          "name"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "display": {
+                      "additionalProperties": {
+                        "type": "string"
+                      },
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
+                    "doneWhen": {
+                      "type": "string"
+                    },
+                    "estimate": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "files": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "lines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            },
+                            "testLines": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "files",
+                            "lines",
+                            "testLines",
+                            "by"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "by": {
+                              "enum": [
+                                "design",
+                                "neo"
+                              ],
+                              "type": "string"
+                            },
+                            "steps": {
+                              "maximum": 9007199254740991,
+                              "minimum": 0,
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "steps",
+                            "by"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "evidence": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "finishedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "id": {
+                      "type": "string"
+                    },
+                    "instruction": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "matterId": {
+                      "type": "string"
+                    },
+                    "media": {
+                      "items": {
+                        "anyOf": [
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "availability": {
+                                "enum": [
+                                  "unchecked",
+                                  "available"
+                                ],
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "caption": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "height": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "image",
+                                  "video"
+                                ],
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "null"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "thumbnail": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "data": {
+                                        "type": "string"
+                                      },
+                                      "mediaType": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "mediaType",
+                                      "data"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "caption",
+                              "source",
+                              "byteLength",
+                              "width",
+                              "height",
+                              "thumbnail",
+                              "availability",
+                              "reason"
+                            ],
+                            "type": "object"
+                          },
+                          {
+                            "additionalProperties": false,
+                            "properties": {
+                              "availability": {
+                                "const": "unavailable",
+                                "type": "string"
+                              },
+                              "byteLength": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "caption": {
+                                "type": [
+                                  "string",
+                                  "null"
+                                ]
+                              },
+                              "height": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              },
+                              "id": {
+                                "type": "string"
+                              },
+                              "kind": {
+                                "enum": [
+                                  "image",
+                                  "video"
+                                ],
+                                "type": "string"
+                              },
+                              "reason": {
+                                "type": "string"
+                              },
+                              "source": {
+                                "type": "string"
+                              },
+                              "thumbnail": {
+                                "anyOf": [
+                                  {
+                                    "additionalProperties": false,
+                                    "properties": {
+                                      "data": {
+                                        "type": "string"
+                                      },
+                                      "mediaType": {
+                                        "type": "string"
+                                      }
+                                    },
+                                    "required": [
+                                      "mediaType",
+                                      "data"
+                                    ],
+                                    "type": "object"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "width": {
+                                "type": [
+                                  "number",
+                                  "null"
+                                ]
+                              }
+                            },
+                            "required": [
+                              "id",
+                              "kind",
+                              "caption",
+                              "source",
+                              "byteLength",
+                              "width",
+                              "height",
+                              "thumbnail",
+                              "availability",
+                              "reason"
+                            ],
+                            "type": "object"
+                          }
+                        ]
+                      },
+                      "type": "array"
+                    },
+                    "named": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": {},
+                          "propertyNames": {
+                            "type": "string"
+                          },
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "nextAction": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "plan": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "position": {
+                      "type": "number"
+                    },
+                    "priority": {
+                      "enum": [
+                        "low",
+                        "normal",
+                        "high",
+                        "urgent"
+                      ],
+                      "type": "string"
+                    },
+                    "producesFollowUp": {
+                      "const": true,
+                      "type": "boolean"
+                    },
+                    "reason": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "replacedBy": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "report": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "startedAt": {
+                      "type": [
+                        "number",
+                        "null"
+                      ]
+                    },
+                    "state": {
+                      "enum": [
+                        "todo",
+                        "doing",
+                        "blocked",
+                        "done",
+                        "removed"
+                      ],
+                      "type": "string"
+                    },
+                    "statusCodes": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "code": {
+                            "type": "string"
+                          },
+                          "params": {
+                            "additionalProperties": {
+                              "type": "string"
+                            },
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "type": "object"
+                          }
+                        },
+                        "required": [
+                          "code",
+                          "params"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "updatedAt": {
+                      "type": "number"
+                    },
+                    "worker": {
+                      "anyOf": [
+                        {
+                          "additionalProperties": false,
+                          "properties": {
+                            "adapter": {
+                              "type": "string"
+                            },
+                            "daemon": {
+                              "type": "string"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "label": {
+                              "type": "string"
+                            },
+                            "name": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "adapter",
+                            "name",
+                            "label"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "matterId",
+                    "position",
+                    "title",
+                    "doneWhen",
+                    "check",
+                    "instruction",
+                    "named",
+                    "state",
+                    "reason",
+                    "blockedReason",
+                    "nextAction",
+                    "blockedBy",
+                    "priority",
+                    "dependsOn",
+                    "replacedBy",
+                    "addedAfterStart",
+                    "approvedAt",
+                    "approvalQuestionId",
+                    "report",
+                    "evidence",
+                    "createdAt",
+                    "updatedAt",
+                    "startedAt",
+                    "finishedAt"
+                  ],
+                  "type": "object"
+                },
+                "type": "array"
+              }
+            },
+            "required": [
+              "ok",
+              "matter",
+              "todos"
+            ],
+            "type": "object"
+          }
+        ]
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
           "before": {
             "properties": {
               "id": {
@@ -33145,6 +34030,12 @@
                             "type": "object"
                           },
                           "type": "array"
+                        },
+                        "doneWhen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "focusedSession": {
                           "additionalProperties": false,
@@ -35409,6 +36300,12 @@
                     },
                     "type": "array"
                   },
+                  "doneWhen": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "focusedSession": {
                     "additionalProperties": false,
                     "properties": {
@@ -36773,6 +37670,12 @@
                     },
                     "type": "array"
                   },
+                  "doneWhen": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "focusedSession": {
                     "additionalProperties": false,
                     "properties": {
@@ -37683,6 +38586,12 @@
                           "type": "object"
                         },
                         "type": "array"
+                      },
+                      "doneWhen": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
                       },
                       "focusedSession": {
                         "additionalProperties": false,
@@ -40125,6 +41034,12 @@
                     },
                     "type": "array"
                   },
+                  "doneWhen": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
                   "focusedSession": {
                     "additionalProperties": false,
                     "properties": {
@@ -40995,6 +41910,12 @@
                       "type": "object"
                     },
                     "type": "array"
+                  },
+                  "doneWhen": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
                   },
                   "focusedSession": {
                     "additionalProperties": false,
@@ -45076,6 +45997,12 @@
                             "type": "object"
                           },
                           "type": "array"
+                        },
+                        "doneWhen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "focusedSession": {
                           "additionalProperties": false,
@@ -64603,6 +65530,12 @@
                             "type": "object"
                           },
                           "type": "array"
+                        },
+                        "doneWhen": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         },
                         "focusedSession": {
                           "additionalProperties": false,

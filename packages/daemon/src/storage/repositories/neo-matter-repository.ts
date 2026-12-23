@@ -222,7 +222,8 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
 
 const ASK_COLUMNS = `id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
-  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt`;
+  desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, done_when AS doneWhen, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt`;
+type MatterEditColumn = 'topic' | 'done_when';
 const ASK_SELECT = `SELECT ${ASK_COLUMNS} FROM neo_matters`;
 
 const ASK_ATTENTION = `SELECT id FROM neo_matters WHERE status = 'open'
@@ -949,25 +950,30 @@ export class NeoMatterRepository {
     return this.getMatter(id);
   }
 
-  async setMatterTopic(matter: Pick<NeoAsk, 'id' | 'sessionId'>, topic: string, now: number) {
-    const receipt = await this.write('commitMatterTopic', matter.id, matter.sessionId, topic, now);
+  async editMatter(
+    { id, sessionId }: Pick<NeoAsk, 'id' | 'sessionId'>,
+    column: MatterEditColumn,
+    value: string | null,
+    now: number
+  ) {
+    const receipt = await this.write('commitMatterEdit', id, sessionId, column, value, now);
     if (receipt) this.changed();
     return receipt;
   }
 
-  readonly commitMatterTopic = (superpipe({})('neo.db.edit-matter-topic') as PipelineAPI)
-    .input(['id', 'owner', 'topic', 'now'])
+  readonly commitMatterEdit = (superpipe({})('neo.db.edit-matter') as PipelineAPI)
+    .input(['id', 'owner', 'column', 'value', 'now'])
     .pipe(
-      (id: string, owner: string, topic: string, now: number) => {
+      (id: string, owner: string, column: MatterEditColumn, value: string | null, now: number) => {
         const row = this.db
           .prepare(
-            `UPDATE neo_matters SET topic = ?, updated_at = ?
+            `UPDATE neo_matters SET ${column} = ?, updated_at = ?
              WHERE id = ? AND session_id = ? AND status = 'open' RETURNING ${ASK_COLUMNS}`
           )
-          .get(topic, now, id, owner) as AskRow | null;
+          .get(value, now, id, owner) as AskRow | null;
         return foundAsk(row);
       },
-      ['id', 'owner', 'topic', 'now'],
+      ['id', 'owner', 'column', 'value', 'now'],
       'ask'
     )
     .pipe(
@@ -978,7 +984,8 @@ export class NeoMatterRepository {
     .end('receipt') as (
     id: string,
     owner: string,
-    topic: string,
+    column: MatterEditColumn,
+    value: string | null,
     now: number
   ) => { ask: NeoAsk; todos: NeoTodo[] } | null;
 
@@ -1146,14 +1153,15 @@ export class NeoMatterRepository {
     id: string;
     sessionId: string;
     title: string;
+    doneWhen: string | null;
     since: number;
     updatedAt: number;
   }[] {
     const scan = { before, includeBlocked, kind };
     return readOpenMatterLifecycleFacts(this.db, kind === 'finished').flatMap((facts) => {
       if (!decideNeoMatterLifecycle(facts, scan).stalled) return [];
-      const { id, sessionId, title, since, updatedAt } = facts;
-      return [{ id, sessionId, title, since, updatedAt }];
+      const { id, sessionId, title, doneWhen, since, updatedAt } = facts;
+      return [{ id, sessionId, title, doneWhen, since, updatedAt }];
     });
   }
 
@@ -2565,7 +2573,7 @@ export const neoTodoWrites = defineRepositoryOp(
   [
     'commitState',
     'commitFocusedOutcome',
-    'commitMatterTopic',
+    'commitMatterEdit',
     'commitTopicMerge',
     'retireCheckedQuestion',
     'queueBreakdown',

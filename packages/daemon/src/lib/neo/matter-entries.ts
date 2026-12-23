@@ -319,6 +319,7 @@ export const NeoMatterEntrySchema = z.object({
     originMessageId: Nullable,
     title: z.string(),
     topic: Nullable,
+    doneWhen: Nullable.optional(),
     topicKey: z.string().optional(),
     topicSource: NeoTopicLabelSchema.shape.topicSource,
     desktopApps: z

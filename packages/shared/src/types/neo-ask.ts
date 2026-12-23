@@ -60,6 +60,7 @@ export interface NeoAsk {
   focusedSession?: NeoQuestionSource;
   desktopApps?: NeoDesktopApp[];
   sourcePlan?: string | null;
+  doneWhen?: string | null;
   id: string;
   goalId?: string | null;
   projectId: string | null;

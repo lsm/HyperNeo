@@ -16,7 +16,7 @@ type Row = Omit<NeoMatterLifecycleFacts, 'todoStates' | 'openQuestionAdvisory'> 
 
 export function readOpenMatterLifecycleFacts(db: Database, ignoreTurnCard = false) {
   const rows = db
-    .prepare(`SELECT a.id, a.session_id AS sessionId, a.title, a.updated_at AS updatedAt,
+    .prepare(`SELECT a.id, a.session_id AS sessionId, a.title, a.done_when AS doneWhen, a.updated_at AS updatedAt,
     (SELECT json_object('since', MAX(CASE
         WHEN t.state = 'removed' THEN t.updated_at
         WHEN t.state = 'done' THEN COALESCE(t.finished_at, t.updated_at)

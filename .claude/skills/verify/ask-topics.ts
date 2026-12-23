@@ -119,6 +119,7 @@ try {
         assert.equal(refusedAdd.isError, true);
         assert.deepEqual(db.prepare('SELECT id, topic FROM neo_matters ORDER BY id').all(), before);
         assert.equal((await call('neo.matter.topic', { matterId: plain.id, topic: '邮件' })).matter.topic, '邮件');
+        assert.equal((await call('neo.matter.doneWhen', { matterId: plain.id, doneWhen: ' 100 users ' })).matter.doneWhen, '100 users');
         await call('neo.matter.settle', { matterId: labelled.id, status: 'dropped', outcome: 'Synthetic drop' });
         const settled = await call('neo.matter.topic', { matterId: labelled.id, topic: 'OAP' });
         assert.deepEqual(settled, { ok: false, reason: 'ask_settled: this ask is dropped.' });
@@ -133,6 +134,7 @@ try {
       type MatterEntry = Omit<NeoAskEntry, 'ask' | 'todos'> & { matter: NeoAskEntry['ask']; todos: MatterTodo[] };
       const matterDiscussion = await rpc<{ ok: true; entry: MatterEntry }>('neo.matter.read', { matterId: ids.plain });
       assert.equal(matterDiscussion.entry.matter.outcome, discussionOutcome);
+      assert.equal(matterDiscussion.entry.matter.doneWhen, '100 users');
       const current = await rpc<{ ok: true; entry: MatterEntry }>('neo.matter.read', { todoId: ids.todo });
       assert.equal(current.entry.matter.id, ids.finished);
       assert.equal(current.entry.matter.topic, '甲乙丙丁戊👨‍👩‍👧‍👦');

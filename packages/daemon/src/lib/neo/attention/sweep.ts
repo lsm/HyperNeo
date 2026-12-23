@@ -159,12 +159,13 @@ export function neoTurnListOf(
   const finished = finishedAsks
     .filter(({ id }) => !gapAsks.has(id))
     .map(
-      ({ id, title, since }): NeoTurnEntry => ({
+      ({ id, title, since, doneWhen }): NeoTurnEntry => ({
         id,
         title,
         since,
         askId: id,
         reason: 'ask_finished',
+        ...(doneWhen && { doneWhen }),
       })
     );
   return neoTurnList(
