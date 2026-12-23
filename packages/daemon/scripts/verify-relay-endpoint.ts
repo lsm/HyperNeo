@@ -59,7 +59,8 @@ type Identity = ReturnType<typeof identity>;
 function open(
   name: string,
   who: Identity,
-  onEnvelope?: (node: Uint8Array, wire: Uint8Array) => void
+  onEnvelope?: (node: Uint8Array, wire: Uint8Array) => void,
+  failures = 0
 ) {
   const ready = Promise.withResolvers<RelayRoutes>();
   const endpoint = startRelayEndpoint({
@@ -69,7 +70,10 @@ function open(
     trust: { trusted: [bytes(stack.core_key)], snapshot: bytes(stack.node_list) },
     open: (url) => new WebSocket(stack.sockets[new URL(url).port]),
     onEnvelope,
-    onRoutes: ready.resolve,
+    onRoutes(routes) {
+      if (failures-- > 0) throw new Error('synthetic callback failure');
+      ready.resolve(routes);
+    },
   });
   return { ...endpoint, routes: ready.promise };
 }
@@ -168,9 +172,11 @@ pSession.close();
 eSession?.close();
 e.stop();
 
-e = open('daemon', daemon);
+e = open('daemon', daemon, undefined, 1);
+await reach(e, 'retrying');
 await reach(e, 'connected');
-process.stdout.write('Restarted endpoint: connected without a new registration.\n');
+await e.routes;
+process.stdout.write('Restarted endpoint: connected on the retry after its callback failed.\n');
 const revoked = await e.core.revoke(handset.id)(signal);
 assert.equal(revoked.status, 200, revoked.body.toString());
 await p.renew();

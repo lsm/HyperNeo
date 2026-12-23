@@ -13,9 +13,9 @@ VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 The helper starts the endpoint with unregistered keys, registers them, and pairs
 an SDK phone through the nodes. The log must report `signed-out` before
 registration and `connected` after it, one paired phone and one acknowledged
-message. A restarted endpoint connects without registering again. A phone the
-daemon revokes goes offline and stops. The wrapper must exit zero within 30
-seconds.
+message. A restarted endpoint whose route callback fails once reports `retrying`,
+then connects without registering again. A phone the daemon revokes goes offline
+and stops. The wrapper must exit zero within 30 seconds.
 
 The local relay must start at revocation sequence 0. That is where a node does
 not ask a new client to fetch lists, so the endpoint has to save them first.

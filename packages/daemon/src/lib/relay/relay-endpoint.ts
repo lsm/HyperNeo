@@ -95,10 +95,7 @@ export function startRelayEndpoint(options: Options) {
     routes?.close();
   }
 
-  function install(certificate: Buffer) {
-    failures = 0;
-    status = { state: 'connected' };
-    if (routes) return routes.renew(certificate);
+  function openRoutes(certificate: Buffer) {
     const onRevoked = () =>
       stop({ state: 'offline', lastError: 'The Relay endpoint was revoked.' });
     routes = new RelayRoutes(
@@ -106,26 +103,46 @@ export function startRelayEndpoint(options: Options) {
       { certificate, key: signingKey },
       { core, open, onEnvelope, onRevoked }
     );
+    try {
+      onRoutes(routes);
+    } catch (error) {
+      routes.close();
+      routes = undefined;
+      throw error;
+    }
     void core.resumePairReports(lifetime.signal).catch((error: unknown) => {
       if (!lifetime.signal.aborted) log.warn('Could not report a Relay pair', error);
     });
-    onRoutes(routes);
+  }
+
+  function install(value: Buffer): Renewal {
+    try {
+      if (routes) routes.renew(value);
+      else openRoutes(value);
+    } catch (error) {
+      log.warn('Could not use the renewed Relay certificate', error);
+      const lastError = 'Could not use the renewed Relay certificate.';
+      return { reason: { state: 'retrying', lastError } };
+    }
+    failures = 0;
+    status = { state: 'connected' };
+    return { value };
   }
 
   async function attempt() {
     if (lifetime.signal.aborted) return;
     clearTimeout(timer);
     const signal = AbortSignal.any([lifetime.signal, AbortSignal.timeout(ATTEMPT_MS)]);
-    const renewal = await requestCertificate(store, core, signal).catch(
-      (error: unknown): Renewal => {
-        log.debug('Relay certificate attempt failed', error);
-        return { reason: { state: 'retrying', lastError: 'Relay is unreachable.' } };
-      }
-    );
+    const reply = await requestCertificate(store, core, signal).catch((error: unknown): Renewal => {
+      log.debug('Relay certificate attempt failed', error);
+      return { reason: { state: 'retrying', lastError: 'Relay is unreachable.' } };
+    });
     if (lifetime.signal.aborted) return;
-    if ('value' in renewal) install(renewal.value);
-    else if (renewal.reason.state === 'offline') return stop(renewal.reason);
-    else if (!routes) status = renewal.reason;
+    const renewal = 'value' in reply ? install(reply.value) : reply;
+    if ('reason' in renewal) {
+      if (renewal.reason.state === 'offline') return stop(renewal.reason);
+      if (!routes) status = renewal.reason;
+    }
     if (status.state === 'signed-out') return;
     const delay = 'value' in renewal ? RENEW_MS : Math.min(60_000, 1000 * 2 ** failures++);
     timer = setTimeout(renew, delay);
