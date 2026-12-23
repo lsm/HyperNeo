@@ -55,6 +55,31 @@ describe('resolveSpeechPart', () => {
     ).toEqual({ endpoint: '' });
   });
 
+  test('blank voice and model count as not chosen', async () => {
+    const part = await resolveSpeechPart(
+      {
+        ...voice(),
+        speech: {
+          provider: 'deepgram',
+          endpoint: 'https://api.deepgram.com',
+          model: 'aura-2-thalia-en',
+          voice: '',
+        },
+      },
+      credentials
+    );
+    expect(part?.voice ?? part?.model).toBe('aura-2-thalia-en');
+  });
+
+  test('speech turned on without its own server leaves the choice to the environment', async () => {
+    expect(
+      await resolveSpeechPart(
+        { ...voice(), speech: { enabled: true, provider: 'openai', endpoint: '' } },
+        credentials
+      )
+    ).toBeUndefined();
+  });
+
   test('settings without a speech part have none', async () => {
     expect(await resolveSpeechPart(voice(), credentials)).toBeUndefined();
   });

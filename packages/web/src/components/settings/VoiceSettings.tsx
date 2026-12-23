@@ -4,7 +4,7 @@ import { useState } from 'preact/hooks';
 import { updateGlobalSettings } from '../../lib/api-helpers.ts';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { invokeOperation } from '../../lib/operations.ts';
-import { globalSettings } from '../../lib/state.ts';
+import { globalSettings, systemState } from '../../lib/state.ts';
 import { toast } from '../../lib/toast.ts';
 import { cn } from '../../lib/utils.ts';
 import { Button } from '../ui/Button.tsx';
@@ -112,7 +112,9 @@ function VoicePart({
   const [removing, setRemoving] = useState(false);
   const saved = savedFields(voice, part);
   const fields = { ...saved, ...draft };
-  const on = !blocked && isPartOn(voice, part);
+  const fromComputer =
+    part === 'speech' && !isConfigured(voice, part) && systemState.value?.speechFromEnv === true;
+  const on = !blocked && (fromComputer ? voice.speech?.enabled !== false : isPartOn(voice, part));
   const shown = !blocked && (on || opened);
   const service = serviceOf(fields, part);
   const names = Object.keys(saved) as (keyof VoiceFields)[];
@@ -148,6 +150,11 @@ function VoicePart({
     }
   };
 
+  const setUp = () => {
+    setDraft(presetFields('openai', part));
+    onOpen(true);
+  };
+
   const toggle = (next: boolean) => {
     reset();
     if (!next) {
@@ -155,12 +162,11 @@ function VoicePart({
       if (on) void run((base) => setPartOn(base, part, false));
       return;
     }
-    if (isConfigured(voice, part)) {
+    if (fromComputer || isConfigured(voice, part)) {
       void run((base) => setPartOn(base, part, true));
       return;
     }
-    setDraft(presetFields('openai', part));
-    onOpen(true);
+    setUp();
   };
 
   const pickService = (next: VoiceService) => {
@@ -238,7 +244,17 @@ function VoicePart({
           onChange={toggle}
         />
       </SettingsRow>
-      {shown && (
+      {shown && fromComputer && !opened && (
+        <SettingsRow
+          label="Service"
+          description="Uses the speech server set up on the computer that runs HyperNeo."
+        >
+          <Button variant="secondary" size="sm" disabled={saving} onClick={setUp}>
+            Change
+          </Button>
+        </SettingsRow>
+      )}
+      {shown && (!fromComputer || opened) && (
         <>
           <SettingsRow label="Service">
             <select

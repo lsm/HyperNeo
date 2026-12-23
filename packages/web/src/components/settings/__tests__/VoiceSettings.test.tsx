@@ -7,13 +7,16 @@ const { request, updateGlobalSettings } = vi.hoisted(() => ({
   request: vi.fn(),
   updateGlobalSettings: vi.fn(),
 }));
-vi.mock('../../../lib/state.ts', () => ({ globalSettings: signal(null) }));
+vi.mock('../../../lib/state.ts', () => ({
+  globalSettings: signal(null),
+  systemState: signal(null),
+}));
 vi.mock('../../../lib/api-helpers.ts', () => ({ updateGlobalSettings }));
 vi.mock('../../../lib/connection-manager.ts', () => ({
   connectionManager: { getHubIfConnected: () => ({ request }) },
 }));
 
-import { globalSettings } from '../../../lib/state.ts';
+import { globalSettings, systemState } from '../../../lib/state.ts';
 import { VoiceSettings } from '../VoiceSettings.tsx';
 
 const state = globalSettings as { value: GlobalSettings | null };
@@ -59,6 +62,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   state.value = null;
+  (systemState as { value: unknown }).value = null;
 });
 
 describe('VoiceSettings', () => {
@@ -170,6 +174,33 @@ describe('VoiceSettings', () => {
     fireEvent.click(toggle(ALOUD));
     await waitFor(() => expect(toggle(ALOUD).getAttribute('aria-checked')).toBe('false'));
     expect(sent(0).speech).toEqual({ ...full.speech, enabled: false });
+  });
+
+  it('shows a speech server set on the computer as on, and turns it off and on', async () => {
+    (systemState as { value: unknown }).value = { speechFromEnv: true };
+    show();
+    expect(toggle(ALOUD).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    fireEvent.click(toggle(ALOUD));
+    await waitFor(() => expect(toggle(ALOUD).getAttribute('aria-checked')).toBe('false'));
+    expect(sent(0).speech).toMatchObject({ endpoint: '', enabled: false });
+    fireEvent.click(toggle(ALOUD));
+    await waitFor(() => expect(toggle(ALOUD).getAttribute('aria-checked')).toBe('true'));
+    expect(sent(1).speech).toMatchObject({ endpoint: '', enabled: true });
+  });
+
+  it('replaces the speech server set on the computer only after Save', async () => {
+    (systemState as { value: unknown }).value = { speechFromEnv: true };
+    show();
+    press('Change');
+    expect(field(ALOUD, 'Model').value).toBe('gpt-4o-mini-tts');
+    press('Cancel');
+    expect(screen.queryAllByRole('textbox')).toHaveLength(0);
+    expect(updateGlobalSettings).not.toHaveBeenCalled();
+    press('Change');
+    press('Save');
+    await waitFor(() => expect(updateGlobalSettings).toHaveBeenCalledTimes(1));
+    expect(sent(0).speech).toMatchObject({ endpoint: 'https://api.openai.com', enabled: true });
   });
 
   it('puts only the edited fields onto settings another writer changed', async () => {
