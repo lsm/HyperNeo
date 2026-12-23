@@ -234,6 +234,12 @@ describe('neoMatterEntryState', () => {
     expect(neoMatterEntryState(ask('dropped'), doing, [question('open')])).toBe('dropped');
   });
 
+  test('an open goal is not done when its current todos are', () => {
+    const goal = { ...ask(), doneWhen: 'Error rate below 5%' };
+    expect(neoMatterEntryState(goal, [todo({ state: 'done' })], [])).toBe('doing');
+    expect(neoMatterEntryState({ ...goal, status: 'done' }, [], [])).toBe('done');
+  });
+
   test('an ask whose open cards are all held is not waiting', () => {
     const held = { state: 'open', heldAt: 5, todos: ['t'] } as NeoQuestion;
     const blocked = todo({ state: 'blocked', blockedBy: 'waiting' });

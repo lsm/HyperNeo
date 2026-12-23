@@ -1000,8 +1000,6 @@ export function NeoAskTodos({
   onDiscard,
   onReply,
   onHold,
-  onFollowGoal,
-  onOpenGoal,
   onReplyAsk,
   onOpen,
   onSettle,
@@ -1025,8 +1023,6 @@ export function NeoAskTodos({
   onDiscard?: (questionId: string) => void;
   onReply?: (question: NeoQuestionEntry) => void;
   onHold?: (questionId: string, held: boolean) => void;
-  onFollowGoal?: () => void;
-  onOpenGoal?: (id: string) => void;
   onReplyAsk?: () => void;
   onOpen?: (link: string, title: string) => void;
   onSettle?: (status: 'done' | 'dropped') => void | Promise<void>;
@@ -1077,7 +1073,6 @@ export function NeoAskTodos({
     }
   };
   const { ask, todos } = entry;
-  const linkedGoalId = received.ask.goalId;
   const topicLabel = neoTopicLabel(ask);
   const { expanded, setExpanded } = useExpandedTodos(ask.sessionId, ask.id);
   const latest = useRef({ onControl, onOpen, onDesktopControl, expanded, setExpanded });
@@ -1364,9 +1359,6 @@ export function NeoAskTodos({
                 });
               },
             },
-            ...(onFollowGoal && received.ask.status === 'open' && !linkedGoalId
-              ? [{ label: t('goals.preview.follow'), onClick: onFollowGoal, disabled }]
-              : []),
             ...(onReplyAsk ? [{ label: t('chat.reply'), onClick: onReplyAsk, disabled }] : []),
             ...(onSettle && ask.status === 'open'
               ? [
@@ -1402,16 +1394,13 @@ export function NeoAskTodos({
         {openQuestions > 0 && (
           <span>· {t('ask.questionsWaiting', { count: String(openQuestions) })}</span>
         )}
-        {linkedGoalId && onOpenGoal && (
-          <button
-            type="button"
-            class="min-h-8 text-accent hover:underline"
-            onClick={() => onOpenGoal(linkedGoalId)}
-          >
-            {t('goals.viewLinked')}
-          </button>
-        )}
       </p>
+      {ask.doneWhen && (
+        <p class="mt-1 break-words text-sm text-fg-muted" data-ask-done-when>
+          <span class="font-medium">{t('goals.doneWhen')}: </span>
+          {ask.doneWhen}
+        </p>
+      )}
       {ask.focusedSession && (
         <div class="mt-2 flex flex-wrap items-center justify-end gap-2" data-ask-focused-session>
           <span class="min-w-0 break-words text-right text-xs text-fg-muted">
