@@ -1,3 +1,4 @@
+import { WORKER_RESPONSE_EVIDENCE } from './core-todo-checks.ts';
 import type { GoalStepReopen } from '../../storage/repositories/goal-step-worker.ts';
 import { createNeoPlanSignoffCard } from './plan-signoff-card.ts';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -79,6 +80,9 @@ import {
   readDriverLastInputAt,
   readDriverHolds,
   readDriverLive,
+  NEO_DRIVER_NO_REPLY,
+  NEO_DRIVER_INCOMPLETE_REPLY,
+  NEO_WORK_LATER_REPLIES_CUT,
   readDriverOutcome,
   readDriverSendBaseline,
   readDriverSent,
@@ -1466,7 +1470,7 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
       if (!refused()) await noteNeedsYou(card.id, outcome, ref);
     },
     forgetActivity: () => {},
-    transition: (card, settled) => {
+    transition: async (card, settled, live) => {
       const todo = store.getTodo(card.id);
       if (
         refused() ||
@@ -1479,6 +1483,24 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         return null;
       }
       const now = Date.now();
+      if (
+        todo.check?.pack === 'core' &&
+        todo.check.kind === 'worker_response' &&
+        settled.status === 'reported' &&
+        settled.report !== NEO_DRIVER_NO_REPLY &&
+        settled.report !== NEO_DRIVER_INCOMPLETE_REPLY &&
+        !settled.report.endsWith(NEO_WORK_LATER_REPLIES_CUT) &&
+        !wasCardWait &&
+        !live?.waitingFor &&
+        !live?.turnQuestion &&
+        !parseNeoWorkerBlocker(settled.report.replace(/^Agent: /gm, ''), deps.packs())
+      ) {
+        const completed = await recompute(todo, { report: settled.report }, now, {
+          state: 'done',
+          evidence: WORKER_RESPONSE_EVIDENCE,
+        });
+        return neoTodoCard(completed, ask);
+      }
       const patch =
         todo.breakdown && settled.status === 'reported' ? null : planNeoTodoSettled(todo, settled);
       return patch ? neoTodoCard(store.updateTodo(todo, patch, now), ask) : null;

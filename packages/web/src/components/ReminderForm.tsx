@@ -9,7 +9,13 @@ import { NeoIcon } from '../neo/NeoIcon.tsx';
 import { Button } from './ui/Button.tsx';
 
 type Revision = { scheduleId: string; updatedAt: number; pendingJobId: string };
-type Draft = { owner: string; data: FormData; daily: boolean; row?: SessionSchedule };
+type Draft = {
+  owner: string;
+  data: FormData;
+  daily: boolean;
+  task: boolean;
+  row?: SessionSchedule;
+};
 
 function initialTime({ cadence }: SessionSchedule) {
   if (cadence.kind === 'once') {
@@ -29,7 +35,7 @@ function matches(row: SessionSchedule, edit?: Revision) {
 }
 
 type Preview = {
-  taskReport?: 'always' | 'errors' | 'silent';
+  task?: true;
   edit?: Revision;
   title: string;
   note: string;
@@ -41,14 +47,14 @@ type Reply =
   | { ok: false; reason: string }
   | { ok: true; preview: Preview }
   | { ok: true; created: boolean; schedule: SessionSchedule };
-function prepare({ owner, data, daily, row }: Draft, preview: Preview | null) {
+function prepare({ owner, data, daily, task, row }: Draft, preview: Preview | null) {
   if (preview)
     return {
       name: 'schedule.reminder.save' as const,
       input: {
         preview,
         confirmRecurring: preview.cadence.kind !== 'once',
-        ...(preview.taskReport && { confirmTask: true }),
+        ...(preview.task && { confirmTask: true }),
       },
     };
   const note = String(data.get('note')).trim();
@@ -75,7 +81,7 @@ function prepare({ owner, data, daily, row }: Draft, preview: Preview | null) {
       note,
       timezone,
       cadence,
-      ...(data.has('taskReport') && { taskReport: data.get('taskReport') }),
+      ...(task && { task: true }),
       ...(edit && { edit }),
     },
   };
@@ -118,12 +124,12 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
     setBusy(true);
     setError('');
     try {
-      const draft = { owner, data, daily, row };
+      const draft = { owner, data, daily, task, row };
       let result = await submitReminder(draft, preview);
       if (!task && !daily && !preview && result.ok && 'preview' in result) {
         const issued = result.preview;
         if (
-          issued.taskReport ||
+          issued.task ||
           issued.cadence.kind !== 'once' ||
           (row ? !matches(row, issued.edit) : !!issued.edit)
         ) {
@@ -148,12 +154,7 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
           )
         );
       } else if ('preview' in result) {
-        if (
-          (task &&
-            (!result.preview.taskReport || result.preview.taskReport !== data.get('taskReport'))) ||
-          (!task && result.preview.taskReport) ||
-          (row && !matches(row, result.preview.edit))
-        )
+        if (task !== (result.preview.task === true) || (row && !matches(row, result.preview.edit)))
           setError(t('schedules.editUnavailable'));
         else setPreview(result.preview);
       } else {
@@ -213,13 +214,7 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
             </div>
           ))}
           <p class="text-xs text-fg-muted">
-            {preview.taskReport ? (
-              <>
-                {t('schedules.task')} · {t(`schedules.${preview.taskReport}`)}
-              </>
-            ) : (
-              t('schedules.recordPolicy')
-            )}
+            {t(preview.task ? 'schedules.kind.scheduled_task' : 'schedules.recordPolicy')}
           </p>
         </div>
       )}
@@ -227,19 +222,7 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
         {!row && (
           <label class="flex items-center gap-2">
             <input type="checkbox" checked={task} onChange={() => setTask(!task)} />
-            {t('schedules.task')}
-          </label>
-        )}
-        {task && (
-          <label class="block">
-            {t('schedules.report')}
-            <select name="taskReport" class={field}>
-              {(['always', 'errors', 'silent'] as const).map((mode) => (
-                <option key={mode} value={mode}>
-                  {t(`schedules.${mode}`)}
-                </option>
-              ))}
-            </select>
+            {t('schedules.kind.scheduled_task')}
           </label>
         )}
         <label class="block">

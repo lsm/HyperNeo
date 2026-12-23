@@ -125,7 +125,6 @@ const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
 
 function outcomeLabel(sourceKind: string, outcome: string) {
   if (outcome.startsWith('skipped_')) return t('schedules.skipped');
-  if (sourceKind === 'scheduled_task' && outcome === 'fired') return t('schedules.started');
   if (sourceKind === 'direct_reminder' && outcome === 'fired')
     return t('schedules.outcome.recorded');
   return factLabel('outcome', outcome);
@@ -421,10 +420,12 @@ function ScheduleStrip({
   sessionId,
   readonly,
   inline,
+  onMatter,
 }: {
   sessionId: string;
   readonly?: boolean;
   inline?: boolean;
+  onMatter?: (matterId: string) => void;
 }) {
   const owned = !!inline;
   const [targetOnly, setTargetOnly] = useState(false);
@@ -694,7 +695,17 @@ function ScheduleStrip({
                       <div class="flex items-start justify-between gap-2">
                         <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
                         <div class="min-w-0 flex-1 break-words font-medium text-fg">
-                          {row.sourceLabel ?? t('schedules.unavailable')}
+                          {row.matterId && onMatter ? (
+                            <button
+                              type="button"
+                              class="text-left hover:underline"
+                              onClick={() => row.matterId && onMatter(row.matterId)}
+                            >
+                              {row.sourceLabel ?? t('schedules.unavailable')}
+                            </button>
+                          ) : (
+                            (row.sourceLabel ?? t('schedules.unavailable'))
+                          )}
                           <p class="mt-1 text-xs font-normal text-fg-muted">
                             {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
                               <>{factLabel('kind', row.sourceKind)} · </>
@@ -887,10 +898,12 @@ export function SessionSchedules({
   sessionId,
   readonly,
   inline,
+  onMatter,
 }: {
   sessionId: string | null;
   readonly?: boolean;
   inline?: boolean;
+  onMatter?: (matterId: string) => void;
 }) {
   return sessionId ? (
     <ScheduleStrip
@@ -898,6 +911,7 @@ export function SessionSchedules({
       sessionId={sessionId}
       readonly={readonly}
       inline={inline}
+      onMatter={onMatter}
     />
   ) : null;
 }

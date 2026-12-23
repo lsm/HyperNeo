@@ -77186,13 +77186,9 @@
             "pattern": "^neo:[^:\\s]+$",
             "type": "string"
           },
-          "taskReport": {
-            "enum": [
-              "always",
-              "errors",
-              "silent"
-            ],
-            "type": "string"
+          "task": {
+            "const": true,
+            "type": "boolean"
           },
           "timezone": {
             "examples": [
@@ -77350,14 +77346,14 @@
                   "evidence": {
                     "enum": [
                       "notification_recorded",
-                      "session_result"
+                      "todo_created"
                     ],
                     "type": "string"
                   },
                   "executor": {
                     "enum": [
                       "daemon",
-                      "session"
+                      "todo"
                     ],
                     "type": "string"
                   },
@@ -77381,24 +77377,15 @@
                     "type": "string"
                   },
                   "reporting": {
-                    "enum": [
-                      "conversation",
-                      "always",
-                      "errors",
-                      "silent"
-                    ],
+                    "const": "conversation",
                     "type": "string"
                   },
                   "requestId": {
                     "type": "string"
                   },
-                  "taskReport": {
-                    "enum": [
-                      "always",
-                      "errors",
-                      "silent"
-                    ],
-                    "type": "string"
+                  "task": {
+                    "const": true,
+                    "type": "boolean"
                   },
                   "timezone": {
                     "examples": [
@@ -77421,7 +77408,6 @@
                   "action",
                   "executor",
                   "evidence",
-                  "reporting",
                   "requestId",
                   "previewAt",
                   "dates",
@@ -77635,14 +77621,14 @@
               "evidence": {
                 "enum": [
                   "notification_recorded",
-                  "session_result"
+                  "todo_created"
                 ],
                 "type": "string"
               },
               "executor": {
                 "enum": [
                   "daemon",
-                  "session"
+                  "todo"
                 ],
                 "type": "string"
               },
@@ -77668,12 +77654,7 @@
                 "type": "string"
               },
               "reporting": {
-                "enum": [
-                  "conversation",
-                  "always",
-                  "errors",
-                  "silent"
-                ],
+                "const": "conversation",
                 "type": "string"
               },
               "requestId": {
@@ -77681,13 +77662,9 @@
                 "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                 "type": "string"
               },
-              "taskReport": {
-                "enum": [
-                  "always",
-                  "errors",
-                  "silent"
-                ],
-                "type": "string"
+              "task": {
+                "const": true,
+                "type": "boolean"
               },
               "timezone": {
                 "examples": [
@@ -77710,7 +77687,6 @@
               "action",
               "executor",
               "evidence",
-              "reporting",
               "requestId",
               "previewAt",
               "dates",

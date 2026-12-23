@@ -1,21 +1,9 @@
 # Scheduled work
 
-Scheduled answers three questions.
+Scheduled has two actions. A reminder posts its text in the owning chat without running a model. A scheduled task creates an ordinary Todo with the approved instructions each time it fires.
 
-- **When?** Use the existing schedule clock. The web form offers once or daily in the local time zone. The scheduler also supports intervals and calendar rules.
-- **What?** A reminder writes its text to the owning chat without running a model. A task sends the approved instructions to a fresh worker conversation for that occurrence. Ordinary work runs there. Use the existing escalation path when coordination or a decision needs Neo.
-- **When should I hear about it?** A reminder is itself a notification. For a task, choose every result, failures only or silent. These choices govern routine chat reports. They never grant permissions or suppress required approvals.
+Only the local human can approve a scheduled task. The existing preview shows the instructions, dates and time zone. Saving the preview creates one Matter for the schedule. Each occurrence adds a Todo to that Matter. The existing Todo flow selects the model and effort, dispatches the worker, handles provider limits and sends work notifications. The worker response records a result, not independent verification of an external outcome.
 
-## One flow
+The scheduler owns cadence, missed occurrences and job claims. It checks the owner and claim again when the Todo is written. The Todo ID derives from the schedule ID and due time. The Todo and run record commit together, so retries cannot create a duplicate. Existing scheduled tasks get their Matter at the next occurrence. Already opened sessions stay in their original history.
 
-In Scheduled, choose New reminder or task. Leave the task option off for a reminder. Turn it on to see the notification choice and model-use notice. Review the instructions, dates, time zone and reporting choice before confirming. Only a local human can authorize a task, even once. Keep the existing signed preview and recurring confirmation.
-
-Use the same owner list, pause, resume, end and history controls. Editing and sending early remain direct-reminder actions. To change an authorized task, end it and confirm a replacement. Ending stops future occurrences and preserves history.
-
-## Boundaries
-
-The existing scheduler owns timing, missed occurrences and job claims. Recheck the owner and job claim at handoff. Use a stable session identity per due time. Run the task in the owning conversation’s workspace, or the configured workspace root if the conversation has no workspace. If the selected workspace is unavailable, mark the run failed. Create the session, queue the ordinary mailbox message and advance the schedule in the same transaction. Delivery means the work was handed off.
-
-The normal session owns execution, permissions and recovery. A terminal session result or failure updates that occurrence once. Report to the original conversation only if it is still current. An older result cannot overwrite the latest summary. A completed turn does not independently verify an external outcome.
-
-Reuse the existing queue, sessions, run history and chat publications. Scheduled has no separate task list, evidence checks, model router or retry policy.
+In Scheduled, open a task's Matter to see its Todos and open their conversations. Pause or end the schedule to stop future occurrences. Existing Todos keep their normal controls and history. To change the approved instructions, end the schedule and confirm a replacement. Editing and sending early stay available for direct reminders.

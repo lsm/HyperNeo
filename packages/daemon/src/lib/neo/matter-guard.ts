@@ -16,6 +16,7 @@ type MatterLookups = {
 
 function changerOf(caller: OperationCaller): MatterChanger | null {
   if (isNeoHelper(caller)) return { by: 'helper', sessionId: caller.cloneSessionId! };
+  if (caller.source === 'internal' && caller.scheduledTodo) return { by: 'neo' };
   if (caller.source === 'mcp' && caller.role === 'neo')
     return { by: caller.cloneSessionId ? 'human' : 'neo' };
   return isLocalUser(caller) && (!caller.device || caller.device.kind === 'human')

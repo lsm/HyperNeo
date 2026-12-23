@@ -1,3 +1,4 @@
+import { SessionRepository } from './session-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
@@ -15,25 +16,13 @@ import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { markActivity, reminderOwner } from './activity-marks-worker.ts';
+import { reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { sessionScheduleProgressReads } from './session-schedule-progress-worker.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
-import { enqueueMailboxEntry } from '../../lib/mailbox/enqueue.ts';
-import { createMailboxEntry } from '../../lib/mailbox/entry.ts';
-import { SDKMessageRepository } from './sdk-message-repository.ts';
-import type { Session } from '@hyperneo/shared';
-import {
-  type ScheduledTaskClaim,
-  type SessionCreationOptions,
-  SessionRepository,
-} from './session-repository.ts';
-
-export class ScheduledTaskDispatchRefused extends Error {
-  constructor(readonly outcome: 'superseded' | 'target_gone') {
-    super(outcome);
-  }
-}
+import { type ScheduledTodoClaim, scheduledMatterId } from '../../lib/scheduler/scheduled-task.ts';
+import { NeoMatterRepository } from './neo-matter-repository.ts';
+import { openScheduledMatter } from './session-schedule-create-write.ts';
 
 const MAX_BACKOFF_MS = 28_800_000;
 
@@ -67,7 +56,6 @@ function nextRunAfter(
   return anchor + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
 }
 
-type TaskReport = { schedule: SessionSchedule; sessionId: string; reply: string | null };
 type Finish = {
   schedule: SessionSchedule;
   outcome: string;
@@ -162,12 +150,17 @@ export class SessionScheduleRunWriter {
     return startRun(this.schedules, id, job, now);
   }
 
-  dispatchTask(
-    { scheduleId, jobId, claimToken }: ScheduledTaskClaim,
-    sessionId: string,
-    now: number,
-    start?: { session: Session; options: SessionCreationOptions }
-  ) {
+  checkTask(
+    { scheduleId, jobId, claimToken }: ScheduledTodoClaim,
+    now: number
+  ):
+    | { outcome: 'superseded' | 'target_gone' }
+    | {
+        schedule: SessionSchedule;
+        owner: string;
+        note: string;
+        dueAt: number;
+      } {
     const schedule = this.schedules.get(scheduleId);
     if (
       !claimToken ||
@@ -179,135 +172,25 @@ export class SessionScheduleRunWriter {
     )
       return { outcome: 'superseded' } as const;
     const owner = new sessionScheduleProgressReads.Repository(this.db).directOwner();
-    if (!owner || reminderOwner(schedule) !== owner) {
-      this.skip(schedule, 'target_gone', jobId, claimToken, now);
+    const matter = new NeoMatterRepository(this.db).getMatter(scheduledMatterId(scheduleId));
+    if (
+      !owner ||
+      reminderOwner(schedule) !== owner ||
+      (matter && (matter.sessionId !== owner || matter.status !== 'open'))
+    )
       return { outcome: 'target_gone' } as const;
-    }
-    if (!start) {
-      if (!this.finish({ schedule, outcome: 'failed', digest: null, messageId: null, now }))
-        throw new Error('Scheduled task lost its claim');
-      this.publishTask({ schedule, sessionId, reply: null }, true);
-      return { outcome: 'failed' } as const;
-    }
-    const session = new SessionRepository(this.db, this.changes).createSessionWithToolDefaults(
-      start.session,
-      start.options
-    );
-    if ('rejected' in session) throw new Error(session.rejected);
-    const sent = enqueueMailboxEntry(
-      this.jobs,
-      createMailboxEntry({
-        to: { kind: 'session', sessionId },
-        origin: 'scheduled_task',
-        messageUuid: neoDerivedId(sessionId),
-        message: {
-          type: 'user',
-          message: { role: 'user', content: schedule.note },
-          parent_tool_use_id: null,
-          inputKind: 'task',
-        },
-      })
-    );
-    if (
-      sent.kind === 'rejected' ||
-      !this.finish({ schedule, outcome: 'fired', digest: null, messageId: sessionId, now })
-    )
-      throw new Error('Scheduled task lost its handoff');
-    return { outcome: 'fired', selection: session.selection } as const;
+    return { schedule, owner, note: schedule.note, dueAt: schedule.nextRunAt };
   }
 
-  unsettledTasks() {
-    const rows = this.db
-      .prepare(
-        "SELECT message_id FROM session_schedule_runs WHERE source_kind='scheduled_task' AND outcome='fired' AND message_id IS NOT NULL"
-      )
-      .all() as { message_id: string }[];
-    return rows.map((row) => row.message_id);
-  }
-
-  readonly reportTask = (superpipe({})('sessionSchedule.reportTask') as PipelineAPI)
-    .input(['sessionId', 'failed'])
-    .pipe(
-      (sessionId: string) => this.schedules.get(sessionId.split(':')[1]),
-      'sessionId',
-      'schedule'
-    )
-    .pipe(
-      (sessionId: string, failed: boolean, schedule: SessionSchedule | null) => {
-        if (schedule?.sourceKind !== 'scheduled_task') return { reason: null };
-        const messages = new SDKMessageRepository(this.db);
-        const terminal = this.db
-          .prepare(`SELECT sdk_uuid FROM sdk_messages WHERE session_id=? AND message_type='result'
-        AND parent_tool_use_id IS NULL AND is_terminal=1 AND COALESCE(internal_compaction_turn,0)=0
-        AND COALESCE(recovery_intercepted,0)=0
-        ORDER BY rowid LIMIT 1`)
-          .get(sessionId) as { sdk_uuid: string } | null;
-        const result = terminal && messages.getMessageByUuid(sessionId, terminal.sdk_uuid);
-        failed =
-          !result &&
-          (failed ||
-            !!messages.getMessageByStatusAndUuid(sessionId, 'failed', neoDerivedId(sessionId)));
-        if (!failed && result?.type !== 'result') return { reason: null };
-        const reply =
-          !failed && result?.type === 'result' && result.subtype === 'success' && !result.is_error
-            ? result.result.trim().slice(0, 1500)
-            : null;
-        return { value: { schedule, sessionId, reply } };
-      },
-      ['sessionId', 'failed', 'schedule'],
-      'result:report'
-    )
-    .pipe(
-      ({ schedule, sessionId, reply }: TaskReport) =>
-        this.settleTask(schedule, sessionId, reply !== null)
-          ? { value: { schedule, sessionId, reply } }
-          : { reason: null },
-      'report',
-      'result:report'
-    )
-    .pipe((report: TaskReport) => this.publishTask(report), 'report', 'report')
-    .end('report') as (sessionId: string, failed: boolean) => string | null | undefined;
-
-  private settleTask(schedule: SessionSchedule, sessionId: string, ok: boolean) {
-    const id = schedule.id;
-    const outcome = ok ? 'completed' : 'failed';
-    if (
-      !this.db
-        .prepare(
-          "UPDATE session_schedule_runs SET outcome=? WHERE schedule_id=? AND message_id=? AND outcome='fired' AND source_kind='scheduled_task'"
-        )
-        .run(outcome, id, sessionId).changes
-    )
-      return false;
-    this.db
-      .prepare('UPDATE session_schedules SET last_outcome=? WHERE id=? AND last_message_id=?')
-      .run(outcome, id, sessionId);
-    markActivity(this.db, { kind: 'schedule', key: id, schedule, at: Date.now() });
-    this.changes?.notifyChange('activity_marks');
-    return true;
-  }
-
-  private publishTask({ schedule, sessionId, reply }: TaskReport, startFailed = false) {
-    const ok = reply !== null;
-    const [, , policy] = JSON.parse(schedule.sourceId);
-    const conversationId = new NeoRepository(this.db).readConversationId();
-    if (
-      !conversationId ||
-      reminderOwner(schedule) !== 'neo:' + conversationId ||
-      !(policy === 'always' || (policy === 'errors' && !ok))
-    )
-      return;
-    const text = ok ? reply || 'Scheduled task completed.' : 'Scheduled task failed.';
-    const receipt = new NeoPublicationRepository(this.db).append({
-      conversationId,
-      publicationId: neoDerivedId(sessionId + ':report'),
-      session: startFailed ? undefined : sessionId,
-      verbatim: true,
-      fullText: schedule.note?.split('\n')[0].slice(0, 100) + '\n' + text,
-      links: [],
-    });
-    if (!receipt.accepted) throw new Error(receipt.reason);
-    return conversationId;
+  prepareTask(claim: ScheduledTodoClaim, now: number) {
+    const ready = this.checkTask(claim, now);
+    if ('outcome' in ready) return ready;
+    openScheduledMatter(this.db, this.changes, ready.schedule, ready.owner, ready.note);
+    return {
+      owner: ready.owner,
+      note: ready.note,
+      folder: new SessionRepository(this.db).getSession(ready.owner)?.workspacePath?.trim(),
+    };
   }
 
   notify(id: string, jobId: string, claimToken: string | null, now: number) {
@@ -501,9 +384,7 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'finish',
     'progress',
     'remove',
-    'dispatchTask',
-    'reportTask',
-    'unsettledTasks',
+    'prepareTask',
     'notify',
     'runNow',
     'pause',

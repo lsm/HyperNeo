@@ -1,11 +1,11 @@
+import { hostname } from 'node:os';
+import { invokeOperation } from '../operations/invoke.ts';
+import type { OperationRegistryProvider } from '../operations/registry.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import type { ScheduledTaskClaim } from '../../storage/repositories/session-repository.ts';
+import { planScheduledTodo } from './scheduled-task.ts';
 import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
-import {
-  ScheduledTaskDispatchRefused,
-  sessionScheduleRunWrites,
-} from '../../storage/repositories/session-schedule-run-write.ts';
+import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import type { Job } from '../../storage/repositories/job-queue-repository.ts';
 import type { SessionSchedule } from '../../storage/repositories/session-schedule-repository.ts';
 import type { WorkRef, WorkStatus } from '../drivers/types.ts';
@@ -15,12 +15,8 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
-  openTask?(
-    sessionId: string,
-    title: string,
-    ownerSessionId: string,
-    claim: ScheduledTaskClaim
-  ): Promise<void>;
+  operations?: OperationRegistryProvider;
+  workspaceRoot?: string;
   notified?(conversationId: string): void;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
@@ -90,34 +86,40 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     .pipe(
       async (schedule: SessionSchedule, job: Job): Promise<Gate<SessionSchedule>> => {
         if (schedule.sourceKind === 'scheduled_task') {
-          const gateway = gatewayFor(scheduler.db);
-          const owner = await gateway.call(sessionScheduleProgressReads, 'directOwner');
-          if (!owner || owner !== schedule.createdBySession)
-            return skipRun(job, schedule, 'target_gone');
-          const id = ['scheduled', schedule.id, schedule.nextRunAt].join(':');
-          if (!deps.openTask) throw new Error('Scheduled sessions unavailable');
+          if (!job.claimToken) return { reason: { outcome: 'superseded' } };
           const claim = { scheduleId: schedule.id, jobId: job.id, claimToken: job.claimToken };
+          const ready = await gatewayFor(scheduler.db).call(
+            sessionScheduleRunWrites,
+            'prepareTask',
+            claim,
+            Date.now()
+          );
+          if ('outcome' in ready)
+            return ready.outcome === 'target_gone'
+              ? skipRun(job, schedule, ready.outcome)
+              : { reason: { outcome: 'superseded' } };
           try {
-            await deps.openTask(
-              id,
-              schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task',
-              owner,
-              claim
+            if (!deps.operations) throw new Error('Todo admission is unavailable');
+            const folder = ready.folder || deps.workspaceRoot?.trim();
+            const result = await invokeOperation(
+              deps.operations(),
+              'neo.todo.add',
+              planScheduledTodo(
+                schedule.id,
+                ready.note,
+                folder ? { machine: hostname(), folder, name: folder } : undefined
+              ),
+              { source: 'internal', role: 'neo', sessionId: ready.owner, scheduledTodo: claim }
             );
-            return { reason: { outcome: 'fired' } };
+            if (result.kind !== 'completed') throw new Error(result.message);
+            const receipt = result.value as { ok: boolean; reason?: string };
+            if (receipt.ok) return { reason: { outcome: 'fired' } };
+            if (receipt.reason === 'target_gone') return skipRun(job, schedule, receipt.reason);
+            if (receipt.reason === 'superseded') return { reason: { outcome: receipt.reason } };
+            throw new Error(receipt.reason ?? 'Todo admission failed');
           } catch (error) {
-            if (error instanceof ScheduledTaskDispatchRefused)
-              return { reason: { outcome: error.outcome } };
             if (job.retryCount < job.maxRetries) throw error;
-            const { outcome } = await gateway.call(
-              sessionScheduleRunWrites,
-              'dispatchTask',
-              claim,
-              id,
-              Date.now()
-            );
-            if (outcome === 'failed') deps.notified?.(owner.slice(4));
-            return { reason: { outcome } };
+            return skipRun(job, schedule, 'failed');
           }
         }
         if (schedule.sourceKind !== 'direct_reminder') return { value: schedule };
