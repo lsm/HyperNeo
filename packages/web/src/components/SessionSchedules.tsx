@@ -59,13 +59,16 @@ function everyText(ms: number) {
     return minutes === 60 ? t('schedules.hourly') : t('schedules.everyHours', { n: minutes / 60 });
   return t('schedules.every', { minutes });
 }
+function calendarClock(cron: string) {
+  const clock = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|1-5)$/.exec(cron.trim());
+  return clock && Number(clock[1]) <= 59 && Number(clock[2]) <= 23 ? clock : null;
+}
 function cadenceText(row: SessionScheduleView) {
   if (row.cadence.kind === 'once' && row.cadence.at === row.nextRunAt) return t('schedules.once');
   if (row.cadence.kind === 'cron') {
     const { cron, timezone } = row.cadence;
-    const clock = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|1-5)$/.exec(cron.trim());
-    if (!clock || Number(clock[1]) > 59 || Number(clock[2]) > 23)
-      return t('schedules.custom') + ' · ' + timezone;
+    const clock = calendarClock(cron);
+    if (!clock) return t('schedules.custom') + ' · ' + timezone;
     const time = new Date(Date.UTC(2000, 0, 1, Number(clock[2]), Number(clock[1])));
     const display = formatDate(time, { hour: 'numeric', minute: '2-digit', timeZone: 'UTC' });
     const days = clock[3] === '*' ? t('schedules.daily') : t('schedules.weekdays');
@@ -607,6 +610,11 @@ function ScheduleStrip({
                           row.note !== row.sourceLabel && (
                             <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
                           )}
+                        {row.cadence.kind === 'cron' && !calendarClock(row.cadence.cron) && (
+                          <code class="block break-all text-xs text-fg-muted">
+                            {row.cadence.cron}
+                          </code>
+                        )}
                         {owned && !readonly && !targetOnly && sessionId.startsWith('neo:') && (
                           <ReminderForm
                             key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}

@@ -913,30 +913,33 @@ describe('SessionSchedules', () => {
     expect(screen.getByRole('button', { name: '暂停', hidden: true })).toBeTruthy();
   });
   it.each([
-    ['05 9 * * *', 'Daily 9:05 AM'],
-    ['15 17 * * 1-5', 'Mon–Fri 5:15 PM'],
-    ['0 9 * * 1,3', 'Custom schedule'],
-    ['0 24 * * *', 'Custom schedule'],
-  ])('shows a readable calendar label for %s without the raw rule', async (cron, label) => {
-    rows = [{ ...row, cadence: { kind: 'cron', cron, timezone: 'Asia/Tokyo' } }];
-    render(<SessionSchedules sessionId="root" inline />);
-    await screen.findByText('Ship guide');
-    expect(document.body.textContent).toContain(label + ' · Asia/Tokyo');
-    const local = new Intl.DateTimeFormat('en', {
-      month: 'short',
-      day: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZoneName: 'short',
-    });
-    expect(screen.getByText(local.format(row.nextRunAt!))).toBeTruthy();
-    expect(screen.getByText(local.format(row.lastRunAt!))).toBeTruthy();
-    expect(document.body.textContent).not.toContain(cron);
-    const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
-    fireEvent.click(details);
-    await screen.findByRole('region', { name: 'Run history' });
-    expect(document.body.textContent).not.toContain(cron);
-  });
+    ['05 9 * * *', 'Daily 9:05 AM', false],
+    ['15 17 * * 1-5', 'Mon–Fri 5:15 PM', false],
+    ['0 9 * * 1,3', 'Custom schedule', true],
+    ['0 24 * * *', 'Custom schedule', true],
+  ])(
+    'shows the raw rule for %s only when the calendar label is generic',
+    async (cron, label, custom) => {
+      rows = [{ ...row, cadence: { kind: 'cron', cron, timezone: 'Asia/Tokyo' } }];
+      render(<SessionSchedules sessionId="root" inline />);
+      await screen.findByText('Ship guide');
+      expect(document.body.textContent).toContain(label + ' · Asia/Tokyo');
+      const local = new Intl.DateTimeFormat('en', {
+        month: 'short',
+        day: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        timeZoneName: 'short',
+      });
+      expect(screen.getByText(local.format(row.nextRunAt!))).toBeTruthy();
+      expect(screen.getByText(local.format(row.lastRunAt!))).toBeTruthy();
+      expect(document.body.textContent).not.toContain(cron);
+      const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
+      fireEvent.click(details);
+      await screen.findByRole('region', { name: 'Run history' });
+      expect(screen.queryByText(cron)?.textContent ?? null).toBe(custom ? cron : null);
+    }
+  );
 
   it('builds date formatters once for a long list instead of once per row', async () => {
     rows = Array.from({ length: 200 }, (_, index) => ({
