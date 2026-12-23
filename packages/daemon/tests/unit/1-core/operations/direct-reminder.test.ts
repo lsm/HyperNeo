@@ -21,7 +21,10 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository';
-import { sessionScheduleRunWrites } from '../../../../src/storage/repositories/session-schedule-run-write';
+import {
+  SessionScheduleRunWriter,
+  sessionScheduleRunWrites,
+} from '../../../../src/storage/repositories/session-schedule-run-write';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
@@ -354,7 +357,14 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     const updated = scheduler.repo.get(schedule.id)!;
     const tomorrow = Date.parse('2024-11-04T06:00Z');
     expect(updated.nextRunAt).toBe(tomorrow);
-    expect(scheduler.resume(scheduler.pause(updated)!, start + 2100000)?.nextRunAt).toBe(tomorrow);
+    const writer = new SessionScheduleRunWriter(db);
+    const paused = writer.pause(updated)!;
+    const clock = spyOn(Date, 'now').mockReturnValue(start + 2100000);
+    try {
+      expect(writer.resume(paused, null)).toMatchObject({ status: 'active', nextRunAt: tomorrow });
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   test('createSessionScheduleFire posts without waking a worker and signals only after commit', async () => {
