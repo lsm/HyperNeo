@@ -799,6 +799,40 @@ describe('neo.preferences.set', () => {
     expect(db.getGlobalSettings().neo?.preferences).toMatchObject({ fallbacks: [] });
   });
 
+  test.each(['neo.preferences.set', 'neo.front.model.set'])(
+    '%s removes a fallback while other saved models are gone, but adds or promotes no gone model',
+    async (name) => {
+      const entry = (model: string, provider: string) => ({
+        model,
+        provider,
+        thinkingLevel: 'off' as const,
+      });
+      const old = entry('claude-opus-5-5', 'anthropic');
+      const older = entry('claude-sonnet-5-5', 'anthropic');
+      const live = entry(flash.id, flash.provider);
+      const gone = [old, older].map((item) => ({ ...opus, id: item.model }));
+      setModelsCache(new Map([['global', [flash, ...gone]]]));
+      await invoke(name, { ...old, fallbacks: [older, live] });
+      setModelsCache(new Map([['global', [flash]]]));
+      const save = (input: unknown) => invoke(name, input);
+      const refused = { value: { ok: false, reason: expect.stringContaining('invalid_model') } };
+
+      expect(await save({ ...older, fallbacks: [live] })).toMatchObject(refused);
+      expect(await save({ ...old, fallbacks: [entry('never-saved', 'anthropic')] })).toMatchObject(
+        refused
+      );
+      expect(await save({ ...old, fallbacks: [older] })).toMatchObject({
+        value: { ok: true, preferences: { ...old, fallbacks: [older] } },
+      });
+      expect(await save({ ...live, fallbacks: [old] })).toMatchObject({
+        value: { ok: true, preferences: { ...live, fallbacks: [old] } },
+      });
+      expect(await save({ ...live, fallbacks: [] })).toMatchObject({
+        value: { ok: true, preferences: { ...live, fallbacks: [] } },
+      });
+    }
+  );
+
   test('a new Neo session starts on the preference, thinking included', async () => {
     await invoke('neo.preferences.set', {
       model: 'claude-opus',

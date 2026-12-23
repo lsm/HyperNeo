@@ -46,12 +46,17 @@ const PreferenceResult = z.union([
 
 export function requireNeoPreferenceModel(
   input: z.infer<typeof PreferenceInput>,
-  catalog: { models: readonly ModelInfo[] }
+  catalog: { models: readonly ModelInfo[]; saved?: NeoModelPreference }
 ): Gate<NeoModelPreference> {
   const entries = [];
-  for (const entry of [input, ...(input.fallbacks ?? [])]) {
+  const { saved } = catalog;
+  for (const [index, entry] of [input, ...(input.fallbacks ?? [])].entries()) {
     const model = findSameModel(catalog.models, entry);
-    if (!model)
+    const kept = saved && (index === 0 ? [saved] : [saved, ...(saved.fallbacks ?? [])]);
+    if (
+      !model &&
+      !kept?.some((item) => item.model === entry.model && item.provider === entry.provider)
+    )
       return {
         reason: {
           ok: false,
@@ -69,8 +74,8 @@ export function requireNeoPreferenceModel(
         },
       };
     entries.push({
-      model: model.alias === entry.model ? model.id : entry.model,
-      provider: model.provider,
+      model: model?.alias === entry.model ? model.id : entry.model,
+      provider: entry.provider,
       thinkingLevel,
       ...(entry.compaction && { compaction: entry.compaction }),
     });
@@ -175,7 +180,14 @@ export function createNeoPreferenceOperation(service: NeoService) {
   const set = (superpipe({})('neo.preferences.set') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(requireLocalUser, 'caller', 'result:admission')
-    .pipe(() => ({ models: getAvailableModels('global') }), 'input', 'catalog')
+    .pipe(
+      () => ({
+        models: getAvailableModels('global'),
+        saved: service.db.getGlobalSettings().neo?.preferences,
+      }),
+      'admission',
+      'catalog'
+    )
     .pipe(requireNeoPreferenceModel, ['input', 'catalog'], 'result:admission')
     .pipe(
       async (input: NeoModelPreference) => {
