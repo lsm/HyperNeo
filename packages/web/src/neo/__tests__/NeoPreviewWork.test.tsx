@@ -14,7 +14,6 @@ import { testAskEntry, testTodo } from './neo-test-views.ts';
 
 const { useNeoMock, request } = vi.hoisted(() => ({ useNeoMock: vi.fn(), request: vi.fn() }));
 vi.mock('../useNeo.ts', () => ({ useNeo: useNeoMock }));
-vi.mock('../NeoGoals.tsx', () => ({ NeoGoals: () => null }));
 vi.mock('../NeoConversation.tsx', () => ({ NeoConversation: () => <p>Conversation ready</p> }));
 vi.mock('../NeoComposer.tsx', () => ({
   NeoComposer: (props: { draft: string; onDraft: (text: string) => void }) => (

@@ -5,7 +5,6 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import type { NeoSnapshot } from '@hyperneo/shared/types/neo-snapshot';
 import { NeoPublicConversation } from '../NeoPublicConversation.tsx';
 import type { NeoPublicEntry } from '../public-conversation.ts';
-vi.mock('../NeoGoals.tsx', () => ({ NeoGoals: () => null }));
 import { signal } from '@preact/signals';
 import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/preact';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -77,6 +76,86 @@ afterEach(() => {
 });
 
 const root = 'neo:550e8400-e29b-41d4-a716-446655440000';
+
+describe('NeoLive goals', () => {
+  const asks = (container: Element) =>
+    [...container.querySelectorAll('[data-ask]')].map((node) => node.getAttribute('data-ask'));
+  const goal = (id: string, state: 'todo' | 'waiting' | 'done') => {
+    const entry = testAskEntry(id, `Goal ${id}`, { state });
+    entry.ask.doneWhen = `${id} target`;
+    return entry;
+  };
+
+  it('lists goals in their own tab and in the Inbox only when they need the human', () => {
+    locale.value = 'en';
+    const { model, container } = mount();
+    act(() => {
+      model.value = {
+        ...model.value,
+        snapshot: {
+          ...model.value.snapshot,
+          todoAsks: [
+            goal('ended', 'done'),
+            goal('moving', 'todo'),
+            goal('asking', 'waiting'),
+            testAskEntry('plain', 'Plain matter'),
+          ],
+        },
+      };
+    });
+    expect(asks(container)).toEqual(['asking', 'plain']);
+    fireEvent.click(screen.getByRole('button', { name: 'Goals' }));
+    expect(asks(container)).toEqual(['asking', 'moving', 'ended']);
+    expect(screen.getByText('moving target')).toBeTruthy();
+  });
+
+  it('keeps the steps of a goal that moves on its own out of the Inbox queue', () => {
+    locale.value = 'en';
+    const { model, container } = mount(true, true);
+    const step = (askId: string) => ({
+      askId,
+      todoId: `${askId}-step`,
+      title: `Step of ${askId}`,
+      owner: 'worker' as const,
+      step: 'working' as const,
+    });
+    const city = {
+      step: 'you' as const,
+      askId: 'asking',
+      questionId: 'city',
+      text: 'Which city?',
+      todos: [],
+    };
+    act(() => {
+      model.value = {
+        ...model.value,
+        snapshot: {
+          ...model.value.snapshot,
+          todoAsks: [
+            goal('moving', 'todo'),
+            goal('asking', 'waiting'),
+            testAskEntry('plain', 'Plain matter'),
+          ],
+          ...({
+            humanQueue: { counts: {}, items: [step('moving'), step('plain'), city] },
+          } satisfies Partial<NeoSnapshot>),
+        },
+      };
+    });
+    const state = (key: string) =>
+      container.querySelector(`[data-queue-state="${key}"]`)?.textContent;
+    expect(state('you')).toBe('Waiting on you 1');
+    expect(state('working')).toBe('Working 1');
+  });
+
+  it('returns to the chat box for a new goal', async () => {
+    locale.value = 'en';
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Goals' }));
+    fireEvent.click(screen.getByRole('button', { name: '+ New goal' }));
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText('Draft')));
+  });
+});
 
 describe('Work search input and retry', () => {
   it.each(['open', 'answered', 'retired'] as const)(
