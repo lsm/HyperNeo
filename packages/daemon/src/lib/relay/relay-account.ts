@@ -8,11 +8,13 @@ const account = z.object({
   accessToken: z.string().min(1).regex(/^\S+$/),
   expiresAt: z.number(),
 });
-export const relayAccountToken = z.object({
-  access_token: z.string().min(1).regex(/^\S+$/),
-  expires_in: z.number().int().positive().max(2_147_483),
-  token_type: z.literal('Bearer'),
-});
+export const relayAccountToken = z
+  .object({
+    access_token: z.string().min(1).regex(/^\S+$/),
+    expires_in: z.number().int().positive().max(2_147_483),
+    token_type: z.literal('Bearer'),
+  })
+  .transform((token) => ({ ...token, expiresAt: Date.now() + token.expires_in * 1000 }));
 
 export function saveRelayAccountToken(
   directory: string,
@@ -25,7 +27,7 @@ export function saveRelayAccountToken(
     {
       origin: origin.origin,
       accessToken: token.access_token,
-      expiresAt: Date.now() + token.expires_in * 1000,
+      expiresAt: token.expiresAt,
     },
     beginCommit
   );
