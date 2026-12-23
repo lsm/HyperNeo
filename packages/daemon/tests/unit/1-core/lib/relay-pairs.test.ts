@@ -212,25 +212,52 @@ describe('startRelayPairs', () => {
     expect(relay.reports).toEqual([]);
   });
 
-  it('unlinks an approved device when its new pair expires during the save', async () => {
+  function approveDevice() {
     const db = database.getDatabase();
     db.exec(`INSERT INTO paired_devices (id, name, kind, secret_hash, created_at)
       VALUES ('phone', 'Phone', 'human', 'hash', 1)`);
-    const linked = () =>
-      db.prepare("SELECT relay_credential_id AS id FROM paired_devices WHERE id = 'phone'").get();
+    const device = db.prepare(
+      "SELECT relay_credential_id AS id FROM paired_devices WHERE id = 'phone'"
+    );
+    const revoked = db.prepare('SELECT peer_id AS id FROM relay_revocations');
+    const list = (statement: typeof device) =>
+      (statement.all() as { id: string }[]).map((row) => row.id);
+    return { linked: () => list(device)[0], revoked: () => list(revoked) };
+  }
+
+  async function replacePair(pairs: ReturnType<typeof startRelayPairs>) {
     const invitation = {
       credential: randomBytes(32).toString('hex'),
       psk: randomBytes(32).toString('hex'),
     };
     const target = { deviceId: 'phone' };
     await database.gateway.run(recordRelayQr, { host, now: now(), target, ...invitation });
-    await connected(startRelayPairs(options()));
-    await invitations[0].onPaired(redeem(invitation.credential));
-    expect(linked()).toEqual({ id: invitation.credential });
-    invitations[0].onFailed('expired');
-    await vi.waitFor(() => expect(linked()).toEqual({ id: null }));
-    expect(await live()).toEqual([]);
-    expect(sessions).toEqual([]);
+    pairs.invite({ ...invitation, deviceInvitation: true });
+    const pair = redeem(invitation.credential);
+    await invitations.at(-1)!.onPaired(pair);
+    return { ...invitation, peerId: pair.record.subarray(64, 96).toString('hex') };
+  }
+
+  async function linkedDevice(pairs: ReturnType<typeof startRelayPairs>) {
+    const device = approveDevice();
+    const first = await replacePair(pairs);
+    await vi.waitFor(() => expect(sessions).toHaveLength(1));
+    sessions[0].onRestart();
+    await vi.waitFor(() => expect(device.linked()).toBe(first.credential));
+    return { ...device, first };
+  }
+
+  const credentials = async () => (await live()).map((join) => join.credential_id);
+
+  it('keeps the previous pair of a device when its new pair expires during the save', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    const { linked, revoked, first } = await linkedDevice(pairs);
+    await replacePair(pairs);
+    invitations[1].onFailed('expired');
+    await vi.waitFor(async () => expect(await credentials()).toEqual([first.credential]));
+    expect(linked()).toBe(first.credential);
+    expect(revoked()).toEqual([]);
+    expect(sessions).toHaveLength(1);
   });
 
   it('opens saved pairs and waiting invitations after a restart', async () => {
