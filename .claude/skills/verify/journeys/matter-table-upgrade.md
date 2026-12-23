@@ -15,8 +15,7 @@ attached and standalone questions, an input binding and a worker start record.
 The upgraded daemon reads the matter through the matter RPC. All five renamed
 columns retain their references, foreign-key checks pass, and the same
 search index attributes the matter to the historical `'ask'` source. Changing
-its title updates search and re-arms a backed-off reminder through the actual
-matter table subscription. Restart keeps the new title and search hit.
+its title updates search. Restart keeps the new title and search hit.
 
 The helper restores the original checkout and checks that each listener closes.
 The wrapper retains the RPC observations and stdout, then removes the synthetic

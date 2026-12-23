@@ -5,9 +5,11 @@ import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
 import {
   readRelayAccount,
+  relayAccountToken,
   relayClientId,
   relayOrigin,
   saveRelayAccount,
+  saveRelayAccountToken,
 } from '../../../../src/lib/relay/relay-account.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -55,6 +57,27 @@ it('uses only an unexpired account for the configured Relay origin', async () =>
     await saveRelayAccount(directory, { ...stored, expiresAt: 0 });
     await expect(readRelayAccount(directory, origin)).rejects.toThrow('Sign in to Relay');
   } finally {
+    await rm(directory, { recursive: true });
+  }
+});
+
+it('counts the token lifetime from when it was received, not when it was saved', async () => {
+  const directory = await mkdtemp(join(tmpdir(), 'relay-account-'));
+  const origin = new URL('https://relay.example');
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    const token = relayAccountToken.parse({
+      access_token: randomUUID(),
+      token_type: 'Bearer',
+      expires_in: 60,
+    });
+    vi.setSystemTime(Date.now() + 5_000);
+    await saveRelayAccountToken(directory, origin, token);
+    await expect(readRelayAccount(directory, origin)).resolves.toBe(token.access_token);
+    vi.setSystemTime(Date.now() + 56_000);
+    await expect(readRelayAccount(directory, origin)).rejects.toThrow('Sign in to Relay');
+  } finally {
+    vi.useRealTimers();
     await rm(directory, { recursive: true });
   }
 });

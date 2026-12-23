@@ -206,7 +206,6 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         !task.writer.finish({
           schedule: task.schedule,
           outcome: 'fired',
-          digest: null,
           messageId: todo.id,
           now: input.now,
         })

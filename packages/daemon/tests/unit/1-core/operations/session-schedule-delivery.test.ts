@@ -33,7 +33,6 @@ describe('createScheduleDelivery', () => {
       sourceKind: 'reminder',
       sourceId: 'release',
       note: 'Check release',
-      nudgeEvery: 1,
       cadence: { kind: 'every', everyMs: 60000 },
       createdBySession: null,
     });
@@ -70,7 +69,6 @@ describe('createScheduleDelivery', () => {
       sourceKind: 'reminder',
       sourceId: 'release',
       note: 'Check release',
-      nudgeEvery: 1,
       cadence: { kind: 'every', everyMs: 60000 },
       createdBySession: null,
     });
@@ -116,7 +114,6 @@ describe('Neo schedule target lifecycle', () => {
         sourceKind: 'reminder',
         sourceId: 'neo-check',
         note: 'Check the goal',
-        nudgeEvery: 1,
         cadence: { kind: 'every', everyMs: 60000 },
         createdBySession: null,
       },
@@ -184,7 +181,6 @@ describe('Neo schedule target lifecycle', () => {
     expect(next).toMatchObject({
       status: 'active',
       lastOutcome: 'skipped_busy',
-      dueCount: 0,
       pendingJobId: expect.any(String),
     });
     expect(mail()).toEqual([]);
@@ -196,7 +192,6 @@ describe('Neo schedule target lifecycle', () => {
       expect(scheduler.repo.get(row.id)).toMatchObject({
         status: 'active',
         lastOutcome: 'fired',
-        dueCount: 0,
       });
       expect(mail()).toHaveLength(1);
     } finally {
@@ -211,9 +206,8 @@ describe('Neo schedule target lifecycle', () => {
       kind: 'reminder',
       facts: async () => {
         await db.updateSession(target.id, { status: 'ended' });
-        return { digest: 'changed', summary: 'Check the goal' };
+        return { summary: 'Check the goal' };
       },
-      message: (_id, change) => change.summary,
     });
     await handler(db.getJobQueueRepo().getJob(row.pendingJobId!)!);
     expect(scheduler.repo.get(row.id)).toMatchObject({
@@ -234,7 +228,6 @@ describe('schedule target lifecycle and external delivery', () => {
         sourceKind: 'reminder',
         sourceId: 'release',
         note: 'Check release',
-        nudgeEvery: 1,
         cadence: { kind: 'every', everyMs: 60000 },
         createdBySession: null,
       },
@@ -387,7 +380,7 @@ describe('schedule target lifecycle and external delivery', () => {
     });
     await handler(job);
     const next = scheduler.repo.get(row.id)!;
-    expect(next).toMatchObject({ status: 'active', lastOutcome: 'skipped_busy', dueCount: 0 });
+    expect(next).toMatchObject({ status: 'active', lastOutcome: 'skipped_busy' });
     expect(next.nextRunAt).toBeGreaterThan(Date.now());
     expect(
       db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': row.target.id })
@@ -399,7 +392,6 @@ describe('schedule target lifecycle and external delivery', () => {
       expect(scheduler.repo.get(row.id)).toMatchObject({
         status: 'active',
         lastOutcome: 'fired',
-        dueCount: 0,
       });
       expect(
         db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': row.target.id })
@@ -414,9 +406,8 @@ describe('schedule target lifecycle and external delivery', () => {
       kind: 'reminder',
       facts: async () => {
         await db.updateSession('recipient', { status: 'archived' });
-        return { digest: 'reminder', summary: 'Check release' };
+        return { summary: 'Check release' };
       },
-      message: (_id, change) => change.summary,
     });
     const delivery = createScheduleDelivery(db, () => createOperationRegistry([]));
     await createSessionScheduleFire({
@@ -474,8 +465,6 @@ describe('schedule target lifecycle and external delivery', () => {
     expect(scheduler.repo.get(row.id)).toMatchObject({
       lastOutcome: 'skipped_delivery_unconfirmed',
       lastMessageId: messageId,
-      dueCount: 0,
-      factsDigest: null,
     });
   };
   test('a retry after an external send cannot deliver the same occurrence again or claim it fired', () =>
@@ -489,14 +478,12 @@ describe('schedule target lifecycle and external delivery', () => {
       sourceKind: 'reminder',
       sourceId: 'venue',
       note: 'Call the venue',
-      nudgeEvery: 1,
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
       kind: 'reminder',
-      facts: async () => ({ digest: 'venue', summary: 'Call the venue' }),
-      message: (_id, change) => change.summary,
+      facts: async () => ({ summary: 'Call the venue' }),
     });
     const accepted: string[] = [];
     let attempts = 0;
@@ -545,14 +532,12 @@ describe('schedule target lifecycle and external delivery', () => {
       sourceKind: 'reminder',
       sourceId: 'venue',
       note: 'Call the venue',
-      nudgeEvery: 1,
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
       kind: 'reminder',
-      facts: async () => ({ digest: 'venue', summary: 'Call the venue' }),
-      message: (_id, change) => change.summary,
+      facts: async () => ({ summary: 'Call the venue' }),
     });
     let attempts = 0;
     const registry = createOperationRegistry([
@@ -593,14 +578,12 @@ describe('schedule target lifecycle and external delivery', () => {
       sourceKind: 'reminder',
       sourceId: 'venue',
       note: 'Call the venue',
-      nudgeEvery: 1,
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
       kind: 'reminder',
-      facts: async () => ({ digest: 'venue', summary: 'Call the venue' }),
-      message: (_id, change) => change.summary,
+      facts: async () => ({ summary: 'Call the venue' }),
     });
     const receipt = { executionId: 'execution', inputId: 'input' };
     const sent: string[] = [];
@@ -656,8 +639,7 @@ describe('schedule target lifecycle and external delivery', () => {
       let sends = 0;
       scheduler.registerSource({
         kind: 'reminder',
-        facts: async () => ({ digest: 'reminder', summary: 'Check release' }),
-        message: (_id, change) => change.summary,
+        facts: async () => ({ summary: 'Check release' }),
       });
       const registry = createOperationRegistry([
         defineOperation({
@@ -680,17 +662,14 @@ describe('schedule target lifecycle and external delivery', () => {
       expect(result).toEqual({ outcome: 'fired' });
       expect(scheduler.repo.get(row.id)).toMatchObject({
         status: 'active',
-        factsDigest: 'reminder',
         lastOutcome: 'fired',
         pendingJobId: expect.any(String),
       });
-      for (let cadence = 0; cadence < 2; cadence++) {
-        const next = scheduler.repo.get(row.id)!;
-        expect(await handler(db.getJobQueueRepo().getJob(next.pendingJobId!)!)).toEqual({
-          outcome: 'skipped_unchanged',
-        });
-      }
-      expect(sends).toBe(1);
+      const next = scheduler.repo.get(row.id)!;
+      expect(await handler(db.getJobQueueRepo().getJob(next.pendingJobId!)!)).toEqual({
+        outcome: 'fired',
+      });
+      expect(sends).toBe(2);
     }
   );
 });
@@ -704,15 +683,13 @@ describe('a Codex thread whose status is unconfirmed', () => {
       sourceKind: 'reminder',
       sourceId: 'venue',
       note: 'Call the venue',
-      nudgeEvery: 1,
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
       kind: 'reminder',
       alwaysFire,
-      facts: async () => ({ digest: 'venue', summary: 'Call the venue' }),
-      message: (_id, change) => change.summary,
+      facts: async () => ({ summary: 'Call the venue' }),
     });
     const receipt = { executionId: 'execution', inputId: 'input' };
     const sent: string[] = [];

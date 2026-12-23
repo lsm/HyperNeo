@@ -18,15 +18,17 @@ import {
   recordRelayQr,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { getDataDir } from '../data-dir.ts';
+import { Logger } from '../logger.ts';
 import { LOOPBACK_PEERS } from '../pairing/origin-host.ts';
 import { minuteBudget } from '../pairing/pairing-limiter.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
-import { readRelayAccount, relayOrigin } from './relay-account.ts';
+import { readRelayAccount, relayOrigin, RelaySignInRequired } from './relay-account.ts';
 import { parseRelayBody, type RelayEndpointStatus, relayRefusal } from './relay-endpoint.ts';
 import { createRelayReplySender } from './relay-notice.ts';
 import { startRelayPairs } from './relay-pairs.ts';
 import type { RelayTunnelHandlers } from './relay-phone.ts';
 
+const log = new Logger('relay-enrollment');
 const keyBytes = (privateKey: KeyObject) =>
   createPublicKey(privateKey).export({ type: 'spki', format: 'der' }).subarray(-32);
 const hash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
@@ -59,7 +61,7 @@ async function loadKeys(path: string): Promise<{ signing: string; encryption: st
   return read();
 }
 
-type Post = (path: string, body: object) => Promise<Record<string, unknown>>;
+type RelayAccess = { origin: URL; directory: string; token: string; signal?: AbortSignal };
 type Endpoint = { e_id: string; e_signing_key: string; e_encryption_key: string };
 
 function readIdentity(stored: { signing: string; encryption: string }) {
@@ -79,18 +81,52 @@ const loadIdentity = (superpipe({})('relay.endpoint.load') as PipelineAPI)
   .pipe(readIdentity, 'keys', 'identity')
   .endAsync('identity') as (path: string) => Promise<ReturnType<typeof readIdentity>>;
 
-async function registerEndpoint(post: Post, path: string): Promise<Endpoint> {
-  const { signing, encryption, endpoint } = await loadIdentity(path);
+const endpointPath = (directory: string) => join(directory, 'relay-endpoint.json');
+
+async function registerEndpoint(
+  { signing, encryption, endpoint }: ReturnType<typeof readIdentity>,
+  { origin, token, signal }: RelayAccess
+): Promise<Endpoint> {
   const binding = Buffer.concat([Buffer.from('relay-v0/key-binding\0'), keyBytes(encryption)]);
-  const registered = await post('/v1/endpoints', {
-    signing_public_key: endpoint.e_signing_key,
-    encryption_public_key: endpoint.e_encryption_key,
-    key_binding_signature: sign(null, binding, signing).toString('hex'),
+  const response = await fetch(new URL('/v1/endpoints', origin), {
+    method: 'POST',
+    headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      signing_public_key: endpoint.e_signing_key,
+      encryption_public_key: endpoint.e_encryption_key,
+      key_binding_signature: sign(null, binding, signing).toString('hex'),
+    }),
+    redirect: 'error',
+    signal: AbortSignal.any([AbortSignal.timeout(5_000), ...(signal ? [signal] : [])]),
   });
+  if (!response.ok) throw new Error(`Relay request failed with status ${response.status}`);
+  const registered = z.record(z.string(), z.unknown()).parse(await response.json());
   if (registered.endpoint_id !== endpoint.e_id)
     throw new Error('Relay returned a different endpoint');
   return endpoint;
 }
+
+export class RelayKeysUnusable extends Error {
+  constructor(path: string, cause: unknown) {
+    super(
+      `The Relay keys in ${path} cannot be used. Restore or move that file, then run hyperneo remote login. Moving it means pairing Relay phones again.`,
+      { cause }
+    );
+  }
+}
+
+const loadEndpointIdentity = ({ directory }: RelayAccess) => {
+  const path = endpointPath(directory);
+  return loadIdentity(path).catch((cause: unknown) => {
+    throw new RelayKeysUnusable(path, cause);
+  });
+};
+
+export const registerRelayEndpoint = (superpipe({})('relay.endpoint.register') as PipelineAPI)
+  .input('access')
+  .pipe(loadEndpointIdentity, 'access', 'identity')
+  .pipe(registerEndpoint, ['identity', 'access'], 'endpoint')
+  .endAsync('endpoint') as (access: RelayAccess) => Promise<Endpoint>;
 
 export const RelayQrFieldsSchema = z.object({
   version: z.literal(1),
@@ -177,9 +213,10 @@ export function createRelayDeviceEnrollmentHandler(
 ) {
   const admit = minuteBudget(5);
   return async (input: EnrollmentRequest) => {
-    const relay = await issueToDevice(input, authenticate, issue, admit).catch(
-      () => 'relay_unavailable'
-    );
+    const relay = await issueToDevice(input, authenticate, issue, admit).catch((error: unknown) => {
+      log.warn('Could not issue a Relay invitation', error);
+      return error instanceof RelaySignInRequired ? 'relay_sign_in_required' : 'relay_unavailable';
+    });
     const headers = { 'cache-control': 'no-store' };
     if (relay === 'enrollment_rate_limited')
       return Response.json(
@@ -189,7 +226,10 @@ export function createRelayDeviceEnrollmentHandler(
     if (typeof relay === 'string')
       return Response.json(
         { error: relay },
-        { status: relay === 'relay_unavailable' ? 503 : 403, headers }
+        {
+          status: ['relay_unavailable', 'relay_sign_in_required'].includes(relay) ? 503 : 403,
+          headers,
+        }
       );
     return Response.json({ relay }, { headers });
   };
@@ -224,24 +264,8 @@ function createRelayEnrollment(db: Database, directory: string) {
   const tokenFile = process.env.HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE;
   if (!origin) return;
   const accountToken = () => readRelayAccount(directory, origin, tokenFile);
-  const postWithToken = async (path: string, body: object, token: string, signal?: AbortSignal) => {
-    const response = await fetch(new URL(path, origin), {
-      method: 'POST',
-      headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
-      body: JSON.stringify(body),
-      redirect: 'error',
-      signal: AbortSignal.any([AbortSignal.timeout(5_000), ...(signal ? [signal] : [])]),
-    });
-    if (!response.ok) throw new Error(`Relay request failed with status ${response.status}`);
-    return z.record(z.string(), z.unknown()).parse(await response.json());
-  };
-  const post: Post = async (path, body) => postWithToken(path, body, await accountToken());
-  const path = join(directory, 'relay-endpoint.json');
+  const path = endpointPath(directory);
   const host = origin.host;
-  const registerAccount = (superpipe({})('relay.endpoint.register') as PipelineAPI)
-    .input('post')
-    .pipe((request: Post) => registerEndpoint(request, path), 'post', 'endpoint')
-    .endAsync('endpoint') as (request: Post) => Promise<Endpoint>;
   let launch: (() => Promise<Link>) | undefined;
   let link: Promise<Link> | undefined;
   const open = () => {
@@ -270,7 +294,9 @@ function createRelayEnrollment(db: Database, directory: string) {
     .pipe(
       async (link: Link): Promise<RelayQrFields> => {
         const r = randomBytes(32);
-        const credential_id = await issueCredential(link, r, () => registerAccount(post));
+        const credential_id = await issueCredential(link, r, async () =>
+          registerRelayEndpoint({ origin, directory, token: await accountToken() })
+        );
         return {
           ...link.endpoint,
           version: 1,
@@ -316,9 +342,8 @@ function createRelayEnrollment(db: Database, directory: string) {
         () => status
       );
     },
-    async registerAccount(token: string, signal: AbortSignal) {
-      return registerAccount((route, body) => postWithToken(route, body, token, signal));
-    },
+    registerAccount: (token: string, signal: AbortSignal) =>
+      registerRelayEndpoint({ origin, directory, token, signal }),
     connectAccount,
     async sendReply(conversationId: string) {
       await (await opened())?.sendReply(conversationId);

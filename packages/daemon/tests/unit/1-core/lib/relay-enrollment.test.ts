@@ -83,6 +83,7 @@ describe('relayEnrollmentFor', () => {
   afterEach(async () => {
     for (const enrollment of running.splice(0)) enrollment.stop();
     await Promise.all(databases.splice(0).map((db) => db.close()));
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
     await rm(data, { recursive: true, force: true });
@@ -133,7 +134,7 @@ describe('relayEnrollmentFor', () => {
     return requests;
   }
 
-  it('uses the account issued by device login to create a pairing invitation', async () => {
+  it('creates a pairing invitation after the account from device login has expired', async () => {
     vi.stubEnv('HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE', undefined);
     const accessToken = randomUUID();
     const deviceCode = randomUUID();
@@ -156,6 +157,7 @@ describe('relayEnrollmentFor', () => {
       expect(form.get('device_code')).toBe(deviceCode);
       return Response.json({ access_token: accessToken, token_type: 'Bearer', expires_in: 60 });
     });
+    vi.useFakeTimers({ toFake: ['Date'] });
     const present = vi.fn();
     await loginRelayDevice({
       origin: new URL(origin),
@@ -167,6 +169,7 @@ describe('relayEnrollmentFor', () => {
     expect(present).toHaveBeenCalledExactlyOnceWith(verificationUri, 'TEST-CODE');
     expect((await stat(join(data, 'relay-account.json'))).mode & 0o777).toBe(0o600);
 
+    vi.setSystemTime(Date.now() + 61_000);
     const { db, draft } = await createStore();
     const enrollment = relayEnrollmentFor(db)!;
     const invitation = (await enrollment.issue(draft()))!;

@@ -1,7 +1,9 @@
+import { mkdir } from 'node:fs/promises';
 import { setTimeout as wait } from 'node:timers/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { relayAccountToken, saveRelayAccountToken } from './relay-account.ts';
+import { registerRelayEndpoint, RelayKeysUnusable } from './relay-enrollment.ts';
 
 const seconds = z.number().int().positive().max(2_147_483);
 const deviceCode = z.object({
@@ -103,10 +105,24 @@ async function awaitDeviceToken(
   throw new Error('Relay sign-in expired. Run hyperneo remote login to get a new code.');
 }
 
+async function registerComputer(
+  { access_token: token }: z.infer<typeof relayAccountToken>,
+  { origin, directory, signal }: Login
+) {
+  await mkdir(directory, { recursive: true, mode: 0o700 });
+  await registerRelayEndpoint({ origin, directory, token, signal }).catch((cause: unknown) => {
+    if (cause instanceof RelayKeysUnusable) throw cause;
+    throw new Error('Relay could not register this computer. Run hyperneo remote login to retry.', {
+      cause,
+    });
+  });
+}
+
 export const loginRelayDevice = (superpipe({})('relay.account.device-login') as PipelineAPI)
   .input('login')
   .pipe(authorizeDevice, 'login', 'authorization')
   .pipe(awaitDeviceToken, ['authorization', 'login'], 'token')
+  .pipe(registerComputer, ['token', 'login'])
   .pipe(
     (value: z.infer<typeof relayAccountToken>, { origin, directory, signal }: Login) => {
       signal.throwIfAborted();

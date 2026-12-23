@@ -547,7 +547,6 @@ printf '%s' '{"number":8148,"authenticatedByDaemon":true}'
         sourceId: 'fictional-wake',
         note: 'Check the synthetic schedule',
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         createdBySession: null,
       },
       Date.now()

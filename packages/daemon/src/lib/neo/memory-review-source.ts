@@ -201,7 +201,6 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
         },
       };
       return {
-        digest: window.date,
         summary: [
           `Nightly review window: ${new Date(window.from).toISOString()} through ${new Date(window.until).toISOString()} (exclusive).`,
           'First review Neo work for this window. Use Neo todo and matter evidence to verify what was done, moved after being stuck, needs a card, is still stuck, or looks suspicious.',
@@ -221,7 +220,6 @@ export function memoryReviewSource(deps: MemoryReviewDeps): ScheduleSource {
         wakeUpdate: { previousNote: schedule.note, note: JSON.stringify(next), title: LABEL },
       };
     },
-    message: (_id, change) => change.summary,
     deliver: async (schedule, _messageId, brief, _expiresAt, update) => {
       const { attempt } = readNote(update?.note ?? null);
       if (!attempt) throw new Error('Nightly review delivery has no bound run.');
@@ -260,7 +258,6 @@ export function ensureMemoryReview(
       sourceId: sessionId,
       note: existing?.note ?? null,
       cadence: { kind: 'every', everyMs: CHECK_EVERY_MS },
-      nudgeEvery: 1,
       createdBySession: null,
     },
     now

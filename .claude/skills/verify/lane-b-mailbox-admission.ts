@@ -41,7 +41,7 @@ try {
   const { createOperationRegistry } = await import('../../../packages/daemon/src/lib/operations/registry.ts');
   const schedule = new SessionScheduler(raw, app.jobQueue).create({
     target: { adapter: 'hyperneo', id: sessionId }, sourceKind: 'reminder', sourceId: 'synthetic',
-    note: 'One reminder', nudgeEvery: 1, cadence: { kind: 'every', everyMs: 60000 }, createdBySession: null,
+    note: 'One reminder', cadence: { kind: 'every', everyMs: 60000 }, createdBySession: null,
   });
   const prepare = raw.prepare;
   let mainSqlAttempts = 0;

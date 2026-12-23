@@ -201,7 +201,6 @@
     "packages/daemon/tests/unit/1-core/operations/preview-policy.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/remote-daemon-forward.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/remote-daemon-manage.test.ts": 2,
-    "packages/daemon/tests/unit/1-core/operations/session-schedule-fire.test.ts": 4,
     "packages/daemon/tests/unit/1-core/operations/session-schedules.test.ts": 1,
     "packages/daemon/tests/unit/1-core/operations/task-schema-options.test.ts": 8,
     "packages/daemon/tests/unit/1-core/operations/work-start-configuration.test.ts": 1,

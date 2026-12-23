@@ -65,7 +65,6 @@ describe('createSessionScheduleOperations', () => {
           sourceId: id,
           note: 'Call back',
           cadence: { kind: 'once', at },
-          nudgeEvery: 1,
         },
         at - 60000
       );
@@ -149,7 +148,6 @@ describe('createSessionScheduleOperations', () => {
         target: destination,
         createdBySession,
         cadence: { kind: 'every', everyMs: 60000 },
-        nudgeEvery: 1,
         note: 'Check progress',
       });
       const { cursor } = await read({});

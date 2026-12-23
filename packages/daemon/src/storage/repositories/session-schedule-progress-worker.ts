@@ -1,7 +1,6 @@
 import { scheduledMatterId } from '../../lib/scheduler/scheduled-task.ts';
 import { NeoMatterRepository } from './neo-matter-repository.ts';
 import { isOwnerPlan } from '../../lib/scheduler/session-schedule-cadence.ts';
-import { createHash } from 'node:crypto';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { reminderOwner } from './activity-marks-worker.ts';
@@ -14,7 +13,7 @@ class SessionScheduleProgress {
 
   facts(kind: 'reminder' | 'self_wake', id: string) {
     const row = new SessionScheduleRepository(this.db).getBySource(kind, id);
-    return row ? { digest: kind, summary: row.note ?? '' } : null;
+    return row ? { summary: row.note ?? '' } : null;
   }
 
   list(target?: SessionSchedule['target']): SessionSchedule[] {
@@ -87,23 +86,6 @@ class SessionScheduleProgress {
         : null,
     };
   }
-
-  candidates(sessionId?: string): SessionSchedule[] {
-    return new SessionScheduleRepository(this.db).list(
-      sessionId ? { adapter: 'hyperneo', id: sessionId } : undefined,
-      'progress'
-    );
-  }
-
-  digest(schedule: SessionSchedule, facts: string | null): string | null {
-    const progress = new SessionScheduleRepository(this.db).progressKey(schedule);
-    return (
-      progress &&
-      createHash('sha256')
-        .update(JSON.stringify([facts, progress]))
-        .digest('hex')
-    );
-  }
 }
 
 export const sessionScheduleProgressReads = defineRepositoryOp(
@@ -111,8 +93,6 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'read',
   SessionScheduleProgress,
   [
-    'digest',
-    'candidates',
     'facts',
     'list',
     'listOwned',
@@ -123,5 +103,5 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
     'selfWakes',
     'get',
   ],
-  ['digest', 'candidates', 'facts']
+  ['facts']
 );
