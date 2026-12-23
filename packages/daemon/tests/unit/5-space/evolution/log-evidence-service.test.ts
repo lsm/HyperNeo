@@ -800,6 +800,44 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(productScope()!.id)).toHaveLength(1);
   });
 
+  it('does not create a second product scope when flush interrupts its creation', async () => {
+    let release!: () => void;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let started!: () => void;
+    const creating = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const service = new EvolutionLogEvidenceService({
+      evolutionRepo,
+      spaceRepo: new SpaceRepository(db as never),
+      flushDelayMs: 60_000,
+      writes: {
+        createScope: async (params) => {
+          started();
+          await held;
+          return evolutionRepo.createScope(params);
+        },
+        createEvidence: async (params) => evolutionRepo.createEvidence(params),
+        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
+      },
+    });
+
+    service.capture(createEvent({ level: 'warn', message: 'first scope warning' }));
+    const drain = service.flushAsync();
+    await creating;
+    service.flush();
+    release();
+    await drain;
+
+    const scopes = evolutionRepo
+      .listScopes({ spaceId })
+      .filter((scope) => scope.policy.logEvidenceProductScope === true);
+    expect(scopes).toHaveLength(1);
+    expect(evolutionRepo.listEvidence(scopes[0].id)).toHaveLength(1);
+  });
+
   it('does not rewrite an in-flight write when flush interrupts it', async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
