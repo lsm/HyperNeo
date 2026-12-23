@@ -130,8 +130,12 @@ describe('neo.question operations', () => {
       expect(store.getQuestion('late')).toMatchObject({
         state: 'retired',
         answer: null,
-        retiredReason: 'page changed, the worker will ask again',
+        retiredReason: 'approval expired after 10 minutes, the worker will ask again',
       });
+      const changed = store.askQuestion('changed', 'ask', draft, 1000);
+      expect(store.retireActionCard(changed, 600999)?.retiredReason).toBe(
+        'page changed, the worker will ask again'
+      );
       expect(store.getQuestion(ordinary.id)?.state).toBe('open');
     } finally {
       db.close();
