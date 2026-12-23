@@ -1,181 +1,92 @@
 import type { SessionSchedule } from '@hyperneo/shared/types/session-schedule';
-import { useState } from 'preact/hooks';
+import { generateUUID } from '@hyperneo/shared';
+import { useRef, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { connectionManager } from '../lib/connection-manager.ts';
-import { locale, t } from '../lib/i18n/index.ts';
+import { t } from '../lib/i18n/index.ts';
 import { connectionState } from '../lib/state.ts';
 import { invokeOperation } from '../lib/operations.ts';
 import { NeoIcon } from '../neo/NeoIcon.tsx';
 import { Button } from './ui/Button.tsx';
 
-type Revision = { scheduleId: string; updatedAt: number; pendingJobId: string };
-type Draft = {
-  owner: string;
-  data: FormData;
-  daily: boolean;
-  task: boolean;
-  row?: SessionSchedule;
-};
+type Draft = { owner: string; data: FormData; daily: boolean; task: boolean };
+type Reply = { ok: false; reason: string } | { ok: true; schedule: SessionSchedule };
 
-function initialTime({ cadence }: SessionSchedule) {
-  if (cadence.kind === 'once') {
-    const date = new Date(cadence.at);
-    return new Date(cadence.at - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  }
-  if (cadence.kind !== 'cron') return;
-  const parts = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+\*$/.exec(cadence.cron.trim());
-  if (parts) return parts[2].padStart(2, '0') + ':' + parts[1].padStart(2, '0');
-}
-function matches(row: SessionSchedule, edit?: Revision) {
-  return (
-    edit?.scheduleId === row.id &&
-    edit.updatedAt === row.updatedAt &&
-    edit.pendingJobId === row.pendingJobId
-  );
-}
-
-type Preview = {
-  task?: true;
-  edit?: Revision;
-  title: string;
-  note: string;
-  dates: number[];
-  timezone: string;
-  cadence: { kind: string };
-};
-type Reply =
-  | { ok: false; reason: string }
-  | { ok: true; preview: Preview }
-  | { ok: true; schedule: SessionSchedule };
-function prepare({ owner, data, daily, task, row }: Draft, preview: Preview | null) {
-  if (preview)
-    return {
-      name: 'schedule.reminder.save' as const,
-      input: {
-        preview,
-        confirmRecurring: preview.cadence.kind !== 'once',
-        ...(preview.task && { confirmTask: true }),
-      },
-    };
-  const note = String(data.get('note')).trim();
+function reminderRequest({ owner, data, daily, task }: Draft) {
   const when = String(data.get('when'));
-  const timezone =
-    daily && row?.cadence.kind === 'cron'
-      ? row.cadence.timezone
-      : Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [hour, minute] = when.split(':').map(Number);
-  const cadence = daily
-    ? { kind: 'cron', cron: minute + ' ' + hour + ' * * *', timezone }
-    : row?.cadence.kind === 'once' && initialTime(row) === when
-      ? row.cadence
-      : { kind: 'once', at: new Date(when).getTime() };
-  const edit = row && {
-    scheduleId: row.id,
-    updatedAt: row.updatedAt,
-    pendingJobId: row.pendingJobId,
-  };
   return {
-    name: 'schedule.reminder.preview' as const,
-    input: {
-      owner,
-      note,
-      timezone,
-      cadence,
-      ...(task && { task: true }),
-      ...(edit && { edit }),
-    },
+    owner,
+    note: String(data.get('note')).trim(),
+    cadence: daily
+      ? {
+          kind: 'cron',
+          cron: minute + ' ' + hour + ' * * *',
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        }
+      : { kind: 'once', at: new Date(when).getTime() },
+    ...(task && { task: true }),
   };
 }
-const submitReminder = (superpipe({})('web.schedule.reminder') as PipelineAPI)
-  .input(['draft', 'preview'])
-  .pipe(prepare, ['draft', 'preview'], 'request')
+
+type Attempt = { key: string; requestId: string };
+function nextAttempt(request: unknown, last: Attempt | null): Attempt {
+  const key = JSON.stringify(request);
+  return last?.key === key ? last : { key, requestId: generateUUID() };
+}
+
+const createReminder = (superpipe({})('web.schedule.reminder') as PipelineAPI)
+  .input(['draft', 'attempts'])
+  .pipe(reminderRequest, 'draft', 'request')
   .pipe(
-    async ({ name, input }: ReturnType<typeof prepare>) =>
-      invokeOperation<Reply>(await connectionManager.getHub(), name, input),
-    'request',
+    (request: unknown, attempts: { current: Attempt | null }) =>
+      (attempts.current = nextAttempt(request, attempts.current)),
+    ['request', 'attempts'],
+    'attempt'
+  )
+  .pipe(
+    async (request: object, { requestId }: Attempt) =>
+      invokeOperation<Reply>(await connectionManager.getHub(), 'schedule.reminder.create', {
+        ...request,
+        requestId,
+      }),
+    ['request', 'attempt'],
     'reply'
   )
-  .endAsync('reply') as (draft: Draft, preview: Preview | null) => Promise<Reply>;
+  .endAsync('reply') as (draft: Draft, attempts: { current: Attempt | null }) => Promise<Reply>;
 
 const field = 'w-full min-w-0 rounded-lg border border-line bg-bg p-2 text-sm';
-type Props = {
-  row?: SessionSchedule;
-  owner: string;
-  disabled: boolean;
-  onSaved: () => void;
-};
-export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
+type Props = { owner: string; disabled: boolean; onSaved: () => void };
+export function ReminderForm({ owner, disabled, onSaved }: Props) {
   const [task, setTask] = useState(false);
   const [open, setOpen] = useState(false);
-  const wasDaily = row?.cadence.kind === 'cron';
-  const [daily, setDaily] = useState(wasDaily);
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [daily, setDaily] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const attempts = useRef<Attempt | null>(null);
   function close() {
     setTask(false);
     setOpen(false);
-    setDaily(wasDaily);
-    setPreview(null);
+    setDaily(false);
     setError('');
+    attempts.current = null;
   }
   async function submit(data: FormData) {
     if (disabled || busy || connectionState.peek() !== 'connected') return;
     setBusy(true);
     setError('');
     try {
-      const draft = { owner, data, daily, task, row };
-      let result = await submitReminder(draft, preview);
-      if (!task && !daily && !preview && result.ok && 'preview' in result) {
-        const issued = result.preview;
-        if (
-          issued.task ||
-          issued.cadence.kind !== 'once' ||
-          (row ? !matches(row, issued.edit) : !!issued.edit)
-        ) {
-          setError(t('schedules.editUnavailable'));
-          return;
-        }
-        if (connectionState.peek() !== 'connected') return;
-        try {
-          result = await submitReminder(draft, issued);
-        } catch (cause) {
-          setPreview(issued);
-          throw cause;
-        }
-      }
-      if (!result.ok) {
-        setPreview(null);
-        setError(
-          t(
-            result.reason === 'refresh_reminder'
-              ? 'schedules.editUnavailable'
-              : 'schedules.reviewTime'
-          )
-        );
-      } else if ('preview' in result) {
-        if (task !== (result.preview.task === true) || (row && !matches(row, result.preview.edit)))
-          setError(t('schedules.editUnavailable'));
-        else setPreview(result.preview);
-      } else {
+      const result = await createReminder({ owner, data, daily, task }, attempts);
+      if (result.ok) {
         close();
         onSaved();
-      }
+      } else setError(t('schedules.reviewTime'));
     } catch {
       setError(t('schedules.retryReminder'));
     } finally {
       setBusy(false);
     }
   }
-  if (
-    row &&
-    (row.sourceKind !== 'direct_reminder' ||
-      row.status !== 'active' ||
-      !row.pendingJobId ||
-      !row.note ||
-      !initialTime(row))
-  )
-    return null;
   if (!open)
     return (
       <Button
@@ -184,9 +95,9 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
         size="sm"
         disabled={disabled}
         onClick={() => setOpen(true)}
-        icon={!row && <NeoIcon name="plus" class="size-4" />}
+        icon={<NeoIcon name="plus" class="size-4" />}
       >
-        {t(row ? 'schedules.editReminder' : 'schedules.newReminder')}
+        {t('schedules.newReminder')}
       </Button>
     );
   return (
@@ -197,43 +108,14 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
         void submit(new FormData(e.currentTarget));
       }}
     >
-      {preview && (
-        <div class="space-y-2 break-words">
-          <strong>{preview.title}</strong>
-          {preview.note !== preview.title && <p class="whitespace-pre-wrap">{preview.note}</p>}
-          <p>
-            {t(daily ? 'schedules.daily' : 'schedules.once')} · {preview.timezone}
-          </p>
-          {preview.dates.map((at) => (
-            <div key={at}>
-              {new Date(at).toLocaleString(locale.value, {
-                dateStyle: 'medium',
-                timeStyle: 'short',
-                timeZone: preview.timezone,
-              })}
-            </div>
-          ))}
-          <p class="text-xs text-fg-muted">
-            {t(preview.task ? 'schedules.kind.scheduled_task' : 'schedules.recordPolicy')}
-          </p>
-        </div>
-      )}
-      <fieldset hidden={!!preview} disabled={busy} class="min-w-0 space-y-3">
-        {!row && (
-          <label class="flex items-center gap-2">
-            <input type="checkbox" checked={task} onChange={() => setTask(!task)} />
-            {t('schedules.kind.scheduled_task')}
-          </label>
-        )}
+      <fieldset disabled={busy} class="min-w-0 space-y-3">
+        <label class="flex items-center gap-2">
+          <input type="checkbox" checked={task} onChange={() => setTask(!task)} />
+          {t('schedules.kind.scheduled_task')}
+        </label>
         <label class="block">
           {t(task ? 'schedules.brief' : 'schedules.note')}
-          <textarea
-            defaultValue={row?.note ?? undefined}
-            class={field}
-            name="note"
-            required
-            maxLength={2000}
-          />
+          <textarea class={field} name="note" required maxLength={2000} />
         </label>
         <label class="flex items-center gap-2">
           <input type="checkbox" checked={daily} onChange={() => setDaily(!daily)} />
@@ -245,14 +127,10 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
             key={String(daily)}
             class={field}
             name="when"
-            defaultValue={row && daily === wasDaily ? initialTime(row) : undefined}
             type={daily ? 'time' : 'datetime-local'}
             required
           />
         </label>
-        {daily && row?.cadence.kind === 'cron' && (
-          <p class="text-xs text-fg-muted">{row.cadence.timezone}</p>
-        )}
       </fieldset>
       {error && (
         <p role="alert" class="text-danger">
@@ -263,27 +141,10 @@ export function ReminderForm({ owner, disabled, onSaved, row }: Props) {
         <Button size="sm" variant="ghost" disabled={busy} onClick={close}>
           {t('question.cancel')}
         </Button>
-        {preview && (
-          <Button
-            size="sm"
-            variant="secondary"
-            disabled={busy}
-            onClick={() => {
-              setPreview(null);
-              setError('');
-            }}
-          >
-            {t('chat.edit')}
-          </Button>
-        )}
         <Button type="submit" size="sm" loading={busy} disabled={disabled}>
-          {task
-            ? t(preview ? 'schedules.saveTask' : 'artifact.preview')
-            : preview || !daily
-              ? row
-                ? t('schedules.saveChanges')
-                : t(daily ? 'schedules.saveDaily' : 'schedules.saveReminder')
-              : t('artifact.preview')}
+          {t(
+            task ? 'schedules.saveTask' : daily ? 'schedules.saveDaily' : 'schedules.saveReminder'
+          )}
         </Button>
       </div>
     </form>

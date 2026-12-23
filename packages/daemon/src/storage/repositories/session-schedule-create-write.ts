@@ -28,36 +28,14 @@ export class SessionScheduleCreator {
       requestId: string;
       note: string;
       cadence: SessionSchedule['cadence'];
-      previewAt: number;
-      revision?: { edit: Parameters<SessionScheduleRepository['editable']>[1]; next: number };
     },
     now = Date.now()
   ) {
-    const { owner, requestId, note, cadence, previewAt } = input;
+    const { owner, requestId, note, cadence } = input;
     const current = new NeoRepository(this.db).readConversationId();
     if (!current || owner !== 'neo:' + current)
       return { ok: false as const, reason: 'owner_changed' };
     const schedules = new SessionScheduleRepository(this.db, this.changes);
-    if (input.revision) {
-      const { edit, next } = input.revision;
-      const previous = schedules.editable(owner, edit);
-      const jobs = new JobQueueRepository(this.db);
-      const job = jobs.getJob(edit.pendingJobId);
-      if (
-        !previous ||
-        previous.next <= now ||
-        previewAt > now ||
-        next <= now ||
-        job?.queue !== SESSION_SCHEDULE_FIRE ||
-        job.payload.scheduleId !== edit.scheduleId ||
-        job.runAt !== previous.next ||
-        !jobs.reschedulePending(job.id, next, null)
-      )
-        return { ok: false as const, reason: 'refresh_reminder' };
-      if (!schedules.reviseDirect(edit.scheduleId, note, cadence, next, now))
-        throw new Error('Reminder lost its revision');
-      return { ok: true as const, created: false, schedule: schedules.get(edit.scheduleId)! };
-    }
     const sourceKind = input.task ? 'scheduled_task' : 'direct_reminder';
     const sourceId = JSON.stringify([owner, requestId]);
     const existing = schedules.getBySource(sourceKind, sourceId);
@@ -70,9 +48,9 @@ export class SessionScheduleCreator {
         return { ok: false as const, reason: 'request_conflict' };
       return { ok: true as const, created: false, schedule: existing };
     }
-    const next = nextScheduleRun(cadence, previewAt, sourceKind);
-    if (previewAt > now || next === null || next <= now)
-      return { ok: false as const, reason: 'preview_expired' };
+    const next = nextScheduleRun(cadence, now, sourceKind);
+    if (next === null || next <= now || Number.isNaN(new Date(next).getTime()))
+      return { ok: false as const, reason: 'invalid_cadence: choose an upcoming time.' };
     const plan = {
       sourceKind,
       sourceId,

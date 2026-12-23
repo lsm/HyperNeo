@@ -201,22 +201,6 @@ export class SessionScheduler {
     })();
   }
 
-  pause(schedule: SessionSchedule): SessionSchedule | null {
-    if (schedule.pendingJobId) this.jobQueue.deleteJob(schedule.pendingJobId);
-    return this.repo.setStatus(schedule.id, 'active', 'paused', schedule.pendingJobId, null)
-      ? this.repo.get(schedule.id)
-      : null;
-  }
-
-  resume(schedule: SessionSchedule, now = Date.now()): SessionSchedule | null {
-    const nextRunAt = requireNextRun(schedule.cadence, now, schedule.sourceKind);
-    const jobId = this.enqueue(schedule.id, nextRunAt);
-    if (this.repo.setStatus(schedule.id, 'paused', 'active', null, { jobId, nextRunAt }))
-      return this.repo.get(schedule.id);
-    this.jobQueue.deleteJob(jobId);
-    return null;
-  }
-
   delete(schedule: SessionSchedule): boolean {
     if (schedule.pendingJobId) this.jobQueue.deleteJob(schedule.pendingJobId);
     return this.repo.delete(schedule.id, schedule.pendingJobId);

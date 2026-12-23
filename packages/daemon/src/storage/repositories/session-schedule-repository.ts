@@ -161,58 +161,17 @@ export class SessionScheduleRepository {
     }));
   }
 
-  editable(owner: string, edit: { scheduleId: string; updatedAt: number; pendingJobId: string }) {
-    const row = this.get(edit.scheduleId);
-    if (
-      !row ||
-      row.sourceKind !== 'direct_reminder' ||
-      row.status !== 'active' ||
-      reminderOwner(row) !== owner ||
-      row.updatedAt !== edit.updatedAt ||
-      row.pendingJobId !== edit.pendingJobId ||
-      row.nextRunAt === null
-    )
-      return null;
-    const last = this.listRuns(row.id, 1, 'fired')[0];
-    return { cadence: row.cadence, next: row.nextRunAt, settled: last?.periodAt ?? last?.dueAt };
-  }
-
-  private writeNote(id: string, sql: string, note: string, ...values: (string | number | null)[]) {
-    return this.marked(id, () => this.db.run(sql, note, ...values).changes > 0);
-  }
-
-  reviseDirect(
-    id: string,
-    note: string,
-    cadence: SessionSchedule['cadence'],
-    next: number,
-    now: number
-  ) {
-    return this.writeNote(
-      id,
-      `UPDATE session_schedules SET note = ?, cadence_kind = ?, every_ms = ?, cron = ?,
-       timezone = ?, once_at = ?, next_run_at = ?, updated_at = MAX(updated_at + 1, ?)
-       WHERE id = ? AND source_kind = 'direct_reminder' AND status = 'active'`,
-      note,
-      cadence.kind,
-      cadence.kind === 'every' ? cadence.everyMs : null,
-      cadence.kind === 'cron' ? cadence.cron : null,
-      cadence.kind === 'cron' ? cadence.timezone : 'UTC',
-      cadence.kind === 'once' ? cadence.at : null,
-      next,
-      now,
-      id
-    );
-  }
-
   replaceNote(id: string, previous: string | null, note: string): boolean {
-    return this.writeNote(
+    return this.marked(
       id,
-      'UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ? AND note IS ?',
-      note,
-      Date.now(),
-      id,
-      previous
+      () =>
+        this.db.run(
+          'UPDATE session_schedules SET note = ?, updated_at = ? WHERE id = ? AND note IS ?',
+          note,
+          Date.now(),
+          id,
+          previous
+        ).changes > 0
     );
   }
 
