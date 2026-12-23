@@ -4,6 +4,7 @@ import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
   commitRelayQrPin,
   dropRelayPair,
+  linkRelayPair,
   readLiveRelayQr,
   readRelayPin,
   saveRelayPeerCertificate,
@@ -174,6 +175,7 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
 
   function connect(opened: RelayRoutes, credential: string, pair: NewPair) {
     const peerId = peerOf(pair.record);
+    let linked: Promise<unknown> = Promise.resolve();
     phones.get(credential)?.();
     phones.set(
       credential,
@@ -182,8 +184,13 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
         pair,
         staticSeed,
         attach,
-        onStream: () => endInvitation(credential),
+        onStream() {
+          endInvitation(credential);
+          linked = db.run(linkRelayPair, credential);
+          linked.catch((error: unknown) => log.warn('Could not link a Relay pair', error));
+        },
         async current() {
+          await linked;
           const pin = await db.run(readRelayPin, { host, peerId, now: Date.now() });
           if (pin?.credential !== credential || pin.peerKey !== hex(pair.peerKey)) return;
           const { deviceId, target } = pin;

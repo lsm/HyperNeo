@@ -5,6 +5,7 @@ import { startRelayPairs } from '../../../../src/lib/relay/relay-pairs.ts';
 import { encodeTunnelMessage } from '../../../../src/lib/relay/tunnel-frames.ts';
 import { Database } from '../../../../src/storage/database.ts';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
+import { DevicePairingRepository } from '../../../../src/storage/repositories/device-pairing-repository.ts';
 import { PairingRequestRepository } from '../../../../src/storage/repositories/pairing-request-repository.ts';
 import {
   readLiveRelayQr,
@@ -258,6 +259,54 @@ describe('startRelayPairs', () => {
     expect(linked()).toBe(first.credential);
     expect(revoked()).toEqual([]);
     expect(sessions).toHaveLength(1);
+  });
+
+  it('replaces the previous pair once the phone connects with the new one', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    const { linked, revoked, first } = await linkedDevice(pairs);
+    const second = await replacePair(pairs);
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    expect(linked()).toBe(first.credential);
+    expect((await credentials()).toSorted()).toEqual(
+      [first.credential, second.credential].toSorted()
+    );
+    sessions[1].onRestart();
+    say(sessions[1], 2, '"good"');
+    await vi.waitFor(() => expect(hub.open).toHaveBeenCalledTimes(1));
+    expect(linked()).toBe(second.credential);
+    expect(await credentials()).toEqual([second.credential]);
+    expect(revoked()).toEqual([first.peerId]);
+  });
+
+  it('keeps a new pair whose phone first connects after a restart', async () => {
+    const before = await connected(startRelayPairs(options()));
+    const { linked, first } = await linkedDevice(before);
+    const second = await replacePair(before);
+    before.stop();
+    database.getDatabase().exec('UPDATE relay_qr_joins SET device_expires_at = 1');
+    sessions.length = 0;
+    await connected(startRelayPairs(options()));
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    expect(linked()).toBe(first.credential);
+    const opened = sessions.find(
+      ({ record }) => Buffer.from(record).subarray(0, 32).toString('hex') === second.credential
+    );
+    opened!.onRestart();
+    await vi.waitFor(() => expect(linked()).toBe(second.credential));
+  });
+
+  it('retires every pair of a device that is revoked before its new pair connects', async () => {
+    const pairs = await connected(startRelayPairs(options()));
+    const { revoked, first } = await linkedDevice(pairs);
+    const second = await replacePair(pairs);
+    await vi.waitFor(() => expect(sessions).toHaveLength(2));
+    new DevicePairingRepository(database.getDatabase()).revokeDevice('phone', now());
+    expect(await credentials()).toEqual([]);
+    expect(revoked().toSorted()).toEqual([first.peerId, second.peerId].toSorted());
+    sessions[1].onRestart();
+    say(sessions[1], 2, '"good"');
+    await vi.waitFor(() => expect(sessions[1].closed).toBe(true));
+    expect(hub.open).not.toHaveBeenCalled();
   });
 
   it('opens saved pairs and waiting invitations after a restart', async () => {
