@@ -2318,6 +2318,36 @@ describe('AgentSession', () => {
       expect(markDeliveryFailedByUuid).toHaveBeenCalledTimes(1);
     });
 
+    it.each([
+      ['a new query starts', () => agentSession.incrementQueryGeneration()],
+      [
+        'processing begins',
+        () => void agentSession.stateManager.setProcessing('uuid-2', 'initializing'),
+      ],
+      [
+        'the message is queued again in memory',
+        () => {
+          agentSession.messageQueue.start();
+          void agentSession.messageQueue.enqueueWithId('uuid-2', 'retry').catch(() => {});
+        },
+      ],
+    ])('reconcileStrandedDeliveries settles nothing when %s during the read', async (_, change) => {
+      const markDeliveryFailedByUuid = mock(() => 'db-2');
+      Object.assign(mockDb, {
+        getJobQueueRepo: () => ({ activeDeliveryMessageUuids: () => new Set<string>() }),
+        getSDKMessageRepo: () => ({ markDeliveryFailedByUuid }),
+      });
+      mockDb.getUserMessageIdsByStatus = mock((_sessionId: string, status: string) => {
+        if (status !== 'submitted') return [];
+        change();
+        return [{ dbId: 'db-2', uuid: 'uuid-2', timestamp: 2 }];
+      });
+      bindReconcileReads(mockDb);
+
+      expect(await agentSession.reconcileStrandedDeliveries()).toBe(0);
+      expect(markDeliveryFailedByUuid).not.toHaveBeenCalled();
+    });
+
     it('handleModelSwitch should delegate to modelSwitchHandler', async () => {
       const mockResult = { success: true, model: 'claude-opus-4-20250514' };
       const switchModelSpy = mock(() => mockResult);

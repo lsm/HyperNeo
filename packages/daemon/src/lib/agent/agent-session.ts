@@ -49,6 +49,7 @@ import { AgentChildProcessRepository } from '../../storage/repositories/agent-ch
 import { recordOperationRefusal } from '../../storage/repositories/operation-refusal-repository.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { readDeliveryReconcile } from '../../storage/repositories/delivery-reconcile-read.ts';
+import type { SendStatus } from '../../storage/repositories/sdk-message-repository.ts';
 import type { OperationRefusal } from '../operations/mcp-adapter.ts';
 import { assembleSessionBriefing } from '../briefings/assemble-session-briefing.ts';
 import type { AuthoredCapabilityContribution } from '../briefings/contribution.ts';
@@ -4055,16 +4056,15 @@ export class AgentSession
     }
     if (this.networkPause.isActive()) return 0;
 
+    const heldInMemory = (uuid: string) =>
+      this.messageQueue.isRunning() && this.messageQueue.hasPendingOrInFlight(uuid);
     const reEnqueued = await withSessionLock(this.session.id, async () => {
-      if (!this.stateManager.isIdleOwnerCurrent(owner)) return 0;
-      const enqueued = await gatewayFor(this.operationDatabase).run(readDeliveryReconcile, {
-        sessionId: this.session.id,
-        status: 'enqueued',
-      });
+      const enqueued = await this.readUnchangedDeliveries('enqueued', owner);
+      if (!enqueued) return 0;
       const stranded = selectStrandedDeliveries(
         enqueued.messages,
         new Set(enqueued.active),
-        (uuid) => this.messageQueue.isRunning() && this.messageQueue.hasPendingOrInFlight(uuid)
+        heldInMemory
       );
       for (const uuid of stranded) {
         await deliverMessage(jobQueue, this.session.id, uuid, { origin: 'recovery' });
@@ -4074,16 +4074,15 @@ export class AgentSession
     });
     let settled = 0;
     await withSessionLock(this.session.id, async () => {
-      if (!this.stateManager.isIdleOwnerCurrent(owner)) return;
-      const submitted = await gatewayFor(this.operationDatabase).run(readDeliveryReconcile, {
-        sessionId: this.session.id,
-        status: 'submitted',
-      });
+      const submitted = await this.readUnchangedDeliveries('submitted', owner);
+      if (!submitted) return;
       const staleSubmitted = selectStaleSubmittedDeliveries(
         submitted.messages,
         new Set(submitted.active)
       );
       for (const uuid of staleSubmitted) {
+        if (!submitted.isUnchanged()) break;
+        if (heldInMemory(uuid)) continue;
         const dbId = await this.db.writeSDKMessage(
           'markDeliveryFailedByUuid',
           this.session.id,
@@ -4107,6 +4106,21 @@ export class AgentSession
       );
     }
     return reEnqueued + settled;
+  }
+
+  private async readUnchangedDeliveries(status: SendStatus, owner?: IdleOwnerScope) {
+    const fence = owner ?? this.stateManager.getCurrentIdleOwner();
+    const processing = this.stateManager.getState().status;
+    const isUnchanged = () =>
+      this.stateManager.isIdleOwnerCurrent(fence) &&
+      this.stateManager.getState().status === processing &&
+      !this.networkPause.isActive();
+    if (!isUnchanged()) return null;
+    const rows = await gatewayFor(this.operationDatabase).run(readDeliveryReconcile, {
+      sessionId: this.session.id,
+      status,
+    });
+    return isUnchanged() ? { ...rows, isUnchanged } : null;
   }
 
   private agentChildProcesses(): AgentChildProcessRepository | null {
