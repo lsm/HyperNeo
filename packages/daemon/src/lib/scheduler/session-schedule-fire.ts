@@ -11,7 +11,7 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
-  openTask?(sessionId: string, title: string): Promise<void>;
+  openTask?(sessionId: string, title: string, ownerSessionId: string): Promise<void>;
   notified?(conversationId: string): void;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
@@ -91,7 +91,8 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
           try {
             await deps.openTask(
               id,
-              schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task'
+              schedule.note?.split('\n')[0].slice(0, 100) ?? 'Scheduled task',
+              owner
             );
           } catch (error) {
             if (job.retryCount < job.maxRetries) throw error;

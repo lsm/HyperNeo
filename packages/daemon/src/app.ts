@@ -33,7 +33,7 @@ import { stampActiveAttempt } from './lib/tasks/direct-attempt-flag.ts';
 import { homedir } from 'os';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, rm } from 'node:fs/promises';
+import { mkdir, rm, stat } from 'node:fs/promises';
 import { codexStatePath } from './storage/codex-desktop-read.ts';
 import type { Config } from './config.ts';
 import type { WebSocketData } from './types/websocket.ts';
@@ -1869,8 +1869,18 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       SESSION_SCHEDULE_FIRE,
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
-        openTask: async (sessionId, title) => {
-          if (!db.getSession(sessionId)) await sessionManager.createSession({ sessionId, title });
+        openTask: async (sessionId, title, ownerSessionId) => {
+          if (db.getSession(sessionId)) return;
+          const workspacePath =
+            db.getSession(ownerSessionId)?.workspacePath?.trim() || config.workspaceRoot?.trim();
+          if (!workspacePath || !(await stat(workspacePath)).isDirectory())
+            throw new Error('Scheduled task workspace is unavailable');
+          await sessionManager.createSession({
+            sessionId,
+            title,
+            workspacePath,
+            worktreeMode: 'direct',
+          });
         },
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });

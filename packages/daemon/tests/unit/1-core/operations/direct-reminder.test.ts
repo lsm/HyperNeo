@@ -69,7 +69,9 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       const sessions: string[] = [];
       const fire = createSessionScheduleFire({
         scheduler,
-        openTask: async (id) => {
+        openTask: async (id, title, ownerSessionId) => {
+          expect(title).toBe('Call the venue');
+          expect(ownerSessionId).toBe(owner);
           sessions.push(id);
         },
         status: async () => 'running',
