@@ -427,21 +427,19 @@ test('desktop reads preserve window identity and revisions across overlapping fi
       window_id: windowId,
       snapshot_id: snapshotId,
       ui_tree_revision: revision,
-      elements: [
-        {
-          role: 'AXTextField',
-          label: 'Reference',
-          value: 'Sample entry',
-          element_token: `${snapshotId}:3`,
-        },
-      ],
     };
-    body = { structuredContent: state };
+    const tree = '- [3] AXTextField "Reference" = "Sample entry" [actions=[confirm]]\n';
+    const text = `window_id=${windowId} pid=42 elements=1 snapshot_id=${snapshotId}\n\n${tree}`;
+    body = {
+      content: [{ type: 'text', text }],
+      structuredContent: { ...state, tree_markdown: tree },
+    };
     const reply = await handler({
       name: 'desktop.call',
       input: { tool: 'get_window_state', args },
     });
     expect(JSON.parse(reply.content[0].text)).toMatchObject({ ok: true, structuredContent: state });
+    expect(reply.content.slice(1)).toEqual(body.content);
     expect(requests.at(-1)).toMatchObject({
       worker: 'worker-a',
       apps: ['org.example.app'],
