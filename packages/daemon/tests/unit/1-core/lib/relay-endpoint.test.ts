@@ -6,25 +6,13 @@ import { decideRenewal, startRelayEndpoint } from '../../../../src/lib/relay/rel
 const relay = vi.hoisted(() => ({
   calls: [] as string[],
   replies: [] as ({ status: number; body: object } | Error)[],
-  revocations: undefined as Uint8Array | undefined,
   renewError: undefined as Error | undefined,
   onRevoked: undefined as (() => void) | undefined,
 }));
 
 vi.mock('hyperneo-relay', () => ({
   recoverLists: async () => {},
-  coreRequest: async (_store: unknown, { path }: { path: string }) => {
-    relay.calls.push(path);
-    return { status: 200, body: Buffer.from('{"node_list":"01","revocation_list":"02"}') };
-  },
-  RelayListStore: class {
-    get signedLists() {
-      return { revocations: relay.revocations };
-    }
-    updateRevocations(list: Uint8Array) {
-      relay.revocations = list;
-    }
-  },
+  RelayListStore: class {},
   RelayCoreClient: class {
     renewCertificate = () => async () => {
       relay.calls.push('certificate');
@@ -36,7 +24,7 @@ vi.mock('hyperneo-relay', () => ({
   },
   RelayRoutes: class {
     constructor(_store: unknown, _endpoint: unknown, options: { onRevoked(): void }) {
-      relay.calls.push(relay.revocations ? 'routes' : 'routes without revocations');
+      relay.calls.push('routes');
       relay.onRevoked = options.onRevoked;
     }
     renew(certificate: Buffer) {
@@ -53,7 +41,7 @@ const options = () => ({
   directory: tmpdir(),
   coreUrl: new URL('https://relay.example'),
   signingKey: generateKeyPairSync('ed25519').privateKey,
-  onRoutes: () => relay.calls.push('ready'),
+  onRoutes: () => void relay.calls.push('ready'),
 });
 const settle = () => vi.advanceTimersByTimeAsync(0);
 
@@ -62,7 +50,6 @@ beforeEach(() => {
   Object.assign(relay, {
     calls: [],
     replies: [],
-    revocations: undefined,
     renewError: undefined,
     onRevoked: undefined,
   });
@@ -108,15 +95,15 @@ describe('decideRenewal', () => {
 });
 
 describe('startRelayEndpoint', () => {
-  it('saves the revocation list before opening routes and does not fetch it again', async () => {
+  it('opens routes with the first certificate and renews it on them', async () => {
     relay.replies = [issued('01'), issued('02')];
     const endpoint = startRelayEndpoint(options());
     expect(endpoint.status()).toEqual({ state: 'connecting' });
     await settle();
-    expect(relay.calls).toEqual(['/v1/lists', 'certificate', 'routes', 'ready']);
+    expect(relay.calls).toEqual(['certificate', 'routes', 'ready']);
     expect(endpoint.status()).toEqual({ state: 'connected' });
     await vi.advanceTimersByTimeAsync(6 * 60 * 60_000);
-    expect(relay.calls.slice(4)).toEqual(['certificate', 'renew 02']);
+    expect(relay.calls.slice(3)).toEqual(['certificate', 'renew 02']);
     endpoint.stop();
   });
 
@@ -125,7 +112,7 @@ describe('startRelayEndpoint', () => {
     const endpoint = startRelayEndpoint(options());
     await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
     expect(endpoint.status()).toEqual({ state: 'signed-out' });
-    expect(relay.calls).toEqual(['/v1/lists', 'certificate']);
+    expect(relay.calls).toEqual(['certificate']);
     await endpoint.renew();
     expect(endpoint.status()).toEqual({ state: 'connected' });
     endpoint.stop();
@@ -181,6 +168,33 @@ describe('startRelayEndpoint', () => {
     expect(endpoint.status()).toEqual({ state: 'connected' });
     expect(relay.calls.slice(-2)).toEqual(['certificate', 'routes']);
     endpoint.stop();
+  });
+
+  it('retries when an asynchronous callback rejects', async () => {
+    relay.replies = [issued('01'), issued('02')];
+    const onRoutes = vi.fn(async () => {});
+    onRoutes.mockRejectedValueOnce(new Error('database failed'));
+    const endpoint = startRelayEndpoint({ ...options(), onRoutes });
+    await settle();
+    expect(endpoint.status()).toMatchObject({ state: 'retrying' });
+    expect(relay.calls.at(-1)).toBe('close');
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(onRoutes).toHaveBeenCalledTimes(2);
+    expect(endpoint.status()).toEqual({ state: 'connected' });
+    endpoint.stop();
+  });
+
+  it('stays offline when it is revoked while the callback runs', async () => {
+    relay.replies = [issued('01')];
+    const opening = Promise.withResolvers<void>();
+    const endpoint = startRelayEndpoint({ ...options(), onRoutes: () => opening.promise });
+    await settle();
+    expect(endpoint.status()).toEqual({ state: 'connecting' });
+    relay.onRevoked?.();
+    opening.resolve();
+    await vi.advanceTimersByTimeAsync(24 * 60 * 60_000);
+    expect(endpoint.status()).toMatchObject({ state: 'offline' });
+    expect(relay.calls).toEqual(['certificate', 'routes', 'close']);
   });
 
   it('keeps its routes and tries again when they reject a certificate', async () => {

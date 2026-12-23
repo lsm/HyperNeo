@@ -17,7 +17,7 @@ type Outbound = string | ReturnType<typeof relayEnvelope>;
 export type RelayFlow = {
   current(): Promise<RelayPin | undefined>;
   canWrite(): boolean;
-  send(frame: Uint8Array): void;
+  send(frame: Uint8Array): void | Promise<void>;
   close(): void;
 };
 type Pairing = {
@@ -35,7 +35,7 @@ type Options = {
   signingKey: KeyObject;
   staticSeed: Uint8Array;
   pin?(id: string): RelayPin | undefined | Promise<RelayPin | undefined>;
-  attach?(id: string, session: Session, flow: RelayFlow): Phone;
+  attach?(id: string, session: Pick<Session, 'open' | 'seal'>, flow: RelayFlow): Phone;
   pairing?(send: (data: Outbound) => void): Pairing;
   onStatus?(status: RelayLinkStatus): void;
 };
