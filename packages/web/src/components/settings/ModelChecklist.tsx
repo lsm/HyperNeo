@@ -25,8 +25,8 @@ export function ModelChecklist({
   const allShown = shown.length > 0 && shown.every((model) => checked.has(model.id));
 
   return (
-    <div class="overflow-hidden rounded-xl border border-line bg-surface">
-      <div class="flex items-center gap-3 border-b border-line px-3 py-2">
+    <div class="st-group">
+      <div class="st-foot flex-nowrap gap-3">
         {models.length >= SEARCH_FROM && (
           <input
             type="search"
@@ -59,7 +59,7 @@ export function ModelChecklist({
           <label
             key={model.id}
             title={model.id}
-            class="flex cursor-pointer items-center gap-3 px-3 py-1.5 hover:bg-fill-soft"
+            class="flex cursor-pointer items-center gap-3 px-4 py-1.5 hover:bg-fill-soft"
           >
             <input
               type="checkbox"
@@ -77,7 +77,7 @@ export function ModelChecklist({
           </label>
         ))}
         {shown.length === 0 && (
-          <p class="px-3 py-4 text-center text-sm text-fg-muted">No model matches.</p>
+          <p class="px-4 py-4 text-center text-sm text-fg-muted">No model matches.</p>
         )}
       </div>
     </div>

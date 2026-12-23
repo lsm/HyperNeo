@@ -216,31 +216,33 @@ export function ConnectionsSettings() {
     error || readError || (view.attempt.state === 'failed' ? view.attempt.reason : '');
   return (
     <SettingsSection
-      title={t('connections.tabAccounts')}
+      title={t('connections.connectedAccounts')}
       description={t('connections.description')}
+      actions={
+        <div class="flex flex-wrap justify-end gap-2">
+          {(['google', 'microsoft'] as const).map((next) => (
+            <Button
+              key={next}
+              disabled={busy}
+              onClick={() => {
+                revision.current++;
+                if (view.attempt.state === 'failed' && view.provider !== next) {
+                  watched.current = null;
+                  setView((current) => ({ ...current, attempt: { state: 'missing' } }));
+                }
+                setProvider(next);
+                setError('');
+                setClientId('');
+                setClientSecret('');
+                setSetup({});
+              }}
+            >
+              {t(copy[next].connect)}
+            </Button>
+          ))}
+        </div>
+      }
     >
-      <div class="flex flex-wrap gap-2">
-        {(['google', 'microsoft'] as const).map((next) => (
-          <Button
-            key={next}
-            disabled={busy}
-            onClick={() => {
-              revision.current++;
-              if (view.attempt.state === 'failed' && view.provider !== next) {
-                watched.current = null;
-                setView((current) => ({ ...current, attempt: { state: 'missing' } }));
-              }
-              setProvider(next);
-              setError('');
-              setClientId('');
-              setClientSecret('');
-              setSetup({});
-            }}
-          >
-            {t(copy[next].connect)}
-          </Button>
-        ))}
-      </div>
       {failure && (
         <p role="alert" class="text-sm text-danger">
           {t(error || readError ? text.failed : statusText.failed)}:{' '}
@@ -273,68 +275,74 @@ export function ConnectionsSettings() {
         </p>
       )}
       {setup && (
-        <form
-          class="space-y-3 rounded-xl border border-line p-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            void act({
-              provider: provider ?? 'google',
-              action: 'connect',
-              input: {
-                ...setup,
-                clientId,
-                ...(provider === 'google' && clientSecret ? { clientSecret } : {}),
-              },
-            });
-            setClientSecret('');
-          }}
-        >
-          <p class="text-sm text-fg-soft">{t(text.setup)}</p>
-          <label class="block text-sm text-fg-soft">
-            {t(text.clientId)}
-            <input
-              class={FORM_CONTROL_CLASS}
-              required
-              value={clientId}
-              autoComplete="off"
-              onInput={(event) => setClientId(event.currentTarget.value)}
-            />
-          </label>
-          {provider === 'google' && (
+        <SettingsGroup>
+          <form
+            class="st-block"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void act({
+                provider: provider ?? 'google',
+                action: 'connect',
+                input: {
+                  ...setup,
+                  clientId,
+                  ...(provider === 'google' && clientSecret ? { clientSecret } : {}),
+                },
+              });
+              setClientSecret('');
+            }}
+          >
+            <p class="text-sm text-fg-soft">{t(text.setup)}</p>
             <label class="block text-sm text-fg-soft">
-              {t('connections.clientSecret')}
+              {t(text.clientId)}
               <input
                 class={FORM_CONTROL_CLASS}
-                type="password"
-                value={clientSecret}
+                required
+                value={clientId}
                 autoComplete="off"
-                onInput={(event) => setClientSecret(event.currentTarget.value)}
+                onInput={(event) => setClientId(event.currentTarget.value)}
               />
             </label>
-          )}
-          <div class="flex gap-2">
-            <Button type="submit" disabled={busy}>
-              {t(text.continue)}
-            </Button>
-            <Button
-              variant="ghost"
-              disabled={busy}
-              onClick={() => {
-                setSetup(null);
-                setClientSecret('');
-              }}
-            >
-              {t('connections.cancel')}
-            </Button>
-          </div>
-        </form>
+            {provider === 'google' && (
+              <label class="block text-sm text-fg-soft">
+                {t('connections.clientSecret')}
+                <input
+                  class={FORM_CONTROL_CLASS}
+                  type="password"
+                  value={clientSecret}
+                  autoComplete="off"
+                  onInput={(event) => setClientSecret(event.currentTarget.value)}
+                />
+              </label>
+            )}
+            <div class="flex gap-2">
+              <Button type="submit" disabled={busy}>
+                {t(text.continue)}
+              </Button>
+              <Button
+                variant="ghost"
+                disabled={busy}
+                onClick={() => {
+                  setSetup(null);
+                  setClientSecret('');
+                }}
+              >
+                {t('connections.cancel')}
+              </Button>
+            </div>
+          </form>
+        </SettingsGroup>
       )}
-      {!view.accounts.length && <p class="text-sm text-fg-muted">{t('connections.empty')}</p>}
       <SettingsGroup>
+        {!view.accounts.length && (
+          <div class="st-empty">
+            <p class="st-empty-desc">{t('connections.empty')}</p>
+          </div>
+        )}
         {view.accounts.map((account) => (
-          <div key={account.id} class="flex flex-wrap items-start justify-between gap-4 px-4 py-4">
-            <div class="min-w-48 flex-1">
-              <p class="break-all font-medium text-fg">{account.email}</p>
+          <div key={account.id} class="st-trow flex-wrap items-start">
+            <div class="st-trow-body min-w-48">
+              <p class="st-trow-name break-all whitespace-normal">{account.email}</p>
               <p class="text-sm text-fg-soft">{t(`connections.${account.health}`)}</p>
               <p class="mt-2 text-xs text-fg-muted">{t('connections.scopes')}</p>
               <ul class="text-sm text-fg-soft">

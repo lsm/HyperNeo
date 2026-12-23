@@ -15,14 +15,6 @@ export function ModelPencilIcon() {
   );
 }
 
-export function ModelPlusIcon() {
-  return (
-    <svg class="w-4 h-4" {...outlineAttributes}>
-      <path {...roundedPathAttributes} stroke-width="2" d="M12 4v16m8-8H4" />
-    </svg>
-  );
-}
-
 export function ModelXIcon({ class: cls }: { class?: string }) {
   return <CloseGlyph class={cls ?? 'w-4 h-4 text-fg-muted'} {...outlineAttributes} />;
 }

@@ -42,7 +42,7 @@ try {
     result.cases.push({ saved: mode ?? 'unset', ...shown, unchangedByOpen: before === after });
     await page.screenshot({ path: `${run}/evidence/permission-${mode ?? 'unset'}.png` });
   }
-  result.description = await page.getByText('How much new HyperNeo sessions may do without asking you').innerText();
+  result.description = await page.getByText('What it may do without asking.').innerText();
   const language = page.locator('select').filter({ has: page.locator('option[value="zh-Hans"]') });
   await language.selectOption('en');
   await page.waitForTimeout(1000);

@@ -3,7 +3,7 @@ import type { AppSkillConfig } from '@hyperneo/shared';
 import { skillsStore } from '../../lib/skills-store';
 import { toast } from '../../lib/toast';
 import { FORM_CONTROL_CLASS, FORM_LABEL_CLASS } from '../ui/FormField';
-import { Modal } from '../ui/Modal';
+import { SettingsPanel } from './SettingsPanel.tsx';
 import { Button } from '../ui/Button';
 import { cn } from '../../lib/utils';
 
@@ -43,12 +43,11 @@ const EMPTY_FORM: FormState = {
   pluginPath: '',
 };
 
-interface AddSkillDialogProps {
-  isOpen: boolean;
+interface AddSkillFormProps {
   onClose: () => void;
 }
 
-export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
+export function AddSkillForm({ onClose }: AddSkillFormProps) {
   const [form, setForm] = useState<FormState>(EMPTY_FORM);
   const [errors, setErrors] = useState<FormErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -64,7 +63,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
   const validate = (): boolean => {
     const errs: FormErrors = {};
     if (!form.displayName.trim()) {
-      errs.displayName = 'Display Name is required';
+      errs.displayName = 'Display name is required';
     }
     if (!form.name.trim()) {
       errs.name = 'Name is required';
@@ -101,7 +100,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
         validationStatus: 'pending',
       });
       toast.success(`Added "${form.displayName.trim()}"`);
-      handleClose();
+      onClose();
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Failed to add skill');
     } finally {
@@ -110,17 +109,18 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
   };
 
   const handleClose = () => {
+    if (isSubmitting) return;
     setForm(EMPTY_FORM);
     setErrors({});
     onClose();
   };
 
   return (
-    <Modal isOpen={isOpen} onClose={handleClose} title="Add Skill" size="md">
+    <SettingsPanel title="Add skill" onClose={handleClose}>
       <form onSubmit={handleSubmit} class="space-y-4">
         <div>
           <label class={FORM_LABEL_CLASS}>
-            Display Name <span class="text-danger">*</span>
+            Display name <span class="text-danger">*</span>
           </label>
           <input
             type="text"
@@ -132,7 +132,6 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
               errors.displayName ? 'border-danger' : 'border-line'
             )}
             placeholder="e.g., Web Search"
-            autoFocus
           />
           {errors.displayName && <p class="text-xs text-danger mt-1">{errors.displayName}</p>}
         </div>
@@ -182,7 +181,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
 
         <div>
           <label class={FORM_LABEL_CLASS}>
-            Source Type <span class="text-danger">*</span>
+            Source type <span class="text-danger">*</span>
           </label>
           <div class="flex gap-6">
             {(['builtin', 'plugin'] as const).map((type) => (
@@ -206,7 +205,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
         {form.sourceType === 'builtin' && (
           <div>
             <label class={FORM_LABEL_CLASS}>
-              Command Name <span class="text-danger">*</span>
+              Command name <span class="text-danger">*</span>
             </label>
             <input
               type="text"
@@ -234,7 +233,7 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
         {form.sourceType === 'plugin' && (
           <div>
             <label class={FORM_LABEL_CLASS}>
-              Plugin Directory Path <span class="text-danger">*</span>
+              Plugin directory path <span class="text-danger">*</span>
             </label>
             <input
               type="text"
@@ -262,10 +261,10 @@ export function AddSkillDialog({ isOpen, onClose }: AddSkillDialogProps) {
             Cancel
           </Button>
           <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
-            Add Skill
+            Add skill
           </Button>
         </div>
       </form>
-    </Modal>
+    </SettingsPanel>
   );
 }

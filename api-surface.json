@@ -47929,6 +47929,16 @@
           {
             "additionalProperties": false,
             "properties": {
+              "liveSwitch": {
+                "enum": [
+                  "now",
+                  "next-turn",
+                  "not-running",
+                  "deferred",
+                  "failed"
+                ],
+                "type": "string"
+              },
               "ok": {
                 "const": true,
                 "type": "boolean"
@@ -48024,7 +48034,8 @@
             },
             "required": [
               "ok",
-              "preferences"
+              "preferences",
+              "liveSwitch"
             ],
             "type": "object"
           }

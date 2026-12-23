@@ -166,9 +166,14 @@ function mergeWithFallbackModels(
 ): ModelInfo[] {
   const modelMap = new Map<string, ModelInfo>();
   const registry = getProviderRegistry();
+  const listed = new Set(providerModels.map((model) => model.provider));
 
   for (const model of FALLBACK_MODELS) {
-    if (registry.has(model.provider) && !unavailableProviders?.has(model.provider)) {
+    if (
+      registry.has(model.provider) &&
+      !listed.has(model.provider) &&
+      !unavailableProviders?.has(model.provider)
+    ) {
       modelMap.set(`${model.provider}:${model.id}`, model);
     }
   }
@@ -1392,7 +1397,9 @@ export function findInModels(models: ModelInfo[], idOrAlias: string): ModelInfo 
   if (!found) {
     const legacyMappedId = LEGACY_MODEL_MAPPINGS[idOrAlias];
     if (legacyMappedId) {
-      found = models.find((m) => m.id === legacyMappedId);
+      found =
+        models.find((m) => m.id === legacyMappedId) ??
+        models.find((m) => m.alias === legacyMappedId);
     }
   }
 

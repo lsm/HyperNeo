@@ -2,7 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../../lib/connection-manager.ts';
 import { invokeOperation } from '../../lib/operations.ts';
 import { formatTokens } from '../../lib/utils.ts';
-import { SettingsSection } from './SettingsSection.tsx';
+import { SettingsGroupCaption, SettingsSection } from './SettingsSection.tsx';
 
 interface UsageRow {
   bucket: string;
@@ -99,36 +99,42 @@ function UsageTable({ label, rows, bucket }: { label: string; rows: UsageRow[]; 
     'Compactions',
   ];
   return (
-    <table aria-label={label} class="w-full text-xs tabular-nums">
-      <thead class="text-fg-muted text-left">
-        <tr>
-          {[...(bucket ? [bucket] : []), ...columns, ...(bucket ? ['Context p90'] : [])].map(
-            (name) => (
-              <th key={name} class="py-1 font-normal">
-                {name}
-              </th>
-            )
-          )}
-        </tr>
-      </thead>
-      <tbody>
-        {rows.map((row) => (
-          <tr key={`${row.bucket}|${row.group}`} class="border-t border-line text-fg-soft">
-            {bucket && <td class="py-1">{row.bucket}</td>}
-            <td class="py-1 font-mono text-fg">{row.group}</td>
-            <td class="py-1">{row.calls}</td>
-            <td class="py-1">{formatTokens(row.uncachedInput)}</td>
-            <td class="py-1">{hitRate(row.cacheHitRate)}</td>
-            <td class="py-1">{formatTokens(row.output)}</td>
-            <td class="py-1">{formatTokens(Math.round(row.weightedInput))}</td>
-            <td class="py-1">{row.compactions}</td>
-            {bucket && (
-              <td class="py-1">{row.contextP90 === null ? '—' : formatTokens(row.contextP90)}</td>
-            )}
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <div>
+      <SettingsGroupCaption>{label}</SettingsGroupCaption>
+      <div class="st-group overflow-x-auto">
+        <table
+          aria-label={label}
+          class="w-full whitespace-nowrap text-xs tabular-nums [&_td]:py-2 [&_td]:pr-4 [&_td:first-child]:pl-4 [&_th]:py-2 [&_th]:pr-4 [&_th:first-child]:pl-4"
+        >
+          <thead class="text-fg-muted text-left">
+            <tr>
+              {[...(bucket ? [bucket] : []), ...columns, ...(bucket ? ['Context p90'] : [])].map(
+                (name) => (
+                  <th key={name} class="font-normal">
+                    {name}
+                  </th>
+                )
+              )}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr key={`${row.bucket}|${row.group}`} class="border-t border-line text-fg-soft">
+                {bucket && <td>{row.bucket}</td>}
+                <td class="font-mono text-fg">{row.group}</td>
+                <td>{row.calls}</td>
+                <td>{formatTokens(row.uncachedInput)}</td>
+                <td>{hitRate(row.cacheHitRate)}</td>
+                <td>{formatTokens(row.output)}</td>
+                <td>{formatTokens(Math.round(row.weightedInput))}</td>
+                <td>{row.compactions}</td>
+                {bucket && <td>{row.contextP90 === null ? '—' : formatTokens(row.contextP90)}</td>}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 
@@ -183,7 +189,6 @@ export function UsageLedger() {
   const rows = data?.rows ?? [];
   return (
     <SettingsSection
-      title="Usage"
       description="Model calls counted once each, from every runtime's own store."
       actions={
         <div class="flex gap-2">
@@ -206,7 +211,7 @@ export function UsageLedger() {
       )}
       {data && !rows.length && <p class="text-xs text-fg-faint">No model calls in this range.</p>}
       {rows.length > 0 && (
-        <div class="space-y-4 overflow-x-auto">
+        <div>
           <UsageTable label="Totals" rows={totalsByGroup(rows)} />
           <UsageTable
             label="By bucket"

@@ -47,7 +47,9 @@ export function CustomServerModels({
           ))}
         </SettingsGroup>
       ) : (
-        <div class="st-empty">No models chosen yet.</div>
+        <SettingsGroup>
+          <div class="st-empty">No models chosen yet.</div>
+        </SettingsGroup>
       )}
     </SettingsSection>
   );

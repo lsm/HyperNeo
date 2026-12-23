@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, cleanup, screen, waitFor, fireEvent } from '@testing-library/preact';
+import { render, cleanup, screen, waitFor, fireEvent, within } from '@testing-library/preact';
 
 const { mockRequest, mockToastError, mockToastSuccess } = vi.hoisted(() => ({
   mockRequest: vi.fn(),
@@ -22,7 +22,11 @@ vi.mock('../../../lib/toast.ts', () => ({
   },
 }));
 
-import { RemoteDaemonsSettings, validateAttachForm } from '../RemoteDaemonsSettings.tsx';
+import {
+  type AttachedDaemon,
+  RemoteDaemonsSettings,
+  validateAttachForm,
+} from '../RemoteDaemonsSettings.tsx';
 
 interface Invocation {
   name: string;
@@ -49,7 +53,7 @@ function mockDaemonOperations(respond: (params: Invocation) => unknown) {
   });
 }
 
-function respondWith(listPages: Array<ReturnType<typeof attached>[]>) {
+function respondWith(listPages: AttachedDaemon[][]) {
   let listCall = 0;
   mockDaemonOperations((params) => {
     if (params.name === 'daemon.list') {
@@ -68,6 +72,7 @@ function respondWith(listPages: Array<ReturnType<typeof attached>[]>) {
 }
 
 function typeForm(daemonId: string, url: string) {
+  fireEvent.click(screen.getByRole('button', { name: 'Attach daemon' }));
   fireEvent.input(screen.getByLabelText('Name'), { target: { value: daemonId } });
   fireEvent.input(screen.getByLabelText('Address'), { target: { value: url } });
 }
@@ -238,5 +243,50 @@ describe('RemoteDaemonsSettings', () => {
       expect(screen.getByRole('alert').textContent).toBe('restricted to the RPC door')
     );
     expect(mockToastSuccess).not.toHaveBeenCalled();
+  });
+
+  it('edits a paired daemon in place inside its row, not in a dialog', async () => {
+    const first = { ...attached('a', 'ws://a.test/ws'), paired: true as const };
+    const second = { ...attached('b', 'ws://b.test/ws'), paired: true as const };
+    respondWith([
+      [first, second],
+      [first, { ...second, displayName: 'Renamed', url: 'ws://b2.test/ws' }],
+    ]);
+    render(<RemoteDaemonsSettings />);
+    await waitFor(() => expect(screen.getByText('b')).toBeTruthy());
+
+    fireEvent.click(screen.getAllByText('Edit')[1]);
+
+    const panel = screen.getByRole('region', { name: 'Edit remote daemon' });
+    const rows = screen.getByText('ws://b.test/ws').closest('.st-group')?.children;
+    expect(rows?.[1].contains(panel)).toBe(true);
+    expect(rows?.[0].contains(panel)).toBe(false);
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    fireEvent.input(within(panel).getByLabelText('Name'), { target: { value: 'Renamed' } });
+    fireEvent.input(within(panel).getByLabelText('Address'), {
+      target: { value: 'ws://b2.test/ws' },
+    });
+    fireEvent.click(within(panel).getByText('Save'));
+
+    await waitFor(() => expect(screen.getByText('Renamed')).toBeTruthy());
+    expect(screen.queryByRole('region', { name: 'Edit remote daemon' })).toBeNull();
+    expect(attachmentInvocations()[1]).toEqual({
+      name: 'daemon.attach',
+      input: { daemonId: 'b', url: 'ws://b2.test/ws', edit: { displayName: 'Renamed' } },
+    });
+  });
+
+  it('collapses the inline daemon editor on Escape without saving', async () => {
+    respondWith([[{ ...attached('b', 'ws://b.test/ws'), paired: true as const }]]);
+    render(<RemoteDaemonsSettings />);
+    await waitFor(() => expect(screen.getByText('b')).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Edit'));
+    const panel = screen.getByRole('region', { name: 'Edit remote daemon' });
+    fireEvent.keyDown(within(panel).getByLabelText('Name'), { key: 'Escape' });
+
+    expect(screen.queryByRole('region', { name: 'Edit remote daemon' })).toBeNull();
+    expect(attachmentInvocations().map(({ name }) => name)).toEqual(['daemon.list']);
   });
 });

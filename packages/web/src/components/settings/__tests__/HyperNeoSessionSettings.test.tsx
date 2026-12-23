@@ -8,7 +8,7 @@ const { updateGlobalSettings } = vi.hoisted(() => ({
 
 vi.mock('../../../lib/api-helpers.ts', () => ({ updateGlobalSettings }));
 
-import { HyperNeoSessionSettings } from '../HyperNeoSessionSettings.tsx';
+import { SessionPermissionRow, SettingSourcesSettings } from '../HyperNeoSessionSettings.tsx';
 import { globalStore } from '../../../lib/global-store.ts';
 
 function permissionSelect(container: Element) {
@@ -21,7 +21,7 @@ function shown(select: HTMLSelectElement) {
   return select.options[select.selectedIndex].textContent;
 }
 
-describe('HyperNeoSessionSettings', () => {
+describe('SessionPermissionRow and SettingSourcesSettings', () => {
   afterEach(() => {
     cleanup();
     globalStore.settings.value = null;
@@ -45,7 +45,7 @@ describe('HyperNeoSessionSettings', () => {
     'shows a saved %s value by a plain label and writes nothing on open',
     (_name, saved, value, label) => {
       globalStore.settings.value = { permissionMode: saved } as unknown as GlobalSettings;
-      const { container } = render(<HyperNeoSessionSettings />);
+      const { container } = render(<SessionPermissionRow />);
       const select = permissionSelect(container);
       expect(select.value).toBe(value);
       expect(shown(select)).toBe(label);
@@ -55,7 +55,7 @@ describe('HyperNeoSessionSettings', () => {
 
   it('offers only names the SDK path passes through, not delegate', () => {
     globalStore.settings.value = {} as GlobalSettings;
-    const { container } = render(<HyperNeoSessionSettings />);
+    const { container } = render(<SessionPermissionRow />);
     expect([...permissionSelect(container).options].map((option) => option.textContent)).toEqual([
       'Allow everything (no prompts) (default)',
       'Auto-approve file edits',
@@ -64,24 +64,27 @@ describe('HyperNeoSessionSettings', () => {
   });
 
   it('describes the choice without SDK mode names', () => {
-    const { container } = render(<HyperNeoSessionSettings />);
-    expect(container.textContent).toContain(
-      'How much new HyperNeo sessions may do without asking you.'
-    );
+    const { container } = render(<SessionPermissionRow />);
+    expect(container.textContent).toContain('What it may do without asking.');
     expect(container.textContent).not.toMatch(/bypassPermissions|acceptEdits/);
   });
 
   it('an unrelated save leaves a legacy permission value untouched', () => {
     globalStore.settings.value = { permissionMode: 'delegate' } as unknown as GlobalSettings;
-    const { container } = render(<HyperNeoSessionSettings />);
-    fireEvent.click(container.querySelector('input[type="checkbox"]')!);
+    const { container } = render(
+      <>
+        <SessionPermissionRow />
+        <SettingSourcesSettings />
+      </>
+    );
+    fireEvent.click(container.querySelector('[role="switch"]')!);
     expect(updateGlobalSettings).toHaveBeenCalledTimes(1);
     expect(updateGlobalSettings).toHaveBeenCalledWith({ settingSources: ['project', 'local'] });
     expect(permissionSelect(container).value).toBe('delegate');
   });
 
   it('saves the real name the person picks', () => {
-    const { container } = render(<HyperNeoSessionSettings />);
+    const { container } = render(<SessionPermissionRow />);
     fireEvent.change(permissionSelect(container), { target: { value: 'plan' } });
     expect(updateGlobalSettings).toHaveBeenCalledWith({ permissionMode: 'plan' });
   });

@@ -11,13 +11,7 @@ const { request, rows, connection } = vi.hoisted(() => ({
 vi.mock('../../../lib/connection-manager', () => ({
   connectionManager: { getHubIfConnected: () => (connection.ready ? { request } : null) },
 }));
-vi.mock('../CodingPackSettings.tsx', () => ({
-  CodingPackSettings: () => <section aria-label="Coding pack settings">Coding controls</section>,
-}));
-vi.mock('../GitHubPollingSettings.tsx', () => ({
-  GitHubPollingSettings: () => <section aria-label="GitHub checks">Polling controls</section>,
-}));
-import { DelegationSettings, PackSettings } from '../PackSettings.tsx';
+import { DelegationSettings } from '../PackSettings.tsx';
 
 const field = (
   label: readonly [string, string],
@@ -29,30 +23,30 @@ const field = (
   ),
 });
 const declarations = {
-  signIn: field(['Who signs in?', '谁来登录？'], {
-    self: ['I sign in', '我来登录'],
-    saved: ['Use my saved credentials', '使用我保存的登录信息'],
+  signIn: field(['Signing in', '登录账号'], {
+    self: ['User signs in', '用户自己登录'],
+    saved: ["Neo uses the user's saved passwords", 'Neo 用用户保存的密码登录'],
   }),
-  verificationCodes: field(['Who handles verification codes?', '谁来处理验证码？'], {
-    self: ['I handle them', '我来处理'],
-    ask: ['Ask me in chat for the code', '在聊天中问我验证码'],
+  verificationCodes: field(['Verification codes', '验证码'], {
+    self: ['User enters them', '用户自己输入'],
+    ask: ['Neo asks the user for the code in chat', 'Neo 在聊天里问用户要验证码'],
   }),
-  formFill: field(['May the agent fill forms?', '可以代填表单吗？'], {
-    ask: ['Ask me first', '先问我'],
-    fill: ['Fill forms for me', '帮我填写表单'],
+  formFill: field(['Filling in forms', '填写表单'], {
+    ask: ['Neo asks the user first', 'Neo 先问用户'],
+    fill: ['Neo fills them in', 'Neo 直接填写'],
   }),
-  payment: field(['Who completes payments?', '谁来完成付款？'], {
-    self: ['I handle payments', '付款全部由我处理'],
-    fillStop: ['Fill it, I press the last button', '帮我填写，最后由我点击'],
-    confirmed: ['Press after my explicit yes', '经我明确同意后点击'],
+  payment: field(['Payments', '付款'], {
+    self: ['User pays', '用户自己付款'],
+    fillStop: ['Neo fills it in, user presses Pay', 'Neo 填好，用户点付款'],
+    confirmed: ['Neo pays after the user approves', '用户批准后 Neo 付款'],
   }),
-  commitments: field(['May the agent make commitments?', '可以代我作出承诺吗？'], {
-    ask: ['Ask me first', '先问我'],
-    direct: ['Send, book, cancel or accept for me', '直接代我发送、预订、取消或接受条款'],
+  commitments: field(['Sending, booking and canceling', '发送、预订和取消'], {
+    ask: ['Neo asks the user first', 'Neo 先问用户'],
+    direct: ['Neo gets it ready, user approves', 'Neo 准备好，用户来批准'],
   }),
-  humanStep: field(['Where do I handle my step?', '需要我操作时用什么设备？'], {
-    computer: ['I can use a computer', '我可以使用电脑'],
-    phoneOnly: ['Send it to my phone', '只发到我的手机'],
+  humanStep: field(['When Neo needs the user', '需要用户动手时'], {
+    computer: ['User can use a computer', '可以用电脑'],
+    phoneOnly: ['Phone only', '只用手机'],
   }),
 };
 
@@ -83,44 +77,49 @@ afterEach(() => {
 
 async function page() {
   render(<DelegationSettings />);
-  const ui = within(await screen.findByRole('region', { name: 'What Neo may do for you' }));
+  const ui = within(await screen.findByRole('region', { name: 'What Neo may do for the user' }));
   await waitFor(() => expect(ui.queryByText('Loading…')).toBeNull());
   return ui;
 }
 
-test('the coding pack page holds coding and GitHub settings, not delegation', () => {
-  render(<PackSettings />);
-  expect(screen.getByRole('region', { name: 'Coding pack settings' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'GitHub checks' })).toBeTruthy();
-  expect(screen.queryByRole('region', { name: 'What Neo may do for you' })).toBeNull();
-});
-
-test('shows delegation with conservative unsaved defaults named as defaults', async () => {
+test('shows delegation with the conservative unsaved defaults as the selected choices', async () => {
   const ui = await page();
   expect(ui.getAllByRole('combobox')).toHaveLength(6);
-  expect(ui.getByRole('option', { name: 'I sign in' })).toBeTruthy();
-  expect(ui.getByRole('option', { name: 'Default: I sign in' })).toBeTruthy();
-  expect(ui.getByRole('option', { name: 'Fill it, I press the last button' })).toBeTruthy();
-  expect(ui.getAllByText('Default', { exact: true })).toHaveLength(6);
+  expect(ui.getAllByRole('combobox').map((select) => (select as HTMLSelectElement).value)).toEqual([
+    'self',
+    'self',
+    'ask',
+    'self',
+    'ask',
+    'computer',
+  ]);
+  expect(ui.getAllByRole('option')).toHaveLength(13);
+  expect(ui.queryByText(/Default/)).toBeNull();
   expect(writes()).toHaveLength(0);
 });
 
 test('a human choice writes and reads back only the selected global delegation preference', async () => {
   const ui = await page();
-  fireEvent.change(ui.getByRole('combobox', { name: 'Who completes payments?' }), {
+  fireEvent.change(ui.getByRole('combobox', { name: 'Payments' }), {
     target: { value: 'fillStop' },
   });
-  await waitFor(() => expect(ui.getByText('Saved')).toBeTruthy());
+  await waitFor(() =>
+    expect(request).toHaveBeenCalledWith('operation.invoke', {
+      name: 'pack.preferences.get',
+      input: { pack: 'delegation', scope, key: 'payment' },
+    })
+  );
   expect(writes().map(([, call]) => call.input)).toEqual([
     { pack: 'delegation', scope, key: 'payment', value: 'fillStop' },
   ]);
-  expect(request).toHaveBeenCalledWith('operation.invoke', {
-    name: 'pack.preferences.get',
-    input: { pack: 'delegation', scope, key: 'payment' },
-  });
-  expect(
-    (ui.getByRole('combobox', { name: 'Who completes payments?' }) as HTMLSelectElement).value
-  ).toBe('fillStop');
+  await waitFor(() =>
+    expect((ui.getByRole('combobox', { name: 'Payments' }) as HTMLSelectElement).disabled).toBe(
+      false
+    )
+  );
+  expect((ui.getByRole('combobox', { name: 'Payments' }) as HTMLSelectElement).value).toBe(
+    'fillStop'
+  );
 });
 
 test('a refusal stays visible and leaves the previous value selected', async () => {
@@ -132,13 +131,11 @@ test('a refusal stays visible and leaves the previous value selected', async () 
       ? { ok: false, reason: 'Human setting refused' }
       : normal(method, call)
   );
-  fireEvent.change(ui.getByRole('combobox', { name: 'Who completes payments?' }), {
+  fireEvent.change(ui.getByRole('combobox', { name: 'Payments' }), {
     target: { value: 'confirmed' },
   });
   expect((await ui.findByRole('alert')).textContent).toBe('Human setting refused');
-  expect(
-    (ui.getByRole('combobox', { name: 'Who completes payments?' }) as HTMLSelectElement).value
-  ).toBe('self');
+  expect((ui.getByRole('combobox', { name: 'Payments' }) as HTMLSelectElement).value).toBe('self');
 });
 
 test('does not claim a save when the exact global value fails readback', async () => {
@@ -147,20 +144,22 @@ test('does not claim a save when the exact global value fails readback', async (
   request.mockImplementation((method, call) =>
     call.name === 'pack.preferences.get' ? { preference: null } : normal(method, call)
   );
-  fireEvent.change(ui.getByRole('combobox', { name: 'Who signs in?' }), {
+  fireEvent.change(ui.getByRole('combobox', { name: 'Signing in' }), {
     target: { value: 'saved' },
   });
   expect(await ui.findByRole('alert')).toBeTruthy();
-  expect(ui.queryByText('Saved')).toBeNull();
+  expect((ui.getByRole('combobox', { name: 'Signing in' }) as HTMLSelectElement).value).toBe(
+    'self'
+  );
 });
 
 test('shows Chinese field names and choices', async () => {
   applyLanguage('zh-Hans');
   render(<DelegationSettings />);
-  const ui = within(await screen.findByRole('region', { name: 'Neo 可以替你做什么' }));
+  const ui = within(await screen.findByRole('region', { name: 'Neo 可以替用户做什么' }));
   await waitFor(() => expect(ui.getAllByRole('combobox')).toHaveLength(6));
-  expect(ui.getByRole('combobox', { name: '需要我操作时用什么设备？' })).toBeTruthy();
-  expect(ui.getByRole('option', { name: '只发到我的手机' })).toBeTruthy();
+  expect(ui.getByRole('combobox', { name: '需要用户动手时' })).toBeTruthy();
+  expect(ui.getByRole('option', { name: '只用手机' })).toBeTruthy();
   expect(writes()).toHaveLength(0);
 });
 

@@ -26,7 +26,7 @@ try {
     data: { code: pair.code, name: 'Synthetic settings browser' },
   });
   assert.equal(paired.status(), 200);
-  const toggle = page.getByRole('switch', { name: 'Collapse older desktop observations' });
+  const toggle = page.getByRole('switch', { name: 'Shorten older screen captures' });
   const open = async () => {
     await page.goto(`http://127.0.0.1:${port}/settings?tab=sessions`);
     await toggle.waitFor({ timeout: 30000 });

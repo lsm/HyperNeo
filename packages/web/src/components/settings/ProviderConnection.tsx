@@ -1,3 +1,4 @@
+import type { ComponentChildren } from 'preact';
 import { useState } from 'preact/hooks';
 import {
   logoutProvider,
@@ -28,12 +29,14 @@ export function ProviderConnection({
   onSignIn,
   signingIn,
   onEditServer,
+  panel,
 }: {
   provider: EnrichedProvider;
   onChanged: () => Promise<void>;
   onSignIn: () => void;
   signingIn: boolean;
   onEditServer: () => void;
+  panel?: ComponentChildren;
 }) {
   const [busy, setBusy] = useState<Action | null>(null);
   const [apiKey, setApiKey] = useState('');
@@ -240,6 +243,7 @@ export function ProviderConnection({
           )}
         </div>
       </SettingsGroup>
+      {panel}
     </SettingsSection>
   );
 }

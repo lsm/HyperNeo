@@ -84,32 +84,6 @@ vi.mock('../../../lib/connection-manager.ts', () => ({
   },
 }));
 
-vi.mock('../../ui/Modal.tsx', () => ({
-  Modal: ({
-    isOpen,
-    onClose,
-    title,
-    children,
-    footer,
-  }: {
-    isOpen: boolean;
-    onClose: () => void;
-    title: string;
-    children: import('preact').ComponentChildren;
-    footer?: import('preact').ComponentChildren;
-  }) =>
-    isOpen ? (
-      <div data-testid="modal">
-        <h2 data-testid="modal-title">{title}</h2>
-        <div data-testid="modal-content">{children}</div>
-        {footer && <div data-testid="modal-footer">{footer}</div>}
-        <button data-testid="modal-close" onClick={onClose}>
-          Close
-        </button>
-      </div>
-    ) : null,
-}));
-
 vi.mock('../../ui/ConfirmModal.tsx', () => ({
   ConfirmModal: ({
     isOpen,
@@ -219,8 +193,8 @@ vi.mock('../../ui/Button.tsx', () => ({
 }));
 
 import { SkillsRegistry } from '../SkillsRegistry.tsx';
-import { AddSkillDialog } from '../AddSkillDialog.tsx';
-import { EditSkillDialog } from '../EditSkillDialog.tsx';
+import { AddSkillForm } from '../AddSkillForm.tsx';
+import { EditSkillForm } from '../EditSkillForm.tsx';
 
 function makeSkill(id: string, overrides: Partial<AppSkill> = {}): AppSkill {
   return {
@@ -336,7 +310,7 @@ describe('SkillsRegistry', () => {
 
     it('should show Add Skill button', () => {
       render(<SkillsRegistry />);
-      expect(screen.getByText('Add Skill')).toBeTruthy();
+      expect(screen.getByText('Add skill')).toBeTruthy();
     });
 
     it('should show Install from Git button', () => {
@@ -389,7 +363,7 @@ describe('SkillsRegistry', () => {
       fireEvent.click(screen.getByTitle('Delete'));
 
       expect(screen.getByTestId('confirm-modal')).toBeTruthy();
-      expect(screen.getByTestId('confirm-title').textContent).toBe('Delete Skill');
+      expect(screen.getByTestId('confirm-title').textContent).toBe('Delete skill');
       expect(screen.getByTestId('confirm-message').textContent).toContain('My Skill');
     });
 
@@ -456,42 +430,66 @@ describe('SkillsRegistry', () => {
     });
   });
 
-  describe('Open Add Dialog', () => {
-    it('should open AddSkillDialog when Add Skill button is clicked', () => {
+  describe('Inline editors', () => {
+    it('expands the Add Skill form in the section, not in a dialog', () => {
       render(<SkillsRegistry />);
 
-      fireEvent.click(screen.getByText('Add Skill'));
+      fireEvent.click(screen.getByText('Add skill'));
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Add Skill');
+      const panel = screen.getByRole('region', { name: 'Add skill' });
+      expect(screen.getByTestId('settings-section').contains(panel)).toBe(true);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
-  });
 
-  describe('Open Install from Git Dialog', () => {
-    it('should open InstallSkillFromGitDialog when Install from Git button is clicked', () => {
+    it('expands the Install from Git form in the section, not in a dialog', () => {
       render(<SkillsRegistry />);
 
       fireEvent.click(screen.getByText('Install from Git'));
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Install Skill from Git');
+      const panel = screen.getByRole('region', { name: 'Install skill from Git' });
+      expect(screen.getByTestId('settings-section').contains(panel)).toBe(true);
+      expect(screen.queryByRole('dialog')).toBeNull();
     });
-  });
 
-  describe('Open Edit Dialog', () => {
-    it('should open EditSkillDialog when Edit button is clicked', () => {
+    it('expands the Edit Skill form inside the edited skill row', () => {
+      mockSkillsSignal.value = [
+        makeSkill('1', { builtIn: false, displayName: 'First' }),
+        makeSkill('2', { builtIn: false, displayName: 'Second' }),
+      ];
+      render(<SkillsRegistry />);
+
+      fireEvent.click(screen.getAllByTitle('Edit')[1]);
+
+      const panel = screen.getByRole('region', { name: 'Edit skill' });
+      const rows = screen.getByTestId('settings-group').children;
+      expect(rows[1].contains(panel)).toBe(true);
+      expect(rows[0].contains(panel)).toBe(false);
+      expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('keeps one inline editor open at a time', () => {
       mockSkillsSignal.value = [makeSkill('1', { builtIn: false })];
       render(<SkillsRegistry />);
 
+      fireEvent.click(screen.getByText('Add skill'));
       fireEvent.click(screen.getByTitle('Edit'));
 
-      expect(screen.getByTestId('modal')).toBeTruthy();
-      expect(screen.getByTestId('modal-title').textContent).toBe('Edit Skill');
+      expect(screen.queryByRole('region', { name: 'Add skill' })).toBeNull();
+      expect(screen.getAllByTestId('settings-inline-editor')).toHaveLength(1);
+    });
+
+    it('collapses the open editor on Escape', () => {
+      render(<SkillsRegistry />);
+
+      fireEvent.click(screen.getByText('Install from Git'));
+      fireEvent.keyDown(screen.getByPlaceholderText(/github\.com\/owner/), { key: 'Escape' });
+
+      expect(screen.queryByTestId('settings-inline-editor')).toBeNull();
     });
   });
 });
 
-describe('AddSkillDialog', () => {
+describe('AddSkillForm', () => {
   const onClose = vi.fn();
 
   beforeEach(() => {
@@ -506,19 +504,14 @@ describe('AddSkillDialog', () => {
     vi.clearAllMocks();
   });
 
-  it('should render form when open', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
-    expect(screen.getByTestId('modal')).toBeTruthy();
-    expect(screen.getByTestId('modal-title').textContent).toBe('Add Skill');
-  });
-
-  it('should not render when closed', () => {
-    render(<AddSkillDialog isOpen={false} onClose={onClose} />);
-    expect(screen.queryByTestId('modal')).toBeNull();
+  it('renders an inline panel, not a dialog', () => {
+    render(<AddSkillForm onClose={onClose} />);
+    expect(screen.getByRole('region', { name: 'Add skill' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('should auto-derive slug from display name', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     const displayNameInput = screen.getByPlaceholderText('e.g., Web Search');
     fireEvent.change(displayNameInput, { target: { value: 'My Cool Skill' } });
@@ -528,7 +521,7 @@ describe('AddSkillDialog', () => {
   });
 
   it('should not override slug when name was manually edited', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     const nameInput = screen.getByPlaceholderText('e.g., web-search');
     fireEvent.change(nameInput, { target: { value: 'custom-slug' } });
@@ -540,18 +533,18 @@ describe('AddSkillDialog', () => {
   });
 
   it('should show validation error when display name is empty', async () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     fireEvent.click(screen.getByTestId('button-primary'));
 
     await waitFor(() => {
-      expect(screen.getByText('Display Name is required')).toBeTruthy();
+      expect(screen.getByText('Display name is required')).toBeTruthy();
     });
     expect(mockAddSkill).not.toHaveBeenCalled();
   });
 
   it('should show validation error when name has invalid chars', async () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     const displayNameInput = screen.getByPlaceholderText('e.g., Web Search');
     fireEvent.change(displayNameInput, { target: { value: 'Test' } });
@@ -567,12 +560,12 @@ describe('AddSkillDialog', () => {
   });
 
   it('should show command name field for built-in source type', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
     expect(screen.getByPlaceholderText('e.g., update-config')).toBeTruthy();
   });
 
   it('should show plugin path field when plugin source type is selected', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     const pluginRadio = screen.getByDisplayValue('plugin');
     fireEvent.click(pluginRadio);
@@ -581,7 +574,7 @@ describe('AddSkillDialog', () => {
   });
 
   it('should require command name for built-in type', async () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     const displayNameInput = screen.getByPlaceholderText('e.g., Web Search');
     fireEvent.change(displayNameInput, { target: { value: 'My Skill' } });
@@ -595,7 +588,7 @@ describe('AddSkillDialog', () => {
   });
 
   it('should require plugin path for plugin type', async () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     const pluginRadio = screen.getByDisplayValue('plugin');
     fireEvent.click(pluginRadio);
@@ -612,7 +605,7 @@ describe('AddSkillDialog', () => {
   });
 
   it('should call addSkill with correct params on valid submit', async () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     fireEvent.change(screen.getByPlaceholderText('e.g., Web Search'), {
       target: { value: 'Web Search' },
@@ -637,7 +630,7 @@ describe('AddSkillDialog', () => {
   });
 
   it('should show success toast and close after successful add', async () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     fireEvent.change(screen.getByPlaceholderText('e.g., Web Search'), {
       target: { value: 'My Skill' },
@@ -656,7 +649,7 @@ describe('AddSkillDialog', () => {
 
   it('should show error toast when add fails', async () => {
     mockAddSkill.mockRejectedValueOnce(new Error('Server error'));
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
 
     fireEvent.change(screen.getByPlaceholderText('e.g., Web Search'), {
       target: { value: 'My Skill' },
@@ -673,20 +666,20 @@ describe('AddSkillDialog', () => {
   });
 
   it('should close when Cancel is clicked', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+    render(<AddSkillForm onClose={onClose} />);
     fireEvent.click(screen.getByText('Cancel'));
     expect(onClose).toHaveBeenCalled();
   });
 
-  it('offers only skill sources, since MCP servers are added on the MCP Servers tab', () => {
-    render(<AddSkillDialog isOpen onClose={onClose} />);
+  it('offers only skill sources, since MCP servers are added on the MCP servers tab', () => {
+    render(<AddSkillForm onClose={onClose} />);
     expect(screen.getByDisplayValue('builtin')).toBeTruthy();
     expect(screen.getByDisplayValue('plugin')).toBeTruthy();
     expect(screen.queryByDisplayValue('mcp_server')).toBeNull();
   });
 });
 
-describe('EditSkillDialog', () => {
+describe('EditSkillForm', () => {
   const onClose = vi.fn();
 
   beforeEach(() => {
@@ -708,9 +701,10 @@ describe('EditSkillDialog', () => {
       sourceType: 'builtin',
       config: { type: 'builtin', commandName: 'test-cmd' },
     });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
-    expect(screen.getByTestId('modal-title').textContent).toBe('Edit Skill');
+    expect(screen.getByRole('region', { name: 'Edit skill' })).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
     expect((screen.getByDisplayValue('Test Skill') as HTMLInputElement).value).toBe('Test Skill');
     expect((screen.getByDisplayValue('test-cmd') as HTMLInputElement).value).toBe('test-cmd');
   });
@@ -720,14 +714,14 @@ describe('EditSkillDialog', () => {
       id: 'test-uuid-123',
       createdAt: new Date('2024-01-01').getTime(),
     });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
     expect(screen.getByText('test-uuid-123')).toBeTruthy();
   });
 
   it('should show read-only name field', () => {
     const skill = makeSkill('1', { name: 'my-skill' });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
     expect(screen.getByText('my-skill')).toBeTruthy();
     expect(screen.getByText('Name cannot be changed after creation')).toBeTruthy();
@@ -735,15 +729,15 @@ describe('EditSkillDialog', () => {
 
   it('should require display name', async () => {
     const skill = makeSkill('1', { displayName: 'Original' });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
     const displayNameInput = screen.getByDisplayValue('Original');
     fireEvent.change(displayNameInput, { target: { value: '' } });
 
-    fireEvent.click(screen.getByText('Save Changes'));
+    fireEvent.click(screen.getByText('Save changes'));
 
     await waitFor(() => {
-      expect(screen.getByText('Display Name is required')).toBeTruthy();
+      expect(screen.getByText('Display name is required')).toBeTruthy();
     });
     expect(mockUpdateSkill).not.toHaveBeenCalled();
   });
@@ -754,7 +748,7 @@ describe('EditSkillDialog', () => {
       sourceType: 'builtin',
       config: { type: 'builtin', commandName: 'old-cmd' },
     });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
     const displayNameInput = screen.getByDisplayValue('Old Name');
     fireEvent.change(displayNameInput, { target: { value: 'New Name' } });
@@ -762,7 +756,7 @@ describe('EditSkillDialog', () => {
     const cmdInput = screen.getByDisplayValue('old-cmd');
     fireEvent.change(cmdInput, { target: { value: 'new-cmd' } });
 
-    fireEvent.click(screen.getByText('Save Changes'));
+    fireEvent.click(screen.getByText('Save changes'));
 
     await waitFor(() => {
       expect(mockUpdateSkill).toHaveBeenCalledWith(
@@ -777,9 +771,9 @@ describe('EditSkillDialog', () => {
 
   it('should show success toast and close after save', async () => {
     const skill = makeSkill('1', { displayName: 'My Skill' });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
-    fireEvent.click(screen.getByText('Save Changes'));
+    fireEvent.click(screen.getByText('Save changes'));
 
     await waitFor(() => {
       expect(mockToastSuccess).toHaveBeenCalledWith('Updated "My Skill"');
@@ -790,9 +784,9 @@ describe('EditSkillDialog', () => {
   it('should show error toast when update fails', async () => {
     mockUpdateSkill.mockRejectedValueOnce(new Error('Update failed'));
     const skill = makeSkill('1', { displayName: 'My Skill' });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
-    fireEvent.click(screen.getByText('Save Changes'));
+    fireEvent.click(screen.getByText('Save changes'));
 
     await waitFor(() => {
       expect(mockToastError).toHaveBeenCalledWith('Update failed');
@@ -801,7 +795,7 @@ describe('EditSkillDialog', () => {
 
   it('should close when Cancel is clicked', () => {
     const skill = makeSkill('1');
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
     fireEvent.click(screen.getByText('Cancel'));
     expect(onClose).toHaveBeenCalled();
@@ -812,16 +806,17 @@ describe('EditSkillDialog', () => {
       sourceType: 'plugin',
       config: { type: 'plugin', pluginPath: '/my/plugin/path' },
     });
-    render(<EditSkillDialog skill={skill} isOpen onClose={onClose} />);
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
 
     expect((screen.getByDisplayValue('/my/plugin/path') as HTMLInputElement).value).toBe(
       '/my/plugin/path'
     );
   });
 
-  it('should not render when closed', () => {
+  it('calls onClose on Escape', () => {
     const skill = makeSkill('1');
-    render(<EditSkillDialog skill={skill} isOpen={false} onClose={onClose} />);
-    expect(screen.queryByTestId('modal')).toBeNull();
+    render(<EditSkillForm skill={skill} onClose={onClose} />);
+    fireEvent.keyDown(screen.getByDisplayValue(skill.displayName), { key: 'Escape' });
+    expect(onClose).toHaveBeenCalled();
   });
 });

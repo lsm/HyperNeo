@@ -46,8 +46,8 @@ import { globalSettings } from '../../../lib/state.ts';
 import { updateGlobalSettings } from '../../../lib/api-helpers.ts';
 
 function defaultModelChange() {
-  const heading = screen.getByRole('heading', { name: 'Default Model' });
-  return within(heading.parentElement?.parentElement as HTMLElement).getByRole('button', {
+  const heading = screen.getByRole('heading', { name: 'New sessions' });
+  return within(heading.closest('section') as HTMLElement).getByRole('button', {
     name: 'Change',
   });
 }
@@ -73,8 +73,8 @@ describe('ModelsSettings — load failure surfacing', () => {
     const advanced = screen.getByText('Advanced').closest('details');
     expect(advanced).toBeTruthy();
     expect(advanced?.open).toBe(false);
-    expect(advanced?.textContent).toContain('Default Fallback Chain');
-    expect(advanced?.textContent).toContain('Model-Specific Overrides');
+    expect(advanced?.textContent).toContain('Fallback models');
+    expect(advanced?.textContent).toContain('Fallbacks for one model');
     fireEvent.click(screen.getByText('Advanced'));
     expect(advanced?.open).toBe(true);
     expect(updateGlobalSettings).not.toHaveBeenCalled();
@@ -460,7 +460,12 @@ describe('ModelsSettings — default model', () => {
     render(<ModelsSettings />);
     await screen.findByText(/^Claude Opus · /);
     fireEvent.click(defaultModelChange());
-    fireEvent.click(await screen.findByRole('button', { name: 'Kimi K3' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const card = screen
+      .getByRole('heading', { name: 'New sessions' })
+      .closest('section') as HTMLElement;
+    const picker = within(card).getByRole('group', { name: 'Default model' });
+    fireEvent.click(within(picker).getByRole('button', { name: 'Kimi K3' }));
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenCalledWith({ model: 'kimi-k3', modelProvider: 'kimi' })
     );
@@ -740,10 +745,10 @@ describe('ModelsSettings — default fallback chain thinking', () => {
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
 
-  it('says when a row model has no known thinking support', async () => {
+  it('offers every level without a note when a row model has no known thinking support', async () => {
     await open([{ model: 'custom-1', provider: 'custom-endpoint' }]);
 
-    expect(screen.getByText(/support for this model is unknown/)).toBeTruthy();
+    expect(screen.queryByText(/support for this model is unknown/)).toBeNull();
     expect(row(1).options.length).toBe(8);
   });
 
@@ -884,6 +889,34 @@ describe('ModelsSettings — override fallback thinking', () => {
     expect(saved?.[key]?.[0]).toEqual({ model: 'claude-sonnet-5', provider: 'anthropic' });
   });
 
+  it('adds an override inline, picking source and fallback without a dialog', async () => {
+    await edit();
+    fireEvent.click(screen.getByText('Cancel'));
+    fireEvent.click(screen.getByRole('button', { name: /Add override/ }));
+    const editor = screen.getByRole('group', { name: 'Add model-specific override' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const source = within(editor).getByRole('group', { name: 'Select source model' });
+    expect(within(source).queryByRole('button', { name: 'Sonnet' })).toBeNull();
+    fireEvent.click(within(source).getByRole('button', { name: 'MiniMax M3' }));
+    fireEvent.click(within(editor).getByRole('button', { name: /Add fallback model/ }));
+    fireEvent.click(
+      within(within(editor).getByRole('group', { name: 'Add fallback model' })).getByRole(
+        'button',
+        { name: 'Sonnet' }
+      )
+    );
+    save();
+    await waitFor(() =>
+      expect(updateGlobalSettings).toHaveBeenCalledWith({
+        modelFallbackMap: {
+          [key]: chain,
+          ...other,
+          'minimax/minimax-m3': [{ model: 'claude-sonnet-5', provider: 'anthropic' }],
+        },
+      })
+    );
+  });
+
   it('keeps an unsupported saved level with a warning', async () => {
     await edit([{ model: 'minimax-m3', provider: 'minimax', thinkingLevel: 'xhigh' }]);
 
@@ -937,14 +970,15 @@ describe('ModelsSettings — desktop control models', () => {
     mockRequest.mockResolvedValue({ models });
     render(<ModelsSettings />);
     fireEvent.click(screen.getByText('Advanced'));
-    const card = await screen.findByRole('group', { name: 'Desktop Control Models' });
+    const card = await screen.findByRole('group', { name: 'Desktop control models' });
     await waitFor(() => expect(within(card).queryByText('Loading models...')).toBeNull());
     return card;
   }
 
   const picker = () =>
-    screen.getByText('Add Desktop Control Model', { selector: 'h3' }).parentElement
-      ?.parentElement as HTMLElement;
+    within(screen.getByRole('group', { name: 'Desktop control models' })).getByRole('group', {
+      name: 'Add desktop control model',
+    });
 
   beforeEach(() => {
     cleanup();
@@ -966,20 +1000,15 @@ describe('ModelsSettings — desktop control models', () => {
     settingsRef.value = null;
   });
 
-  it('sits right after the default fallback chain and says empty keeps current behavior', async () => {
+  it('follows the fallback sections and says empty keeps the usual models', async () => {
     const card = await open();
 
     const advanced = screen.getByText('Advanced').closest('details') as HTMLElement;
     const headings = within(advanced)
-      .getAllByRole('heading', { level: 4 })
+      .getAllByRole('heading', { level: 3 })
       .map((h) => h.textContent);
-    expect(headings).toEqual([
-      'Default Fallback Chain',
-      'Desktop Control Models',
-      'Model-Specific Overrides',
-    ]);
-    expect(card.textContent).toContain('No desktop control models configured.');
-    expect(card.textContent).toContain('Current default-model and fallback behavior is preserved.');
+    expect(headings).toEqual(['Fallback models', 'Fallbacks for one model', 'Desktop control']);
+    expect(card.textContent).toContain('None chosen. The usual model and fallbacks are used.');
     expect(updateGlobalSettings).not.toHaveBeenCalled();
   });
 
@@ -999,7 +1028,9 @@ describe('ModelsSettings — desktop control models', () => {
   it('offers only eligible models not already listed, keeping unavailable ones disabled', async () => {
     const card = await open([sonnet]);
 
-    fireEvent.click(within(card).getByRole('button', { name: /Add Desktop Control Model/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /Add desktop control model/ }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(card.contains(picker())).toBe(true);
     expect(within(picker()).queryByText('Sonnet')).toBeNull();
     expect(within(picker()).queryByText('Eyes Off')).toBeNull();
     expect(within(picker()).getByText('Bonsai').closest('button')?.disabled).toBe(true);
@@ -1009,14 +1040,14 @@ describe('ModelsSettings — desktop control models', () => {
       expect(updateGlobalSettings).toHaveBeenCalledWith({ desktopControlModels: [sonnet, opus] })
     );
     await waitFor(() =>
-      expect(screen.queryByText('Add Desktop Control Model', { selector: 'h3' })).toBeNull()
+      expect(screen.queryByRole('group', { name: 'Add desktop control model' })).toBeNull()
     );
   });
 
   it('says no compatible models when none can be added', async () => {
     const card = await open([sonnet, opus, { model: 'bonsai', provider: 'custom-ai0' }]);
 
-    fireEvent.click(within(card).getByRole('button', { name: /Add Desktop Control Model/ }));
+    fireEvent.click(within(card).getByRole('button', { name: /Add desktop control model/ }));
     expect(within(picker()).queryByText('Eyes Off')).toBeNull();
     expect(within(picker()).getByText('No compatible models available')).toBeTruthy();
   });
@@ -1050,9 +1081,7 @@ describe('ModelsSettings — desktop control models', () => {
     await waitFor(() =>
       expect(updateGlobalSettings).toHaveBeenLastCalledWith({ desktopControlModels: [] })
     );
-    await waitFor(() =>
-      expect(card.textContent).toContain('No desktop control models configured.')
-    );
+    await waitFor(() => expect(card.textContent).toContain('None chosen.'));
   });
 
   it('keeps the saved list when a save fails', async () => {

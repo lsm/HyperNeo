@@ -95,10 +95,17 @@ export async function resolveSpeechPart(
   | undefined
 > {
   const speech = voiceParts(voice).speech;
+  if (speech?.enabled === false) return { endpoint: '' };
   const endpoint = speech?.endpoint.trim();
   if (!endpoint) return undefined;
   const key = URL.canParse(endpoint)
     ? await resolveVoiceKey(voice, new URL(endpoint), credentialManager)
     : undefined;
-  return { provider: speech?.provider, endpoint, model: speech?.model, voice: speech?.voice, key };
+  return {
+    provider: speech?.provider,
+    endpoint,
+    model: speech?.model?.trim() || undefined,
+    voice: speech?.voice?.trim() || undefined,
+    key,
+  };
 }

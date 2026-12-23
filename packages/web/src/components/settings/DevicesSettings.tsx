@@ -1,3 +1,4 @@
+import { Fragment, type ComponentChildren } from 'preact';
 import { PairConfirmInput, pairApprovalReady } from './PairConfirmInput.tsx';
 import { useEffect, useState } from 'preact/hooks';
 import { connectionManager } from '../../lib/connection-manager';
@@ -8,7 +9,13 @@ import { formatRelativeTime } from '../../lib/utils.ts';
 import { Button } from '../ui/Button.tsx';
 import { FORM_CONTROL_CLASS } from '../ui/FormField.tsx';
 import { PairPhoneFlow } from './PairPhoneFlow.tsx';
-import { SettingsGroup, SettingsRow, SettingsSection, SettingsToggle } from './SettingsSection.tsx';
+import {
+  SettingsDisclosure,
+  SettingsGroup,
+  SettingsRow,
+  SettingsSection,
+  SettingsToggle,
+} from './SettingsSection.tsx';
 
 type Kind = 'human' | 'relay' | 'daemon' | 'agent';
 type Refused = { ok: false; reason: string };
@@ -122,7 +129,7 @@ const deviceKind = (device: Device) =>
 const seen = (at: number | null) => (at ? formatRelativeTime(new Date(at)) : 'Never');
 const revokeLabel = (device: Device) => (device.unconfirmed ? 'Remove' : 'Revoke');
 
-export function DevicesSettings() {
+export function DevicesSettings({ children }: { children?: ComponentChildren }) {
   const [view, setView] = useState<View>({ kind: 'loading' });
   const [confirming, setConfirming] = useState<Pick<Device, 'id' | 'unconfirmed'> | null>(null);
   const [code, setCode] = useState<Code | null>(null);
@@ -190,28 +197,40 @@ export function DevicesSettings() {
       return made.ok ? call('device.revoke', { deviceId: device.id }) : made;
     });
 
+  const otherDevices = <Fragment key="other-devices">{children}</Fragment>;
   if (view.kind === 'loading')
     return (
-      <SettingsSection title="Devices">
-        {<div class="px-1 text-xs text-fg-faint">Loading devices...</div>}
-      </SettingsSection>
+      <>
+        <SettingsSection title="Paired devices">
+          <div class="px-1 text-xs text-fg-faint">Loading devices...</div>
+        </SettingsSection>
+        {otherDevices}
+      </>
     );
   if (view.kind === 'unpaired')
     return (
-      <SettingsSection title="Devices">
-        <div class="space-y-2 rounded-xl border border-line bg-surface p-4 text-sm text-fg-soft">
-          <p>Pair this browser to manage devices.</p>
-          <a class="font-medium text-accent hover:underline" href="/pair">
-            Pair this browser
-          </a>
-        </div>
-      </SettingsSection>
+      <>
+        <SettingsSection title="Paired devices">
+          <SettingsGroup>
+            <div class="st-block text-sm text-fg-soft">
+              <p>Pair this browser to manage devices.</p>
+              <a class="font-medium text-accent hover:underline" href="/pair">
+                Pair this browser
+              </a>
+            </div>
+          </SettingsGroup>
+        </SettingsSection>
+        {otherDevices}
+      </>
     );
   if (view.kind === 'failed')
     return (
-      <SettingsSection title="Devices">
-        <div class="px-1 text-xs text-danger">{view.reason}</div>
-      </SettingsSection>
+      <>
+        <SettingsSection title="Paired devices">
+          <div class="px-1 text-xs text-danger">{view.reason}</div>
+        </SettingsSection>
+        {otherDevices}
+      </>
     );
 
   const link = code ? `${location.origin}/pair#${code.code}` : '';
@@ -234,12 +253,12 @@ export function DevicesSettings() {
         >
           <SettingsGroup>
             {view.pending.map((item) => (
-              <div key={item.id} class="flex flex-wrap items-start gap-3 px-4 py-3">
-                <div class="min-w-0 flex-1">
-                  <div class="truncate text-sm font-medium text-fg-soft">
+              <div key={item.id} class="st-trow flex-wrap items-start">
+                <div class="st-trow-body">
+                  <div class="st-trow-name truncate">
                     {item.requestedName ?? item.name ?? 'Unnamed device'}
                   </div>
-                  <div class="text-xs text-fg-faint">
+                  <div class="st-trow-desc">
                     {item.ticket ? 'QR pairing request' : KIND_LABEL[item.kind]}
                   </div>
                 </div>
@@ -282,30 +301,32 @@ export function DevicesSettings() {
         </SettingsSection>
       )}
       <SettingsSection
-        title="Devices"
+        title="Paired devices"
         description="Paired phones, browsers, relays and daemons. Revoking closes a device's connections at once."
       >
         {code && (
-          <div class="space-y-1 rounded-xl border border-accent/40 bg-accent/10 p-4 text-sm">
-            <div class="font-mono text-lg tracking-widest text-fg">{code.code}</div>
-            {code.kind === 'human' ? (
-              <a class="break-all text-xs text-accent hover:underline" href={link}>
-                {link}
-              </a>
-            ) : (
-              <div class="text-xs text-fg-muted">
-                Enter this code on the {KIND_LABEL[code.kind].toLowerCase()}.
-              </div>
-            )}
-            <div class="text-xs text-fg-faint">Single use, valid for 10 minutes.</div>
-          </div>
+          <SettingsGroup>
+            <div class="st-block space-y-1 text-sm">
+              <div class="font-mono text-lg tracking-widest text-fg">{code.code}</div>
+              {code.kind === 'human' ? (
+                <a class="block break-all text-xs text-accent hover:underline" href={link}>
+                  {link}
+                </a>
+              ) : (
+                <div class="text-xs text-fg-muted">
+                  Enter this code on the {KIND_LABEL[code.kind].toLowerCase()}.
+                </div>
+              )}
+              <div class="text-xs text-fg-faint">Single use, valid for 10 minutes.</div>
+            </div>
+          </SettingsGroup>
         )}
         <SettingsGroup>
           {view.devices.map((device) => (
-            <div key={device.id} class="flex flex-wrap items-center gap-3 px-4 py-3">
-              <div class="min-w-0 flex-1">
-                <div class="truncate text-sm font-medium text-fg-soft">{device.name}</div>
-                <div class="text-xs text-fg-faint">
+            <div key={device.id} class="st-trow flex-wrap">
+              <div class="st-trow-body">
+                <div class="st-trow-name truncate">{device.name}</div>
+                <div class="st-trow-desc">
                   {deviceKind(device)} ·{' '}
                   {device.unconfirmed
                     ? 'Waiting for first connection'
@@ -362,50 +383,54 @@ export function DevicesSettings() {
           ))}
         </SettingsGroup>
       </SettingsSection>
-      <details class="rounded-xl border border-line">
-        <summary class="cursor-pointer px-4 py-3 text-sm font-medium text-fg">Advanced</summary>
-        <div class="px-4 pt-4">
+      {otherDevices}
+      <SettingsDisclosure title="Advanced">
+        <div>
           {view.pending.length === 0 && (
-            <p class="mb-6 px-1 text-xs text-fg-faint">No codes are waiting for Allow.</p>
+            <p class="mb-9 px-0.5 text-xs text-fg-faint">No codes are waiting for Allow.</p>
           )}
           <SettingsSection
             title="Make a pairing code"
             description="For a relay, another daemon or an agent reader, or to name a device before it pairs."
           >
-            <form
-              class="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 sm:flex-row sm:items-end"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void act(() => makeCode(newKind, newName.trim()));
-              }}
-            >
-              <label class="block sm:w-44">
-                <span class="mb-1 block text-xs text-fg-muted">Kind</span>
-                <select
-                  class={FORM_CONTROL_CLASS}
-                  value={newKind}
-                  onChange={(event) => setNewKind(event.currentTarget.value as Kind)}
+            <SettingsGroup>
+              <div class="st-block">
+                <form
+                  class="flex flex-col gap-2 sm:flex-row sm:items-end"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void act(() => makeCode(newKind, newName.trim()));
+                  }}
                 >
-                  {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
-                    <option key={kind} value={kind}>
-                      {KIND_LABEL[kind]}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label class="block flex-1">
-                <span class="mb-1 block text-xs text-fg-muted">Name</span>
-                <input
-                  class={FORM_CONTROL_CLASS}
-                  value={newName}
-                  maxLength={80}
-                  onInput={(event) => setNewName(event.currentTarget.value)}
-                />
-              </label>
-              <Button type="submit" disabled={!newName.trim()}>
-                Make pairing code
-              </Button>
-            </form>
+                  <label class="block sm:w-44">
+                    <span class="mb-1 block text-xs text-fg-muted">Kind</span>
+                    <select
+                      class={FORM_CONTROL_CLASS}
+                      value={newKind}
+                      onChange={(event) => setNewKind(event.currentTarget.value as Kind)}
+                    >
+                      {(Object.keys(KIND_LABEL) as Kind[]).map((kind) => (
+                        <option key={kind} value={kind}>
+                          {KIND_LABEL[kind]}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label class="block flex-1">
+                    <span class="mb-1 block text-xs text-fg-muted">Name</span>
+                    <input
+                      class={FORM_CONTROL_CLASS}
+                      value={newName}
+                      maxLength={80}
+                      onInput={(event) => setNewName(event.currentTarget.value)}
+                    />
+                  </label>
+                  <Button type="submit" disabled={!newName.trim()}>
+                    Make pairing code
+                  </Button>
+                </form>
+              </div>
+            </SettingsGroup>
           </SettingsSection>
           <SettingsSection
             title="Terminal approval"
@@ -442,19 +467,21 @@ export function DevicesSettings() {
                 {view.unpaired.map((item) => (
                   <div
                     key={`${item.client}${item.origin}${item.host}${item.remoteAddress}${item.credentialRejected}`}
-                    class="px-4 py-3"
+                    class="st-trow"
                   >
-                    <div class="truncate text-sm text-fg-soft">
-                      {item.origin ?? (item.client === 'browser' ? 'Browser' : 'Native client')}
-                    </div>
-                    <div class="text-xs text-fg-faint">
-                      {[item.host, item.remoteAddress, `seen ${seen(item.lastSeenAt)}`]
-                        .filter(Boolean)
-                        .join(' · ')}
-                    </div>
-                    <div class="text-xs text-fg-muted">
-                      {item.credentialRejected ? 'Unknown credential' : 'No credential'} ·{' '}
-                      {item.count} {item.count === 1 ? 'time' : 'times'}
+                    <div class="st-trow-body">
+                      <div class="truncate text-sm text-fg-soft">
+                        {item.origin ?? (item.client === 'browser' ? 'Browser' : 'Native client')}
+                      </div>
+                      <div class="text-xs text-fg-faint">
+                        {[item.host, item.remoteAddress, `seen ${seen(item.lastSeenAt)}`]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </div>
+                      <div class="text-xs text-fg-muted">
+                        {item.credentialRejected ? 'Unknown credential' : 'No credential'} ·{' '}
+                        {item.count} {item.count === 1 ? 'time' : 'times'}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -467,7 +494,7 @@ export function DevicesSettings() {
           >
             <SettingsGroup>
               {hosts.map((host) => (
-                <div key={host} class="flex items-center gap-3 px-4 py-2">
+                <div key={host} class="st-trow">
                   <span class="min-w-0 flex-1 truncate font-mono text-sm text-fg-soft">{host}</span>
                   <Button
                     size="sm"
@@ -479,32 +506,32 @@ export function DevicesSettings() {
                   </Button>
                 </div>
               ))}
+              <form
+                class="st-foot flex-nowrap"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  const host = newHost.trim().toLowerCase();
+                  setNewHost('');
+                  if (host)
+                    void saveHosts((current) =>
+                      current.includes(host) ? current : [...current, host]
+                    );
+                }}
+              >
+                <label class="block flex-1">
+                  <span class="sr-only">Allowed host</span>
+                  <input
+                    class={FORM_CONTROL_CLASS}
+                    placeholder="mac.tailnet.ts.net"
+                    value={newHost}
+                    onInput={(event) => setNewHost(event.currentTarget.value)}
+                  />
+                </label>
+                <Button type="submit" disabled={!newHost.trim()}>
+                  Add host
+                </Button>
+              </form>
             </SettingsGroup>
-            <form
-              class="flex gap-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                const host = newHost.trim().toLowerCase();
-                setNewHost('');
-                if (host)
-                  void saveHosts((current) =>
-                    current.includes(host) ? current : [...current, host]
-                  );
-              }}
-            >
-              <label class="block flex-1">
-                <span class="sr-only">Allowed host</span>
-                <input
-                  class={FORM_CONTROL_CLASS}
-                  placeholder="mac.tailnet.ts.net"
-                  value={newHost}
-                  onInput={(event) => setNewHost(event.currentTarget.value)}
-                />
-              </label>
-              <Button type="submit" disabled={!newHost.trim()}>
-                Add host
-              </Button>
-            </form>
           </SettingsSection>
           <SettingsSection
             title="Would be refused"
@@ -515,16 +542,15 @@ export function DevicesSettings() {
             ) : (
               <SettingsGroup>
                 {view.wouldRefuse.map((item) => (
-                  <div
-                    key={`${item.reason}${item.kind}${item.host}${item.origin}`}
-                    class="px-4 py-3"
-                  >
-                    <div class="truncate text-sm text-fg-soft">
-                      {[item.host, item.origin].filter(Boolean).join(' · ')}
-                    </div>
-                    <div class="text-xs text-fg-muted">
-                      {REFUSAL_LABEL[item.reason]} · {REFUSAL_LABEL[item.kind]} · {item.count}{' '}
-                      {item.count === 1 ? 'time' : 'times'}
+                  <div key={`${item.reason}${item.kind}${item.host}${item.origin}`} class="st-trow">
+                    <div class="st-trow-body">
+                      <div class="truncate text-sm text-fg-soft">
+                        {[item.host, item.origin].filter(Boolean).join(' · ')}
+                      </div>
+                      <div class="text-xs text-fg-muted">
+                        {REFUSAL_LABEL[item.reason]} · {REFUSAL_LABEL[item.kind]} · {item.count}{' '}
+                        {item.count === 1 ? 'time' : 'times'}
+                      </div>
                     </div>
                   </div>
                 ))}
@@ -532,7 +558,7 @@ export function DevicesSettings() {
             )}
           </SettingsSection>
         </div>
-      </details>
+      </SettingsDisclosure>
     </>
   );
 }

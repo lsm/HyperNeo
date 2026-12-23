@@ -305,6 +305,7 @@ export class StateProjectionService {
         publicUrl?.protocol === 'http:' || publicUrl?.protocol === 'https:'
           ? publicUrl.origin
           : null,
+      speechFromEnv: !!process.env.HYPERNEO_SPEECH_URL,
 
       auth: authStatus,
 
