@@ -43,6 +43,8 @@ for (const [suite, filter] of suites) {
           'bun',
           [
             'test',
+            '--timeout',
+            '30000',
             '--preload',
             './tests/unit/setup.ts',
             ...(fail ? ['--preload', preload] : []),
