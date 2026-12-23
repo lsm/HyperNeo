@@ -126,7 +126,6 @@ describe('SessionSchedules', () => {
       await waitFor(() => expect(saves).toHaveLength(1));
       expect(issued).toMatchObject({ owner: 'neo:current', note: 'Updated', cadence, edit });
       await waitFor(() => expect(saves).toEqual([{ preview: issued, confirmRecurring: daily }]));
-      expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
     }
   );
 
@@ -276,7 +275,7 @@ describe('SessionSchedules', () => {
     }
   );
 
-  it('undo ends only the newly saved revision and stays disabled offline', async () => {
+  it('refreshes the list after saving and uses End reminder to stop it', async () => {
     const saved = {
       ...row,
       sourceKind: 'direct_reminder',
@@ -305,19 +304,14 @@ describe('SessionSchedules', () => {
     fireEvent.input(screen.getByLabelText('Reminder text'), { target: { value: 'Call home' } });
     fireEvent.input(screen.getByLabelText('When'), { target: { value: '2035-06-01T09:15' } });
     fireEvent.click(screen.getByRole('button', { name: 'Save reminder' }));
-    const undo = await screen.findByRole('button', { name: 'Undo' });
-    act(() => {
-      connectionState.value = 'disconnected';
-    });
-    expect(undo.hasAttribute('disabled')).toBe(true);
-    fireEvent.click(undo);
-    expect(ends).toEqual([]);
-    act(() => {
-      connectionState.value = 'connected';
-    });
-    await waitFor(() => expect(undo.hasAttribute('disabled')).toBe(false));
-    fireEvent.click(undo);
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull());
+    await screen.findByText('Call home');
+    expect(screen.queryByRole('button', { name: 'Undo' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Run history for Call home' }));
+    fireEvent.click(screen.getByRole('button', { name: 'End reminder' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(ends).toHaveLength(0);
+    fireEvent.click(within(dialog).getByRole('button', { name: 'End reminder' }));
+    await screen.findByRole('button', { name: 'Finished · 1' });
     expect(ends).toEqual([
       { scheduleId: saved.id, updatedAt: saved.updatedAt, pendingJobId: saved.pendingJobId },
     ]);
@@ -497,11 +491,11 @@ describe('SessionSchedules', () => {
     expect(summary.textContent).toContain('Recorded in chat');
     fireEvent.click(summary);
     const history = await screen.findByRole('region', { name: 'Run history' });
-    fireEvent.click(await within(history).findByRole('button', { name: /Recorded in chat/ }));
-    expect(history.textContent).toContain('Session busy');
+    expect(await within(history).findByText(/Session busy/)).toBeTruthy();
+    expect(within(history).getByText('Recorded in chat')).toBeTruthy();
     expect(screen.queryByText(/Delivered/)).toBeNull();
   });
-  it('folds only attempts with the same recorded period under the newest result', async () => {
+  it('shows all attempts in one list and keeps the original due time', async () => {
     const at = 1792576800000;
     const retry = at + 60000;
     const busy = { firedAt: at, dueAt: at, outcome: 'skipped_busy', skipReason: 'busy' };
@@ -521,21 +515,15 @@ describe('SessionSchedules', () => {
     render(<SessionSchedules sessionId="root" inline />);
     fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
     const history = await screen.findByRole('region', { name: 'Run history' });
-    await waitFor(() => expect(history.querySelector('button[aria-expanded]')).toBeTruthy());
-    expect(history.querySelector('ol')!.children).toHaveLength(4);
-    expect(history.querySelectorAll('button[aria-expanded]')).toHaveLength(1);
-    const summary = history.querySelector('button[aria-expanded]')!;
-    expect(summary.getAttribute('aria-expanded')).toBe('false');
-    expect(history.querySelector('ol ol')).toBeNull();
-    expect(summary.textContent).toContain('Delivered');
-    expect(summary.textContent).not.toContain('Session busy');
-    expect([...summary.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
+    await within(history).findByText('Delivered');
+    const attempts = within(history).getAllByRole('listitem');
+    expect(attempts).toHaveLength(5);
+    expect(within(history).getAllByText(/Session busy/)).toHaveLength(4);
+    expect(history.querySelector('button[aria-expanded]')).toBeNull();
+    expect([...attempts[0]!.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
       new Date(retry).toISOString(),
       new Date(at).toISOString(),
     ]);
-    fireEvent.click(summary);
-    expect(summary.getAttribute('aria-expanded')).toBe('true');
-    expect(history.querySelector('ol ol')!.textContent).toContain('Session busy');
   });
 
   it('discards end confirmation on disconnect', async () => {
@@ -774,6 +762,8 @@ describe('SessionSchedules', () => {
     expect(screen.getByText('Daily 9:00 AM · Asia/Shanghai')).toBeTruthy();
     expect(screen.getByText('Source unavailable')).toBeTruthy();
     expect(screen.getByText(/Session closed/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Finished · 1' })).toBeTruthy();
+    expect(screen.queryByText('Finished', { exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
   });
   it('shows a one-shot time once unless the retry differs from the original slot', async () => {
@@ -927,7 +917,7 @@ describe('SessionSchedules', () => {
     ['15 17 * * 1-5', 'Mon–Fri 5:15 PM'],
     ['0 9 * * 1,3', 'Custom schedule'],
     ['0 24 * * *', 'Custom schedule'],
-  ])('keeps the raw calendar rule %s inside the details', async (cron, label) => {
+  ])('shows a readable calendar label for %s without the raw rule', async (cron, label) => {
     rows = [{ ...row, cadence: { kind: 'cron', cron, timezone: 'Asia/Tokyo' } }];
     render(<SessionSchedules sessionId="root" inline />);
     await screen.findByText('Ship guide');
@@ -944,8 +934,7 @@ describe('SessionSchedules', () => {
     expect(document.body.textContent).not.toContain(cron);
     const details = screen.getByRole('button', { name: 'Run history for Ship guide' });
     fireEvent.click(details);
-    expect(await screen.findByText(cron)).toBeTruthy();
-    fireEvent.click(details);
+    await screen.findByRole('region', { name: 'Run history' });
     expect(document.body.textContent).not.toContain(cron);
   });
 

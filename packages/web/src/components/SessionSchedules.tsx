@@ -1,5 +1,4 @@
 import type {
-  SessionSchedule,
   SessionScheduleListResult,
   SessionScheduleView,
 } from '@hyperneo/shared/types/session-schedule';
@@ -89,25 +88,7 @@ type ScheduleRun = {
   skipReason: string | null;
 };
 
-type RunGroup = { latest: ScheduleRun; earlier: ScheduleRun[] };
 type RunReply = { ok: true; runs: ScheduleRun[] } | { ok: false };
-
-function groupAttempts(result: RunReply): RunGroup[] | 'error' {
-  if (!result.ok) return 'error';
-  const groups: RunGroup[] = [];
-  const periods = new Map<number, RunGroup>();
-  for (const run of result.runs) {
-    const group = run.periodAt == null ? undefined : periods.get(run.periodAt);
-    if (group) {
-      group.earlier.push(run);
-    } else {
-      const entry = { latest: run, earlier: [] };
-      groups.push(entry);
-      if (run.periodAt != null) periods.set(run.periodAt, entry);
-    }
-  }
-  return groups;
-}
 
 const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
   .input(['scheduleId', 'task'])
@@ -117,8 +98,8 @@ const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
     ['scheduleId', 'task'],
     'reply'
   )
-  .pipe(groupAttempts, 'reply', 'groups')
-  .endAsync('groups') as (scheduleId: string, task: boolean) => Promise<RunGroup[] | 'error'>;
+  .pipe((reply: RunReply) => (reply.ok ? reply.runs : 'error'), 'reply', 'attempts')
+  .endAsync('attempts') as (scheduleId: string, task: boolean) => Promise<ScheduleRun[] | 'error'>;
 
 function outcomeLabel(sourceKind: string, outcome: string) {
   if (outcome.startsWith('skipped_')) return t('schedules.skipped');
@@ -129,18 +110,10 @@ function outcomeLabel(sourceKind: string, outcome: string) {
   return factLabel('outcome', outcome);
 }
 
-function Attempt({
-  run,
-  latest,
-  sourceKind,
-}: {
-  run: ScheduleRun;
-  latest?: boolean;
-  sourceKind: string;
-}) {
-  const due = latest ? (run.periodAt ?? run.dueAt) : run.dueAt;
+function Attempt({ run, sourceKind }: { run: ScheduleRun; sourceKind: string }) {
+  const due = run.periodAt ?? run.dueAt;
   return (
-    <span class="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
+    <span class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 py-2">
       <RunTime at={run.firedAt} />
       <span>
         {outcomeLabel(sourceKind, run.outcome)}
@@ -155,38 +128,6 @@ function Attempt({
   );
 }
 
-function PeriodRow({ latest, earlier, sourceKind }: RunGroup & { sourceKind: string }) {
-  const [open, setOpen] = useState(false);
-  if (!earlier.length)
-    return (
-      <li>
-        <Attempt sourceKind={sourceKind} run={latest} latest />
-      </li>
-    );
-  return (
-    <li>
-      <button
-        type="button"
-        aria-expanded={open}
-        class="flex w-full items-center gap-2 rounded-md text-left hover:text-fg"
-        onClick={() => setOpen(!open)}
-      >
-        <Attempt sourceKind={sourceKind} run={latest} latest />
-        <NeoIcon name="chevron" class={`!h-4 !w-4 ${open ? '' : 'rotate-180'}`} />
-      </button>
-      {open && (
-        <ol class="mb-2 ml-1 border-l border-line pl-3">
-          {earlier.map((run, index) => (
-            <li key={`${run.firedAt}:${index}`}>
-              <Attempt sourceKind={sourceKind} run={run} />
-            </li>
-          ))}
-        </ol>
-      )}
-    </li>
-  );
-}
-
 function ScheduleRunHistory({
   scheduleId,
   version,
@@ -196,15 +137,15 @@ function ScheduleRunHistory({
   version: number;
   sourceKind: string;
 }) {
-  const [state, setState] = useState<RunGroup[] | 'error' | null>(null);
+  const [state, setState] = useState<ScheduleRun[] | 'error' | null>(null);
   const [retry, setRetry] = useState(0);
   const task = sourceKind === 'scheduled_task';
   const heading = t(task ? 'schedules.unfiredHistory' : 'schedules.runHistory');
   useEffect(() => {
     let active = true;
     void readHistory(scheduleId, task)
-      .then((groups) => {
-        if (active) setState(groups);
+      .then((attempts) => {
+        if (active) setState(attempts);
       })
       .catch(() => {
         if (active) setState('error');
@@ -232,12 +173,10 @@ function ScheduleRunHistory({
         <p class="mt-2">{t(task ? 'schedules.unfiredEmpty' : 'schedules.runsEmpty')}</p>
       ) : (
         <ol class="mt-1 divide-y divide-line">
-          {state.map((group, index) => (
-            <PeriodRow
-              key={group.latest.periodAt ?? `attempt:${group.latest.firedAt}:${index}`}
-              sourceKind={sourceKind}
-              {...group}
-            />
+          {state.map((run, index) => (
+            <li key={`${run.firedAt}:${index}`}>
+              <Attempt sourceKind={sourceKind} run={run} />
+            </li>
           ))}
         </ol>
       )}
@@ -376,7 +315,6 @@ function ScheduleStrip({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [version, setVersion] = useState(0);
-  const [created, setCreated] = useState<SessionSchedule | null>(null);
   const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [history, setHistory] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
@@ -478,20 +416,6 @@ function ScheduleStrip({
       if (started === epoch.current) setBusy('');
     }
   }
-  const undo =
-    created &&
-    !targetOnly &&
-    !readonly &&
-    rows.find(
-      (item) =>
-        item.id === created.id &&
-        ['direct_reminder', 'scheduled_task'].includes(item.sourceKind) &&
-        item.status === 'active' &&
-        item.pendingJobId &&
-        item.pendingJobId === created.pendingJobId &&
-        item.updatedAt === created.updatedAt &&
-        item.lastRunAt === null
-    );
   const offline = !connected && (
     <p role="status" class="py-2 text-fg-muted">
       {t('schedules.offline')}
@@ -541,32 +465,7 @@ function ScheduleStrip({
         </Button>
       )}
       {owned && !readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
-        <ReminderForm
-          owner={sessionId}
-          disabled={locked}
-          onSaved={(saved) => {
-            setCreated(saved);
-            refresh();
-          }}
-        />
-      )}
-      {undo && (
-        <div
-          role="status"
-          class="mb-3 flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1"
-        >
-          <span class="min-w-0 truncate">
-            {t('schedules.saved')} · {undo.sourceLabel}
-          </span>
-          <Button
-            size="sm"
-            variant="ghost"
-            disabled={locked}
-            onClick={() => void change(undo, 'end')}
-          >
-            {t('schedules.undo')}
-          </Button>
-        </div>
+        <ReminderForm owner={sessionId} disabled={locked} onSaved={refresh} />
       )}
       {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
       {connected && error && (
@@ -670,7 +569,9 @@ function ScheduleStrip({
                       onClick={() => setHistory(history === row.id ? null : row.id)}
                     >
                       <span class="flex flex-wrap gap-x-3 gap-y-1 pl-4">
-                        <span>{factLabel('status', row.status)}</span>
+                        {row.nextRunAt === null && row.lastRunAt === null && !row.lastOutcome && (
+                          <span>{t('schedules.details')}</span>
+                        )}
                         {row.nextRunAt !== null && (
                           <span>
                             {t('schedules.next')}{' '}
@@ -706,21 +607,13 @@ function ScheduleStrip({
                           row.note !== row.sourceLabel && (
                             <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
                           )}
-                        {row.cadence.kind === 'cron' && (
-                          <code class="block break-all text-xs text-fg-muted">
-                            {row.cadence.cron}
-                          </code>
-                        )}
                         {owned && !readonly && !targetOnly && sessionId.startsWith('neo:') && (
                           <ReminderForm
                             key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}
                             owner={sessionId}
                             disabled={locked}
                             row={row}
-                            onSaved={() => {
-                              setCreated(null);
-                              refresh();
-                            }}
+                            onSaved={refresh}
                           />
                         )}
                         {owned && !readonly && !targetOnly && canEnd(row) && (
