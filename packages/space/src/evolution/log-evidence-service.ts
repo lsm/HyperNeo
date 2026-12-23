@@ -21,6 +21,7 @@ const DEFAULT_MAX_BUFFERED_EVENTS = 500;
 const DEFAULT_FLUSH_DELAY_MS = 1000;
 const BUSY_RETRY_BASE_MS = 1000;
 const MAX_BUSY_RETRY_MS = 30 * 1000;
+const FLUSH_BUSY_ATTEMPTS = 3;
 const DEFAULT_CAPTURE_LEVELS: ReadonlySet<StructuredLogLevel> = new Set(['warn', 'error', 'fatal']);
 
 export class EvolutionLogEvidenceService {
@@ -71,9 +72,13 @@ export class EvolutionLogEvidenceService {
   }
 
   async flush(): Promise<void> {
+    this.busyRetryCount = 0;
     do {
       await this.flushAsync();
-    } while (this.busyRetryCount === 0 && (this.buffer.length > 0 || this.drainItem !== null));
+    } while (
+      this.busyRetryCount < FLUSH_BUSY_ATTEMPTS &&
+      (this.buffer.length > 0 || this.drainItem !== null)
+    );
   }
 
   private async drainBuffer(): Promise<void> {

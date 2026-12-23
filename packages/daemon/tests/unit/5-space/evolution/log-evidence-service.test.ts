@@ -640,6 +640,28 @@ describe('EvolutionLogEvidenceService', () => {
     expect(totalEvidence()).toBe(6);
   });
 
+  it('gives up a flush after three busy attempts', async () => {
+    let attempts = 0;
+    const service = new EvolutionLogEvidenceService({
+      evolutionRepo,
+      subscriptions: [{ scopeId, levels: ['warn'] }],
+      flushDelayMs: 60_000,
+      writes: {
+        createScope: async (params) => evolutionRepo.createScope(params),
+        createEvidence: async () => {
+          attempts += 1;
+          throw new Error('database is locked');
+        },
+        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
+      },
+    });
+
+    service.capture(createEvent({ level: 'warn', message: 'locked out warning' }));
+    await service.flush();
+
+    expect(attempts).toBe(3);
+  });
+
   it('drains all fan-out writes in one flush', async () => {
     const scope2 = evolutionRepo.createScope({
       spaceId,
