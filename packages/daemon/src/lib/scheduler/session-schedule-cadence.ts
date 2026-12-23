@@ -2,12 +2,7 @@ import type {
   SessionSchedule,
   SessionScheduleCadence,
 } from '../../storage/repositories/session-schedule-repository.ts';
-import {
-  getNextRunAt,
-  hasSingleReminderTime,
-  latestCronAt,
-  missedCalendarSlots,
-} from './cron-utils.ts';
+import { getNextRunAt, hasSingleReminderTime, latestCronAt } from './cron-utils.ts';
 
 export const MIN_EVERY_MS = 60_000;
 
@@ -65,21 +60,4 @@ export function requireNextRun(
   const next = nextScheduleRun(cadence, after, sourceKind);
   if (next === null) throw new Error('invalid_cadence: the cadence has no next run.');
   return next;
-}
-
-export function missedReminderSlots(
-  { sourceKind, nextRunAt, cadence }: Timing,
-  period: number | null
-) {
-  if (
-    !isOwnerPlan(sourceKind) ||
-    nextRunAt === null ||
-    period === null ||
-    period <= nextRunAt ||
-    cadence.kind === 'once'
-  )
-    return null;
-  if (cadence.kind === 'every')
-    return { count: (period - nextRunAt) / cadence.everyMs, atLeast: false };
-  return missedCalendarSlots(cadence.cron, cadence.timezone, nextRunAt, period);
 }

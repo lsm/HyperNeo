@@ -86,7 +86,6 @@ function cadenceText(row: SessionScheduleView, inWorkTab = false) {
 
 type ScheduleRun = {
   periodAt?: number;
-  missed?: { count: number; atLeast: boolean };
   firedAt: number;
   dueAt: number | null;
   outcome: string;
@@ -114,19 +113,22 @@ function groupAttempts(result: RunReply): RunGroup[] | 'error' {
 }
 
 const readHistory = (superpipe({})('web.schedule.session.runs') as PipelineAPI)
-  .input('scheduleId')
+  .input(['scheduleId', 'task'])
   .pipe(
-    (scheduleId: string) => call<RunReply>('schedule.session.runs', { scheduleId }),
-    'scheduleId',
+    (scheduleId: string, task: boolean) =>
+      call<RunReply>('schedule.session.runs', { scheduleId, ...(task && { unfiredOnly: true }) }),
+    ['scheduleId', 'task'],
     'reply'
   )
   .pipe(groupAttempts, 'reply', 'groups')
-  .endAsync('groups') as (scheduleId: string) => Promise<RunGroup[] | 'error'>;
+  .endAsync('groups') as (scheduleId: string, task: boolean) => Promise<RunGroup[] | 'error'>;
 
 function outcomeLabel(sourceKind: string, outcome: string) {
   if (outcome.startsWith('skipped_')) return t('schedules.skipped');
-  if (sourceKind === 'direct_reminder' && outcome === 'fired')
+  if (outcome === 'fired' && sourceKind === 'direct_reminder')
     return t('schedules.outcome.recorded');
+  if (outcome === 'fired' && sourceKind === 'scheduled_task')
+    return t('schedules.outcome.triggered');
   return factLabel('outcome', outcome);
 }
 
@@ -147,13 +149,6 @@ function Attempt({
         {outcomeLabel(sourceKind, run.outcome)}
         {run.skipReason && <> · {factLabel('reason', run.skipReason)}</>}
       </span>
-      {run.missed && (
-        <span class="basis-full text-fg-muted">
-          {t(run.missed.atLeast ? 'schedules.missedAtLeast' : 'schedules.missed', {
-            count: run.missed.count,
-          })}
-        </span>
-      )}
       {due !== null && due !== run.firedAt && (
         <span class="basis-full text-fg-faint">
           {t('schedules.due')} <RunTime at={due} />
@@ -206,9 +201,11 @@ function ScheduleRunHistory({
 }) {
   const [state, setState] = useState<RunGroup[] | 'error' | null>(null);
   const [retry, setRetry] = useState(0);
+  const task = sourceKind === 'scheduled_task';
+  const heading = t(task ? 'schedules.unfiredHistory' : 'schedules.runHistory');
   useEffect(() => {
     let active = true;
-    void readHistory(scheduleId)
+    void readHistory(scheduleId, task)
       .then((groups) => {
         if (active) setState(groups);
       })
@@ -218,14 +215,11 @@ function ScheduleRunHistory({
     return () => {
       active = false;
     };
-  }, [scheduleId, version, retry]);
+  }, [scheduleId, task, version, retry]);
 
   return (
-    <section
-      aria-label={t('schedules.runHistory')}
-      class="mt-3 border-t border-line pt-2 text-xs text-fg-muted"
-    >
-      <h3 class="font-medium">{t('schedules.runHistory')}</h3>
+    <section aria-label={heading} class="mt-3 border-t border-line pt-2 text-xs text-fg-muted">
+      <h3 class="font-medium">{heading}</h3>
       {state === null ? (
         <p role="status" class="mt-2">
           {t('schedules.runsLoading')}
@@ -238,7 +232,7 @@ function ScheduleRunHistory({
           </button>
         </p>
       ) : state.length === 0 ? (
-        <p class="mt-2">{t('schedules.runsEmpty')}</p>
+        <p class="mt-2">{t(task ? 'schedules.unfiredEmpty' : 'schedules.runsEmpty')}</p>
       ) : (
         <ol class="mt-1 divide-y divide-line">
           {state.map((group, index) => (
@@ -286,36 +280,20 @@ const readSchedules = (superpipe({})('web.schedule.session.list') as PipelineAPI
 }>;
 
 type ChangeResult = { ok: boolean; reason?: string };
-type Confirmation = { row: SessionScheduleView; at: number | 'end' | { periodAt: number } };
+type Confirmation = { row: SessionScheduleView; at: number | 'end' };
 
 const canEnd = (row: SessionScheduleView) =>
   ['reminder', 'direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
   (row.status === 'active' || row.status === 'paused');
 
-const canRunEarly = (row: SessionScheduleView, selected = row) =>
-  row.id === selected.id &&
-  row.updatedAt === selected.updatedAt &&
-  row.pendingJobId === selected.pendingJobId &&
-  row.nextRunAt === selected.nextRunAt &&
-  row.sourceKind === 'direct_reminder' &&
-  row.status === 'active' &&
-  !!row.pendingJobId &&
-  row.nextRunAt !== null &&
-  row.nextRunAt > Date.now();
-
-type Action = Confirmation['at'] | 'preview' | undefined;
-type Reply = ChangeResult & { recorded?: boolean; periodAt?: number; overdueAt?: number };
+type Action = Confirmation['at'] | undefined;
+type Reply = ChangeResult & { overdueAt?: number };
 function changeRequest(
   { id: scheduleId, updatedAt, pendingJobId, status }: SessionScheduleView,
   action: Action
 ): { name: OperationName; input: unknown } {
   const revision = { scheduleId, updatedAt, pendingJobId };
   if (action === 'end') return { name: 'schedule.reminder.end', input: revision };
-  if (action === 'preview' || typeof action === 'object')
-    return {
-      name: 'schedule.reminder.run',
-      input: action === 'preview' ? revision : { ...revision, confirmPeriodAt: action.periodAt },
-    };
   if (status === 'active') return { name: 'schedule.session.pause', input: { scheduleId } };
   return {
     name: 'schedule.session.resume',
@@ -328,17 +306,6 @@ function changeResult(
   action: Action,
   reply: Reply
 ): ChangeResult | Confirmation {
-  if (action === 'preview' || typeof action === 'object') {
-    const confirmed = action !== 'preview';
-    if (
-      !reply.ok ||
-      reply.recorded !== confirmed ||
-      reply.periodAt !== row.nextRunAt ||
-      (confirmed && reply.periodAt !== action.periodAt)
-    )
-      return { ok: false, reason: t('schedules.runStale') };
-    return confirmed ? reply : { row, at: { periodAt: reply.periodAt } };
-  }
   if (
     action !== 'end' &&
     row.status === 'paused' &&
@@ -440,7 +407,6 @@ function ScheduleStrip({
   const [expanded, setExpanded] = useState<Partial<Record<Section, boolean>>>({});
   const connected = connectionState.value === 'connected';
   const epoch = useRef(0);
-  const latest = useRef<SessionScheduleView[]>([]);
   const [fresh, setFresh] = useState(false);
   const locked = readonly || !connected || !fresh || loading || !!busy;
   useEffect(
@@ -471,7 +437,6 @@ function ScheduleStrip({
     apply: (result) => {
       if (!result) return;
       const { schedules, targetOnly } = result;
-      latest.current = targetOnly ? [] : schedules;
       setFresh(true);
       setTargetOnly(targetOnly);
       setConfirmation((current) =>
@@ -480,16 +445,14 @@ function ScheduleStrip({
           (item) =>
             item.id === current.row.id &&
             item.updatedAt === current.row.updatedAt &&
-            (typeof current.at === 'object'
-              ? !targetOnly && canRunEarly(item, current.row)
-              : current.at === 'end'
-                ? !targetOnly &&
-                  canEnd(item) &&
-                  item.status === current.row.status &&
-                  item.pendingJobId === current.row.pendingJobId
-                : item.status === 'paused' &&
-                  item.cadence.kind === 'once' &&
-                  item.cadence.at === current.at)
+            (current.at === 'end'
+              ? !targetOnly &&
+                canEnd(item) &&
+                item.status === current.row.status &&
+                item.pendingJobId === current.row.pendingJobId
+              : item.status === 'paused' &&
+                item.cadence.kind === 'once' &&
+                item.cadence.at === current.at)
         )
           ? current
           : null
@@ -504,7 +467,6 @@ function ScheduleStrip({
       setVersion((value) => value + 1);
     },
     onError: (cause) => {
-      latest.current = [];
       setFresh(false);
       setError(errorText(cause));
       setLoading(false);
@@ -515,7 +477,7 @@ function ScheduleStrip({
     window.addEventListener('focus', refresh);
     return () => window.removeEventListener('focus', refresh);
   }, [refresh]);
-  async function change(row: SessionScheduleView, action?: Confirmation['at'] | 'preview') {
+  async function change(row: SessionScheduleView, action?: Confirmation['at']) {
     if (locked || connectionState.peek() !== 'connected') return;
     const started = epoch.current;
     setConfirmation(null);
@@ -525,8 +487,6 @@ function ScheduleStrip({
       const result = await changeSchedule(row, action);
       if (started !== epoch.current) return;
       if ('row' in result) {
-        if (typeof result.at === 'object' && !latest.current.some((item) => canRunEarly(item, row)))
-          throw new Error(t('schedules.runStale'));
         setConfirmation(result);
         return;
       }
@@ -570,32 +530,21 @@ function ScheduleStrip({
     </p>
   );
   const actionLabel =
-    typeof confirmation?.at === 'object'
-      ? t('schedules.runEarly')
-      : confirmation?.at === 'end'
-        ? t(
-            confirmation.row.sourceKind === 'scheduled_task' ? 'schedules.endTask' : 'schedules.end'
-          )
-        : t('schedules.resume');
+    confirmation?.at === 'end'
+      ? t(confirmation.row.sourceKind === 'scheduled_task' ? 'schedules.endTask' : 'schedules.end')
+      : t('schedules.resume');
   const prompt = confirmation && !readonly && connected && (
     <ConfirmModal
       isOpen
       title={confirmation.row.sourceLabel ?? actionLabel}
       message={
-        typeof confirmation.at === 'object'
-          ? t('schedules.runPrompt', {
-              time: formatDate(confirmation.at.periodAt, {
-                dateStyle: 'medium',
-                timeStyle: 'long',
-              }),
-            })
-          : confirmation.at === 'end'
-            ? t('schedules.endPrompt')
-            : t('schedules.due') +
-              ' ' +
-              formatDate(confirmation.at, { dateStyle: 'medium', timeStyle: 'short' }) +
-              ' → ' +
-              t('goals.now')
+        confirmation.at === 'end'
+          ? t('schedules.endPrompt')
+          : t('schedules.due') +
+            ' ' +
+            formatDate(confirmation.at, { dateStyle: 'medium', timeStyle: 'short' }) +
+            ' → ' +
+            t('goals.now')
       }
       cancelText={t('artifact.cancel')}
       confirmText={actionLabel}
@@ -731,9 +680,12 @@ function ScheduleStrip({
                       </div>
                       <button
                         type="button"
-                        aria-label={t('schedules.runHistoryFor', {
-                          title: row.sourceLabel ?? t('schedules.unavailable'),
-                        })}
+                        aria-label={t(
+                          row.sourceKind === 'scheduled_task'
+                            ? 'schedules.detailsFor'
+                            : 'schedules.runHistoryFor',
+                          { title: row.sourceLabel ?? t('schedules.unavailable') }
+                        )}
                         aria-expanded={history === row.id}
                         disabled={!connected && history !== row.id}
                         class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
@@ -790,16 +742,6 @@ function ScheduleStrip({
                                 refresh();
                               }}
                             />
-                          )}
-                          {!readonly && !targetOnly && canRunEarly(row) && (
-                            <button
-                              type="button"
-                              class="min-h-11 px-2 text-sm text-fg disabled:opacity-50"
-                              disabled={locked}
-                              onClick={() => void change(row, 'preview')}
-                            >
-                              {t('schedules.runEarly')}
-                            </button>
                           )}
                           {!readonly && !targetOnly && canEnd(row) && (
                             <button

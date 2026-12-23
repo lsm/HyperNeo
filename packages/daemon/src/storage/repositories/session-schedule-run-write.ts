@@ -16,8 +16,7 @@ import { SESSION_SCHEDULE_FIRE } from '../../lib/job-queue-constants.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import type { Database } from '../sqlite-compat.ts';
-import { markActivity, reminderOwner } from './activity-marks-worker.ts';
-import { SDKMessageRepository } from './sdk-message-repository.ts';
+import { reminderOwner } from './activity-marks-worker.ts';
 import { type Job, JobQueueRepository } from './job-queue-repository.ts';
 import { sessionScheduleProgressReads } from './session-schedule-progress-worker.ts';
 import { type SessionSchedule, SessionScheduleRepository } from './session-schedule-repository.ts';
@@ -57,11 +56,6 @@ function nextRunAfter(
   return anchor + Math.max(wait, Math.min(backedOff, MAX_BACKOFF_MS));
 }
 
-type TaskReport = {
-  schedule: SessionSchedule;
-  sessionId: string;
-  reply: string | null;
-};
 type Finish = {
   schedule: SessionSchedule;
   outcome: string;
@@ -229,116 +223,6 @@ export class SessionScheduleRunWriter {
     now: number
   ) => { outcome: 'superseded' | 'target_gone' } | { owner: string; note: string; folder?: string };
 
-  unsettledLegacyTasks() {
-    const rows = this.db
-      .prepare(
-        "SELECT message_id FROM session_schedule_runs WHERE source_kind='scheduled_task' AND outcome='fired' AND message_id LIKE 'scheduled:%'"
-      )
-      .all() as { message_id: string }[];
-    return rows.map((row) => row.message_id);
-  }
-
-  readonly reportLegacyTask = (superpipe({})('sessionSchedule.reportLegacyTask') as PipelineAPI)
-    .input(['sessionId', 'failed'])
-    .pipe(
-      (sessionId: string) => {
-        if (!sessionId.startsWith('scheduled:')) return null;
-        const scheduleId = sessionId.split(':')[1];
-        const pending = this.db
-          .prepare(
-            "SELECT 1 FROM session_schedule_runs WHERE schedule_id=? AND message_id=? AND outcome='fired' AND source_kind='scheduled_task'"
-          )
-          .get(scheduleId, sessionId);
-        return pending ? this.schedules.get(scheduleId) : null;
-      },
-      'sessionId',
-      'schedule'
-    )
-    .pipe(
-      (sessionId: string, failed: boolean, schedule: SessionSchedule | null) => {
-        if (schedule?.sourceKind !== 'scheduled_task') return { reason: null };
-        const messages = new SDKMessageRepository(this.db);
-        const terminal = this.db
-          .prepare(
-            `SELECT sdk_uuid FROM sdk_messages WHERE session_id=? AND message_type='result'
-        AND parent_tool_use_id IS NULL AND is_terminal=1 AND COALESCE(internal_compaction_turn,0)=0
-        AND COALESCE(recovery_intercepted,0)=0
-        ORDER BY rowid LIMIT 1`
-          )
-          .get(sessionId) as { sdk_uuid: string } | null;
-        const result = terminal && messages.getMessageByUuid(sessionId, terminal.sdk_uuid);
-        failed =
-          !result &&
-          (failed ||
-            !!messages.getMessageByStatusAndUuid(sessionId, 'failed', neoDerivedId(sessionId)));
-        if (!failed && result?.type !== 'result') return { reason: null };
-        const reply =
-          !failed && result?.type === 'result' && result.subtype === 'success' && !result.is_error
-            ? result.result.trim().slice(0, 1500)
-            : null;
-        return { value: { schedule, sessionId, reply } };
-      },
-      ['sessionId', 'failed', 'schedule'],
-      'result:report'
-    )
-    .pipe(
-      ({ schedule, sessionId, reply }: TaskReport) =>
-        this.settleLegacyTask(schedule, sessionId, reply !== null)
-          ? { value: { schedule, sessionId, reply } }
-          : { reason: null },
-      'report',
-      'result:report'
-    )
-    .pipe((report: TaskReport) => this.publishLegacyTask(report), 'report', 'report')
-    .end('report') as (sessionId: string, failed: boolean) => string | null | undefined;
-
-  private settleLegacyTask(schedule: SessionSchedule, sessionId: string, ok: boolean) {
-    const id = schedule.id;
-    const outcome = ok ? 'completed' : 'failed';
-    if (
-      !this.db
-        .prepare(
-          "UPDATE session_schedule_runs SET outcome=? WHERE schedule_id=? AND message_id=? AND outcome='fired' AND source_kind='scheduled_task'"
-        )
-        .run(outcome, id, sessionId).changes
-    )
-      return false;
-    this.db
-      .prepare('UPDATE session_schedules SET last_outcome=? WHERE id=? AND last_message_id=?')
-      .run(outcome, id, sessionId);
-    markActivity(this.db, {
-      kind: 'schedule',
-      key: id,
-      schedule,
-      at: Date.now(),
-    });
-    this.changes?.notifyChange('activity_marks');
-    return true;
-  }
-
-  private publishLegacyTask({ schedule, sessionId, reply }: TaskReport) {
-    const ok = reply !== null;
-    const [, , policy] = JSON.parse(schedule.sourceId);
-    const conversationId = new NeoRepository(this.db).readConversationId();
-    if (
-      !conversationId ||
-      reminderOwner(schedule) !== 'neo:' + conversationId ||
-      !(policy === 'always' || (policy === 'errors' && !ok))
-    )
-      return;
-    const text = ok ? reply || 'Scheduled task completed.' : 'Scheduled task failed.';
-    const receipt = new NeoPublicationRepository(this.db).append({
-      conversationId,
-      publicationId: neoDerivedId(sessionId + ':report'),
-      session: sessionId,
-      verbatim: true,
-      fullText: schedule.note?.split('\n')[0].slice(0, 100) + '\n' + text,
-      links: [],
-    });
-    if (!receipt.accepted) throw new Error(receipt.reason);
-    return conversationId;
-  }
-
   notify(id: string, jobId: string, claimToken: string | null, now: number) {
     const schedule = this.schedules.get(id);
     if (
@@ -356,34 +240,6 @@ export class SessionScheduleRunWriter {
       return { outcome: 'target_gone' as const };
     }
     return this.recordNotification(schedule, conversationId, now);
-  }
-
-  runNow(id: string, updatedAt: number, jobId: string, periodAt: number) {
-    const schedule = this.schedules.get(id);
-    const conversationId = new NeoRepository(this.db).readConversationId();
-    const now = Date.now();
-    const job = this.jobs.getJob(jobId);
-    if (
-      !conversationId ||
-      !schedule ||
-      schedule.sourceKind !== 'direct_reminder' ||
-      reminderOwner(schedule) !== 'neo:' + conversationId ||
-      schedule.updatedAt !== updatedAt ||
-      schedule.status !== 'active' ||
-      schedule.pendingJobId !== jobId ||
-      schedule.nextRunAt !== periodAt ||
-      periodAt <= now ||
-      job?.status !== 'pending' ||
-      job.queue !== SESSION_SCHEDULE_FIRE ||
-      job.payload.scheduleId !== id ||
-      job.runAt !== periodAt ||
-      job.claimToken !== null
-    )
-      return null;
-    const due = startRun(this.schedules, id, job, now);
-    if (!due || !this.jobs.deleteJob(jobId))
-      throw new Error('Reminder lost its pending occurrence');
-    return this.recordNotification(due, conversationId, now);
   }
 
   private recordNotification(schedule: SessionSchedule, conversationId: string, now: number) {
@@ -531,10 +387,7 @@ export const sessionScheduleRunWrites = defineRepositoryOp(
     'progress',
     'remove',
     'prepareTask',
-    'unsettledLegacyTasks',
-    'reportLegacyTask',
     'notify',
-    'runNow',
     'pause',
     'endReminder',
     'resume',
