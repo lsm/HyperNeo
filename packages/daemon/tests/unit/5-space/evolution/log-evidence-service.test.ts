@@ -838,6 +838,41 @@ describe('EvolutionLogEvidenceService', () => {
     expect(evolutionRepo.listEvidence(scopes[0].id)).toHaveLength(1);
   });
 
+  it('retries an in-flight write that fails after a flush', async () => {
+    let fail!: (error: Error) => void;
+    let started!: () => void;
+    const writing = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    let attempts = 0;
+    const service = new EvolutionLogEvidenceService({
+      evolutionRepo,
+      subscriptions: [{ scopeId, levels: ['warn'] }],
+      flushDelayMs: 60_000,
+      writes: {
+        createScope: async (params) => evolutionRepo.createScope(params),
+        createEvidence: async (params) => {
+          if ((attempts += 1) > 1) return evolutionRepo.createEvidence(params);
+          started();
+          return new Promise((_, reject) => {
+            fail = reject;
+          });
+        },
+        updateEvidence: async (id, params) => evolutionRepo.updateEvidence(id, params),
+      },
+    });
+
+    service.capture(createEvent({ level: 'warn', message: 'failing in-flight warning' }));
+    const drain = service.flushAsync();
+    await writing;
+    service.flush();
+    fail(new Error('database is locked'));
+    await drain;
+    await service.flushAsync();
+
+    expect(evolutionRepo.listEvidence(scopeId)).toHaveLength(1);
+  });
+
   it('does not rewrite an in-flight write when flush interrupts it', async () => {
     let release!: () => void;
     const held = new Promise<void>((resolve) => {
