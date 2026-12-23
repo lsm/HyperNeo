@@ -4,12 +4,11 @@ import { activityStore, type ActivityMark, type ActivityMarkKind } from '../lib/
 type ActivityRefresh<T> = {
   kind: ActivityMarkKind | 'neo.changed';
   match?: (mark: ActivityMark) => boolean;
-  read: () => Promise<T>;
   apply: (value: T) => void;
   onError?: (cause: unknown) => void;
   fallbackMs?: number;
   scope?: string;
-};
+} & ({ read: () => Promise<T> } | { run: (publish: (value: T) => void) => Promise<void> });
 
 export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
   const { kind, fallbackMs, scope } = options;
@@ -25,6 +24,9 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
     let failed = false;
     const isCurrent = () =>
       active && latest.current.kind === kind && latest.current.scope === scope;
+    const publish = (value: T) => {
+      if (isCurrent() && !pending) latest.current.apply(value);
+    };
     const refresh = async () => {
       if (!isCurrent()) return;
       if (reading) {
@@ -33,9 +35,10 @@ export function useActivityRefresh<T>(options: ActivityRefresh<T>) {
       }
       reading = true;
       try {
-        const value = await latest.current.read();
+        const current = latest.current;
+        if ('run' in current) await current.run(publish);
+        else publish(await current.read());
         failed = false;
-        if (isCurrent() && !pending) latest.current.apply(value);
       } catch (cause) {
         failed = true;
         if (isCurrent() && !pending) latest.current.onError?.(cause);

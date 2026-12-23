@@ -214,6 +214,21 @@ describe('useActivityRefresh', () => {
     expect(apply).toHaveBeenCalledExactlyOnceWith('second');
   });
 
+  it('publishes only the latest result when a refresh requests another read', async () => {
+    sessionConnection();
+    const first = createDeferred<string>();
+    const apply = vi.fn();
+    const run = vi
+      .fn(async (publish: (value: string) => void) => publish('current'))
+      .mockImplementationOnce(async (publish) => publish(await first.promise));
+    const view = renderHook(() => useActivityRefresh({ kind: 'schedule', run, apply }));
+    await waitFor(() => expect(run).toHaveBeenCalledTimes(1));
+    await act(async () => view.result.current());
+    await act(async () => first.resolve('superseded'));
+    await waitFor(() => expect(apply).toHaveBeenCalledExactlyOnceWith('current'));
+    expect(run).toHaveBeenCalledTimes(2);
+  });
+
   it('retries a read that failed while the view was offline', async () => {
     const hub = sessionConnection();
     const page = { cursor: 'a', events: [], markKinds: ['schedule'] };
