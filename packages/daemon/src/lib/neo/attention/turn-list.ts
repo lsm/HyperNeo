@@ -86,7 +86,7 @@ export function renderNeoTurnEntry(item: NeoTurnEntry): string {
   const action =
     item.reason === 'ask_finished'
       ? item.doneWhen
-        ? `. It is a goal, done when: ${item.doneWhen}\nYour job is to bring this goal closer. Read its results so far, then add the todo that moves it forward most. If something failed or is stuck, find another way and have an agent do it. Ask the human only for what only they can do, such as a payment, a sign-in or a personal decision. Once the goal is met, show them the evidence and settle after they agree`
+        ? `. It is a goal, done when: ${item.doneWhen}\nYour job is to bring this goal closer. Read its results so far, then add the todo that moves it forward most. If something failed or is stuck, find another way and have an agent do it. Before you ask the human anything, use memory.search for how they want such work done; what they leave to agents, an agent does. Once the goal is met, show them the evidence and settle after they agree`
         : ', write the outcome with neo.matter.settle or add the next todo'
       : item.reason === 'follow_up_missing' && !item.detail
         ? `, add the follow-up with neo.todo.add after:[${JSON.stringify(item.id)}]`

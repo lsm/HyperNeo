@@ -188,7 +188,9 @@ describe('the Neo attention sweep', () => {
     await store.editMatter({ id: 'ask-1', sessionId: ROOT }, 'done_when', '100 users', T0);
     await sweep(T0 + 10 * 60_000);
     expect(wakes()).toEqual([
-      expect.stringMatching(/done when: 100 users\n.*add the todo that moves it forward most/),
+      expect.stringMatching(
+        /done when: 100 users\n.*add the todo that moves it forward most.*memory\.search/
+      ),
     ]);
   });
 
