@@ -179,12 +179,24 @@ describe('SessionSchedules', () => {
     );
   });
 
-  it('opens the existing Matter from its scheduled task title', async () => {
-    rows = [{ ...row, sourceKind: 'scheduled_task', matterId: 'scheduled-matter' }];
+  it('opens the existing Matter and keeps task outcomes there', async () => {
+    rows = [
+      {
+        ...row,
+        sourceKind: 'scheduled_task',
+        matterId: 'scheduled-matter',
+        lastOutcome: 'fired',
+        lastSkipReason: null,
+      },
+    ];
     const onMatter = vi.fn();
     render(<SessionSchedules sessionId="neo:root" inline onMatter={onMatter} />);
     fireEvent.click(await screen.findByRole('button', { name: 'Ship guide' }));
     expect(onMatter).toHaveBeenCalledWith('scheduled-matter');
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule details for Ship guide' }));
+    expect(screen.getByText('Triggered')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Run history' })).toBeNull();
+    expect(request.mock.calls.some(([, op]) => op.name === 'schedule.session.runs')).toBe(false);
   });
 
   it.each([false, true])(
@@ -488,30 +500,6 @@ describe('SessionSchedules', () => {
     expect(history.textContent).toContain('Session busy');
     expect(screen.queryByText(/Delivered/)).toBeNull();
   });
-  it('shows exact and bounded missed counts only for runs that recorded them', async () => {
-    const at = row.lastRunAt!;
-    const fired = { dueAt: at, outcome: 'fired', skipReason: null };
-    request
-      .mockResolvedValueOnce({
-        ok: true,
-        scope: 'owner',
-        schedules: [{ ...row, sourceKind: 'direct_reminder' }],
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        runs: [
-          { ...fired, firedAt: at + 300000, missed: { count: 3, atLeast: false } },
-          { ...fired, firedAt: at + 200000, missed: { count: 100, atLeast: true } },
-          { ...fired, firedAt: at + 100000 },
-        ],
-      });
-    render(<SessionSchedules sessionId="root" inline />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
-    const history = await screen.findByRole('region', { name: 'Run history' });
-    expect(await within(history).findByText('Missed runs · 3')).toBeTruthy();
-    expect(within(history).getByText('Missed runs · 100+')).toBeTruthy();
-    expect(within(history).getAllByText(/Missed runs/)).toHaveLength(2);
-  });
   it('folds only attempts with the same recorded period under the newest result', async () => {
     const at = 1792576800000;
     const retry = at + 60000;
@@ -568,78 +556,6 @@ describe('SessionSchedules', () => {
       true
     );
     expect(request.mock.calls.some(([, op]) => op.name === 'schedule.reminder.end')).toBe(false);
-  });
-
-  it('records only the previewed reminder slot and drops stale confirmations', async () => {
-    const periodAt = Date.now() + 3600000;
-    const current = { ...row, sourceKind: 'direct_reminder', nextRunAt: periodAt };
-    const calls: unknown[] = [];
-    let release!: () => void;
-    const preview = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    const other = { ...row, id: 'other', sourceLabel: 'Unrelated plan' };
-    request.mockImplementation(async (_method, { name, input }) => {
-      if (name === 'schedule.session.list')
-        return { ok: true, scope: 'owner', schedules: [{ ...current }, { ...other }] };
-      if (name === 'schedule.session.runs') return { ok: true, runs: [] };
-      if (name !== 'schedule.reminder.run') throw new Error(name);
-      calls.push(input);
-      await preview;
-      return { ok: true, periodAt, recorded: input.confirmPeriodAt === periodAt };
-    });
-    render(<SessionSchedules sessionId="neo:root" inline />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
-    const run = () => fireEvent.click(screen.getByRole('button', { name: 'Remind now' }));
-    run();
-    await waitFor(() => expect(calls).toHaveLength(1));
-    other.sourceLabel = 'Changed elsewhere';
-    fireEvent(window, new Event('focus'));
-    await screen.findByText('Changed elsewhere');
-    release();
-    const dialog = await screen.findByRole('dialog');
-    expect(dialog.textContent).toContain('instead of');
-    expect(calls).toEqual([{ scheduleId: row.id, updatedAt: row.updatedAt, pendingJobId: 'job' }]);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(calls).toHaveLength(1);
-    run();
-    await screen.findByRole('dialog');
-    current.pendingJobId = 'replaced';
-    fireEvent(window, new Event('focus'));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(calls).toHaveLength(2);
-    run();
-    fireEvent.click(
-      within(await screen.findByRole('dialog')).getByRole('button', { name: 'Remind now' })
-    );
-    await waitFor(() => expect(calls).toHaveLength(4));
-    expect(calls[3]).toEqual({
-      scheduleId: row.id,
-      updatedAt: row.updatedAt,
-      pendingJobId: 'replaced',
-      confirmPeriodAt: periodAt,
-    });
-  });
-  it('does not confirm a different occurrence returned by a stale preview', async () => {
-    const periodAt = Date.now() + 3600000;
-    request.mockImplementation(async (_method, { name }) => {
-      if (name === 'schedule.session.list')
-        return {
-          ok: true,
-          scope: 'owner',
-          schedules: [{ ...row, sourceKind: 'direct_reminder', nextRunAt: periodAt }],
-        };
-      if (name === 'schedule.session.runs') return { ok: true, runs: [] };
-      if (name === 'schedule.reminder.run')
-        return { ok: true, recorded: false, periodAt: periodAt + 1 };
-      throw new Error(name);
-    });
-    render(<SessionSchedules sessionId="neo:root" inline />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Run history for Ship guide' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Remind now' }));
-    await screen.findByText(/Refresh to see the current reminder/);
-    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('ends only the confirmed revision and keeps its history available', async () => {

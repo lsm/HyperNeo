@@ -1,8 +1,4 @@
-import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner';
-import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { makeSessionOfKind } from '../../helpers/session-kinds';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks';
 import type { NeoPack } from '../../../../src/lib/neo/pack-contract';
@@ -16,7 +12,6 @@ import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { SESSION_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import { neoDerivedId } from '../../../../src/lib/neo/derived-id';
 import {
-  missedReminderSlots,
   nextScheduleRun,
   scheduleRunPeriod,
 } from '../../../../src/lib/scheduler/session-schedule-cadence';
@@ -49,17 +44,11 @@ describe('sessionScheduleRunWrites direct reminder', () => {
   });
   afterEach(() => db.close());
 
-  const create = (
-    sourceKind = 'direct_reminder',
-    target = owner,
-    repeat = false,
-    policy = 'errors'
-  ) => {
+  const create = (sourceKind = 'direct_reminder', target = owner, repeat = false) => {
     const schedule = scheduler.create(
       {
         sourceKind,
-        sourceId:
-          sourceKind === 'scheduled_task' ? JSON.stringify([owner, 'call', policy]) : 'call',
+        sourceId: sourceKind === 'scheduled_task' ? JSON.stringify([owner, 'call']) : 'call',
         target: { adapter: 'hyperneo', id: target },
         note: 'Call the venue',
         cadence: repeat ? { kind: 'every', everyMs: 60000 } : { kind: 'once', at },
@@ -227,71 +216,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(store.listTodos(scheduledMatterId(schedule.id))).toHaveLength(1);
   });
 
-  test('settles an in-flight legacy session once and excludes ordinary Todos from recovery', async () => {
-    const { job, schedule } = create('scheduled_task', owner, true);
-    const sessionId = `scheduled:${schedule.id}:${at}`;
-    const gateway = gatewayFor(db);
-    new SessionRepository(db).createSession(makeSessionOfKind('non_space', { id: sessionId }));
-    await scheduler.startRun(job);
-    await gateway.call(sessionScheduleRunWrites, 'finish', {
-      schedule,
-      outcome: 'fired',
-      digest: null,
-      messageId: sessionId,
-      now,
-    });
-    const pending = () => gateway.call(sessionScheduleRunWrites, 'unsettledLegacyTasks');
-    const settle = () =>
-      gateway.call(sessionScheduleRunWrites, 'reportLegacyTask', sessionId, true);
-    expect(await pending()).toEqual([sessionId]);
-    expect(await settle()).toBe(conversation);
-    await settle();
-    expect(publications()).toHaveLength(1);
-    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'failed' }]);
-    const next = scheduler.repo.get(schedule.id)!.nextRunAt!;
-    const time = spyOn(Date, 'now').mockReturnValue(next);
-    try {
-      const [second] = jobs.dequeue(SESSION_SCHEDULE_FIRE);
-      expect(await scheduledFire().fire(second)).toEqual({ outcome: 'fired' });
-    } finally {
-      time.mockRestore();
-    }
-    expect(await pending()).toEqual([]);
-  });
-
-  test('recovers a completed legacy session from its persisted result', async () => {
-    const { job, schedule } = create('scheduled_task', owner, false, 'always');
-    const sessionId = `scheduled:${schedule.id}:${at}`;
-    const gateway = gatewayFor(db);
-    new SessionRepository(db).createSession(makeSessionOfKind('non_space', { id: sessionId }));
-    await scheduler.startRun(job);
-    await gateway.call(sessionScheduleRunWrites, 'finish', {
-      schedule,
-      outcome: 'fired',
-      digest: null,
-      messageId: sessionId,
-      now,
-    });
-    const report = () =>
-      gateway.call(sessionScheduleRunWrites, 'reportLegacyTask', sessionId, false);
-    await report();
-    expect(publications()).toHaveLength(0);
-    const messages = new SDKMessageRepository(db);
-    expect(
-      messages.saveSDKMessage(sessionId, {
-        type: 'result',
-        subtype: 'success',
-        is_error: false,
-        result: 'Report ready',
-        uuid: neoDerivedId('legacy-result'),
-        session_id: sessionId,
-      } as SDKMessage)
-    ).toBe(true);
-    expect(await report()).toBe(conversation);
-    expect(scheduler.repo.listRuns(schedule.id, 1)).toMatchObject([{ outcome: 'completed' }]);
-    expect(publications()).toHaveLength(1);
-  });
-
   test.each(['target_gone', 'superseded'] as const)(
     'does not add a Todo if %s while routing',
     async (outcome) => {
@@ -314,7 +238,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-11-02T06:05Z',
       '2025-11-02T05:30Z',
       '2025-11-03T06:00Z',
-      6,
     ],
     [
       '15,45 2 * * *',
@@ -322,7 +245,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-03-09T07:15Z',
       '2025-03-09T07:00Z',
       '2025-03-10T06:15Z',
-      6,
     ],
     [
       '0 9 * * 1-5',
@@ -330,7 +252,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-09-09T12:59Z',
       '2025-09-08T13:00Z',
       '2025-09-09T13:00Z',
-      1,
     ],
     [
       '0 9 * * *',
@@ -338,9 +259,8 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       '2025-09-09T13:00Z',
       '2025-09-09T13:00Z',
       '2025-09-10T13:00Z',
-      4,
     ],
-  ])('recovers the last slot of %s after %s', async (cron, due, fired, period, next, count) => {
+  ])('recovers the last slot of %s after %s', async (cron, due, fired, period, next) => {
     const cadence = { kind: 'cron', timezone: 'America/New_York', cron } as const;
     const schedule = await scheduler.createAsync(
       {
@@ -373,7 +293,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toEqual([{ publication_id: id }]);
     expect(scheduler.repo.listRuns(schedule.id, 5)).toEqual([
       expect.objectContaining({
-        missed: { count, atLeast: false },
         periodAt: slot,
         dueAt: Date.parse(due),
         firedAt: now,
@@ -546,21 +465,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(publications()).toHaveLength(1);
   });
 
-  test('missedReminderSlots bounds calendar work and leaves one-offs and legacy runs alone', () => {
-    const schedule = {
-      cadence: { kind: 'cron', cron: '* * * * *', timezone: 'UTC' },
-      sourceKind: 'direct_reminder',
-      nextRunAt: 60000,
-    } as const;
-    expect(missedReminderSlots(schedule, 60000)).toBeNull();
-    expect(missedReminderSlots(schedule, 60000 * 101)).toEqual({ count: 100, atLeast: false });
-    expect(missedReminderSlots(schedule, 60000 * 10000)).toEqual({ count: 100, atLeast: true });
-    expect(missedReminderSlots({ ...schedule, sourceKind: 'reminder' }, 120000)).toBeNull();
-    expect(
-      missedReminderSlots({ ...schedule, cadence: { kind: 'once', at: 60000 } }, 120000)
-    ).toBeNull();
-  });
-
   test('a failed interval commit leaves no publication when retry crosses slots', async () => {
     const { schedule, job, post } = create('direct_reminder', owner, true);
     db.exec(
@@ -589,7 +493,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
         periodAt: slot,
         dueAt: at,
         messageId: id,
-        missed: { count: 5, atLeast: false },
       }),
     ]);
   });

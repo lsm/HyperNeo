@@ -77238,13 +77238,6 @@
               "preview": {
                 "additionalProperties": false,
                 "properties": {
-                  "action": {
-                    "enum": [
-                      "direct_reminder",
-                      "scheduled_task"
-                    ],
-                    "type": "string"
-                  },
                   "cadence": {
                     "oneOf": [
                       {
@@ -77343,20 +77336,6 @@
                     ],
                     "type": "object"
                   },
-                  "evidence": {
-                    "enum": [
-                      "notification_recorded",
-                      "todo_created"
-                    ],
-                    "type": "string"
-                  },
-                  "executor": {
-                    "enum": [
-                      "daemon",
-                      "todo"
-                    ],
-                    "type": "string"
-                  },
                   "note": {
                     "maxLength": 2000,
                     "minLength": 1,
@@ -77374,10 +77353,6 @@
                   },
                   "proof": {
                     "pattern": "^[a-f0-9]{64}$",
-                    "type": "string"
-                  },
-                  "reporting": {
-                    "const": "conversation",
                     "type": "string"
                   },
                   "requestId": {
@@ -77405,9 +77380,6 @@
                   "owner",
                   "timezone",
                   "title",
-                  "action",
-                  "executor",
-                  "evidence",
                   "requestId",
                   "previewAt",
                   "dates",
@@ -77430,84 +77402,6 @@
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
-          "confirmPeriodAt": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          },
-          "pendingJobId": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "scheduleId": {
-            "minLength": 1,
-            "type": "string"
-          },
-          "updatedAt": {
-            "maximum": 9007199254740991,
-            "minimum": -9007199254740991,
-            "type": "integer"
-          }
-        },
-        "required": [
-          "scheduleId",
-          "updatedAt",
-          "pendingJobId"
-        ],
-        "type": "object"
-      },
-      "name": "schedule.reminder.run",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "periodAt": {
-                "maximum": 9007199254740991,
-                "minimum": -9007199254740991,
-                "type": "integer"
-              },
-              "recorded": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "ok",
-              "recorded",
-              "periodAt"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "additionalProperties": false,
-        "properties": {
           "confirmRecurring": {
             "type": "boolean"
           },
@@ -77517,13 +77411,6 @@
           "preview": {
             "additionalProperties": false,
             "properties": {
-              "action": {
-                "enum": [
-                  "direct_reminder",
-                  "scheduled_task"
-                ],
-                "type": "string"
-              },
               "cadence": {
                 "oneOf": [
                   {
@@ -77618,20 +77505,6 @@
                 ],
                 "type": "object"
               },
-              "evidence": {
-                "enum": [
-                  "notification_recorded",
-                  "todo_created"
-                ],
-                "type": "string"
-              },
-              "executor": {
-                "enum": [
-                  "daemon",
-                  "todo"
-                ],
-                "type": "string"
-              },
               "note": {
                 "maxLength": 2000,
                 "minLength": 1,
@@ -77651,10 +77524,6 @@
               },
               "proof": {
                 "pattern": "^[a-f0-9]{64}$",
-                "type": "string"
-              },
-              "reporting": {
-                "const": "conversation",
                 "type": "string"
               },
               "requestId": {
@@ -77684,9 +77553,6 @@
               "owner",
               "timezone",
               "title",
-              "action",
-              "executor",
-              "evidence",
               "requestId",
               "previewAt",
               "dates",
@@ -78567,24 +78433,6 @@
                         "string",
                         "null"
                       ]
-                    },
-                    "missed": {
-                      "additionalProperties": false,
-                      "properties": {
-                        "atLeast": {
-                          "type": "boolean"
-                        },
-                        "count": {
-                          "exclusiveMinimum": 0,
-                          "maximum": 9007199254740991,
-                          "type": "integer"
-                        }
-                      },
-                      "required": [
-                        "count",
-                        "atLeast"
-                      ],
-                      "type": "object"
                     },
                     "outcome": {
                       "type": "string"

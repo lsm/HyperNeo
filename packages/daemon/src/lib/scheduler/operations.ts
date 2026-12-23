@@ -75,10 +75,6 @@ const ReminderDraft = Create.pick({ note: true, cadence: true })
   .strict();
 const PreviewFields = ReminderDraft.extend({
   title: z.string(),
-  action: z.enum(['direct_reminder', 'scheduled_task']),
-  executor: z.enum(['daemon', 'todo']),
-  evidence: z.enum(['notification_recorded', 'todo_created']),
-  reporting: z.literal('conversation').optional(),
   requestId: z.string(),
   previewAt: z.number(),
   dates: z.array(z.number()).min(1).max(2),
@@ -146,10 +142,6 @@ const EndReminder = ById.extend({
   updatedAt: z.number().int(),
   pendingJobId: z.string().nullable(),
 });
-const RunReminder = EndReminder.extend({
-  pendingJobId: z.string().min(1),
-  confirmPeriodAt: z.number().int().optional(),
-}).strict();
 const Resume = ById.extend({ confirmOverdueAt: z.number().int().optional() });
 const Runs = ById.extend({ limit: z.number().int().min(1).max(500).default(100) });
 
@@ -163,10 +155,6 @@ const ResumeResult = z.union([
   ScheduleResult.options[1],
 ]);
 const ListFailure = z.object({ ok: z.literal(false), reason: z.string() });
-const RunReminderResult = z.union([
-  ListFailure,
-  z.object({ ok: z.literal(true), recorded: z.boolean(), periodAt: z.number().int() }),
-]);
 const SavedReminder = z.union([
   ListFailure,
   z.object({ ok: z.literal(true), created: z.boolean(), schedule: ScheduleShape }),
@@ -185,7 +173,6 @@ const RunsResult = z.union([
     runs: z.array(
       z.object({
         periodAt: z.number().optional(),
-        missed: z.object({ count: z.number().int().positive(), atLeast: z.boolean() }).optional(),
         dueAt: z.number().nullable(),
         firedAt: z.number(),
         outcome: z.string(),
@@ -257,10 +244,7 @@ export function requireScheduleStatus(
     : fail(`wrong_status: the schedule is ${schedule.status}, not ${status}.`);
 }
 
-export function createSessionScheduleOperations(
-  scheduler: SessionScheduler,
-  notified?: (conversationId: string) => void
-) {
+export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const byId = (pipeline: ReturnType<SuperPipeFactory>, status: SessionSchedule['status'] | null) =>
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
@@ -326,10 +310,6 @@ export function createSessionScheduleOperations(
           ...times,
           requestId: generateUUID(),
           title: reminderTitle(draft.note),
-          action: draft.task ? 'scheduled_task' : 'direct_reminder',
-          executor: draft.task ? 'todo' : 'daemon',
-          evidence: draft.task ? 'todo_created' : 'notification_recorded',
-          ...(!draft.task && { reporting: 'conversation' }),
         },
       }),
       ['input', 'outcome'],
@@ -549,45 +529,6 @@ export function createSessionScheduleOperations(
   const remove = deleteSchedule(byId(superpipe({})('schedule.session.delete'), null));
 
   const refreshReminder = fail('changed: refresh the reminder before ending it.');
-  const runReminder = byId(superpipe({})('schedule.reminder.run'), 'active')
-    .pipe(
-      (
-        row: SessionSchedule,
-        input: z.infer<typeof RunReminder>,
-        caller: OperationCaller
-      ): Gate<number> =>
-        isLocalUser(caller) &&
-        row.sourceKind === 'direct_reminder' &&
-        row.updatedAt === input.updatedAt &&
-        row.pendingJobId === input.pendingJobId &&
-        row.nextRunAt !== null &&
-        row.nextRunAt > Date.now() &&
-        (input.confirmPeriodAt === undefined || row.nextRunAt === input.confirmPeriodAt)
-          ? { value: row.nextRunAt }
-          : fail('refresh_reminder'),
-      ['outcome', 'input', 'caller'],
-      'result:outcome'
-    )
-    .pipe(
-      async (periodAt: number, input: z.infer<typeof RunReminder>) => {
-        if (input.confirmPeriodAt === undefined) return { ok: true, recorded: false, periodAt };
-        const receipt = await gatewayFor(scheduler.db).call(
-          sessionScheduleRunWrites,
-          'runNow',
-          input.scheduleId,
-          input.updatedAt,
-          input.pendingJobId,
-          periodAt
-        );
-        if (!receipt) return fail('refresh_reminder').reason;
-        if (receipt.created) notified?.(receipt.conversationId);
-        return { ok: true, recorded: true, periodAt };
-      },
-      ['outcome', 'input'],
-      'outcome'
-    )
-    .endAsync('outcome');
-
   const endReminder = byId(superpipe({})('schedule.reminder.end'), null)
     .pipe(
       (
@@ -740,16 +681,6 @@ export function createSessionScheduleOperations(
     roles: ['universal_read' as const],
   });
   return [
-    defineOperation({
-      name: 'schedule.reminder.run',
-      description:
-        'Preview the next direct reminder occurrence. A local user may confirm that period to record it now instead of at its scheduled time.',
-      inputSchema: RunReminder,
-      resultSchema: RunReminderResult,
-      policy: policy('mutate'),
-      execute: async (input, caller) =>
-        (runReminder as Run)(input, caller) as z.infer<typeof RunReminderResult>,
-    }),
     defineOperation({
       name: 'schedule.reminder.end',
       description:
