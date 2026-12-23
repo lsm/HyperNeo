@@ -1,7 +1,10 @@
 import type { SpaceAgent, SpaceAgentTemplate } from '@hyperneo/shared';
-import { composeLongHorizonSubscriptionPattern } from '../external-events/long-horizon-subscription-pattern.ts';
-import { validateGlobPattern, validateSource } from '../external-events/topic-validator.ts';
-import { getNextRunAt } from '../scheduler/cron-utils.ts';
+import { composeLongHorizonSubscriptionPattern } from '../../../daemon/src/lib/external-events/long-horizon-subscription-pattern.ts';
+import {
+  validateGlobPattern,
+  validateSource,
+} from '../../../daemon/src/lib/external-events/topic-validator.ts';
+import { getNextRunAt } from '../../../daemon/src/lib/scheduler/cron-utils.ts';
 
 export interface TemplateExtrasStore {
   upsertSubscription(params: {

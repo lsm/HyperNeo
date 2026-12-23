@@ -5,8 +5,14 @@ import type {
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { isReminderDeliveryInFlight, reminderOccurrenceKey } from './reminder-delivery-registry.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+} from '../../../daemon/src/lib/operations/registry.ts';
+import {
+  isReminderDeliveryInFlight,
+  reminderOccurrenceKey,
+} from '../../../daemon/src/lib/agents/reminder-delivery-registry.ts';
 import {
   admitAgentCaller,
   AGENT_MUTATE_POLICY,

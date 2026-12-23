@@ -71,7 +71,7 @@ Trimmed real example of the shape:
 
 <a id="daemon_2fagents"></a>
 ### agents — 16 routes (touched)
-- `evolution.scope.owner.set` — [assign-agent-operation.ts](packages/daemon/src/lib/agents/assign-agent-operation.ts)
+- `evolution.scope.owner.set` — [assign-agent-operation.ts](packages/space/src/agents/assign-agent-operation.ts)
 
 <a id="daemon_2fconnections"></a>
 ### connections — 17 routes
@@ -100,7 +100,7 @@ Trimmed real example of the shape:
 
 Every index link in the sample above was rendered through GitHub's Markdown API and resolves to exactly one emitted anchor (the renderer prefixes raw ids with `user-content-` uniformly; comparing after that strip, all six links match and no id repeats).
 
-(`evolution.scope.owner.set` really does live under `daemon/src/lib/agents/`; the map reports where code is, not where the name suggests it should be.)
+(When this sample was taken, `evolution.scope.owner.set` lived under `daemon/src/lib/agents/`; it has since moved to `space/src/agents/`. The map reports where code is, not where the name suggests it should be.)
 
 ### Strict and diff semantics
 

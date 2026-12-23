@@ -33,7 +33,7 @@ import type { SessionManager } from '../../daemon/src/lib/session/session-manage
 import type { TaskAgentManager } from './runtime/task-agent-manager.ts';
 import { hostname } from 'node:os';
 import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-database.ts';
-import type { SpaceAgentInactivityWatchdogService } from '../../daemon/src/lib/agents/inactivity-watchdog-service.ts';
+import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-watchdog-service.ts';
 import type { SpaceGoalService } from './goals/service.ts';
 import type { GoalAutomationService } from './goals/automation-service.ts';
 

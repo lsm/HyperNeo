@@ -83,7 +83,7 @@ import type {
   SessionTarget,
 } from '../../../daemon/src/lib/session-resolution/target.ts';
 import { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
-import type { OwnedAgentLookup } from '../../../daemon/src/lib/agents/unified-agent-events.ts';
+import type { OwnedAgentLookup } from '../agents/unified-agent-events.ts';
 import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
 import {
   encodeActorIdComponent,

@@ -10,24 +10,24 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   type NodeAgentTemplateSource,
   spaceAgentTemplateToNodeSource,
-} from '../tasks/spawn-slot-resolution.ts';
-import { isReservedAgentHandle } from '../messaging/agent-handle.ts';
-import { SpaceAgentTemplateRepository } from '../../storage/repositories/space-agent-template-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../storage/repositories/space-long-horizon-agent-repository.ts';
-import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
-import { jsonResult } from '../tools/tool-result.ts';
-import type { ToolResult } from '../tools/tool-result.ts';
+} from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+import { isReservedAgentHandle } from '../../../daemon/src/lib/messaging/agent-handle.ts';
+import { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { jsonResult } from '../../../daemon/src/lib/tools/tool-result.ts';
+import type { ToolResult } from '../../../daemon/src/lib/tools/tool-result.ts';
 import {
   getLongHorizonAgentTemplate,
   getLongHorizonAgentTemplates,
-} from './long-horizon-templates.ts';
-import { deriveAgentTemplate } from './template-derivation.ts';
+} from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { deriveAgentTemplate } from '../../../daemon/src/lib/agents/template-derivation.ts';
 import { validateAgentModel as validateLongHorizonModel } from './agent-validation.ts';
 import {
   getBuiltInSpaceAgentTemplates,
   resolveEffectiveSpaceAgentTemplate,
   SpaceAgentTemplateManager,
-} from './template-manager.ts';
+} from '../../../daemon/src/lib/agents/template-manager.ts';
 
 function longHorizonAgentTools(agent: SpaceLongHorizonAgent): string[] | null {
   const declared = agent.toolPermissions?.tools;
