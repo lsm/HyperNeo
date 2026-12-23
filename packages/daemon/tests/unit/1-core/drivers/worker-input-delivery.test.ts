@@ -689,11 +689,12 @@ describe('durable worker follow-ups', () => {
       const step = async () => {
         for (const job of h.jobs.dequeue('worker_input', 1)) await h.delivery.run(job);
       };
-      const pending = () =>
-        h.jobs
-          .listJobs({ queue: 'worker_input' })
-          .filter((job) => job.status === 'pending')
-          .sort((a, b) => a.createdAt - b.createdAt);
+      const nextPending = () => {
+        const { id } = h.db
+          .prepare("SELECT id FROM job_queue WHERE status = 'pending' ORDER BY created_at, rowid")
+          .get() as { id: string };
+        return h.jobs.getJob(id)!;
+      };
       h.db.prepare('UPDATE job_queue SET run_at = ? WHERE status = ?').run(Date.now(), 'pending');
       await step();
       expect(delivered).toBe(true);
@@ -702,18 +703,18 @@ describe('durable worker follow-ups', () => {
           "UPDATE job_queue SET run_at = ? WHERE queue = 'worker_input' AND status = 'pending'"
         )
         .run(Date.now() + 60_000);
-      h.db.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(pending()[0].id);
+      h.db.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(nextPending().id);
       const before = Date.now();
       await step();
-      expect(pending()[0].runAt).toBeLessThanOrEqual(Date.now() + 5_000);
-      expect(pending()[0].runAt).toBeGreaterThan(before);
+      expect(nextPending().runAt).toBeLessThanOrEqual(Date.now() + 5_000);
+      expect(nextPending().runAt).toBeGreaterThan(before);
       h.db
         .prepare('UPDATE work_delivery_inputs SET observed_at = ? WHERE observed_at IS NOT NULL')
         .run(Date.now() - 120_001);
-      h.db.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(pending()[0].id);
+      h.db.prepare('UPDATE job_queue SET run_at = 0 WHERE id = ?').run(nextPending().id);
       const later = Date.now();
       await step();
-      expect(pending()[0].runAt).toBeGreaterThanOrEqual(later + 60_000);
+      expect(nextPending().runAt).toBeGreaterThanOrEqual(later + 60_000);
     }
   );
 
@@ -722,9 +723,9 @@ describe('durable worker follow-ups', () => {
     h.setStatus('done');
     await h.send('First of the batch');
     await h.send('Second of the batch');
-    const [first, second] = h.jobs
-      .listJobs({ queue: 'worker_input' })
-      .sort((a, b) => a.createdAt - b.createdAt);
+    const [first, second] = h.db
+      .prepare('SELECT id FROM job_queue ORDER BY created_at, rowid')
+      .all() as { id: string }[];
     h.db
       .prepare('UPDATE job_queue SET run_at = ? WHERE id = ?')
       .run(Date.now() + 60_000, second.id);
