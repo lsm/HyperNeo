@@ -392,21 +392,7 @@ describe('SessionSchedules', () => {
     ).toHaveLength(1);
   });
 
-  it('resets the following midnight when tomorrow starts with a clock gap', async () => {
-    vi.stubEnv('TZ', 'America/Santiago');
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(new Date(2024, 8, 7, 12).getTime());
-    try {
-      rows = [{ ...row, lastOutcome: null, nextRunAt: new Date(2024, 8, 9, 0, 30).getTime() }];
-      render(<SessionSchedules sessionId="root" inline />);
-      await open();
-      expect(screen.getByRole('heading', { name: 'Later · 1' })).toBeTruthy();
-    } finally {
-      clock.mockRestore();
-      vi.unstubAllEnvs();
-    }
-  });
-
-  it('keeps unresolved outcomes visible and folds settled groups in local day order', async () => {
+  it('shares three status groups and orders upcoming schedules by their next run', async () => {
     const day = new Date(2026, 2, 8);
     const clock = vi.spyOn(Date, 'now').mockReturnValue(day.getTime());
     const make = (id: string, date: number, hour: number): SessionScheduleView => ({
@@ -423,31 +409,33 @@ describe('SessionSchedules', () => {
         make('Next week', 15, 9),
         make('Morning', 8, 9),
         make('Midnight', 9, 0),
-        { ...row, id: 'waiting' },
+        { ...make('Waiting', 7, 9), id: 'waiting', lastOutcome: 'skipped_busy' },
         { ...make('Settled', 7, 9), status: 'done', lastOutcome: 'fired' },
         {
           ...make('Unconfirmed', 7, 9),
           status: 'done',
           lastOutcome: 'skipped_delivery_unconfirmed',
+          lastSkipReason: 'delivery_unconfirmed',
         },
         { ...make('On hold', 7, 9), status: 'paused' },
       ];
       const { container } = render(<SessionSchedules sessionId="root" inline />);
-      await open();
+      await screen.findByText('Morning');
       const visible = () =>
         Array.from(container.querySelectorAll('[data-schedule]'), (el) =>
           el.getAttribute('data-schedule')
         );
       expect(visible()).toEqual([
-        'Unconfirmed',
         'waiting',
         'Morning',
         'Afternoon',
         'Midnight',
         'Next week',
+        'Settled',
+        'Unconfirmed',
       ]);
-      expect(screen.getByRole('heading', { name: 'Today · 2' })).toBeTruthy();
-      expect(screen.getByRole('heading', { name: 'Tomorrow · 1' })).toBeTruthy();
+      expect(screen.getByRole('heading', { name: 'Upcoming · 5' })).toBeTruthy();
+      expect(screen.getByText(/Skipped · Delivery unconfirmed/i)).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Run history for Unconfirmed' }));
       await screen.findByRole('region', { name: 'Run history' });
       rows = rows.map((item) =>
@@ -455,13 +443,13 @@ describe('SessionSchedules', () => {
       );
       fireEvent(window, new Event('focus'));
       await screen.findByText('Updated');
-      expect(screen.queryByText('Settled')).toBeNull();
+      expect(screen.getByText('Settled')).toBeTruthy();
       const paused = screen.getByRole('button', { name: 'Paused · 1' });
       fireEvent.click(paused);
-      expect(visible().at(-1)).toBe('On hold');
+      expect(visible()).toContain('On hold');
       fireEvent.click(paused);
-      fireEvent.click(screen.getByRole('button', { name: 'Finished · 1' }));
-      expect(visible().at(-1)).toBe('Settled');
+      fireEvent.click(screen.getByRole('button', { name: 'Finished · 2' }));
+      expect(visible()).not.toContain('Settled');
     } finally {
       clock.mockRestore();
     }
@@ -474,7 +462,8 @@ describe('SessionSchedules', () => {
       name: 'schedule.session.list',
       input: { target: { adapter: 'hyperneo', id: 'root' } },
     });
-    expect(screen.getByText('Hourly')).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Upcoming · 1' })).toBeTruthy();
+    expect(screen.getByText('Work · Hourly')).toBeTruthy();
     expect(screen.queryByText(/Nudge/)).toBeNull();
     expect(screen.getByText(/Skipped · Session busy/)).toBeTruthy();
     expect([...container.querySelectorAll('time')].map((time) => time.dateTime)).toEqual([
@@ -782,7 +771,7 @@ describe('SessionSchedules', () => {
     ];
     render(<SessionSchedules sessionId="root" />);
     await screen.findByText('Check release');
-    expect(screen.getByText('0 9 * * * · Asia/Shanghai')).toBeTruthy();
+    expect(screen.getByText('Daily 9:00 AM · Asia/Shanghai')).toBeTruthy();
     expect(screen.getByText('Source unavailable')).toBeTruthy();
     expect(screen.getByText(/Session closed/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Resume' })).toBeNull();
@@ -808,7 +797,8 @@ describe('SessionSchedules', () => {
     ];
     render(<SessionSchedules sessionId="root" />);
     await screen.findByText('Call the venue');
-    expect(screen.getByText(/^Once:/)).toBeTruthy();
+    expect(screen.getByText('Once')).toBeTruthy();
+    expect(screen.getByText('Next run')).toBeTruthy();
   });
   it.each([
     ['en', 'Daily limit reached'],

@@ -26,6 +26,5 @@ screenshots; the chat column must match.
 The fixture also holds one session wake and one session notice. A first
 daemon start seeds them, then stops, because notices load only at startup. The
 `notice` shot shows the "needs you" notice row in the chat. The `wake` shot
-shows the wake under Recent runs in the Scheduled tab; wakes are not in the
-chat column. Both must match between before and after. A running spinner can
-differ by animation frame only.
+shows Scheduled without the fixture's wake bookkeeping. Wakes also stay out of
+the chat column.

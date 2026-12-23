@@ -60,10 +60,9 @@ function everyText(ms: number) {
     return minutes === 60 ? t('schedules.hourly') : t('schedules.everyHours', { n: minutes / 60 });
   return t('schedules.every', { minutes });
 }
-function cadenceText(row: SessionScheduleView, inWorkTab = false) {
-  if (inWorkTab && row.cadence.kind === 'once' && row.cadence.at === row.nextRunAt)
-    return t('schedules.once');
-  if (inWorkTab && row.cadence.kind === 'cron') {
+function cadenceText(row: SessionScheduleView) {
+  if (row.cadence.kind === 'once' && row.cadence.at === row.nextRunAt) return t('schedules.once');
+  if (row.cadence.kind === 'cron') {
     const { cron, timezone } = row.cadence;
     const clock = /^(\d{1,2})\s+(\d{1,2})\s+\*\s+\*\s+(\*|1-5)$/.exec(cron.trim());
     if (!clock || Number(clock[1]) > 59 || Number(clock[2]) > 23)
@@ -75,12 +74,10 @@ function cadenceText(row: SessionScheduleView, inWorkTab = false) {
   }
   return row.cadence.kind === 'every' ? (
     everyText(row.cadence.everyMs)
-  ) : row.cadence.kind === 'once' ? (
+  ) : (
     <>
       {t('schedules.once')}: <RunTime at={row.cadence.at} />
     </>
-  ) : (
-    `${row.cadence.cron} · ${row.cadence.timezone}`
   );
 }
 
@@ -331,9 +328,10 @@ const changeSchedule = (superpipe({})('web.schedule.change') as PipelineAPI)
   action: Action
 ) => Promise<ChangeResult | Confirmation>;
 
-const order = ['attention', 'waiting', 'today', 'tomorrow', 'later', 'paused', 'finished'] as const;
+const order = ['upcoming', 'paused', 'finished'] as const;
 type Section = (typeof order)[number];
-const unresolved = new Set([
+
+const needsAttention = new Set([
   'skipped_delivery_unconfirmed',
   'target_gone',
   'source_gone',
@@ -342,44 +340,21 @@ const unresolved = new Set([
   'failed',
 ]);
 
-function statusSection(row: SessionScheduleView) {
-  if (row.lastOutcome && unresolved.has(row.lastOutcome)) return 'attention';
+function statusSection(row: SessionScheduleView): Section {
   if (row.status === 'done') return 'finished';
-  if (row.status === 'paused') return 'paused';
-  return null;
+  return row.status === 'paused' ? 'paused' : 'upcoming';
 }
 
-function scheduleSections(rows: SessionScheduleView[], now: number) {
-  const day = new Date(now);
-  const midnight = (offset: number) =>
-    new Date(day.getFullYear(), day.getMonth(), day.getDate() + offset).getTime();
-  const today = midnight(0);
-  const tomorrow = midnight(1);
-  const later = midnight(2);
-  const section = (row: SessionScheduleView): Section => {
-    const key = statusSection(row);
-    if (key) return key;
-    if (row.nextRunAt === null) return 'attention';
-    if (row.lastOutcome === 'skipped_busy' || row.nextRunAt < today) return 'waiting';
-    return row.nextRunAt < tomorrow ? 'today' : row.nextRunAt < later ? 'tomorrow' : 'later';
-  };
-  const buckets = new Map<Section, SessionScheduleView[]>();
-  for (const row of rows) {
-    const key = section(row);
-    const items = buckets.get(key);
-    if (items) items.push(row);
-    else buckets.set(key, [row]);
-  }
+function scheduleSections(rows: SessionScheduleView[]) {
   return order.flatMap((key) => {
-    const items = buckets.get(key);
-    if (!items) return [];
-    const collapsible = key === 'paused' || key === 'finished';
+    const items = rows.filter((row) => statusSection(row) === key);
+    if (!items.length) return [];
     items.sort((a, b) =>
-      collapsible
+      key === 'finished'
         ? (b.lastRunAt ?? 0) - (a.lastRunAt ?? 0)
         : (a.nextRunAt ?? Infinity) - (b.nextRunAt ?? Infinity)
     );
-    return [{ key, collapsible, items }];
+    return [{ key, items }];
   });
 }
 
@@ -420,7 +395,6 @@ function ScheduleStrip({
       }),
     []
   );
-  useVisibleTick(60_000, owned);
   const refresh = useActivityRefresh({
     kind: 'schedule',
     scope: connected ? String(epoch.current) : 'offline',
@@ -491,18 +465,12 @@ function ScheduleStrip({
         return;
       }
       if (!result.ok) throw new Error(result.reason);
-      if (typeof action === 'object') return refresh();
       if (action === 'end') {
         setExpanded((prev) => ({ ...prev, finished: true }));
         refresh();
         return;
       }
-      if (
-        owned &&
-        row.status === 'active' &&
-        statusSection({ ...row, status: 'paused' }) === 'paused'
-      )
-        setExpanded((prev) => ({ ...prev, paused: true }));
+      if (row.status === 'active') setExpanded((prev) => ({ ...prev, paused: true }));
       if (!activityStore.markKinds.peek().includes('schedule')) refresh();
     } catch (cause) {
       if (started === epoch.current) setError(errorText(cause));
@@ -554,235 +522,15 @@ function ScheduleStrip({
       onConfirm={() => void change(confirmation.row, confirmation.at)}
     />
   );
-  if (inline)
-    return (
-      <section
-        aria-label={t('schedules.title')}
-        class="mt-2 text-sm"
-        data-session-schedules={sessionId}
-      >
-        {offline}
-        {prompt}
-        {!readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
-          <ReminderForm
-            owner={sessionId}
-            disabled={locked}
-            onSaved={(saved) => {
-              setCreated(saved);
-              refresh();
-            }}
-          />
-        )}
-        {undo && (
-          <div
-            role="status"
-            class="mb-3 flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1"
-          >
-            <span class="min-w-0 truncate">
-              {t('schedules.saved')} · {undo.sourceLabel}
-            </span>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={locked}
-              onClick={() => void change(undo, 'end')}
-            >
-              {t('schedules.undo')}
-            </Button>
-          </div>
-        )}
-        {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
-        {connected && error && (
-          <p role="alert" class="py-3 text-danger">
-            {error}{' '}
-            <button type="button" class="text-accent hover:underline" onClick={refresh}>
-              {t('schedules.refresh')}
-            </button>
-          </p>
-        )}
-        {connected && loading && !rows.length && (
-          <p role="status" class="py-3 text-fg-muted">
-            {t('schedules.loading')}
-          </p>
-        )}
-        {connected && !loading && !error && !rows.length && (
-          <NeoWorkEmpty icon="clock" title={t('schedules.empty')} hint={t('schedules.emptyHint')} />
-        )}
-        {scheduleSections(rows, Date.now()).map(({ key, collapsible, items }) => {
-          const open = !collapsible || expanded[key] === true;
-          const label = t(`schedules.section.${key}`) + ' · ' + items.length;
-          return (
-            <section key={key} class="mb-4">
-              {collapsible ? (
-                <button
-                  type="button"
-                  aria-expanded={open}
-                  class="flex min-h-10 w-full items-center gap-2 text-xs font-medium text-fg-muted hover:text-fg"
-                  onClick={() => {
-                    if (open && items.some((row) => row.id === history)) setHistory(null);
-                    setExpanded((prev) => ({ ...prev, [key]: !open }));
-                  }}
-                >
-                  {label}
-                  <NeoIcon name="chevron" class={`!h-3 !w-3 ${open ? '' : 'rotate-180'}`} />
-                </button>
-              ) : (
-                <h3
-                  class={`mb-2 text-xs font-medium ${key === 'attention' ? 'text-danger' : 'text-fg-muted'}`}
-                >
-                  {label}
-                </h3>
-              )}
-              {open && (
-                <ul class="space-y-2">
-                  {items.map((row) => (
-                    <li
-                      key={row.id}
-                      data-schedule={row.id}
-                      class="rounded-xl border border-line bg-surface px-3 py-3"
-                    >
-                      <div class="flex items-start justify-between gap-2">
-                        <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
-                        <div class="min-w-0 flex-1 break-words font-medium text-fg">
-                          {row.matterId && onMatter ? (
-                            <button
-                              type="button"
-                              class="text-left hover:underline"
-                              onClick={() => row.matterId && onMatter(row.matterId)}
-                            >
-                              {row.sourceLabel ?? t('schedules.unavailable')}
-                            </button>
-                          ) : (
-                            (row.sourceLabel ?? t('schedules.unavailable'))
-                          )}
-                          <p class="mt-1 text-xs font-normal text-fg-muted">
-                            {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
-                              <>{factLabel('kind', row.sourceKind)} · </>
-                            )}
-                            {cadenceText(row, true)}
-                          </p>
-                        </div>
-                        {row.status !== 'done' &&
-                          row.target.adapter === 'hyperneo' &&
-                          row.target.id === sessionId &&
-                          !row.target.daemon && (
-                            <button
-                              type="button"
-                              class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
-                              disabled={locked}
-                              onClick={() => void change(row)}
-                            >
-                              {row.status === 'active'
-                                ? t('schedules.pause')
-                                : t('schedules.resume')}
-                            </button>
-                          )}
-                      </div>
-                      <button
-                        type="button"
-                        aria-label={t(
-                          row.sourceKind === 'scheduled_task'
-                            ? 'schedules.detailsFor'
-                            : 'schedules.runHistoryFor',
-                          { title: row.sourceLabel ?? t('schedules.unavailable') }
-                        )}
-                        aria-expanded={history === row.id}
-                        disabled={!connected && history !== row.id}
-                        class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
-                        onClick={() => setHistory(history === row.id ? null : row.id)}
-                      >
-                        <span class="flex flex-wrap gap-x-3 gap-y-1 pl-4">
-                          <span>{factLabel('status', row.status)}</span>
-                          {row.nextRunAt !== null && (
-                            <span>
-                              {t('schedules.next')}{' '}
-                              <RunTime at={row.nextRunAt} showZone={row.cadence.kind === 'cron'} />
-                            </span>
-                          )}
-                          {row.lastRunAt !== null && (
-                            <span>
-                              {t('schedules.last')}{' '}
-                              <RunTime at={row.lastRunAt} showZone={row.cadence.kind === 'cron'} />
-                            </span>
-                          )}
-                          {row.lastOutcome && (
-                            <span>
-                              {outcomeLabel(row.sourceKind, row.lastOutcome)}
-                              {row.lastSkipReason && (
-                                <> · {factLabel('reason', row.lastSkipReason)}</>
-                              )}
-                            </span>
-                          )}
-                        </span>
-                        <NeoIcon
-                          name="chevron"
-                          class={`!h-4 !w-4 ${history === row.id ? '' : 'rotate-180'}`}
-                        />
-                      </button>
-                      {history === row.id && (
-                        <>
-                          {['direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
-                            row.note &&
-                            row.note !== row.sourceLabel && (
-                              <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
-                            )}
-                          {row.cadence.kind === 'cron' && (
-                            <code class="block break-all text-xs text-fg-muted">
-                              {row.cadence.cron}
-                            </code>
-                          )}
-                          {!readonly && !targetOnly && sessionId.startsWith('neo:') && (
-                            <ReminderForm
-                              key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}
-                              owner={sessionId}
-                              disabled={locked}
-                              row={row}
-                              onSaved={() => {
-                                setCreated(null);
-                                refresh();
-                              }}
-                            />
-                          )}
-                          {!readonly && !targetOnly && canEnd(row) && (
-                            <button
-                              type="button"
-                              class="min-h-11 px-2 text-sm text-danger disabled:opacity-50"
-                              disabled={locked}
-                              onClick={() => setConfirmation({ row, at: 'end' })}
-                            >
-                              {t(
-                                row.sourceKind === 'scheduled_task'
-                                  ? 'schedules.endTask'
-                                  : 'schedules.end'
-                              )}
-                            </button>
-                          )}
-                          <ScheduleRunHistory
-                            sourceKind={row.sourceKind}
-                            key={row.id}
-                            scheduleId={row.id}
-                            version={version}
-                          />
-                        </>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
-      </section>
-    );
   return (
     <section
       aria-label={t('schedules.title')}
-      class="space-y-2 text-xs text-fg-muted"
+      class={owned ? 'mt-2 text-sm' : 'text-sm'}
       data-session-schedules={sessionId}
     >
       {offline}
       {prompt}
-      <div class="space-y-2">
+      {!owned && (
         <Button
           variant="ghost"
           size="xs"
@@ -791,48 +539,219 @@ function ScheduleStrip({
         >
           {t('schedules.refresh')}
         </Button>
-        {connected && error && (
-          <p role="alert" class="text-danger">
-            {error}
-          </p>
-        )}
-        {connected && loading && <p role="status">{t('schedules.loading')}</p>}
-        {connected && !loading && !error && !rows.length && <p>{t('schedules.empty')}</p>}
-        {rows.map((row) => (
-          <article key={row.id} data-schedule={row.id} class="border-t border-line py-2">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0 break-words font-medium text-fg">
-                {row.sourceLabel ?? t('schedules.unavailable')}
-              </div>
-              {row.status !== 'done' && (
-                <Button
-                  variant="ghost"
-                  size="xs"
-                  disabled={locked}
-                  onClick={() => void change(row)}
-                >
-                  {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
-                </Button>
-              )}
-            </div>
-            <p>{cadenceText(row)}</p>
-            <p>{factLabel('status', row.status)}</p>
-            <p>
-              {t('schedules.next')}: <RunTime at={row.nextRunAt} />
-            </p>
-            <p>
-              {t('schedules.last')}: <RunTime at={row.lastRunAt} />
-              {row.lastOutcome && (
-                <>
-                  {' '}
-                  · {outcomeLabel(row.sourceKind, row.lastOutcome)}
-                  {row.lastSkipReason && <> · {factLabel('reason', row.lastSkipReason)}</>}
-                </>
-              )}
-            </p>
-          </article>
-        ))}
-      </div>
+      )}
+      {owned && !readonly && !targetOnly && version > 0 && sessionId.startsWith('neo:') && (
+        <ReminderForm
+          owner={sessionId}
+          disabled={locked}
+          onSaved={(saved) => {
+            setCreated(saved);
+            refresh();
+          }}
+        />
+      )}
+      {undo && (
+        <div
+          role="status"
+          class="mb-3 flex items-center justify-between gap-2 rounded-lg bg-surface px-3 py-1"
+        >
+          <span class="min-w-0 truncate">
+            {t('schedules.saved')} · {undo.sourceLabel}
+          </span>
+          <Button
+            size="sm"
+            variant="ghost"
+            disabled={locked}
+            onClick={() => void change(undo, 'end')}
+          >
+            {t('schedules.undo')}
+          </Button>
+        </div>
+      )}
+      {targetOnly && <p class="pb-2 text-xs text-fg-muted">{t('schedules.targetOnly')}</p>}
+      {connected && error && (
+        <p role="alert" class="py-3 text-danger">
+          {error}
+          {owned && (
+            <button type="button" class="ml-1 text-accent hover:underline" onClick={refresh}>
+              {t('schedules.refresh')}
+            </button>
+          )}
+        </p>
+      )}
+      {connected && loading && !rows.length && (
+        <p role="status" class="py-3 text-fg-muted">
+          {t('schedules.loading')}
+        </p>
+      )}
+      {connected && !loading && !error && !rows.length && (
+        <NeoWorkEmpty icon="clock" title={t('schedules.empty')} hint={t('schedules.emptyHint')} />
+      )}
+      {scheduleSections(rows).map(({ key, items }) => {
+        const collapsible = key !== 'upcoming';
+        const open =
+          !collapsible ||
+          (expanded[key] ??
+            (!owned || items.some((row) => needsAttention.has(row.lastOutcome ?? ''))));
+        const label = t(`schedules.section.${key}`) + ' · ' + items.length;
+        return (
+          <section key={key} class="mb-4">
+            {collapsible ? (
+              <button
+                type="button"
+                aria-expanded={open}
+                class="flex min-h-10 w-full items-center gap-2 text-xs font-medium text-fg-muted hover:text-fg"
+                onClick={() => {
+                  if (open && items.some((row) => row.id === history)) setHistory(null);
+                  setExpanded((prev) => ({ ...prev, [key]: !open }));
+                }}
+              >
+                {label}
+                <NeoIcon name="chevron" class={`!h-3 !w-3 ${open ? '' : 'rotate-180'}`} />
+              </button>
+            ) : (
+              <h3 class="mb-2 text-xs font-medium text-fg-muted">{label}</h3>
+            )}
+            {open && (
+              <ul class="space-y-2">
+                {items.map((row) => (
+                  <li
+                    key={row.id}
+                    data-schedule={row.id}
+                    class="rounded-xl border border-line bg-surface px-3 py-3"
+                  >
+                    <div class="flex items-start justify-between gap-2">
+                      <NeoIcon name="clock" class="mt-0.5 !h-4 !w-4 text-fg-muted" />
+                      <div class="min-w-0 flex-1 break-words font-medium text-fg">
+                        {row.matterId && onMatter ? (
+                          <button
+                            type="button"
+                            class="text-left hover:underline"
+                            onClick={() => row.matterId && onMatter(row.matterId)}
+                          >
+                            {row.sourceLabel ?? t('schedules.unavailable')}
+                          </button>
+                        ) : (
+                          (row.sourceLabel ?? t('schedules.unavailable'))
+                        )}
+                        <p class="mt-1 text-xs font-normal text-fg-muted">
+                          {isMessageKey(`schedules.kind.${row.sourceKind}`) && (
+                            <>{factLabel('kind', row.sourceKind)} · </>
+                          )}
+                          {cadenceText(row)}
+                        </p>
+                      </div>
+                      {row.status !== 'done' &&
+                        (!owned ||
+                          (row.target.adapter === 'hyperneo' &&
+                            row.target.id === sessionId &&
+                            !row.target.daemon)) && (
+                          <button
+                            type="button"
+                            class="shrink-0 rounded-md px-2 py-1 text-xs text-fg-muted hover:bg-fill-soft hover:text-fg disabled:opacity-50"
+                            disabled={locked}
+                            onClick={() => void change(row)}
+                          >
+                            {row.status === 'active' ? t('schedules.pause') : t('schedules.resume')}
+                          </button>
+                        )}
+                    </div>
+                    <button
+                      type="button"
+                      aria-label={t(
+                        row.sourceKind === 'scheduled_task'
+                          ? 'schedules.detailsFor'
+                          : 'schedules.runHistoryFor',
+                        { title: row.sourceLabel ?? t('schedules.unavailable') }
+                      )}
+                      aria-expanded={history === row.id}
+                      disabled={!connected && history !== row.id}
+                      class="mt-1 flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs text-fg-muted hover:bg-fill-soft"
+                      onClick={() => setHistory(history === row.id ? null : row.id)}
+                    >
+                      <span class="flex flex-wrap gap-x-3 gap-y-1 pl-4">
+                        <span>{factLabel('status', row.status)}</span>
+                        {row.nextRunAt !== null && (
+                          <span>
+                            {t('schedules.next')}{' '}
+                            <RunTime at={row.nextRunAt} showZone={row.cadence.kind === 'cron'} />
+                          </span>
+                        )}
+                        {row.lastRunAt !== null && (
+                          <span>
+                            {t('schedules.last')}{' '}
+                            <RunTime at={row.lastRunAt} showZone={row.cadence.kind === 'cron'} />
+                          </span>
+                        )}
+                        {row.lastOutcome && (
+                          <span
+                            class={needsAttention.has(row.lastOutcome) ? 'text-danger' : undefined}
+                          >
+                            {outcomeLabel(row.sourceKind, row.lastOutcome)}
+                            {row.lastSkipReason && (
+                              <> · {factLabel('reason', row.lastSkipReason)}</>
+                            )}
+                          </span>
+                        )}
+                      </span>
+                      <NeoIcon
+                        name="chevron"
+                        class={`!h-4 !w-4 ${history === row.id ? '' : 'rotate-180'}`}
+                      />
+                    </button>
+                    {history === row.id && (
+                      <>
+                        {['direct_reminder', 'scheduled_task'].includes(row.sourceKind) &&
+                          row.note &&
+                          row.note !== row.sourceLabel && (
+                            <p class="my-2 whitespace-pre-wrap break-words text-sm">{row.note}</p>
+                          )}
+                        {row.cadence.kind === 'cron' && (
+                          <code class="block break-all text-xs text-fg-muted">
+                            {row.cadence.cron}
+                          </code>
+                        )}
+                        {owned && !readonly && !targetOnly && sessionId.startsWith('neo:') && (
+                          <ReminderForm
+                            key={JSON.stringify([row.id, row.updatedAt, row.pendingJobId])}
+                            owner={sessionId}
+                            disabled={locked}
+                            row={row}
+                            onSaved={() => {
+                              setCreated(null);
+                              refresh();
+                            }}
+                          />
+                        )}
+                        {owned && !readonly && !targetOnly && canEnd(row) && (
+                          <button
+                            type="button"
+                            class="min-h-11 px-2 text-sm text-danger disabled:opacity-50"
+                            disabled={locked}
+                            onClick={() => setConfirmation({ row, at: 'end' })}
+                          >
+                            {t(
+                              row.sourceKind === 'scheduled_task'
+                                ? 'schedules.endTask'
+                                : 'schedules.end'
+                            )}
+                          </button>
+                        )}
+                        <ScheduleRunHistory
+                          sourceKind={row.sourceKind}
+                          key={row.id}
+                          scheduleId={row.id}
+                          version={version}
+                        />
+                      </>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
+        );
+      })}
     </section>
   );
 }

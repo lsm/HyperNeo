@@ -1,3 +1,5 @@
+> Historical proof for builds before the Scheduled list consolidation. The current web UI omits standalone wake disclosures. Use [the current Scheduled journey](neo-conversation-schedules.md) for current builds.
+
 30. **Scheduled wakes are quiet web disclosures (G5b).** Build the web and launch a
     fresh isolated daemon. Run `bun .claude/skills/verify/neo-wake-web.ts <port> "$RUN"`
     to seed synthetic active, settled-with-additions and settled-empty wakes, then

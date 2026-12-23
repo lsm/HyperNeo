@@ -2,7 +2,6 @@ import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/preact';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { NeoPublicConversation, PendingAsk } from '../NeoPublicConversation.tsx';
-import { NeoWakeRow } from '../NeoWakeRow.tsx';
 import type { NeoPublicEntry } from '../public-conversation.ts';
 
 afterEach(cleanup);
@@ -28,37 +27,7 @@ function assertTrailingControl(body: HTMLElement, context: RegExp) {
   return less;
 }
 
-describe('Wake and conversation explicit disclosures', () => {
-  it('toggles wake details from the summary and preserves expansion across updates', () => {
-    const wake = {
-      scheduleId: 'synthetic-wake',
-      sourceKind: 'goal' as const,
-      sourceId: 'goal',
-      title: 'Synthetic wake',
-      summary: 'Short ending.',
-      firedAt: Date.now(),
-      settledAt: Date.now(),
-      additions: [{ kind: 'journal' as const, id: 'journal', label: 'Synthetic wake detail' }],
-    };
-    const view = render(<NeoWakeRow entryKey="wake" conversationId={root.slice(4)} wake={wake} />);
-    const row = view.container.querySelector<HTMLDetailsElement>('details')!;
-    expect(row.open).toBe(false);
-    fireEvent.click(screen.getByText('Synthetic wake'));
-    expect(row.open).toBe(true);
-    fireEvent.click(screen.getByText('Synthetic wake detail'));
-    expect(row.open).toBe(true);
-    view.rerender(
-      <NeoWakeRow
-        entryKey="wake"
-        conversationId={root.slice(4)}
-        wake={{ ...wake, summary: 'Updated summary.' }}
-      />
-    );
-    expect(row.open).toBe(true);
-    fireEvent.click(screen.getByText('Synthetic wake'));
-    expect(row.open).toBe(false);
-  });
-
+describe('Conversation explicit disclosures', () => {
   it('keeps Edited as a marker and folds revision history from its bottom-right control', async () => {
     const publication = {
       conversationId: root.slice(4),
