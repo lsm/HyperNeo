@@ -580,7 +580,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     const interruptedTurns = await db.markRestartInterruptedTurns();
     const liveQueries = new LiveQueryEngine(db.getDatabase(), reactiveDb);
     const logEvidenceService = spaceModule?.createLogEvidenceService(db);
-    flushLogEvidence = () => logEvidenceService?.flushAsync() ?? Promise.resolve();
+    flushLogEvidence = () => logEvidenceService?.flush() ?? Promise.resolve();
     const unsubscribeEarlyStructuredLogs = subscribeToStructuredLogs((event) => {
       logEvidenceService?.capture(event);
       if (event.level === 'fatal') {
@@ -588,8 +588,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     });
     startupLogCaptureCleanup = async () => {
-      await flushLogEvidence();
       unsubscribeEarlyStructuredLogs();
+      await flushLogEvidence();
     };
 
     const logInfo = verbose ? console.log : () => {};
@@ -2028,8 +2028,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         fileIndex.dispose();
 
         stopEventLoopLagLog();
-        await flushLogEvidence();
         unsubscribeStructuredLogs();
+        await flushLogEvidence();
         unsubscribeProviderFailureChanges?.();
         await invalidateInFlightModelLoads();
 
@@ -2040,8 +2040,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       } catch (error) {
         logError('Error during cleanup:', error);
         stopEventLoopLagLog();
-        await flushLogEvidence();
         unsubscribeStructuredLogs();
+        await flushLogEvidence();
         unsubscribeProviderFailureChanges?.();
         await invalidateInFlightModelLoads();
         throw error;

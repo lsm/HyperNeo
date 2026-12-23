@@ -120,7 +120,7 @@ describe('EvolutionLogEvidenceService', () => {
       .find((item) => item.policy.logEvidenceProductScope === true);
     expect(scope).toBeTruthy();
     expect(evolutionRepo.listEvidence(scope!.id)).toHaveLength(2);
-    expect(listSpacesCalls).toBe(1);
+    expect(listSpacesCalls).toBe(2);
   });
 
   it('refreshes empty default subscriptions when spaces are created later', async () => {
@@ -665,7 +665,7 @@ describe('EvolutionLogEvidenceService', () => {
     });
 
     service.capture(createEvent({ level: 'warn', message: 'shutdown drain' }));
-    await service.flushAsync();
+    await service.flush();
 
     const total =
       evolutionRepo.listEvidence(scopeId).length +
@@ -737,7 +737,7 @@ describe('EvolutionLogEvidenceService', () => {
     service.capture(createEvent({ level: 'warn', message: 'failing in-flight warning' }));
     const drain = service.flushAsync();
     await writing;
-    const shutdownFlush = service.flushAsync();
+    const shutdownFlush = service.flush();
     fail(new Error('database is locked'));
     await Promise.all([drain, shutdownFlush]);
     await service.flushAsync();

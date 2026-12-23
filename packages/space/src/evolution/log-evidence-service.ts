@@ -70,6 +70,12 @@ export class EvolutionLogEvidenceService {
     return this.drainPromise;
   }
 
+  async flush(): Promise<void> {
+    do {
+      await this.flushAsync();
+    } while (this.busyRetryCount === 0 && (this.buffer.length > 0 || this.drainItem !== null));
+  }
+
   private async drainBuffer(): Promise<void> {
     const budget = this.deps.maxBufferedEvents ?? DEFAULT_MAX_BUFFERED_EVENTS;
     let writes = 0;
