@@ -416,9 +416,10 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const sceneGroups = askGroups.map((group) => ({
     ...group,
     entries: group.entries.filter(
-      ({ ask }) =>
+      ({ ask, questions }) =>
         !publicConversation ||
         !ask.doneWhen ||
+        questions.some((question) => question.state === 'open') ||
         group.key === 'attention' ||
         cardTarget?.askId === ask.id
     ),
@@ -715,6 +716,15 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const messageCount = publicConversation?.entries.length ?? 0;
   const lastPublicEntry = publicConversation?.entries.at(-1)?.key;
   const connected = connectionState.value === 'connected';
+  const showOlder = historyCursor && (
+    <Button
+      variant="ghost"
+      disabled={!connected || loadingHistory}
+      onClick={() => void loadOlder()}
+    >
+      {t(loadingHistory ? 'live.loadingOlder' : 'live.showOlder')}
+    </Button>
+  );
   const firstConnect =
     !connected && getBannerLevel(connectionState.value, reconnectAttemptCount.value) === 'hidden';
 
@@ -1464,6 +1474,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                 ) : (
                   <NeoWorkEmpty icon="spark" title={t('goals.empty')} hint={t('goals.emptyHint')} />
                 )}
+                {showOlder}
               </section>
             )}
             {showTab('inbox') && (
@@ -1592,15 +1603,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
                     {t('live.moreSearchResults')}
                   </Button>
                 )}
-                {historyCursor && (!fullQueue?.items.length || queueState === 'all') && (
-                  <Button
-                    variant="ghost"
-                    disabled={!connected || loadingHistory}
-                    onClick={() => void loadOlder()}
-                  >
-                    {t(loadingHistory ? 'live.loadingOlder' : 'live.showOlder')}
-                  </Button>
-                )}
+                {(!fullQueue?.items.length || queueState === 'all') && showOlder}
               </>
             )}
           </WorkContent>

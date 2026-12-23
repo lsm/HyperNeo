@@ -89,6 +89,28 @@ describe('NeoLive goals', () => {
   it('lists goals in their own tab and in the Inbox only when they need the human', () => {
     locale.value = 'en';
     const { model, container } = mount();
+    const held = goal('held', 'todo');
+    held.questions = [
+      {
+        id: 'later',
+        askId: 'held',
+        text: 'Which budget?',
+        kind: 'reply',
+        options: null,
+        multiple: false,
+        noLabel: null,
+        yesLabel: null,
+        todos: [],
+        state: 'open',
+        answer: null,
+        answeredBy: null,
+        answeredAt: null,
+        retiredReason: null,
+        replacedBy: null,
+        createdAt: 1,
+        heldAt: 2,
+      } satisfies NeoQuestionEntry,
+    ];
     act(() => {
       model.value = {
         ...model.value,
@@ -97,15 +119,16 @@ describe('NeoLive goals', () => {
           todoAsks: [
             goal('ended', 'done'),
             goal('moving', 'todo'),
+            held,
             goal('asking', 'waiting'),
             testAskEntry('plain', 'Plain matter'),
           ],
         },
       };
     });
-    expect(asks(container)).toEqual(['asking', 'plain']);
+    expect(asks(container)).toEqual(['asking', 'held', 'plain']);
     fireEvent.click(screen.getByRole('button', { name: 'Goals' }));
-    expect(asks(container)).toEqual(['asking', 'moving', 'ended']);
+    expect(asks(container)).toEqual(['asking', 'moving', 'held', 'ended']);
     expect(screen.getByText('moving target')).toBeTruthy();
   });
 
@@ -146,6 +169,31 @@ describe('NeoLive goals', () => {
       container.querySelector(`[data-queue-state="${key}"]`)?.textContent;
     expect(state('you')).toBe('Waiting on you 1');
     expect(state('working')).toBe('Working 1');
+  });
+
+  it('loads older finished goals from the Goals tab', async () => {
+    locale.value = 'en';
+    const old = goal('older', 'done');
+    old.ask.status = 'done';
+    const request = vi.fn(async (_method: string, input: { name: string }) =>
+      input.name === 'neo.matter.history'
+        ? { ok: true, entries: [testMatterEntry(old)], nextCursor: null }
+        : { ok: true, results: [], schedules: [] }
+    );
+    vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    const { model, container } = mount();
+    act(() => {
+      model.value = {
+        ...model.value,
+        snapshot: {
+          ...model.value.snapshot,
+          historyCursor: { updatedAt: 100, id: 'last-recent' },
+        },
+      };
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Goals' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Show older outcomes' }));
+    await waitFor(() => expect(asks(container)).toEqual(['older']));
   });
 
   it('returns to the chat box for a new goal', async () => {

@@ -125,7 +125,8 @@ export function neoMatterEntryState(
   )
     return 'doing';
   const live = todos.filter((todo) => todo.state !== 'removed');
-  return live.length && live.every((todo) => todo.state === 'done') ? 'done' : 'todo';
+  if (!live.length || live.some((todo) => todo.state !== 'done')) return 'todo';
+  return matter.doneWhen ? 'doing' : 'done';
 }
 
 const NEO_OWNED_BLOCKERS: readonly NeoTodo['blockedBy'][] = ['stalled', 'environment'];
