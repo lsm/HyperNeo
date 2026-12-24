@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Session, Space } from '@hyperneo/shared';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager';
-import { WorkspaceRemovalBlockedError } from '../../../../src/lib/workspaces/workspace-manager';
+import { WorkspaceRemovalBlockedError } from '../../../../../space/src/workspaces/workspace-manager';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceWorkspaceRepository } from '../../../../src/storage/repositories/space-workspace-repository';

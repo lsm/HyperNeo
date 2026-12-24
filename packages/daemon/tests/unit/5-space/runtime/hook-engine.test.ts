@@ -20,12 +20,12 @@ import type {
   SpaceWorkflow,
   WorkflowRunStatus,
 } from '@hyperneo/shared';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import type { WorkflowHookStateRepository } from '../../../../src/storage/repositories/workflow-hook-state-repository';
 
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
-import type { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
-import type { ToolResult } from '../../../../src/lib/tools/tool-result';
+import type { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
+import type { ToolResult } from '../../../../../space/src/tools/tool-result';
 import {
   createOperationRegistry,
   defineOperation,

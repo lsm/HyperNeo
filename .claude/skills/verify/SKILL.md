@@ -64,6 +64,7 @@ For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
 For input that carries a window revision, check [a fresh revision](journeys/desktop-fresh-revision.md).
+For a window state returned with an input's reply, check [the next input](journeys/desktop-reply-window-state.md).
 For an ordinary press under Whole task, check [the stated effect](journeys/desktop-stated-effect.md).
 For shared desktop grants and input checks, follow [app scope and input](journeys/desktop-shared-input.md).
 For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
@@ -826,6 +827,7 @@ For a card a human message made unnecessary, check [the one-shot reminder](journ
 For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
 
 For the model judge on automatic starts, see [judged worker start](journeys/judged-worker-start.md).
+For the saved thinking effort preference, see [effort preference](journeys/effort-preference.md).
 
 For sends to idle Claude Desktop workers, see [standby delivery](journeys/claude-standby-delivery.md).
 

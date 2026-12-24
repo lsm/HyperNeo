@@ -8,7 +8,7 @@ import { createListNodeReachableAgentsOperation } from '../../../../../space/src
 import {
   createArtifactListOperation,
   createArtifactSaveOperation,
-} from '../../../../src/lib/artifacts/artifact-operations';
+} from '../../../../../space/src/artifacts/artifact-operations';
 
 const entered = vi.hoisted(() => [] as string[]);
 vi.mock('superpipe', async (importOriginal) => {

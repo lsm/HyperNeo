@@ -19,8 +19,8 @@ import {
   PermanentSpawnError,
   SpawnSupersededError,
 } from '../../../../../space/src/workflows/node-execution-validation.ts';
-import { TransientSpawnError } from '../../../../src/lib/session/transient-spawn-error.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { TransientSpawnError } from '../../../../../space/src/session/transient-spawn-error.ts';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SpaceGoalOutcomeNotificationRepository } from '../../../../../space/src/storage/space-goal-outcome-notification-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';

@@ -30,6 +30,21 @@ const row = (at: number, role: string, label: string, origin: string, frame: obj
   frame,
   ...extra,
 });
+const frame = (at: number, parent: number, url: string) => ({
+  role: 'AXWebArea',
+  url,
+  walk_order: at,
+  element_token: `s00000001:${at}`,
+  element_index: at,
+  parent_index: parent,
+  in_web_content: true,
+});
+const popup = (at: number, parent: number, box: object) => ({
+  ...row(at, 'AXButton', 'Use passkey', '', box),
+  web_origin: undefined,
+  element_index: at,
+  parent_index: parent,
+});
 writeFileSync(
   join(workDir, 'site-page'),
   JSON.stringify({
@@ -41,7 +56,12 @@ writeFileSync(
       row(1, 'AXButton', 'Continue', 'https://example.org', { x: 200, y: 130, w: 200, h: 30 }),
       row(2, 'AXButton', 'Continue', 'https://other.example', { x: 500, y: 300, w: 100, h: 20 }),
       row(3, 'AXTextField', 'Card number', 'https://pay.example', { x: 200, y: 400, w: 500, h: 30 }, { focused: true }),
-      row(4, 'AXButton', 'Submit', 'https://other.example', { x: 500, y: 340, w: 100, h: 20 }),
+      row(9, 'AXButton', 'Submit', 'https://other.example', { x: 500, y: 340, w: 100, h: 20 }),
+      { ...frame(8, 0, 'https://example.org/'), web_origin: 'https://example.org' },
+      frame(4, 8, 'moz-extension://0f1e/menu.html'),
+      popup(5, 4, { x: 200, y: 460, w: 200, h: 30 }),
+      frame(6, 8, 'data:text/html,popup'),
+      popup(7, 6, { x: 200, y: 500, w: 200, h: 30 }),
     ],
   })
 );
@@ -67,13 +87,15 @@ async function act(
 
 await act('a button on the listed site', 'click', { element_token: 's00000001:1' }, taskGrant, true);
 await act('an ordinary button on another site', 'click', { element_token: 's00000001:2' }, taskGrant, true);
-await act('a submit on another site', 'click', { element_token: 's00000001:4' }, taskGrant, false);
+await act('a submit on another site', 'click', { element_token: 's00000001:9' }, taskGrant, false);
 await act('a focus in the payment frame', 'click', { x: 500, y: 720, action: 'focus' }, taskGrant, true);
 const elsewhere = { 'com.apple.finder': ['https://elsewhere.example'] };
 await act('a focus on an unlisted page', 'click', { x: 500, y: 720, action: 'focus' }, elsewhere, true);
 await act('typing in the payment frame', 'type_text', { text: 'hello' }, taskGrant, false);
+await act("an extension's popup on the listed page", 'click', { element_token: 's00000001:5' }, taskGrant, true);
+await act('a popup the page made itself', 'click', { element_token: 's00000001:7' }, taskGrant, false);
 await act('an arrow key in the payment frame', 'press_key', { key: 'down' }, taskGrant, true);
-await act('another site, step by step', 'click', { element_token: 's00000001:4' }, undefined, true);
+await act('another site, step by step', 'click', { element_token: 's00000001:9' }, undefined, true);
 
 const unfocused = (...origins: string[]) =>
   writeFileSync(

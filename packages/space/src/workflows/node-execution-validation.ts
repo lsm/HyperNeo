@@ -8,7 +8,7 @@ import type {
 } from '@hyperneo/shared';
 import { isRateOrUsageLimited, resolveNodeAgents } from '@hyperneo/shared';
 import { migratedAgentTemplateKey } from '../../../daemon/src/lib/agents/template-synthesis.ts';
-import { TransientSpawnError } from '../../../daemon/src/lib/session/transient-spawn-error.ts';
+import { TransientSpawnError } from '../session/transient-spawn-error.ts';
 
 export type ExecutionWorkflowValidationResult =
   { valid: true } | { valid: false; reason: string; permanent: true };

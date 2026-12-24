@@ -20,7 +20,7 @@ import {
 import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { assertValidTaskTransition } from '../../../daemon/src/lib/tasks/transitions.ts';
-import { requireDirectTaskWorkerIdentity } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
 import {
   matchesDirectPreparedSession,
   requireReservedDirectTask,

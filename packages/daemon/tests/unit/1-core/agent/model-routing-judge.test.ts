@@ -16,6 +16,7 @@ const input: JudgeInput = {
   scope: {},
   catalog: [],
   tiers: [],
+  effort: { default: 'medium', raise: true, never: [] },
 };
 const model = { provider: 'anthropic', model: 'judge', source: 'setting' } as const;
 
@@ -75,6 +76,10 @@ describe('judgePrompt', () => {
     );
     expect(result.usage).toEqual([row]);
     expect(JSON.parse(judgePrompt(input)).usage).toEqual([]);
+  });
+  it('hands the judge the saved effort preference as guidance', () => {
+    const effort = { default: 'low' as const, raise: false, never: ['max' as const] };
+    expect(JSON.parse(judgePrompt({ ...input, effort })).effortPreference).toEqual(effort);
   });
   it('includes only eligible numbered lines and limits instructions', () => {
     const result = JSON.parse(judgePrompt(input));

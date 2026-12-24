@@ -75,15 +75,12 @@ describe('session schedules', () => {
     ...patch,
   });
 
-  test('only the local human can create a scheduled Todo, and a retry opens one Matter', async () => {
+  test('Neo or the local human creates a scheduled Todo, and a retry opens one Matter', async () => {
     reserveNeoConversation(db, 'root', 1);
     const task = reminder({ task: true });
-    expect(await call(createReminder, task, neo)).toMatchObject({
-      ok: false,
-      reason: expect.stringContaining('local_user_required'),
-    });
+    expect(await call(createReminder, task, worker)).toMatchObject({ ok: false });
     expect(pending()).toEqual([]);
-    expect(await call(createReminder, task, human)).toMatchObject({ ok: true, created: true });
+    expect(await call(createReminder, task, neo)).toMatchObject({ ok: true, created: true });
     expect(await call(createReminder, task, human)).toMatchObject({ ok: true, created: false });
     const list = await call(
       'schedule.session.list',
@@ -100,7 +97,7 @@ describe('session schedules', () => {
     expect(pending()).toHaveLength(1);
   });
 
-  test('Neo creates one-time reminders, but only the local human creates recurring ones', async () => {
+  test('Neo and the local human create one-time and recurring reminders', async () => {
     reserveNeoConversation(db, 'root', 1);
     const single = reminder();
     const results = await Promise.all([
@@ -114,15 +111,15 @@ describe('session schedules', () => {
     const daily = { kind: 'cron', cron: '15 7 * * *', timezone: 'Asia/Shanghai' };
     for (const cadence of [hourly, daily])
       expect(await call(createReminder, reminder({ cadence }), neo)).toMatchObject({
-        ok: false,
-        reason: expect.stringContaining('local_user_required'),
+        ok: true,
+        schedule: { cadence },
       });
-    expect(pending()).toHaveLength(1);
+    expect(pending()).toHaveLength(3);
     const saved = (await call(createReminder, reminder({ cadence: daily }), human)) as {
       schedule: { nextRunAt: number };
     };
     expect(new Date(saved.schedule.nextRunAt).toISOString().slice(11, 16)).toBe('23:15');
-    expect(pending()).toHaveLength(2);
+    expect(pending()).toHaveLength(4);
   });
 
   test('creating refuses missing or unrelated owners', async () => {
@@ -551,7 +548,7 @@ describe('session schedules', () => {
     expect(pending()).toEqual([]);
   });
 
-  test('only the local user can confirm the original overdue slot at resume time', async () => {
+  test('resuming an overdue reminder needs its original time confirmed, by Neo or the local user', async () => {
     reserveNeoConversation(db, 'root', 1);
     const at = Date.now() - 60_000;
     const schedule = scheduler.create(
@@ -573,20 +570,41 @@ describe('session schedules', () => {
     expect(await call(resume, { ...input, confirmOverdueAt: at + 1 }, human)).toMatchObject({
       ok: false,
     });
-    for (const attempt of [input, confirmed]) {
-      expect(await call(resume, attempt, neo)).toEqual({
-        ok: false,
-        reason: 'overdue: only the local user can confirm this reminder.',
-      });
-    }
+    expect(await call(resume, input, neo)).toMatchObject({ ok: false, overdueAt: at });
     expect(await call(resume, input, { ...neo, sessionId: 'neo:other' })).toEqual({
       ok: false,
       reason: 'not_found: no such schedule.',
     });
     expect(scheduler.repo.get(schedule.id)?.status).toBe('paused');
     expect(pending()).toEqual([]);
-    expect(await call(resume, confirmed, human)).toMatchObject({ ok: true });
+    expect(await call(resume, confirmed, neo)).toMatchObject({ ok: true });
     expect(pending()).toHaveLength(1);
+  });
+
+  test('Neo pauses, resumes, ends and deletes a recurring scheduled task', async () => {
+    reserveNeoConversation(db, 'root', 1);
+    const add = async () =>
+      (await call(createReminder, reminder({ task: true, cadence: hourly }), neo)) as {
+        schedule: { id: string; updatedAt: number; pendingJobId: string };
+      };
+    const { schedule } = await add();
+    const input = { scheduleId: schedule.id };
+    expect(await call('schedule.session.pause', input, neo)).toMatchObject({
+      schedule: { status: 'paused' },
+    });
+    const resumed = (await call('schedule.session.resume', input, neo)) as typeof schedule & {
+      schedule: typeof schedule;
+    };
+    const { updatedAt, pendingJobId } = resumed.schedule;
+    expect(
+      await call('schedule.reminder.end', { ...input, updatedAt, pendingJobId }, neo)
+    ).toMatchObject({ ok: true, schedule: { status: 'done' } });
+    const second = await add();
+    expect(
+      await call('schedule.session.delete', { scheduleId: second.schedule.id }, neo)
+    ).toMatchObject({ ok: true });
+    expect(scheduler.repo.get(second.schedule.id)).toBeNull();
+    expect(pending()).toEqual([]);
   });
 
   function dueReminder() {

@@ -1,7 +1,7 @@
-import { uniqueStrings } from '../../../daemon/src/lib/utils/unique-strings.ts';
+import { uniqueStrings } from '../utils/unique-strings.ts';
 import type { ActorRef, ActorStatus } from '../../../messaging/src/types.ts';
 import type { NodeExecution, Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import type { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
@@ -11,7 +11,7 @@ import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/rep
 import {
   encodeActorIdComponent,
   resolveAgentSessionId,
-} from '../../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
+} from '../session-resolution/long-term-agent-session.ts';
 
 export const SPACE_SYSTEM_ACTORS = [
   { actorId: 'system:runtime', handle: '@system-runtime', roles: ['runtime'] },

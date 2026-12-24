@@ -85,13 +85,13 @@ returns a typed verdict instead of throwing. Gates run in order; the first failu
 Snapshot contract: `claims` must cover every `spaces.workspace_path` across all spaces
 (archived ones included) plus every `space_workspaces` row; `workspaceCountForSpace` is that
 space's current distinct-path count. `buildRegistrySnapshot`
-(`packages/daemon/src/lib/workspaces/workspace-manager.ts`) builds it, treating
+(`packages/space/src/workspaces/workspace-manager.ts`) builds it, treating
 `spaces.workspace_path` as an implicit `space_primary_path` claim when a space has no
 primary row.
 
 ## SpaceWorkspaceManager
 
-`packages/daemon/src/lib/workspaces/workspace-manager.ts` wires the gates into
+`packages/space/src/workspaces/workspace-manager.ts` wires the gates into
 operation; `SpaceManager` exposes them as a thin facade.
 
 - **`registerWorkspace(spaceId, rawPath, label?)`** — runs the validation pipeline, throws

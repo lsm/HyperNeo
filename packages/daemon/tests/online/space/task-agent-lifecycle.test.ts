@@ -4,7 +4,7 @@ import { createDaemonServer } from '../../helpers/daemon-server';
 import { sendMessage, waitForIdle } from '../../helpers/daemon-actions';
 import type { NodeExecution, Space, SpaceWorkflow } from '@hyperneo/shared';
 import type { DaemonAppContext } from '../../../src/app';
-import { NodeExecutionRepository } from '../../../src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../../../../space/src/storage/node-execution-repository.ts';
 
 const IS_MOCK = !!process.env.HYPERNEO_USE_DEV_PROXY;
 const IDLE_TIMEOUT = IS_MOCK ? 10_000 : 60_000;

@@ -9,7 +9,7 @@ import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflo
 import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
 import type { WorkflowHookStateRepository } from '../../../../src/storage/repositories/workflow-hook-state-repository.ts';
 import type { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
-import type { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,

@@ -2,8 +2,8 @@
 
 Use macOS with Finder running and Bun 1.5.0. The daemon's dispatch function
 drives the embedded Desktop host and a fake driver that shows a page on a listed
-origin, two buttons from another origin and a card field in a payment company's
-frame. Finder stands in for the browser and supplies the process and window
+origin, two buttons from another origin, a card field in a payment company's
+frame and the popup of a browser extension. Finder stands in for the browser and supplies the process and window
 identity only. No GUI input is sent. The script adds `taskGrant` to the request
 itself; the daemon does not send it yet.
 
@@ -22,16 +22,20 @@ typed into the payment frame's focused field are refused as `site_not_approved`.
 Choosing in a dropdown there, by click or arrow key, is refused too; Tab is sent. With an
 unknown focus an arrow key is sent only when the whole page was read and holds no such control.
 A focus on that field, which sends no click, is sent on any page. When no control has focus, typed text is sent if every frame is listed
-and returns `focus_unknown` if one is not. Without `taskGrant` the "Submit" is
+and returns `focus_unknown` if one is not. A click in the extension's popup is sent because the
+listed page shows it; the same popup in a frame the page made itself is refused. Without `taskGrant` the "Submit" is
 sent, as step by step. An approved payment card adds only the origin of the page
 it was approved on: its press there is sent, and a press on a third origin is
 refused.
 
-Expect exit zero, `sent=6 refused=10` (clicks sent, inputs refused) and
-`driver_clicks=6`.
+Expect exit zero, `sent=7 refused=11` (clicks sent, inputs refused) and
+`driver_clicks=7`.
 
 Run the same proof on `dev` from before this change: the host lists no
 `taskGrant` feature, so the script stops before the first input.
 
 On `dev` from before any site could be looked at, the script stops at the
 ordinary button on another site.
+
+On `dev` from before extension popups were allowed, the script stops at the
+extension's popup, which is refused as `site_not_approved`.

@@ -7,7 +7,7 @@ import {
   type OperationCaller,
   type OperationDefinition,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
 import { PendingCompletionSupersededError } from './pending-completion-guard.ts';
 import type { SpaceTaskManager } from './task-manager.ts';
 import {
@@ -15,13 +15,13 @@ import {
   resolveSpaceMcpSessionPolicy,
   type SpaceMcpSessionPolicyContext,
   type SpaceMcpSessionRole,
-} from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
-import { resolveSessionSpaceId } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
+} from '../session-resolution/space-mcp-session-policy.ts';
+import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
 import {
   decideAutonomyAdmission,
   HUMAN_ONLY_AUTONOMY_LEVEL,
   resolveEffectiveAutonomyLevel,
-} from '../../../daemon/src/lib/tasks/tool-admission-gates.ts';
+} from './tool-admission-gates.ts';
 import {
   normalizePendingCompletion,
   rejectPendingCompletion,

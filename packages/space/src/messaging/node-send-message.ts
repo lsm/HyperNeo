@@ -6,7 +6,7 @@ import {
   defineOperation,
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { jsonResult, type ToolResult } from '../../../daemon/src/lib/tools/tool-result.ts';
+import { jsonResult, type ToolResult } from '../tools/tool-result.ts';
 import type { AgentMessageResult } from './routing-gates.ts';
 import {
   admitNodeCaller,

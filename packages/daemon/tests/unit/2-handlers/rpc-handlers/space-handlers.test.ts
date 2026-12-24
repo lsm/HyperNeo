@@ -12,7 +12,7 @@ import { setupSpaceHandlers } from '../../../../../space/src/rpc/space-handlers'
 import {
   WorkspaceRegistrationError,
   WorkspaceRemovalBlockedError,
-} from '../../../../src/lib/workspaces/workspace-manager';
+} from '../../../../../space/src/workspaces/workspace-manager';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';

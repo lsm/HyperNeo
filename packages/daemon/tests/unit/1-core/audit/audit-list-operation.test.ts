@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { createAuditOperations, resolveAuditScope } from '../../../../src/lib/audit/operations';
+import {
+  createAuditOperations,
+  resolveAuditScope,
+} from '../../../../../space/src/audit/operations';
 import {
   createOperationRegistry,
   type OperationCaller,

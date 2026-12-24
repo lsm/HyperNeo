@@ -89,6 +89,7 @@ const MONEY: &str = "$|€|£|¥|￥|₹|usd|eur|gbp|cny|jpy|元";
 pub(super) const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
 const NUMBERS: &str = "invoice|order|receipt|reference|发票|發票|订单|訂單";
 const NUMBER_MARKS: &str = "number|no.|no|id|编号|編號|号|號";
+const EXTENSIONS: &str = "chrome-extension|moz-extension|safari-web-extension";
 const PAYEES: &str = "paid to|pay to|payee|merchant|收款方|收款人|商户|商戶";
 
 /// Every name the element shows; its title and description can differ.
@@ -480,6 +481,28 @@ fn browses(row: &Value) -> bool {
             .any(|name| label_card(name).is_some() || leads(name) || stops(name))
 }
 
+/// The origin that answers for a row in a page. A browser extension's frame, such as a password
+/// manager's popup, has none of its own; only the browser can give a frame that address, so the
+/// page that shows it answers for it.
+fn site_of<'a>(read: &'a Value, row: &'a Value) -> Option<&'a str> {
+    let rows = read["elements"].as_array()?;
+    let mut row = row;
+    for _ in 0..rows.len() {
+        if let Some(origin) = row["web_origin"].as_str() {
+            return Some(origin);
+        }
+        if row["role"] == "AXWebArea" {
+            let (scheme, _) = row["url"].as_str()?.split_once("://")?;
+            if !one_of(EXTENSIONS, scheme) {
+                return None;
+            }
+        }
+        let parent = row["parent_index"].as_u64()?;
+        row = rows.iter().find(|row| row["element_index"] == parent)?;
+    }
+    None
+}
+
 /// Whole task: whether an input may act on what it targets. The site is the origin of the web
 /// area that holds the target, so a frame counts as its own site. The browser's own controls and
 /// a window without web content have none. Any site may be looked at; only a listed one may be
@@ -496,11 +519,11 @@ pub(super) fn site_allowed(
     let rows = rows(read);
     let web = rows.iter().any(|row| row["in_web_content"] == true);
     let mut areas = rows.iter().filter(|row| row["role"] == "AXWebArea").peekable();
-    let known = areas.peek().is_some() && areas.all(|area| listed(area["web_origin"].as_str()));
+    let known = areas.peek().is_some() && areas.all(|area| listed(site_of(read, area)));
     targets.iter().all(|target| match target {
         None => !web || known,
         Some(row) if row["in_web_content"] != true => true,
-        Some(row) => listed(row["web_origin"].as_str()) || (press && browses(row)),
+        Some(row) => listed(site_of(read, row)) || (press && browses(row)),
     })
 }
 
@@ -1188,5 +1211,44 @@ mod tests {
         assert!(!typed(&[shop.clone(), area(2, Some("https://ads.example"))]));
         assert!(!typed(&[shop, area(2, None)]));
         assert!(!typed(&[json!({"role": "AXButton", "in_web_content": true, "walk_order": 1})]));
+    }
+
+    #[test]
+    fn an_extension_popup_counts_as_the_page_that_shows_it() {
+        let sites = ["https://shop.example".to_owned()];
+        let area = |at: u64, parent: Option<u64>, url: &str, origin: Option<&str>| {
+            json!({"role": "AXWebArea", "element_index": at, "parent_index": parent, "walk_order": at,
+                "in_web_content": true, "url": url, "web_origin": origin})
+        };
+        let button = |at: u64, parent: u64, origin: Option<&str>| {
+            json!({"role": "AXButton", "label": "Use passkey", "element_index": at, "parent_index": parent,
+                "walk_order": at, "in_web_content": true, "web_origin": origin})
+        };
+        let shop = Some("https://shop.example");
+        let other = Some("https://other.example");
+        let read = json!({"observations": [], "elements": [
+            area(1, None, "https://shop.example/login", shop),
+            area(2, Some(1), "moz-extension://0f1e/menu.html", None),
+            button(3, 2, None),
+            area(4, Some(1), "data:text/html,1Password", None),
+            button(5, 4, None),
+            area(6, Some(1), "https://other.example/ad", other),
+            area(7, Some(6), "chrome-extension://abcd/menu.html", None),
+            button(8, 7, None),
+            area(9, None, "safari-web-extension://AB-CD/menu.html", None),
+            button(10, 9, None),
+            area(11, Some(1), "chrome-extension://abcd/outer.html", None),
+            area(12, Some(11), "chrome-extension://abcd/inner.html", None),
+            button(13, 12, None),
+        ]});
+        let allowed = |at: usize| {
+            site_allowed(&read, &[Some(&read["elements"][at - 1])], &sites, false)
+        };
+        assert!(allowed(3), "an extension frame in a listed page");
+        assert!(allowed(13), "an extension frame inside another");
+        assert!(!allowed(5), "a frame the page made itself");
+        assert!(!allowed(8), "an extension frame in an unlisted frame");
+        assert!(!allowed(10), "an extension page with no page around it");
+        assert!(!site_allowed(&read, &[Some(&read["elements"][2])], &[], false));
     }
 }

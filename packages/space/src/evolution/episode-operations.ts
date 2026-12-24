@@ -13,7 +13,7 @@ import {
   type OperationCaller,
   type OperationPolicy,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { TaskWithSpaceFieldsSchema } from '../tasks/get-operation.ts';
 import {
   admitEvolutionMutator,
   denyEvolution,

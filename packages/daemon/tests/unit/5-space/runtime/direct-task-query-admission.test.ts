@@ -7,7 +7,7 @@ import {
 import {
   loadDirectTaskWorkerEvidence,
   requireDirectTaskWorkerIdentity,
-} from '../../../../src/lib/tasks/direct-task-worker-identity';
+} from '../../../../../space/src/tasks/direct-task-worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';

@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { ListTasksInput, TaskListPage } from '../../../daemon/src/storage/tasks/list-tasks.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import {
   admitSpaceTaskCaller,
   resolveSpaceTaskOwner,

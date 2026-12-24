@@ -10,7 +10,7 @@ import { SpaceRepository } from '../../../src/storage/repositories/space-reposit
 import { SpaceTaskRepository } from '../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRepository } from '../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../src/storage/repositories/space-workflow-run-repository';
-import { WorkflowRunArtifactRepository } from '../../../src/storage/repositories/workflow-run-artifact-repository';
+import { WorkflowRunArtifactRepository } from '../../../../space/src/storage/workflow-run-artifact-repository';
 import { createSpaceTables } from '../helpers/space-test-db';
 
 describe('Forge evidence capture on task completion', () => {

@@ -83,7 +83,7 @@ import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gate
 import { SpaceWorktreeRepository } from '../../../daemon/src/storage/repositories/space-worktree-repository.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import { arraysEqual } from '../../../daemon/src/lib/utils/array-utils.ts';
+import { arraysEqual } from '../utils/array-utils.ts';
 
 export type TaskExecutionPointers = Pick<
   UpdateSpaceTaskParams,

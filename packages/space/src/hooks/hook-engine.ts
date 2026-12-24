@@ -5,9 +5,9 @@ import type {
   WorkflowHookStateSnapshot,
   WorkflowHookUserState,
 } from '@hyperneo/shared';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import type { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { invokeOperation } from '../../../daemon/src/lib/operations/invoke.ts';
 import type {
@@ -15,7 +15,7 @@ import type {
   OperationRegistry,
 } from '../../../daemon/src/lib/operations/registry.ts';
 import { isRateLimitError } from '../../../daemon/src/lib/session/rate-limit-detector.ts';
-import { jsonResult } from '../../../daemon/src/lib/tools/tool-result.ts';
+import { jsonResult } from '../tools/tool-result.ts';
 import { scheduleRetryableAction } from './hook-binding.ts';
 import type { HookExecutor } from '../../../daemon/src/lib/hooks/hook-executor.ts';
 import {

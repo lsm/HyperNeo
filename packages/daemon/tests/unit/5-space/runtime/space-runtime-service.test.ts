@@ -33,11 +33,11 @@ import {
   resetProviderRegistry,
 } from '../../../../src/lib/providers/registry.ts';
 import type { SessionManager } from '../../../../src/lib/session-manager.ts';
-import { buildAgentSessionConfig } from '../../../../src/lib/session-resolution/agent-session-config.ts';
+import { buildAgentSessionConfig } from '../../../../../space/src/session-resolution/agent-session-config.ts';
 import {
   LONG_HORIZON_AGENT_BUILTIN_TOOLS,
   LONG_HORIZON_SCHEDULING_GUARDRAIL,
-} from '../../../../src/lib/agents/long-horizon-tools.ts';
+} from '../../../../../space/src/agents/long-horizon-tools.ts';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import { SpaceManager as SpaceMgr } from '../../../../../space/src/managers/space-manager.ts';
@@ -50,7 +50,7 @@ import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runt
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
 import type { SpaceGoalOutcomeNotificationRepository } from '../../../../../space/src/storage/space-goal-outcome-notification-repository.ts';

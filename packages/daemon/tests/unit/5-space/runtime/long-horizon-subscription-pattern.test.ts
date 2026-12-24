@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { composeLongHorizonSubscriptionPattern } from '../../../../src/lib/external-events/long-horizon-subscription-pattern';
+import { composeLongHorizonSubscriptionPattern } from '../../../../../space/src/external-events/long-horizon-subscription-pattern';
 
 describe('composeLongHorizonSubscriptionPattern', () => {
   describe('empty source returns the trimmed topic unchanged', () => {

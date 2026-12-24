@@ -20,7 +20,7 @@ import {
   GoalPrioritySchema,
   GoalStatusSchema,
   GoalTypeSchema,
-} from '../../../daemon/src/lib/goals/goal-contract.ts';
+} from './goal-contract.ts';
 import { SpaceGoalSchema } from './goal-result-schemas.ts';
 import type { SpaceGoalService } from './service.ts';
 

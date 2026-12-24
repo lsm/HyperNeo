@@ -5,7 +5,7 @@ import {
   enqueueLongHorizonAgentReminderScanIfMissing,
   handleLongHorizonAgentReminderFire,
   type ReminderOccurrenceDeliveryState,
-} from '../../../../src/lib/job-handlers/long-horizon-agent-reminder-fire.handler';
+} from '../../../../../space/src/job-handlers/long-horizon-agent-reminder-fire.handler';
 import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../../../../src/lib/job-queue-constants';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';

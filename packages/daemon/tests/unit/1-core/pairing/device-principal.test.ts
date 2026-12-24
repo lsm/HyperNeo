@@ -36,6 +36,8 @@ function connectedAs(device: UpgradeIdentity | null) {
         'client.list',
         'neo.snapshot',
         'neo.matter.read',
+        'schedule.session.list',
+        'schedule.reminder.create',
         'session.archive',
         'message.send',
         'work.status',
@@ -87,6 +89,8 @@ describe('operation callers from paired devices', () => {
     expect(await call('neo.snapshot')).toEqual({ principal: 'local', kind: 'relay' });
     expect(await call('neo.matter.read')).toEqual({ principal: 'local', kind: 'relay' });
     expect(await call('client.list')).toEqual({ principal: 'local', kind: 'relay' });
+    expect(await call('schedule.session.list')).toEqual({ principal: 'local', kind: 'relay' });
+    await refused(call('schedule.reminder.create'), 'schedule.reminder.create', 'relay');
     await refused(call('session.archive'), 'session.archive', 'relay');
   });
 

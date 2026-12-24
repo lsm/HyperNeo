@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import type { Space, SpaceTask } from '@hyperneo/shared';
 import { DENIABLE_TOOLS, isScopedBashToolEntry } from '@hyperneo/shared';
-import { createCustomAgentInit, resolveAgentInit } from '../../../../src/lib/agents/custom-agent';
+import {
+  createCustomAgentInit,
+  resolveAgentInit,
+} from '../../../../../space/src/agents/custom-agent';
 import { PRESET_AGENT_TOOLS } from '../../../../src/lib/agents/seed-agents';
 import { deriveWorkerDisallowedTools } from '../../../../src/lib/agents/tool-policy';
 

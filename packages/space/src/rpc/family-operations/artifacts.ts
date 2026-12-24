@@ -1,5 +1,5 @@
 import { McpAuditLogRepository } from '../../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
-import { createArtifactOperations } from '../../../../daemon/src/lib/artifacts/artifact-operations.ts';
+import { createArtifactOperations } from '../../artifacts/artifact-operations.ts';
 import type { OperationDefinition } from '../../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceFamilyContext } from './space-context.ts';
 

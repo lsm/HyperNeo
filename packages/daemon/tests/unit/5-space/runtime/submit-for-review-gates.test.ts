@@ -10,7 +10,7 @@ import {
   submittingNodeId,
 } from '../../../../../space/src/tasks/submit-for-review';
 import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
-import type { SpaceMcpSessionPolicyContext } from '../../../../src/lib/session-resolution/space-mcp-session-policy';
+import type { SpaceMcpSessionPolicyContext } from '../../../../../space/src/session-resolution/space-mcp-session-policy';
 
 const policy = {} as SpaceMcpSessionPolicyContext;
 const task = (extra: Partial<SpaceTask> = {}) =>
