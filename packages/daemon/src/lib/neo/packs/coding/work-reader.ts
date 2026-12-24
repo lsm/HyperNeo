@@ -1,12 +1,12 @@
 import type { Database } from '../../../../storage/sqlite-compat.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { githubUrlKey } from '../../../github/parse-pr-url.ts';
 import { CodingPrLedgerRepository } from './pr-ledger.ts';
 import { NEO_SETTLED_PR_READ_MS, NEO_WORK_PR_READ_MS, type NeoWorkPrReader } from './work-prs.ts';
 
 export function createCodingWorkPrReader(
   db: () => Database,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ): NeoWorkPrReader {
   let ledger: CodingPrLedgerRepository | undefined;

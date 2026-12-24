@@ -4,7 +4,7 @@ import { codingBranchReads, codingBranchWrites, callCodingBranchDb } from './bra
 import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { Logger } from '../../../logger.ts';
 import { isRateLimitError } from '../../../session/rate-limit-detector.ts';
 import { NEO_WORK_PR_READ_MS } from './work-prs.ts';
@@ -91,7 +91,7 @@ export class CodingBranchFactsRepository {
   async refresh(
     repo: string,
     branch: string,
-    spawn: SpawnFn = spawnProcess,
+    spawn: SpawnFn = spawnInWorker,
     now = Date.now
   ): Promise<ReturnType<CodingBranchFactsRepository['read']>> {
     const { current, retryAt } = await callCodingBranchDb(() =>

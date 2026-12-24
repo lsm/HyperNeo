@@ -1,10 +1,10 @@
 import type { CodingRefFactsRepository } from './ref-facts.ts';
 import type { NeoRefStateReader } from './ask-prs.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 
 export function createCodingRefReader(
   getFacts: () => CodingRefFactsRepository,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ): NeoRefStateReader {
   let facts: CodingRefFactsRepository | undefined;

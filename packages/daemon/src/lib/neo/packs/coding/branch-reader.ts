@@ -1,7 +1,7 @@
 import { simpleGit } from 'simple-git';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { buildGitHubLookupEnv } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { CodingPrLedgerRepository } from './pr-ledger.ts';
 import { readCodingBranchPrs } from './branch-prs.ts';
 
@@ -17,7 +17,7 @@ function branchRemoteRepo(remote: string): string | null {
 
 export function createCodingBranchPrReader(
   db: () => Database,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ): (query: Parameters<typeof readCodingBranchPrs>[0]) => Promise<string[]> {
   let ledger: CodingPrLedgerRepository | undefined;

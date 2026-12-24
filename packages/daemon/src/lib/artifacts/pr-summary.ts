@@ -4,7 +4,7 @@ import type { PipelineAPI, SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import { runGhJson } from '../github/gh-lookup-helpers.ts';
 import { summarizeNeoWorkPr } from '../neo/packs/coding/work-prs.ts';
-import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../runtime-spawn/index.ts';
 
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const path = z
@@ -117,5 +117,5 @@ export const artifactPrSummaryReader = (pipeline: ReturnType<SuperPipeFactory>) 
 
 export function boundPrSummaryReader(pipeline: ReturnType<SuperPipeFactory>) {
   const read = artifactPrSummaryReader(pipeline);
-  return (target: Target) => read(target, spawnProcess);
+  return (target: Target) => read(target, spawnInWorker);
 }

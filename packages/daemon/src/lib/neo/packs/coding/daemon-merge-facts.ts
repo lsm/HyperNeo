@@ -14,7 +14,7 @@ import {
 import type { ConnectorOutcome } from '../../../github/connectors/connector.ts';
 import { collectWithMaxBuffer, MAX_BUFFER_BYTES } from '../../../utils/script-utils.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { createCodingReviewThreadReader } from './connector-review-thread-reader.ts';
 import { codingMergeGithubSchemas as schema } from './merge-operation.ts';
 import type { CodingDaemonMergeFacts } from './daemon-merge-gates.ts';
@@ -258,5 +258,5 @@ export const codingMergeFactReadFailed = {
     'merge_fact_read_failed: Merge facts could not be read. Leave the PR unchanged until a fresh read succeeds.',
 };
 
-export const readCodingDaemonMergeFacts = (db: Database, url: string, spawn = spawnProcess) =>
+export const readCodingDaemonMergeFacts = (db: Database, url: string, spawn = spawnInWorker) =>
   read(db, url, spawn).catch(() => codingMergeFactReadFailed);

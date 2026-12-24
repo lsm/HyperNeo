@@ -1,9 +1,9 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { spawnProcess, type SpawnFn } from '../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../runtime-spawn/index.ts';
 import { collectWithMaxBuffer } from '../utils/script-utils.ts';
 import { buildGitHubLookupEnv, DEFAULT_GH_LOOKUP_TIMEOUT_MS } from './gh-lookup-helpers.ts';
 
-async function readCliToken(spawn: SpawnFn = spawnProcess): Promise<string | null> {
+async function readCliToken(spawn: SpawnFn = spawnInWorker): Promise<string | null> {
   let proc;
   try {
     const env = buildGitHubLookupEnv();

@@ -4,7 +4,7 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import type { ConnectorOutcome } from '../../../github/connectors/connector.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import {
   isRateLimitError,
   RATE_LIMIT_MIN_BACKOFF_MS,
@@ -156,7 +156,7 @@ async function acquire(target: Target, cwd: string, spawn: SpawnFn, now: () => n
 
 export function createCodingReviewThreadReader(
   getDatabase: () => Database,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ) {
   return (

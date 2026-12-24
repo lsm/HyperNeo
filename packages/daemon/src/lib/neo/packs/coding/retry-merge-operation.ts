@@ -5,7 +5,7 @@ import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { defineOperation, type OperationCaller } from '../../../operations/registry.ts';
 import { retainPackPipeline } from '../../pack-pipeline.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { readCodingDaemonMergeFacts } from './daemon-merge-facts.ts';
 import { decideCodingDaemonMerge } from './daemon-merge-gates.ts';
 import { CODING_DAEMON_MERGE_MAX_ATTEMPTS } from './daemon-merge-attempt.ts';
@@ -35,7 +35,7 @@ const refuse = (reason: string) => ({ reason: { accepted: false as const, reason
 export function createCodingRetryMergeOperation(
   database: () => Database,
   ledger: CodingPrLedgerRepository,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   invalidate: (url: string) => void = () => {}
 ) {
   const retry = (superpipe({})('neo.coding.merge.retry') as PipelineAPI)

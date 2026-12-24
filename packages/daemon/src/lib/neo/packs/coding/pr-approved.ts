@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { codingNoChecksNeedsHuman } from './daemon-merge-gates.ts';
 import { readCodingRequiredChecks } from './daemon-merge-facts.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import type { NeoTodoCheckResult } from '../../pack-contract.ts';
@@ -161,6 +161,6 @@ export const checkCodingPrApproved = (
     run
       ? (url) =>
           run(['gh', 'pr', 'checks', url, '--required', '--json', 'bucket,name,link'], 'graphql')
-      : (url) => readCodingRequiredChecks(url, spawnProcess),
+      : (url) => readCodingRequiredChecks(url, spawnInWorker),
     readStageFacts
   ).catch(() => ({ done: false, evidence: null }));
