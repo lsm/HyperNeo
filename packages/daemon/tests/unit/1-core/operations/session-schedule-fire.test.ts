@@ -142,6 +142,25 @@ describe('session schedule firing', () => {
     ]);
     expect(deliveries).toEqual([]);
   });
+  test('a schedule whose source no longer exists ends, also after losing its job', async () => {
+    const row = scheduler.create({
+      target: { adapter: 'hyperneo', id: 'worker' },
+      sourceKind: 'removed_source',
+      sourceId: 'worker',
+      note: 'Check the rollout',
+      cadence: { kind: 'every', everyMs: 60000 },
+      createdBySession: null,
+    });
+    jobs.deleteJob(row.pendingJobId!);
+    expect(scheduler.recover(now)).toBe(1);
+    expect(await fire(row.id)).toMatchObject({
+      status: 'done',
+      pendingJobId: null,
+      lastOutcome: 'source_gone',
+    });
+    expect(deliveries).toEqual([]);
+    expect(scheduler.recover(now)).toBe(0);
+  });
   test.each(['has no conversation yet', 'cannot be reached'])(
     'a schedule stays due and tries again while Neo %s',
     async (why) => {

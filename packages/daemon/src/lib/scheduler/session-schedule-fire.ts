@@ -174,7 +174,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     .pipe(
       async ({ schedule, probeFacts }: Run, job: Job): Promise<Gate<Delivery>> => {
         const source = scheduler.source(schedule.sourceKind);
-        if (!source) throw new Error(`Unregistered schedule source: ${schedule.sourceKind}`);
+        if (!source) return skipRun(job, schedule, 'source_gone');
         const limit = source.dailyRunLimit?.(schedule.sourceId) ?? null;
         const day =
           limit === null
