@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 describe('atomic GitHub polling writer construction', () => {
-  test('native worker atomically commits source and saved config without main target SQL or replay', () => {
+  test('native worker atomically commits watched flags and intent without main target SQL or replay', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'github-polling-command-')));
     try {
       execFileSync(
@@ -40,10 +40,10 @@ describe('atomic GitHub polling writer construction', () => {
         eligibleFlagsWebhookSkipAndCursorPreserved: true,
         publicMutationActivated: false,
         mainSqlAttempts: 0,
-        atomicReceiptVisibleThroughPublicRpc: true,
-        creationAndPostLoopSharedTimesPreserved: true,
-        snapshotFailureRollsBackFlagsIntentAndConfig: true,
-        orphanAndInvalidIdLeaveNoPartialState: true,
+        commitVisibleThroughPublicRpc: true,
+        creationTimePreserved: true,
+        intentFailureRollsBackFlags: true,
+        invalidIdLeavesNoPartialState: true,
         cursorWriteFailureRollsBackEarlierFlagWrite: true,
         otherSpaceAndConstructorBackfillUntouched: true,
         ackWaitsForAtomicCommit: true,

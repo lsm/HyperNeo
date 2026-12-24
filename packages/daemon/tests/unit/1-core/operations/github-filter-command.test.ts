@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 describe('atomic GitHub filter writer construction', () => {
-  test('native worker atomically commits source and saved config without main target SQL or replay', () => {
+  test('native worker commits the filter preference without main target SQL or replay', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'github-filter-command-')));
     try {
       execFileSync(
@@ -40,11 +40,9 @@ describe('atomic GitHub filter writer construction', () => {
         watchedRowsUnchanged: true,
         publicMutationActivated: false,
         mainSqlAttempts: 0,
-        atomicReceiptVisibleThroughPublicRpc: true,
+        commitVisibleThroughPublicRpc: true,
         creationAndSharedSuppliedTimesPreserved: true,
-        snapshotFailureRollsBackFilterAndConfig: true,
-        orphanAndInvalidIdLeaveNoPartialState: true,
-        cursorFailureRollsBackFilter: true,
+        invalidIdLeavesNoPartialState: true,
         otherSpaceAndConstructorBackfillUntouched: true,
         ackWaitsForAtomicCommit: true,
         admissionFailureDoesNotWriteOrReplay: true,

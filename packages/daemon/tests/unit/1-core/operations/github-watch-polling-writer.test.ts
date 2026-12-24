@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 describe('Public watch polling writer', () => {
-  test('native watch polling intent and config commit off main', () => {
+  test('native watch polling intent commits off main', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'github-watch-polling-writer-')));
     try {
       execFileSync(
@@ -38,12 +38,10 @@ describe('Public watch polling writer', () => {
       ).toMatchObject({
         pass: true,
         intentFailureKeepsWatchedCommit: true,
-        configStoreFailureKeepsKnownCommit: true,
         configuredDisabledKeepsIntent: true,
         lastConfiguredRowClearsIntent: true,
-        unknownCommitIncludesConfigWithoutReplay: true,
         admissionFailureKeepsWatchedCommit: true,
-        unknownPollingCommitLeavesStoreUnapplied: true,
+        unknownCommitIsNotReplayed: true,
         mainPollingSql: 0,
         nativeWriterLaneObserved: true,
         resourcesStopped: true,

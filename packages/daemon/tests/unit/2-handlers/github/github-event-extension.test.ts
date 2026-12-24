@@ -19,7 +19,6 @@ import {
 import type {
   ExternalEventExtensionConfigStore,
   ExternalEventExtensionContext,
-  SpaceExternalEventSourceConfig,
 } from '../../../../src/lib/external-events/types';
 import { createDaemonInternalEventBus } from '../../../../src/lib/internal-event-bus';
 
@@ -53,8 +52,6 @@ function seedRpcSpace(db: BunDatabase): void {
 }
 
 class StaticExternalEventExtensionConfigStore implements ExternalEventExtensionConfigStore {
-  readonly spaceConfigs = new Map<string, SpaceExternalEventSourceConfig>();
-
   constructor(
     private readonly options: { globallyEnabled?: boolean; webhooks?: boolean; polling?: boolean }
   ) {}
@@ -72,36 +69,10 @@ class StaticExternalEventExtensionConfigStore implements ExternalEventExtensionC
     };
   }
 
-  async getSpaceConfig(
-    spaceId: string,
-    source: string
-  ): Promise<SpaceExternalEventSourceConfig | null> {
-    return (
-      this.spaceConfigs.get(`${spaceId}:${source}`) ?? {
-        spaceId,
-        source,
-        enabled: true,
-        settings: {},
-      }
-    );
-  }
-
-  async listEnabledSpaces(_source: string): Promise<SpaceExternalEventSourceConfig[]> {
-    return [];
-  }
-
   async setGlobalConfig(
     _source: string,
     _config: Awaited<ReturnType<ExternalEventExtensionConfigStore['getGlobalConfig']>>
   ): Promise<void> {}
-
-  async setSpaceConfig(
-    spaceId: string,
-    source: string,
-    config: SpaceExternalEventSourceConfig
-  ): Promise<void> {
-    this.spaceConfigs.set(`${spaceId}:${source}`, config);
-  }
 }
 
 const baseRepo = {
@@ -896,20 +867,16 @@ describe('GitHubEventExtension', () => {
             capabilities: { webhooks: true, polling: true },
           };
         },
-        async getSpaceConfig(spaceId: string, source: string) {
-          return { spaceId, source, enabled: false, settings: {} };
-        },
-        async listEnabledSpaces() {
-          return [];
-        },
       },
       onSourceConfigChanged() {},
     };
     await extension.start(context);
+    extension.repo.setRepoEnabled('space-1', false);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
       repo: 'widgets',
+      enabled: true,
       webhookSecret: 'secret',
     });
 
@@ -1345,12 +1312,6 @@ describe('GitHubEventExtension', () => {
         async getGlobalConfig(source: string) {
           return { source, globallyEnabled: true, capabilities: {} };
         },
-        async getSpaceConfig(spaceId: string, source: string) {
-          return { spaceId, source, enabled: true, settings: {} };
-        },
-        async listEnabledSpaces() {
-          return [];
-        },
       },
       onSourceConfigChanged() {},
     };
@@ -1386,12 +1347,6 @@ describe('GitHubEventExtension', () => {
             globallyEnabled: false,
             capabilities: { webhooks: true, polling: true },
           };
-        },
-        async getSpaceConfig(spaceId: string, source: string) {
-          return { spaceId, source, enabled: true, settings: {} };
-        },
-        async listEnabledSpaces() {
-          return [];
         },
       },
       onSourceConfigChanged() {},
@@ -1430,12 +1385,6 @@ describe('GitHubEventExtension', () => {
             capabilities: { webhooks: false, polling: true },
           };
         },
-        async getSpaceConfig(spaceId: string, source: string) {
-          return { spaceId, source, enabled: true, settings: {} };
-        },
-        async listEnabledSpaces() {
-          return [];
-        },
       },
       onSourceConfigChanged() {},
     };
@@ -1468,12 +1417,6 @@ describe('GitHubEventExtension', () => {
       config: {
         async getGlobalConfig(source: string) {
           return { source, globallyEnabled: true, capabilities: { webhooks: true, polling: true } };
-        },
-        async getSpaceConfig(spaceId: string, source: string) {
-          return { spaceId, source, enabled: true, settings: {} };
-        },
-        async listEnabledSpaces() {
-          return [];
         },
       },
       onSourceConfigChanged() {},
@@ -1509,20 +1452,16 @@ describe('GitHubEventExtension', () => {
         async getGlobalConfig(source: string) {
           return { source, globallyEnabled: true, capabilities: { webhooks: true, polling: true } };
         },
-        async getSpaceConfig(spaceId: string, source: string) {
-          return { spaceId, source, enabled: false, settings: {} };
-        },
-        async listEnabledSpaces() {
-          return [];
-        },
       },
       onSourceConfigChanged() {},
     };
     await extension.start(context);
+    extension.repo.setRepoEnabled('space-1', false);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
       repo: 'widgets',
+      enabled: true,
       webhookSecret: 'secret',
     });
 
@@ -1633,7 +1572,7 @@ describe('GitHubEventExtension', () => {
     });
 
     expect(extension.repo.listWatchedRepos('space-1')).toHaveLength(0);
-    expect((await config.getSpaceConfig('space-1', 'github'))?.enabled).toBe(true);
+    expect(extension.repo.isSpaceEnabled('space-1')).toBe(true);
     await extension.stop();
   });
 
@@ -8689,8 +8628,6 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       });
 
       expect(extension.repo.getPollingIntent('space-1')).toBe(true);
-      const persisted = await configStore.getSpaceConfig('space-1', 'github');
-      expect((persisted?.settings as { pollingIntent?: boolean }).pollingIntent).toBe(true);
     } finally {
       await extension.stop();
     }
@@ -9074,8 +9011,6 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       });
 
       expect(extension.repo.getPollingIntent('space-1')).toBe(true);
-      const persisted = await configStore.getSpaceConfig('space-1', 'github');
-      expect((persisted?.settings as { pollingIntent?: boolean }).pollingIntent).toBe(true);
 
       await clientHub.request('space.github.setPollingEnabled', {
         spaceId: 'space-1',
@@ -11347,12 +11282,7 @@ describe('GitHub self-echo gate wiring (GE-W1)', () => {
       }) as typeof fetch,
     });
     const config = new StaticExternalEventExtensionConfigStore({ globallyEnabled: true });
-    config.spaceConfigs.set('space-1:github', {
-      spaceId: 'space-1',
-      source: 'github',
-      enabled: true,
-      settings: { filterCurrentUser: false },
-    });
+    extension.repo.setFilterCurrentUser('space-1', false);
     const { published, ext, context } = publishCapture(extension, config);
 
     expect(await resolveOwnLogin(extension)).toBe('octocat');
