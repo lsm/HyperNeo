@@ -7,28 +7,28 @@ cleanup. Never use the live daemon, port 8399, credentials or deployment.
 Use the real app, GitHub extension and public WebSocket RPCs. Stop captured
 processors and finish SDK body copy before measuring. Inject a safe 60-second
 poll interval through the existing options callback, disable webhook reconciliation
-and refuse external HTTP/gh. Seed two watched rows and a real Space; initial
-source and saved-config creation times differ. Clear the fixture's initial timer
+and refuse external HTTP/gh. Seed two watched rows and a real Space; the initial
+source creation time is distinct. Clear the fixture's initial timer
 with real stop/start while polling capability is off. This setup is unmeasured.
 
 Capture the real RPC context notification, real global-config setter and real
 poll scheduling call, forwarding each to its implementation. Each lifecycle
-observation must see the committed source/snapshot at the last delivered writer
+observation must see the committed source at the last delivered writer
 receipt time, except when a completed concurrent polling RPC supersedes that
-receipt; then verify its newer source and snapshot timestamps independently.
+receipt; then verify its newer source timestamp.
 Do not fake the timer, policy methods, worker or SQLite results.
 
 Commit red tests first: authorization remains valid, but ordinary/held/failure
 and lost-reply contracts fail; the real enable RPC hits the main SQL guard.
-Probe all three target write families with cached/fresh statements, then reset
-the six deliberate guard counts. Enable/disable must post exactly one data-only
-command, retain their three-field replies and complete projected snapshots, and
+Probe both target write families with cached/fresh statements, then reset
+the four deliberate guard counts. Enable/disable must post exactly one data-only
+command, retain their three-field replies and complete listConfig settings, and
 attempt zero target main writes. General public reader SELECTs remain separate.
 
 Verify polling-capability -> timer -> source notification order after commit.
 At interval zero, enable still persists and notifies without polling re-arm.
-Snapshot failure rolls back all flags before callbacks; a known post-commit
-capability failure keeps one consistent saved snapshot without notification or
+A failed watched-row write rolls back all flags before callbacks; a known post-commit
+capability failure keeps the committed settings without notification or
 retry. Hold a competing WAL writer: old public config/health remain responsive,
 capability/timer/notification/reply wait, and the pre-admission timestamp survives
 release. Held wait duration is not a 250 ms latency pass. Reject admission and
@@ -37,7 +37,7 @@ Hold an actual committed enable reply while a concurrent public setPollingEnable
 RPC disables the last polling rows and global capability. Suspend the target-write
 guard only for that separate, still-main-side setter; restore it before delivering
 the held reply. Enable must recheck current watched rows, retain the newer saved
-snapshot and disabled capability, and neither schedule a timer nor replay its
+settings and disabled capability, and neither schedule a timer nor replay its
 write. Restore polling through the same public setter before remaining cases.
 Disable the RPC capability and confirm authorization rejects before admission.
 

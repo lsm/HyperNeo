@@ -32,8 +32,7 @@ Require wrapper exit zero and inspect its log for closed-database errors.
 The config-writer rung also moves the serialized config-plan lookup and mutation
 off main. This helper now requires zero remaining main key lookups. It continues
 to prove validation admission, native reader ownership and receipt failure.
-The polling-intent decision and snapshot reads use the next writer command.
-Its data is returned to the existing config-store effect.
+The polling-intent decision uses the next writer command.
 This journey continues to exercise the validation reader.
 
 Keep native JSON and wrapper status outside the worktree before cleanup.

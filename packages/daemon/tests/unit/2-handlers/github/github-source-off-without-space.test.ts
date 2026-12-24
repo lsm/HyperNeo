@@ -2,7 +2,10 @@ import { createHmac } from 'node:crypto';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension.ts';
-import type { ExternalEvent } from '../../../../src/lib/external-events/types.ts';
+import type {
+  ExternalEvent,
+  ExternalEventExtensionContext,
+} from '../../../../src/lib/external-events/types.ts';
 import type { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const scope = 'sessions';
@@ -13,6 +16,7 @@ describe('GitHub source settings with Space off', () => {
   let extension: GitHubEventExtension;
   let client: MessageHub;
   let transports: InProcessTransport[];
+  let context: ExternalEventExtensionContext;
   let published: ExternalEvent[];
   let requested: string[];
 
@@ -37,7 +41,7 @@ describe('GitHub source settings with Space off', () => {
       globallyEnabled: true,
       capabilities: { polling: true, webhooks: true, rpcConfig: true },
     });
-    const context = {
+    context = {
       publisher: {
         publish: async (event: ExternalEvent) => {
           published.push(event);
@@ -112,7 +116,8 @@ describe('GitHub source settings with Space off', () => {
           'X-GitHub-Delivery': 'synthetic-delivery',
         },
         body: raw,
-      })
+      }),
+      context
     );
   };
 

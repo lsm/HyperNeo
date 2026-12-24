@@ -47,7 +47,7 @@ describe('GitHub Space enable RPC writer wiring', () => {
     extension: GitHubEventExtension;
   let client: MessageHub, left: InProcessTransport, right: InProcessTransport;
   let interval: number;
-  const notifications: { kind: string; sourceEnabled: unknown; configEnabled: unknown }[] = [];
+  const notifications: { kind: string; sourceEnabled: unknown }[] = [];
   beforeEach(async () => {
     db = new Database(':memory:');
     db.exec('PRAGMA foreign_keys=ON');
@@ -78,12 +78,6 @@ describe('GitHub Space enable RPC writer wiring', () => {
       webhookEnabled: false,
     });
     extension.repo.setRepoEnabled(spaceId, false);
-    await store.setSpaceConfig(spaceId, 'github', {
-      spaceId,
-      source: 'github',
-      enabled: false,
-      settings: { baseline: true },
-    });
     notifications.length = 0;
     const context = {
       publisher: {
@@ -100,11 +94,6 @@ describe('GitHub Space enable RPC writer wiring', () => {
               'SELECT enabled FROM space_github_source_settings WHERE space_id=?'
             )
             .get(spaceId)?.enabled,
-          configEnabled: db
-            .prepare<{ enabled: number }>(
-              'SELECT enabled FROM space_external_event_source_configs WHERE space_id=? AND source=?'
-            )
-            .get(spaceId, 'github')?.enabled,
         });
       },
     };
@@ -133,26 +122,20 @@ describe('GitHub Space enable RPC writer wiring', () => {
         'SELECT enabled FROM space_github_source_settings WHERE space_id=?'
       )
       .get(spaceId)?.enabled,
-    config: db
-      .prepare<{ enabled: number }>(
-        'SELECT enabled FROM space_external_event_source_configs WHERE space_id=? AND source=?'
-      )
-      .get(spaceId, 'github')?.enabled,
     watched: db
       .prepare('SELECT enabled FROM space_github_watched_repos WHERE space_id=?')
       .all(spaceId),
   });
   test('ordinary replies and notifications observe one consistent committed snapshot', async () => {
     expect(await request(true)).toEqual({ spaceId, source: 'github', enabled: true });
-    expect(flags()).toEqual({ source: 1, config: 1, watched: [{ enabled: 1 }] });
+    expect(flags()).toEqual({ source: 1, watched: [{ enabled: 1 }] });
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(true);
-    expect(notifications).toEqual([{ kind: 'space_enabled', sourceEnabled: 1, configEnabled: 1 }]);
+    expect(notifications).toEqual([{ kind: 'space_enabled', sourceEnabled: 1 }]);
     expect(await request(false)).toEqual({ spaceId, source: 'github', enabled: false });
-    expect(flags()).toEqual({ source: 0, config: 0, watched: [{ enabled: 0 }] });
+    expect(flags()).toEqual({ source: 0, watched: [{ enabled: 0 }] });
     expect(notifications.at(-1)).toEqual({
       kind: 'space_disabled',
       sourceEnabled: 0,
-      configEnabled: 0,
     });
     expect(gateway.calls).toBe(2);
   });
@@ -166,14 +149,14 @@ describe('GitHub Space enable RPC writer wiring', () => {
       await new Promise((done) => setTimeout(done, 10));
       expect(settled).toBe(false);
       expect(gateway.calls).toBe(1);
-      expect(flags()).toEqual({ source: 0, config: 0, watched: [{ enabled: 0 }] });
+      expect(flags()).toEqual({ source: 0, watched: [{ enabled: 0 }] });
       expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(false);
       expect(notifications).toEqual([]);
     } finally {
       gateway.release?.();
       await pending.catch(() => {});
     }
-    expect(flags()).toEqual({ source: 1, config: 1, watched: [{ enabled: 1 }] });
+    expect(flags()).toEqual({ source: 1, watched: [{ enabled: 1 }] });
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(true);
     expect(notifications).toHaveLength(1);
   });
@@ -195,9 +178,6 @@ describe('GitHub Space enable RPC writer wiring', () => {
     expect(await request(true)).toEqual({ spaceId, source: 'github', enabled: true });
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(false);
     expect(extension.repo.listWatchedRepos(spaceId).every((row) => !row.pollingEnabled)).toBe(true);
-    expect((await store.getSpaceConfig(spaceId, 'github'))?.settings.watchedRepos).toEqual(
-      expect.arrayContaining([expect.objectContaining({ pollingEnabled: false })])
-    );
     expect(notifications.map((notice) => notice.kind)).toEqual([
       'watched_repo_changed',
       'space_enabled',
@@ -208,22 +188,22 @@ describe('GitHub Space enable RPC writer wiring', () => {
     interval = 0;
     expect(await request(true)).toEqual({ spaceId, source: 'github', enabled: true });
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(false);
-    expect(flags()).toEqual({ source: 1, config: 1, watched: [{ enabled: 1 }] });
+    expect(flags()).toEqual({ source: 1, watched: [{ enabled: 1 }] });
     expect(gateway.calls).toBe(1);
   });
-  test('snapshot SQL failure rolls back every flag and emits no notification', async () => {
+  test('watched SQL failure rolls back every flag and emits no notification', async () => {
     db.exec(
-      "CREATE TRIGGER reject_wire_snapshot AFTER UPDATE ON space_external_event_source_configs BEGIN SELECT RAISE(ABORT,'synthetic snapshot rejected');END"
+      "CREATE TRIGGER reject_wire_watched AFTER UPDATE ON space_github_watched_repos BEGIN SELECT RAISE(ABORT,'synthetic watched rejected');END"
     );
-    await expect(request(true)).rejects.toThrow('synthetic snapshot rejected');
-    expect(flags()).toEqual({ source: 0, config: 0, watched: [{ enabled: 0 }] });
+    await expect(request(true)).rejects.toThrow('synthetic watched rejected');
+    expect(flags()).toEqual({ source: 0, watched: [{ enabled: 0 }] });
     expect(notifications).toEqual([]);
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(false);
   });
   test('admission rejection never falls back or starts lifecycle work', async () => {
     gateway.rejectNext = true;
     await expect(request(true)).rejects.toThrow('admission rejected');
-    expect(flags()).toEqual({ source: 0, config: 0, watched: [{ enabled: 0 }] });
+    expect(flags()).toEqual({ source: 0, watched: [{ enabled: 0 }] });
     expect(notifications).toEqual([]);
     expect(gateway.calls).toBe(1);
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(false);
@@ -231,7 +211,7 @@ describe('GitHub Space enable RPC writer wiring', () => {
   test('lost committed reply leaves consistent data without lifecycle work or replay', async () => {
     gateway.loseNext = true;
     await expect(request(true)).rejects.toThrow('outcome unknown');
-    expect(flags()).toEqual({ source: 1, config: 1, watched: [{ enabled: 1 }] });
+    expect(flags()).toEqual({ source: 1, watched: [{ enabled: 1 }] });
     expect(notifications).toEqual([]);
     expect((await store.getGlobalConfig('github')).capabilities.polling).toBe(false);
     await new Promise((done) => setTimeout(done, 30));
@@ -244,7 +224,7 @@ describe('GitHub Space enable RPC writer wiring', () => {
       return original(source, config);
     });
     await expect(request(true)).rejects.toThrow('synthetic polling capability failed');
-    expect(flags()).toEqual({ source: 1, config: 1, watched: [{ enabled: 1 }] });
+    expect(flags()).toEqual({ source: 1, watched: [{ enabled: 1 }] });
     expect(notifications).toEqual([]);
     expect(gateway.calls).toBe(1);
   });
@@ -256,7 +236,7 @@ describe('GitHub Space enable RPC writer wiring', () => {
     });
     await expect(request(true)).rejects.toThrow('RPC configuration capability is disabled');
     expect(gateway.calls).toBe(0);
-    expect(flags()).toEqual({ source: 0, config: 0, watched: [{ enabled: 0 }] });
+    expect(flags()).toEqual({ source: 0, watched: [{ enabled: 0 }] });
     expect(notifications).toEqual([]);
   });
 });
