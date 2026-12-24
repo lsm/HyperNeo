@@ -880,12 +880,12 @@
     "db": 8
   },
   "packages/space/src/workspaces/create-task-worktree-pipeline.ts": {
-    "io": 13
+    "io": 8
   },
   "packages/space/src/workspaces/worktree-git-probes.ts": {
-    "io": 12
+    "io": 8
   },
   "packages/space/src/workspaces/worktree-manager.ts": {
-    "io": 18
+    "io": 12
   }
 }

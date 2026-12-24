@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { SpaceRepository } from '../storage/space-repository.ts';
@@ -6,7 +5,7 @@ import { SpaceWorktreeRepository } from '../storage/space-worktree-repository.ts
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { runCreateTaskWorktree } from './create-task-worktree-pipeline.ts';
-import { resolveRepoRoot } from './worktree-git-probes.ts';
+import { resolveRepoRoot, runWorktreeGit } from './worktree-git-probes.ts';
 
 export { WorkspaceNotGitRepositoryError } from './create-task-worktree-pipeline.ts';
 
@@ -14,6 +13,14 @@ export interface SpaceWorktreeInfo {
   slug: string;
   taskId: string;
   path: string;
+}
+
+let lastChange: Promise<unknown> = Promise.resolve();
+
+function queueWorktreeChange<T>(change: () => Promise<T>): Promise<T> {
+  const next = lastChange.then(change, change);
+  lastChange = next;
+  return next;
 }
 
 export class SpaceWorktreeManager {
@@ -34,21 +41,23 @@ export class SpaceWorktreeManager {
     baseBranch?: string,
     repoRoot?: string
   ): Promise<{ path: string; slug: string }> {
-    const ctx = await runCreateTaskWorktree({
-      worktreeRepo: this.worktreeRepo,
-      spaceRepo: this.spaceRepo,
-      logger: this.logger,
-      spaceId,
-      taskId,
-      taskTitle,
-      taskNumber,
-      baseBranch,
-      repoRoot,
-    });
+    const ctx = await queueWorktreeChange(() =>
+      runCreateTaskWorktree({
+        worktreeRepo: this.worktreeRepo,
+        spaceRepo: this.spaceRepo,
+        logger: this.logger,
+        spaceId,
+        taskId,
+        taskTitle,
+        taskNumber,
+        baseBranch,
+        repoRoot,
+      })
+    );
     return ctx.result!;
   }
 
-  private resolveWorktreeRepoRoot(worktreePath: string, fallback: string): string {
+  private async resolveWorktreeRepoRoot(worktreePath: string, fallback: string): Promise<string> {
     const projectDir = dirname(dirname(worktreePath));
     let storedKey: string | undefined;
     const sentinel = join(projectDir, '.hyperneo-repo-root');
@@ -63,7 +72,10 @@ export class SpaceWorktreeManager {
       try {
         const stored = readFileSync(commandCwdSentinel, 'utf8');
         if (stored && existsSync(stored)) {
-          if (!storedKey || resolveRepoRoot(stored).dirKey === resolveRepoRoot(storedKey).dirKey) {
+          if (
+            !storedKey ||
+            (await resolveRepoRoot(stored)).dirKey === (await resolveRepoRoot(storedKey)).dirKey
+          ) {
             return stored;
           }
         }
@@ -85,7 +97,11 @@ export class SpaceWorktreeManager {
     return fallback;
   }
 
-  async removeTaskWorktree(spaceId: string, taskId: string): Promise<void> {
+  removeTaskWorktree(spaceId: string, taskId: string): Promise<void> {
+    return queueWorktreeChange(() => this.removeWorktree(spaceId, taskId));
+  }
+
+  private async removeWorktree(spaceId: string, taskId: string): Promise<void> {
     const record = this.worktreeRepo.getByTaskId(spaceId, taskId);
     if (!record) {
       return;
@@ -97,13 +113,10 @@ export class SpaceWorktreeManager {
       return;
     }
 
-    const gitRoot = this.resolveWorktreeRepoRoot(record.path, space.workspacePath);
+    const gitRoot = await this.resolveWorktreeRepoRoot(record.path, space.workspacePath);
 
     try {
-      execFileSync('git', ['worktree', 'remove', record.path, '--force'], {
-        cwd: gitRoot,
-        timeout: 30_000,
-      });
+      await runWorktreeGit(gitRoot, 'worktree', 'remove', record.path, '--force');
     } catch (err) {
       this.logger.warn(
         `Failed to remove git worktree at ${record.path} (continuing with cleanup): ${err instanceof Error ? err.message : String(err)}`
@@ -116,18 +129,12 @@ export class SpaceWorktreeManager {
     }
 
     try {
-      execFileSync('git', ['worktree', 'prune'], {
-        cwd: gitRoot,
-        timeout: 30_000,
-      });
+      await runWorktreeGit(gitRoot, 'worktree', 'prune');
     } catch {}
 
     const branchName = `space/${record.slug}`;
     try {
-      execFileSync('git', ['branch', '-D', branchName], {
-        cwd: gitRoot,
-        timeout: 30_000,
-      });
+      await runWorktreeGit(gitRoot, 'branch', '-D', branchName);
     } catch (err) {
       this.logger.warn(
         `Failed to delete branch ${branchName}: ${err instanceof Error ? err.message : String(err)}`
@@ -178,26 +185,24 @@ export class SpaceWorktreeManager {
     return records.map((r) => ({ slug: r.slug, taskId: r.taskId, path: r.path }));
   }
 
-  async cleanupOrphaned(spaceId: string): Promise<void> {
+  cleanupOrphaned(spaceId: string): Promise<void> {
+    return queueWorktreeChange(() => this.removeOrphanedRecords(spaceId));
+  }
+
+  private async removeOrphanedRecords(spaceId: string): Promise<void> {
     const records = this.worktreeRepo.listBySpace(spaceId);
     const space = this.spaceRepo.getSpace(spaceId);
 
     for (const record of records) {
       if (!existsSync(record.path)) {
         if (space) {
-          const gitRoot = this.resolveWorktreeRepoRoot(record.path, space.workspacePath);
+          const gitRoot = await this.resolveWorktreeRepoRoot(record.path, space.workspacePath);
           const branchName = `space/${record.slug}`;
           try {
-            execFileSync('git', ['worktree', 'prune'], {
-              cwd: gitRoot,
-              timeout: 30_000,
-            });
+            await runWorktreeGit(gitRoot, 'worktree', 'prune');
           } catch {}
           try {
-            execFileSync('git', ['branch', '-D', branchName], {
-              cwd: gitRoot,
-              timeout: 30_000,
-            });
+            await runWorktreeGit(gitRoot, 'branch', '-D', branchName);
           } catch {}
         }
         this.worktreeRepo.delete(spaceId, record.taskId);
@@ -209,10 +214,7 @@ export class SpaceWorktreeManager {
 
     if (space) {
       try {
-        execFileSync('git', ['worktree', 'prune'], {
-          cwd: space.workspacePath,
-          timeout: 30_000,
-        });
+        await runWorktreeGit(space.workspacePath, 'worktree', 'prune');
       } catch (err) {
         this.logger.warn(
           `git worktree prune failed for space ${spaceId}: ${err instanceof Error ? err.message : String(err)}`

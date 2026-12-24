@@ -1,4 +1,3 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -19,6 +18,7 @@ import {
   readWorktreeClaim,
   registeredWorktreePaths,
   resolveRepoRoot,
+  runWorktreeGit,
   worktreeCurrentBranch,
   writeWorktreeClaim,
 } from './worktree-git-probes.ts';
@@ -50,8 +50,8 @@ function createLoadSpace(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
   return { ...ctx, workspacePath: space.workspacePath };
 }
 
-function createResolveRepo(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
-  return { ...ctx, repo: resolveRepoRoot(ctx.repoRoot ?? ctx.workspacePath!) };
+async function createResolveRepo(ctx: CreateTaskWorktreeCtx): Promise<CreateTaskWorktreeCtx> {
+  return { ...ctx, repo: await resolveRepoRoot(ctx.repoRoot ?? ctx.workspacePath!) };
 }
 
 export class WorkspaceNotGitRepositoryError extends Error {
@@ -111,10 +111,10 @@ function isForeignLiveWorktreeDir(
   return !(claim?.spaceId === spaceId && claim.taskId === taskId);
 }
 
-function createComputeSlug(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
+async function createComputeSlug(ctx: CreateTaskWorktreeCtx): Promise<CreateTaskWorktreeCtx> {
   const slugPrefixes = [`${ctx.worktreesDir!}${sep}`];
   const currentDir = ctx.worktreesDir!;
-  const registered = registeredWorktreePaths(ctx.repo!.commandCwd);
+  const registered = await registeredWorktreePaths(ctx.repo!.commandCwd);
   const existingSlugs = [
     ...ctx.worktreeRepo.listSlugs(ctx.spaceId),
     ...slugPrefixes.flatMap((prefix) => ctx.worktreeRepo.listSlugsUnderPath(prefix)),
@@ -133,14 +133,16 @@ function createDeriveTarget(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
   };
 }
 
-function createRecoverStaleTarget(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
+async function createRecoverStaleTarget(
+  ctx: CreateTaskWorktreeCtx
+): Promise<CreateTaskWorktreeCtx> {
   const repo = ctx.repo!;
   const worktreePath = ctx.worktreePath!;
   const branchName = ctx.branchName!;
   if (existsSync(worktreePath)) {
-    if (isLiveRegisteredWorktree(repo.commandCwd, worktreePath)) {
+    if (await isLiveRegisteredWorktree(repo.commandCwd, worktreePath)) {
       const claim = readWorktreeClaim(worktreePath);
-      const currentBranch = worktreeCurrentBranch(worktreePath);
+      const currentBranch = await worktreeCurrentBranch(worktreePath);
       if (
         claim?.spaceId === ctx.spaceId &&
         claim.taskId === ctx.taskId &&
@@ -165,12 +167,9 @@ function createRecoverStaleTarget(ctx: CreateTaskWorktreeCtx): CreateTaskWorktre
       `Stale worktree directory detected at ${worktreePath} — removing before recreating`
     );
     try {
-      execFileSync('git', ['worktree', 'remove', '--force', worktreePath], {
-        cwd: repo.commandCwd,
-        timeout: 30_000,
-      });
+      await runWorktreeGit(repo.commandCwd, 'worktree', 'remove', '--force', worktreePath);
     } catch {
-      if (!isLiveRegisteredWorktree(repo.commandCwd, worktreePath)) {
+      if (!(await isLiveRegisteredWorktree(repo.commandCwd, worktreePath))) {
         rmSync(worktreePath, { recursive: true, force: true });
       }
     }
@@ -178,30 +177,22 @@ function createRecoverStaleTarget(ctx: CreateTaskWorktreeCtx): CreateTaskWorktre
   return ctx;
 }
 
-function createPruneWorktrees(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
+async function createPruneWorktrees(ctx: CreateTaskWorktreeCtx): Promise<CreateTaskWorktreeCtx> {
   try {
-    execFileSync('git', ['worktree', 'prune'], {
-      cwd: ctx.repo!.commandCwd,
-      timeout: 30_000,
-    });
+    await runWorktreeGit(ctx.repo!.commandCwd, 'worktree', 'prune');
   } catch {}
   return ctx;
 }
 
-function createCleanupStaleBranch(ctx: CreateTaskWorktreeCtx): CreateTaskWorktreeCtx {
+async function createCleanupStaleBranch(
+  ctx: CreateTaskWorktreeCtx
+): Promise<CreateTaskWorktreeCtx> {
   const branchName = ctx.branchName!;
   try {
-    const branches = execFileSync('git', ['branch', '--list', branchName], {
-      cwd: ctx.repo!.commandCwd,
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
+    const branches = await runWorktreeGit(ctx.repo!.commandCwd, 'branch', '--list', branchName);
     if (branches.trim().length > 0) {
       ctx.logger.warn(`Stale branch detected: ${branchName} — deleting before recreating`);
-      execFileSync('git', ['branch', '-D', branchName], {
-        cwd: ctx.repo!.commandCwd,
-        timeout: 30_000,
-      });
+      await runWorktreeGit(ctx.repo!.commandCwd, 'branch', '-D', branchName);
     }
   } catch (err) {
     ctx.logger.warn(
@@ -218,16 +209,14 @@ async function createAddWorktree(ctx: CreateTaskWorktreeCtx): Promise<CreateTask
   try {
     await retryWithBackoff(
       () =>
-        Promise.resolve(
-          execFileSync(
-            'git',
-            ['worktree', 'add', worktreePath, '-b', branchName, ctx.baseBranch ?? 'HEAD'],
-            {
-              cwd: repo.commandCwd,
-              timeout: 30_000,
-              stdio: 'pipe',
-            }
-          )
+        runWorktreeGit(
+          repo.commandCwd,
+          'worktree',
+          'add',
+          worktreePath,
+          '-b',
+          branchName,
+          ctx.baseBranch ?? 'HEAD'
         ),
       {
         maxRetries: MAX_NETWORK_RETRIES,
@@ -247,7 +236,10 @@ async function createAddWorktree(ctx: CreateTaskWorktreeCtx): Promise<CreateTask
       }
     );
   } catch (err) {
-    if (existsSync(worktreePath) && !isLiveRegisteredWorktree(repo.commandCwd, worktreePath)) {
+    if (
+      existsSync(worktreePath) &&
+      !(await isLiveRegisteredWorktree(repo.commandCwd, worktreePath))
+    ) {
       try {
         rmSync(worktreePath, { recursive: true, force: true });
       } catch {}
