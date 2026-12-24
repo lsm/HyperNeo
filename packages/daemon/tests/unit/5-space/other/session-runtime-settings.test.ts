@@ -58,6 +58,7 @@ interface Harness {
   persisted: Map<string, SessionConfig>;
   switched: Array<{ model: string; provider: string }>;
   liveConfigs: Array<Partial<SessionConfig>>;
+  extensionAllows: boolean;
   operations: Map<string, OperationDefinition>;
   commit: (
     snapshot: SessionRuntimeSettingsSnapshot,
@@ -107,6 +108,7 @@ function harness(): Harness {
     persisted: new Map(),
     switched: [],
     liveConfigs: [],
+    extensionAllows: false,
     operations: new Map(),
     commit: (snapshot, patch) => {
       const current = h.sessions.get(snapshot.id);
@@ -127,6 +129,7 @@ function harness(): Harness {
     getSession: (sessionId) => h.sessions.get(sessionId) ?? null,
     sessionSpaceId: (session) =>
       (session.context as { spaceId?: string } | undefined)?.spaceId ?? undefined,
+    allowsAgentCaller: () => h.extensionAllows,
     capture: (id) => {
       const session = h.sessions.get(id);
       return session
@@ -597,6 +600,32 @@ describe('session.runtimeSettings.update', () => {
     });
     expect(result.ok).toBe(true);
     expect(h.switched).toEqual([{ model: 'claude-secret-hidden', provider: 'anthropic' }]);
+  });
+});
+
+describe('session.runtimeSettings.update by an agent other than Neo', () => {
+  const agentUpdate = async (h: Harness) => {
+    h.sessions.set('caller-1', makeSession({ id: 'caller-1' }));
+    h.sessions.set('plain', makeSession({ id: 'plain' }));
+    const op = h.operations.get('session.runtimeSettings.update');
+    if (!op) throw new Error('missing session.runtimeSettings.update');
+    return op.execute(
+      { sessionId: 'plain', model: 'claude-opus-5' },
+      { source: 'mcp', sessionId: 'caller-1', role: 'long_term_agent' }
+    );
+  };
+
+  test('is refused when no extension allows it', async () => {
+    const h = harness();
+    expect(await agentUpdate(h)).toEqual({ ok: false, reason: 'denied' });
+    expect(h.persisted.has('plain')).toBe(false);
+  });
+
+  test('goes through when an extension allows it', async () => {
+    const h = harness();
+    h.extensionAllows = true;
+    expect(await agentUpdate(h)).toMatchObject({ ok: true });
+    expect(h.persisted.get('plain')?.model).toBe('claude-opus-5');
   });
 });
 

@@ -1,5 +1,5 @@
 import type { Session } from '@hyperneo/shared';
-import type { OperationCaller } from './registry.ts';
+import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 
 export type SpaceCallerRejection = 'space_scope_required' | 'space_mismatch' | 'denied';
 
@@ -31,4 +31,17 @@ export function admitSpaceCaller(
   return admission.sessionSpaceId?.(session) === spaceId
     ? { value: spaceId }
     : { reason: 'denied' };
+}
+
+export function allowsSpaceSessionSettings(
+  caller: OperationCaller,
+  target: Session,
+  access: 'read' | 'write',
+  admission: Required<Pick<SpaceCallerAdmission, 'getSession' | 'sessionSpaceId'>>
+): boolean {
+  const admitted = admitSpaceCaller(caller, undefined, {
+    readOnly: access === 'read',
+    ...admission,
+  });
+  return 'value' in admitted && admission.sessionSpaceId(target) === admitted.value;
 }

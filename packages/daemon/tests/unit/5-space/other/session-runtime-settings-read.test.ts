@@ -13,6 +13,8 @@ import {
   type OperationDefinition,
 } from '../../../../src/lib/operations/registry';
 import { listOperationSummaries } from '../../../../src/lib/operations/discovery';
+import { DaemonExtensions } from '../../../../src/lib/extensions/contract';
+import { allowsSpaceSessionSettings } from '../../../../../space/src/session-resolution/space-caller-admission';
 import { registerSessionOperations } from '../../../../src/lib/rpc-handlers/family-operations/session';
 import { resolveSessionSpaceId } from '../../../../../space/src/session-resolution/space-caller-scope';
 import type { SpaceMcpSessionPolicyContext } from '../../../../../space/src/session-resolution/space-mcp-session-policy';
@@ -47,7 +49,6 @@ interface Harness {
   sessions: Map<string, Session>;
   live: Map<string, AgentSession>;
   operations: Map<string, OperationDefinition>;
-  getSessionCalls: string[];
 }
 
 function makeLiveSession(
@@ -76,15 +77,16 @@ function harness(): Harness {
     sessions: new Map(),
     live: new Map(),
     operations: new Map(),
-    getSessionCalls: [],
   };
   const deps: RuntimeSettingsReadDependencies = {
     getLiveSession: (id) => h.live.get(id) ?? null,
-    getSession: (id) => {
-      h.getSessionCalls.push(id);
-      return h.sessions.get(id) ?? null;
-    },
+    getSession: (id) => h.sessions.get(id) ?? null,
     sessionSpaceId,
+    allowsAgentCaller: (caller, target, access) =>
+      allowsSpaceSessionSettings(caller, target, access, {
+        getSession: (id) => h.sessions.get(id) ?? null,
+        sessionSpaceId,
+      }),
   };
   for (const op of createSessionRuntimeSettingsReadOperations(deps)) h.operations.set(op.name, op);
   return h;
@@ -224,12 +226,11 @@ describe('caller admission', () => {
     });
   });
 
-  test('an agent with no resolved Space is refused without probing the target', async () => {
+  test('an agent with no resolved Space is refused like a missing session', async () => {
     const h = seed();
-    expect(h.sessions.has('member')).toBe(true);
-    const result = await read(h, 'member', agent(undefined));
-    expect(result).toEqual({ ok: false, reason: 'space_scope_required' });
-    expect(h.getSessionCalls).toEqual([]);
+    const refused = await read(h, 'member', agent(undefined));
+    expect(refused).toEqual({ ok: false, reason: 'session_not_found' });
+    expect(refused).toEqual(await read(h, 'ghost', agent(undefined)));
   });
 
   test('a claimed spaceId in the payload is not read as authorization', async () => {
@@ -260,8 +261,18 @@ describe('caller admission', () => {
 
 describe('registerSessionOperations wiring', () => {
   const wired = (sessions: Map<string, Session>, live: Map<string, AgentSession> = new Map()) => {
+    const extensions = new DaemonExtensions({} as never, {} as never);
+    extensions.register({
+      id: 'space',
+      allowsSessionSettings: (caller, target, access) =>
+        allowsSpaceSessionSettings(caller, target, access, {
+          getSession: (id) => sessions.get(id) ?? null,
+          sessionSpaceId,
+        }),
+    });
     const context = {
       deps: {
+        extensions,
         db: { getSession: (id: string) => sessions.get(id) ?? null, getDatabase: () => ({}) },
         sessionManager: { getCachedSession: (id: string) => live.get(id) ?? null },
       },

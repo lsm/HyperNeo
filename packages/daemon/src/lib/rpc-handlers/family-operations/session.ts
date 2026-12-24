@@ -62,6 +62,8 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
       getLiveSession: (sessionId) => getLiveSession(sessionId) ?? null,
       getSession,
       sessionSpaceId: (session) => sessionSpaceId(session) ?? session.context?.spaceId,
+      allowsAgentCaller: (caller, target, access) =>
+        context.deps.extensions.allowsSessionSettings(caller, target, access),
       capture: (id) => context.deps.db.captureSessionRuntimeSettings(id),
       commit: (snapshot, patch) => context.deps.db.casSessionRuntimeSettings(snapshot, patch),
       engineOf: (provider) =>

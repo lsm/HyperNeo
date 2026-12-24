@@ -1,6 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import type { Session } from '@hyperneo/shared';
-import { admitSpaceCaller } from '../../../../src/lib/operations/space-caller-admission';
+import {
+  admitSpaceCaller,
+  allowsSpaceSessionSettings,
+} from '../../../../../space/src/session-resolution/space-caller-admission';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
 
 const SPACE = 'space-1';
@@ -111,5 +114,28 @@ describe('admitSpaceCaller — non-MCP callers', () => {
     expect(admitSpaceCaller(caller, undefined, readOnly)).toEqual({
       reason: 'space_scope_required',
     });
+  });
+});
+
+describe('allowsSpaceSessionSettings', () => {
+  const caller = mcpCaller({ spaceId: SPACE, role: 'long_term_agent' });
+  const session = (id: string) => ({ id, status: 'active' }) as Session;
+  const admission = {
+    getSession: session,
+    sessionSpaceId: (target: Session) => (target.id === 'foreign' ? OTHER_SPACE : SPACE),
+  };
+
+  test('allows a target inside the caller Space', () => {
+    expect(allowsSpaceSessionSettings(caller, session('member'), 'write', admission)).toBe(true);
+  });
+
+  test('refuses a target in another Space', () => {
+    expect(allowsSpaceSessionSettings(caller, session('foreign'), 'read', admission)).toBe(false);
+  });
+
+  test('a write needs the caller session, a read does not', () => {
+    const gone = { ...admission, getSession: () => null };
+    expect(allowsSpaceSessionSettings(caller, session('member'), 'write', gone)).toBe(false);
+    expect(allowsSpaceSessionSettings(caller, session('member'), 'read', gone)).toBe(true);
   });
 });

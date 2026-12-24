@@ -15,7 +15,7 @@ import {
   admitSpaceCaller,
   type SpaceCallerAdmission,
   type SpaceCallerRejection,
-} from '../../../daemon/src/lib/operations/space-caller-admission.ts';
+} from '../session-resolution/space-caller-admission.ts';
 import {
   listSessionMessages,
   parseJsonValue,

@@ -77573,8 +77573,7 @@
               },
               "reason": {
                 "enum": [
-                  "session_not_found",
-                  "space_scope_required"
+                  "session_not_found"
                 ],
                 "type": "string"
               }
@@ -77822,8 +77821,7 @@
                   },
                   "reason": {
                     "enum": [
-                      "session_not_found",
-                      "space_scope_required"
+                      "session_not_found"
                     ],
                     "type": "string"
                   }
