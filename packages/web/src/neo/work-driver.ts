@@ -19,6 +19,11 @@ export function handoffNativeSessionLink(link: string): boolean {
   return true;
 }
 
+export function noteOtherMachine(link: string, daemon: string | null | undefined): void {
+  if (daemon && isNativeSessionLink(link))
+    toast.info(t('session.onOtherMachine', { name: daemon }));
+}
+
 export function neoSessionLink(
   link: string | null | undefined,
   daemon: string | null | undefined

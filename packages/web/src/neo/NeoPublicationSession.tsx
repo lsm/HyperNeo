@@ -9,7 +9,7 @@ import {
   openInClaudeDesktop,
   opensInClaudeDesktop,
 } from './open-claude-session.ts';
-import { neoSessionKind } from './work-driver.ts';
+import { isNativeSessionLink, neoSessionKind } from './work-driver.ts';
 
 const FOLLOW_TIMEOUT_MS = 300_000;
 type SessionRef = Pick<NeoQuestionSource, 'adapter' | 'daemon' | 'id'>;
@@ -23,9 +23,11 @@ function matchesSession(session: string | SessionRef, ref: SessionRef): boolean 
 export function NeoPublicationSession({
   session,
   onOpen,
+  label,
 }: {
   session: string | SessionRef;
   onOpen: (link: string, label: string) => void;
+  label?: string;
 }) {
   const id = typeof session === 'string' ? session : session.id;
   const adapter = typeof session === 'string' ? undefined : session.adapter;
@@ -89,8 +91,11 @@ export function NeoPublicationSession({
   }, [target]);
   const desktop = source?.adapter === 'claude-desktop';
   const state = source?.remoteControl;
-  const detail = refusal ?? source?.remoteControlDetail;
   const canOpen = desktop || !!source?.link;
+  const detail =
+    refusal ??
+    source?.remoteControlDetail ??
+    (source !== undefined && !canOpen ? t('session.loadFailed') : undefined);
   const follow = async () =>
     invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
       await connectionManager.getHub(),
@@ -100,10 +105,8 @@ export function NeoPublicationSession({
     );
   const open = (
     <NeoSessionOpen
-      kind={source ? neoSessionKind(source.adapter, source.link) : null}
-      label={t('question.openSessionTitle', {
-        name: source?.name ?? id,
-      })}
+      kind={neoSessionKind(source?.adapter ?? adapter, source?.link)}
+      label={label ?? t('question.openSessionTitle', { name: source?.name ?? id })}
       disabled={!canOpen || following}
       busy={source === undefined || following}
       text={
@@ -113,14 +116,7 @@ export function NeoPublicationSession({
             ? t('session.remoteControlConnecting')
             : undefined
       }
-      title={
-        detail ??
-        (ready
-          ? t('session.followReady')
-          : source !== undefined && !canOpen
-            ? t('session.loadFailed')
-            : undefined)
-      }
+      title={detail ?? (ready ? t('session.followReady') : undefined)}
       onOpen={() => {
         if (ready) {
           onOpen(ready.link, ready.label);
@@ -161,7 +157,11 @@ export function NeoPublicationSession({
           .then((followed) => {
             if ('link' in followed && followed.link) {
               if (followed.link.startsWith('/session/')) onOpen(followed.link, followed.label);
-              else setReady({ link: followed.link, label: followed.label });
+              else {
+                setReady({ link: followed.link, label: followed.label });
+                if (daemon && isNativeSessionLink(followed.link))
+                  setRefusal(t('session.onOtherMachine', { name: daemon }));
+              }
             } else setRefusal(('detail' in followed && followed.detail) || t('session.loadFailed'));
           })
           .catch(() => setRefusal(t('session.loadFailed')))

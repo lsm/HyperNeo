@@ -477,8 +477,9 @@ describe('publication session Open', () => {
             onOpenSession={onOpen}
           />
         );
-        const button = await screen.findByRole('button', { name: 'Open session: missing' });
-        await waitFor(() => expect(button.getAttribute('title')).toBe('This chat didn’t open.'));
+        await screen.findByText('This chat didn’t open.');
+        const button = screen.getByRole('button', { name: 'Open session: missing' });
+        expect(button.getAttribute('title')).toBe('This chat didn’t open.');
         expect(button.hasAttribute('disabled')).toBe(true);
         fireEvent.click(button);
         expect(onOpen).not.toHaveBeenCalled();
