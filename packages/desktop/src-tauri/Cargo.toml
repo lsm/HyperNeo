@@ -17,7 +17,7 @@ cc = "=1.15.0"
 tauri-build = { version = "2.5.4", features = [] }
 
 [dependencies]
-cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "db8b280df920e7d8405d4de173284e3632d99aca" }
+cua-driver-sdk = { git = "https://github.com/lsm/cua.git", rev = "a904df5c4ba8702cea13a1abff458395ba7366ed" }
 url = "=2.5.9"
 psl = "=2.1.281"
 rfd = { version = "=0.18.0", default-features = false, features = ["gtk3"] }
@@ -43,7 +43,7 @@ windows-sys = { version = "=0.61.2", features = ["Win32_System_Pipes", "Win32_Sy
 libc = "=0.2.191"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-platform-macos = { git = "https://github.com/lsm/cua.git", rev = "db8b280df920e7d8405d4de173284e3632d99aca" }
+platform-macos = { git = "https://github.com/lsm/cua.git", rev = "a904df5c4ba8702cea13a1abff458395ba7366ed" }
 notify-rust = "=4.19.0"
 tempfile = "=3.27.0"
 core-foundation = "=0.10.1"
