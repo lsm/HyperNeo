@@ -167,8 +167,8 @@
       "maxLines": 982,
       "followUp": "M1 shared boundary split"
     },
-    "packages/daemon/src/lib/db-query/tools.ts": {
-      "maxLines": 976,
+    "packages/space/src/db-query/tools.ts": {
+      "maxLines": 242,
       "followUp": "M3 storage/query service split"
     },
     "packages/daemon/src/lib/provider-service.ts": {

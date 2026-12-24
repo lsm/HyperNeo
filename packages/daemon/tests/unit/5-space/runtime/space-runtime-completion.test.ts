@@ -10,14 +10,14 @@ import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts'
 import type { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile.ts';
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
-import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository.ts';
+import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';

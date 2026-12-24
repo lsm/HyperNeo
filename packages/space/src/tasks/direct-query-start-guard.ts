@@ -9,7 +9,7 @@ import { readDirectKickoffIntent } from './direct-kickoff-intent.ts';
 import type {
   DirectTaskWorkerEvidence,
   DirectTaskWorkerIdentity,
-} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+} from './direct-task-worker-identity.ts';
 import {
   createRunningDirectQueryReader,
   requireRunningDirectQuery,

@@ -1,4 +1,4 @@
-import { SaveArtifactSchema } from '../../../daemon/src/lib/artifacts/node-artifacts.ts';
+import { SaveArtifactSchema } from '../artifacts/node-artifacts.ts';
 import { CreateStandaloneTaskSchema, SendMessageSchema } from './node-agent-schemas.ts';
 import {
   ApproveTaskSchema,

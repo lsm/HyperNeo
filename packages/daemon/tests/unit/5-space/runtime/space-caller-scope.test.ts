@@ -4,7 +4,7 @@ import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 import {
   createSpaceCallerScopeResolver,
   type SpaceCallerScopeDependencies,
-} from '../../../../src/lib/session-resolution/space-caller-scope';
+} from '../../../../../space/src/session-resolution/space-caller-scope';
 
 function session(
   id: string,

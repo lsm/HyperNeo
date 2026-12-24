@@ -9,7 +9,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { setupOperationHandlers } from '../../../../src/lib/rpc-handlers/operation-handlers';

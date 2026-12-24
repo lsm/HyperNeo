@@ -58,7 +58,7 @@ import type {
 } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import type { ToolContinuationRecoveryRepository } from '../../../daemon/src/storage/repositories/tool-continuation-recovery-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,
@@ -71,7 +71,7 @@ import {
 import { validateImageSizes } from '../../../daemon/src/lib/session/message-persistence.ts';
 import { CleanupState, type SessionManager } from '../../../daemon/src/lib/session-manager.ts';
 import { createDefaultSessionResolutionDeps } from './session-resolution-deps.ts';
-import { ensureSession } from '../../../daemon/src/lib/session-resolution/ensure-session.ts';
+import { ensureSession } from '../session-resolution/ensure-session.ts';
 import type { SkillsManager } from '../../../daemon/src/lib/skills-manager.ts';
 import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
 import { resolveEffectiveSpaceAgentTemplate } from '../../../daemon/src/lib/agents/template-manager.ts';
@@ -89,10 +89,10 @@ import {
   raiseModelPoolDeferred,
   releaseModelPoolReservation,
   reserveModelPoolSlot,
-} from '../../../daemon/src/lib/session/model-pool-scheduler.ts';
+} from '../session/model-pool-scheduler.ts';
 import { readRestartRecoveryNote } from '../tasks/restart-recovery-note.ts';
 import type { SpaceRuntimeService } from './space-runtime-service.ts';
-import type { NodeAgentTemplateSource } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+import type { NodeAgentTemplateSource } from '../tasks/spawn-slot-resolution.ts';
 export interface SubSessionMemberInfo {
   agentId?: string;
   agentName?: string;
@@ -102,7 +102,7 @@ export interface SubSessionMemberInfo {
 }
 
 import type { AgentMemoryRepository } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { renderAddress } from '../../../daemon/src/lib/mailbox/address.ts';
@@ -123,14 +123,11 @@ import {
   buildCustomAgentTaskMessage,
   DEFAULT_CUSTOM_AGENT_MODEL,
   resolveAgentInit,
-} from '../../../daemon/src/lib/agents/custom-agent.ts';
+} from '../agents/custom-agent.ts';
 import type { EvolutionScopeService } from '../evolution/scope-service.ts';
 import { TERMINAL_NODE_EXECUTION_STATUSES } from '../workflows/node-execution-manager.ts';
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
-import {
-  createDbQueryMcpServer,
-  type DbQueryMcpServer,
-} from '../../../daemon/src/lib/db-query/tools.ts';
+import { createDbQueryMcpServer, type DbQueryMcpServer } from '../db-query/tools.ts';
 import { POST_APPROVAL_TASK_AGENT_TARGET } from '../../../daemon/src/lib/workflows/post-approval-validator.ts';
 import { runTemplateSnapshotRecord } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
 import {
@@ -144,7 +141,7 @@ import {
 } from '../messaging/delivery-pipeline.ts';
 import { AgentMessageRouter } from '../messaging/agent-message-router.ts';
 import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
-import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
+import { ChannelResolver } from '../messaging/channel-resolver.ts';
 import type { NodeMessagingRuntime } from '../messaging/node-messaging-context.ts';
 import { ChannelRouter } from '../messaging/channel-router.ts';
 import {
@@ -179,7 +176,7 @@ import {
   resolveTaskWorkspace,
   resolveWorkflowNodeSlot,
   spaceAgentTemplateToNodeSource,
-} from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+} from '../tasks/spawn-slot-resolution.ts';
 import type { VerifiedSessionStop } from '../tasks/stop-verification-gates.ts';
 import { runVerifiedStopFlow, type VerifiedStopFlowDeps } from '../tasks/verified-stop-flow.ts';
 import {

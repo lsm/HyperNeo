@@ -7,7 +7,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
 import { createTaskCatalogOperations } from '../../../../../space/src/tasks/catalog-operations.ts';
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { fixtureChanges } from '../../helpers/run-db-op';
 

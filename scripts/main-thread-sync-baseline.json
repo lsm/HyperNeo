@@ -55,9 +55,6 @@
   "packages/daemon/src/lib/db-query/scoped-query.ts": {
     "db": 30
   },
-  "packages/daemon/src/lib/db-query/tools.ts": {
-    "db": 9
-  },
   "packages/daemon/src/lib/desktop/opt-in.ts": {
     "db": 2
   },
@@ -572,9 +569,6 @@
   "packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts": {
     "db": 2
   },
-  "packages/daemon/src/storage/repositories/node-execution-repository.ts": {
-    "db": 24
-  },
   "packages/daemon/src/storage/repositories/operation-refusal-repository.ts": {
     "db": 2
   },
@@ -704,9 +698,6 @@
   "packages/daemon/src/storage/repositories/workflow-hook-state-repository.ts": {
     "db": 12
   },
-  "packages/daemon/src/storage/repositories/workflow-run-artifact-repository.ts": {
-    "db": 8
-  },
   "packages/daemon/src/storage/repositories/workflow-run-pin-write.ts": {
     "db": 2
   },
@@ -741,9 +732,6 @@
   "packages/daemon/src/storage/tasks/set-task-dependencies.ts": {
     "db": 4
   },
-  "packages/daemon/src/storage/tasks/task-reader.ts": {
-    "db": 2
-  },
   "packages/daemon/src/storage/tasks/transition-task.ts": {
     "db": 4
   },
@@ -761,6 +749,9 @@
   },
   "packages/space/src/agents/agent-reference.ts": {
     "db": 4
+  },
+  "packages/space/src/db-query/tools.ts": {
+    "db": 9
   },
   "packages/space/src/drivers/space-adapter.ts": {
     "db": 14
@@ -819,6 +810,9 @@
   "packages/space/src/storage/channel-cycle-repository.ts": {
     "db": 14
   },
+  "packages/space/src/storage/node-execution-repository.ts": {
+    "db": 24
+  },
   "packages/space/src/storage/space-agent-goal-scope-repository.ts": {
     "db": 22
   },
@@ -842,6 +836,12 @@
   },
   "packages/space/src/storage/space-workflow-event-subscription-repository.ts": {
     "db": 14
+  },
+  "packages/space/src/storage/task-reader.ts": {
+    "db": 2
+  },
+  "packages/space/src/storage/workflow-run-artifact-repository.ts": {
+    "db": 8
   },
   "packages/space/src/tasks/activate-direct-attempt.ts": {
     "db": 2

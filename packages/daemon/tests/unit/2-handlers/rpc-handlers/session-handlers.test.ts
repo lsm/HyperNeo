@@ -33,7 +33,7 @@ import type { SpaceManager } from '../../../../../space/src/managers/space-manag
 import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
 import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runtime-service';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';

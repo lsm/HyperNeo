@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { ToolContinuationRecoveryRepository } from '../../../../src/storage/repositories/tool-continuation-recovery-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { enqueueLongHorizonAgentReminderScanIfMissing } from '../../../packages/daemon/src/lib/job-handlers/long-horizon-agent-reminder-fire.handler.ts';
+import { enqueueLongHorizonAgentReminderScanIfMissing } from '../../../packages/space/src/job-handlers/long-horizon-agent-reminder-fire.handler.ts';
 import { JobQueueRepository } from '../../../packages/daemon/src/storage/repositories/job-queue-repository.ts';
 
 const run = resolve(process.argv[2]);

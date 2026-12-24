@@ -1,8 +1,8 @@
 import type { ExternalEventStore } from '../../external-events/external-event-store.ts';
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
-import type { DirectTaskWorkerIdentity } from '../../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+import type { DirectTaskWorkerIdentity } from '../../tasks/direct-task-worker-identity.ts';
 import type { ChannelCycleRepository } from '../../storage/channel-cycle-repository.ts';
-import type { NodeExecutionRepository } from '../../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../../storage/node-execution-repository.ts';
 import type { SpaceAgentGoalScopeRepository } from '../../storage/space-agent-goal-scope-repository.ts';
 import type {
   SpaceAgentInactivityClaimRepository,
@@ -20,7 +20,7 @@ import type { SpaceTaskRepository } from '../../../../daemon/src/storage/reposit
 import type { SpaceWorkflowRepository } from '../../../../daemon/src/storage/repositories/space-workflow-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import type { TaskScheduleRepository } from '../../../../daemon/src/storage/repositories/task-schedule-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../../storage/workflow-run-artifact-repository.ts';
 import type { SpaceAgentTemplateManager } from '../../../../daemon/src/lib/agents/template-manager.ts';
 import type { EvolutionEpisodeService } from '../../evolution/episode-service.ts';
 import type { EvolutionScopeService } from '../../evolution/scope-service.ts';

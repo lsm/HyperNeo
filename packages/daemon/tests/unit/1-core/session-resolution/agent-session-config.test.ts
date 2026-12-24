@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Space, SpaceLongHorizonAgent } from '@hyperneo/shared';
-import { buildAgentSessionConfig } from '../../../../src/lib/session-resolution/agent-session-config';
+import { buildAgentSessionConfig } from '../../../../../space/src/session-resolution/agent-session-config';
 
 const NOW = Date.now();
 

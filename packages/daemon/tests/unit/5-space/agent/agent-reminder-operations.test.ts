@@ -13,11 +13,11 @@ import {
   type OperationCallerRole,
 } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { resolveSessionCallerScope } from '../../../../src/lib/session-resolution/space-caller-scope';
+import { resolveSessionCallerScope } from '../../../../../space/src/session-resolution/space-caller-scope';
 import {
   claimReminderDelivery,
   reminderOccurrenceIsClaimed,
-} from '../../../../src/lib/agents/reminder-delivery-registry';
+} from '../../../../../space/src/agents/reminder-delivery-registry';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 
 let db: Database;

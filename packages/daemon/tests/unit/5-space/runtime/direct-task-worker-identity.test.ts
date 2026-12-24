@@ -8,8 +8,8 @@ import { DirectTaskExecutionRepository } from '../../../../src/storage/repositor
 import {
   createDirectTaskWorkerResolver,
   requireDirectTaskWorkerIdentity,
-} from '../../../../src/lib/tasks/direct-task-worker-identity';
-import { resolveSpaceMcpSessionPolicy } from '../../../../src/lib/session-resolution/space-mcp-session-policy';
+} from '../../../../../space/src/tasks/direct-task-worker-identity';
+import { resolveSpaceMcpSessionPolicy } from '../../../../../space/src/session-resolution/space-mcp-session-policy';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 

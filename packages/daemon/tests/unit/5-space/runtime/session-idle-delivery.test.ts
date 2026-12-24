@@ -112,7 +112,7 @@ import type { Database } from '../../../../src/storage/database';
 import type { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-bus';
 import type { AgentSession as AgentSessionType } from '../../../../src/lib/agent/agent-session';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import type { SessionInjectionOutcome } from '../../../../../space/src/messaging/session-message-delivery';
 
 const SPACE_ID = 'sp-idle-coordinator';

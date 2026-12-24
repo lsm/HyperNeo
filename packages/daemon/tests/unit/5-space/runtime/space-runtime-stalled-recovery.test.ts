@@ -13,7 +13,7 @@ import {
   ChannelCycleRepository,
   DEAD_LOOP_WINDOW_MS,
 } from '../../../../../space/src/storage/channel-cycle-repository.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';

@@ -3,7 +3,7 @@ import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories
 import { admitSubmission } from '../../../../../space/src/tasks/submit-for-review';
 import type { CallContext, UpdateSpaceTaskParams, Session } from '@hyperneo/shared';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { createDatabaseDirectTaskWorkerResolver } from '../../../../src/lib/tasks/direct-task-worker-identity';
+import { createDatabaseDirectTaskWorkerResolver } from '../../../../../space/src/tasks/direct-task-worker-identity';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';

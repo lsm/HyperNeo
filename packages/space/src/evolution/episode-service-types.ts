@@ -22,7 +22,7 @@ import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/rep
 import type {
   WorkflowRunArtifactRecord,
   WorkflowRunArtifactRepository,
-} from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+} from '../storage/workflow-run-artifact-repository.ts';
 import type { SpaceGoalService } from '../goals/service.ts';
 import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
 

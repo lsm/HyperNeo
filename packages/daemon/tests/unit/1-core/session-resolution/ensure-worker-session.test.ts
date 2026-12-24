@@ -4,7 +4,7 @@ import {
   workerTaskPhaseOf,
   type SessionResolutionDeps,
   type WorkerExecutionSession,
-} from '../../../../src/lib/session-resolution/deps';
+} from '../../../../../space/src/session-resolution/deps';
 import {
   activateStage,
   awaitRoutingStage,
@@ -19,7 +19,7 @@ import {
   postApprovalStage,
   WORKER_SESSION_POLL_INTERVAL_MS,
   WORKER_SESSION_WAIT_CAP_MS,
-} from '../../../../src/lib/session-resolution/ensure-worker-session';
+} from '../../../../../space/src/session-resolution/ensure-worker-session';
 import type {
   EnsureSessionOutcome,
   SessionTargetWorker,

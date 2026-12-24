@@ -6,10 +6,10 @@ import { SpaceRepository } from '../../../../src/storage/repositories/space-repo
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createListTaskMembersOperation } from '../../../../../space/src/tasks/list-task-members';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
 import { createTaskCatalogOperations } from '../../../../../space/src/tasks/catalog-operations.ts';

@@ -9,10 +9,10 @@ import {
   defineOperation,
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
 import { type SpaceTaskManager, StaleTaskGuardError } from './task-manager.ts';
 import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import { admitSpaceTaskMutation, resolveSpaceTaskOwner } from './metadata.ts';
 
 const log = new Logger('SetPreferredWorkflow');

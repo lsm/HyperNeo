@@ -6,7 +6,7 @@ import {
   WorkspaceNotGitRepositoryError,
 } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
 import type { DirectPreparation } from './prepare-direct-session.ts';
-import { resolveTaskWorkspace } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+import { resolveTaskWorkspace } from './spawn-slot-resolution.ts';
 
 export function directTaskWorkspace(
   space: Pick<Space, 'workspacePath'>,

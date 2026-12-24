@@ -1,18 +1,18 @@
-import { setupAgentMemoryHandlers } from '../../../daemon/src/lib/rpc-handlers/agent-memory-handlers.ts';
+import { setupAgentMemoryHandlers } from './agent-memory-handlers.ts';
 import { createWorkflowTaskRecoveryExecutor } from '../tasks/recovery-executor.ts';
 import { recoverTaskExecution } from '../tasks/recover-task-execution.ts';
 import { createCompletionGateBindings } from '../tasks/complete-task-gates.ts';
 import { isCoderOwnedMergeWorkflow } from '../workflows/post-approval-router.ts';
-import { createSpaceCallerScopeResolver } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
+import { createSpaceCallerScopeResolver } from '../session-resolution/space-caller-scope.ts';
 import { createSpaceScopeResolver } from '../runtime/space-scope-resolver.ts';
-import { createDatabaseDirectTaskWorkerResolver } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+import { createDatabaseDirectTaskWorkerResolver } from '../tasks/direct-task-worker-identity.ts';
 import { generateUUID } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { UUID } from 'crypto';
 import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
 import { setupSpaceTaskMessageHandlers } from './space-task-message-handlers.ts';
 import { createDefaultSessionResolutionDeps } from '../runtime/session-resolution-deps.ts';
-import { ensureSession } from '../../../daemon/src/lib/session-resolution/ensure-session.ts';
+import { ensureSession } from '../session-resolution/ensure-session.ts';
 import { TaskAgentManager } from '../runtime/task-agent-manager.ts';
 import { spaceTaskWriter } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
@@ -20,7 +20,7 @@ import {
   deliverSpaceAgentMessage,
   type SessionInjectionOutcome,
 } from '../messaging/session-message-delivery.ts';
-import { resolveDeliverySession } from '../../../daemon/src/lib/session-resolution/resolve-delivery-session.ts';
+import { resolveDeliverySession } from '../session-resolution/resolve-delivery-session.ts';
 import { setupSpaceWorkflowRunHandlers } from './space-workflow-run-handlers.ts';
 import { setupNodeExecutionHandlers } from './space-node-execution-handlers.ts';
 import { setupSpaceExportImportHandlers } from './space-export-import-handlers.ts';
@@ -49,7 +49,7 @@ import { createResolveClones } from '../../../daemon/src/lib/session/clone-casca
 import { nameClonedAgent } from '../agents/agent-identity.ts';
 import { nodeWorkspaceValidationIo } from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
 import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handlers/session-handlers.ts';
-import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
 import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
 import { CodingArtifactProfile } from '../workflows/coding-artifact-profile.ts';
@@ -66,7 +66,7 @@ import {
 import type { SpaceAgentLookup } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
 import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import { createConversationFrictionEvidenceHandler } from '../job-handlers/conversation-friction-evidence.handler.ts';
 import { handleGoalAutomationExecute } from '../job-handlers/goal-automation-execute.handler.ts';
 import { GoalAutomationService } from '../goals/automation-service.ts';

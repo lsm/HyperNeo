@@ -10,7 +10,7 @@ import {
 } from '../../../../src/lib/agent/query-options-builder.ts';
 import { operationsCapabilityContribution } from '../../../../src/lib/operations/door-briefing.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
-import { resolveSpaceMcpSessionPolicy } from '../../../../src/lib/session-resolution/space-mcp-session-policy.ts';
+import { resolveSpaceMcpSessionPolicy } from '../../../../../space/src/session-resolution/space-mcp-session-policy.ts';
 import {
   SpaceRuntimeService,
   type SpaceRuntimeServiceConfig,
@@ -22,7 +22,7 @@ import type { SpaceManager } from '../../../../../space/src/managers/space-manag
 import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
 import { AgentMemoryRepository } from '../../../../src/storage/repositories/agent-memory-repository.ts';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository.ts';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
