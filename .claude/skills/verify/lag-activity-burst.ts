@@ -62,7 +62,7 @@ try {
     } else runLagPhase('scanner:synthetic:blocked', () => {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1350);
     });
-    for (let i = 0; i < (overflow ? 300 : 138); i++) runLagPhase('scanner:worktree:metadata', () => {});
+    for (let i = 0; i < (overflow ? 300 : 138); i++) runLagPhase('scanner:synthetic:burst', () => {});
     return { accepted: true };
   });
   assert(app.server && app.server.port !== 8399);
