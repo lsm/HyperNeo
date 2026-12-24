@@ -3039,9 +3039,9 @@ if CommandLine.arguments.count == 2 {
             self.call('fixture-admit', tool=tool, arguments=target)
         (self.work / 'click-revision').write_text('')
 
-        def scroll():
-            read = self.dispatch('get_window_state', dict(target, max_elements=300),
-                                 workDir=str(self.work))['result']['structuredContent']
+        def scroll(read=None):
+            read = read or self.dispatch('get_window_state', dict(target, max_elements=300),
+                                         workDir=str(self.work))['result']['structuredContent']
             return read, self.dispatch('scroll', dict(target, direction='down', ui_tree_revision=read['ui_tree_revision']),
                                        workDir=str(self.work))['result']
 
@@ -3055,7 +3055,11 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual((check['session'], check['since'], check['max_elements']),
                          ('hyperneo-revision-check', read['snapshot_id'], 300))
         self.assertGreater(sent['ui_tree_revision'], read['ui_tree_revision'])
-        print('changed_view=refused unchanged_view=sent')
+        again = scroll(read)[1]
+        self.assertTrue(again['dispatched'], again)
+        (self.work / 'view-unchanged').unlink()
+        self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
+        print('changed_view=refused unchanged_view=sent same_read_again=sent')
 
     def test_a_click_presses_only_the_control_that_was_judged(self):
         pid = finder()

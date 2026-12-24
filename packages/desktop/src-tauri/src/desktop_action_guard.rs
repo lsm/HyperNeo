@@ -426,7 +426,7 @@ fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompa
 
 pub(super) async fn revision(
     channel: &mut Channel,
-    views: &mut std::collections::BTreeMap<u64, (Value, Value)>,
+    views: &std::collections::BTreeMap<u64, (Value, Value)>,
     shown: &Value,
     args: &mut Value,
     approval: Option<&Value>,
@@ -436,7 +436,7 @@ pub(super) async fn revision(
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
     let id = args["window_id"].as_u64().ok_or("stale_revision")?;
-    let (revision, previous) = views.get_mut(&id).ok_or("stale_revision")?;
+    let (revision, previous) = views.get(&id).ok_or("stale_revision")?;
     if *revision != args["ui_tree_revision"] {
         return Err("stale_revision");
     }
@@ -472,9 +472,9 @@ pub(super) async fn revision(
         return Err("stale_revision");
     }
     let next = &current["ui_tree_revision"];
-    // Any read of the window can move its revision. The worker's rows are what must be unchanged.
+    // Any read of the window can move its revision. The worker's rows are what must be unchanged,
+    // and the worker keeps the revision it was given, so only the driver gets the new one.
     if next != revision && current["since_status"] == "no_change" {
-        *revision = next.clone();
         args["ui_tree_revision"] = next.clone();
     } else if next != revision {
         let Some((before, row)) = approval.zip(target) else {
@@ -492,7 +492,6 @@ pub(super) async fn revision(
         {
             return Err("stale_revision");
         }
-        *revision = next.clone();
         args["ui_tree_revision"] = next.clone();
     }
     if let Some(facts) = facts {
