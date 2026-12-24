@@ -34,4 +34,22 @@ describe('SlowReplyTracker', () => {
       answered: true,
     });
   });
+
+  test('names the operation behind an operation request, answered or not', () => {
+    const tracker = new SlowReplyTracker(10_000);
+    const invoke = (id: string, data: unknown) => ({ ...req(id, 'operation.invoke'), data });
+    tracker.observe(invoke('a', { name: 'work.find', input: { text: 'private' } }), 'in', 0);
+    tracker.observe(invoke('b', { name: 'neo.snapshot' }), 'in', 0);
+    tracker.observe(invoke('c', null), 'in', 0);
+    expect(tracker.observe(rsp('a', 'operation.invoke'), 'out', 12_000)).toEqual({
+      requestId: 'a',
+      method: 'operation.invoke:work.find',
+      elapsedMs: 12_000,
+      answered: true,
+    });
+    expect(tracker.sweep(12_000).map((reply) => reply.method)).toEqual([
+      'operation.invoke:neo.snapshot',
+      'operation.invoke',
+    ]);
+  });
 });
