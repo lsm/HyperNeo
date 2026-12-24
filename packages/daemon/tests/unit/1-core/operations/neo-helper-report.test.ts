@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
 import { type NeoCloneRecord, planNeoRound } from '../../../../src/lib/neo/attention/round-plan.ts';
-import {
-  createNeoHelperReportOperation,
-  helperSentences,
-} from '../../../../src/lib/neo/helper-report-operation.ts';
+import { createNeoHelperReportOperation } from '../../../../src/lib/neo/helper-report-operation.ts';
 import { createNeoMatterGuard, helperHolder } from '../../../../src/lib/neo/matter-guard.ts';
 import { createNeoMatterHolds } from '../../../../src/lib/neo/matter-holds.ts';
 import type { OperationCaller } from '../../../../src/lib/operations/registry.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
+import { neoHelperSaid } from '../../../../src/storage/repositories/neo-attention-round-read.ts';
 import { neoAttentionCommitRound } from '../../../../src/storage/repositories/neo-attention-round-write.ts';
+import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
+import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import {
   NeoWakeQueueRepository,
   readHeldNeoNotes,
@@ -169,20 +169,39 @@ describe('neo.helper.report', () => {
   });
 
   test('reading a matter shows Neo the helper sentences it has not received yet', async () => {
-    const read = (matterId: string, caller = neo) =>
-      helperHolder(holds, matterId, caller, () =>
-        helperSentences(db, NEO, matterId, (id) => todos[id]?.askId)
+    const store = new NeoAskTodoRepository(db);
+    for (const id of new Set(Object.values(todos).map(({ askId }) => askId)))
+      store.openMatter({
+        id,
+        projectId: null,
+        sessionId: NEO,
+        originMessageId: null,
+        title: id,
+        request: id,
+        createdAt: 1,
+      });
+    for (const [id, { title, askId }] of Object.entries(todos))
+      store.addTodo(
+        id,
+        askId,
+        { title, doneWhen: 'x', check: null, instruction: null, named: null },
+        1
       );
+    const read = (matterId: string, caller = neo) =>
+      helperHolder(holds, matterId, caller, () => gateway.run(neoHelperSaid, matterId));
+    await report('chart', 'handled', 'A chart was picked.');
     await report('retry', 'handled', 'I sent the worker back.');
-    expect(read('login')).toMatchObject({
+    expect(await read('login')).not.toHaveProperty('helperSaid');
+    new NeoRepository(db).reserveBinding({ sessionId: NEO, kind: 'neo', projectId: null });
+    expect(await read('login')).toMatchObject({
       helperSaid: ['Helper: "Fix login retry": I sent the worker back.'],
     });
-    expect(read('login', helper)).toEqual({});
-    expect(read('charts')).not.toHaveProperty('helperSaid');
+    expect(await read('login', helper)).toEqual({});
+    expect(await read('release')).not.toHaveProperty('helperSaid');
     db.prepare("UPDATE job_queue SET status = 'completed' WHERE id = ?").run(
       waitingFor('retry')[0]!.version.jobId
     );
-    expect(read('login')).not.toHaveProperty('helperSaid');
+    expect(await read('login')).not.toHaveProperty('helperSaid');
   });
 
   test('a matter is free once every item of it has ended', async () => {
