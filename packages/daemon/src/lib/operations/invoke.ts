@@ -143,6 +143,7 @@ const DEVICE_OPERATIONS: Record<'relay' | 'daemon' | 'agent', ReadonlySet<string
     'neo.matter.read',
     'neo.matter.history',
     'neo.publication.read',
+    'schedule.session.list',
     'client.list',
   ]),
   daemon: new Set([
