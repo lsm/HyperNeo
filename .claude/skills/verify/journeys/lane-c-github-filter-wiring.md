@@ -7,22 +7,22 @@ credentials or deployment.
 Commit red unit failures and actual WebSocket main-SQL failure first. Start the
 real app, stop captured processors and await startup body copying. Enable only
 GitHub RPC configuration; seed two watched rows with polling/webhooks off and a
-source disabled with polling intent retained. Distinct source/config creation
-and baseline update times make early notification observable. Confirm listConfig.
+source disabled with polling intent retained. Distinct source creation
+and update times make early notification observable.
 
-Probe cached/fresh main statements for source UPSERT, watched enabled UPDATE and
-config UPSERT (six deliberate failures), then reset the guard count. Actual
+Probe cached/fresh main statements for the source UPSERT and watched enabled UPDATE
+(four deliberate failures), then reset the guard count. Actual
 setFilterCurrentUser true/false calls must post one typed writer command, preserve
-reply shape/source/watched state, return full projected snapshots, and attempt
+reply shape/source/watched state, show the full settings through listConfig, and attempt
 zero target main writes. Forward the actual source notification; at its boundary
-source and saved filter/time must agree with an admitted command's captured time.
+the saved filter and time must match an admitted command's captured time.
 
-Snapshot/cursor/FK failures roll back before notification. A known notification
-failure keeps the committed snapshot without replay. Hold a competing WAL writer:
+A failed write rolls back before notification. A known notification
+failure keeps the committed filter without replay. Hold a competing WAL writer:
 old public config and health remain responsive; notification/reply wait until
 commit and retain caller time. Held wait is not a 250 ms latency pass. Withhold one
 actual committed reply, complete a later false RPC, then release the older reply:
-both notifications observe the newer state, and no stale snapshot is rewritten.
+both notifications observe the newer state, and the newer filter is not overwritten.
 Reject admission and lose an actual successful committed reply: no notification,
 fallback or automatic replay. Authorization/parameter errors precede admission.
 

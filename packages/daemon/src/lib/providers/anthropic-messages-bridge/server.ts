@@ -1,4 +1,5 @@
 import { anthropicErrorTypeForHttpStatus } from '@hyperneo/shared/provider/error-taxonomy';
+import { thinkingBudget, thinkingForBudget } from '@hyperneo/shared/thinking';
 import { collapseDesktopObservations } from '../desktop-observation-collapse.ts';
 import { Logger } from '../../logger.js';
 import { createHttpWsServer } from '../../runtime-server/index.js';
@@ -130,6 +131,12 @@ function enforceThinking(
       ...desired,
       budget_tokens: Math.min(desired.budget_tokens, body.max_tokens - 1),
     };
+    const effort =
+      desired.budget_tokens > thinkingBudget('xhigh')
+        ? 'max'
+        : thinkingForBudget(desired.budget_tokens);
+    if (body.output_config?.effort !== undefined) body.output_config.effort = effort;
+    if (body.reasoning_effort !== undefined) body.reasoning_effort = effort;
   }
   const encoded = new TextEncoder().encode(JSON.stringify(body));
   return encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength);

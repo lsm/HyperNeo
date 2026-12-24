@@ -1,6 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { verifySignature } from '../../github/webhook-handler.ts';
-import type { ExternalEventExtensionConfig, SpaceExternalEventSourceConfig } from '../types.ts';
+import type { ExternalEventExtensionConfig } from '../types.ts';
 import { statusCommitSha } from './github-event-extension.ts';
 import {
   normalizeGitHubDeployment,
@@ -31,7 +31,7 @@ export interface WebhookAdmissionInput {
 
 export interface WebhookAdmissionContext {
   getGlobalConfig(): Promise<ExternalEventExtensionConfig>;
-  getSpaceConfig(spaceId: string): Promise<SpaceExternalEventSourceConfig | null>;
+  isSpaceEnabled(spaceId: string): boolean;
   publishEvent(spaceId: string, event: NormalizedGitHubEvent): Promise<void>;
   storedEventPrNumber(spaceId: string, dedupeKey: string): number | undefined;
 }
@@ -199,24 +199,11 @@ export function filterReposStage(ctx: WebhookAdmissionCtx): WebhookAdmissionCtx 
   return { ...ctx, validForRepo };
 }
 
-export async function perRepoSpaceAdmissionStage(
-  ctx: WebhookAdmissionCtx
-): Promise<WebhookAdmissionCtx> {
+export function perRepoSpaceAdmissionStage(ctx: WebhookAdmissionCtx): WebhookAdmissionCtx {
   const context = ctx.context;
   const repo = ctx.admissionRepo;
   if (!context || !repo) return ctx;
-  const spaceEnabled = new Map<string, boolean>();
-  for (const watched of ctx.validForRepo) {
-    if (!spaceEnabled.has(watched.spaceId)) {
-      const spaceConfig = await context.getSpaceConfig(watched.spaceId);
-      spaceEnabled.set(watched.spaceId, spaceConfig ? spaceConfig.enabled : true);
-    }
-  }
-  const targets = admittedWatchedRepos(
-    ctx.validForRepo,
-    repo,
-    (id) => spaceEnabled.get(id) ?? true
-  );
+  const targets = admittedWatchedRepos(ctx.validForRepo, repo, (id) => context.isSpaceEnabled(id));
   if (targets.length === 0) {
     return deny(ctx, { reason: 'admission_empty', deliveryId: ctx.deliveryId });
   }

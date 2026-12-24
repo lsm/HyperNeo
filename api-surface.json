@@ -8980,6 +8980,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "address": {
+                "type": "string"
+              },
               "approval": {
                 "enum": [
                   "approved",

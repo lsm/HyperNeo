@@ -80,13 +80,6 @@ export interface ExternalEventExtensionConfig {
   settings?: Record<string, unknown>;
 }
 
-export interface SpaceExternalEventSourceConfig {
-  spaceId: string;
-  source: string;
-  enabled: boolean;
-  settings: Record<string, unknown>;
-}
-
 export interface ExternalEventExtensionContext {
   publisher: ExternalEventPublisher;
   config: ExternalEventExtensionConfigStore;
@@ -100,14 +93,7 @@ export interface ExternalEventExtensionContext {
 
 export interface ExternalEventExtensionConfigStore {
   getGlobalConfig(source: string): Promise<ExternalEventExtensionConfig>;
-  getSpaceConfig(spaceId: string, source: string): Promise<SpaceExternalEventSourceConfig | null>;
-  listEnabledSpaces(source: string): Promise<SpaceExternalEventSourceConfig[]>;
   setGlobalConfig(source: string, config: ExternalEventExtensionConfig): Promise<void>;
-  setSpaceConfig(
-    spaceId: string,
-    source: string,
-    config: SpaceExternalEventSourceConfig
-  ): Promise<void>;
 }
 
 export interface ExternalEventExtension {

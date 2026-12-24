@@ -34,41 +34,32 @@ wait. Record health latency, event-loop lag, command round trip, payload sizes a
 RSS. Queue time, SQL time and cloning are not measured separately.
 
 The current measurement counts the whole watch callback and admission gate,
-the complete polling writer module, the complete shared snapshot helper and
-its import/registration lines. Require ownedRootLines below 200. It fingerprints
-the extension outside the callback and verifies the shared module's export-only
-change against its prior full-file hash. A CLI fixture with the callback but no
+the complete polling writer module and its import/registration lines. Require ownedRootLines below 200.  It fingerprints
+the extension outside the callback. A CLI fixture with the callback but no
 admission declaration must reject. Control roots are reported by the script without requiring historical Git objects.
 Measure each PR diff separately against its fresh dev base. Reused SQL/mapping helpers retain interface tests.
 
-## Polling intent and saved configuration
+## Polling intent
 
     bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence .claude/skills/verify/github-watch-polling-writer.ts
 
 The committed red helper fails at Watch polling SQL reached main. The watched
 mutation commits first, as in the existing public path. The new writer command
-then owns the configured-row decision, intent update and snapshot reads. Its
-snapshot data goes to the existing injected config store. The standard store
-persists through its existing writer command. Memory/custom stores receive the
-same awaited setter call.
+then owns the configured-row decision and the intent update.
 
 Seed a configured disabled sibling. Disabling the active target must preserve
-intent until that sibling is also disabled. Preserve the stored filter and
-compare saved snapshots with committed rows. An intent failure leaves the known
-watched commit. A later snapshot-read failure rolls back the intent command.
-A rejected config store preserves both earlier commits.
-Require intentFailureKeepsWatchedCommit, configStoreFailureKeepsKnownCommit,
+intent until that sibling is also disabled. An intent failure leaves the
+known watched commit.
+Require intentFailureKeepsWatchedCommit,
 configuredDisabledKeepsIntent, lastConfiguredRowClearsIntent,
-unknownPollingCommitLeavesStoreUnapplied, unknownCommitIncludesConfigWithoutReplay
-and admissionFailureKeepsWatchedCommit. Require mainPollingSql zero,
+unknownCommitIsNotReplayed and admissionFailureKeepsWatchedCommit. Require mainPollingSql zero,
 nativeWriterLaneObserved, pass and resourcesStopped in
 github-watch-polling-writer.json.
 
 Hold a real WAL writer immediately before the polling command, require a pending
 mutation and responsive health, then release and read the committed receipt.
 Record the deliberately held RPC latency, health, loop lag, operation round trips,
-payload sizes, WAL growth and RSS. A lost polling-command receipt leaves the
-config store unapplied. Separately lose the standard store receipt after commit
-and require no replay. Unit tests cover both boundaries and injected stores.
+payload sizes, WAL growth and RSS. A lost polling-command receipt must
+keep the committed intent without a replay.
 Other RPCs, remote webhook effects, startup and the global guard have separate
 scope decisions. Retain evidence outside the worktree.
