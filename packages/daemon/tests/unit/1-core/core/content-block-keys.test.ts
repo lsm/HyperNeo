@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
+import { once } from 'node:events';
 import {
   appendFileSync,
   existsSync,
@@ -6,6 +8,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -14,6 +17,7 @@ import {
   stripDisallowedBlockKeys,
 } from '../../../../src/lib/content-block-keys';
 import {
+  removeToolResultFromSessionFile,
   rewriteSessionFileForProviderSwitch,
   validateAndRepairSDKSession,
 } from '../../../../src/lib/sdk-session-file-manager';
@@ -241,6 +245,73 @@ describe('rewriteSessionFileForProviderSwitch', () => {
     await rewrite;
     expect(readFileSync(file, 'utf-8') === cleaned + line(20, [toolUse])).toBe(true);
   });
+
+  const replacementSize = () => {
+    const name = readdirSync(dirname(file)).find((entry) => entry.endsWith('.tmp'));
+    return name ? statSync(join(dirname(file), name)).size : 0;
+  };
+  const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+  test('lines another process writes while the cleaned transcript takes over are kept', async () => {
+    writeFileSync(file, dirty);
+    const count = 4_000;
+    const writer = spawn(process.execPath, [
+      '-e',
+      `const fs = require('node:fs');
+       const wait = new Int32Array(new SharedArrayBuffer(4));
+       for (let n = 0; n < ${count}; n++) {
+         fs.appendFileSync(${JSON.stringify(file)}, JSON.stringify({ late: n }) + '\\n');
+         if (n % 4 === 0) Atomics.wait(wait, 0, 0, 1);
+       }`,
+    ]);
+    let writing = true;
+    const written = once(writer, 'exit').finally(() => {
+      writing = false;
+    });
+    while (writing) {
+      appendFileSync(file, dirty);
+      await rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm');
+    }
+    expect(await written).toEqual([0, null]);
+    const late = readFileSync(file, 'utf-8')
+      .split('\n')
+      .filter((entry) => entry.startsWith('{"late":'))
+      .map((entry) => JSON.parse(entry).late as number)
+      .sort((a, b) => a - b);
+    expect(late.length).toBe(count);
+  });
+
+  test('an output removed during the rewrite stays removed and the history is still cleaned', async () => {
+    const output = `${JSON.stringify({ type: 'user', uuid: 'output', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUse.id, content: 'secret output' }] } })}\n`;
+    writeFileSync(file, history + output);
+    const rewrite = rewriteSessionFileForProviderSwitch(
+      workspace,
+      sdkSessionId,
+      'anthropic',
+      'glm'
+    );
+    while (!replacementSize()) await nextTurn();
+    expect(removeToolResultFromSessionFile(workspace, sdkSessionId, 'output')).toBe(true);
+    expect(await rewrite).toMatchObject({ stripped: true, thinkingBlocksRemoved: 1 });
+    const saved = readFileSync(file, 'utf-8');
+    expect(saved.startsWith(cleaned)).toBe(true);
+    expect(saved).not.toContain('secret output');
+  });
+
+  test.each(Array.from({ length: 11 }, (_, n) => n))(
+    'a line longer than one read is cleaned when its block name is split at byte %i',
+    async (split) => {
+      const head = JSON.stringify({ type: 'text', text: '' }).length;
+      const start = line(1, []).indexOf('[]') + 1;
+      const type = '{"type":'.length;
+      const text = 'x'.repeat(8 * 1024 * 1024 - start - head - 1 - type - split);
+      const content = [{ type: 'text', text }, { type: 'thinking', thinking: 'old' }, toolUse];
+      writeFileSync(file, line(1, content) + long(2));
+      expect(readFileSync(file).indexOf('"thinking"')).toBe(8 * 1024 * 1024 - split);
+      await rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm');
+      expect(readFileSync(file, 'utf-8') === line(1, [content[0], toolUse]) + long(2)).toBe(true);
+    }
+  );
 
   test('a transcript with nothing to clean stays the same file', async () => {
     writeFileSync(file, long(1));
