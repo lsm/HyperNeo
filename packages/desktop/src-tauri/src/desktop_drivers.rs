@@ -147,6 +147,8 @@ struct Worker {
     /// The last screenshot frame for each driver session and window.
     frames: BTreeMap<(String, u64), aim::Frame>,
     views: BTreeMap<u64, (Value, Value)>,
+    /// Per window, the last snapshot whose rows the worker was shown.
+    shown: BTreeMap<u64, Value>,
     approval: Option<Value>,
     grant: Option<action_guard::Grant>,
 }
@@ -1347,10 +1349,12 @@ impl Drivers {
                         }
                     }
                     let facts = request.payment_facts.as_ref();
+                    let rows = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
+                        .and_then(|id| active.shown.get(&id).cloned()).unwrap_or_default();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(&mut active.channel, &mut active.views, args, approval.as_ref(), request.card_compare, facts, by).await {
+                        if let Err(reason) = action_guard::revision(&mut active.channel, &mut active.views, &rows, args, approval.as_ref(), request.card_compare, facts, by).await {
                             acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
@@ -1533,7 +1537,7 @@ impl Drivers {
                                 if (request.approved_card.is_some() || used_step)
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
                                 {
-                                    action_guard::revision(&mut active.channel, &mut active.views, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                    action_guard::revision(&mut active.channel, &mut active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_some() && !used_step {
                                     return Ok(());
@@ -1605,6 +1609,7 @@ impl Drivers {
                             .map(|_| tree.clone());
                         if let (Some(id), Some(args)) = (tree["window_id"].as_u64(), arguments.as_ref()) {
                             active.views.insert(id, (tree["ui_tree_revision"].clone(), args.clone()));
+                            active.shown.insert(id, tree["snapshot_id"].clone());
                         }
                         if let Some((window, frame)) = aim::frame(&body) {
                             let session = arguments.as_ref().and_then(|args| args["session"].as_str());
@@ -2142,6 +2147,7 @@ impl Drivers {
                 _directory: directory,
                 frames: BTreeMap::new(),
                 views: BTreeMap::new(),
+                shown: BTreeMap::new(),
                 approval: None,
                 grant: None,
             });
@@ -2290,7 +2296,7 @@ for index, line in enumerate(sys.stdin):
         let by = Instant::now() + Duration::from_secs(2);
         let mut views = BTreeMap::new();
         let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
-        assert_eq!(action_guard::revision(&mut worker, &mut views, &mut args, None, None, None, by).await, Err("stale_revision"));
+        assert_eq!(action_guard::revision(&mut worker, &mut views, &Value::Null, &mut args, None, None, None, by).await, Err("stale_revision"));
         assert_eq!(action_guard::preflight(&mut worker, "type_text", &json!({"text":"send\n"}), by, None).await, Err("action_needs_card"));
         worker.close().await.unwrap();
         assert!(!worker.running());
