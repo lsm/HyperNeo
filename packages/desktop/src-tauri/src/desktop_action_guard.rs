@@ -176,6 +176,16 @@ fn toolbar_fields<N>(window: N, role: impl Fn(&N) -> Option<String>, children: i
     Some(fields)
 }
 
+/// Whether two reads show one toolbar field. It changes its size when a button beside it comes or
+/// goes, even between the two reads, so each only has to hold the middle of the other.
+#[cfg(any(test, target_os = "macos"))]
+fn same_place(a: [f64; 4], b: [f64; 4]) -> bool {
+    let holds = |[x, y, w, h]: [f64; 4], [left, top, width, height]: [f64; 4]| {
+        (x..x + w).contains(&(left + width / 2.0)) && (y..y + h).contains(&(top + height / 2.0))
+    };
+    holds(a, b) && holds(b, a)
+}
+
 #[cfg(target_os = "macos")]
 unsafe fn address_field(app: ax::AXUIElementRef, pid: i32, window: u32, frame: [f64; 4]) -> Option<bool> {
     let window = window_element(app, pid, Some(window))?;
@@ -187,8 +197,7 @@ unsafe fn address_field(app: ax::AXUIElementRef, pid: i32, window: u32, frame: [
     let fields = toolbar_fields(window, |(node, _)| ax::copy_string_attr(*node, "AXRole"), children)?;
     Some(fields.iter().any(|(node, _)| {
         ax::copy_string_attr(*node, "AXSubrole").as_deref() != Some("AXSecureTextField")
-            && ax::element_screen_rect(*node)
-                .is_some_and(|rect| rect.iter().zip(frame).all(|(a, b)| (a - b).abs() < 1.0))
+            && ax::element_screen_rect(*node).is_some_and(|rect| same_place(frame, rect))
     }))
 }
 
@@ -882,6 +891,17 @@ mod peer_tests {
         assert_eq!(found(json!(["AXWindow", [["AXToolbar", [["AXWebArea", [["AXTextField"]]]]]]])), 0);
         assert_eq!(read(json!(["AXWindow", "busy"])), None);
         assert_eq!(read(json!(["AXWindow", [["AXGroup", [["AXToolbar", "busy"]]]]])), None);
+    }
+
+    #[test]
+    fn an_address_field_that_changes_its_width_is_still_the_same_field() {
+        let row = [180., 104., 560., 24.];
+        for live in [row, [193., 104., 490., 24.], [180., 104., 693., 24.], [176., 100., 568., 32.]] {
+            assert!(same_place(row, live), "{live:?}");
+        }
+        for live in [[187., 220., 154., 22.], [180., 128., 560., 24.], [180., 104., 560., 400.], [760., 104., 200., 24.]] {
+            assert!(!same_place(row, live), "{live:?}");
+        }
     }
 
     #[test]
