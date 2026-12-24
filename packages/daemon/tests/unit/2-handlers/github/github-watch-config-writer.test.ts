@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
@@ -91,7 +92,7 @@ describe('watchRepo atomic config writer', () => {
     client.registerTransport(left);
     server.registerTransport(right);
     await Promise.all([left.initialize(), right.initialize()]);
-    extension.registerRpcHandlers(server, {
+    setupSpaceGitHubHandlers(server, extension, {
       config: store,
       publisher: {
         publish: async () => {

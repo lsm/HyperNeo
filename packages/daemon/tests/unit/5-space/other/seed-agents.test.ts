@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import {
   getPresetAgentTemplates,
   PRESET_AGENT_TOOLS,
-} from '../../../../src/lib/agents/seed-agents';
+} from '../../../../../space/src/agents/seed-agents';
 import { SUB_SESSION_FEATURES } from '../../../../../space/src/agents/sub-session-features.ts';
 
 describe('PRESET_AGENT_TOOLS export', () => {

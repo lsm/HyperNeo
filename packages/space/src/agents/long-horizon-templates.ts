@@ -4,7 +4,7 @@ import {
   DESKTOP_WORKER_PROMPT,
   DESKTOP_WORKER_TEMPLATE_KEY,
   DESKTOP_WORKER_TOOLS,
-} from '../desktop/worker-profile.ts';
+} from '../../../daemon/src/lib/desktop/worker-profile.ts';
 import { getPresetAgentTemplates } from './seed-agents.ts';
 
 const LONG_HORIZON_AGENT_TEMPLATES: SpaceLongHorizonAgentTemplate[] = [

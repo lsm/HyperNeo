@@ -7,6 +7,7 @@ import {
 } from '../../../../src/storage/repositories/github-polling-repos-read';
 import { listGitHubWatchedRepos } from '../../../../src/storage/repositories/github-watched-repos-read';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -98,7 +99,7 @@ describe('Public watch timer callback reader wiring', () => {
     client.registerTransport(left);
     server.registerTransport(right);
     await Promise.all([left.initialize(), right.initialize()]);
-    extension.registerRpcHandlers(server, context);
+    setupSpaceGitHubHandlers(server, extension, context);
   });
   afterEach(async () => {
     gateway.release?.();

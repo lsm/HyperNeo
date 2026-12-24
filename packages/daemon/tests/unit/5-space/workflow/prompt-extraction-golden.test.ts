@@ -14,7 +14,7 @@ import { vcsAgent } from '../../../../src/lib/agent/coordinator/vcs.ts';
 import { verifierAgent } from '../../../../src/lib/agent/coordinator/verifier.ts';
 import { NON_DELEGATING_GENERAL_AGENT } from '../../../../src/lib/agent/non-delegating-agent.ts';
 import { LONG_HORIZON_SCHEDULING_GUARDRAIL } from '../../../../../space/src/agents/long-horizon-tools.ts';
-import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents.ts';
+import { getPresetAgentTemplates } from '../../../../../space/src/agents/seed-agents.ts';
 import { QA_SYSTEM_CONTRACT, REVIEWER_SYSTEM_CONTRACT } from '../../../helpers/system-contracts.ts';
 import { buildPromptTooLongContinueNag } from '../../../../../space/src/session/prompt-too-long-recovery.ts';
 import { buildTitleGenerationPrompt } from '../../../../src/lib/session/session-lifecycle.ts';

@@ -70,7 +70,7 @@ import { CleanupState, type SessionManager } from '../../../daemon/src/lib/sessi
 import { createDefaultSessionResolutionDeps } from './session-resolution-deps.ts';
 import { ensureSession } from '../session-resolution/ensure-session.ts';
 import type { SkillsManager } from '../../../daemon/src/lib/skills-manager.ts';
-import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { getLongHorizonAgentTemplate } from '../agents/long-horizon-templates.ts';
 import { resolveEffectiveSpaceAgentTemplate } from '../agents/template-manager.ts';
 import { isRunnableUnifiedAgent } from '../agents/worker-long-horizon-mapper.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';

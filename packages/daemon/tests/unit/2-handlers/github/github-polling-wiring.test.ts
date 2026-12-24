@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -118,7 +119,7 @@ describe('GitHub polling RPC writer wiring', () => {
     client.registerTransport(left);
     server.registerTransport(right);
     await Promise.all([left.initialize(), right.initialize()]);
-    extension.registerRpcHandlers(server, context);
+    setupSpaceGitHubHandlers(server, extension, context);
   });
   afterEach(async () => {
     gateway.release?.();

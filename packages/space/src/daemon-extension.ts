@@ -41,6 +41,9 @@ import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-databas
 import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-watchdog-service.ts';
 import type { SpaceGoalService } from './goals/service.ts';
 import type { GoalAutomationService } from './goals/automation-service.ts';
+import type { GitHubEventExtension } from '../../daemon/src/lib/external-events/github/github-event-extension.ts';
+import type { ExternalEventExtensionContext } from '../../daemon/src/lib/external-events/types.ts';
+import { setupSpaceGitHubHandlers } from './rpc/space-github-handlers.ts';
 
 interface SpaceDaemonExtensionDeps {
   db: Database;
@@ -62,6 +65,8 @@ interface SpaceDaemonExtensionDeps {
   taskAgentManager: TaskAgentManager;
   agentMemoryRepo: AgentMemoryRepository;
   sessionSpace: Pick<SessionSpacePort, 'sessionSpaceId'>;
+  githubEventExtension: GitHubEventExtension;
+  externalEventExtensionContext: ExternalEventExtensionContext;
 }
 
 export function createSpaceDaemonExtension({
@@ -84,6 +89,8 @@ export function createSpaceDaemonExtension({
   taskAgentManager,
   agentMemoryRepo,
   sessionSpace,
+  githubEventExtension,
+  externalEventExtensionContext,
 }: SpaceDaemonExtensionDeps): DaemonExtension {
   let reaperTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityWatchdogTimer: ReturnType<typeof setInterval> | null = null;
@@ -290,6 +297,8 @@ export function createSpaceDaemonExtension({
   };
   return {
     id: 'space',
+    rpc: (hub) =>
+      setupSpaceGitHubHandlers(hub, githubEventExtension, externalEventExtensionContext),
     start,
     stop,
     allowsSessionSettings: (caller, target, access) =>

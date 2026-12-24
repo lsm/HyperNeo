@@ -1,6 +1,6 @@
 const fs = require('node:fs');
 const ts = require(process.cwd() + '/node_modules/typescript');
-const file = 'packages/daemon/src/lib/external-events/github/github-event-extension.ts';
+const file = 'packages/space/src/rpc/space-github-handlers.ts';
 const source = ts.createSourceFile(file, fs.readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
 const expected = ['space.github.watchRepo', 'space.github.unwatchRepo', 'space.github.setPollingEnabled'];
 const callbacks = [];
@@ -8,7 +8,7 @@ let retired = 0;
 function countAwaitedReader(node) {
   let count = 0;
   function visit(n) {
-    if (ts.isAwaitExpression(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText(source) === 'this.stopIdlePollingOnReader') count++;
+    if (ts.isAwaitExpression(n) && ts.isCallExpression(n.expression) && n.expression.expression.getText(source) === 'github.stopIdlePollingOnReader') count++;
     ts.forEachChild(n, visit);
   }
   visit(node);
