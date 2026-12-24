@@ -37,11 +37,7 @@ async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_0
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    if (!child.pid) {
-      child.kill('SIGKILL');
-      return;
-    }
-    if (windows) {
+    if (windows && child.pid) {
       const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
       void exec(taskkill, ['/pid', String(child.pid), '/t', '/f'], {
         timeout: 5000,
@@ -50,10 +46,9 @@ async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_0
       return;
     }
     try {
-      process.kill(-child.pid, 'SIGKILL');
-    } catch {
-      child.kill('SIGKILL');
-    }
+      if (child.pid) process.kill(-child.pid, 'SIGKILL');
+    } catch {}
+    child.kill('SIGKILL');
   }, timeoutMs);
   try {
     const [stdout, stderr, code] = await Promise.all([

@@ -110,9 +110,16 @@ export function createWorkerSpawn(): SpawnFn {
         return exitCode;
       },
       kill: (signal = 'SIGTERM') => {
-        send({ signal });
-        if (pid !== undefined) return;
-        Atomics.store(stopped, 0, 1);
+        if (!children.has(id)) return;
+        if (pid === undefined) {
+          Atomics.store(stopped, 0, 1);
+          send({ signal });
+        } else {
+          try {
+            process.kill(pid, signal);
+          } catch {}
+          if (signal !== 'SIGKILL') return;
+        }
         children.get(id)?.reply({ id, code: STOPPED_CODES[signal], finished: true });
       },
     };
