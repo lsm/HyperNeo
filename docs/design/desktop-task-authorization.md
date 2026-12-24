@@ -38,7 +38,8 @@ A starting card that lists apps gets one more choice:
 | Confirm an email address or phone number | the worker decides | a card, which can cover up to five |
 | Pay | one card | one card |
 | Delete, send a message to someone, change an account, accept terms on their own | a card | a card |
-| Use a site the starting card does not list | a card | today's rules |
+| Look around a site the starting card does not list | no card | no card |
+| Type into or submit a page on such a site | a card | today's rules |
 
 In Whole task the worker, not a word list, decides what an ordinary button does. It has read
 the pages and knows whether "Confirm" only opens the next one. The host steps in where a wrong
@@ -286,8 +287,13 @@ not affected.
 
 - The site is the origin of the innermost web area that contains the target, not the
   window's address. An embedded payment or sign-in frame therefore counts as its own site.
-- Anything but a listed origin, or an origin that cannot be read, returns
-  `site_not_approved`.
+- Any site may be looked at: arrow keys, Tab, Escape, page keys, and a click on a control whose
+  name does not submit or commit. The danger is a page that talks the worker into giving
+  something away, and that takes filling in or submitting. Those, and any click in a frame whose
+  origin cannot be read, need a listed origin and otherwise return `site_not_approved`.
+- macOS often does not say which control has focus in a background window. Typed text then goes
+  when every page and frame in the window is listed. Otherwise it returns `focus_unknown`, and
+  the worker names the field.
 - A payment card names its own origin, so it also allows that one press on an unlisted site. It
   does not add the site to the task.
 - A card form often sits in a payment company's frame, and 1Password needs the field focused.

@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
+    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode, Reach},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -23,6 +23,7 @@ const CARD: &str = "action_needs_card";
 const HIDDEN: &str = "target_not_visible";
 const PAYMENT_CHANGED: &str = "payment_changed";
 const SITE: &str = "site_not_approved";
+const FOCUS: &str = "focus_unknown";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Key {
@@ -30,15 +31,34 @@ enum Key {
     Space,
 }
 
+fn pressed_key(tool: &str, args: &Value) -> Option<String> {
+    let key = args["key"].as_str().filter(|_| tool == "press_key")?;
+    Some(key.to_ascii_lowercase().replace([' ', '-', '_'], ""))
+}
+
+/// A key that only moves around a page or opens a tab or window, so any site may get it.
+fn moves(tool: &str, args: &Value) -> bool {
+    let Some(key) = pressed_key(tool, args) else {
+        return false;
+    };
+    let held = args["modifiers"].as_array().map(Vec::as_slice).unwrap_or_default();
+    match held {
+        [] => matches!(
+            key.as_str(),
+            "up" | "down" | "left" | "right" | "uparrow" | "downarrow" | "leftarrow" | "rightarrow"
+                | "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | "tab" | "escape" | "esc"
+                | "pageup" | "pagedown" | "home" | "end"
+        ),
+        [one] if one == "shift" => key == "tab",
+        [one] if one == "command" || one == "cmd" => {
+            matches!(key.as_str(), "t" | "n" | "l" | "r" | "[" | "]")
+        }
+        _ => false,
+    }
+}
+
 fn activation_key(tool: &str, args: &Value) -> Option<Key> {
-    let key = (tool == "press_key")
-        .then(|| args["key"].as_str())
-        .flatten()?;
-    match key
-        .to_ascii_lowercase()
-        .replace([' ', '-', '_'], "")
-        .as_str()
-    {
+    match pressed_key(tool, args)?.as_str() {
         "return" | "enter" | "kpenter" | "numpadenter" => Some(Key::Return),
         "space" => Some(Key::Space),
         _ => None,
@@ -639,9 +659,9 @@ pub(super) async fn commitment(
     Ok(Some(Judged { card, label: label(&target), read: true, default, aim }))
 }
 
-/// Whole task: refuse a click, drag, key or typed text whose target is not on a listed site. The
-/// target is the located token, the control under each point, or else the focused element; a read
-/// that fails leaves the origin unknown.
+/// Whole task: refuse a click, drag, key or typed text that fills in or submits a page on a site
+/// that is not listed. The target is the located token, the control under each point, or else the
+/// focused element; a read that fails leaves the origin unknown.
 pub(super) async fn site(
     channel: &mut Channel,
     tool: &str,
@@ -653,6 +673,14 @@ pub(super) async fn site(
     if !matches!(tool, "click" | "double_click" | "right_click" | "drag" | "press_key" | "type_text" | "set_value") {
         return Ok(());
     }
+    if moves(tool, args) {
+        return Ok(());
+    }
+    let reach = match tool {
+        "click" if args["action"] == "focus" => Reach::Focus,
+        "click" | "double_click" | "right_click" => Reach::Press,
+        _ => Reach::Fill,
+    };
     let token = args["element_token"].is_string();
     let mut lookup = aim::read(args);
     lookup["session"] = json!("hyperneo-site");
@@ -672,6 +700,7 @@ pub(super) async fn site(
             None => click_target(tree, &point),
         }
     };
+    let keyed = !token && reach == Reach::Fill && tool != "drag";
     let targets = if token {
         vec![rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])]
     } else if tool == "drag" {
@@ -683,7 +712,7 @@ pub(super) async fn site(
     };
     let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
     let window = args["window_id"].as_u64().and_then(|id| u32::try_from(id).ok());
-    let page = match pid.zip(window).filter(|_| args["action"] == "focus") {
+    let page = match pid.zip(window).filter(|_| reach == Reach::Focus) {
         Some((pid, window)) => timeout_at(by, tokio::task::spawn_blocking(move || document(pid, window)))
             .await
             .ok()
@@ -691,9 +720,10 @@ pub(super) async fn site(
             .flatten(),
         None => None,
     };
-    site_allowed(tree, &targets, page.as_deref(), sites, args["action"] == "focus")
-        .then_some(())
-        .ok_or(SITE)
+    if site_allowed(tree, &targets, page.as_deref(), sites, reach) {
+        return Ok(());
+    }
+    Err(if keyed && targets == [None] { FOCUS } else { SITE })
 }
 
 pub(super) struct Grant {
@@ -851,6 +881,23 @@ mod peer_tests {
                 "read outside toolbar"
             )));
         }
+    }
+
+    #[test]
+    fn only_keys_that_move_around_go_to_any_site() {
+        let moved = |key: &str, held: Value| moves("press_key", &json!({"key": key, "modifiers": held}));
+        for key in ["down", "ArrowUp", "Page Down", "escape", "tab", "home"] {
+            assert!(moved(key, Value::Null) && moved(key, json!([])), "{key}");
+        }
+        assert!(moved("tab", json!(["shift"])));
+        assert!(moved("t", json!(["command"])) && moved("n", json!(["cmd"])));
+        for key in ["return", "enter", "space", "a", "t", "delete"] {
+            assert!(!moved(key, Value::Null), "{key}");
+        }
+        for (key, held) in [("v", json!(["command"])), ("return", json!(["command"])), ("down", json!(["option"])), ("t", json!(["command", "shift"]))] {
+            assert!(!moved(key, held), "{key}");
+        }
+        assert!(!moves("type_text", &json!({"text": "down", "key": "down"})));
     }
 
     #[cfg(target_os = "macos")]

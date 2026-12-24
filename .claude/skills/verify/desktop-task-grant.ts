@@ -41,28 +41,51 @@ writeFileSync(
       row(1, 'AXButton', 'Continue', 'https://example.org', { x: 200, y: 130, w: 200, h: 30 }),
       row(2, 'AXButton', 'Continue', 'https://other.example', { x: 500, y: 300, w: 100, h: 20 }),
       row(3, 'AXTextField', 'Card number', 'https://pay.example', { x: 200, y: 400, w: 500, h: 30 }, { focused: true }),
+      row(4, 'AXButton', 'Submit', 'https://other.example', { x: 500, y: 340, w: 100, h: 20 }),
     ],
   })
 );
 
 let sent = 0;
 let refused = 0;
-async function act(name: string, tool: string, args: object, grant: object | undefined, expected: boolean) {
+async function act(
+  name: string,
+  tool: string,
+  args: object,
+  grant: object | undefined,
+  expected: boolean,
+  reason = 'site_not_approved'
+) {
   const request = { ...base, callId: name, tool, arguments: { ...window, session, ...args }, taskGrant: grant };
   const reply = await dispatchDesktopCall(dataDir, request as Request);
   assert.equal(reply.dispatched, expected, `${name}: ${JSON.stringify(reply)}`);
-  if (!expected) assert.equal(reply.reason, 'site_not_approved', name);
+  if (!expected) assert.equal(reply.reason, reason, name);
   console.log(`${name}: ${expected ? 'sent' : `not sent (${reply.reason})`}`);
-  if (expected) sent++;
-  else refused++;
+  if (!expected) refused++;
+  else if (tool === 'click') sent++;
 }
 
 await act('a button on the listed site', 'click', { element_token: 's00000001:1' }, taskGrant, true);
-await act('a button on another site', 'click', { element_token: 's00000001:2' }, taskGrant, false);
-await act('a click in the payment frame', 'click', { element_token: 's00000001:3' }, taskGrant, false);
+await act('an ordinary button on another site', 'click', { element_token: 's00000001:2' }, taskGrant, true);
+await act('a submit on another site', 'click', { element_token: 's00000001:4' }, taskGrant, false);
 await act('a focus in the payment frame', 'click', { x: 500, y: 720, action: 'focus' }, taskGrant, true);
 await act('typing in the payment frame', 'type_text', { text: 'hello' }, taskGrant, false);
-await act('another site, step by step', 'click', { element_token: 's00000001:2' }, undefined, true);
+await act('an arrow key in the payment frame', 'press_key', { key: 'down' }, taskGrant, true);
+await act('another site, step by step', 'click', { element_token: 's00000001:4' }, undefined, true);
+
+const unfocused = (...origins: string[]) =>
+  writeFileSync(
+    join(workDir, 'site-page'),
+    JSON.stringify({
+      screenshot_frame_valid: true,
+      observations: [],
+      elements: origins.map((origin, at) => row(at + 1, 'AXWebArea', '', origin, { x: 0, y: 0, w: 800, h: 600 })),
+    })
+  );
+unfocused('https://example.org');
+await act('typing with an unknown focus, all listed', 'type_text', { text: 'hello' }, taskGrant, true);
+unfocused('https://example.org', 'https://ads.example');
+await act('typing with an unknown focus, one unlisted', 'type_text', { text: 'hello' }, taskGrant, false, 'focus_unknown');
 
 const facts = {
   address: 'https://example.org?form=1#details',
