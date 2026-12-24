@@ -33,6 +33,7 @@ import {
 import { peerReads, peerWrites } from '../repositories/neo-peer-repository.ts';
 import {
   acknowledgeRelayRevocation,
+  retireEndedRelayPairs,
   commitRelayQrPin,
   dropRelayPair,
   linkRelayPair,
@@ -609,6 +610,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     pairingRequestReads,
     pairingRequestWrites,
     acknowledgeRelayRevocation,
+    retireEndedRelayPairs,
     commitRelayQrPin,
     dropRelayPair,
     linkRelayPair,

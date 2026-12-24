@@ -5,12 +5,14 @@ import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import {
   acknowledgeRelayRevocation,
   readRelayRevocations,
+  retireEndedRelayPairs,
 } from '../../storage/repositories/relay-qr-repository.ts';
 import { Logger } from '../logger.ts';
 import { relayRefusal } from './relay-endpoint.ts';
 
 const log = new Logger('relay-revocations');
 const RETRY_MS = 5_000;
+export const ENDED_PAIR_GRACE_MS = 60_000;
 type Core = Pick<RelayCoreClient, 'revoke' | 'resumePairReports'>;
 type Options = {
   db: DbGateway;
@@ -52,6 +54,7 @@ export function createRelayRevoker({ db, host, core, signal, closePeer }: Option
 
   return async function revokePeers(): Promise<void> {
     try {
+      await db.run(retireEndedRelayPairs, { host, before: Date.now() - ENDED_PAIR_GRACE_MS });
       for (const { peerId } of await db.run(readRelayRevocations, host)) {
         closePeer(peerId);
         if (revoking.has(peerId)) continue;

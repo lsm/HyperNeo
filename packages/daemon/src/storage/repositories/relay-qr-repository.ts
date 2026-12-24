@@ -138,6 +138,38 @@ export const readRelayPin = defineDbOp({
     } | null,
 });
 
+const retire = (superpipe({})('relay.pair.retire-ended') as PipelineAPI)
+  .input(['db', 'cutoff'])
+  .pipe(
+    (db: Database, { host, before }: { host: string; before: number }) =>
+      db.transaction(() => {
+        const ended = db
+          .prepare(`DELETE FROM relay_qr_joins WHERE relay_host = ?
+            AND NOT EXISTS (SELECT 1 FROM paired_devices d
+              WHERE d.relay_credential_id = relay_qr_joins.credential_id AND d.revoked_at IS NULL)
+            AND (request_id IN (SELECT id FROM pairing_requests
+              WHERE granted_at IS NULL AND COALESCE(cancelled_at, denied_at) <= ?)
+            OR code_id IN (SELECT id FROM pairing_codes
+              WHERE used_at IS NULL AND COALESCE(voided_at, denied_at) <= ?))
+          RETURNING peer_id AS peerId`)
+          .all(host, before, before) as { peerId: string | null }[];
+        const queue = db.prepare(
+          'INSERT OR IGNORE INTO relay_revocations (relay_host, peer_id) VALUES (?, ?)'
+        );
+        for (const { peerId } of ended) if (peerId) queue.run(host, peerId);
+        return ended.length;
+      })(),
+    ['db', 'cutoff'],
+    'retired'
+  )
+  .end('retired') as (db: Database, cutoff: { host: string; before: number }) => number;
+
+export const retireEndedRelayPairs = defineDbOp({
+  name: 'relay.pair.retire-ended',
+  mode: 'write',
+  run: retire,
+});
+
 export const readRelayRevocations = defineDbOp({
   name: 'relay.revoke.read',
   mode: 'read',
