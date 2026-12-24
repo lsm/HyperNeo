@@ -3,6 +3,7 @@ import { mkdtemp, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { saveRelayAccount } from '../../../../src/lib/relay/relay-account.ts';
 import { loginRelayDevice } from '../../../../src/lib/relay/relay-device-login.ts';
 import { relayEnrollmentFor } from '../../../../src/lib/relay/relay-enrollment.ts';
 import { Database } from '../../../../src/storage/database.ts';
@@ -17,6 +18,8 @@ const relay = vi.hoisted(() => ({
   registered: new Set<string>(),
   issued: 0,
   invited: [] as string[],
+  unreachable: false,
+  attempts: 0,
 }));
 
 vi.mock('hyperneo-relay', async () => {
@@ -27,7 +30,10 @@ vi.mock('hyperneo-relay', async () => {
     body: Buffer.from(JSON.stringify(body)),
   });
   return {
-    recoverLists: async () => {},
+    recoverLists: async () => {
+      relay.attempts++;
+      if (relay.unreachable) throw new Error('unreachable');
+    },
     RelayListStore: class {},
     RelayRoutes: class {
       renew() {}
@@ -72,6 +78,8 @@ describe('relayEnrollmentFor', () => {
   beforeEach(async () => {
     relay.registered.clear();
     relay.issued = relay.invited.length = 0;
+    relay.unreachable = false;
+    relay.attempts = 0;
     data = await mkdtemp(join(tmpdir(), 'relay-enrollment-'));
     tokenFile = join(data, 'account-token');
     await writeFile(tokenFile, 'synthetic-initial-token', { mode: 0o600 });
@@ -204,6 +212,26 @@ describe('relayEnrollmentFor', () => {
     expect(await enrollment.status()).toMatchObject({ state: 'offline' });
     await rm(tokenFile);
     expect(await enrollment.status()).toEqual({ state: 'signed-out' });
+  });
+
+  it('counts as signed out until an account is saved, whatever the link says', async () => {
+    vi.stubEnv('HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE', undefined);
+    vi.stubGlobal('fetch', async () => {
+      throw new Error('unreachable');
+    });
+    const failed = relayEnrollmentFor(new Database(':memory:'))!;
+    await expect(
+      failed.registerAccount('synthetic', new AbortController().signal)
+    ).rejects.toThrow();
+    relay.unreachable = true;
+    const enrollment = relayEnrollmentFor((await createStore()).db)!;
+    await vi.waitFor(() => expect(relay.attempts).toBeGreaterThan(0));
+    expect(await enrollment.status()).toEqual({ state: 'signed-out' });
+
+    await saveRelayAccount(data, { origin, accessToken: 'synthetic', expiresAt: 0 });
+    await vi.waitFor(async () =>
+      expect(await enrollment.status()).toMatchObject({ state: 'retrying' })
+    );
   });
 
   it('leaves the relay untouched when a QR is asked for before sign-in', async () => {
