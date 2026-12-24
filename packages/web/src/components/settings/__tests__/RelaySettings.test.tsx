@@ -94,15 +94,18 @@ describe('RelaySettings', () => {
     expect(state()).toBe('Off');
   });
 
-  it('asks for no command on a page from another computer', async () => {
-    daemon({ state: 'signed-out', local: false });
-    render(<RelaySettings />);
+  it.each(['signed-out', 'authorizing'])(
+    'sends a page from another computer to that computer, with no command, when %s',
+    async (connection) => {
+      daemon({ state: connection, local: false });
+      render(<RelaySettings />);
 
-    await screen.findByText('Turn it on in HyperNeo on the computer it runs on.');
-    expect(state()).toBe('Off');
-    expect(screen.queryByRole('button')).toBeNull();
-    expect(document.body.textContent).not.toContain('hyperneo remote');
-  });
+      await screen.findByText('Turn it on in HyperNeo on the computer it runs on.');
+      expect(state()).toBe('Off');
+      expect(screen.queryByRole('button')).toBeNull();
+      expect(document.body.textContent).not.toContain('hyperneo remote');
+    }
+  );
 
   it.each(['connected', 'connecting', 'retrying', 'offline'])(
     'shows On without a button when %s',
