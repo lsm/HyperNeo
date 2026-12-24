@@ -736,8 +736,9 @@ export async function deleteSDKSessions(
 ): Promise<number> {
   let deleted = 0;
   for (const id of sdkSessionIds) {
-    if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
     const filePath = getSDKSessionFilePath(workspacePath, id);
+    await providerSwitchRewrites.get(filePath);
+    if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
     validatedSessionFiles.delete(filePath);
     sessionFileRewrites.delete(filePath);
   }

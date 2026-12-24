@@ -15,6 +15,7 @@ import {
   repairSDKSessionFile,
   validateAndRepairSDKSession,
   deleteSDKSessions,
+  rewriteSessionFileForProviderSwitch,
   archiveSDKSessions,
   removeToolResultFromSessionFile,
   truncateSessionFileAtMessage,
@@ -1049,6 +1050,36 @@ describe('SDK Session File Manager', () => {
 
       expect(existsSync(ownPath())).toBe(false);
       expect(readFileSync(otherPath())).toEqual(before);
+    });
+
+    test('a transcript deleted during a provider change stays deleted', async () => {
+      const assistant = (content: unknown) =>
+        `${JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), sessionId: own, message: { role: 'assistant', content } })}\n`;
+      const long = assistant([{ type: 'text', text: 'x'.repeat(1_000_000) }]);
+      writeFileSync(
+        ownPath(),
+        `${line(own, 'own transcript')}\n${assistant([{ type: 'thinking', thinking: 'old', signature: 's' }])}${long.repeat(60)}`
+      );
+
+      let rewriting = true;
+      const rewrites = Promise.all(
+        Array.from({ length: 10 }, () =>
+          rewriteSessionFileForProviderSwitch(workspace, own, 'anthropic', 'glm')
+        )
+      ).finally(() => {
+        rewriting = false;
+      });
+      let goneWhileRewriting = false;
+      const deleting = deleteSDKSessions(workspace, [own]);
+      while (rewriting) {
+        goneWhileRewriting ||= !existsSync(ownPath());
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      expect(await deleting).toBe(1);
+      expect(goneWhileRewriting).toBe(false);
+      expect((await rewrites)[0].stripped).toBe(true);
+      expect(readdirSync(projectDir).filter((name) => name.startsWith(`${own}.jsonl`))).toEqual([]);
     });
 
     test('a session without an SDK id touches no transcript', async () => {
