@@ -88,6 +88,7 @@ const MONEY: &str = "$|€|£|¥|￥|₹|usd|eur|gbp|cny|jpy|元";
 pub(super) const ADDRESS: &str = "WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD";
 const NUMBERS: &str = "invoice|order|receipt|reference|发票|發票|订单|訂單";
 const NUMBER_MARKS: &str = "number|no.|no|id|编号|編號|号|號";
+const EXTENSIONS: &str = "chrome-extension|moz-extension|safari-web-extension";
 const PAYEES: &str = "paid to|pay to|payee|merchant|收款方|收款人|商户|商戶";
 
 /// Every name the element shows; its title and description can differ.
@@ -455,6 +456,28 @@ pub(super) fn https_origin(address: &str) -> Option<String> {
         .map(|url| url.origin().ascii_serialization())
 }
 
+/// The origin that answers for a row in a page. A browser extension's frame, such as a password
+/// manager's popup, has none of its own; only the browser can give a frame that address, so the
+/// page that shows it answers for it.
+fn site_of<'a>(read: &'a Value, row: &'a Value) -> Option<&'a str> {
+    let rows = read["elements"].as_array()?;
+    let mut row = row;
+    for _ in 0..rows.len() {
+        if let Some(origin) = row["web_origin"].as_str() {
+            return Some(origin);
+        }
+        if row["role"] == "AXWebArea" {
+            let (scheme, _) = row["url"].as_str()?.split_once("://")?;
+            if !one_of(EXTENSIONS, scheme) {
+                return None;
+            }
+        }
+        let parent = row["parent_index"].as_u64()?;
+        row = rows.iter().find(|row| row["element_index"] == parent)?;
+    }
+    None
+}
+
 /// Whole task: whether an input may act on what it targets. The site is the origin of the web
 /// area that holds the target, so a frame counts as its own site. The browser's own controls and
 /// a window without web content have none. A focus sends no click, so it may reach a text field
@@ -474,7 +497,7 @@ pub(super) fn site_allowed(
         None => !web,
         Some(row) if row["in_web_content"] != true => true,
         Some(row) => {
-            listed(row["web_origin"].as_str())
+            listed(site_of(read, row))
                 || (focus && has(row, FIELDS) && listed(page.and_then(https_origin).as_deref()))
         }
     })
