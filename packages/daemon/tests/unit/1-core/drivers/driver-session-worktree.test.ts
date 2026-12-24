@@ -568,6 +568,25 @@ describe('createDriverSession', () => {
     expect(created[0].config?.systemPrompt).toBeUndefined();
   });
 
+  test('refuses a worker template other than the desktop worker', async () => {
+    const { created, manager } = sessionManager(false);
+    await expect(
+      createDriverSession(
+        manager as never,
+        '/notes',
+        'task',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        'worker.coder'
+      )
+    ).rejects.toThrow('Unknown worker template worker.coder.');
+    expect(created).toEqual([]);
+  });
+
   test('starts work in a linked worktree in place', async () => {
     const root = mkdtempSync(join(tmpdir(), 'driver-linked-'));
     const linked = join(root, 'feature');

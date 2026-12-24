@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
+import { getPresetAgentTemplates } from '../../../../../../space/src/agents/seed-agents.ts';
 import {
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,

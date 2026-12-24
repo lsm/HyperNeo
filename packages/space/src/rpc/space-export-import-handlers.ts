@@ -25,7 +25,7 @@ import type {
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { getLongHorizonAgentTemplate } from '../agents/long-horizon-templates.ts';
 import {
   isRelocationMarkerLabel,
   RELOCATED_FROM_LABEL_PREFIX,

@@ -17,7 +17,7 @@ import { SpaceWorkflowManager as RealSpaceWorkflowManager } from '../../../../..
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
-import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents';
+import { getPresetAgentTemplates } from '../../../../../space/src/agents/seed-agents';
 import { restampBuiltInWorkflowsOnStartup } from '../../../../../space/src/rpc/space-workflow-handlers';
 import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import type {

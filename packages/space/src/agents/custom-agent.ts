@@ -16,7 +16,7 @@ import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { buildPromptProvenance, resolveCustomAgentPrompt } from './custom-agent-prompt.ts';
 import type { CustomAgentConfig, SlotOverrides, UnifiedSpaceAgent } from './custom-agent-types.ts';
 import { SUB_SESSION_FEATURES } from './sub-session-features.ts';
-import { deriveWorkerDisallowedTools } from '../../../daemon/src/lib/agents/tool-policy.ts';
+import { deriveWorkerDisallowedTools } from '../../../daemon/src/lib/tools/tool-policy.ts';
 
 export type { CustomAgentConfig, SlotOverrides, TaskMessageContext } from './custom-agent-types.ts';
 export {

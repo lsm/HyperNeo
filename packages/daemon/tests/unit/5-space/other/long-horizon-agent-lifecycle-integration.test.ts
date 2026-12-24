@@ -11,7 +11,7 @@ import { handleGoalAutomationExecute } from '../../../../../space/src/job-handle
 import { handleTaskScheduleFire } from '../../../../../space/src/job-handlers/task-schedule-fire.handler.ts';
 import { GoalAutomationService } from '../../../../../space/src/goals/automation-service';
 import { ScheduleService } from '../../../../../space/src/schedule/schedule-service';
-import { getLongHorizonAgentTemplate } from '../../../../src/lib/agents/long-horizon-templates';
+import { getLongHorizonAgentTemplate } from '../../../../../space/src/agents/long-horizon-templates';
 import { syncGoalAutomationSelfNagScheduleForScope } from '../../../../../space/src/goals/automation-schedule-sync.ts';
 import { GoalAutomationCursorRepository } from '../../../../../space/src/storage/goal-automation-cursor-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';

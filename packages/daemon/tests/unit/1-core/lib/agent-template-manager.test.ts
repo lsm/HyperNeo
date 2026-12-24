@@ -16,7 +16,7 @@ import {
   runUpdateTemplate,
   SpaceAgentTemplateManager,
 } from '../../../../../space/src/agents/template-manager';
-import { getBuiltInSpaceAgentTemplates } from '../../../../src/lib/agents/long-horizon-templates';
+import { getBuiltInSpaceAgentTemplates } from '../../../../../space/src/agents/long-horizon-templates';
 import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../../../space/src/agents/worker-long-horizon-mapper';
 import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';

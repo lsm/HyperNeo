@@ -7,9 +7,8 @@ import {
   neoPlanCheckBrief,
   recordedPlanAttempt,
 } from '../../neo/todo-follow-up.ts';
-import { getBuiltInSpaceAgentTemplates } from '../../agents/long-horizon-templates.ts';
-import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
-import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
+import { DESKTOP_WORKER_TEMPLATE_KEY, DESKTOP_WORKER_TOOLS } from '../../desktop/worker-profile.ts';
+import { deriveWorkerDisallowedTools } from '../../tools/tool-policy.ts';
 import { qualifyRemoteOrigin, renderRemoteAddress } from '../../mailbox/address.ts';
 import { WORK_HANDOFF_ATTENTION } from '../../mailbox/entry.ts';
 import { proposalQuestionId, requireAcceptedAsk } from '../../neo/proposal.ts';
@@ -267,24 +266,16 @@ export async function createDriverSession(
       realpathSync.native(workspacePath) !== realpathSync.native(placement.repo))
   )
     throw new ExclusiveWorkspaceError('Choose the source repository root for exclusive work.');
-  const template = workerTemplate
-    ? getBuiltInSpaceAgentTemplates().find(({ key }) => key === workerTemplate)
-    : undefined;
-  if (workerTemplate && !template) throw new Error(`Unknown worker template ${workerTemplate}.`);
-  model ??= template?.model ?? undefined;
-  const thinkingLevel = parseThinking(effort) ?? template?.thinkingLevel;
-  const templateConfig: Partial<SessionConfig> | undefined = template
+  const desktop = workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY;
+  if (workerTemplate && !desktop) throw new Error(`Unknown worker template ${workerTemplate}.`);
+  const thinkingLevel = parseThinking(effort);
+  const templateConfig: Partial<SessionConfig> | undefined = desktop
     ? {
-        systemPrompt:
-          template.key === DESKTOP_WORKER_TEMPLATE_KEY
-            ? undefined
-            : { type: 'preset', preset: 'claude_code', append: template.instructions },
+        systemPrompt: undefined,
         sdkToolsPreset: [],
         coordinatorMode: false,
-        allowedTools: template.tools?.map((tool) =>
-          tool === 'invoke' ? 'mcp__hyperneo-operations__invoke' : tool
-        ),
-        disallowedTools: deriveWorkerDisallowedTools(template.tools),
+        allowedTools: [...DESKTOP_WORKER_TOOLS],
+        disallowedTools: deriveWorkerDisallowedTools(DESKTOP_WORKER_TOOLS),
         settingSources: [],
       }
     : undefined;
@@ -297,8 +288,8 @@ export async function createDriverSession(
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
       ...(exclusiveWorkspace ? { exclusiveWorkspace } : {}),
-      toolProfile: template?.key === DESKTOP_WORKER_TEMPLATE_KEY ? 'desktop' : 'worker',
-      ...(template ? { workerTemplate: template.key } : {}),
+      toolProfile: desktop ? 'desktop' : 'worker',
+      ...(desktop ? { workerTemplate } : {}),
       ...(config || thinkingLevel || templateConfig || permissionMode
         ? {
             config: {
@@ -310,7 +301,7 @@ export async function createDriverSession(
           }
         : {}),
     });
-  if (template?.key === DESKTOP_WORKER_TEMPLATE_KEY)
+  if (desktop)
     return create(model ? { model, provider: provider as Provider | undefined } : undefined);
   const selected = model
     ? await resolveDriverModel(usableModels(await availableModels(), provider), model)

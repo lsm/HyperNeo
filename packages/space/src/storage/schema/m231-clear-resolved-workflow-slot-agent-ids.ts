@@ -6,7 +6,7 @@ import {
   verifyDefinitionVersion,
 } from '../../../../daemon/src/lib/workflows/definition-version.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
-import { getLongHorizonAgentTemplates } from '../../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { getLongHorizonAgentTemplates } from '../../agents/long-horizon-templates.ts';
 import { ensureTemplateForAgentRef } from './m228-migrate-workflow-agent-template-refs.ts';
 
 const TASK_AGENT_TARGET = 'task-agent';
