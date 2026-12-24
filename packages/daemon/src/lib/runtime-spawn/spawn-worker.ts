@@ -25,10 +25,13 @@ async function forward(id: number, name: 'stdout' | 'stderr', { child, readers }
   }
 }
 
-async function start(id: number, args: string[], options: SpawnRequest['options']) {
+async function start({ id, args, options, stopped }: SpawnRequest & { args: string[] }) {
+  const isStopped = () => !!stopped && Atomics.load(stopped, 0) === 1;
+  if (isStopped()) return;
   try {
     const entry: Running = { child: spawnProcess(args, options), readers: {} };
     running.set(id, entry);
+    if (isStopped()) entry.child.kill('SIGKILL');
     port.postMessage({ id, pid: entry.child.pid });
     const output = Promise.all([forward(id, 'stdout', entry), forward(id, 'stderr', entry)]);
     port.postMessage({ id, code: await entry.child.exited });
@@ -42,7 +45,7 @@ async function start(id: number, args: string[], options: SpawnRequest['options'
 }
 
 port.onmessage = ({ data }) => {
-  if (data.args) void start(data.id, data.args, data.options);
+  if (data.args) void start({ ...data, args: data.args });
   else if (data.cancel)
     running
       .get(data.id)

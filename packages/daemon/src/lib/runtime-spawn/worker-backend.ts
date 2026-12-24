@@ -6,6 +6,7 @@ export type SpawnRequest = {
   id: number;
   args?: string[];
   options?: SpawnOptions;
+  stopped?: Int32Array;
   cancel?: Output;
   signal?: SpawnSignal;
 };
@@ -18,6 +19,7 @@ export type SpawnReply = {
   error?: string;
   finished?: true;
 };
+const STOPPED_CODES = { SIGINT: 130, SIGKILL: 137, SIGTERM: 143 } as const;
 type Child = { reply(reply: SpawnReply): void };
 type SpawnWorker = Worker & { ref?(): void; unref?(): void };
 
@@ -72,6 +74,7 @@ export function createWorkerSpawn(): SpawnFn {
     };
     const stdout = options.stdout === 'ignore' ? null : open('stdout');
     const stderr = options.stderr === 'pipe' ? open('stderr') : null;
+    const stopped = new Int32Array(new SharedArrayBuffer(4));
     let pid: number | undefined;
     let exitCode: number | null = null;
     const { promise: exited, resolve, reject } = Promise.withResolvers<number>();
@@ -94,7 +97,7 @@ export function createWorkerSpawn(): SpawnFn {
         forget(id);
       },
     });
-    send({ args, options: { ...options, env: options.env ?? currentEnv() } });
+    send({ args, stopped, options: { ...options, env: options.env ?? currentEnv() } });
 
     return {
       get pid() {
@@ -106,7 +109,19 @@ export function createWorkerSpawn(): SpawnFn {
       get exitCode() {
         return exitCode;
       },
-      kill: (signal) => send({ signal }),
+      kill: (signal = 'SIGTERM') => {
+        if (!children.has(id)) return;
+        if (pid === undefined) {
+          Atomics.store(stopped, 0, 1);
+          send({ signal });
+        } else {
+          try {
+            process.kill(pid, signal);
+          } catch {}
+          if (signal !== 'SIGKILL') return;
+        }
+        children.get(id)?.reply({ id, code: STOPPED_CODES[signal], finished: true });
+      },
     };
   };
 }
