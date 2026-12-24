@@ -155,6 +155,10 @@ with channel.makefile('rb') as stream:
             result = {'structuredContent': tree}
         if name == 'get_window_state' and arguments.get('fixture_tree'):
             result = {'structuredContent': arguments['fixture_tree']}
+        if name == 'scroll' and os.path.exists(os.path.join(os.path.dirname(home), 'reply-state')):
+            revision += 1
+            result = {'structuredContent': {'window_state': {'window_id': arguments['window_id'],
+                'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}'}}}
         if name == 'click' and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
@@ -3061,6 +3065,31 @@ if CommandLine.arguments.count == 2 {
         (self.work / 'view-unchanged').unlink()
         self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
         print('changed_view=refused unchanged_view=sent same_read_again=sent')
+
+    def test_an_input_can_carry_the_window_state_the_last_input_returned(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        for tool in ('scroll', 'get_window_state'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+        for flag in ('click-revision', 'view-unchanged', 'reply-state'):
+            (self.work / flag).write_text('')
+
+        def scroll(state):
+            return self.dispatch('scroll', dict(target, direction='down', ui_tree_revision=state['ui_tree_revision']),
+                                 workDir=str(self.work))['result']
+
+        read = self.dispatch('get_window_state', target, workDir=str(self.work))['result']['structuredContent']
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        state = scroll(read)['structuredContent']['window_state']
+        self.assertGreater(state['ui_tree_revision'], read['ui_tree_revision'])
+        reply = scroll(state)
+        self.assertTrue(reply['dispatched'], reply)
+        log = next(self.work.glob('log-*')).read_text().splitlines()
+        checks = [json.loads(line.split(' ', 2)[2]) for line in log if 'hyperneo-revision-check' in line]
+        self.assertEqual([check['since'] for check in checks], [read['snapshot_id'], state['snapshot_id']])
+        self.assertEqual(scroll(read)['reason'], 'stale_revision')
+        print('returned_state=sent earlier_read=refused')
 
     def test_a_click_presses_only_the_control_that_was_judged(self):
         pid = finder()
