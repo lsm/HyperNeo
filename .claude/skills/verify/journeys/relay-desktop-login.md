@@ -14,7 +14,8 @@ It serves a loopback HTTPS stand-in for sign-in and registration. It checks
 the Off state, one Turn on button, a new tab in a browser, no window and one
 system-browser open under a simulated desktop bridge, Off after a sign-in that
 fails at registration and a daemon restart, On after the callback
-and after a reload, and the other-computer page over an HTTPS proxy. The
+and after a reload, and the other-computer page over an HTTPS proxy, both
+idle and while a sign-in is running on this computer. The
 stand-in issues no certificate, so On reports that it is reconnecting.
 
 ## Full journey

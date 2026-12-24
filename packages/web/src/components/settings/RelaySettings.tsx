@@ -11,11 +11,11 @@ type Status = Extract<RelaySettingsResult, { kind: 'status' }>;
 const failed = 'Remote access could not be turned on.';
 
 function note({ state, local, detail }: Status, problem?: string) {
-  if (state === 'authorizing') return 'Finish signing in in your browser.';
   if (state === 'connecting') return 'Connecting…';
   if (state === 'retrying') return `Reconnecting… ${detail ?? ''}`;
-  if (state !== 'signed-out') return detail;
+  if (state === 'connected' || state === 'offline') return detail;
   if (!local) return 'Turn it on in HyperNeo on the computer it runs on.';
+  if (state === 'authorizing') return 'Finish signing in in your browser.';
   return problem ?? detail;
 }
 

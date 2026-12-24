@@ -184,11 +184,14 @@ try {
   };
   const result = {};
 
-  const away = await open(remote, false);
-  await section(away.page).getByText('Turn it on in HyperNeo on the computer it runs on.').waitFor();
-  assert.equal(await section(away.page).getByRole('button').count(), 0);
-  result.otherComputer = await shoot(away.page, 'other-computer');
-  await away.context.close();
+  const seenElsewhere = async (name) => {
+    const away = await open(remote, false);
+    await section(away.page).getByText('Turn it on in HyperNeo on the computer it runs on.').waitFor();
+    assert.equal(await section(away.page).getByRole('button').count(), 0);
+    result[name] = await shoot(away.page, name);
+    await away.context.close();
+  };
+  await seenElsewhere('other-computer');
 
   const desktop = await open(base, true);
   const turnOn = (page) => section(page).getByRole('button', { name: 'Turn on' });
@@ -229,6 +232,7 @@ try {
   const address = await signIn();
   await section(desktop.page).getByRole('link', { name: 'Open the sign-in page' }).waitFor();
   result.waiting = await shoot(desktop.page, 'waiting');
+  await seenElsewhere('other-computer-while-waiting');
   const opened = await desktop.page.evaluate(() => window.__opened);
   result.desktop = { windows: desktop.extra.length, openedInSystemBrowser: opened.length };
   assert.equal(desktop.extra.length, 0);
