@@ -4,6 +4,32 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.77.0] - 2026-12-24
+
+### Remote access
+- Phones can pair and connect over Relay with the released programs. Earlier releases left out two files the Relay handshake needs, so pairing never finished (#14679).
+- A pairing QR carries the Tailscale address only when that address leads back to the same computer (#14679).
+- A failed Relay pairing is written to the log (#14679).
+- Google can be connected from a paired phone (#14665).
+
+### Desktop
+- Approving a site covers its whole domain; an approved payment still covers only its own address (#14612).
+- A worker can open an address in the browser without a payment card (#14643).
+- The macOS driver moves to 0.84.1-2 (#14657).
+
+### Speed
+- Git, gh, driver checks and worker programs start off the main thread, so a slow start no longer freezes the daemon (#14622, #14624, #14626, #14628, #14630, #14632, #14635, #14638, #14641, #14645).
+- Linked Claude sessions open without searching every app, and folder searches no longer rescan every Claude session (#14653, #14649).
+- The live Claude session read and helper transcripts no longer hold up the main thread (#14616, #14620).
+
+### Fixes
+- Listing Anthropic models no longer sends model turns (#14636).
+- Neo no longer asks for follow-up work that already happened (#14642).
+- Turning the GitHub source off works without Space (#14681).
+- Scheduled task workers start in the shared home (#14656).
+- The daemon's copied login token stays out of the programs it starts (#14669).
+- Forwarded thinking effort matches the session's thinking budget (#14678).
+
 ## [0.76.0] - 2026-12-24
 
 ### Remote access
