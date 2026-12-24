@@ -34,6 +34,16 @@ describe('readGit', () => {
     );
   });
 
+  test('refuses output past the limit instead of keeping it all or cutting it short', async () => {
+    writeFileSync(join(folder, 'git'), '#!/bin/sh\nhead -c "$1" /dev/zero\n', { mode: 0o755 });
+    const env = { PATH: `${folder}:${process.env.PATH}` };
+    const limit = 16 * 1024 * 1024;
+    expect((await readGit(folder, [String(limit)], { env })).length).toBe(limit);
+    await expect(readGit(folder, [String(limit + 1)], { env })).rejects.toThrow(
+      `printed more than ${limit} bytes`
+    );
+  });
+
   test('stops a command when its time or its caller runs out', async () => {
     const env = slowGit();
     const started = Date.now();

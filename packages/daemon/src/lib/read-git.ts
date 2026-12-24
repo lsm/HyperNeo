@@ -1,4 +1,7 @@
 import { spawnInWorker } from './runtime-spawn/index.ts';
+import { collectWithMaxBuffer } from './utils/script-utils.ts';
+
+const MAX_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 type GitOptions = {
   env?: Record<string, string>;
@@ -24,13 +27,16 @@ export async function readGit(
   const timer = timeoutMs === null ? undefined : setTimeout(() => proc.kill('SIGKILL'), timeoutMs);
   try {
     const [output, problem, code] = await Promise.all([
-      new Response(proc.stdout).text(),
-      new Response(proc.stderr).text(),
+      collectWithMaxBuffer(proc.stdout, MAX_OUTPUT_BYTES),
+      collectWithMaxBuffer(proc.stderr, 16 * 1024),
       proc.exited,
     ]);
     signal?.throwIfAborted();
-    if (code !== 0) throw new Error(problem.trim() || `git ${args[0]} exited with code ${code}`);
-    return output;
+    if (code !== 0)
+      throw new Error(problem.text.trim() || `git ${args[0]} exited with code ${code}`);
+    if (output.truncated)
+      throw new Error(`git ${args[0]} printed more than ${MAX_OUTPUT_BYTES} bytes`);
+    return output.text;
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
