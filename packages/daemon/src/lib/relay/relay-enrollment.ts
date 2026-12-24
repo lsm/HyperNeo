@@ -22,7 +22,12 @@ import { Logger } from '../logger.ts';
 import { LOOPBACK_PEERS } from '../pairing/origin-host.ts';
 import { minuteBudget } from '../pairing/pairing-limiter.ts';
 import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
-import { readRelayAccount, relayOrigin, RelaySignInRequired } from './relay-account.ts';
+import {
+  readRelayAccount,
+  relayAccountSaved,
+  relayOrigin,
+  RelaySignInRequired,
+} from './relay-account.ts';
 import { parseRelayBody, type RelayEndpointStatus, relayRefusal } from './relay-endpoint.ts';
 import { createRelayReplySender } from './relay-notice.ts';
 import { startRelayPairs } from './relay-pairs.ts';
@@ -330,6 +335,8 @@ function createRelayEnrollment(db: Database, directory: string) {
     origin,
     usesTokenFile: Boolean(tokenFile),
     async status(): Promise<RelayEndpointStatus> {
+      if (!tokenFile && !(await relayAccountSaved(directory, origin)))
+        return { state: 'signed-out' };
       if (startFailed)
         return { state: 'offline', lastError: 'Could not start the Relay connection.' };
       const status = (await opened())?.pairs.status() ?? { state: 'signed-out' };

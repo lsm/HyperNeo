@@ -12,7 +12,8 @@ VERIFY_BUN_DIR=<bun-1.5.0-dir> NODE_PATH=<playwright-modules> VERIFY_BROWSER=<ch
 
 It serves a loopback HTTPS stand-in for sign-in and registration. It checks
 the Off state, one Turn on button, a new tab in a browser, no window and one
-system-browser open under a simulated desktop bridge, On after the callback
+system-browser open under a simulated desktop bridge, Off after a sign-in that
+fails at registration and a daemon restart, On after the callback
 and after a reload, and the other-computer page over an HTTPS proxy. The
 stand-in issues no certificate, so On reports that it is reconnecting.
 
@@ -52,7 +53,10 @@ callback is `/callback`.
 8. Open the sign-in page, then close it and reload Settings. Turn on must
    open a fresh authorization page immediately, without the old callback
    being able to save credentials.
-9. Configure a Relay account token file that is missing. Verify desktop
+9. Make endpoint registration fail, then restart the daemon while the relay
+   still cannot issue a certificate. Expect “Off” and Turn on: an endpoint key
+   alone is not a sign-in.
+10. Configure a Relay account token file that is missing. Verify desktop
    sign-in explains the override and cannot open an authorization page or
    create a saved account.
 

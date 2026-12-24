@@ -33,6 +33,7 @@ execFileSync('openssl', [...selfSigned.split(' '), '-keyout', key, '-out', cert]
 const tls = { key: readFileSync(key), cert: readFileSync(cert) };
 const grants = new Map();
 const counts = { authorizations: 0, exchanges: 0, registrations: 0 };
+let refuseRegistration = false;
 const relay = createTlsServer(tls, (incoming, outgoing) => {
   const chunks = [];
   incoming.on('data', (chunk) => chunks.push(chunk));
@@ -60,6 +61,7 @@ const relay = createTlsServer(tls, (incoming, outgoing) => {
       return json(200, { access_token: 'stand-in', token_type: 'Bearer', expires_in: 600 });
     }
     if (url.pathname === '/v1/endpoints') {
+      if (refuseRegistration) return json(503, { code: 'unavailable' });
       counts.registrations++;
       const key = Buffer.from(JSON.parse(body).signing_public_key, 'hex');
       return json(201, { endpoint_id: createHash('sha256').update(key).digest('hex') });
@@ -108,21 +110,30 @@ const env = {
 const bun = join(process.env.VERIFY_BUN_DIR, 'bun');
 assert(!(await fetch(base).catch(() => null)), `port ${port} is busy`);
 const serve = `run packages/cli/main.ts --port ${port} --host 127.0.0.1 --db-path`;
-const daemon = spawn(bun, [...serve.split(' '), join(data, 'daemon.db')], {
-  env,
-  stdio: ['ignore', 'pipe', 'pipe'],
-});
 const log = [];
-daemon.stdout.on('data', (chunk) => log.push(chunk));
-daemon.stderr.on('data', (chunk) => log.push(chunk));
-const closed = once(daemon, 'close');
-let browser;
-try {
+let daemon;
+let closed;
+const startDaemon = async () => {
+  daemon = spawn(bun, [...serve.split(' '), join(data, 'daemon.db')], {
+    env,
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  daemon.stdout.on('data', (chunk) => log.push(chunk));
+  daemon.stderr.on('data', (chunk) => log.push(chunk));
+  closed = once(daemon, 'close');
   for (let tries = 0; ; tries++) {
     assert(tries < 60, `daemon not ready: ${Buffer.concat(log)}`);
     if ((await fetch(base).catch(() => null))?.ok) break;
     await new Promise((next) => setTimeout(next, 500));
   }
+};
+const stopDaemon = async () => {
+  daemon.kill('SIGTERM');
+  await closed;
+};
+let browser;
+try {
+  await startDaemon();
   const pairing = ['device.pair.create', '{"kind":"human","name":"Proof browser"}'];
   const pair = () =>
     execFileSync(bun, ['.claude/skills/verify/rpc.ts', ...pairing], {
@@ -184,6 +195,30 @@ try {
   await turnOn(desktop.page).waitFor();
   result.off = await shoot(desktop.page, 'off');
   await desktop.page.screenshot({ path: join(evidence, 'page.png'), fullPage: true });
+  const approve = async (address) => {
+    const system = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
+    await system.goto(address);
+    await system.getByRole('link', { name: 'Approve' }).click();
+    return (await system.locator('body').innerText()).trim();
+  };
+  const signIn = async () => {
+    await turnOn(desktop.page).click();
+    await desktop.page.waitForFunction(() => window.__opened.length === 1);
+    return desktop.page.evaluate(() => window.__opened[0]);
+  };
+
+  refuseRegistration = true;
+  await approve(await signIn());
+  await section(desktop.page).getByText('Sign-in did not finish.').waitFor();
+  refuseRegistration = false;
+  await stopDaemon();
+  await startDaemon();
+  await desktop.page.reload();
+  await turnOn(desktop.page).waitFor();
+  await desktop.page.waitForTimeout(5000);
+  result.afterFailedSignIn = await shoot(desktop.page, 'after-failed-sign-in');
+  assert.equal(await section(desktop.page).getByRole('status').innerText(), 'Off');
+  assert.equal(await turnOn(desktop.page).count(), 1);
 
   const web = await open(base, false);
   const [tab] = await Promise.all([web.context.waitForEvent('page'), turnOn(web.page).click()]);
@@ -191,18 +226,14 @@ try {
   result.browser = { tabs: web.extra.length };
   await web.context.close();
 
-  await turnOn(desktop.page).click();
-  await desktop.page.waitForFunction(() => window.__opened.length === 1);
+  const address = await signIn();
   await section(desktop.page).getByRole('link', { name: 'Open the sign-in page' }).waitFor();
   result.waiting = await shoot(desktop.page, 'waiting');
   const opened = await desktop.page.evaluate(() => window.__opened);
   result.desktop = { windows: desktop.extra.length, openedInSystemBrowser: opened.length };
   assert.equal(desktop.extra.length, 0);
 
-  const system = await (await browser.newContext({ ignoreHTTPSErrors: true })).newPage();
-  await system.goto(opened[0]);
-  await system.getByRole('link', { name: 'Approve' }).click();
-  result.callback = (await system.locator('body').innerText()).trim();
+  result.callback = await approve(address);
   const on = () => section(desktop.page).getByRole('status').filter({ hasText: /^On$/ });
   await on().waitFor();
   await desktop.page.waitForTimeout(5000);
@@ -217,8 +248,7 @@ try {
   console.log(JSON.stringify(result, null, 2));
 } finally {
   await browser?.close();
-  daemon.kill('SIGTERM');
-  await closed;
+  if (daemon) await stopDaemon();
   writeFileSync(join(evidence, 'daemon.log'), Buffer.concat(log));
   relay.closeAllConnections();
   relay.close();
