@@ -25,7 +25,7 @@ import { SpaceRepository } from '../storage/space-repository.ts';
 import { TASK_SLOT_STATUSES, availableTaskSlots } from '../tasks/capacity.ts';
 import { orderWork } from '../../../daemon/src/lib/work-queue/order.ts';
 import { selectOrphanedInProgressTasks } from '../tasks/orphaned-task-recovery.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import { PendingCompletionSupersededError } from '../tasks/pending-completion-guard.ts';
 import type {
   CreateNodeExecutionParams,
@@ -87,7 +87,7 @@ import {
   type QueueHealthGauges,
   type QueueHealthSnapshot,
 } from '../external-events/queue-health-metrics.ts';
-import { TopicTrie } from '../../../daemon/src/lib/external-events/topic-trie.ts';
+import { TopicTrie } from '../external-events/topic-trie.ts';
 import { validateGlobPattern } from '../../../daemon/src/lib/external-events/topic-validator.ts';
 import type {
   ExternalEvent,

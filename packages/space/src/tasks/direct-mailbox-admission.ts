@@ -1,6 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
 import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
 import { mailboxEntryExpired, type MailboxEntry } from '../../../daemon/src/lib/mailbox/entry.ts';

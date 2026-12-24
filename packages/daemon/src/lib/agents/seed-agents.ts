@@ -5,14 +5,6 @@ import {
   REVIEWER_SYSTEM_CONTRACT,
 } from '@hyperneo/prompts';
 
-export const SUB_SESSION_FEATURES = {
-  rewind: false,
-  worktree: false,
-  coordinator: false,
-  archive: false,
-  sessionInfo: false,
-} as const;
-
 const PERMISSIVE_TOOLS: string[] = [];
 
 const SWE_TOOLS = PERMISSIVE_TOOLS;

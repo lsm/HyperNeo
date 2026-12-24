@@ -1,4 +1,4 @@
-import type { Database } from '../sqlite-compat.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 
 export interface DirectTaskAttempt {
   id: string;

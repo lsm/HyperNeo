@@ -163,7 +163,7 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
   });
 
   it('sets the Space session port on the database', () => {
-    expect(db.spaceSessions?.taskForSession({ id: 'none', context: {} } as Session)).toBeNull();
+    expect(db.spaceSessions?.workflowRunIdForSession('none')).toBeUndefined();
   });
 
   function seedWatchedAgent(): Fixture {

@@ -1,5 +1,5 @@
 import type { CreateMetricSnapshotParams, EvidenceRef, EvolutionScope } from '@hyperneo/shared';
-import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
+import type { EvolutionRepository } from '../storage/evolution-repository.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import type { SpaceRepository } from '../storage/space-repository.ts';

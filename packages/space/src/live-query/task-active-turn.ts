@@ -1,4 +1,4 @@
-import { sdkMessageBodyAt } from '../../../storage/repositories/sdk-message-body-read.ts';
+import { sdkMessageBodyAt } from '../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
 import { spaceTaskFlagRowsBaseCte } from './task-message-window.ts';
 import { HOOK_SUBTYPE_NAMES, HOOK_SUBTYPES } from './task-delivery.ts';
 

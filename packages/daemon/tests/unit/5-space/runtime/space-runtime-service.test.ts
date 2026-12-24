@@ -48,7 +48,7 @@ import { createAgentSubscriptionOperations } from '../../../../../space/src/exte
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
 import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runtime-service.ts';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';

@@ -11,10 +11,13 @@ import type { SpaceRuntimeService } from './runtime/space-runtime-service.ts';
 import type { SpaceWorktreeManager } from './workspaces/worktree-manager.ts';
 import { JobQueueRepository } from '../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { JobQueueProcessor } from '../../daemon/src/storage/job-queue-processor.ts';
+import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../../daemon/src/lib/job-queue-constants.ts';
+import { MEMORY_CONSOLIDATION, TASK_SCHEDULE_FIRE } from './job-queue-constants.ts';
+import type { AgentMemoryRepository } from './storage/agent-memory-repository.ts';
 import {
-  LONG_HORIZON_AGENT_REMINDER_FIRE,
-  TASK_SCHEDULE_FIRE,
-} from '../../daemon/src/lib/job-queue-constants.ts';
+  createMemoryConsolidationHandler,
+  enqueueMemoryConsolidationIfMissing,
+} from './job-handlers/memory-consolidation.handler.ts';
 import { handleTaskScheduleFire } from './job-handlers/task-schedule-fire.handler.ts';
 import {
   backfillLongHorizonAgentReminderNextRunAt,
@@ -55,6 +58,7 @@ interface SpaceDaemonExtensionDeps {
   logError: (...args: unknown[]) => void;
   sessionManager: Pick<SessionManager, 'getOperationRegistry'>;
   taskAgentManager: TaskAgentManager;
+  agentMemoryRepo: AgentMemoryRepository;
 }
 
 export function createSpaceDaemonExtension({
@@ -75,12 +79,20 @@ export function createSpaceDaemonExtension({
   logError,
   sessionManager,
   taskAgentManager,
+  agentMemoryRepo,
 }: SpaceDaemonExtensionDeps): DaemonExtension {
   let reaperTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityWatchdogTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityScan: Promise<void> | null = null;
   let inactivityShutdownStarted = false;
   const start = async () => {
+    jobProcessor.register(
+      MEMORY_CONSOLIDATION,
+      createMemoryConsolidationHandler(agentMemoryRepo, jobQueue)
+    );
+    await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
+    logInfo('[Daemon] Ensured initial memory_consolidation job');
+
     const taskScheduleRepo = new TaskScheduleRepository(db.getDatabase());
     const taskScheduleSpaceRepo = new SpaceRepository(db.getDatabase());
     const taskScheduleTaskRepo = new SpaceTaskRepository(db.getDatabase(), reactiveDb);

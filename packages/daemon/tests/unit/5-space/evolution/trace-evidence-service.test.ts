@@ -3,7 +3,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import type { EvidenceRef } from '@hyperneo/shared';
 import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-service';
 import { EvolutionTraceEvidenceService } from '../../../../../space/src/evolution/trace-evidence-service';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';

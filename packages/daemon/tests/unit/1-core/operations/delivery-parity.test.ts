@@ -7,7 +7,7 @@ import { createDaemonOperationCatalog } from '../../../../src/lib/operations/cat
 import { createOperationMcpServer } from '../../../../src/lib/operations/mcp-server';
 import { setupOperationHandlers } from '../../../../src/lib/rpc-handlers/operation-handlers';
 import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
-import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
+import { listTaskCores } from '../../../../../space/src/storage/list-tasks';
 import { editStandaloneTaskWithDependencies } from '../../../../../space/src/storage/set-task-dependencies';
 import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { transitionStandaloneTask } from '../../../../../space/src/storage/transition-task';

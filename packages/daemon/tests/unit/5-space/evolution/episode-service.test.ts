@@ -8,7 +8,7 @@ import {
 } from '../../../../../space/src/evolution/episode-service';
 import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-service';
 import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-service';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
 import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';

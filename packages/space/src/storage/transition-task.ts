@@ -7,7 +7,7 @@ import {
 } from '../tasks/standalone-lifecycle.ts';
 import { defineDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { decodeTaskCoreRow } from '../../../daemon/src/storage/tasks/task-row.ts';
+import { decodeTaskCoreRow } from './task-row.ts';
 
 type Rejection = Extract<ReturnType<typeof planStandaloneTaskTransition>, string>;
 export interface TransitionStandaloneTaskInput extends StandaloneTaskTransitionInput {

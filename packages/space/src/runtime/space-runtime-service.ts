@@ -13,9 +13,9 @@ import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import type { ActorRef, MessageRecord } from '../../../messaging/src/types.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import type { AuthoredCapabilityContribution } from '../../../daemon/src/lib/briefings/contribution.ts';
-import type { AgentMemoryRepository } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
+import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
 import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
@@ -74,7 +74,7 @@ import { createDefaultSessionResolutionDeps } from './session-resolution-deps.ts
 import type { SessionResolutionDeps } from '../session-resolution/deps.ts';
 import { ensureSession } from '../session-resolution/ensure-session.ts';
 import { resolveAgentDeliverySession } from '../session-resolution/resolve-agent-delivery-session.ts';
-import type { ResolveAgentRecordDeps } from '../../../daemon/src/lib/session-resolution/resolve-agent-record.ts';
+import type { ResolveAgentRecordDeps } from '../session-resolution/resolve-agent-record.ts';
 import type {
   EnsureSessionOutcome,
   SessionTarget,
@@ -100,7 +100,7 @@ import {
   type EnsureAgentSessionOutcome,
   isAgentTargetLifecycleEligible,
   runEnsureAgentSession,
-} from '../../../daemon/src/lib/session/ensure-agent-session.ts';
+} from '../session-resolution/ensure-agent-session.ts';
 import type { SelectWorkflowWithLlm } from '../workflows/llm-workflow-selector.ts';
 import { selectWorkflowWithLlmDefault } from '../workflows/llm-workflow-selector.ts';
 import type { PostApprovalRouteResult } from '../workflows/post-approval-router.ts';

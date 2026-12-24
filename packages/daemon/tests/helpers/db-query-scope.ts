@@ -1,4 +1,4 @@
-import { type DbScopeType, getScopeConfig } from '../../src/lib/db-query/scope-config.ts';
+import { type DbScopeType, getScopeConfig } from '../../../space/src/db-query/scope-config.ts';
 
 export const EXCLUDED_TABLE_NAMES: string[] = [
   'pack_coding_todos',

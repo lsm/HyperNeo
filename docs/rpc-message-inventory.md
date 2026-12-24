@@ -16,7 +16,7 @@ Sources of truth (all paths relative to repo root):
 
 - Protocol: `packages/shared/src/message-hub/protocol.ts`, `types.ts`, `message-hub.ts`
 - Handlers: `packages/daemon/src/lib/rpc-handlers/` (36 of 39 files carry registrations — only `activity-preview.ts`, `provider-mutation-lock.ts`, and `voice-credential-lock.ts` have none; `index.ts` itself registers 4), `packages/daemon/src/lib/state-projection-service.ts`, `packages/daemon/src/lib/external-events/github/github-event-extension.ts`
-- Event emission: `messageHub.event(...)` call sites in `packages/daemon/src/` plus the internal-bus→client bridge `packages/daemon/src/lib/client-event-bridge.ts`
+- Event emission: `messageHub.event(...)` call sites in `packages/daemon/src/` plus the internal-bus→client bridge `packages/daemon/src/lib/client-event-bridge.ts` and the Space mappings it is given, `packages/space/src/client-events.ts`
 - LiveQuery: `packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts`
 - Client call sites: `hub.request(...)` / `callIfConnected(...)` across `packages/web/src/` (re-scanned 2026-09-10 against the post-cleanup surface, production code only: 222 distinct literal method strings plus the constant-indirected and dynamic sites listed in §7)
 
@@ -120,6 +120,8 @@ Only the four `StateProjectionService` broadcasts (and its own delta path) carry
 | `state.sdkMessages.delta` | `SDKMessagesUpdate` (`added?: ChatMessage[]`, timestamp) with **optional** `version`: versioned by `StateProjectionService` (:486, its own counter) and by 5 of the 6 `sdk-message-handler.ts` sites (independent `sdkMessageDeltaVersion` counter); unversioned at sdk-message-handler.ts:543, query-runner.ts:2428, query-lifecycle-manager.ts:433, acp-query-runner.ts:1816, session-handlers.ts:1130/1140 | `session:${id}` | :486; sdk-message-handler.ts (6 sites), query-runner.ts:2428, query-lifecycle-manager.ts:433, acp-query-runner.ts:1816, session-handlers.ts:1130/1140 | state.ts:74 (delta channel) |
 
 ### 4.3 ClientEventBridge (internal bus → client, `client-event-bridge.ts`)
+
+The `space*` rows come from `packages/space/src/client-events.ts` and exist only when Space is on.
 
 | event | payload | channel | web consumers |
 |---|---|---|---|

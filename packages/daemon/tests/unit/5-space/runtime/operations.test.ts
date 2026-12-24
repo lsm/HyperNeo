@@ -6,7 +6,7 @@ import type { CallContext } from '@hyperneo/shared';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import type { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';

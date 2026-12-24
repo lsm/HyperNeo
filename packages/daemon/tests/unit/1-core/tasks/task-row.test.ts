@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { decodeTaskCoreRow } from '../../../../src/storage/tasks/task-row';
+import { decodeTaskCoreRow } from '../../../../../space/src/storage/task-row';
 
 const row = { id: 'task', title: 'Work', status: 'open', priority: 'normal', created_at: 10 };
 

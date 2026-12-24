@@ -1,10 +1,11 @@
 import type { Space } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
+import { admitSpaceStage } from '../../../daemon/src/lib/session/admit-space-stage.ts';
 import {
   type AgentRecordResolution,
   type ResolveAgentRecordDeps,
   resolveAgentRecord,
-} from '../session-resolution/resolve-agent-record.ts';
+} from './resolve-agent-record.ts';
 
 export interface EnsuredSession {
   getSessionData(): { status: string };
@@ -21,14 +22,6 @@ export interface EnsureAgentSessionDeps {
 
 function readSpaceStage(deps: EnsureAgentSessionDeps, spaceId: string): Promise<Space | null> {
   return deps.getSpace(spaceId);
-}
-
-export function admitSpaceStage(
-  space: Space | null
-): { value: Space } | { reason: 'space_inactive' } {
-  return !space || space.paused || space.stopped || space.status === 'archived'
-    ? { reason: 'space_inactive' }
-    : { value: space };
 }
 
 function classifyAgentStage(

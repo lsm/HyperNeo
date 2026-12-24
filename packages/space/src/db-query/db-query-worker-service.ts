@@ -1,11 +1,11 @@
 import { runtimeWorkerUrl } from '../../../daemon/src/lib/runtime-worker-url.ts';
 import { generateUUID } from '@hyperneo/shared';
-import type { DbScopeType } from '../../../daemon/src/lib/db-query/scope-config.ts';
+import type { DbScopeType } from './scope-config.ts';
 import {
   ScopedCopyBudgetExceededError,
   type ScopedDbQuery,
   type ScopedDbQueryResult,
-} from '../../../daemon/src/lib/db-query/scoped-query.ts';
+} from './scoped-query.ts';
 
 const DEFAULT_DB_QUERY_TIMEOUT_MS = 10_000;
 
@@ -38,8 +38,8 @@ function workerError(error: string | { code?: string; message: string }): Error 
 function createDbQueryWorker(): Worker {
   return new Worker(
     runtimeWorkerUrl(
-      '../../../daemon/src/lib/db-query/db-query-worker.ts',
-      './daemon/src/lib/db-query/db-query-worker.ts',
+      './db-query-worker.ts',
+      './space/src/db-query/db-query-worker.ts',
       import.meta.url
     ).toString(),
     {

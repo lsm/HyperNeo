@@ -25,11 +25,11 @@ import type {
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
+import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
 import {
-  getLongHorizonAgentTemplate,
   isRelocationMarkerLabel,
   RELOCATED_FROM_LABEL_PREFIX,
-} from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+} from '../agents/template-lifecycle.ts';
 import {
   publishSpaceAgentV2Mirror,
   publishUnifiedAgentCreated,

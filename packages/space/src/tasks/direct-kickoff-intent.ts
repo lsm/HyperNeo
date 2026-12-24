@@ -3,7 +3,7 @@ import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+} from '../storage/direct-task-execution-repository.ts';
 import { canonicalJson } from '../../../daemon/src/lib/agent/prompt-comparison.ts';
 import {
   createMailboxEntry,

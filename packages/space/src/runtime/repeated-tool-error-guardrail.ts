@@ -1,5 +1,5 @@
 import type { SpaceTask } from '@hyperneo/shared';
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   buildRecoveryMessage,
   buildRepeatedToolErrorEvidence,

@@ -1,7 +1,7 @@
 import { jobEnqueueWrites } from '../../storage/repositories/job-enqueue-writes.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { AgentMemoryEmbedder } from '../../storage/repositories/agent-memory-repository.ts';
+import type { AgentMemoryEmbedder } from '../../storage/repositories/agent-memory-transformers.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { Database } from '../../storage/index.ts';
 import { turnVectorWrites } from '../../storage/turn-vectors.ts';

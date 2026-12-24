@@ -3,7 +3,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import { StaleTaskGuardError, type SpaceTaskManager } from './task-manager.ts';

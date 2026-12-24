@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { ListTasksInput, TaskListPage } from '../../../daemon/src/storage/tasks/list-tasks.ts';
+import type { ListTasksInput, TaskListPage } from '../storage/list-tasks.ts';
 import {
   defineOperation,
   type OperationCaller,

@@ -7,7 +7,7 @@ import { JobQueueRepository } from '../../../../src/storage/repositories/job-que
 import { MESSAGE_DELIVERY } from '../../../../src/lib/job-queue-constants';
 import { buildSyntheticExternalEventMessage } from '../../../../src/lib/external-events/deferred-event-digest';
 import type { ExternalEventPublishedPayload } from '../../../../src/lib/external-events/external-event-service';
-import type { DeliveryFailure } from '../../../../src/lib/external-events/types';
+import type { DeliveryFailure } from '../../../../../space/src/external-events/delivery-types';
 import type { ExternalEventTaskDecision } from '../../../../../space/src/external-events/admission-gates';
 import {
   buildImmediateEventMessageUuid,

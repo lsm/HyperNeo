@@ -1,6 +1,6 @@
 import type { SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { ListTasksInput, TaskListPage } from '../../../daemon/src/storage/tasks/list-tasks.ts';
+import type { ListTasksInput, TaskListPage } from '../storage/list-tasks.ts';
 
 export interface SpaceTaskBatchReader {
   getTasksByIds: (ids: string[]) => SpaceTask[];

@@ -1,4 +1,4 @@
-import { getScopeConfig } from '../packages/daemon/src/lib/db-query/scope-config';
+import { getScopeConfig } from '../packages/space/src/db-query/scope-config';
 import {
   getAccessibleTableNames,
   getExcludedTableNames,

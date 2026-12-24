@@ -1,7 +1,6 @@
-import { sdkMessageBodyAt } from '../../../storage/repositories/sdk-message-body-read.ts';
-import { capSdkMessage } from '../../rpc-handlers/message-output-cap.ts';
+import { sdkMessageBodyAt } from '../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
+import { capSdkMessage } from '../../../daemon/src/lib/rpc-handlers/message-output-cap.ts';
 import {
-  activeDeliveryJobsCtes,
   ACTIVE_DELIVERY_RETRYING_CTE_SQL,
   deliveryStateCase,
   NODE_EXECUTION_RELEVANCE_ORDER,
@@ -9,6 +8,7 @@ import {
   TASK_AGENT_SESSION_PREDICATE,
   WORKER_SHUTDOWN_TAIL_FILTER_SQL,
 } from './task-delivery.ts';
+import { activeDeliveryJobsCtes } from '../../../daemon/src/lib/live-query/queries/delivery-jobs.ts';
 
 export const DEBOUNCE_SPACE_TASK_FEEDS_MS = 250;
 

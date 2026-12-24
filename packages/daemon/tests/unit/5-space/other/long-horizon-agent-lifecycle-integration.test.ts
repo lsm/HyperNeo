@@ -6,7 +6,7 @@ import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-
 import {
   GOAL_AUTOMATION_EXECUTE,
   TASK_SCHEDULE_FIRE,
-} from '../../../../src/lib/job-queue-constants';
+} from '../../../../../space/src/job-queue-constants';
 import { handleGoalAutomationExecute } from '../../../../../space/src/job-handlers/goal-automation-execute.handler.ts';
 import { handleTaskScheduleFire } from '../../../../../space/src/job-handlers/task-schedule-fire.handler.ts';
 import { GoalAutomationService } from '../../../../../space/src/goals/automation-service';
@@ -15,7 +15,7 @@ import { getLongHorizonAgentTemplate } from '../../../../src/lib/agents/long-hor
 import { syncGoalAutomationSelfNagScheduleForScope } from '../../../../../space/src/goals/automation-schedule-sync.ts';
 import { GoalAutomationCursorRepository } from '../../../../../space/src/storage/goal-automation-cursor-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';

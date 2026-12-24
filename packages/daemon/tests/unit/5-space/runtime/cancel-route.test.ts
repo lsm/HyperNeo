@@ -6,7 +6,7 @@ import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../../src/storage/repositories/direct-task-execution-repository';
+} from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   resolveCancellationRoute,
   supersedeReservedAttempt,

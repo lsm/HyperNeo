@@ -1,6 +1,7 @@
 import { Database } from 'bun:sqlite';
 import { LiveQueryEngine } from '../../src/storage/live-query';
 import { setupLiveQueryHandlers } from '../../src/lib/rpc-handlers/live-query-handlers';
+import { SPACE_LIVE_QUERIES } from '../../../space/src/live-query/registry';
 import { BACKGROUND_TASK_METADATA_SQL } from '../../src/lib/rpc-handlers/live-query-handlers';
 import { createSessionCounters } from '../../src/storage/schema/session-counters';
 import type { TableChangeScope } from '../../src/storage/reactive-database';
@@ -155,7 +156,14 @@ async function main() {
   const stubReactive = createStubReactive();
   const engine = new LiveQueryEngine(db as never, stubReactive as never);
   const hub = createStubMessageHub();
-  setupLiveQueryHandlers(hub as never, engine, db as never);
+  setupLiveQueryHandlers(
+    hub as never,
+    engine,
+    db as never,
+    undefined,
+    undefined,
+    SPACE_LIVE_QUERIES
+  );
 
   const engineInternals = engine as unknown as {
     runQuery: (...args: unknown[]) => unknown;

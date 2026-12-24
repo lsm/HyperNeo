@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { Logger } from '../../../../src/lib/logger';
 import type { SpaceTask } from '@hyperneo/shared';
-import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import type { DirectTaskAttempt } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   planDependentSettlement,
   settleTaskDependents,

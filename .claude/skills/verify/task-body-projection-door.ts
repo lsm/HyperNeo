@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
-import { DEBOUNCE_SPACE_TASK_FEEDS_MS } from '../../../packages/daemon/src/lib/live-query/queries/task-messages.ts';
+import { DEBOUNCE_SPACE_TASK_FEEDS_MS } from '../../../packages/space/src/live-query/task-messages.ts';
 
 const [portText, runText] = process.argv.slice(2);
 const port = Number(portText);

@@ -2,7 +2,7 @@ import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message
 import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import { classifyReportableTerminal } from '../../../../../space/src/goals/reportable-terminal-gates.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../../space/src/tasks/capacity.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';

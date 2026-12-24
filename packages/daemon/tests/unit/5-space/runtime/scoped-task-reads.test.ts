@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import type { ListTasksInput, TaskListPage } from '../../../../src/storage/tasks/list-tasks';
+import type { ListTasksInput, TaskListPage } from '../../../../../space/src/storage/list-tasks';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';

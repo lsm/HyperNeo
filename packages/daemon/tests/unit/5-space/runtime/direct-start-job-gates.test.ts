@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpaceTask } from '@hyperneo/shared';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
-import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import type { DirectTaskAttempt } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   decideStartFollowUp,
   decideStartRequeue,
@@ -10,7 +10,7 @@ import {
   requireStartNotFinished,
 } from '../../../../../space/src/tasks/direct-start-jobs';
 import { directTaskStartIdentity } from '../../../../../space/src/tasks/start-direct-task';
-import { DIRECT_TASK_PARK_BUDGET } from '../../../../src/lib/job-handlers/park-budget';
+import { DIRECT_TASK_PARK_BUDGET } from '../../../../../space/src/tasks/direct-park-budget.ts';
 
 const input = { taskId: 't1', requestKey: 'k' };
 const attemptId = directTaskStartIdentity(input).attemptId;

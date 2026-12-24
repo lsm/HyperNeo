@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
-import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import type { DirectTaskAttempt } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   classifyStopTarget,
   requireStopProofRecorded,

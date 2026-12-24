@@ -1,16 +1,19 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
+import { McpAuditLogReads } from '../../../../../space/src/audit/audit-log-reads';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('McpAuditLogRepository', () => {
   let db: Database;
   let repo: McpAuditLogRepository;
+  let reads: McpAuditLogReads;
 
   beforeEach(() => {
     db = new Database(':memory:');
     createSpaceTables(db);
     repo = new McpAuditLogRepository(db as any);
+    reads = new McpAuditLogReads(db as any);
   });
 
   afterEach(() => {
@@ -82,7 +85,7 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-b' });
 
-      const results = repo.listBySpace('space-a');
+      const results = reads.listBySpace('space-a');
       expect(results).toHaveLength(2);
       const toolNames = results.map((e) => e.toolName);
       expect(toolNames).toContain('t1');
@@ -90,7 +93,7 @@ describe('McpAuditLogRepository', () => {
     });
 
     it('returns empty array when no entries match', () => {
-      const results = repo.listBySpace('nonexistent');
+      const results = reads.listBySpace('nonexistent');
       expect(results).toEqual([]);
     });
 
@@ -99,13 +102,13 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-a' });
 
-      const all = repo.listBySpace('space-a');
+      const all = reads.listBySpace('space-a');
       expect(all).toHaveLength(3);
 
-      const page1 = repo.listBySpace('space-a', 2, 0);
+      const page1 = reads.listBySpace('space-a', 2, 0);
       expect(page1).toHaveLength(2);
 
-      const page2 = repo.listBySpace('space-a', 2, 2);
+      const page2 = reads.listBySpace('space-a', 2, 2);
       expect(page2).toHaveLength(1);
     });
   });
@@ -116,7 +119,7 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', taskId: 'task-a' });
       repo.createEntry({ toolName: 't3', taskId: 'task-b' });
 
-      const results = repo.listByTask('task-a');
+      const results = reads.listByTask('task-a');
       expect(results).toHaveLength(2);
       const toolNames = results.map((e) => e.toolName);
       expect(toolNames).toContain('t1');
@@ -124,7 +127,7 @@ describe('McpAuditLogRepository', () => {
     });
 
     it('returns empty array when no entries match', () => {
-      const results = repo.listByTask('nonexistent');
+      const results = reads.listByTask('nonexistent');
       expect(results).toEqual([]);
     });
 
@@ -133,13 +136,13 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', taskId: 'task-a' });
       repo.createEntry({ toolName: 't3', taskId: 'task-a' });
 
-      const all = repo.listByTask('task-a');
+      const all = reads.listByTask('task-a');
       expect(all).toHaveLength(3);
 
-      const page1 = repo.listByTask('task-a', 2, 0);
+      const page1 = reads.listByTask('task-a', 2, 0);
       expect(page1).toHaveLength(2);
 
-      const page2 = repo.listByTask('task-a', 2, 2);
+      const page2 = reads.listByTask('task-a', 2, 2);
       expect(page2).toHaveLength(1);
     });
   });
@@ -150,7 +153,7 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', sessionId: 'sess-a' });
       repo.createEntry({ toolName: 't3', sessionId: 'sess-b' });
 
-      const results = repo.listBySession('sess-a');
+      const results = reads.listBySession('sess-a');
       expect(results).toHaveLength(2);
       const toolNames = results.map((e) => e.toolName);
       expect(toolNames).toContain('t1');
@@ -158,7 +161,7 @@ describe('McpAuditLogRepository', () => {
     });
 
     it('returns empty array when no entries match', () => {
-      const results = repo.listBySession('nonexistent');
+      const results = reads.listBySession('nonexistent');
       expect(results).toEqual([]);
     });
 
@@ -167,13 +170,13 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', sessionId: 'sess-a' });
       repo.createEntry({ toolName: 't3', sessionId: 'sess-a' });
 
-      const all = repo.listBySession('sess-a');
+      const all = reads.listBySession('sess-a');
       expect(all).toHaveLength(3);
 
-      const page1 = repo.listBySession('sess-a', 2, 0);
+      const page1 = reads.listBySession('sess-a', 2, 0);
       expect(page1).toHaveLength(2);
 
-      const page2 = repo.listBySession('sess-a', 2, 2);
+      const page2 = reads.listBySession('sess-a', 2, 2);
       expect(page2).toHaveLength(1);
     });
   });
@@ -184,12 +187,12 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-b' });
 
-      expect(repo.countBySpace('space-a')).toBe(2);
-      expect(repo.countBySpace('space-b')).toBe(1);
+      expect(reads.countBySpace('space-a')).toBe(2);
+      expect(reads.countBySpace('space-b')).toBe(1);
     });
 
     it('returns 0 when no entries match', () => {
-      expect(repo.countBySpace('nonexistent')).toBe(0);
+      expect(reads.countBySpace('nonexistent')).toBe(0);
     });
   });
 
@@ -199,12 +202,12 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', taskId: 'task-a' });
       repo.createEntry({ toolName: 't3', taskId: 'task-b' });
 
-      expect(repo.countByTask('task-a')).toBe(2);
-      expect(repo.countByTask('task-b')).toBe(1);
+      expect(reads.countByTask('task-a')).toBe(2);
+      expect(reads.countByTask('task-b')).toBe(1);
     });
 
     it('returns 0 when no entries match', () => {
-      expect(repo.countByTask('nonexistent')).toBe(0);
+      expect(reads.countByTask('nonexistent')).toBe(0);
     });
   });
 
@@ -214,12 +217,12 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', sessionId: 'sess-a' });
       repo.createEntry({ toolName: 't3', sessionId: 'sess-b' });
 
-      expect(repo.countBySession('sess-a')).toBe(2);
-      expect(repo.countBySession('sess-b')).toBe(1);
+      expect(reads.countBySession('sess-a')).toBe(2);
+      expect(reads.countBySession('sess-b')).toBe(1);
     });
 
     it('returns 0 when no entries match', () => {
-      expect(repo.countBySession('nonexistent')).toBe(0);
+      expect(reads.countBySession('nonexistent')).toBe(0);
     });
   });
 
@@ -229,7 +232,7 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a', taskId: 'task-x' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-b', taskId: 'task-x' });
 
-      const results = repo.listByTaskAndSpace('task-x', 'space-a');
+      const results = reads.listByTaskAndSpace('task-x', 'space-a');
       expect(results).toHaveLength(2);
       expect(results.every((e) => e.spaceId === 'space-a')).toBe(true);
     });
@@ -241,7 +244,7 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a', sessionId: 'sess-x' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-b', sessionId: 'sess-x' });
 
-      const results = repo.listBySessionAndSpace('sess-x', 'space-a');
+      const results = reads.listBySessionAndSpace('sess-x', 'space-a');
       expect(results).toHaveLength(2);
       expect(results.every((e) => e.spaceId === 'space-a')).toBe(true);
     });
@@ -253,8 +256,8 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a', taskId: 'task-x' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-b', taskId: 'task-x' });
 
-      expect(repo.countByTaskAndSpace('task-x', 'space-a')).toBe(2);
-      expect(repo.countByTaskAndSpace('task-x', 'space-b')).toBe(1);
+      expect(reads.countByTaskAndSpace('task-x', 'space-a')).toBe(2);
+      expect(reads.countByTaskAndSpace('task-x', 'space-b')).toBe(1);
     });
   });
 
@@ -264,8 +267,8 @@ describe('McpAuditLogRepository', () => {
       repo.createEntry({ toolName: 't2', spaceId: 'space-a', sessionId: 'sess-x' });
       repo.createEntry({ toolName: 't3', spaceId: 'space-b', sessionId: 'sess-x' });
 
-      expect(repo.countBySessionAndSpace('sess-x', 'space-a')).toBe(2);
-      expect(repo.countBySessionAndSpace('sess-x', 'space-b')).toBe(1);
+      expect(reads.countBySessionAndSpace('sess-x', 'space-a')).toBe(2);
+      expect(reads.countBySessionAndSpace('sess-x', 'space-b')).toBe(1);
     });
   });
 });

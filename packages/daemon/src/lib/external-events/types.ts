@@ -21,16 +21,7 @@ export interface ExternalEvent {
 
 export type ExternalEventState = 'published' | 'delivered' | 'failed' | 'ignored';
 
-export const TERMINAL_EVENT_STATES: ReadonlySet<ExternalEventState> = new Set<ExternalEventState>([
-  'delivered',
-  'failed',
-  'ignored',
-]);
-
 export type ExternalEventDeliveryState = 'pending' | 'delivered' | 'failed';
-
-export const TERMINAL_DELIVERY_STATES: ReadonlySet<ExternalEventDeliveryState> =
-  new Set<ExternalEventDeliveryState>(['delivered', 'failed']);
 
 export interface ExternalEventRecord {
   event: ExternalEvent;
@@ -75,18 +66,6 @@ export interface StoreResult {
   event: ExternalEvent;
   duplicate: boolean;
   terminal: boolean;
-}
-
-export interface DeliveryTarget {
-  workflowRunId: string;
-  taskId: string;
-  nodeId: string;
-  agentName: string;
-}
-
-export interface DeliveryFailure {
-  terminal: boolean;
-  reason: string;
 }
 
 export interface ExternalEventExtensionConfig {

@@ -12,7 +12,7 @@ import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   activateDirectAttemptAtomically,
   requireDirectActivation,

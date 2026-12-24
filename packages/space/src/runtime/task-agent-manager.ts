@@ -98,7 +98,7 @@ export interface SubSessionMemberInfo {
   freshSessionOnly?: boolean;
 }
 
-import type { AgentMemoryRepository } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
+import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { WorkflowHookStateRepository } from '../storage/workflow-hook-state-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
@@ -108,13 +108,15 @@ import type { MailboxMessage } from '../../../daemon/src/lib/mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../../../daemon/src/lib/mailbox/handoff.ts';
 import { sanitizeAssistantUsageInSDKSessionFile } from '../../../daemon/src/lib/sdk-session-file-manager.ts';
 import {
-  buildExecutionBaseSessionId,
-  buildPostApprovalSessionId,
   hasRuntimeWorkerOperations,
   isWorkflowSubSessionIdentity,
+} from '../../../daemon/src/lib/session/sub-session-identity.ts';
+import {
+  buildExecutionBaseSessionId,
+  buildPostApprovalSessionId,
   sanitizeAgentNameForId,
   taskIdFromSubSessionIdentity,
-} from '../../../daemon/src/lib/session/sub-session-identity.ts';
+} from '../session-resolution/sub-session-ids.ts';
 import { buildWorkerDispatcherContractTools } from '../actions/worker-contract-tools.ts';
 import {
   buildCustomAgentTaskMessage,

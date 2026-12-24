@@ -3,7 +3,7 @@ import { Database } from '../../../src/storage/sqlite-compat';
 import { EvolutionScopeService } from '../../../../space/src/evolution/scope-service';
 import { EvolutionTraceEvidenceService } from '../../../../space/src/evolution/trace-evidence-service';
 import { SpaceTaskManager } from '../../../../space/src/tasks/task-manager';
-import { EvolutionRepository } from '../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../space/src/storage/evolution-repository';
 import { JobQueueRepository } from '../../../src/storage/repositories/job-queue-repository';
 import { SpaceGoalRepository } from '../../../../space/src/storage/space-goal-repository';
 import { SpaceRepository } from '../../../../space/src/storage/space-repository';

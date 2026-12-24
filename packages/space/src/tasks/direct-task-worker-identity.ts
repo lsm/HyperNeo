@@ -1,10 +1,10 @@
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { DirectTaskAttempt } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import type { DirectTaskAttempt } from '../storage/direct-task-execution-repository.ts';
 
 export interface DirectTaskWorkerLookups {
   getSession: (sessionId: string) => Session | null;

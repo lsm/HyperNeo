@@ -1,4 +1,4 @@
-import { RELOCATED_FROM_LABEL_PREFIX } from '../../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { RELOCATED_FROM_LABEL_PREFIX } from '../../agents/template-lifecycle.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 
 interface CollidingTemplate {

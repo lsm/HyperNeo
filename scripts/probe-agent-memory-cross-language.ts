@@ -13,7 +13,7 @@ const { runMigrations } = await import(`${daemon}/storage/schema/index.ts`);
 const { registerSchemaExtension } = await import(`${daemon}/storage/schema/extensions.ts`);
 const { SPACE_SCHEMA } = await import(`${daemon}/../../space/src/storage/schema/space-schema.ts`);
 const { AgentMemoryRepository } = await import(
-  `${daemon}/storage/repositories/agent-memory-repository.ts`
+  `${daemon}/../../space/src/storage/agent-memory-repository.ts`
 );
 const { MODEL_ID, TransformersAgentMemoryEmbedder } = await import(
   `${daemon}/storage/repositories/agent-memory-transformers.ts`

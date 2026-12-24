@@ -2,10 +2,8 @@ import { describe, test, expect, beforeEach, afterEach, spyOn } from 'bun:test';
 import { Logger } from '../../../src/lib/logger.ts';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 import { runMigrations } from '../../../src/storage/schema/index.ts';
-import {
-  AgentMemoryRepository,
-  type AgentMemoryEmbedder,
-} from '../../../src/storage/repositories/agent-memory-repository.ts';
+import { AgentMemoryRepository } from '../../../../space/src/storage/agent-memory-repository.ts';
+import { type AgentMemoryEmbedder } from '../../../src/storage/repositories/agent-memory-transformers.ts';
 
 let db: BunDatabase;
 let repo: AgentMemoryRepository;
