@@ -24,7 +24,7 @@ export interface NeoWorkSweep {
 
 export interface NeoAskWatch {
   readTurnedAsks(): Promise<TurnedAsk[]>;
-  implementationKinds(): ReadonlySet<string>;
+  implementationKinds(): ReadonlySet<string> | Promise<ReadonlySet<string>>;
   settleAsks(versions: Record<string, string>): Promise<void>;
   wakeStalledAsks(): Promise<void>;
   watchSessions(): Promise<unknown>;

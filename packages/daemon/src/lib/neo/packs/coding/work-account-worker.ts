@@ -120,6 +120,29 @@ export class CodingPrMeasurementRepository {
     ]);
   }
 
+  shipped(): string[] {
+    const opened = this.db
+      .prepare(
+        `SELECT t.id AS id, json_extract(p.value, '$.url') AS url
+           FROM neo_todos t
+           JOIN pack_coding_todo_prs r ON r.todo_id = t.id, json_each(r.prs_json) p
+          WHERE t.state = 'done' AND json_extract(t.check_json, '$.kind') = 'pr_merged'
+            AND json_extract(p.value, '$.createdAt') >= t.started_at`
+      )
+      .all() as { id: string; url: string }[];
+    const changed = this.db.prepare(
+      `SELECT 1 FROM pack_coding_pr_measurements
+        WHERE repo = ? AND number = ? AND merged = 1 AND json_extract(size_json, '$.files') > 0`
+    );
+    return opened.flatMap(({ id, url }) => {
+      const pr = parsePrUrl(url);
+      return pr &&
+        changed.get(codingCanonicalRepo(this.db, `${pr.owner}/${pr.repo}`), Number(pr.number))
+        ? [id]
+        : [];
+    });
+  }
+
   read(todos: readonly NeoTodo[]): [string, NeoTodoWorkAccount][] {
     const todoPrs = new CodingTodoPrRepository(this.db);
     const inputs = todos.flatMap((todo): AccountInput[] => {
@@ -197,7 +220,7 @@ export const codingPrMeasurementReads = defineRepositoryOp(
   'coding.prMeasurementReads',
   'read',
   CodingPrMeasurementRepository,
-  ['pending', 'reviewRecorded', 'read'] as const
+  ['pending', 'reviewRecorded', 'shipped', 'read'] as const
 );
 export const codingPrMeasurementWrites = defineRepositoryOp(
   'coding.prMeasurementWrites',

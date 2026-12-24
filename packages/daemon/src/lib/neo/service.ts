@@ -1,4 +1,4 @@
-import { neoImplementationKinds, neoTodoWorkRefusal } from './todo-work.ts';
+import { neoTodoWorkRefusal, readNeoImplementations } from './todo-work.ts';
 import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
@@ -2285,7 +2285,7 @@ export class NeoService {
             asks.push({ id, family: await this.todos.read('listFamilyTodos', id) });
           return asks;
         },
-        implementationKinds: () => neoImplementationKinds(this.installedPacks()),
+        implementationKinds: () => readNeoImplementations(this.installedPacks()),
         settleAsks: async (versions) => {
           const ids = Object.keys(versions);
           if (ids.length)

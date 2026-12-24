@@ -120,14 +120,19 @@ export function neoAskPlanGap(
     const kind = requiredImplementationKind(todo);
     if (kind) {
       if (kind === 'investigate' && noChangeNeeded.includes(todo.id)) continue;
+      const shippedItself = kind === 'investigate' && implementationKinds.has(`todo:${todo.id}`);
+      const ranAfter = (step: NeoTodo) =>
+        step.askId === askId &&
+        step.state === 'done' &&
+        (step.startedAt ?? 0) >= (todo.finishedAt ?? Infinity);
       const hasImplementation = family.some(
         (step) =>
           step.state !== 'removed' &&
-          (step.askId === askId || step.state === 'done') &&
-          step.dependsOn?.includes(todo.id) &&
+          (((step.askId === askId || step.state === 'done') && step.dependsOn?.includes(todo.id)) ||
+            ranAfter(step)) &&
           implementsChange(step, implementationKinds)
       );
-      if (hasImplementation) continue;
+      if (shippedItself || hasImplementation) continue;
       const next =
         kind === 'design'
           ? 'If the human decides to stop, settle the matter as dropped.'
