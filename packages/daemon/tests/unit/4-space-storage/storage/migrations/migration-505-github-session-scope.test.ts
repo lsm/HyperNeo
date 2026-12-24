@@ -6,7 +6,6 @@ import { createSpaceGitHubTables } from '../../../../../../space/src/storage/sch
 import { createGitHubSessionTables } from '../../../../../src/storage/schema/github-session-schema.ts';
 import { upsertGitHubWatchedRepo } from '../../../../../src/storage/repositories/github-watched-upsert-persist.ts';
 
-// The two tables as released migration 111 created them.
 function createLegacySpaceGitHubTables(db: Database): void {
   db.exec(`
 		CREATE TABLE IF NOT EXISTS space_github_watched_repos (

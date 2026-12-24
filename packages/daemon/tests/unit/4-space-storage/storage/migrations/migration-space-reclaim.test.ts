@@ -77,7 +77,6 @@ describe('migration space reclaim', () => {
         ORDER BY id
       `)
       .all() as MessageRow[];
-    // Stands in for the pages a table rewrite leaves free.
     db.exec(`
       CREATE TABLE rewrite_leftover AS SELECT sdk_message FROM sdk_messages;
       DROP TABLE rewrite_leftover;

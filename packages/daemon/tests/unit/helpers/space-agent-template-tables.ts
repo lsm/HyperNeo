@@ -1,6 +1,5 @@
 import type { Database as BunDatabase } from '../../../src/storage/sqlite-compat.ts';
 
-// The template tables as released migrations 226 and 227 left them, before 238.
 export function addSpaceAgentTemplateVersion(db: BunDatabase): void {
   if (!tableExists(db, 'space_agent_templates')) return;
   if (tableHasColumn(db, 'space_agent_templates', 'version')) return;

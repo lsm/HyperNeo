@@ -1,7 +1,7 @@
 import { describe, expect, test, beforeEach, afterEach } from 'bun:test';
 import { mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { Database as BunDatabase } from 'bun:sqlite';
+import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../../src/storage/schema';
 import {
   SESSION_COUNTERS_TABLE_SQL,
@@ -158,7 +158,7 @@ describe('session_counters: maintained total/archived counts', () => {
             insertSession(db, `${type}-${status}-${n}`, type, status, context);
       db.exec('UPDATE session_counters SET total_count = 99, archived_count = 99');
 
-      createTables(db as unknown as Parameters<typeof createTables>[0]);
+      createTables(db);
 
       expect(counters(db)).toEqual({ total: 14, archived: 7 });
       expectCounters(db);

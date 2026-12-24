@@ -9,7 +9,6 @@ import coreBaseline from '../../../packages/daemon/src/storage/schema/baseline-v
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-// The Space GitHub tables as released migration 111 created them.
 function createLegacySpaceGitHubTables(db: Database): void {
   db.exec(`
 		CREATE TABLE IF NOT EXISTS space_github_watched_repos (

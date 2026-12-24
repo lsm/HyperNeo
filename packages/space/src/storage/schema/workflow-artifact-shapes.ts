@@ -8,7 +8,6 @@ import {
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import { schemaTableExists } from '../../../../daemon/src/storage/schema/extensions.ts';
 
-// Runs at every start: old workflow run artifacts get the current shapes.
 export function migrateLegacyArtifactsToShapes(db: BunDatabase): void {
   if (!schemaTableExists(db, 'workflow_run_artifacts')) return;
 

@@ -9,7 +9,6 @@ export interface SchemaExtension {
   baseline?: { statements: readonly string[]; presentWhenTable: string };
   baselineEffect?(db: BunDatabase): void;
   migrations?: Readonly<Record<string, (db: BunDatabase) => void>>;
-  /** Runs at every start, before migration 238; it has no marker. */
   repair?(db: BunDatabase): void;
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
   workspaceSources?(db: BunDatabase): { path: string; label: string }[];

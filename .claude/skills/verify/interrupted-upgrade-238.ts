@@ -6,9 +6,6 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
-// Real daemon starts on three databases: a v0.41.0 upgrade that stopped right
-// after marker 238, and fresh ones with Space off and on. Prints table lists so
-// two checkouts can be compared.
 const run = resolve(process.argv.at(-1) ?? '');
 assert.equal(process.env.NODE_ENV, 'test');
 assert.equal(process.env.HOME, join(run, 'home'));
@@ -46,7 +43,6 @@ async function daemon(dbPath: string, space: boolean, use: (hub: MessageHub) => 
   let transport: WebSocketClientTransport | null = null;
   try {
     const end = Date.now() + 60_000;
-    // Any HTTP answer means the server is up; the web build is not needed here.
     while (!(await fetch(`http://127.0.0.1:${port}/`).then(() => true, () => false)) && !exited) {
       assert(Date.now() < end, `daemon did not start: ${log.slice(-1500)}`);
       await Bun.sleep(100);

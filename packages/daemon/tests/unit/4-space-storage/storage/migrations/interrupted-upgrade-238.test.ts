@@ -1,9 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
-// Every release with marker 238 ran 13–227, then 238, then 228–237. An upgrade
-// that stopped right after 238 passes the start check with 228–237 still waiting,
-// and the Space ones among them must still convert stored data once Space is on.
 const V041_SQL = readFileSync(
   new URL('./fixtures/schema-baseline/v0.41.0.sql', import.meta.url),
   'utf8'
@@ -71,7 +68,6 @@ async function openInterruptedUpgrade() {
   };
 }
 
-// 228 adds the template; 231, which waits with it, then clears the old link.
 const CONVERTED_SLOT = {
   agentId: '',
   name: 'reviewer',
