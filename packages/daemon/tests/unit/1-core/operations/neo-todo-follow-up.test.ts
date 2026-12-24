@@ -112,6 +112,61 @@ describe('neoAskPlanGap', () => {
   });
 });
 
+describe('findings already implemented without a direct dependency', () => {
+  const investigate = { ...draft, title: 'Review', named: { workKind: 'investigate' } };
+  const build = { ...draft, title: 'Build', named: { workKind: 'coding.write' } };
+  const gapOf = (h: ReturnType<typeof setup>) =>
+    neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), {
+      implementationKinds: h.store.implementationKinds(),
+    })?.todo.id ?? null;
+
+  test('a change that ran after the investigation finished clears it', () => {
+    const h = setup();
+    h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
+    const earlier = h.store.addTodo('todo-earlier', h.ask.id, { ...draft, title: 'Draft' }, 2);
+    const review = h.store.addTodo(
+      'todo-review',
+      h.ask.id,
+      { ...investigate, dependsOn: [earlier.id] },
+      3
+    );
+    h.store.updateTodo(review, { state: 'done', finishedAt: 10 }, 10);
+    const fix = h.store.addTodo('todo-fix', h.ask.id, { ...build, dependsOn: [earlier.id] }, 11);
+    h.store.updateTodo(fix, { state: 'doing', startedAt: 12 }, 12);
+    expect(gapOf(h)).toBe(review.id);
+    h.store.updateTodo(h.store.getTodo(fix.id)!, { state: 'done', finishedAt: 13 }, 13);
+    expect(gapOf(h)).toBeNull();
+  });
+
+  test('a change that started before the investigation finished does not', () => {
+    const h = setup();
+    h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
+    const review = h.store.addTodo('todo-review', h.ask.id, investigate, 3);
+    const other = h.store.addTodo('todo-other', h.ask.id, build, 4);
+    h.store.updateTodo(other, { state: 'done', startedAt: 5, finishedAt: 20 }, 20);
+    h.store.updateTodo(review, { state: 'done', finishedAt: 10 }, 21);
+    expect(gapOf(h)).toBe(review.id);
+  });
+
+  for (const [kind, gap] of [
+    ['pr_merged', null],
+    ['issue_closed', 'todo-review'],
+  ] as const) {
+    test(`an investigation checked by ${kind} ${gap ? 'still needs a change' : 'shipped it'}`, () => {
+      const h = setup();
+      h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
+      const review = h.store.addTodo(
+        'todo-review',
+        h.ask.id,
+        { ...investigate, check: { pack: 'coding', kind, params: {} } },
+        3
+      );
+      h.store.updateTodo(review, { state: 'done', finishedAt: 10 }, 10);
+      expect(gapOf(h)).toBe(gap);
+    });
+  }
+});
+
 describe('delivery scope of a merged plan with no steps', () => {
   const merged: NeoTodoJudgement = {
     state: 'done',
