@@ -1,3 +1,4 @@
+import { withoutCopiedClaudeToken } from '../copied-claude-token.ts';
 import { runtimeWorkerUrl } from '../runtime-worker-url.ts';
 import type { SpawnFn, SpawnOptions, SpawnSignal } from './types.ts';
 
@@ -128,7 +129,7 @@ export function createWorkerSpawn(): SpawnFn {
 
 function currentEnv(): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.env).flatMap(([name, value]) =>
+    Object.entries(withoutCopiedClaudeToken(process.env)).flatMap(([name, value]) =>
       value === undefined ? [] : [[name, value]]
     )
   );
