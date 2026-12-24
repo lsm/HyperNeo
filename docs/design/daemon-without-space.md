@@ -26,7 +26,7 @@ About 1,500 lines outside the schema folder stay, plus the old migrations inside
 | What stays | Why the daemon has it | Does the daemon need it? | Decision |
 |---|---|---|---|
 | GitHub settings | One watcher handles the daemon's own repositories and Space's | Watching: yes. Space's tables: no | The daemon owns the watcher, see below |
-| Migrations 13–238 and what they import | They run in one numbered list | No. They can never run | Delete, see below |
+| Migrations 13–227 and what they import | They run in one numbered list | No. Every supported database has finished them | Delete, see below |
 | Workflow version code (114 lines) | Migration 566 imports it | Only for Space rows | Move with the Space half of 566 |
 | Worker template list (237) | Starting a worker looks its template up in this list | Only `worker.desktop`. No daemon code asks for another one | Start the desktop worker from `lib/desktop/worker-profile.ts`, which already holds its prompt and tools. Move the list to Space |
 | Tool limits for a worker (21) | Used when the desktop worker starts | Yes | Keep, under `lib/tools` |
@@ -61,24 +61,33 @@ The session hooks cover what sessions already ask Space: which role a session ha
 
 ### Old databases keep upgrading
 
-#7209 made the daemon refuse any database older than migration 238 before it writes anything. Every supported database already has migrations 13–238 marked as done, so they never run. #7198 planned to delete them and stopped after 1–12.
+#7209 made the daemon refuse any database older than migration 238 before it writes anything. That check reads only the highest marker, and 238 is out of order: every release that has it runs 13–227, then 238, then 228–237. So marker 238 proves that 13–227 are done, but not 228–237.
+
+An upgrade that stopped right after 238 is therefore accepted with 228–237 still waiting. With Space off, the Space ones among them (228–231 and 233) keep waiting until Space is turned on. They change stored data: 228 turns each workflow step's old agent link into an agent template. Deleting them would leave that data unconverted.
+
+#7198 planned to delete 1–238 and stopped after 1–12. Delete only 13–227. Keep 228–238 in their current order, so waiting ones still run as they do today. The check at start does not change.
 
 - **Older than 238:** no change. The daemon still says to upgrade through v0.41.0–v0.44.x first.
-- **238 or newer:** no change. Deleting 13–238 deletes code that does not run.
+- **238 or newer:** no change. Deleting 13–227 deletes code that does not run, and anything still waiting from 228–237 runs as before.
 - **Two repair steps sit between those migrations without a number, so they run at every start.** The one for replaced messages stays in the daemon. The one for workflow artifacts moves to Space, because only Space has that table.
 - **Migration 566 is split in two,** as 420 and 444 already are. The daemon half updates sessions, settings, goals and todos. The Space half gets its own marker, `space_migration_566`, and runs when Space is on. Running it again on an upgraded database changes nothing: it turns old thinking names into new ones and leaves new names alone.
 - **Later migrations that mention Space tables stay as they are:** 410, 420, 444 and 505. They are released history.
 
 Each step that touches the schema must show that a fresh database, a v0.41.0 database and a current one end with the same tables as before, with Space on, off, and turned on later. Two existing tests already compare these, `schema-equivalence.test.ts` and `space-schema-extension.test.ts`; they stay and must keep passing.
 
+Step 2 first adds a test for the interrupted upgrade: a v0.41.0 database with marker 238 present, 228–237 missing, and a workflow step that 228 must convert. It opens the database with Space on, and with Space off and then on. With Space off, 228 stays unmarked and the step is untouched. Once Space is on, 228 is marked and the step has its template. The test must pass before and after the deletion.
+
 ## Steps
 
 Each step is one or more PRs from `dev` after #14659 has merged, and each builds and passes alone. A moved file changes only its import paths. Estimates leave out moved lines, which are given separately.
 
-1. **Add a check that stops new Space use.** It fails when daemon code imports Space or names a Space table. It starts with the files that still do, and that list may only shrink. The later steps empty it.
+1. **Add a check that stops new Space use.** It fails when daemon code imports Space or names a Space table. It has two lists of exceptions:
+   - Permanent, by file name: `space-module-loader.ts` may import Space, and the released migration files 232, 234, 237, 238, 410, 420, 444 and 505 may name Space tables. Neither may do the other, and nothing is added to this list.
+   - Temporary: every other file that still does either. This list may only shrink, and the later steps empty it.
+
    Estimate: 3 files, 90 lines, 60 test lines.
-2. **Delete migrations 13–238** and finish #7198: first the 13 in Space, then the daemon's, cut by number range. Four table-creation files (392 lines) and `slug.ts` (104) move to Space.
-   Estimate: 40 files, 12,800 lines, 26,000 test lines, nearly all removed. Another 16 test files also cover newer migrations and are trimmed.
+2. **Delete migrations 13–227** and close #7198, keeping 228–238: first the interrupted-upgrade test, then the 8 in Space, then the daemon's, cut by number range. Four table-creation files (392 lines) and `slug.ts` (104) move to Space.
+   Estimate: 29 files, 11,300 lines, 22,900 test lines, nearly all removed. Another 16 test files also cover newer migrations and are trimmed.
 3. **Split migration 566** and move the workflow version code and migration 265 (131 lines).
    Estimate: 7 files, 130 lines, 120 test lines.
 4. **Start the desktop worker from its own profile** and move the template list (237 lines moved).
@@ -89,7 +98,7 @@ Each step is one or more PRs from `dev` after #14659 has merged, and each builds
    Estimate: 26 files, 450 lines, 370 test lines.
 7. **Use one extension contract.** Two PRs: the session hooks, then the remaining interfaces and `app.ts`.
    Estimate: 18 files, 380 lines, 180 test lines.
-8. **Remove Space tables from general queries.** Two PRs: tool defaults; then search, session status and inventory. The list from step 1 is now empty, so delete it and keep the check.
+8. **Remove Space tables from general queries.** Two PRs: tool defaults; then search, session status and inventory. The temporary list from step 1 is now empty, so delete it. The check and its permanent exceptions stay.
    Estimate: 14 files, 320 lines, 240 test lines.
 
 Step 2 comes before 4, because the old migrations also use the template list. Step 7 comes after 5. The others can go in any order, with 8 last.
