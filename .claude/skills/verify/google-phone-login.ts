@@ -110,7 +110,8 @@ try {
     const before = exchanges;
     assert.equal((await complete('wrong')).reason, 'callback_refused');
     assert.equal(exchanges, before);
-    const done = await complete(callback.get('state')!);
+    const [done, retried] = await Promise.all([complete(callback.get('state')!), complete(callback.get('state')!)]);
+    assert.deepEqual(retried, done);
     assert.equal(done.state, 'complete', JSON.stringify(done));
     assert.deepEqual(await complete(callback.get('state')!), done);
     assert.equal(exchanges, before + 1);

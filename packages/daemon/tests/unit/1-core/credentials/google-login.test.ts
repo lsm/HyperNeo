@@ -165,8 +165,17 @@ test('a phone callback port is redeemed once without a listener on the daemon', 
   expect(calls).toBe(0);
   const answer = { code: 'synthetic-code', state: url.searchParams.get('state')! };
   const replies = await Promise.all([session.redeem(answer), session.redeem(answer)]);
-  expect(replies[0]).toMatchObject({ ok: true, accountId: 'synthetic-subject' });
-  expect(replies[1]).toBeNull();
+  for (const reply of replies)
+    expect(reply).toMatchObject({ ok: true, accountId: 'synthetic-subject' });
   expect((await session.result).ok).toBe(true);
   expect(calls).toBe(1);
+});
+
+test('a sign-in that ends during the exchange reports why it ended', async () => {
+  const { session, url } = await begin(30000, 45678);
+  const answer = { code: 'synthetic-code', state: url.searchParams.get('state')! };
+  const redeeming = session.redeem(answer);
+  session.cancel();
+  expect(await redeeming).toEqual({ ok: false, reason: 'cancelled' });
+  expect(await session.redeem(answer)).toEqual({ ok: false, reason: 'cancelled' });
 });
