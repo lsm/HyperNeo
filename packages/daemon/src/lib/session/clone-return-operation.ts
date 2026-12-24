@@ -8,7 +8,7 @@ import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { hashString32 } from '../runtime-hash.ts';
-import { admitSpaceStage } from './ensure-agent-session.ts';
+import { admitSpaceStage } from './admit-space-stage.ts';
 
 const ReturnInputSchema = z.object({ summary: z.string().min(1).max(20000) }).strict();
 

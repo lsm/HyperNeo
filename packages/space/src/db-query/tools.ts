@@ -3,16 +3,8 @@ import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { DbQueryWorkerService, DbQueryWorkerUnavailableError } from './db-query-worker-service.ts';
-import {
-  type DbScopeType,
-  type ScopeTableConfig,
-  getScopeConfig,
-} from '../../../daemon/src/lib/db-query/scope-config.ts';
-import {
-  DEFAULT_LIMIT,
-  MAX_LIMIT,
-  runScopedQuery,
-} from '../../../daemon/src/lib/db-query/scoped-query.ts';
+import { type DbScopeType, type ScopeTableConfig, getScopeConfig } from './scope-config.ts';
+import { DEFAULT_LIMIT, MAX_LIMIT, runScopedQuery } from './scoped-query.ts';
 
 export interface DbQueryToolsConfig {
   dbPath: string;

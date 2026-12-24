@@ -7,7 +7,7 @@ import type { Database } from '../../../daemon/src/storage/database.ts';
 import type {
   DirectTaskAttempt,
   DirectTaskExecutionRepository,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+} from '../storage/direct-task-execution-repository.ts';
 import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 
 export interface DirectSessionPreparationDependencies {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { TopicTrie } from '../../../../src/lib/external-events/topic-trie';
+import { TopicTrie } from '../../../../../space/src/external-events/topic-trie.ts';
 
 describe('TopicTrie', () => {
   test('matches exact and segment-local wildcard topic patterns', () => {

@@ -1,8 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import {
-  AgentMemoryRepository,
-  type AgentMemoryEmbedder,
-} from '../../../../src/storage/repositories/agent-memory-repository.ts';
+import { AgentMemoryRepository } from '../../../../../space/src/storage/agent-memory-repository.ts';
+import { type AgentMemoryEmbedder } from '../../../../src/storage/repositories/agent-memory-transformers.ts';
 import { DaemonInventoryRepository } from '../../../../src/storage/repositories/daemon-inventory-repository.ts';
 import {
   countGitHubSpacesWithPollingIntent,

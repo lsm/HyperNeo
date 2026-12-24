@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { runMigration248 } from '../../../../../space/src/storage/schema/m248-direct-task-execution';

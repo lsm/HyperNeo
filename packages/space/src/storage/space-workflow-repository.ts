@@ -22,10 +22,12 @@ import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { buildWorkflowIdentityPatch } from './workflow-identity-patch.ts';
 import {
   computeDefinitionVersion,
-  stableVersionTimestamp,
   verifyDefinitionVersion,
-  workflowWithCanonicalThinking,
 } from '../../../daemon/src/lib/workflows/definition-version.ts';
+import {
+  stableVersionTimestamp,
+  workflowWithCanonicalThinking,
+} from '../workflows/definition-version.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { workflowDeleteWrites, type WorkflowDeleteResult } from './workflow-delete-write.ts';

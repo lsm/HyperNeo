@@ -3,7 +3,6 @@ import { hyperneoAdapterReads } from '../repositories/hyperneo-adapter-reads.ts'
 import { hyperneoWorkDetailRead } from '../repositories/hyperneo-work-detail-read.ts';
 import { neoTurnTold, neoUnresolvedHumanInputs } from '../repositories/neo-turn-list-worker.ts';
 import { neoPlanCheckReads, neoPlanCheckWrites } from '../repositories/neo-plan-check-worker.ts';
-import { agentMemoryPageRead } from '../repositories/agent-memory-page-worker.ts';
 import { neoMemoryReads, neoMemoryWrites } from '../repositories/neo-memory-worker.ts';
 import { workerOwnershipWrites } from '../repositories/worker-ownership-write-worker.ts';
 import { workerOwnershipFacts } from '../repositories/worker-ownership-read-worker.ts';
@@ -270,7 +269,6 @@ import {
 } from '../repositories/sdk-message-repository.ts';
 import { sessionWrites } from '../repositories/session-repository.ts';
 import { sessionToolPreferenceReads } from '../repositories/session-tool-preference-read.ts';
-import { evolutionLogWrites } from '../repositories/evolution-repository.ts';
 import {
   deleteWorkFeedBatch,
   readWorkFeedOffsetsOp,
@@ -349,10 +347,6 @@ import {
 import { browserJoinWrites } from '../repositories/browser-join-write.ts';
 import { connectedDeviceReads } from '../repositories/connected-device-read.ts';
 import { pairingStateReads } from '../repositories/pairing-state-read.ts';
-import {
-  agentMemoryConsolidationWrites,
-  agentMemoryDuplicatePlans,
-} from '../repositories/agent-memory-repository.ts';
 import { neoFrontTargetsReads } from '../repositories/neo-front-targets-read.ts';
 import { neoHeldCardsReads } from '../repositories/neo-held-cards-read.ts';
 import { humanDeviceResetWrites } from '../repositories/human-device-reset-write.ts';
@@ -509,7 +503,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     sessionMcpListRead,
     appMcpRegistryRead,
     toolDefaultTransitions,
-    evolutionLogWrites,
     codingLedgerReads,
     codingLedgerWrites,
     codingPrMeasurementReads,
@@ -551,7 +544,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     readWorkActivityRows,
     markDesktopWorkers,
     neoPlanCheckReads,
-    agentMemoryPageRead,
     neoMemoryReads,
     neoMemoryWrites,
     neoPlanCheckWrites,
@@ -650,8 +642,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     browserJoinWrites,
     connectedDeviceReads,
     pairingStateReads,
-    agentMemoryConsolidationWrites,
-    agentMemoryDuplicatePlans,
     neoFrontTargetsReads,
     neoHeldCardsReads,
     neoIntakeLookupReads,

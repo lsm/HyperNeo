@@ -1,4 +1,4 @@
-import type { EnsureAgentSessionOutcome } from '../../../daemon/src/lib/session/ensure-agent-session.ts';
+import type { EnsureAgentSessionOutcome } from '../session-resolution/ensure-agent-session.ts';
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';

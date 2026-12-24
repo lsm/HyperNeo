@@ -1,4 +1,4 @@
-import type { TableChangeScope } from '../../../storage/reactive-database.ts';
+import type { TableChangeScope } from '../../../daemon/src/storage/reactive-database.ts';
 
 export const SPACE_WORKSPACES_BY_SPACE_SQL = `
 SELECT

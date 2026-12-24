@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { handleTaskScheduleFire } from '../../../../../space/src/job-handlers/task-schedule-fire.handler.ts';
-import { TASK_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
+import { TASK_SCHEDULE_FIRE } from '../../../../../space/src/job-queue-constants';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository';

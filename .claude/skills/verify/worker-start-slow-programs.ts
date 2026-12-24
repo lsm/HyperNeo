@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { discoverCredentials } from '../../../packages/daemon/src/lib/credential-discovery.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
@@ -27,9 +28,10 @@ for (const folder of [
 const fixture = fileURLToPath(
   new URL('../../../packages/daemon/tests/fixtures/claude-b1-cli.ts', import.meta.url)
 );
+const inherited = join(run, 'evidence/claude-tokens');
 writeFileSync(
   join(run, 'bin/claude'),
-  `#!/usr/bin/env bun\nawait import(${JSON.stringify(fixture)});\n`,
+  `#!/usr/bin/env bun\nimport { appendFileSync } from 'node:fs';\nappendFileSync(${JSON.stringify(inherited)}, (process.env.CLAUDE_CODE_OAUTH_TOKEN ?? 'none') + '\\n');\nawait import(${JSON.stringify(fixture)});\n`,
   { mode: 0o700 }
 );
 writeFileSync(
@@ -120,6 +122,15 @@ try {
   await hub.request('models.list', { forceRefresh: true });
   await new Promise((done) => setTimeout(done, 500));
 
+  mkdirSync(join(run, 'home/.claude'), { recursive: true });
+  writeFileSync(
+    join(run, 'home/.claude/.credentials.json'),
+    JSON.stringify({ claudeAiOauth: { accessToken: 'synthetic-copy' } })
+  );
+  discoverCredentials(join(run, 'home/.claude'), { platformName: 'linux' });
+  assert.equal(process.env.CLAUDE_CODE_OAUTH_TOKEN, 'synthetic-copy');
+  rmSync(inherited, { force: true });
+
   const worst: Record<string, number> = {};
   const start = async (name: string, held: string, input: Record<string, unknown>) => {
     writeFileSync(armed, held);
@@ -180,9 +191,11 @@ try {
     readFileSync(join(run, 'evidence/native-sessions.json'), 'utf8'),
     new RegExp(claude.id.slice('local_'.length))
   );
-  console.log(JSON.stringify({ startDelayMs: delayMs, worstBlockMs: worst }));
+  const claudeTokens = readFileSync(inherited, 'utf8').trim().split('\n');
+  console.log(JSON.stringify({ startDelayMs: delayMs, worstBlockMs: worst, claudeTokens }));
   for (const [name, ms] of Object.entries(worst))
     assert.ok(ms < 250, `${name} blocked the event loop for ${ms} ms`);
+  assert.deepEqual([...new Set(claudeTokens)], ['none'], 'claude inherited the copied login token');
 } finally {
   await transport.close();
   await app.cleanup();

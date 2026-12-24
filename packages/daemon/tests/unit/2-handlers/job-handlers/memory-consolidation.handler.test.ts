@@ -3,8 +3,8 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   createMemoryConsolidationHandler,
   enqueueMemoryConsolidationIfMissing,
-} from '../../../../src/lib/job-handlers/memory-consolidation.handler';
-import { MEMORY_CONSOLIDATION } from '../../../../src/lib/job-queue-constants';
+} from '../../../../../space/src/job-handlers/memory-consolidation.handler';
+import { MEMORY_CONSOLIDATION } from '../../../../../space/src/job-queue-constants';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 

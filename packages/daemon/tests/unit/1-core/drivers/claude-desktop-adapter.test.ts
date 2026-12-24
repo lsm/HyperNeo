@@ -1151,6 +1151,20 @@ describe('claude-desktop adapter against the app session records', () => {
     });
   });
 
+  test('status finds a session in any account by its id, and only inside the records folder', async () => {
+    mkdirSync(join(dir, 'acct-z/scope-9'), { recursive: true });
+    const saved = (title: string) => JSON.stringify(record('z9', { cwd: '/focus/zinc', title }));
+    writeFileSync(join(dir, 'acct-z/scope-9/local_z9.json'), saved('zinc'));
+    writeFileSync(join(dir, 'outside.json'), saved('outside'));
+    const driver = adapter();
+    const status = (id: string) => driver.status!({ adapter: 'claude-desktop', id });
+    expect(await status('local_z9')).toMatchObject({ ok: true, value: { title: 'zinc' } });
+    for (const id of ['../../outside', 'local_z9/../../../outside'])
+      expect(await status(id)).toMatchObject({ ok: false, reason: 'not_found' });
+    rmSync(join(dir, 'acct-z/scope-9/local_z9.json'));
+    expect(await status('local_z9')).toMatchObject({ ok: false, reason: 'not_found' });
+  });
+
   test('status times the latest message to the session and its last activity from the transcript', async () => {
     const transcripts = join(dir, 'projects', '-focus-dolmen--claude-worktrees-w1');
     mkdirSync(transcripts, { recursive: true });

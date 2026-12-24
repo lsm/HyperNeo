@@ -8,7 +8,7 @@ import type {
   WorkflowNode,
 } from '@hyperneo/shared';
 import type { AgentSessionInit } from '../../../../src/lib/agent/agent-session';
-import { buildExecutionBaseSessionId } from '../../../../src/lib/session/sub-session-identity';
+import { buildExecutionBaseSessionId } from '../../../../../space/src/session-resolution/sub-session-ids';
 import type { NodeAgentTemplateSource } from '../../../../../space/src/tasks/spawn-slot-resolution';
 import {
   assembleNodeAgentSessionInit,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { validateSql } from '../../../../src/lib/db-query/sql-validator';
+import { validateSql } from '../../../../../space/src/db-query/sql-validator';
 
 describe('validateSql — valid SELECT queries', () => {
   test('simple SELECT', () => {

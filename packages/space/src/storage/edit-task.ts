@@ -1,7 +1,7 @@
 import type { TaskCore, TaskPriority } from '@hyperneo/shared/types/task-core';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { SQLiteValue } from '../../../daemon/src/storage/types.ts';
-import { decodeTaskCoreRow } from '../../../daemon/src/storage/tasks/task-row.ts';
+import { decodeTaskCoreRow } from './task-row.ts';
 
 export interface EditStandaloneTaskInput {
   taskId: string;

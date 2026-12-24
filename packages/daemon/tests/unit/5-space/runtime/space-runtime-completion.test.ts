@@ -9,7 +9,7 @@ import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
 import type { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile.ts';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository.ts';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository.ts';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';

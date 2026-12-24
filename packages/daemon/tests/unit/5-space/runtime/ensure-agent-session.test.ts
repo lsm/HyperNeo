@@ -1,15 +1,15 @@
 import { describe, expect, test } from 'bun:test';
 import type { Space, SpaceLongHorizonAgent } from '@hyperneo/shared';
-import type { ResolveAgentRecordDeps } from '../../../../src/lib/session-resolution/resolve-agent-record.ts';
+import type { ResolveAgentRecordDeps } from '../../../../../space/src/session-resolution/resolve-agent-record.ts';
 import {
   type EnsureAgentSessionDeps,
   type EnsureAgentSessionReason,
-  admitSpaceStage,
   admitAgentStage,
   gateEnsuredSessionStage,
   isAgentTargetLifecycleEligible,
   runEnsureAgentSession,
-} from '../../../../src/lib/session/ensure-agent-session.ts';
+} from '../../../../../space/src/session-resolution/ensure-agent-session.ts';
+import { admitSpaceStage } from '../../../../src/lib/session/admit-space-stage.ts';
 
 const SPACE_ID = 'space-1';
 

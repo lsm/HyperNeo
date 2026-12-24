@@ -2,7 +2,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { emitStructuredLogEvent, Logger } from '../../lib/logger.ts';
 import type { DbGateway } from '../db-gateway/db-gateway.ts';
 import { embedQueryOrNull } from '../vector-similarity.ts';
-import type { AgentMemoryEmbedder } from './agent-memory-repository.ts';
+import type { AgentMemoryEmbedder } from './agent-memory-transformers.ts';
 import { type NeoMemory, neoMemoryReads, neoMemoryWrites } from './neo-memory-worker.ts';
 
 export type { NeoMemory } from './neo-memory-worker.ts';

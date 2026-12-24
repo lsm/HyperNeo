@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'bun:test';
 import {
-  buildExecutionBaseSessionId,
-  buildPostApprovalSessionId,
   hasRuntimeWorkerOperations,
   isWorkflowSubSessionIdentity,
-  taskIdFromSubSessionIdentity,
 } from '../../../../src/lib/session/sub-session-identity';
+import {
+  buildExecutionBaseSessionId,
+  buildPostApprovalSessionId,
+  taskIdFromSubSessionIdentity,
+} from '../../../../../space/src/session-resolution/sub-session-ids';
 
 describe('sub-session identity', () => {
   it('builds and parses execution identities symmetrically', () => {

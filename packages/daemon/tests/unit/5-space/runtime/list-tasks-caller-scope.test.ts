@@ -12,7 +12,7 @@ import { SpaceRepository } from '../../../../../space/src/storage/space-reposito
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
-import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
+import { listTaskCores } from '../../../../../space/src/storage/list-tasks';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';

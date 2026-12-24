@@ -6,7 +6,7 @@ import { Logger } from './logger.ts';
 type ClientBridgeEventName = keyof DaemonInternalEventMap & string;
 type ClientBridgePayload = DaemonInternalEventMap[keyof DaemonInternalEventMap];
 
-interface BridgeMapping {
+export interface BridgeMapping {
   event: ClientBridgeEventName;
   clientEvent: string;
   channel: (payload: ClientBridgePayload) => EventChannel;
@@ -17,132 +17,6 @@ export interface StateBroadcasts {
   broadcastSystemChange(): Promise<void>;
   broadcastSessionStateChange(sessionId: string): Promise<void>;
 }
-
-export type TaskEventStamper = (task: unknown) => unknown;
-
-function stampTaskPayload(
-  payload: ClientBridgePayload,
-  stampTask: TaskEventStamper | undefined
-): unknown {
-  const p = payload as DaemonInternalEventMap['space.task.updated'];
-  return stampTask ? { ...p, task: stampTask(p.task) } : p;
-}
-
-function spaceBridgeMappings(stampTask?: TaskEventStamper): BridgeMapping[] {
-  return SPACE_BRIDGE_MAPPINGS.map((mapping) =>
-    mapping.event === 'space.task.created' || mapping.event === 'space.task.updated'
-      ? { ...mapping, transform: (payload) => stampTaskPayload(payload, stampTask) }
-      : mapping
-  );
-}
-
-const SPACE_BRIDGE_MAPPINGS: BridgeMapping[] = [
-  {
-    event: 'space.created',
-    clientEvent: 'space.created',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.updated',
-    clientEvent: 'space.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.archived',
-    clientEvent: 'space.archived',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.deleted',
-    clientEvent: 'space.deleted',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.task.created',
-    clientEvent: 'space.task.created',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.task.updated',
-    clientEvent: 'space.task.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.schedule.updated',
-    clientEvent: 'space.schedule.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.workflowRun.created',
-    clientEvent: 'space.workflowRun.created',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.workflowRun.updated',
-    clientEvent: 'space.workflowRun.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.hookState.updated',
-    clientEvent: 'space.hookState.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'space.artifactCache.updated',
-    clientEvent: 'space.artifactCache.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'spaceAgent.created',
-    clientEvent: 'spaceAgent.created',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceAgent.created']).spaceId),
-  },
-  {
-    event: 'spaceAgent.updated',
-    clientEvent: 'spaceAgent.updated',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceAgent.updated']).spaceId),
-  },
-  {
-    event: 'spaceAgent.deleted',
-    clientEvent: 'spaceAgent.deleted',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceAgent.deleted']).spaceId),
-  },
-  {
-    event: 'spaceAgentV2.created',
-    clientEvent: 'spaceAgentV2.created',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceAgentV2.created']).spaceId),
-  },
-  {
-    event: 'spaceAgentV2.updated',
-    clientEvent: 'spaceAgentV2.updated',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceAgentV2.updated']).spaceId),
-  },
-  {
-    event: 'spaceAgentV2.deleted',
-    clientEvent: 'spaceAgentV2.deleted',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceAgentV2.deleted']).spaceId),
-  },
-  {
-    event: 'spaceGoal.ownerChanged',
-    clientEvent: 'spaceGoal.ownerChanged',
-    channel: (p) => Channels.space((p as DaemonInternalEventMap['spaceGoal.ownerChanged']).spaceId),
-  },
-  {
-    event: 'spaceWorkflow.created',
-    clientEvent: 'spaceWorkflow.created',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'spaceWorkflow.updated',
-    clientEvent: 'spaceWorkflow.updated',
-    channel: () => Channels.global(),
-  },
-  {
-    event: 'spaceWorkflow.deleted',
-    clientEvent: 'spaceWorkflow.deleted',
-    channel: () => Channels.global(),
-  },
-];
 
 const SESSION_BRIDGE_MAPPINGS: BridgeMapping[] = [
   {
@@ -190,7 +64,7 @@ export class ClientEventBridge {
     private internalEventBus: InternalEventBus<DaemonInternalEventMap>,
     private gateway: IClientEventGateway,
     private broadcasts?: StateBroadcasts,
-    private stampTask?: TaskEventStamper
+    private extensionMappings: readonly BridgeMapping[] = []
   ) {}
 
   start(): void {
@@ -198,7 +72,7 @@ export class ClientEventBridge {
       return;
     }
 
-    for (const mapping of spaceBridgeMappings(this.stampTask)) {
+    for (const mapping of this.extensionMappings) {
       this.subscribeMapping(mapping);
     }
 
@@ -267,7 +141,7 @@ export function createClientEventBridge(
   internalEventBus: InternalEventBus<DaemonInternalEventMap>,
   gateway: IClientEventGateway,
   broadcasts?: StateBroadcasts,
-  stampTask?: TaskEventStamper
+  extensionMappings?: readonly BridgeMapping[]
 ): ClientEventBridge {
-  return new ClientEventBridge(internalEventBus, gateway, broadcasts, stampTask);
+  return new ClientEventBridge(internalEventBus, gateway, broadcasts, extensionMappings);
 }

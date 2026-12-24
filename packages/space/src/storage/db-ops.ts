@@ -14,6 +14,12 @@ import { taskScheduleDeleteWrites } from './task-schedule-delete-write.ts';
 import { spaceListReads } from './space-repository.ts';
 import { spaceAgentReminderReads } from './space-agent-reminder-repository.ts';
 import { auditPageRead } from '../audit/list-audit-entries.ts';
+import { agentMemoryPageRead } from './agent-memory-page-worker.ts';
+import {
+  agentMemoryConsolidationWrites,
+  agentMemoryDuplicatePlans,
+} from './agent-memory-repository.ts';
+import { evolutionLogWrites } from './evolution-repository.ts';
 
 export const SPACE_DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
   [
@@ -32,5 +38,9 @@ export const SPACE_DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     spaceListReads,
     spaceAgentReminderReads,
     auditPageRead,
+    agentMemoryPageRead,
+    agentMemoryConsolidationWrites,
+    agentMemoryDuplicatePlans,
+    evolutionLogWrites,
   ].map((op) => [op.name, op])
 );

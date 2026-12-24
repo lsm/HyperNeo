@@ -18,7 +18,7 @@ import type { NodeExecutionRepository } from '../storage/node-execution-reposito
 import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import type { SessionManager } from '../../../daemon/src/lib/session/session-manager.ts';
-import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
+import { listTaskCores } from '../storage/list-tasks.ts';
 import { readTaskCore } from '../storage/task-reader.ts';
 import { listTasksWithSpaceFields, spaceTaskBatchReader } from './list-tasks-with-space-fields.ts';
 import { createSpaceOperationCatalog } from './catalog-operations.ts';
@@ -43,10 +43,7 @@ import {
   readScopedTask,
   readScopedTaskByNumber,
 } from './scoped-task-reads.ts';
-import {
-  stampActiveAttempt,
-  stampActiveAttempts,
-} from '../../../daemon/src/lib/tasks/direct-attempt-flag.ts';
+import { stampActiveAttempt, stampActiveAttempts } from './direct-attempt-flag.ts';
 import {
   createSetPreferredWorkflowOperation,
   type SetPreferredWorkflowDependencies,

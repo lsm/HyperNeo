@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { parseProcessingState } from '../../../../src/lib/session/space-session-reads.ts';
+import { parseProcessingState } from '../../../../src/lib/session/session-reads.ts';
 
 describe('parseProcessingState', () => {
   test('leaves out a network pause held prompt', () => {

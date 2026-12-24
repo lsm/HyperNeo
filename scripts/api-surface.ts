@@ -243,9 +243,13 @@ export async function generateApiSurface(root = resolve(import.meta.dir, '..')):
       join(root, 'packages/daemon')
     );
     const program = ts.createProgram(parsed.fileNames, parsed.options);
-    const files = parsed.fileNames.filter(
-      (file) => file.startsWith(join(root, 'packages/daemon/src') + '/') && !file.endsWith('.d.ts')
+    const sources = ['packages/daemon/src', 'packages/space/src'].map(
+      (dir) => `${join(root, dir)}/`
     );
+    const files = program
+      .getSourceFiles()
+      .map((source) => source.fileName)
+      .filter((file) => sources.some((dir) => file.startsWith(dir)) && !file.endsWith('.d.ts'));
     surface.events = clientEventMethods(program, files);
     for (const method of Object.keys(surface.eventSchemas ?? {}))
       if (!surface.events.includes(method)) throw new Error(`Unadvertised event schema: ${method}`);

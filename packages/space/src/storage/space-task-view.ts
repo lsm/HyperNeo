@@ -1,5 +1,5 @@
 import type { SpaceTask, SpaceWorkflowRun } from '@hyperneo/shared';
-import { stampActiveAttemptList } from '../../../daemon/src/lib/tasks/direct-attempt-flag.ts';
+import { stampActiveAttemptList } from '../tasks/direct-attempt-flag.ts';
 import { defineDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { SpaceTaskRepository } from './space-task-repository.ts';

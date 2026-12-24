@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Space, SpaceTask } from '@hyperneo/shared';
-import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import type { DirectTaskAttempt } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   requireActivationCapacity,
   requireAdmittedGeneration,

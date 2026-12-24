@@ -5,7 +5,7 @@ import { MIGRATED_WORKER_TEMPLATE_KEY } from './worker-long-horizon-mapper.ts';
 import {
   isRelocationMarkerLabel,
   RETIRED_LONG_HORIZON_TEMPLATE_KEYS,
-} from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+} from './template-lifecycle.ts';
 import {
   validateAgentModel,
   validateAgentModelPool,

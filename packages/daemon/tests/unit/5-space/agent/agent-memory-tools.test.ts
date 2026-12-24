@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
-import { AgentMemoryRepository } from '../../../../src/storage/repositories/agent-memory-repository.ts';
+import { AgentMemoryRepository } from '../../../../../space/src/storage/agent-memory-repository.ts';
 import { createAgentMemoryToolHandlers } from '../../../../../space/src/tools/agent-memory-tools.ts';
 
 let db: BunDatabase;

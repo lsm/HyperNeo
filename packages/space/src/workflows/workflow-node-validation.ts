@@ -2,7 +2,6 @@ import type { WorkflowNodeInput } from '@hyperneo/shared';
 import type { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
 import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
 import { validateGlobPattern } from '../../../daemon/src/lib/external-events/topic-validator.ts';
-import { KNOWN_TOPIC_FROM_SOURCES } from '../../../daemon/src/lib/github/parse-pr-url.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   getProviderRegistry,
@@ -11,6 +10,8 @@ import {
 import { MAX_AGENT_SLOT_EVENT_INTERESTS } from './agent-slot-limits.ts';
 import type { SpaceAgentLookup } from './workflow-manager.ts';
 import { WorkflowValidationError } from './workflow-validation-error.ts';
+
+const KNOWN_TOPIC_FROM_SOURCES: ReadonlySet<string> = new Set<string>(['primaryLink']);
 
 const logger = new Logger('SpaceWorkflowManager');
 

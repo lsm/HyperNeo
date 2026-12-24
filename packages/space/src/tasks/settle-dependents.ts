@@ -1,6 +1,6 @@
 import { isRateOrUsageLimited, type SpaceTask, type SpaceTaskStatus } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { DirectTaskAttempt } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import type { DirectTaskAttempt } from '../storage/direct-task-execution-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
 import type { DirectFinalizationInput } from './finalize-direct-attempt.ts';

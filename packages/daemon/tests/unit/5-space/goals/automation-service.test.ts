@@ -11,7 +11,7 @@ import {
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
-import { GOAL_AUTOMATION_EXECUTE } from '../../../../src/lib/job-queue-constants';
+import { GOAL_AUTOMATION_EXECUTE } from '../../../../../space/src/job-queue-constants';
 import {
   handleGoalAutomationExecute,
   type GoalAutomationExecutePayload,
@@ -21,7 +21,7 @@ import {
   externalEventTriggerKey,
 } from '../../../../../space/src/goals/automation-service';
 import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-service';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
 import { GoalAutomationCursorRepository } from '../../../../../space/src/storage/goal-automation-cursor-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';

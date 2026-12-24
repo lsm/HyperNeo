@@ -15,7 +15,7 @@ import type {
   SpaceTask,
   TaskProposal,
 } from '@hyperneo/shared';
-import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
+import type { EvolutionRepository } from '../storage/evolution-repository.ts';
 import type { SpaceRepository } from '../storage/space-repository.ts';
 import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';

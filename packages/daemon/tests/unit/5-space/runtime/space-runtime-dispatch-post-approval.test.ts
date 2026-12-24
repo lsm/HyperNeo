@@ -1,7 +1,7 @@
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../../space/src/tasks/direct-task-worker-identity';
 import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import { createDirectOutcomeHandler } from '../../../../../space/src/tasks/direct-outcome-jobs';

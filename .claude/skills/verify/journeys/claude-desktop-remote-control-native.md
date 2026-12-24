@@ -58,8 +58,8 @@ and the newly appended bridge URL through the attached `work.remoteControl`
 route. `work.status` starts with unknown state and reports on after the ensure.
 Status and work delivery never expose a bridge URL in the prepared adapter.
 The proof creates no Desktop sessions or provider turns. Local and attached
-workers report the reason and stay eligible for retry when an outside turn or
-a full Desktop prevents activation. Expect zero helper requests while blocked,
+workers report the reason and stay eligible for retry when a full Desktop
+prevents activation. Expect zero helper requests while blocked,
 then one wake and one read. If an eligible worker can be archived to free a
 slot, expect one archive request before a delayed confirmation keeps the retry
 pending. Remote Control is never turned off.

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { segmentMatches, TopicTrie } from '../../../../src/lib/external-events/topic-trie';
+import { segmentMatches } from '../../../../src/lib/external-events/topic-trie';
+import { TopicTrie } from '../../../../../space/src/external-events/topic-trie.ts';
 
 describe('TopicTrie', () => {
   const topic = 'github/lsm/neokai/pull_request/5.review_submitted';

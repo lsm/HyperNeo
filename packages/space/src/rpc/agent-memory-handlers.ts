@@ -1,5 +1,5 @@
 import type { MessageHub } from '@hyperneo/shared';
-import type { AgentMemoryRepository } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
+import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 
 export interface AgentMemoryHandlerDeps {
   memoryRepo: AgentMemoryRepository;

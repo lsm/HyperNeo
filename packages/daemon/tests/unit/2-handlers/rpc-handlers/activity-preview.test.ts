@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { mapActiveTurnEntryRow } from '../../../../src/lib/rpc-handlers/activity-preview';
+import { mapActiveTurnEntryRow } from '../../../../../space/src/live-query/activity-preview';
 
 type Row = Record<string, unknown>;
 

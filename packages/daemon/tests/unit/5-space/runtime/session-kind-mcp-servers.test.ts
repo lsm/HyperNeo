@@ -20,8 +20,8 @@ import type { SessionManager } from '../../../../src/lib/session/session-manager
 import type { SettingsManager } from '../../../../src/lib/settings-manager.ts';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
-import { AgentMemoryRepository } from '../../../../src/storage/repositories/agent-memory-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository.ts';
+import { AgentMemoryRepository } from '../../../../../space/src/storage/agent-memory-repository.ts';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository.ts';
 import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';

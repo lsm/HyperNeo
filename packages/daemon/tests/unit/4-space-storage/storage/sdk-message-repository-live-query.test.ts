@@ -3,11 +3,14 @@ import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
 import { LiveQueryEngine } from '../../../../src/storage/live-query';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { NAMED_QUERY_REGISTRY } from '../../../../src/lib/rpc-handlers/live-query-handlers';
+import { NAMED_QUERY_REGISTRY as CORE_QUERIES } from '../../../../src/lib/rpc-handlers/live-query-handlers';
+import { SPACE_LIVE_QUERIES } from '../../../../../space/src/live-query/registry';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
 import type { QueryDiff } from '../../../../src/storage/live-query';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
+
+const NAMED_QUERY_REGISTRY = new Map([...CORE_QUERIES, ...SPACE_LIVE_QUERIES]);
 
 interface SpaceSessionRow {
   id: string;

@@ -9,7 +9,7 @@ import type {
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+} from '../storage/direct-task-execution-repository.ts';
 import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import {
   requestDirectTaskFinalization,
@@ -21,10 +21,10 @@ import {
   type DirectTaskFinalizerDependencies,
 } from './finalize-direct-attempt.ts';
 import {
-  DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
   parkAdmissionInput,
 } from '../../../daemon/src/lib/job-handlers/park-budget.ts';
+import { DIRECT_TASK_PARK_BUDGET } from './direct-park-budget.ts';
 import { verifyDirectAttemptStop } from './stop-direct-attempt.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { parkDeliveryJob } from '../../../daemon/src/storage/repositories/job-delivery-parking.ts';

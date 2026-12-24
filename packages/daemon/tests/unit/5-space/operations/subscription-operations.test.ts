@@ -6,6 +6,7 @@ import {
 } from '../../../../../space/src/external-events/subscription-operations';
 import type { OperationCaller, OperationDefinition } from '../../../../src/lib/operations/registry';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
+import { McpAuditLogReads } from '../../../../../space/src/audit/audit-log-reads';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
@@ -590,7 +591,7 @@ describe('subscribe and unsubscribe take a subject', () => {
       { topicPattern: AGENT_TOPIC, subject: { type: 'agent', agentId: AGENT } },
       member(sessionId)
     );
-    expect(auditLogRepo.listBySession(sessionId)[0]!).toMatchObject({
+    expect(new McpAuditLogReads(db).listBySession(sessionId)[0]!).toMatchObject({
       toolName: 'event.external.subscribe',
       agentName: 'watcher',
       spaceId: SPACE,

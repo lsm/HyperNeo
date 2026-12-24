@@ -1,7 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { NAMED_QUERY_REGISTRY } from '../../../../src/lib/live-query/registry.ts';
+import { NAMED_QUERY_REGISTRY as CORE_QUERIES } from '../../../../src/lib/live-query/registry.ts';
+import { SPACE_LIVE_QUERIES } from '../../../../../space/src/live-query/registry';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+
+const NAMED_QUERY_REGISTRY = new Map([...CORE_QUERIES, ...SPACE_LIVE_QUERIES]);
 
 describe('NAMED_QUERY_REGISTRY', () => {
   test('every live query prepares against the migrated schema', () => {

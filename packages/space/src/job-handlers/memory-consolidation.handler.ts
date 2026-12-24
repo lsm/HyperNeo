@@ -1,6 +1,9 @@
-import { scheduleUniqueJob } from '../../storage/repositories/job-enqueue-writes.ts';
-import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
-import type { AgentMemoryRepository } from '../../storage/repositories/agent-memory-repository.ts';
+import { scheduleUniqueJob } from '../../../daemon/src/storage/repositories/job-enqueue-writes.ts';
+import type {
+  Job,
+  JobQueueRepository,
+} from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
+import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 import { MEMORY_CONSOLIDATION } from '../job-queue-constants.ts';
 
 const NEXT_RUN_DELAY_MS = 24 * 60 * 60 * 1000;

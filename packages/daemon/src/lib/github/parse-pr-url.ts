@@ -71,8 +71,6 @@ export function parseGitHubTopic(topic: string): GitHubTopic | null {
   };
 }
 
-export const KNOWN_TOPIC_FROM_SOURCES: ReadonlySet<string> = new Set<string>(['primaryLink']);
-
 export function pullRequestNumbersOfTopics(
   topics: readonly string[],
   owner: string,

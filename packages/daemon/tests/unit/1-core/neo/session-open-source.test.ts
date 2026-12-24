@@ -38,6 +38,16 @@ function reader(
 }
 
 describe('readNeoSessionSource', () => {
+  test('reads a bare Claude Desktop id without searching the other apps', async () => {
+    const { read, calls } = reader([true]);
+    const result = await readNeoSessionSource('local_worker', () => null, read);
+    expect(calls).toEqual(['work.status']);
+    expect(result).toMatchObject({
+      status: 'found',
+      source: { adapter: 'claude-desktop', id: 'local_worker', link: remoteLink },
+    });
+  });
+
   test('following a worker turns its Remote Control on and returns the link once it is on', async () => {
     const { read, calls } = reader([false, false, true]);
     const outcome = await readNeoSessionSource(

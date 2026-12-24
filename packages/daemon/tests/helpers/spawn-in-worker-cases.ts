@@ -1,4 +1,7 @@
-import { copyClaudeToken } from '../../src/lib/copied-claude-token.ts';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { discoverCredentials } from '../../src/lib/credential-discovery.ts';
 import { spawnInWorker } from '../../src/lib/runtime-spawn/index.ts';
 
 const text = (stream: ReadableStream<Uint8Array> | null) => new Response(stream).text();
@@ -31,11 +34,20 @@ const later = spawnInWorker(['sh', '-c', 'echo "$SPAWN_WORKER_TEST"; pwd'], {
   stdout: 'pipe',
 });
 
-copyClaudeToken('copied-login');
-const copied = spawnInWorker(['sh', '-c', 'echo "[$CLAUDE_CODE_OAUTH_TOKEN]"'], { stdout: 'pipe' });
-const copiedLogin = await text(copied.stdout);
+const login = mkdtempSync(join(tmpdir(), 'copied-login-'));
+writeFileSync(
+  join(login, '.credentials.json'),
+  JSON.stringify({ claudeAiOauth: { accessToken: 'copied-login' } })
+);
+for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'])
+  delete process.env[name];
+discoverCredentials(login, { platformName: 'linux' });
+rmSync(login, { recursive: true });
+const readToken = () =>
+  text(spawnInWorker(['sh', '-c', 'echo "[$CLAUDE_CODE_OAUTH_TOKEN]"'], { stdout: 'pipe' }).stdout);
+const copiedLogin = { daemon: process.env.CLAUDE_CODE_OAUTH_TOKEN, child: await readToken() };
 process.env.CLAUDE_CODE_OAUTH_TOKEN = 'set-by-the-user';
-const own = spawnInWorker(['sh', '-c', 'echo "[$CLAUDE_CODE_OAUTH_TOKEN]"'], { stdout: 'pipe' });
+const ownToken = await readToken();
 
 const echo = spawnInWorker(['cat'], { stdin: 'pipe', stdout: 'pipe' });
 echo.stdin?.write('first ');
@@ -65,7 +77,8 @@ console.log(
     both: { stdout, stderr, code, exitCode: both.exitCode, hasPid: (both.pid ?? 0) > 0 },
     largeOutputInOrder: lines.length === 200_000 && lines.every((line, n) => line === `${n + 1}`),
     environmentAndFolder: await text(later.stdout),
-    tokens: { copiedLogin, ownToken: await text(own.stdout) },
+    copiedLogin,
+    ownToken,
     typedInput: await text(echo.stdout),
     missing: {
       output: missingOutput,

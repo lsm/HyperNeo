@@ -179,7 +179,10 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     (session: string | WorkRef, getLocal: (id: string) => Session | null): Plan => {
       const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
       const local = ref.adapter === 'hyperneo' && !ref.daemon ? getLocal(ref.id) : null;
-      return { ref, local, bare: typeof session === 'string' && !session.includes(':') && !local };
+      const bare = typeof session === 'string' && !session.includes(':') && !local;
+      return bare && ref.id.startsWith('local_')
+        ? { ref: { adapter: 'claude-desktop', id: ref.id }, local, bare: false }
+        : { ref, local, bare };
     },
     ['session', 'getLocal'],
     'target'
@@ -188,9 +191,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     async (plan: Plan, read: Read) => {
       if (!plan.bare) return { value: plan };
       const result = await read('work.find', {
-        ...(plan.ref.id.startsWith('local_')
-          ? { id: plan.ref.id, adapters: ['hyperneo', 'codex-desktop', 'claude-desktop'] }
-          : { idPrefix: plan.ref.id }),
+        idPrefix: plan.ref.id,
         includeClosed: true,
         localOnly: true,
         limit: 50,

@@ -1,6 +1,6 @@
 import type { Database } from '../../../daemon/src/storage/database.ts';
 import { transitionStandaloneTask } from '../storage/transition-task.ts';
-import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
+import { listTaskCores } from '../storage/list-tasks.ts';
 import { createStandaloneTask, type CreateStandaloneTaskInput } from '../storage/create-task.ts';
 import type { TransitionStandaloneTaskInput } from '../storage/transition-task.ts';
 import { readTaskCore } from '../storage/task-reader.ts';

@@ -70,7 +70,7 @@ import {
   getBuiltFallbackIdentity,
   NATIVE_CONTEXT_WINDOW_PROVIDER_IDS,
 } from './query-options-builder.js';
-import { RepeatedToolErrorGuardrail } from './repeated-tool-error-guardrail.ts';
+import type { ToolErrorGuardrail } from './space-session-port.ts';
 import type { TurnEndFlags, TurnEndPlan, TurnEndResultEvent } from './turn-end-routing.ts';
 import { routeTurnEnd } from './turn-end-routing.ts';
 import { recordResultUsage } from './usage-accounting.ts';
@@ -230,7 +230,7 @@ export class SDKMessageHandler {
 
   private sdkCapabilities: ReadonlySet<string> = new Set();
 
-  private repeatedToolErrorGuardrail: RepeatedToolErrorGuardrail;
+  private repeatedToolErrorGuardrail?: ToolErrorGuardrail;
 
   constructor(
     private ctx: SDKMessageHandlerContext,
@@ -252,34 +252,12 @@ export class SDKMessageHandler {
     ctx.messageQueue.onInternalCompactionsAborted = () => {
       this.ctx.contextTracker.clearCompactionCooldown();
     };
+  }
 
-    this.repeatedToolErrorGuardrail = new RepeatedToolErrorGuardrail({
-      getTaskForSession: () => {
-        try {
-          return this.ctx.db?.spaceSessions?.taskForSession(this.ctx.session) ?? null;
-        } catch (err) {
-          this.logger.warn('Failed to resolve task for repeated-tool-error guardrail:', err);
-          return null;
-        }
-      },
-      emitEvidence: (params) => {
-        try {
-          const task = this.ctx.db?.spaceSessions?.taskForSession(this.ctx.session);
-          if (!task) return undefined;
-
-          return this.ctx.db?.evolution.createEvidence({
-            scopeId: params.scopeId,
-            kind: 'conversation_friction',
-            sourceId: task.id,
-            summary: params.summary,
-            metadata: params.metadata,
-          });
-        } catch (err) {
-          this.logger.warn('Failed to create conversation_friction evidence:', err);
-          return undefined;
-        }
-      },
-      routeRecoveryMessage: (text, observedQueryGeneration) => {
+  private toolErrorGuardrail(): ToolErrorGuardrail | undefined {
+    this.repeatedToolErrorGuardrail ??= this.ctx.db?.spaceSessions?.toolErrorGuardrail(
+      () => this.ctx.session,
+      (text, observedQueryGeneration) => {
         if (this.isInvocationStale(observedQueryGeneration ?? null)) {
           this.logger.info(
             'Skipping repeated tool error recovery enqueue: the observing query was superseded.'
@@ -289,8 +267,9 @@ export class SDKMessageHandler {
         void this.ctx.messageQueue.enqueue(text).catch((err) => {
           this.logger.warn('Failed to enqueue repeated tool error recovery message:', err);
         });
-      },
-    });
+      }
+    );
+    return this.repeatedToolErrorGuardrail;
   }
 
   resetCircuitBreaker(): void {
@@ -1821,7 +1800,7 @@ export class SDKMessageHandler {
       );
       return;
     }
-    await this.repeatedToolErrorGuardrail.observeToolResultErrors(
+    await this.toolErrorGuardrail()?.observeToolResultErrors(
       message as unknown,
       invocationGeneration
     );
@@ -1862,7 +1841,7 @@ export class SDKMessageHandler {
         toolName: toolCall.name,
         timestamp: Date.now(),
       });
-      this.repeatedToolErrorGuardrail.recordToolUse(toolCall.id, toolCall.name);
+      this.toolErrorGuardrail()?.recordToolUse(toolCall.id, toolCall.name);
     }
     if (toolCalls.length > 0) {
       const progress = applyProgressToolUses(session.metadata?.progress, toolCalls);

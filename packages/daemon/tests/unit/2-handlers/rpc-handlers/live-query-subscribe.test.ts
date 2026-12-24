@@ -3,6 +3,7 @@ import type { MessageHub } from '@hyperneo/shared';
 import { ErrorCode, MessageHubHandlerError } from '@hyperneo/shared';
 import { setupLiveQueryHandlers } from '../../../../src/lib/rpc-handlers/live-query-handlers';
 import { SpaceWorkspaceRepository } from '../../../../../space/src/storage/space-workspace-repository';
+import { SPACE_LIVE_QUERIES } from '../../../../../space/src/live-query/registry';
 import { LiveQueryEngine } from '../../../../src/storage/live-query';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
@@ -273,7 +274,7 @@ describe('setupLiveQueryHandlers', () => {
     reactiveDb = createReactiveDatabase({ getDatabase: () => db } as never);
     engine = new LiveQueryEngine(db, reactiveDb);
     setup = createMockSetup();
-    setupLiveQueryHandlers(setup.hub, engine, db);
+    setupLiveQueryHandlers(setup.hub, engine, db, undefined, undefined, SPACE_LIVE_QUERIES);
   });
 
   afterEach(() => {
@@ -899,8 +900,8 @@ describe('setupLiveQueryHandlers', () => {
   });
 });
 
-describe('setupLiveQueryHandlers with Space tables absent', () => {
-  test('sets up and rejects Space-scoped subscriptions as not found', async () => {
+describe('setupLiveQueryHandlers with Space off', () => {
+  test('sets up and does not know Space queries', async () => {
     const db = new BunDatabase(':memory:');
     createTables(db);
     const engine = new LiveQueryEngine(
@@ -915,7 +916,7 @@ describe('setupLiveQueryHandlers with Space tables absent', () => {
         params: ['space-1'],
         subscriptionId: 'sub-off',
       })
-    ).rejects.toThrow('Unauthorized: space "space-1" not found');
+    ).rejects.toThrow('Unknown query name: "spaceWorkspaces.bySpace"');
     engine.dispose();
     db.close();
   });

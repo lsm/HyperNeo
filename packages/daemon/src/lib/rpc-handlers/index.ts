@@ -103,7 +103,7 @@ import { setupDialogHandlers } from './dialog-handlers.ts';
 import { setupQuestionHandlers } from './question-handlers.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
-import { setupLiveQueryHandlers } from './live-query-handlers.ts';
+import { setupLiveQueryHandlers, type NamedQuery } from './live-query-handlers.ts';
 import { readLiveSessionList } from '../../storage/repositories/session-list-live-read.ts';
 import { setupReferenceHandlers } from './reference-handlers.ts';
 import type { FileIndex } from '../file-index.ts';
@@ -147,6 +147,7 @@ export interface RPCHandlerDependencies {
   restartCutSessionIds?: readonly string[];
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;
+  extensionLiveQueries?: ReadonlyMap<string, NamedQuery>;
   skillsManager: SkillsManager;
   mcpImportService: McpImportService;
   mcpOAuthOperations?: ReturnType<
@@ -356,7 +357,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
     deps.liveQueries,
     deps.db.getDatabase(),
     (args) => deps.db.getMessageFeedAsync(args),
-    (includeArchived) => deps.db.gateway.call(readLiveSessionList, 'read', includeArchived)
+    (includeArchived) => deps.db.gateway.call(readLiveSessionList, 'read', includeArchived),
+    deps.extensionLiveQueries
   );
 
   registerAppMcpHandlers(deps.messageHub, {

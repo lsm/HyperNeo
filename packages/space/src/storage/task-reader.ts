@@ -1,7 +1,7 @@
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { decodeTaskCoreRow } from '../../../daemon/src/storage/tasks/task-row.ts';
+import { decodeTaskCoreRow } from './task-row.ts';
 
 function selectTaskRow(
   db: Database,

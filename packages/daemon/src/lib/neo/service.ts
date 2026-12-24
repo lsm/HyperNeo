@@ -102,7 +102,7 @@ import {
   type WorkerActionScope,
 } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
-import { parseProcessingState } from '../session/space-session-reads.ts';
+import { parseProcessingState } from '../session/session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
 import { readNeoSessionSource } from './session-open-source.ts';

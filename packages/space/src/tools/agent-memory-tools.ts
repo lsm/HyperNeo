@@ -1,6 +1,6 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { z } from 'zod';
-import type { AgentMemoryRepository } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
+import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 import type { ToolResult } from './tool-result.ts';
 import { jsonResult } from './tool-result.ts';
 

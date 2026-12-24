@@ -1,7 +1,7 @@
 import type { TaskScheduleFirePayload } from '../schedule/schedule-service.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { SpaceGoal, TaskSchedule } from '@hyperneo/shared';
-import { TASK_SCHEDULE_FIRE } from '../../../daemon/src/lib/job-queue-constants.ts';
+import { TASK_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { readSelfNagScheduleScopeId } from '../goals/automation-schedule-sync.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { getNextRunAt } from '../../../daemon/src/lib/scheduler/cron-utils.ts';

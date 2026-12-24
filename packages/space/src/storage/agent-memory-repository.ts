@@ -1,12 +1,16 @@
-import { gatewayFor } from '../db-gateway/db-gateway.ts';
-import { defineRepositoryOp } from '../db-gateway/db-op.ts';
+import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { defineRepositoryOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import { agentMemoryPageRead } from './agent-memory-page-worker.ts';
-import type { Database as BunDatabase } from '../sqlite-compat.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { AgentMemoryEntry, AgentMemorySearchResult } from '@hyperneo/shared';
-import type { ReactiveDatabase } from '../reactive-database.ts';
-import { Logger } from '../../lib/logger.ts';
-import { schemaTableExists } from '../schema/extensions.ts';
-import { admitVectorHits, cosineSimilarity } from '../vector-similarity.ts';
+import type { AgentMemoryEmbedder } from '../../../daemon/src/storage/repositories/agent-memory-transformers.ts';
+import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import { schemaTableExists } from '../../../daemon/src/storage/schema/extensions.ts';
+import {
+  admitVectorHits,
+  cosineSimilarity,
+} from '../../../daemon/src/storage/vector-similarity.ts';
 
 export type { AgentMemoryEntry, AgentMemorySearchResult };
 
@@ -35,13 +39,6 @@ export interface AgentMemoryConsolidationResult {
   duplicatesMerged: number;
   memoriesPruned: number;
   coreMemoriesWritten: number;
-}
-
-export interface AgentMemoryEmbedder {
-  model: string;
-  dimensions: number;
-  embedQuery(text: string): Float32Array | number[] | Promise<Float32Array | number[]>;
-  embedPassage(text: string): Float32Array | number[] | Promise<Float32Array | number[]>;
 }
 
 export interface AgentMemoryRow {

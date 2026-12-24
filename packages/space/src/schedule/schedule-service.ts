@@ -18,7 +18,7 @@ import {
   validateCreateTrigger,
   validateScheduleUpdate,
 } from './schedule-trigger.ts';
-import { TASK_SCHEDULE_FIRE } from '../../../daemon/src/lib/job-queue-constants.ts';
+import { TASK_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 
 export interface CreateScheduleInput {
   spaceId: string;
