@@ -1,22 +1,25 @@
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RelaySettingsResult } from '@hyperneo/shared/types/relay-settings';
 import { connectionManager } from '../../lib/connection-manager';
+import { isDesktopLinkHost, openExternalLink } from '../../lib/external-links.ts';
 import { invokeOperation } from '../../lib/operations.ts';
 import { Button } from '../ui/Button.tsx';
-import { SettingsGroup, SettingsRow } from './SettingsSection.tsx';
+import { SettingsBlock, SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 
 type Status = Extract<RelaySettingsResult, { kind: 'status' }>;
-const labels: Record<Status['state'], string> = {
-  'signed-out': 'Not signed in',
-  authorizing: 'Waiting for sign-in',
-  connecting: 'Relay: connecting',
-  connected: 'Relay: connected',
-  offline: 'Relay: offline',
-  retrying: 'Relay: offline, retrying',
-};
+const failed = 'Remote access could not be turned on.';
 
-type Input = { action: 'start' | 'status' } | { action: 'cancel'; attempt: string };
+function note({ state, local, detail }: Status, problem?: string) {
+  if (state === 'connecting') return 'Connecting…';
+  if (state === 'retrying') return `Reconnecting… ${detail ?? ''}`;
+  if (state === 'connected' || state === 'offline') return detail;
+  if (!local) return 'Turn it on in HyperNeo on the computer it runs on.';
+  if (state === 'authorizing') return 'Finish signing in in your browser.';
+  return problem ?? detail;
+}
+
+type Input = { action: 'start' | 'status' };
 const relay = (superpipe({})('daemon.relay') as PipelineAPI)
   .input('input')
   .pipe(
@@ -33,29 +36,16 @@ const relay = (superpipe({})('daemon.relay') as PipelineAPI)
 export function RelaySettings() {
   const [status, setStatus] = useState<Status>();
   const [problem, setProblem] = useState<string>();
-  const [windowUnavailable, setWindowUnavailable] = useState(false);
+  const [signInUrl, setSignInUrl] = useState<string>();
   const [opening, setOpening] = useState(false);
-  type Popup = { window: Window; attempt?: string };
-  const popup = useRef<Popup | undefined>(undefined);
 
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout>;
     let mounted = true;
     const refresh = async () => {
       try {
-        const active = popup.current;
-        const attempt = active?.attempt;
         const result = await relay({ action: 'status' });
-        if (!mounted || result.kind !== 'status') return;
-        setStatus(result);
-        if (active && attempt && active === popup.current) {
-          const waiting = result.state === 'authorizing';
-          setWindowUnavailable(waiting && active.window.closed);
-          if (!waiting) {
-            active.window.close();
-            popup.current = undefined;
-          }
-        }
+        if (mounted && result.kind === 'status') setStatus(result);
       } catch {
         if (mounted) setStatus(undefined);
       } finally {
@@ -66,78 +56,69 @@ export function RelaySettings() {
     return () => {
       mounted = false;
       clearTimeout(timer);
-      popup.current?.window.close();
-      if (popup.current?.attempt)
-        void relay({ action: 'cancel', attempt: popup.current.attempt }).catch(() => {});
-      popup.current = undefined;
     };
   }, []);
 
-  async function signIn() {
+  async function turnOn() {
     setProblem(undefined);
-    const browser = window.open('', '_blank', 'popup');
-    if (!browser) {
-      setProblem('Allow pop-ups for this page, then retry.');
-      return;
-    }
-    browser.opener = null;
-    popup.current?.window.close();
-    const active: Popup = { window: browser };
-    popup.current = active;
+    setSignInUrl(undefined);
     setOpening(true);
+    const desktop = isDesktopLinkHost();
+    const tab = desktop ? null : window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
     try {
-      setWindowUnavailable(false);
       const result = await relay({ action: 'start' });
-      if (result.kind !== 'authorization') {
-        setProblem(result.kind === 'refused' ? result.detail : 'Relay could not start sign-in.');
-        browser.close();
+      if (result.kind === 'authorization') {
+        setSignInUrl(result.url);
+        if (desktop) openExternalLink(result.url);
+        else if (tab) tab.location.href = result.url;
         return;
       }
-      if (browser.closed) {
-        await relay({ action: 'cancel', attempt: result.attempt });
-        return;
-      }
-      active.attempt = result.attempt;
-      browser.location.href = result.url;
-      setStatus({ kind: 'status', local: true, state: 'authorizing' });
+      setProblem(result.kind === 'refused' ? result.detail : failed);
+      tab?.close();
     } catch {
-      browser.close();
-      setProblem('Relay could not start sign-in.');
+      setProblem(failed);
+      tab?.close();
     } finally {
-      if (popup.current === active && !active.attempt) popup.current = undefined;
       setOpening(false);
     }
   }
 
-  const lostPopup = status?.local && (windowUnavailable || !popup.current);
-  const state = lostPopup && status?.state === 'authorizing' ? 'signed-out' : status?.state;
-  const detail =
-    state === 'signed-out'
-      ? (problem ??
-        (lostPopup && status?.state === 'authorizing'
-          ? 'The sign-in window is no longer available.'
-          : status?.detail))
-      : status?.detail;
+  const state = status?.state;
+  const off = state === 'signed-out' || state === 'authorizing';
+  const detail = status && note(status, problem);
   return (
-    <SettingsGroup>
-      <SettingsRow label="Relay" layout="stacked">
-        <div class="flex flex-wrap items-center justify-between gap-2">
-          <div class="text-fg-muted">
-            <p role="status">{state ? labels[state] : 'Reading Relay status…'}</p>
-            {status && !status.local && (
-              <p>
-                Run <code>hyperneo remote login</code> on the daemon computer to sign in.
+    <SettingsSection
+      title="Remote access"
+      description="Reach HyperNeo on this computer from your phone, wherever you are."
+    >
+      <SettingsGroup>
+        <SettingsBlock>
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0 text-sm">
+              <p role="status" class="font-medium text-fg">
+                {status ? (off ? 'Off' : 'On') : 'Checking…'}
               </p>
+              {detail && <p class="text-fg-muted">{detail}</p>}
+              {state === 'authorizing' && signInUrl && (
+                <a
+                  class="text-accent hover:underline"
+                  href={signInUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Open the sign-in page
+                </a>
+              )}
+            </div>
+            {status?.local && off && (
+              <Button disabled={opening} onClick={() => void turnOn()}>
+                Turn on
+              </Button>
             )}
-            {detail && <p>{detail}</p>}
           </div>
-          {status?.local && state === 'signed-out' && (
-            <Button variant="secondary" disabled={opening} onClick={() => void signIn()}>
-              {detail ? 'Retry' : 'Sign in'}
-            </Button>
-          )}
-        </div>
-      </SettingsRow>
-    </SettingsGroup>
+        </SettingsBlock>
+      </SettingsGroup>
+    </SettingsSection>
   );
 }

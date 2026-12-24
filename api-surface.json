@@ -6741,25 +6741,6 @@
               "action"
             ],
             "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "action": {
-                "const": "cancel",
-                "type": "string"
-              },
-              "attempt": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              }
-            },
-            "required": [
-              "action",
-              "attempt"
-            ],
-            "type": "object"
           }
         ]
       },
@@ -6802,11 +6783,6 @@
           {
             "additionalProperties": false,
             "properties": {
-              "attempt": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              },
               "kind": {
                 "const": "authorization",
                 "type": "string"
@@ -6817,7 +6793,6 @@
             },
             "required": [
               "kind",
-              "attempt",
               "url"
             ],
             "type": "object"

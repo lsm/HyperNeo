@@ -31,11 +31,12 @@ fails and what they can do next. Rarer cases are in Build notes at the end of
 Pairing.
 
 1. **Desktop sign-in (optional).** On the daemon's own computer, Settings →
-   Remote access → Sign in opens the browser (OAuth with PKCE, loopback
-   redirect). Success shows "Relay: connected". A failed or closed sign-in
-   shows "Not signed in", the reason and Retry; pairing still works over an
-   address. A relay outage shows "Relay: offline, retrying" and the last error.
-   A page opened from another machine shows `hyperneo remote login` instead.
+   Devices → Remote access → Turn on opens the browser (OAuth with PKCE,
+   loopback redirect; the desktop app uses the system browser). Success shows
+   "On". A failed sign-in shows "Off" and the reason, and Turn on starts again;
+   pairing still works over an address. A relay outage shows "On", that it is
+   reconnecting and the last error. A page opened from another machine shows
+   the state and says to turn it on from the daemon's own computer.
    Users without an account skip this step.
 2. **One QR.** Settings → Pair a phone shows one QR with every path the daemon
    has: its HTTPS address (as today) and, while signed in, the relay fields. The

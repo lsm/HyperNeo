@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { RelaySettingsResult } from '@hyperneo/shared/types/relay-settings';
@@ -12,7 +11,6 @@ import { relayEnrollmentFor } from './relay-enrollment.ts';
 const input = z.discriminatedUnion('action', [
   z.strictObject({ action: z.literal('status') }),
   z.strictObject({ action: z.literal('start') }),
-  z.strictObject({ action: z.literal('cancel'), attempt: z.uuid() }),
 ]);
 type Input = z.infer<typeof input>;
 type Reply = RelaySettingsResult;
@@ -24,8 +22,8 @@ type Snapshot = {
   detail?: string;
   status?: Awaited<ReturnType<Enrollment['status']>>;
 };
-const failed = 'Relay could not complete sign-in.';
-const useCli = 'Run hyperneo remote login on the daemon computer.';
+const failed = 'Sign-in did not finish.';
+const elsewhere = 'Turn on remote access on the computer HyperNeo runs on.';
 
 function admit(request: Input, caller: OperationCaller) {
   const local = caller.device?.localBrowser === true;
@@ -33,7 +31,7 @@ function admit(request: Input, caller: OperationCaller) {
     caller.device?.kind === 'human' &&
     (request.action === 'status' || local)
     ? { value: { request, local } }
-    : { reason: { kind: 'refused' as const, detail: useCli } };
+    : { reason: { kind: 'refused' as const, detail: elsewhere } };
 }
 
 function present(value: Reply | Snapshot): Reply {
@@ -103,7 +101,7 @@ const exchange = (superpipe({})('relay.account.exchange') as PipelineAPI)
   .endAsync('result') as (grant: Exchange) => Promise<{ ok: true } | { ok: false; reason: string }>;
 
 export function createRelaySettings(db: Database) {
-  let pending: { id: string; cancel(): boolean } | undefined;
+  let pending: { cancel(): boolean } | undefined;
   let detail: string | undefined;
   async function run({
     request,
@@ -113,8 +111,7 @@ export function createRelaySettings(db: Database) {
     local: boolean;
   }): Promise<Reply | Snapshot> {
     const relay = relayEnrollmentFor(db);
-    if (request.action === 'cancel' && pending?.id === request.attempt) pending.cancel();
-    if (request.action !== 'start') {
+    if (request.action === 'status') {
       const status = await relay?.status();
       return { kind: 'snapshot', local, pending: !!pending, status, detail };
     }
@@ -122,12 +119,11 @@ export function createRelaySettings(db: Database) {
     if (relay?.usesTokenFile)
       return { kind: 'refused', detail: 'Relay already uses HYPERNEO_RELAY_ACCOUNT_TOKEN_FILE.' };
     if (!relay)
-      return { kind: 'refused', detail: 'Relay sign-in is not configured on this daemon.' };
+      return { kind: 'refused', detail: 'Remote access is not available on this computer.' };
     if (pending && !pending.cancel())
-      return { kind: 'refused', detail: 'Relay sign-in is finishing. Wait for it to complete.' };
+      return { kind: 'refused', detail: 'Sign-in is finishing. Wait for it to complete.' };
     const controller = new AbortController();
     const attempt = {
-      id: randomUUID(),
       cancel() {
         controller.abort();
         return true;
@@ -164,17 +160,15 @@ export function createRelaySettings(db: Database) {
           return;
         }
         detail =
-          result.reason === 'cancelled'
-            ? 'The sign-in window was closed.'
-            : result.reason === 'expired'
-              ? 'Relay sign-in expired.'
-              : result.reason === 'token_refused'
-                ? 'Relay refused the sign-in.'
-                : failed;
+          result.reason === 'expired'
+            ? 'Sign-in expired.'
+            : result.reason === 'token_refused'
+              ? 'Sign-in was refused.'
+              : failed;
       });
-      return { kind: 'authorization', attempt: attempt.id, url: login.authorizeUrl };
+      return { kind: 'authorization', url: login.authorizeUrl };
     } catch {
-      if (pending !== attempt) return { kind: 'refused', detail: 'A newer Relay sign-in is open.' };
+      if (pending !== attempt) return { kind: 'refused', detail: 'A newer sign-in is open.' };
       pending = undefined;
       detail = failed;
       return { kind: 'refused', detail };
@@ -207,7 +201,7 @@ export function createRelaySettings(db: Database) {
         ]),
         detail: z.string().optional(),
       }),
-      z.object({ kind: z.literal('authorization'), attempt: z.uuid(), url: z.string() }),
+      z.object({ kind: z.literal('authorization'), url: z.string() }),
       z.object({ kind: z.literal('refused'), detail: z.string() }),
     ]),
     execute,

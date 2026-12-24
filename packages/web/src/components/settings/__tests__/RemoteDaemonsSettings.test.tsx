@@ -36,8 +36,7 @@ interface Invocation {
 function attachmentInvocations(): Invocation[] {
   return mockRequest.mock.calls
     .filter(([method]) => method === 'operation.invoke')
-    .map(([, params]) => params as Invocation)
-    .filter(({ name }) => name !== 'daemon.relay');
+    .map(([, params]) => params as Invocation);
 }
 
 function attached(daemonId: string, url: string) {
@@ -45,12 +44,7 @@ function attached(daemonId: string, url: string) {
 }
 
 function mockDaemonOperations(respond: (params: Invocation) => unknown) {
-  mockRequest.mockImplementation(async (_method: string, params: Invocation) => {
-    if (params.name === 'daemon.relay') {
-      return { kind: 'status', state: 'signed-out', local: true };
-    }
-    return respond(params);
-  });
+  mockRequest.mockImplementation(async (_method: string, params: Invocation) => respond(params));
 }
 
 function respondWith(listPages: AttachedDaemon[][]) {
@@ -110,11 +104,6 @@ describe('RemoteDaemonsSettings', () => {
     expect(screen.getByText('ws://127.0.0.1:9/ws')).toBeTruthy();
     expect(screen.getByText('c')).toBeTruthy();
     expect(screen.getByText('daemon:c::session:<sessionId>')).toBeTruthy();
-    expect(screen.getByRole('status').textContent).toBe('Not signed in');
-    expect(mockRequest).toHaveBeenCalledWith('operation.invoke', {
-      name: 'daemon.relay',
-      input: { action: 'status' },
-    });
     expect(attachmentInvocations()[0]).toEqual({ name: 'daemon.list', input: {} });
   });
 

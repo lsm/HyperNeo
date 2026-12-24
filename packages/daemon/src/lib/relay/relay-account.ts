@@ -68,6 +68,12 @@ async function readSavedAccount(directory: string) {
   }
 }
 
+export const relayAccountSaved = (directory: string, origin: URL) =>
+  readSavedAccount(directory).then(
+    (stored) => stored.origin === origin.origin,
+    () => false
+  );
+
 export async function readRelayAccount(directory: string, origin: URL, tokenFile?: string) {
   if (tokenFile) {
     const token = (await readFile(tokenFile, 'utf8')).trim();
