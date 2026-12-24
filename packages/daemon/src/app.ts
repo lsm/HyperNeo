@@ -188,6 +188,7 @@ import {
   type EventLoopWatchdogHandle,
 } from './lib/event-loop-watchdog.ts';
 import { startDaemonLagDiagnostics } from './lib/event-loop-lag.ts';
+import { raiseMainThreadPriority } from './lib/main-thread-priority.ts';
 import { LagEventArchive, lagEventArchiveDirectory } from './lib/lag-event-archive.ts';
 import {
   describeEventLoopStallMarker,
@@ -526,6 +527,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     options.onStructuredLogSinkReady?.(() => structuredLogSink?.flush() ?? Promise.resolve());
 
     delete process.env.CLAUDECODE;
+    await raiseMainThreadPriority();
 
     if (process.env.NODE_ENV !== 'test') {
       const stallMarkerPath = eventLoopStallMarkerPath(dirname(config.dbPath));
