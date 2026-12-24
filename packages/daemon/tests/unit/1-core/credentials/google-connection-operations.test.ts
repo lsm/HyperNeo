@@ -397,3 +397,22 @@ test.each([
     }
   }
 );
+
+test('completing a login that is being replaced reports it cancelled, not pending', async () => {
+  const old = await call('connections.google.connect', { ...client, callbackPort: 45678 });
+  const pause = {
+    entered: Promise.withResolvers<void>(),
+    release: Promise.withResolvers<void>(),
+  };
+  pauseStart = pause;
+  const replacing = call('connections.google.connect', { ...client, callbackPort: 45679 });
+  await pause.entered.promise;
+  const completing = call('connections.google.complete', {
+    loginId: old.loginId,
+    cancelled: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  pause.release.resolve();
+  expect(await completing).toMatchObject({ state: 'failed', reason: 'cancelled' });
+  expect((await replacing).state).toBe('pending');
+});
