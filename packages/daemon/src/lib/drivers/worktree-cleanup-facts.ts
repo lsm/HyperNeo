@@ -3,8 +3,8 @@ import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from '
 import { lstat, readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { isDeepStrictEqual, promisify } from 'node:util';
-import type { SimpleGit } from 'simple-git';
 import { z } from 'zod';
+import type { GitReader } from '../read-git.ts';
 import { workerWorkEnvironment } from '../work-locations.ts';
 
 const TS_CONFIG = 'trader/web/tsconfig.node.json';
@@ -21,7 +21,7 @@ const pullRequests = z.array(
 );
 const execFileAsync = promisify(execFile);
 
-export async function fetchVerificationTips(git: SimpleGit, remote: string, tips: string[]) {
+export async function fetchVerificationTips(git: GitReader, remote: string, tips: string[]) {
   await git.raw([
     'fetch',
     '--quiet',
@@ -116,7 +116,7 @@ function isFinderMetadata(bytes: Buffer): boolean {
 }
 
 export async function readGeneratedPaths(
-  git: SimpleGit,
+  git: GitReader,
   directory: string,
   status: string,
   exclusive = false
@@ -182,7 +182,7 @@ export async function hasOnlyWorktreeFiles(
 }
 
 export async function readExpandedWorktreeHistory(
-  git: SimpleGit,
+  git: GitReader,
   own: string,
   head: string,
   includeRefs = false,
@@ -267,7 +267,7 @@ function reflogCommits(text: string): string[] | null {
 }
 
 export async function readWorkerBranchHistory(
-  git: SimpleGit,
+  git: GitReader,
   common: string,
   branch: string,
   checkout?: string
@@ -295,7 +295,7 @@ export async function readWorkerBranchHistory(
 }
 
 export async function canRemoveExpandedWorktree(
-  git: SimpleGit,
+  git: GitReader,
   directory: string,
   own: string,
   head: string
@@ -310,7 +310,7 @@ export async function canRemoveExpandedWorktree(
   );
 }
 
-export async function headMatchesLandedSquash(git: SimpleGit, directory: string, head: string) {
+export async function headMatchesLandedSquash(git: GitReader, directory: string, head: string) {
   const origin = (await git.raw(['config', '--local', '--get-all', 'remote.origin.url'])).trim();
   const repo = origin.match(
     /^(?:https:\/\/github\.com\/|git@github\.com:|ssh:\/\/git@github\.com\/)([\w.-]+\/[\w.-]+?)(?:\.git)?$/
