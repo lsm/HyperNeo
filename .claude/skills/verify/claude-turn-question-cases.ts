@@ -688,10 +688,14 @@ try {
     ask(item, question('Keep this plan?'));
     assert.equal((await status(item)).status, 'needs_you');
     const scheduler = new SessionScheduler(db, app.db.getJobQueueRepo());
+    scheduler.registerSource({
+      kind: 'check',
+      facts: async () => ({ summary: 'Synthetic scheduled check' }),
+    });
     const schedule = scheduler.create(
       {
         target: item.ref,
-        sourceKind: 'reminder',
+        sourceKind: 'check',
         sourceId: 'question-wake',
         note: 'Synthetic scheduled check',
         cadence: { kind: 'every', everyMs: 60_000 },

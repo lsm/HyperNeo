@@ -156,6 +156,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'schedules.outcome.target_gone': '会话已结束',
   'schedules.outcome.source_gone': '来源已结束',
   'schedules.reason.busy': '会话正在忙',
+  'schedules.reason.neo_unavailable': '暂时联系不上 Neo',
   'schedules.reason.needs_you': '等你回答',
   'schedules.reason.unchanged': '没有变化',
   'schedules.reason.delivery_unconfirmed': '尚未确认送达',

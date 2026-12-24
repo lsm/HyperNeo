@@ -264,7 +264,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     ],
   ])('recovers the last slot of %s after %s', async (cron, due, fired, period, next) => {
     const cadence = { kind: 'cron', timezone: 'America/New_York', cron } as const;
-    const schedule = await scheduler.createAsync(
+    const schedule = scheduler.create(
       {
         sourceKind: 'direct_reminder',
         sourceId: 'morning',
@@ -328,7 +328,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
 
   test('dispatch and resume both skip the second copy of a calendar reminder', async () => {
     const start = Date.parse('2024-11-03T05:00Z');
-    const schedule = await scheduler.createAsync(
+    const schedule = scheduler.create(
       {
         sourceKind: 'direct_reminder',
         sourceId: 'calendar',

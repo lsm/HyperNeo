@@ -581,9 +581,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ),
     ...createNeoHomeOperations(neoService, neoHome),
     createNeoHomeGithubOperation(neoService, neoHome),
-    ...createSessionScheduleOperations(sessionScheduler, () =>
-      deps.sessionManager.getOperationRegistry()
-    ),
+    ...createSessionScheduleOperations(sessionScheduler),
     createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await neoService.attentionClone.recover();

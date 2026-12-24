@@ -30,14 +30,8 @@ const browser = await chromium.launch({
 const observed = [];
 try {
   const session = surfaces.find((surface) => surface.name === 'session');
-  const daemon = 'synthetic-schedule-daemon';
-  const created = rpc('schedule.session.create', {
-    target: { adapter: 'hyperneo', id: session.sessionId, daemon },
-    cadence: { kind: 'every', everyMs: 3_600_000 },
-    note: 'Daemon-qualified reminder',
-  });
-  assert(created.ok);
-  session.scheduleId = created.schedule.id;
+  const seeded = readFileSync(join(run, 'evidence/schedule-web-daemon.json'), 'utf8');
+  session.scheduleId = JSON.parse(seeded).daemonScheduleId;
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: 'en-US' });
   const name = 'Synthetic schedule activity browser';

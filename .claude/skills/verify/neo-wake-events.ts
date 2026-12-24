@@ -71,7 +71,8 @@ try {
       await app.jobProcessor.stop();
       try {
         const scheduler = new SessionScheduler(app.db.getDatabase(), app.jobQueue);
-        const row = scheduler.create({ target: { adapter: 'hyperneo', id: root }, sourceKind: 'reminder', sourceId: 'neo-proof', note: 'Check the scheduled work.', cadence: { kind: 'every', everyMs: 60000 }, createdBySession: null }, Date.now() - 60000);
+        scheduler.registerSource({ kind: 'check', facts: async () => ({ summary: 'Check the scheduled work.' }) });
+        const row = scheduler.create({ target: { adapter: 'hyperneo', id: root }, sourceKind: 'check', sourceId: 'neo-proof', note: 'Check the scheduled work.', cadence: { kind: 'every', everyMs: 60000 }, createdBySession: null }, Date.now() - 60000);
         const fire = createSessionScheduleFire({ scheduler, ...createScheduleDelivery(app.db, () => app.sessionManager.getOperationRegistry()) });
         assert.deepEqual(await fire(app.jobQueue.getJob(row.pendingJobId!)!), { outcome: 'fired' });
         assert.equal(scheduler.repo.get(row.id)?.lastOutcome, 'fired');

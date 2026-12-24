@@ -82,7 +82,6 @@ const proofs = [
   ['human-confirmed-todos', 'verify'],
   ['lane-b-message-count-reader'],
   ['lane-b-session-export-reader'],
-  ['lane-b-session-schedule-create'],
   ['workflow-node-config-contract', 'verify'],
   ['workflow-existing-run-pin', 'verify'],
   ['workflow-snapshot-writer', 'verify'],
@@ -212,8 +211,8 @@ describe('Bun native proof matrix registration', () => {
     try {
       const result = f.invoke();
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('112 legacy helpers');
-      expect(result.stdout).toContain('144 proof cases');
+      expect(result.stdout).toContain('111 legacy helpers');
+      expect(result.stdout).toContain('143 proof cases');
       expect(f.sequence()).toEqual(cases);
       const homes = [];
       for (const [name, ...mode] of proofs) {
@@ -254,7 +253,7 @@ describe('Bun native proof matrix registration', () => {
         expect(existsSync(tmp)).toBe(false);
         expect(existsSync(data)).toBe(false);
       }
-      expect(new Set(homes).size).toBe(144);
+      expect(new Set(homes).size).toBe(143);
     } finally {
       f.cleanup();
     }
@@ -280,7 +279,7 @@ describe('Bun native proof matrix registration', () => {
       writeFileSync(join(f.run, 'fail-helper'), failed + '\n');
       const result = f.invoke();
       expect(result.status).toBe(17);
-      expect(result.stdout).not.toContain('112 legacy helpers');
+      expect(result.stdout).not.toContain('111 legacy helpers');
       expect(JSON.parse(readFileSync(join(f.evidence, failed, 'run-status.json'), 'utf8'))).toEqual(
         { exitCode: 17 }
       );

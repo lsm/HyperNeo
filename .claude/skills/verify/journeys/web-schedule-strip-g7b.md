@@ -6,7 +6,7 @@ headless `.claude/skills/verify/session-schedule-web.mjs <port> "$RUN"` with a
 Node runtime that can resolve Playwright. `VERIFY_BROWSER` may name a local
 Chromium executable, always launched headless with a fresh profile.
 
-The helper creates only synthetic Neo/session reminders through RPC;
+The helper seeds only synthetic Neo/session schedules in the run's database;
 last-outcome/skip/nudge values are explicit DB fixtures, not proof of wake delivery.
 The browser opens both `/neo` and `/session/<id>` at 1280/390px. Each strip starts
 folded and shows only its own target's rows. Expand it, inspect interval/cron,

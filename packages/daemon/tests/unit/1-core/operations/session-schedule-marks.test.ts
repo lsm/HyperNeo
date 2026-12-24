@@ -1,4 +1,3 @@
-import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createWorkActivityReadOperation } from '../../../../src/lib/drivers/work-activity';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
@@ -43,6 +42,15 @@ describe('createSessionScheduleOperations', () => {
       schedule: { id: string };
     };
   };
+  const earlier = (destination: { adapter: string; id: string; daemon?: string }) =>
+    scheduler.create({
+      target: destination,
+      sourceKind: 'reminder',
+      sourceId: crypto.randomUUID(),
+      note: 'Check the report.',
+      cadence: { kind: 'every', everyMs: 3_600_000 },
+      createdBySession: neo.sessionId!,
+    });
   const read = async (input: { cursor?: string }) => {
     const operation = createWorkActivityReadOperation(() => db);
     return (await operation.execute(
@@ -52,9 +60,7 @@ describe('createSessionScheduleOperations', () => {
   };
 
   test('direct reminders require their current local owner and overdue confirmation', async () => {
-    const registry = createOperationRegistry(
-      createSessionScheduleOperations(scheduler, scheduleAdapters)
-    );
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     const human: OperationCaller = { source: 'rpc', principal: 'local' };
     const root = { adapter: 'hyperneo', id: 'neo:root' };
     const at = Date.now() - 60000;
@@ -117,16 +123,11 @@ describe('createSessionScheduleOperations', () => {
   });
 
   test('a remote reminder retains the full delivery target on its activity mark', async () => {
-    const registry = createOperationRegistry(
-      createSessionScheduleOperations(scheduler, scheduleAdapters)
-    );
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     const remote = { ...target, daemon: 'remote' };
     const { cursor } = await read({});
-    const { schedule } = await call(registry, 'schedule.session.create', {
-      target: remote,
-      cadence: { kind: 'every', everyMs: 3_600_000 },
-      note: 'Check the remote report.',
-    });
+    const schedule = earlier(remote);
+    await call(registry, 'schedule.session.pause', { scheduleId: schedule.id });
 
     const page = await read({ cursor });
     expect(page.marks).toContainEqual({
@@ -139,9 +140,7 @@ describe('createSessionScheduleOperations', () => {
   });
 
   test('only local legacy reminders can infer the owner from their target', async () => {
-    const registry = createOperationRegistry(
-      createSessionScheduleOperations(scheduler, scheduleAdapters)
-    );
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     const local = { adapter: 'hyperneo', id: 'neo:root' };
     for (const [sourceKind, destination, createdBySession, expected] of [
       ['reminder', local, null, { ownerSessionId: local.id }],
@@ -182,9 +181,7 @@ describe('createSessionScheduleOperations', () => {
   });
 
   test('creating, pausing, resuming and deleting a schedule each mark it on the activity stream', async () => {
-    const registry = createOperationRegistry(
-      createSessionScheduleOperations(scheduler, scheduleAdapters)
-    );
+    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
     let page = await read({});
     expect(page.markKinds).toEqual(['desktop', 'schedule']);
     const changed = async (action: () => Promise<unknown>, scheduleId?: string) => {
@@ -205,13 +202,7 @@ describe('createSessionScheduleOperations', () => {
       return id;
     };
 
-    const id = await changed(() =>
-      call(registry, 'schedule.session.create', {
-        target,
-        cadence: { kind: 'every', everyMs: 3_600_000 },
-        note: 'Check the release.',
-      })
-    );
+    const id = await changed(() => Promise.resolve({ schedule: earlier(target) }));
     await changed(() => call(registry, 'schedule.session.pause', { scheduleId: id }), id);
     await changed(() => call(registry, 'schedule.session.resume', { scheduleId: id }), id);
     await changed(() => call(registry, 'schedule.session.delete', { scheduleId: id }), id);

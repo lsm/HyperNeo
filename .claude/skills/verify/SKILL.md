@@ -557,7 +557,7 @@ UI is served, that RPC answers, and that the mock model API is up. It ends with
   `merge-check.sh` (journey 24), `archive-guard-check.sh` (journey 10) and
   `quote-summary-check.mjs` (journey 18),
   `neo-front-execution.ts` (Front handoff admission fixture),
-  `seed-schedule-interrupt.ts` (journey 22), `external-reply-check.ts` (journey 23), and `feed-scope.sh` (work-feed-scope). Artifact preview helpers
+  `external-reply-check.ts` (journey 23), and `feed-scope.sh` (work-feed-scope). Artifact preview helpers
   (including `preview-media-web.mjs seed`) delegate DB fixture creation to
   `preview-register.ts seed`, only in the fresh synthetic run.
 - Web UI: open `http://127.0.0.1:<port>/neo` (Neo) or
@@ -688,10 +688,6 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
-Check [schedule deletion rollback](journeys/schedule-delete-rollback.md) when changing removal.
-Check [schedule run history](journeys/schedule-run-history.md) when changing history reads.
-Check [schedule list reads](journeys/schedule-list-reads.md) when changing reminder labels.
-Check [schedule source facts](journeys/schedule-source-facts.md) when changing note lookups.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.

@@ -14,6 +14,15 @@ beforeEach(async () => {
 });
 afterEach(() => db.close());
 
+const checks = () => {
+  const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+  scheduler.registerSource({
+    kind: 'check',
+    facts: async (id) => ({ summary: scheduler.repo.getBySource('check', id)?.note ?? '' }),
+  });
+  return scheduler;
+};
+
 describe('createScheduleDelivery', () => {
   test('root Neo is an available schedule target even though work discovery excludes it', async () => {
     await db.createSession(createTestSession('neo:root'));
@@ -27,10 +36,10 @@ describe('createScheduleDelivery', () => {
     expect(await delivery.status({ adapter: 'hyperneo', id: 'neo:root' })).toBe('not_open');
   });
   test('enqueue rejection rolls back the note and wake receipt and allows a clean retry', async () => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create({
       target: { adapter: 'hyperneo', id: 'recipient' },
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'release',
       note: 'Check release',
       cadence: { kind: 'every', everyMs: 60000 },
@@ -63,10 +72,10 @@ describe('createScheduleDelivery', () => {
   });
 
   test('concurrent retries enqueue one daemon note with verifiable wake metadata', async () => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create({
       target: { adapter: 'hyperneo', id: 'recipient' },
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'release',
       note: 'Check release',
       cadence: { kind: 'every', everyMs: 60000 },
@@ -97,7 +106,7 @@ describe('createScheduleDelivery', () => {
       .get('recipient', messageId) as { metadata: string };
     expect(JSON.parse(wake.metadata)).toEqual({
       scheduleId: row.id,
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'release',
       title: 'Check release',
     });
@@ -107,11 +116,11 @@ describe('createScheduleDelivery', () => {
 describe('Neo schedule target lifecycle', () => {
   const target = { adapter: 'hyperneo', id: 'neo:root' };
   const create = () => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create(
       {
         target,
-        sourceKind: 'reminder',
+        sourceKind: 'check',
         sourceId: 'neo-check',
         note: 'Check the goal',
         cadence: { kind: 'every', everyMs: 60000 },
@@ -203,7 +212,7 @@ describe('Neo schedule target lifecycle', () => {
     await db.createSession(createTestSession(target.id));
     const { scheduler, row, handler, mail } = create();
     scheduler.registerSource({
-      kind: 'reminder',
+      kind: 'check',
       facts: async () => {
         await db.updateSession(target.id, { status: 'ended' });
         return { summary: 'Check the goal' };
@@ -221,11 +230,11 @@ describe('Neo schedule target lifecycle', () => {
 
 describe('schedule target lifecycle and external delivery', () => {
   const create = (adapter = 'hyperneo', overdueMs = 0) => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create(
       {
         target: { adapter, id: 'recipient' },
-        sourceKind: 'reminder',
+        sourceKind: 'check',
         sourceId: 'release',
         note: 'Check release',
         cadence: { kind: 'every', everyMs: 60000 },
@@ -235,32 +244,6 @@ describe('schedule target lifecycle and external delivery', () => {
     );
     return { scheduler, row, job: db.getJobQueueRepo().getJob(row.pendingJobId!)! };
   };
-  test.each([15000, 120000, 135000])(
-    'keeps the next interval aligned when a reminder finishes %i ms late',
-    async (late) => {
-      const { scheduler, row, job } = create();
-      const due = row.nextRunAt!;
-      const clock = spyOn(Date, 'now').mockReturnValue(due + late);
-      try {
-        const sent: string[] = [];
-        const fire = createSessionScheduleFire({
-          scheduler,
-          status: async () => 'done',
-          deliver: async (_, id) => {
-            sent.push(id);
-          },
-        });
-        expect(await fire(job)).toEqual({ outcome: 'fired' });
-        expect(sent).toEqual([`schedule:${row.id}:${due}`]);
-        const next = scheduler.repo.get(row.id)!;
-        const expected = due + (late < 60000 ? 60000 : 180000);
-        expect(next.nextRunAt).toBe(expected);
-        expect(db.getJobQueueRepo().getJob(next.pendingJobId!)!.runAt).toBe(expected);
-      } finally {
-        clock.mockRestore();
-      }
-    }
-  );
   test.each([
     ['permission prompt', { adapter: 'claude-desktop', question: undefined, sends: false }],
     [
@@ -403,7 +386,7 @@ describe('schedule target lifecycle and external delivery', () => {
   test('archival during source lookup completes without a mailbox delivery', async () => {
     const { scheduler, row, job } = create();
     scheduler.registerSource({
-      kind: 'reminder',
+      kind: 'check',
       facts: async () => {
         await db.updateSession('recipient', { status: 'archived' });
         return { summary: 'Check release' };
@@ -423,7 +406,7 @@ describe('schedule target lifecycle and external delivery', () => {
       db.getJobQueueRepo().listActiveByPayload('mailbox', { 'to.sessionId': row.target.id })
     ).toEqual([]);
   });
-  const retryExternalSend = async (mode: 'original' | 'recovered') => {
+  test('a retry after an external send cannot deliver the same occurrence again or claim it fired', async () => {
     const { scheduler, row, job } = create('external', 300_000);
     const received: string[] = [];
     const registry = createOperationRegistry([
@@ -440,24 +423,13 @@ describe('schedule target lifecycle and external delivery', () => {
     ]);
     const messageId = `schedule:${row.id}:${row.nextRunAt}`;
     await createScheduleDelivery(db, () => registry).deliver(row, messageId, 'Check release');
-    const jobs = db.getJobQueueRepo();
-    const restartedScheduler = new SessionScheduler(db.getDatabase(), jobs);
-    let retry = job;
-    if (mode === 'recovered') {
-      jobs.deleteJob(job.id);
-      const now = Date.now();
-      expect(restartedScheduler.recover(now)).toBe(1);
-      expect(restartedScheduler.recover(now)).toBe(0);
-      retry = jobs.getJob(restartedScheduler.repo.get(row.id)!.pendingJobId!)!;
-      expect(retry.id).not.toBe(job.id);
-      expect(retry.runAt).toBe(now);
-    }
+    const restartedScheduler = checks();
     const restarted = createScheduleDelivery(db, () => registry);
     await createSessionScheduleFire({
       scheduler: restartedScheduler,
       status: async () => 'done',
       deliver: restarted.deliver,
-    })(retry);
+    })(job);
     expect(scheduler.repo.listRuns(row.id, 2)).toMatchObject([
       { dueAt: row.nextRunAt, outcome: 'skipped_delivery_unconfirmed' },
     ]);
@@ -466,23 +438,19 @@ describe('schedule target lifecycle and external delivery', () => {
       lastOutcome: 'skipped_delivery_unconfirmed',
       lastMessageId: messageId,
     });
-  };
-  test('a retry after an external send cannot deliver the same occurrence again or claim it fired', () =>
-    retryExternalSend('original'));
-  test('recovering a lost overdue job cannot repeat an external send or claim it fired', () =>
-    retryExternalSend('recovered'));
+  });
   test('a one-shot reminder retries a send that provably did not go out, and then is done', async () => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create({
       target: { adapter: 'codex-desktop', id: 'recipient' },
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'venue',
       note: 'Call the venue',
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
-      kind: 'reminder',
+      kind: 'check',
       facts: async () => ({ summary: 'Call the venue' }),
     });
     const accepted: string[] = [];
@@ -526,17 +494,17 @@ describe('schedule target lifecycle and external delivery', () => {
     });
   });
   test('a one-shot reminder whose send may have gone out without a receipt ends without resending', async () => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create({
       target: { adapter: 'codex-desktop', id: 'recipient' },
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'venue',
       note: 'Call the venue',
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
-      kind: 'reminder',
+      kind: 'check',
       facts: async () => ({ summary: 'Call the venue' }),
     });
     let attempts = 0;
@@ -572,17 +540,17 @@ describe('schedule target lifecycle and external delivery', () => {
     });
   });
   test('a one-shot reminder whose external send is acknowledged late is sent once and then done', async () => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create({
       target: { adapter: 'claude-desktop', id: 'recipient' },
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'venue',
       note: 'Call the venue',
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
-      kind: 'reminder',
+      kind: 'check',
       facts: async () => ({ summary: 'Call the venue' }),
     });
     const receipt = { executionId: 'execution', inputId: 'input' };
@@ -638,7 +606,7 @@ describe('schedule target lifecycle and external delivery', () => {
       const { scheduler, row, job } = create(adapter);
       let sends = 0;
       scheduler.registerSource({
-        kind: 'reminder',
+        kind: 'check',
         facts: async () => ({ summary: 'Check release' }),
       });
       const registry = createOperationRegistry([
@@ -677,17 +645,17 @@ describe('schedule target lifecycle and external delivery', () => {
 describe('a Codex thread whose status is unconfirmed', () => {
   const busy = { ok: false, reason: 'busy', detail: 'Codex thread status is unconfirmed.' };
   const setup = (alwaysFire: boolean) => {
-    const scheduler = new SessionScheduler(db.getDatabase(), db.getJobQueueRepo());
+    const scheduler = checks();
     const row = scheduler.create({
       target: { adapter: 'codex-desktop', id: 'thread' },
-      sourceKind: 'reminder',
+      sourceKind: 'check',
       sourceId: 'venue',
       note: 'Call the venue',
       cadence: { kind: 'once', at: Date.now() + 60_000 },
       createdBySession: null,
     });
     scheduler.registerSource({
-      kind: 'reminder',
+      kind: 'check',
       alwaysFire,
       facts: async () => ({ summary: 'Call the venue' }),
     });

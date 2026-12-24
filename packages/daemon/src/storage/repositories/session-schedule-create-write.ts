@@ -117,5 +117,5 @@ export const sessionScheduleCreateWrites = defineRepositoryOp(
   'session.schedule.create.write',
   'write',
   SessionScheduleCreator,
-  ['create', 'direct'] as const
+  ['direct'] as const
 );

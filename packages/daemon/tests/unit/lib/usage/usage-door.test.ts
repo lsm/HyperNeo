@@ -20,6 +20,6 @@ test('message.send still cannot name a different sender', () => {
 
 test('a Codex worker cannot schedule messages through the door', () => {
   expect(
-    planSessionDoorCall({ sender: 'codex-desktop:thread-1', name: 'schedule.session.create' })
+    planSessionDoorCall({ sender: 'codex-desktop:thread-1', name: 'schedule.reminder.create' })
   ).toMatchObject({ reason: expect.stringMatching(/^not_allowed/) });
 });

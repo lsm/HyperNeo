@@ -156,6 +156,7 @@ export const en = {
   'schedules.outcome.target_gone': 'Session closed',
   'schedules.outcome.source_gone': 'Source closed',
   'schedules.reason.busy': 'Session busy',
+  'schedules.reason.neo_unavailable': 'Neo unavailable',
   'schedules.reason.needs_you': 'Waiting on you',
   'schedules.reason.unchanged': 'No changes',
   'schedules.reason.delivery_unconfirmed': 'Delivery unconfirmed',

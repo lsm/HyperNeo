@@ -1,18 +1,14 @@
-import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createTestSession } from '../../../helpers/database';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
 import { createSessionScheduleFire } from '../../../../src/lib/scheduler/session-schedule-fire';
-import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
-import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { createOperationRegistry } from '../../../../src/lib/operations/registry';
 import type { WorkStatus } from '../../../../src/lib/drivers/types';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
-describe('one-shot reminder cadence', () => {
+describe('one-shot schedule cadence', () => {
   let db: Database;
   let scheduler: SessionScheduler;
   let jobs: JobQueueRepository;
@@ -20,13 +16,18 @@ describe('one-shot reminder cadence', () => {
   let sent: string[];
   let clock: ReturnType<typeof spyOn>;
   let now: number;
+  const checks = () => {
+    const next = new SessionScheduler(db, jobs);
+    next.registerSource({ kind: 'check', facts: async () => ({ summary: 'Call the venue' }) });
+    return next;
+  };
   beforeEach(() => {
     db = new Database(':memory:');
     runMigrations(db, () => {});
     createTables(db);
     new SessionRepository(db).createSession(createTestSession('recipient'));
     jobs = new JobQueueRepository(db);
-    scheduler = new SessionScheduler(db, jobs);
+    scheduler = checks();
     now = Date.now();
     clock = spyOn(Date, 'now').mockImplementation(() => now);
     status = 'done';
@@ -36,20 +37,15 @@ describe('one-shot reminder cadence', () => {
     clock.mockRestore();
     db.close();
   });
-  const operations = () => createSessionScheduleOperations(scheduler, scheduleAdapters);
-  const create = async (at: number) => {
-    const outcome = await invokeOperation(
-      createOperationRegistry(operations()),
-      'schedule.session.create',
-      {
-        target: { adapter: 'hyperneo', id: 'recipient' },
-        cadence: { kind: 'once', at },
-        note: 'Call the venue',
-      },
-      { source: 'internal', role: 'neo' }
-    );
-    return (outcome.kind === 'completed' ? outcome.value : outcome) as Record<string, any>;
-  };
+  const create = (at: number) =>
+    scheduler.create({
+      target: { adapter: 'hyperneo', id: 'recipient' },
+      sourceKind: 'check',
+      sourceId: 'venue',
+      note: 'Call the venue',
+      cadence: { kind: 'once', at },
+      createdBySession: null,
+    });
   const fire = async (id: string) => {
     const row = scheduler.repo.get(id)!;
     now = row.nextRunAt!;
@@ -66,9 +62,9 @@ describe('one-shot reminder cadence', () => {
 
   test('delivers exactly one message at its time and then the schedule is done', async () => {
     const at = now + 3_600_000;
-    const created = await create(at);
-    expect(created).toMatchObject({ ok: true, schedule: { nextRunAt: at } });
-    const id = created.schedule.id;
+    const created = create(at);
+    expect(created.nextRunAt).toBe(at);
+    const id = created.id;
     const due = pending(id);
 
     expect(await fire(id)).toEqual({ outcome: 'fired' });
@@ -83,8 +79,8 @@ describe('one-shot reminder cadence', () => {
   });
 
   test('a busy target gets the reminder once it is free, not dropped', async () => {
-    const created = await create(now + 60_000);
-    const id = created.schedule.id;
+    const created = create(now + 60_000);
+    const id = created.id;
     status = 'running';
 
     expect(await fire(id)).toEqual({ outcome: 'skipped_busy' });
@@ -99,13 +95,13 @@ describe('one-shot reminder cadence', () => {
 
   test('a busy retry keeps the original delivery key and rejects replay after scheduler reconstruction', async () => {
     const at = now + 60_000;
-    const created = await create(at);
-    const id: string = created.schedule.id;
+    const created = create(at);
+    const id: string = created.id;
     const original = jobs.getJob(scheduler.repo.get(id)!.pendingJobId!)!;
     status = 'running';
     expect(await fire(id)).toEqual({ outcome: 'skipped_busy' });
 
-    scheduler = new SessionScheduler(db, jobs);
+    scheduler = checks();
     const retry = jobs.getJob(scheduler.repo.get(id)!.pendingJobId!)!;
     expect(retry.id).not.toBe(original.id);
     expect(retry.runAt).toBeGreaterThan(at);
@@ -143,8 +139,8 @@ describe('one-shot reminder cadence', () => {
 
   test('a claim lost before start cannot mark a run or query the target', async () => {
     const at = now + 60_000;
-    const created = await create(at);
-    const id: string = created.schedule.id;
+    const created = create(at);
+    const id: string = created.id;
     now = at;
     const [first] = jobs.dequeue('sessionSchedule.fire');
     expect(first.claimToken).toBeTruthy();
@@ -177,8 +173,8 @@ describe('one-shot reminder cadence', () => {
 
   test('a job reclaimed during status lookup can only deliver through the new claim', async () => {
     const at = now + 60_000;
-    const created = await create(at);
-    const id: string = created.schedule.id;
+    const created = create(at);
+    const id: string = created.id;
     now = at;
     const [first] = jobs.dequeue('sessionSchedule.fire');
     expect(first.claimToken).toBeTruthy();
@@ -209,8 +205,8 @@ describe('one-shot reminder cadence', () => {
 
   test('a stale busy result cannot replace the new claim with a retry', async () => {
     const at = now + 60_000;
-    const created = await create(at);
-    const id: string = created.schedule.id;
+    const created = create(at);
+    const id: string = created.id;
     now = at;
     const [first] = jobs.dequeue('sessionSchedule.fire');
     expect(first.claimToken).toBeTruthy();
@@ -236,20 +232,5 @@ describe('one-shot reminder cadence', () => {
     expect(await dispatch(current)).toEqual({ outcome: 'fired' });
     expect(sent).toEqual([`schedule:${id}:${at}`]);
     expect(scheduler.repo.listRuns(id, 10)).toMatchObject([{ outcome: 'fired' }]);
-  });
-
-  test('a time in the past is refused', async () => {
-    expect(await create(now - 1)).toEqual({
-      ok: false,
-      reason: 'invalid_cadence: a one-shot time must be in the future.',
-    });
-  });
-
-  test('the description says when each cadence delivers', () => {
-    const description = operations().find(
-      (operation) => operation.name === 'schedule.session.create'
-    )?.description;
-    expect(description).toContain('every and cron deliver at each due time');
-    expect(description).toContain('once waits while the target is busy');
   });
 });
