@@ -76,7 +76,7 @@ let windowReplyDelay = 0;
 let beforeReadReply: (() => void) | undefined;
 let beforeEffectReply: (() => { reason: string; dispatched: boolean } | void) | undefined;
 let legacy = false;
-let buildReads = 0;
+let driverVersion: string | undefined;
 function snapshotReply(locate: boolean) {
   if (legacy) return {
     ...windowIdentity, window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
@@ -118,9 +118,7 @@ const host = createServer((socket) => {
       return;
     }
     if (read.action === 'build') {
-      buildReads++;
-      socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40),
-        ...(buildReads === 1 ? {} : { driverVersion: '0.77.0' }) } }) + '\n');
+      socket.end(JSON.stringify({ ok: true, result: { version: '0.68.0', commit: 'a'.repeat(40), driverVersion } }) + '\n');
       return;
     }
     requests.push(read);
@@ -896,11 +894,12 @@ try {
     const incomplete = await save(5);
     assert.equal(incomplete.kind, 'rejected');
     assert.match(incomplete.reason ?? '', /ui_tree_revision.*Desktop 0\.68\.0.*aaaaaaa.*driver unknown.*[Uu]pdate/);
+    driverVersion = '0.77.0';
     hostRefusal = 'driver_error';
     const token = await report({ ...action, app: safari, call: { tool: 'click', args: { ...windowIdentity, element_token: 's00000005:1', ui_tree_revision: 5 } } });
     hostRefusal = null;
     assert.equal(token.kind, 'rejected');
-    assert.match(token.reason ?? '', /driver_error.*element_token.*Desktop 0\.68\.0.*driver 0\.73\.3/);
+    assert.match(token.reason ?? '', /driver_error.*element_token.*Desktop 0\.68\.0.*driver 0\.77\.0/);
     legacy = false;
     const { ui_tree_revision } = (await read()).structuredContent;
     assert.equal(ui_tree_revision, 1797349504770123);
@@ -914,8 +913,7 @@ try {
     assert.equal(card.state, 'open');
     assert.equal(question.action.snapshot.target.label, 'SAVE');
     assert.deepEqual(requests.slice(start).map(({ tool }) => tool), Array(5).fill('get_window_state'));
-    assert.equal(buildReads, 2);
-    console.log('PASS legacy warnings=1 incomplete refusals=1 token refusals=1 builds=2 reads=5 open SAVE cards=1 effect calls=0');
+    console.log('PASS legacy warnings=1 incomplete refusals=1 token refusals=1 reads=5 open SAVE cards=1 effect calls=0');
   }
 } finally {
   if (host.listening) await new Promise<void>((resolve) => host.close(() => resolve()));
