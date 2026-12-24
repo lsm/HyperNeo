@@ -54,9 +54,12 @@ const PAYS_NOT_ZH: &str = "方式|记录|記錄|历史|歷史";
 const PAY_PHRASES: &str = "place order|order now|transfer funds|transfer money|send money|send payment|\
     confirm payment|submit payment|complete payment|make payment|confirm order|submit order|complete order";
 const SENDS: &str = "send|发送|發送|傳送";
-const CODES: &str = "code|link|otp|验证码|驗證碼";
+const CODES: &str = "code|otp|验证码|驗證碼";
+const LINKS: &str = "link|sign-in link|login link|magic link|reset link|verification link";
 const DELETES: &str = "delete|remove|删除|刪除|移除|取消订单|取消訂單";
 const ACCOUNT_PHRASES: &str = "change password|update password|reset password|close account";
+const ACCEPTS: &str = "accept|agree|同意|接受";
+const TERMS: &str = "terms|conditions|agreement|条款|條款|协议|協議";
 const ACCOUNT_ZH: &str = "更改密码|修改密码|更改密碼|修改密碼|注销账户|註銷帳戶";
 const FILLERS: &str = "a|an|the|my|your|this";
 const FINISHES: &str = "confirm|submit|complete|确认|確認|提交|完成";
@@ -134,6 +137,14 @@ fn starts(label: &str, verbs: &'static str) -> bool {
     list(verbs).any(|verb| first == verb || (!verb.is_ascii() && label.starts_with(verb)))
 }
 
+/// A sign-in or verification link the site sends to its own user, not a link sent to someone.
+fn sends_link(phrase: &str) -> bool {
+    phrase.strip_prefix("send ").is_some_and(|rest| {
+        let rest = rest.strip_prefix("me ").unwrap_or(rest);
+        list(LINKS).any(|link| rest == words(link).join(" "))
+    })
+}
+
 /// The card a control's own name asks for. A link that names a payment only opens a page.
 fn label_card(row: &Value, label: &str) -> Option<Card> {
     let mut words = words(label);
@@ -144,11 +155,12 @@ fn label_card(row: &Value, label: &str) -> Option<Card> {
         || (any(PAYS_ZH, label) && !any(PAYS_NOT_ZH, label));
     if pays && row["role"] != "AXLink" {
         Some(Card::Payment)
-    } else if starts(label, SENDS) && !any(CODES, label) {
+    } else if starts(label, SENDS) && !any(CODES, label) && !sends_link(&phrase) {
         Some(Card::Send)
     } else if starts(label, DELETES) || phrase.starts_with("cancel order") {
         Some(Card::Delete)
     } else if starts(label, ACCOUNT_ZH)
+        || (starts(label, ACCEPTS) && any(TERMS, label))
         || list(ACCOUNT_PHRASES).any(|start| phrase.starts_with(start))
     {
         Some(Card::Account)
@@ -399,6 +411,10 @@ mod tests {
             ("取消订单", Card::Delete),
             ("Change your password", Card::Account),
             ("修改密码", Card::Account),
+            ("Send link to Bob", Card::Send),
+            ("Accept terms", Card::Account),
+            ("Agree to the terms and continue", Card::Account),
+            ("同意条款", Card::Account),
         ] {
             assert_eq!(press(&button(label), Effect::Continue, &plain()), Some(card), "{label}");
         }
@@ -412,7 +428,7 @@ mod tests {
     fn an_ordinary_control_needs_no_card() {
         for label in [
             "Next", "Continue", "Confirm", "Submit", "Book now", "Checkout", "Save", "Accept all cookies",
-            "Orders", "Order history", "Payment methods", "付款方式", "Send code", "发送验证码", "Sign in", "确认", "",
+            "Orders", "Order history", "Payment methods", "付款方式", "Send code", "Send me a sign-in link", "发送验证码", "Sign in", "确认", "",
         ] {
             for effect in [Some(Effect::Continue), None] {
                 assert_eq!(gate(&Input::Press(&button(label)), effect, Some(&plain())), None, "{label}");
