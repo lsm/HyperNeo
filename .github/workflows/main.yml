@@ -190,6 +190,9 @@ jobs:
       - name: Test pipeline ratchet CLI
         run: bun run test:pipeline-ratchet
 
+      - name: Test Space use check
+        run: bun run test:space-use
+
       - name: Validate daemon shard configuration
         run: |
           bash scripts/lib/shard-split.sh --self-test
