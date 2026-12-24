@@ -17,7 +17,9 @@ chat notice for it. No model is called.
 The todo's Open button is clicked on the Goals tab (web, phone width, and the
 desktop app's native link bridge) and in the inbox, and the notice's Open in
 the chat (web and phone width). A Codex todo on the second daemon has no
-remote link, so its Open must say which machine the chat is on. Every Claude click must reach the
+remote link, so its Open must say which machine the chat is on. A todo whose Claude
+session is on the first daemon's own machine must still open the local app from
+the desktop app, and Remote Control from a phone. Every Claude click must reach the
 session's Remote Control address, and none may hand this computer the
 `claude://` link of a session it does not have. With the second daemon then
 stopped, the row must say the chat did not open instead of offering a dead

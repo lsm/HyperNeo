@@ -56,43 +56,51 @@ if (process.argv.includes('--worker')) {
   const ref = { adapter: 'claude-desktop', id: `local_${sessionId}`, daemon: 'worker' };
   const native = `claude://claude.ai/epitaxy/${ref.id}`;
   const bridge = 'https://claude.ai/code/session_SyntheticRemote';
-  const records = join(other, 'home/Library/Application Support/Claude/claude-code-sessions/a/b');
-  for (const part of [records, join(other, 'bin'), join(other, 'data'), join(other, 'tmp'), join(other, 'project')])
-    mkdirSync(part, { recursive: true, mode: 0o700 });
-  writeFileSync(
-    join(records, `${ref.id}.json`),
-    JSON.stringify({
-      sessionId: ref.id,
-      cliSessionId: sessionId,
-      cwd: join(other, 'project'),
-      title: 'Synthetic remote worker',
-      permissionMode: 'auto',
-      remoteControlUserEnabled: true,
-      bridgeSessionIds: ['session_SyntheticRemote'],
-      lastActivityAt: Date.now(),
-    })
-  );
-  const registrations = join(other, 'home/.claude/sessions');
-  mkdirSync(registrations, { recursive: true, mode: 0o700 });
-  writeFileSync(
-    join(registrations, `${process.pid}.json`),
-    JSON.stringify({
-      sessionId,
-      pid: process.pid,
-      procStart: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], {
-        env: { LC_ALL: 'C', TZ: 'UTC' },
-        encoding: 'utf8',
-      }).trim(),
-      bridgeSessionId: 'session_SyntheticRemote',
-      entrypoint: 'claude-desktop',
-      version: '2.1.302',
-      status: 'idle',
-      statusUpdatedAt: Date.now(),
-    })
-  );
-  const running = JSON.stringify([{ sessionId, pid: process.pid, status: 'idle' }]);
-  for (const [name, body] of [['claude', `echo '${running}'`], ['gh', 'exit 1'], ['ps', 'exit 0']])
-    writeFileSync(join(other, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+  function synthetic(dir: string, cliSessionId: string, id: string, bridgeId: string) {
+    const records = join(dir, 'home/Library/Application Support/Claude/claude-code-sessions/a/b');
+    const registrations = join(dir, 'home/.claude/sessions');
+    for (const part of [records, registrations, join(dir, 'bin'), join(dir, 'data'), join(dir, 'tmp'), join(dir, 'project')])
+      mkdirSync(part, { recursive: true, mode: 0o700 });
+    writeFileSync(
+      join(records, `${id}.json`),
+      JSON.stringify({
+        sessionId: id,
+        cliSessionId,
+        cwd: join(dir, 'project'),
+        title: 'Synthetic worker',
+        permissionMode: 'auto',
+        remoteControlUserEnabled: true,
+        bridgeSessionIds: [bridgeId],
+        lastActivityAt: Date.now(),
+      })
+    );
+    writeFileSync(
+      join(registrations, `${process.pid}.json`),
+      JSON.stringify({
+        sessionId: cliSessionId,
+        pid: process.pid,
+        procStart: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+          env: { LC_ALL: 'C', TZ: 'UTC' },
+          encoding: 'utf8',
+        }).trim(),
+        bridgeSessionId: bridgeId,
+        entrypoint: 'claude-desktop',
+        version: '2.1.302',
+        status: 'idle',
+        statusUpdatedAt: Date.now(),
+      })
+    );
+    const running = JSON.stringify([{ sessionId: cliSessionId, pid: process.pid, status: 'idle' }]);
+    for (const [name, body] of [['claude', `echo '${running}'`], ['gh', 'exit 1'], ['ps', 'exit 0']])
+      writeFileSync(join(dir, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
+  }
+  synthetic(other, sessionId, ref.id, 'session_SyntheticRemote');
+  const localId = crypto.randomUUID();
+  const here = { adapter: 'claude-desktop', id: `local_${localId}` };
+  const hereNative = `claude://claude.ai/epitaxy/${here.id}`;
+  const hereBridge = 'https://claude.ai/code/session_SyntheticLocal';
+  synthetic(run, localId, here.id, 'session_SyntheticLocal');
+  process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
 
   const child = spawn(process.execPath, [import.meta.path, '--worker', other], {
     env: {
@@ -141,6 +149,21 @@ if (process.argv.includes('--worker')) {
       ).run(`${id}-step`, JSON.stringify({ kind: 'existing', ref }), JSON.stringify(ref), now, native);
       if (doneWhen) db.prepare('UPDATE neo_matters SET done_when = ? WHERE id = ?').run(doneWhen, id);
     }
+    store.openMatter({
+      id: 'here', sessionId: neo, projectId: null, originMessageId: 'neo-track:here',
+      title: 'Keep the local step', request: 'Keep the local step', createdAt: now,
+    });
+    store.addTodo(
+      'here-step', 'here',
+      { title: 'Step on this machine', doneWhen: 'Done', check: null, instruction: null, named: null, approvedAt: now, dependsOn: [] },
+      now
+    );
+    store.updateTodo(store.getTodo('here-step')!, { state: 'doing' }, now);
+    db.prepare('UPDATE neo_matters SET done_when = ? WHERE id = ?').run('It stays', 'here');
+    db.prepare(
+      `INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at, link) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target, ref = excluded.ref, link = excluded.link`
+    ).run('here-step', JSON.stringify({ kind: 'existing', ref: here }), JSON.stringify(here), now, hereNative);
     const codex = { adapter: 'codex-desktop', id: crypto.randomUUID(), daemon: ref.daemon };
     store.openMatter({
       id: 'codex', sessionId: neo, projectId: null, originMessageId: 'neo-track:codex',
@@ -207,14 +230,17 @@ if (process.argv.includes('--worker')) {
     const storageState = await pairing.storageState();
     const results: Record<string, unknown> = {};
 
-    for (const [client, tab, width, height] of [
+    const clients: (readonly [string, string, number, number])[] = [
       ['web', 'goals', 1280, 800],
       ['web', 'inbox', 1280, 800],
       ['web', 'chat', 1280, 800],
       ['phone', 'chat', 390, 844],
       ['phone', 'goals', 390, 844],
       ['desktop-app', 'goals', 1280, 800],
-    ] as const) {
+      ['desktop-app', 'here', 1280, 800],
+      ['phone', 'here', 390, 844],
+    ];
+    for (const [client, tab, width, height] of clients) {
       const context = await opened.newContext({
         storageState,
         viewport: { width, height },
@@ -246,11 +272,10 @@ if (process.argv.includes('--worker')) {
       await page.goto(`${origin}/neo`);
       if (client === 'phone' && tab !== 'chat')
         await page.getByRole('button', { name: /^Your work/ }).first().click();
-      if (tab === 'goals') await page.getByRole('button', { name: 'Goals', exact: true }).click();
+      if (tab === 'goals' || tab === 'here') await page.getByRole('button', { name: 'Goals', exact: true }).click();
       if (tab === 'inbox') await page.locator('[data-queue-state="all"]').click();
-      const row = page.locator(
-        tab === 'chat' ? '[data-notice="remote"]' : `[data-ask="${tab === 'goals' ? 'goal' : 'plain'}"]:visible`
-      );
+      const matter = { goals: 'goal', inbox: 'plain', here: 'here' }[tab];
+      const row = page.locator(tab === 'chat' ? '[data-notice="remote"]' : `[data-ask="${matter}"]:visible`);
       const button = row.locator('button, a').filter({ hasText: /^Open/ }).first();
       await button.waitFor();
       await page.waitForTimeout(1_000);
@@ -260,7 +285,7 @@ if (process.argv.includes('--worker')) {
       await button.click();
       const tabOpened = await popup;
       for (let n = 0; n < 60; n++) {
-        const settled = tabOpened ? tabOpened.isClosed() || tabOpened.url() === bridge : n >= 3;
+        const settled = tabOpened ? tabOpened.isClosed() || [bridge, hereBridge].includes(tabOpened.url()) : n >= 3;
         if (settled) break;
         await page.waitForTimeout(1_000);
       }
@@ -268,7 +293,7 @@ if (process.argv.includes('--worker')) {
       await page.screenshot({ path: join(run, `evidence/${key}-after-click.png`) });
       const links = await page.evaluate(() => Reflect.get(window, 'handoffs') as string[]);
       const tabUrl = tabOpened && !tabOpened.isClosed() ? tabOpened.url() : null;
-      if (tabUrl === bridge) await tabOpened!.screenshot({ path: join(run, `evidence/${key}-opened.png`) });
+      if (tabUrl === bridge || tabUrl === hereBridge) await tabOpened!.screenshot({ path: join(run, `evidence/${key}-opened.png`) });
       results[key] = { tabUrl, handoffs: links, row: await row.innerText() };
       await context.close();
     }
@@ -300,7 +325,9 @@ if (process.argv.includes('--worker')) {
     for (const [key, result] of Object.entries(results)) {
       const { tabUrl, handoffs } = result as { tabUrl: string | null; handoffs: string[] };
       assert(!handoffs.includes(native), `${key} handed this machine a session it does not have`);
-      assert(tabUrl === bridge || handoffs.includes(bridge), `${key} did not open the remote session`);
+      if (key === 'desktop-app-here') assert.deepEqual(handoffs, [hereNative], `${key} left the local app`);
+      else if (key === 'phone-here') assert.equal(tabUrl, hereBridge, `${key} did not reach the local session`);
+      else assert(tabUrl === bridge || handoffs.includes(bridge), `${key} did not open the remote session`);
     }
     evidence.passed = true;
   } finally {
