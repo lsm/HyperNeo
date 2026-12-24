@@ -564,6 +564,9 @@ test('a goal finished long ago stays in the snapshot, and older history still li
   const shown = app.todoAsks!.map(({ ask }) => ask.id);
   expect(shown).toContain('index-1');
   expect(shown).not.toContain('index-2');
+  const byId = new Map(app.todoAsks!.map((entry) => [entry.ask.id, entry]));
+  expect(byId.get('index-1')).toMatchObject({ todos: [], doneCount: 1 });
+  expect(byId.get('index-59')!.todos).toHaveLength(1);
   const older: string[] = [];
   let before = app.historyCursor;
   while (before) {
