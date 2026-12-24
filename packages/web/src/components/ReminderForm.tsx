@@ -9,22 +9,29 @@ import { invokeOperation } from '../lib/operations.ts';
 import { NeoIcon } from '../neo/NeoIcon.tsx';
 import { Button } from './ui/Button.tsx';
 
-type Draft = { owner: string; data: FormData; daily: boolean; task: boolean };
+const REPEATS = ['once', 'daily', 'every'] as const;
+type Repeat = (typeof REPEATS)[number];
+type Draft = { owner: string; data: FormData; repeat: Repeat; task: boolean };
 type Reply = { ok: false; reason: string } | { ok: true; schedule: SessionSchedule };
 
-function reminderRequest({ owner, data, daily, task }: Draft) {
+function reminderCadence(data: FormData, repeat: Repeat) {
+  if (repeat === 'every')
+    return { kind: 'every', everyMs: Number(data.get('count')) * Number(data.get('unit')) };
   const when = String(data.get('when'));
+  if (repeat === 'once') return { kind: 'once', at: new Date(when).getTime() };
   const [hour, minute] = when.split(':').map(Number);
+  return {
+    kind: 'cron',
+    cron: minute + ' ' + hour + ' * * *',
+    timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+  };
+}
+
+function reminderRequest({ owner, data, repeat, task }: Draft) {
   return {
     owner,
     note: String(data.get('note')).trim(),
-    cadence: daily
-      ? {
-          kind: 'cron',
-          cron: minute + ' ' + hour + ' * * *',
-          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-        }
-      : { kind: 'once', at: new Date(when).getTime() },
+    cadence: reminderCadence(data, repeat),
     ...(task && { task: true }),
   };
 }
@@ -60,14 +67,14 @@ type Props = { owner: string; disabled: boolean; onSaved: () => void };
 export function ReminderForm({ owner, disabled, onSaved }: Props) {
   const [task, setTask] = useState(false);
   const [open, setOpen] = useState(false);
-  const [daily, setDaily] = useState(false);
+  const [repeat, setRepeat] = useState<Repeat>('once');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const attempts = useRef<Attempt | null>(null);
   function close() {
     setTask(false);
     setOpen(false);
-    setDaily(false);
+    setRepeat('once');
     setError('');
     attempts.current = null;
   }
@@ -76,7 +83,7 @@ export function ReminderForm({ owner, disabled, onSaved }: Props) {
     setBusy(true);
     setError('');
     try {
-      const result = await createReminder({ owner, data, daily, task }, attempts);
+      const result = await createReminder({ owner, data, repeat, task }, attempts);
       if (result.ok) {
         close();
         onSaved();
@@ -117,20 +124,57 @@ export function ReminderForm({ owner, disabled, onSaved }: Props) {
           {t(task ? 'schedules.brief' : 'schedules.note')}
           <textarea class={field} name="note" required maxLength={2000} />
         </label>
-        <label class="flex items-center gap-2">
-          <input type="checkbox" checked={daily} onChange={() => setDaily(!daily)} />
-          {t('schedules.daily')}
-        </label>
         <label class="block">
-          {t('schedules.when')}
-          <input
-            key={String(daily)}
+          {t('schedules.repeat')}
+          <select
             class={field}
-            name="when"
-            type={daily ? 'time' : 'datetime-local'}
-            required
-          />
+            value={repeat}
+            onChange={(e) => setRepeat(e.currentTarget.value as Repeat)}
+          >
+            {REPEATS.map((kind) => (
+              <option key={kind} value={kind}>
+                {t(kind === 'every' ? 'schedules.interval' : `schedules.${kind}`)}
+              </option>
+            ))}
+          </select>
         </label>
+        {repeat === 'every' ? (
+          <div class="space-y-1">
+            <div class="flex gap-2">
+              <input
+                class={field}
+                name="count"
+                type="number"
+                min={1}
+                step={1}
+                defaultValue="1"
+                aria-label={t('schedules.intervalCount')}
+                required
+              />
+              <select
+                class={field}
+                name="unit"
+                defaultValue="3600000"
+                aria-label={t('schedules.intervalUnit')}
+              >
+                <option value="60000">{t('schedules.minutes')}</option>
+                <option value="3600000">{t('schedules.hours')}</option>
+              </select>
+            </div>
+            <p class="text-xs text-fg-muted">{t('schedules.intervalHint')}</p>
+          </div>
+        ) : (
+          <label class="block">
+            {t('schedules.when')}
+            <input
+              key={repeat}
+              class={field}
+              name="when"
+              type={repeat === 'daily' ? 'time' : 'datetime-local'}
+              required
+            />
+          </label>
+        )}
       </fieldset>
       {error && (
         <p role="alert" class="text-danger">
@@ -143,7 +187,11 @@ export function ReminderForm({ owner, disabled, onSaved }: Props) {
         </Button>
         <Button type="submit" size="sm" loading={busy} disabled={disabled}>
           {t(
-            task ? 'schedules.saveTask' : daily ? 'schedules.saveDaily' : 'schedules.saveReminder'
+            task
+              ? 'schedules.saveTask'
+              : repeat === 'once'
+                ? 'schedules.saveReminder'
+                : 'schedules.saveRepeating'
           )}
         </Button>
       </div>
