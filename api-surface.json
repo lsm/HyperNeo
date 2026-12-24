@@ -8441,14 +8441,10 @@
                       "string",
                       "null"
                     ]
-                  },
-                  "label": {
-                    "type": "string"
                   }
                 },
                 "required": [
-                  "card",
-                  "label"
+                  "card"
                 ],
                 "type": "object"
               },

@@ -251,10 +251,7 @@ export const DesktopDispatchReply = z.object({
   occupied: z.number().int().min(1).max(4).optional(),
   clipboard_changed: z.boolean().optional(),
   payment_seen: z.literal(true).optional(),
-  commitment: z
-    .object({ card: z.string().nullable(), label: z.string() })
-    .optional()
-    .catch(undefined),
+  commitment: z.object({ card: z.string().nullable() }).optional().catch(undefined),
   clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z
     .array(z.looseObject({ type: z.string() }))
