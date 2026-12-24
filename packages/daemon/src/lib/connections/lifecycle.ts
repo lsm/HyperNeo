@@ -244,9 +244,8 @@ export function createConnectionLifecycle(deps: {
   const complete = async (input: CompleteInput): Promise<View> => {
     const flow = current;
     if (!flow || flow.id !== input.loginId) return { state: 'missing' };
-    if (!flow.login) return flow.view;
-    if ('cancelled' in input) flow.login.cancel();
-    else if (!(await flow.login.redeem(input)))
+    if ('cancelled' in input) flow.login?.cancel();
+    else if (flow.login && !(await flow.login.redeem(input)))
       return { state: 'failed', reason: 'callback_refused' };
     await flow.settled;
     return flow.view;
