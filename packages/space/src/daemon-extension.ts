@@ -32,6 +32,8 @@ import { SpaceTaskRepository } from './storage/space-task-repository.ts';
 import { SpaceGoalRepository } from './storage/space-goal-repository.ts';
 import type { DaemonExtension } from '../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts';
+import type { SessionSpacePort } from '../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
+import { allowsSpaceSessionSettings } from './session-resolution/space-caller-admission.ts';
 import type { SessionManager } from '../../daemon/src/lib/session/session-manager.ts';
 import type { TaskAgentManager } from './runtime/task-agent-manager.ts';
 import { hostname } from 'node:os';
@@ -59,6 +61,7 @@ interface SpaceDaemonExtensionDeps {
   sessionManager: Pick<SessionManager, 'getOperationRegistry'>;
   taskAgentManager: TaskAgentManager;
   agentMemoryRepo: AgentMemoryRepository;
+  sessionSpace: Pick<SessionSpacePort, 'sessionSpaceId'>;
 }
 
 export function createSpaceDaemonExtension({
@@ -80,6 +83,7 @@ export function createSpaceDaemonExtension({
   sessionManager,
   taskAgentManager,
   agentMemoryRepo,
+  sessionSpace,
 }: SpaceDaemonExtensionDeps): DaemonExtension {
   let reaperTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityWatchdogTimer: ReturnType<typeof setInterval> | null = null;
@@ -288,6 +292,12 @@ export function createSpaceDaemonExtension({
     id: 'space',
     start,
     stop,
+    allowsSessionSettings: (caller, target, access) =>
+      allowsSpaceSessionSettings(caller, target, access, {
+        getSession: (sessionId) => db.getSession(sessionId),
+        sessionSpaceId: (session) =>
+          sessionSpace.sessionSpaceId(session) ?? session.context?.spaceId,
+      }),
     adapters: ({ searchChats }) => [
       createSpaceAdapter({
         readTurnEnds: (sessionId, since) => db.readHyperneoTurnEndsAsync(sessionId, since),

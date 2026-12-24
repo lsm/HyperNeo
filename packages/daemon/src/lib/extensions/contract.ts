@@ -1,10 +1,14 @@
 import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { MessageHub } from '@hyperneo/shared';
+import type { MessageHub, Session } from '@hyperneo/shared';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import type { WorkAdapter } from '../drivers/types.ts';
 import type { WorkChatMatch } from '../../storage/work-chat-search.ts';
-import { defineOperation, type OperationDefinition } from '../operations/registry.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+  type OperationDefinition,
+} from '../operations/registry.ts';
 
 export interface DaemonWebRoute {
   path: string;
@@ -24,6 +28,11 @@ export interface DaemonExtension {
   stop?(): void | Promise<void>;
   adapters?(host: DaemonAdapterHost): readonly WorkAdapter[];
   webRoutes?: readonly DaemonWebRoute[];
+  allowsSessionSettings?(
+    caller: OperationCaller,
+    target: Session,
+    access: 'read' | 'write'
+  ): boolean;
 }
 
 export class DaemonExtensions {
@@ -42,6 +51,16 @@ export class DaemonExtensions {
 
   operations(): OperationDefinition[] {
     return this.loaded.flatMap((extension) => extension.operations?.() ?? []);
+  }
+
+  allowsSessionSettings(
+    caller: OperationCaller,
+    target: Session,
+    access: 'read' | 'write'
+  ): boolean {
+    return this.loaded.some(
+      (extension) => extension.allowsSessionSettings?.(caller, target, access) ?? false
+    );
   }
 
   private readonly built = new Map<DaemonExtension, readonly WorkAdapter[]>();

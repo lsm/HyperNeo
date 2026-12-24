@@ -21,7 +21,6 @@ import { getAvailableModels, isCuratedOutModel } from '../model-service.ts';
 import { inferProviderForModel } from '../providers/registry.ts';
 import { invokeOperation } from '../operations/invoke.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { admitSpaceCaller } from '../operations/space-caller-admission.ts';
 import {
   createSessionRuntimeSettingsReadOperations,
   readRuntimeSettings,
@@ -117,9 +116,8 @@ function callerOwnsTarget(
   const owner = caller.sessionId ? deps.getSession(caller.sessionId) : null;
   if (!owner || owner.status !== 'active') return false;
   if (caller.role === 'neo') return true;
-  const admitted = admitSpaceCaller(caller, undefined, { readOnly: false, ...deps });
   const target = deps.getSession(id);
-  return 'value' in admitted && !!target && deps.sessionSpaceId(target) === admitted.value;
+  return !!target && deps.allowsAgentCaller(caller, target, 'write');
 }
 
 function captureTarget(input: Input, caller: OperationCaller, deps: RuntimeSettingsDependencies) {

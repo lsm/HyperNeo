@@ -13,7 +13,7 @@ import {
   admitSpaceCaller,
   type SpaceCallerAdmission,
   type SpaceCallerRejection,
-} from '../../../daemon/src/lib/operations/space-caller-admission.ts';
+} from '../session-resolution/space-caller-admission.ts';
 import type { ScheduleService } from './schedule-service.ts';
 
 export interface ScheduleAuditEntry {

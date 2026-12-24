@@ -1520,8 +1520,10 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
         ? archiveAgentSessions(services.spaceAgentV2Deps, agent.sessionId)
         : Promise.resolve({ ok: true as const }),
   };
+  const sessionSpace = createSessionSpacePort(family);
   return {
     services: {
+      sessionSpace,
       agentMemoryRepo: services.agentMemoryRepo,
       spaceRuntimeService: services.spaceRuntimeService,
       taskAgentManager,
@@ -1531,7 +1533,7 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
       spaceAgentInactivityWatchdog: services.spaceAgentInactivityWatchdog,
       cancelInactivityWatchdog: services.cancelInactivityWatchdog,
     },
-    sessionSpace: createSessionSpacePort(family),
+    sessionSpace,
     membership: deps.spaceManager,
     ensureSession: (target: SessionTarget) => ensureSession(target, agents.sessionResolutionDeps()),
     resolveClones: services.resolveClones,
