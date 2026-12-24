@@ -183,6 +183,33 @@ describe('session_counters: maintained total/archived counts', () => {
       expectCounters(db);
     });
 
+    test('the next start repairs wrong totals, whatever the context holds', () => {
+      const contexts = [
+        null,
+        '',
+        'null',
+        '[]',
+        '{}',
+        'not-json',
+        '{"roomId":null,"spaceId":null}',
+        '{"roomId":""}',
+        '{"spaceId":0}',
+        '{"spaceId":{"a":1}}',
+        '{"roomId":"r-1"}',
+        '{"spaceId":"sp-1"}',
+      ];
+      for (const [n, context] of contexts.entries())
+        for (const type of ['worker', 'room_chat'])
+          for (const status of ['active', 'archived'])
+            insertSession(db, `${type}-${status}-${n}`, type, status, context);
+      db.exec('UPDATE session_counters SET total_count = 99, archived_count = 99');
+
+      createTables(db as unknown as Parameters<typeof createTables>[0]);
+
+      expect(counters(db)).toEqual({ total: 14, archived: 7 });
+      expectCounters(db);
+    });
+
     test('deleting excluded sessions leaves totals unchanged', () => {
       insertSession(db, 'h1', 'worker', 'active', null);
       insertSession(db, 'sp1', 'worker', 'active', '{"spaceId":"sp-1"}');
