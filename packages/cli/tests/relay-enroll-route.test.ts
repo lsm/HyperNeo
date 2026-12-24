@@ -74,4 +74,19 @@ describe('CLI server routes', () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: expect.any(String) });
   });
+
+  test('POST /webhook/github/space reaches the GitHub webhook handler', async () => {
+    const response = await fetch(`http://127.0.0.1:${port}/webhook/github/space`, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-github-event': 'pull_request',
+        'x-github-delivery': 'synthetic-delivery',
+        'x-hub-signature-256': `sha256=${'0'.repeat(64)}`,
+      },
+      body: '{}',
+    });
+    expect(response.status).toBe(401);
+    expect(await response.json()).toEqual({ error: 'Invalid signature' });
+  });
 });
