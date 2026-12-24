@@ -3,9 +3,9 @@ import { existsSync, lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { readdir, readFile, readlink, realpath } from 'node:fs/promises';
 import { promisify } from 'node:util';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
-import { type SimpleGit, simpleGit } from 'simple-git';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { Logger } from '../logger.ts';
+import { gitReader, type GitReader, readGit } from '../read-git.ts';
 import type { SpawnFn } from '../runtime-spawn/index.ts';
 import type { Result, WorkArchived } from './types.ts';
 import { releaseWorkerWorkFolders } from './worker-sandbox.ts';
@@ -112,7 +112,10 @@ type CleanupFacts = {
   protectedReason?: string;
 };
 export async function workerWorktreeHasSubmodules(directory: string): Promise<boolean> {
-  return (await simpleGit(directory).raw(['submodule', 'status', '--recursive'])).trim() !== '';
+  const modules = await readGit(directory, ['submodule', 'status', '--recursive'], {
+    timeoutMs: null,
+  });
+  return modules.trim() !== '';
 }
 
 export function planOwnedWorktreeCleanup(
@@ -231,19 +234,17 @@ export async function folderInUse(directory: string, includeOpenFiles = false): 
   }
 }
 
-export function cleanupGit(directory: string, remote = false): SimpleGit {
-  return simpleGit({
-    baseDir: directory,
-    abort: remote ? AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS) : undefined,
-    allowEnvironment: [
-      'GIT_NO_REPLACE_OBJECTS',
-      'GIT_NO_LAZY_FETCH',
-      'GIT_TERMINAL_PROMPT',
-      'GIT_SSL_CAINFO',
-      'GIT_ALLOW_PROTOCOL',
-      'GIT_PROTOCOL_FROM_USER',
-    ],
-  }).env({
+const definedEnvironment = (values: Record<string, string | undefined>) =>
+  Object.fromEntries(
+    Object.entries(values).flatMap(([key, value]) => (value === undefined ? [] : [[key, value]]))
+  ) as Record<string, string>;
+
+export function cleanupGit(
+  directory: string,
+  extraEnv: Record<string, string> = {},
+  signal?: AbortSignal
+): GitReader {
+  const environment = {
     ...Object.fromEntries(
       Object.entries(process.env).filter(
         ([key]) => !/^(?:GIT_|(?:EDITOR|PAGER|PREFIX|SSH_ASKPASS|VISUAL)$)/i.test(key)
@@ -254,17 +255,22 @@ export function cleanupGit(directory: string, remote = false): SimpleGit {
     GIT_PROTOCOL_FROM_USER: process.env.GIT_PROTOCOL_FROM_USER,
     GIT_NO_REPLACE_OBJECTS: '1',
     GIT_NO_LAZY_FETCH: '1',
-    ...(remote && { GIT_TERMINAL_PROMPT: '0' }),
-  });
+    ...extraEnv,
+  };
+  return gitReader(directory, { env: definedEnvironment(environment), signal, timeoutMs: null });
 }
 
-function remoteVerificationGit(directory: string): SimpleGit {
-  return cleanupGit(directory, true);
+function remoteVerificationGit(directory: string): GitReader {
+  return cleanupGit(
+    directory,
+    { GIT_TERMINAL_PROMPT: '0' },
+    AbortSignal.timeout(REMOTE_VERIFICATION_TIMEOUT_MS)
+  );
 }
 
-export function linkedCleanupStatus(directory: string) {
-  return execFileAsync(
-    'git',
+export function linkedCleanupStatus(directory: string): Promise<string> {
+  return readGit(
+    directory,
     [
       '--no-optional-locks',
       '-c',
@@ -284,17 +290,18 @@ export function linkedCleanupStatus(directory: string) {
       '--ignore-submodules=none',
     ],
     {
-      cwd: directory,
-      timeout: 10_000,
-      maxBuffer: 16 * 1024 * 1024,
-      env: { ...process.env, GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' },
+      env: definedEnvironment({
+        ...process.env,
+        GIT_NO_REPLACE_OBJECTS: '1',
+        GIT_NO_LAZY_FETCH: '1',
+      }),
     }
-  ).then(({ stdout }) => stdout);
+  );
 }
 
-async function fetchCanonicalBranches(git: SimpleGit, source: string): Promise<void> {
+async function fetchCanonicalBranches(git: GitReader, source: string): Promise<void> {
   if (!isAbsolute(source)) throw new Error('The clone names no source checkout.');
-  const url = (await simpleGit(source).raw(['remote', 'get-url', 'origin'])).trim();
+  const url = (await readGit(source, ['remote', 'get-url', 'origin'])).trim();
   const checked = await git.raw(['for-each-ref', '--format=%(refname)', 'refs/hyperneo-check/']);
   for (const ref of checked.split('\n').filter(Boolean)) await git.raw(['update-ref', '-d', ref]);
   await git.raw([
@@ -302,6 +309,7 @@ async function fetchCanonicalBranches(git: SimpleGit, source: string): Promise<v
     '--quiet',
     '--prune',
     '--no-tags',
+    '--',
     url,
     '+refs/heads/*:refs/hyperneo-check/*',
   ]);
@@ -312,7 +320,7 @@ const inside = (root: string, directory: string) => {
   return path !== '' && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path);
 };
 
-async function remoteContainsHead(git: SimpleGit, remote: string, head: string): Promise<boolean> {
+async function remoteContainsHead(git: GitReader, remote: string, head: string): Promise<boolean> {
   const refs = (
     await git.raw(['ls-remote', '--', remote, 'refs/heads/*', 'refs/tags/*', 'refs/pull/*/head'])
   )
@@ -378,7 +386,9 @@ export async function prunePublishedWorkerHistory(project: string): Promise<bool
   if (!pins.length) return false;
   if (
     process.env.GIT_GRAFT_FILE ||
-    existsSync((await git.revparse(['--path-format=absolute', '--git-path', 'info/grafts'])).trim())
+    existsSync(
+      (await git.raw(['rev-parse', '--path-format=absolute', '--git-path', 'info/grafts'])).trim()
+    )
   )
     return desktopPins > 0;
   const patterns = desktopPins ? ['refs/heads/*', 'refs/tags/*'] : ['refs/heads/*'];
@@ -431,7 +441,7 @@ function directoryIdentity(path: string): string | undefined {
 async function readExclusiveCleanup(
   directory: string,
   canonical: string,
-  git: SimpleGit,
+  git: GitReader,
   common: string,
   own: string,
   claim: ExclusiveWorkspace | DesktopCheckout,
@@ -472,7 +482,7 @@ async function readExclusiveCleanup(
   if (await inUse()) return { reason: kept(directory, WORKTREE_IN_USE) };
   if (await workerWorktreeHasSubmodules(canonical))
     return { reason: kept(directory, WORKTREE_SUBMODULES) };
-  const head = (await git.revparse(['HEAD'])).trim();
+  const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const status = await linkedCleanupStatus(canonical);
   const readHistory = () => readExpandedWorktreeHistory(git, own, head, true, desktop);
   const hasOnlyFiles = () => hasOnlyWorktreeFiles(canonical, true);
@@ -499,7 +509,7 @@ async function readExclusiveCleanup(
   const pins = [...history].filter((oid) => !published || oid !== head || branch?.commits.has(oid));
   try {
     for (const oid of pins) {
-      if ((await git.revparse(['--verify', `${oid}^{${historyType}}`])).trim() !== oid)
+      if ((await git.raw(['rev-parse', '--verify', `${oid}^{${historyType}}`])).trim() !== oid)
         return { reason: kept(directory, WORKTREE_UNSAVED[1]) };
       await git.raw(['update-ref', `${KEPT_REF_PREFIX}${pinOwner}/${oid}`, oid]);
     }
@@ -521,7 +531,7 @@ async function readExclusiveCleanup(
         if (typeof protectedReason === 'string') return kept(directory, protectedReason);
         if (
           !(await hasOnlyFiles()) ||
-          (await git.revparse(['HEAD'])).trim() !== head ||
+          (await git.raw(['rev-parse', 'HEAD'])).trim() !== head ||
           !(await readGeneratedPaths(git, canonical, await linkedCleanupStatus(canonical), true))
         )
           return kept(directory, WORKTREE_UNSAVED[0]);
@@ -534,7 +544,7 @@ async function readExclusiveCleanup(
           return kept(directory, WORKTREE_UNSAVED[1]);
         if (!matchesIdentity()) return kept(directory, WORKTREE_EXCLUSIVITY_UNPROVEN);
         if (desktop && (await locked())) return kept(directory, lockedReason);
-        const repoGit = simpleGit(common);
+        const repoGit = gitReader(common, { timeoutMs: null });
         await repoGit.raw(['worktree', 'remove', '--force', '--', canonical]);
         if (branch) {
           try {
@@ -568,10 +578,12 @@ async function readCleanupFacts(
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
 
   const git = cleanupGit(canonical);
-  if (realpathSync((await git.revparse(['--show-toplevel'])).trim()) !== canonical)
+  if (realpathSync((await git.raw(['rev-parse', '--show-toplevel'])).trim()) !== canonical)
     return { reason: kept(directory, WORKTREE_OUTSIDE_ROOT) };
-  const common = (await git.revparse(['--path-format=absolute', '--git-common-dir'])).trim();
-  const own = (await git.revparse(['--path-format=absolute', '--git-dir'])).trim();
+  const common = (
+    await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  ).trim();
+  const own = (await git.raw(['rev-parse', '--path-format=absolute', '--git-dir'])).trim();
   const clone = common === own;
   if (clone && !existsSync(join(own, 'hyperneo-source-checkout')))
     return { reason: kept(directory, 'The folder is not a linked worker worktree; kept.') };
@@ -593,7 +605,7 @@ async function readCleanupFacts(
       options.protection,
       project
     );
-  const head = (await git.revparse(['HEAD'])).trim();
+  const head = (await git.raw(['rev-parse', 'HEAD'])).trim();
   const branch = (await git.raw(['branch', '--show-current'])).trim();
   if (cloneSource !== undefined)
     await fetchCanonicalBranches(remoteVerificationGit(canonical), cloneSource);
