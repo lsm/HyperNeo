@@ -20,9 +20,9 @@ import {
   backfillLongHorizonAgentReminderNextRunAt,
   enqueueLongHorizonAgentReminderScanIfMissing,
   handleLongHorizonAgentReminderFire,
-} from '../../daemon/src/lib/job-handlers/long-horizon-agent-reminder-fire.handler.ts';
-import { readReminderOccurrenceState } from '../../daemon/src/lib/agents/reminder-delivery-registry.ts';
-import { resolveAgentSessionId } from '../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
+} from './job-handlers/long-horizon-agent-reminder-fire.handler.ts';
+import { readReminderOccurrenceState } from './agents/reminder-delivery-registry.ts';
+import { resolveAgentSessionId } from './session-resolution/long-term-agent-session.ts';
 import { TaskScheduleRepository } from '../../daemon/src/storage/repositories/task-schedule-repository.ts';
 import { SpaceRepository } from '../../daemon/src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../daemon/src/storage/repositories/space-task-repository.ts';

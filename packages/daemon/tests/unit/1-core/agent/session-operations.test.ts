@@ -15,7 +15,7 @@ import { SessionManager } from '../../../../src/lib/session/session-manager';
 import type { Database } from '../../../../src/storage/database';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import {
   createTestDb,
   createTestInternalEventBus,

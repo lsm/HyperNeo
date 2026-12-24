@@ -12,7 +12,7 @@ import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/sp
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';

@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { z } from 'zod';
 import { LOCAL_RPC_PRINCIPAL } from '../../../../src/lib/operations/caller';
-import { invokeOperationFromHandler } from '../../../../src/lib/operations/handler-invoker';
+import { invokeOperationFromHandler } from '../../../../../space/src/operations/handler-invoker';
 import {
   createOperationRegistry,
   defineOperation,

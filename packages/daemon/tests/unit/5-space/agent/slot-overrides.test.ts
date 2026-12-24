@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
 import type { WorkflowNodeAgent } from '@hyperneo/shared';
-import { buildSlotOverrides } from '../../../../src/lib/tasks/spawn-slot-resolution';
-import { resolveCustomAgentPrompt } from '../../../../src/lib/agents/custom-agent';
+import { buildSlotOverrides } from '../../../../../space/src/tasks/spawn-slot-resolution';
+import { resolveCustomAgentPrompt } from '../../../../../space/src/agents/custom-agent';
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
 
 function makeSlot(overrides?: Partial<WorkflowNodeAgent>): WorkflowNodeAgent {

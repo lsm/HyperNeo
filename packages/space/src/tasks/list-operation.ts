@@ -5,11 +5,7 @@ import {
   defineOperation,
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  BlockReasonSchema,
-  TaskCoreSchema,
-  TaskWithSpaceFieldsSchema,
-} from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { BlockReasonSchema, TaskCoreSchema, TaskWithSpaceFieldsSchema } from './get-operation.ts';
 import type { TaskListDenial } from './scoped-task-reads.ts';
 
 const cursorSchema = z.object({ createdAt: z.number(), id: z.string().min(1) }).strict();

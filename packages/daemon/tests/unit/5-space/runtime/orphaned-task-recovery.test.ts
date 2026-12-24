@@ -8,7 +8,7 @@ import {
   selectOrphanedInProgressTasks,
 } from '../../../../../space/src/tasks/orphaned-task-recovery.ts';
 import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../../space/src/tasks/capacity.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';

@@ -56,7 +56,7 @@ import {
   DEAD_LOOP_THRESHOLD,
   DEAD_LOOP_WINDOW_MS,
 } from '../storage/channel-cycle-repository.ts';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
 import type { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
@@ -73,18 +73,15 @@ import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workf
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import { TERMINAL_RUN_RECONCILE_SETTLED_TASK_STATUSES } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
 import { ToolContinuationRecoveryRepository } from '../../../daemon/src/storage/repositories/tool-continuation-recovery-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { renderEventBlock } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
 import { essenceEntryFromExternalEvent } from '../../../daemon/src/lib/external-events/event-essence-entry.ts';
-import {
-  eventMatchesFilter,
-  subscriptionEventFilter,
-} from '../../../daemon/src/lib/external-events/event-filter.ts';
+import { eventMatchesFilter, subscriptionEventFilter } from '../external-events/event-filter.ts';
 import type { ExternalEventPublishedPayload } from '../../../daemon/src/lib/external-events/external-event-service.ts';
 import type { ExternalEventStore } from '../external-events/external-event-store.ts';
 import { SESSION_EVENT_SCOPE } from '../../../daemon/src/lib/external-events/session-external-event-store.ts';
-import { composeLongHorizonSubscriptionPattern } from '../../../daemon/src/lib/external-events/long-horizon-subscription-pattern.ts';
+import { composeLongHorizonSubscriptionPattern } from '../external-events/long-horizon-subscription-pattern.ts';
 import {
   ExternalEventQueueMetrics,
   type QueueHealthGauges,
@@ -195,7 +192,7 @@ import {
   isPromptTooLongErrorMessage,
   MAX_PROMPT_TOO_LONG_RECOVERY_ATTEMPTS,
   type PromptTooLongRecoveryState,
-} from '../../../daemon/src/lib/session/prompt-too-long-recovery.ts';
+} from '../session/prompt-too-long-recovery.ts';
 import type { TaskAgentManager } from './task-agent-manager.ts';
 import { WorkflowExecutor } from '../workflows/workflow-executor.ts';
 import {

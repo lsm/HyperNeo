@@ -6,7 +6,7 @@ import type {
   SpawnExecutionFlowDeps,
   SpawnExecutionFlowInput,
 } from './spawn-flow-contract.ts';
-import type { WorkflowNodeSlotResolution } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+import type { WorkflowNodeSlotResolution } from './spawn-slot-resolution.ts';
 
 export function isSpawnFlowSettled(outcome: SpawnFlowOutcome): outcome is SpawnFlowSettled {
   return 'settled' in outcome;

@@ -3,11 +3,11 @@ import type {
   OperationCaller,
   OperationCallerRole,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { resolveSessionSpaceId } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
+import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
 import {
   resolveWorkflowExecution,
   type SpaceMcpSessionPolicyContext,
-} from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+} from '../session-resolution/space-mcp-session-policy.ts';
 
 export type EventCallerRejection = 'caller_denied';
 

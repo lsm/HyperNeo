@@ -28,8 +28,8 @@ import {
   decideAutonomyAdmission,
   resolveEffectiveAutonomyLevel,
   SESSION_WRITE_AUTONOMY_LEVEL,
-} from '../../../daemon/src/lib/tasks/tool-admission-gates.ts';
-import type { ToolResult } from '../../../daemon/src/lib/tools/tool-result.ts';
+} from '../tasks/tool-admission-gates.ts';
+import type { ToolResult } from '../tools/tool-result.ts';
 import {
   type AgentTemplateHandlerDeps,
   type CreateAgentFromTemplateArgs,

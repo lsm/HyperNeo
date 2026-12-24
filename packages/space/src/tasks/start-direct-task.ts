@@ -3,7 +3,7 @@ import { readDirectFinalizationRequest } from './finalize-direct-attempt.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { enqueueDirectStartRequest, readDirectStartRequest } from './direct-start-request.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { requireDirectTaskWorkerIdentity } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
 import { requireRunningDirectTaskQuery } from './direct-task-query-admission.ts';
 import { createHash } from 'node:crypto';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -21,7 +21,7 @@ import {
   assertValidTaskTransition,
   assertQueuedTaskRetryTransition,
 } from '../../../daemon/src/lib/tasks/transitions.ts';
-import { buildCustomAgentTaskMessage } from '../../../daemon/src/lib/agents/custom-agent.ts';
+import { buildCustomAgentTaskMessage } from '../agents/custom-agent.ts';
 import {
   directTaskWorkspace,
   ensureDirectTaskWorktree,

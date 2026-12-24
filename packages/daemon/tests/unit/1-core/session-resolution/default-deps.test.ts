@@ -4,7 +4,7 @@ import {
   createDefaultSessionResolutionDeps,
   type DefaultSessionResolutionServices,
 } from '../../../../../space/src/runtime/session-resolution-deps';
-import type { SessionResolutionDeps } from '../../../../src/lib/session-resolution/deps';
+import type { SessionResolutionDeps } from '../../../../../space/src/session-resolution/deps';
 
 interface FakeSession {
   getSessionData: () => { status: string; config?: { workerOperations?: boolean } };

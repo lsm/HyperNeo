@@ -2,7 +2,7 @@ import type { NodeExecution } from '@hyperneo/shared/types/space';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import {
   defineOperation,

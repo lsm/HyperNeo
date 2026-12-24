@@ -7,11 +7,11 @@ import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
 } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import type { NodeExecution } from '@hyperneo/shared';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
-import { requireDirectTaskWorkerIdentity } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
 import { isActiveSessionInSpace, type SpaceTaskMetadataDependencies } from './metadata.ts';
 import type { SpaceTaskManager } from './task-manager.ts';
 import {

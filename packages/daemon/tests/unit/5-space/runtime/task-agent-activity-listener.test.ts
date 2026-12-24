@@ -5,7 +5,7 @@ import type { TaskAgentManagerConfig } from '../../../../../space/src/runtime/ta
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { createDaemonInternalEventBus } from '../../../../src/lib/internal-event-bus';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

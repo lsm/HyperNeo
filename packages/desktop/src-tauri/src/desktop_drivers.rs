@@ -1624,6 +1624,24 @@ impl Drivers {
                             }
                         }
                     }
+                    // A driver may return the state an input left its window in, as a read would.
+                    let mut rows = Value::Null;
+                    if let (Some(active), Some(id), Some(state)) = (
+                        worker.as_mut(),
+                        arguments.as_ref().and_then(|args| args["window_id"].as_u64()),
+                        body.pointer_mut("/structuredContent/window_state")
+                            .filter(|_| sent && tool != "get_window_state"),
+                    ) {
+                        if let Some((revision, _)) = active.views.get_mut(&id).filter(|_| state["window_id"] == id) {
+                            if state["ui_tree_revision"].is_u64() {
+                                *revision = state["ui_tree_revision"].clone();
+                            }
+                            if state["snapshot_id"].is_string() {
+                                active.shown.insert(id, state["snapshot_id"].clone());
+                            }
+                            rows = state.as_object_mut().and_then(|state| state.remove("text")).unwrap_or_default();
+                        }
+                    }
                     if tool == "bring_to_front" {
                         delivery::raise_receipt(&mut body, &observed);
                     }
@@ -1657,6 +1675,12 @@ impl Drivers {
                     if delivery::chosen(tool) && sent && reason != "screen_locked" {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
+                    }
+                    // Added after the action's own text is reworded: these are the window's words.
+                    if let (true, Some(content)) = (rows.is_string(), body["content"].as_array_mut()) {
+                        let mut read = json!({"content": [{"type": "text", "text": rows}]});
+                        reads::trim(&bundle, "get_window_state", &mut read);
+                        content.push(read["content"][0].take());
                     }
                     if used_step && sent {
                         if let Some(active) = worker.as_mut() {

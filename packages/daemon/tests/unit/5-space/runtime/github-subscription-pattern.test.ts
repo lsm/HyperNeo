@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { composeGitHubSubscriptionPattern } from '../../../../src/lib/external-events/github-subscription-pattern';
+import { composeGitHubSubscriptionPattern } from '../../../../../space/src/external-events/github-subscription-pattern';
 
 describe('composeGitHubSubscriptionPattern', () => {
   describe('fully-qualified source-prefixed topic (5 segments)', () => {

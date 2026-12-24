@@ -106,14 +106,11 @@ function canReadOwner(caller: OperationCaller, owner: string): boolean {
   return isLocalUser(caller) || (caller.sessionId === owner && !caller.cloneSessionId);
 }
 
-export function requireReminderAuthority(
+export function requireReminderOwner(
   caller: OperationCaller,
   reminder: z.infer<typeof CreateReminder>
 ): Gate<z.infer<typeof CreateReminder>> {
-  if (!canReadOwner(caller, reminder.owner)) return fail('owner_changed');
-  return isLocalUser(caller) || (!reminder.task && reminder.cadence.kind === 'once')
-    ? { value: reminder }
-    : fail('local_user_required: only the local user can create a task or a recurring reminder.');
+  return canReadOwner(caller, reminder.owner) ? { value: reminder } : fail('owner_changed');
 }
 
 type ScheduleAccess = { reminder: boolean; owner?: string; current?: string };
@@ -161,7 +158,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const createReminder = (superpipe({})('schedule.reminder.create') as PipelineAPI)
     .input(['input', 'caller'])
     .pipe(admitScheduleCaller, 'caller', 'result:outcome')
-    .pipe(requireReminderAuthority, ['outcome', 'input'], 'result:outcome')
+    .pipe(requireReminderOwner, ['outcome', 'input'], 'result:outcome')
     .pipe(
       (reminder: z.infer<typeof CreateReminder>) =>
         gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', reminder),
@@ -240,13 +237,9 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     .endAsync('outcome');
   const resume = byId(superpipe({})('schedule.session.resume'), 'paused')
     .pipe(
-      (input: z.infer<typeof Resume>, caller: OperationCaller) =>
-        isLocalUser(caller) &&
-        input.confirmOverdueAt !== undefined &&
-        input.confirmOverdueAt <= Date.now()
-          ? input.confirmOverdueAt
-          : null,
-      ['input', 'caller'],
+      ({ confirmOverdueAt }: z.infer<typeof Resume>) =>
+        confirmOverdueAt !== undefined && confirmOverdueAt <= Date.now() ? confirmOverdueAt : null,
+      'input',
       'confirmedAt'
     )
     .pipe(
@@ -256,18 +249,16 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       'resumed'
     )
     .pipe(
-      (resumed: SessionSchedule | { overdueAt: number } | null, caller: OperationCaller) => {
+      (resumed: SessionSchedule | { overdueAt: number } | null) => {
         if (!resumed) return BUSY;
         if (!('overdueAt' in resumed)) return { ok: true as const, schedule: resumed };
-        if (!isLocalUser(caller))
-          return fail('overdue: only the local user can confirm this reminder.').reason;
         return {
           ok: false as const,
           reason: 'overdue: confirm this reminder before resuming.',
           overdueAt: resumed.overdueAt,
         };
       },
-      ['resumed', 'caller'],
+      'resumed',
       'outcome'
     )
     .endAsync('outcome');
@@ -366,7 +357,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.reminder.create',
       description:
-        'Create a reminder that posts its note in the current local Neo conversation when due, without a model. Supply the neo: owner, the note, a cadence and a new UUID as requestId; reuse that requestId only to retry the same request. Cadence once (at, a future epoch-ms time), every (everyMs, at least 60000) or cron (five fields, IANA timezone). Only the local user can create a recurring reminder, or set task to create a Todo per occurrence instead. To change a reminder, end it and create a new one.',
+        'Create a reminder that posts its note in the current local Neo conversation when due, without a model. Supply the neo: owner, the note, a cadence and a new UUID as requestId; reuse that requestId only to retry the same request. Cadence once (at, a future epoch-ms time), every (everyMs, at least 60000) or cron (five fields, IANA timezone). Set task to create a Todo per occurrence instead. To change a reminder, end it and create a new one.',
       inputSchema: CreateReminder,
       resultSchema: SavedReminder,
       policy: policy('mutate'),
@@ -403,7 +394,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.session.resume',
       description:
-        'Resume a paused session schedule from now. Only a local user can confirm an overdue reminder with confirmOverdueAt matching its original time.',
+        'Resume a paused session schedule from now. An overdue one-time reminder is refused with overdueAt; pass that time as confirmOverdueAt to send it now.',
       inputSchema: Resume,
       resultSchema: ResumeResult,
       policy: policy('mutate'),

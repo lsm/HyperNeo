@@ -6,7 +6,7 @@ import {
 } from '../../../../../space/src/external-events/subscription-operations';
 import type { OperationCaller, OperationDefinition } from '../../../../src/lib/operations/registry';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';

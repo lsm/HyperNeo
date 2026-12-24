@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { SessionResolutionDeps } from '../../../../src/lib/session-resolution/deps';
-import { resolveAgentDeliverySession } from '../../../../src/lib/session-resolution/resolve-agent-delivery-session';
+import type { SessionResolutionDeps } from '../../../../../space/src/session-resolution/deps';
+import { resolveAgentDeliverySession } from '../../../../../space/src/session-resolution/resolve-agent-delivery-session';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 
 interface TestSession {

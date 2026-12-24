@@ -23,7 +23,7 @@ import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
 import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
-import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
+import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 function createJobQueueTable(db: Database): void {

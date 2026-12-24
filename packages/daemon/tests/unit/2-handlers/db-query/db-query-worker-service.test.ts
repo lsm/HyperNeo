@@ -6,7 +6,7 @@ import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import {
   DbQueryWorkerService,
   DbQueryWorkerUnavailableError,
-} from '../../../../src/lib/db-query/db-query-worker-service';
+} from '../../../../../space/src/db-query/db-query-worker-service';
 import { ScopedCopyBudgetExceededError } from '../../../../src/lib/db-query/scoped-query';
 
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';

@@ -56,7 +56,7 @@ import { join } from 'node:path';
 import {
   createDbQueryToolHandlers,
   createDbQueryMcpServer,
-} from '../../../../src/lib/db-query/tools.ts';
+} from '../../../../../space/src/db-query/tools.ts';
 
 function createTestDb(): Database {
   const db = new Database(':memory:');

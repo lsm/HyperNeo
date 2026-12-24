@@ -14,7 +14,7 @@ import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
+import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceGoalService } from '../../../../../space/src/goals/service';
 import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile';

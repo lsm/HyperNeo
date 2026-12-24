@@ -6,7 +6,7 @@ import { SpaceWorkflowEventSubscriptionRepository } from './storage/space-workfl
 import type { Database as BunDatabase } from '../../daemon/src/storage/sqlite-compat.ts';
 import { ExternalEventService } from '../../daemon/src/lib/external-events/external-event-service.ts';
 import { ExternalEventStore } from './external-events/external-event-store.ts';
-import { composeLongHorizonSubscriptionPattern } from '../../daemon/src/lib/external-events/long-horizon-subscription-pattern.ts';
+import { composeLongHorizonSubscriptionPattern } from './external-events/long-horizon-subscription-pattern.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,

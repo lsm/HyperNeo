@@ -18,7 +18,7 @@ import {
   waitConcurrentStage,
 } from '../../../../../space/src/tasks/spawn-flow-admission';
 import type { SpawnFlowState } from '../../../../../space/src/tasks/spawn-flow-ladder';
-import { resolveWorkflowNodeSlot } from '../../../../src/lib/tasks/spawn-slot-resolution';
+import { resolveWorkflowNodeSlot } from '../../../../../space/src/tasks/spawn-slot-resolution';
 
 const TASK_ID = 'task-1240';
 const RUN_ID = 'run-1240';

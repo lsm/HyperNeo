@@ -1,11 +1,11 @@
 import type { SpaceWorkflow } from '@hyperneo/shared';
 import { z } from 'zod';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { HookEngine } from '../hooks/hook-engine.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import type { AgentMessageRouter } from './agent-message-router.ts';
-import type { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
+import type { ChannelResolver } from './channel-resolver.ts';
 
 export interface NodeMessagingRuntime {
   readonly spaceId: string;

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SpaceWorkflow } from '@hyperneo/shared';
-import { ChannelResolver } from '../../../../src/lib/messaging/channel-resolver.ts';
+import { ChannelResolver } from '../../../../../space/src/messaging/channel-resolver.ts';
 import {
   CODING_WITH_QA_WORKFLOW,
   CODING_WORKFLOW,

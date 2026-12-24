@@ -17,7 +17,7 @@ import type { AgentMemoryRepository } from '../../../daemon/src/storage/reposito
 import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
-import { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
+import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import type { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
@@ -34,18 +34,15 @@ import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositori
 import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workflow-event-subscription-repository.ts';
 import type { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
 import {
   PromptContentConflictError,
   verifyPromptContent,
 } from '../../../daemon/src/lib/agent/message-delivery-outbox.ts';
-import { dbQueryCapabilityContribution } from '../../../daemon/src/lib/db-query/briefing.ts';
-import {
-  createDbQueryMcpServer,
-  type DbQueryMcpServer,
-} from '../../../daemon/src/lib/db-query/tools.ts';
+import { dbQueryCapabilityContribution } from '../db-query/briefing.ts';
+import { createDbQueryMcpServer, type DbQueryMcpServer } from '../db-query/tools.ts';
 import type { ExternalEventService } from '../../../daemon/src/lib/external-events/external-event-service.ts';
 import type { ExternalEventStore } from '../external-events/external-event-store.ts';
 import {
@@ -72,11 +69,11 @@ import {
   toMailboxMessage,
 } from '../../../daemon/src/lib/mailbox/entry.ts';
 import type { SessionManager } from '../../../daemon/src/lib/session-manager.ts';
-import { buildAgentSessionConfig } from '../../../daemon/src/lib/session-resolution/agent-session-config.ts';
+import { buildAgentSessionConfig } from '../session-resolution/agent-session-config.ts';
 import { createDefaultSessionResolutionDeps } from './session-resolution-deps.ts';
-import type { SessionResolutionDeps } from '../../../daemon/src/lib/session-resolution/deps.ts';
-import { ensureSession } from '../../../daemon/src/lib/session-resolution/ensure-session.ts';
-import { resolveAgentDeliverySession } from '../../../daemon/src/lib/session-resolution/resolve-agent-delivery-session.ts';
+import type { SessionResolutionDeps } from '../session-resolution/deps.ts';
+import { ensureSession } from '../session-resolution/ensure-session.ts';
+import { resolveAgentDeliverySession } from '../session-resolution/resolve-agent-delivery-session.ts';
 import type { ResolveAgentRecordDeps } from '../../../daemon/src/lib/session-resolution/resolve-agent-record.ts';
 import type {
   EnsureSessionOutcome,
@@ -88,7 +85,7 @@ import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-
 import {
   encodeActorIdComponent,
   resolveAgentSessionId,
-} from '../../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
+} from '../session-resolution/long-term-agent-session.ts';
 import { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
@@ -97,7 +94,7 @@ import { agentMemoryCapabilityContribution } from '../tools/agent-memory-briefin
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
 import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
 import { ChannelRouter } from '../messaging/channel-router.ts';
-import { createDatabaseDirectTaskWorkerResolver } from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+import { createDatabaseDirectTaskWorkerResolver } from '../tasks/direct-task-worker-identity.ts';
 import {
   type EnsureAgentSessionDeps,
   type EnsureAgentSessionOutcome,
@@ -114,7 +111,7 @@ import {
   FAIL_CLOSED_LONG_HORIZON_AGENT_REPO,
   resolveSpaceMcpSessionPolicy,
   type SpaceMcpSessionPolicy,
-} from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+} from '../session-resolution/space-mcp-session-policy.ts';
 import { SpaceRuntime } from './space-runtime.ts';
 import type { TaskAgentManager } from './task-agent-manager.ts';
 import { canTransition as canTransitionRunStatus } from '../../../daemon/src/lib/workflows/run-status-machine.ts';

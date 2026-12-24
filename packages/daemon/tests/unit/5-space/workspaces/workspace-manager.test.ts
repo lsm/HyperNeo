@@ -9,7 +9,7 @@ import {
   type WorkspaceSessionReferences,
   type WorkspaceTaskReferences,
   type WorkspaceGoalReferences,
-} from '../../../../src/lib/workspaces/workspace-manager.ts';
+} from '../../../../../space/src/workspaces/workspace-manager.ts';
 import type { WorkspaceValidationIo } from '../../../../src/lib/workspaces/validation-pipeline.ts';
 
 const SPACE_A = 'space-a';

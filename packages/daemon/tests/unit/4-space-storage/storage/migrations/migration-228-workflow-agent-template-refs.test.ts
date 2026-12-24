@@ -17,7 +17,7 @@ import { migratedAgentTemplateKey } from '../../../../../src/lib/agents/template
 import {
   resolveNodeAgentConfig,
   spaceAgentTemplateToNodeSource,
-} from '../../../../../src/lib/tasks/spawn-slot-resolution.ts';
+} from '../../../../../../space/src/tasks/spawn-slot-resolution.ts';
 
 interface LongHorizonAgentSeed {
   id: string;
