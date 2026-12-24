@@ -209,6 +209,8 @@ with channel.makefile('rb') as stream:
                      'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
                     {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
                      'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
+        if judged and os.path.exists(os.path.join(os.path.dirname(home), 'read-fails')):
+            result = {'isError': True}
         if name == 'get_window_state' and arguments.get('locate'):
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
@@ -3129,7 +3131,15 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(send('click', press, approvedCard='test-approval')['reason'], 'action_needs_card')
         self.assertEqual(send('click', press, approvedCard='test-approval', cardKind='delete')['reason'], 'action_needs_card')
         self.assertTrue(send('click', press, approvedCard='test-approval', cardKind='send')['dispatched'])
-        print('committing_inputs_refused=7 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1')
+        for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
+                           ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
+            unread = send(tool, args)
+            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
+        (self.work / 'read-fails').touch()
+        for tool, args in [('press_key', {'key': 'Return'}), ('double_click', {'x': 900, 'y': 520})]:
+            unread = send(tool, args)
+            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
+        print('committing_inputs_refused=7 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1 unread_inputs_refused=4')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()

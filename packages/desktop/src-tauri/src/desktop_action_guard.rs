@@ -496,13 +496,14 @@ pub(super) async fn commitment(
     if token {
         lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
     }
-    let (mut tree, mut whole) = (json!({}), false);
+    let (mut tree, mut whole) = (None, false);
     for _ in 0..2 {
         match read(channel, lookup.clone(), by).await {
             Err("desktop_timeout") => return Err("desktop_timeout"),
             Ok(mut body) if body["isError"] != true => {
-                tree = body["structuredContent"].take();
-                whole = complete(&tree);
+                let shown = body["structuredContent"].take();
+                whole = complete(&shown);
+                tree = Some(shown);
             }
             _ => {}
         }
@@ -510,6 +511,7 @@ pub(super) async fn commitment(
             break;
         }
     }
+    let tree = tree.ok_or("target_unverified")?;
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
@@ -542,7 +544,7 @@ pub(super) async fn commitment(
     if let Some(pid) = pid.filter(|_| returns || (pointed && pressed.is_none())) {
         let args = args.clone();
         let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns));
-        system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().unwrap_or_default();
+        system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().ok_or("target_unverified")?;
     }
     let none = json!({});
     let target = found.unwrap_or(&none);

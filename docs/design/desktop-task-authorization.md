@@ -22,7 +22,8 @@ It has read the pages, so its statement decides, with two checks in the Desktop 
    a button such as "Confirm" or "Submit", or Return in one of the page's own text fields. That is a payment.
 
 Everything else goes. The host remembers nothing from earlier pages and keeps no list of sites.
-A window that cannot be read whole is judged by what was read and by the worker's statement.
+A window read in part is judged by what was read and by the worker's statement. If nothing could be
+read, or macOS cannot say what a press would hit, the press is refused without a card.
 
 ## An approved press
 
