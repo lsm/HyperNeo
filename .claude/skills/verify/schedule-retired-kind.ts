@@ -7,6 +7,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import { SessionScheduler } from '../../../packages/daemon/src/lib/scheduler/session-schedules.ts';
 import { JobQueueProcessor, type JobHandler } from '../../../packages/daemon/src/storage/job-queue-processor.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import type { OperationDefinition, OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
 
 const run = resolve(process.argv[2]);
@@ -81,18 +82,22 @@ try {
   assert.deepEqual(listed.schedules.map((item: { id: string; sourceLabel: string }) => [item.id, item.sourceLabel]), [[id, 'Check the rollout numbers']]);
   const reminded = await call('schedule.reminder.create', { owner: root, requestId: crypto.randomUUID(), note: 'Daily scan', task: true, cadence: { kind: 'cron', cron: '0 7 * * *', timezone: 'America/New_York' } });
   assert(reminded.ok, JSON.stringify(reminded));
+  const byNeo = await invokeOperation(real(), 'schedule.reminder.create', { owner: root, requestId: crypto.randomUUID(), note: 'Pipeline check', task: true, cadence: { kind: 'every', everyMs: 7_200_000 } }, { source: 'mcp', role: 'neo', sessionId: root });
+  const byWorker = await invokeOperation(real(), 'schedule.reminder.create', { owner: root, requestId: crypto.randomUUID(), note: 'Worker check', task: true, cadence: { kind: 'every', everyMs: 7_200_000 } }, { source: 'mcp', sessionId: 'worker-1' });
+  const tasks = db.prepare("SELECT note, status, every_ms AS everyMs FROM session_schedules WHERE source_kind = 'scheduled_task' ORDER BY note").all();
+  assert.deepEqual(tasks, [{ note: 'Daily scan', status: 'active', everyMs: null }, { note: 'Pipeline check', status: 'active', everyMs: 7_200_000 }]);
   const row = () => db.prepare('SELECT status, next_run_at, pending_job_id, last_outcome FROM session_schedules WHERE id = ?').get(id) as { status: string; next_run_at: number | null; pending_job_id: string | null; last_outcome: string | null };
   Date.now = () => now;
   now = row().next_run_at!;
   const outcome = await fire!(app.jobQueue.getJob(row().pending_job_id!)!);
   const mail = db.prepare("SELECT payload FROM job_queue WHERE queue = 'mailbox' AND payload LIKE ?").all(`%schedule-ended:${id}%`) as { payload: string }[];
-  Object.assign(evidence, { refused, listed, reminded, outcome, row: row(), mail, sends });
+  Object.assign(evidence, { refused, listed, reminded, byNeo, byWorker, tasks, outcome, row: row(), mail, sends });
   assert.deepEqual(outcome, { outcome: 'source_gone' });
   assert.deepEqual(row(), { status: 'done', next_run_at: null, pending_job_id: null, last_outcome: 'source_gone' });
   assert.equal(sends, 0);
   assert.equal(mail.length, 1, 'Neo did not get exactly one notice');
   assert.match(mail[0].payload, /Check the rollout numbers/);
-  console.log(`PASS conversation schedules cannot be created, a leftover one ended once with its note sent to Neo, and a scheduled task still saves. ${run}/evidence/schedule-retired-kind.json`);
+  console.log(`PASS conversation schedules cannot be created, a leftover one ended once with its note sent to Neo, and the human and Neo, but not a worker, can save a scheduled task. ${run}/evidence/schedule-retired-kind.json`);
 } finally {
   Date.now = clock;
   writeFileSync(join(run, 'evidence/schedule-retired-kind.json'), JSON.stringify(evidence, null, 2));
