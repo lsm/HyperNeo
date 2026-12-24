@@ -1,12 +1,10 @@
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/extension-config-store';
-import { MessageHub } from '@hyperneo/shared/message-hub/message-hub.ts';
 import { ExternalEventExtensionManager } from '../../../../src/lib/external-events/extension-manager';
 import type {
   ExternalEventExtension,
   ExternalEventExtensionContext,
-  RpcExternalEventExtension,
 } from '../../../../src/lib/external-events/types';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';
 
@@ -459,124 +457,11 @@ describe('ExternalEventExtensionManager', () => {
 
     expect(manager.getRegisteredRoutes()).toHaveLength(0);
   });
-
-  test('registers and unregisters RPC handlers through tracked unsubscribe callbacks', () => {
-    const calls: string[] = [];
-    const hub = new MessageHub();
-    const originalOnRequest = hub.onRequest.bind(hub);
-    hub.onRequest = ((method, handler) => {
-      calls.push(`register:${method}`);
-      const unsubscribe = originalOnRequest(method, handler);
-      return () => {
-        calls.push(`unregister:${method}`);
-        unsubscribe();
-      };
-    }) as MessageHub['onRequest'];
-    const extension: RpcExternalEventExtension = {
-      sourceId: 'github',
-      async start() {},
-      async stop() {},
-      registerRpcHandlers(hubLike) {
-        hubLike.onRequest('space.github.watchRepo', () => ({ ok: true }));
-        hubLike.onRequest('space.github.pollOnce', () => ({ ok: true }));
-      },
-    };
-    manager.register(extension);
-
-    manager.registerRpcHandlers('github', hub, context);
-    expect(calls).toEqual(['register:space.github.watchRepo', 'register:space.github.pollOnce']);
-
-    manager.registerRpcHandlers('github', hub, context);
-    expect(calls).toEqual([
-      'register:space.github.watchRepo',
-      'register:space.github.pollOnce',
-      'unregister:space.github.watchRepo',
-      'unregister:space.github.pollOnce',
-      'register:space.github.watchRepo',
-      'register:space.github.pollOnce',
-    ]);
-
-    manager.unregister('github');
-    expect(calls.slice(-2)).toEqual([
-      'unregister:space.github.watchRepo',
-      'unregister:space.github.pollOnce',
-    ]);
-  });
-
-  test('cleans up partially registered RPC handlers when extension registration throws', () => {
-    const calls: string[] = [];
-    const hub = new MessageHub();
-    const originalOnRequest = hub.onRequest.bind(hub);
-    hub.onRequest = ((method, handler) => {
-      calls.push(`register:${method}`);
-      const unsubscribe = originalOnRequest(method, handler);
-      return () => {
-        calls.push(`unregister:${method}`);
-        unsubscribe();
-      };
-    }) as MessageHub['onRequest'];
-    const extension: RpcExternalEventExtension = {
-      sourceId: 'github',
-      async start() {},
-      async stop() {},
-      registerRpcHandlers(hubLike) {
-        hubLike.onRequest('space.github.watchRepo', () => ({ ok: true }));
-        throw new Error('registration failed');
-      },
-    };
-    manager.register(extension);
-
-    expect(() => manager.registerRpcHandlers('github', hub, context)).toThrow(
-      'registration failed'
-    );
-    expect(calls).toEqual(['register:space.github.watchRepo', 'unregister:space.github.watchRepo']);
-  });
-
-  test('rejects RPC handler methods already owned by another extension', () => {
-    const calls: string[] = [];
-    const hub = new MessageHub();
-    const originalOnRequest = hub.onRequest.bind(hub);
-    hub.onRequest = ((method, handler) => {
-      calls.push(`register:${method}`);
-      const unsubscribe = originalOnRequest(method, handler);
-      return () => {
-        calls.push(`unregister:${method}`);
-        unsubscribe();
-      };
-    }) as MessageHub['onRequest'];
-    manager.register(createRpcExtension('github', 'space.external.sync'));
-    manager.register(createRpcExtension('slack', 'space.external.sync'));
-
-    manager.registerRpcHandlers('github', hub, context);
-    expect(() => manager.registerRpcHandlers('slack', hub, context)).toThrow(
-      'already registered by "github"'
-    );
-    expect(calls).toEqual(['register:space.external.sync']);
-
-    manager.unregister('github');
-    manager.registerRpcHandlers('slack', hub, context);
-    expect(calls).toEqual([
-      'register:space.external.sync',
-      'unregister:space.external.sync',
-      'register:space.external.sync',
-    ]);
-  });
 });
 
 interface TestExtension extends ExternalEventExtension {
   starts: number;
   stops: number;
-}
-
-function createRpcExtension(sourceId: string, method: string): RpcExternalEventExtension {
-  return {
-    sourceId,
-    async start() {},
-    async stop() {},
-    registerRpcHandlers(hubLike) {
-      hubLike.onRequest(method, () => ({ ok: true }));
-    },
-  };
 }
 
 function createExtension(sourceId: string): TestExtension {

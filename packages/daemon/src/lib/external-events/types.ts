@@ -1,4 +1,3 @@
-import type { MessageHub } from '@hyperneo/shared/message-hub/message-hub.ts';
 import type { ExternalEventPublisher } from './external-event-service.ts';
 
 export type ExternalEventUrgency = 'immediate' | 'queued';
@@ -133,8 +132,4 @@ export interface Route {
 
 export interface HttpExternalEventExtension extends ExternalEventExtension {
   readonly routes: readonly Route[];
-}
-
-export interface RpcExternalEventExtension extends ExternalEventExtension {
-  registerRpcHandlers(hub: MessageHub, context: ExternalEventExtensionContext): void;
 }

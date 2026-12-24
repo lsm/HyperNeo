@@ -139,7 +139,6 @@ import { ExternalEventExtensionConfigStore } from './lib/external-events/extensi
 import {
   ExternalEventExtensionManager,
   isHttpExtension,
-  isRpcExtension,
 } from './lib/external-events/extension-manager.ts';
 import {
   GitHubEventExtension,
@@ -1134,8 +1133,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     let attendPollingConcern = async (_event: NeoAttentionEvent): Promise<unknown> => undefined;
     const githubPollingEnabled = getGitHubPollingIntervalSeconds() > 0;
     await syncGitHubPollingCapability(extensionConfigStore, githubPollingEnabled);
-    extensionManager.register(
-      new GitHubEventExtension(db.getDatabase(), process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN, {
+    const githubEventExtension = new GitHubEventExtension(
+      db.getDatabase(),
+      process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
+      {
         collectPollPage: collectGitHubPollPage,
         spaceEvents: spaceExternalEvents?.store,
         replaySessionTerminals: replayRecordedTerminals,
@@ -1167,12 +1168,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             watched.owner,
             watched.repo
           ),
-      })
+      }
     );
+    extensionManager.register(githubEventExtension);
 
-    const githubEventExtension = extensionManager.getExtension('github') as
-      | GitHubEventExtension
-      | undefined;
     let lastGitHubPollingIntervalSeconds = getGitHubPollingIntervalSeconds();
     internalEventBus.subscribe(
       'settings.updated',
@@ -1185,7 +1184,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             extensionConfigStore,
             getGitHubPollingIntervalSeconds() > 0
           );
-          await githubEventExtension?.refreshPollingInterval();
+          await githubEventExtension.refreshPollingInterval();
         })();
         lastGitHubPollingIntervalSeconds = nextGitHubPollingIntervalSeconds;
       },
@@ -1215,9 +1214,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
       if (isHttpExtension(extension)) {
         extensionManager.registerRoutes(extension.routes, extensionContext);
-      }
-      if (isRpcExtension(extension) && globalConfig.capabilities.rpcConfig) {
-        extensionManager.registerRpcHandlers(extension.sourceId, messageHub, extensionContext);
       }
 
       await extensionManager.startExtension(extension.sourceId, extensionContext);
@@ -1260,8 +1256,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         ),
         extensions,
         deviceOf: (clientId) => transport.deviceOf(clientId),
-        watchSessionRepo: async (owner, repo) =>
-          (await githubEventExtension?.watchSessionRepo(owner, repo)) ?? null,
+        watchSessionRepo: (owner, repo) => githubEventExtension.watchSessionRepo(owner, repo),
         messageHub,
         sessionManager,
         authManager,
@@ -1355,6 +1350,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           sessionManager,
           taskAgentManager: space.taskAgentManager,
           agentMemoryRepo: space.agentMemoryRepo,
+          githubEventExtension,
+          externalEventExtensionContext: extensionContext,
         })
       );
 

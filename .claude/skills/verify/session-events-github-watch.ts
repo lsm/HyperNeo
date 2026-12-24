@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
+import type { GitHubEventExtension } from '../../../packages/daemon/src/lib/external-events/github/github-event-extension.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -98,6 +99,7 @@ const transport = new WebSocketClientTransport({
 try {
   assert.notEqual(app.server.port, 8399);
   const raw = app.db.getDatabase();
+  const watcher = app.extensionManager.getExtension('github') as GitHubEventExtension;
   const hub = new MessageHub({ defaultSessionId: 'global', timeout: 30000 });
   hub.registerTransport(transport);
   await transport.initialize();
@@ -132,9 +134,9 @@ try {
     .all();
   assert.equal(evidence.watched.length, 1);
 
-  evidence.quietPoll = await hub.request('space.github.pollOnce', {});
+  evidence.quietPoll = await watcher.pollOnce();
   writeFileSync(join(run, 'phase'), 'review');
-  evidence.reviewPoll = await hub.request('space.github.pollOnce', {});
+  evidence.reviewPoll = await watcher.pollOnce();
   evidence.pollCursor = raw
     .prepare('SELECT poll_cursor FROM github_session_watched_repos')
     .all();

@@ -3,6 +3,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { Client } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/client/index.js';
 import { InMemoryTransport } from '../../../packages/daemon/node_modules/@modelcontextprotocol/sdk/dist/esm/inMemory.js';
+import type { GitHubEventExtension } from '../../../packages/daemon/src/lib/external-events/github/github-event-extension.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -98,6 +99,7 @@ const transport = new WebSocketClientTransport({
 try {
   assert.notEqual(app.server.port, 8399);
   const raw = app.db.getDatabase();
+  const watcher = app.extensionManager.getExtension('github') as GitHubEventExtension;
   const hub = new MessageHub({ defaultSessionId: 'global', timeout: 30000 });
   hub.registerTransport(transport);
   await transport.initialize();
@@ -140,14 +142,11 @@ try {
   evidence.subscribe = await invoke('event.external.subscribe', { prUrl: PR });
   assert.equal(evidence.subscribe.ok, true);
 
-  const settings = () =>
-    hub.request<{ enabled: boolean; settings: Record<string, unknown> }>('space.github.listConfig', {
-      spaceId: 'sessions',
-    });
+  const settings = () => ({ enabled: watcher.repo.isSpaceEnabled('sessions') });
   const poll = async () => {
     const log = join(run, 'evidence/requests.jsonl');
     writeFileSync(log, '');
-    await hub.request('space.github.pollOnce', {});
+    await watcher.pollOnce();
     return readFileSync(log, 'utf8')
       .split('\n')
       .filter((line) => line.includes('/repos/synthetic/watch/pulls')).length;
@@ -161,8 +160,8 @@ try {
   assert(evidence.quietRequests > 0);
   evidence.quietEvents = events();
   writeFileSync(join(run, 'phase'), 'review');
-  evidence.disable = await hub.request('space.github.disable', { spaceId: 'sessions' });
-  evidence.offSettings = await settings();
+  watcher.repo.setRepoEnabled('sessions', false);
+  evidence.offSettings = settings();
   assert.equal(evidence.offSettings.enabled, false);
   await invoke('event.external.subscribe', { prUrl: PR });
   evidence.offRequests = await poll();
@@ -170,8 +169,8 @@ try {
   assert.equal(evidence.offRequests, 0);
   assert.deepEqual(evidence.offEvents, evidence.quietEvents);
 
-  evidence.enable = await hub.request('space.github.enable', { spaceId: 'sessions' });
-  evidence.onSettings = await settings();
+  watcher.repo.setRepoEnabled('sessions', true);
+  evidence.onSettings = settings();
   assert.equal(evidence.onSettings.enabled, true);
   evidence.onRequests = await poll();
   evidence.onEvents = events();

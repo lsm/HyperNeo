@@ -22,8 +22,8 @@ literal. Each of the four has produced a wrong denominator at least once:
 1. `messageHub.onRequest<Request, Response>(` with the method name on the **following line**.
    Parse across newlines or lose 30 methods.
 2. Registrations **outside `rpc-handlers/`**. `space.github.*` is registered in
-   `lib/external-events/github/github-event-extension.ts` (wired at `app.ts` and
-   `rpc-handlers/index.ts`), `state.*` in `lib/state-projection-service.ts`.
+   `packages/space/src/rpc/space-github-handlers.ts` (wired in Space's `daemon-extension.ts`),
+   `state.*` in `lib/state-projection-service.ts`.
 3. A **constant** as the first argument. `state.*` registers through `STATE_CHANNELS.*`
    (`packages/shared/src/state-types.ts:173`), never as a literal.
 4. A **file-local `method()` helper**. `space-agent-v2-handlers.ts`,
@@ -162,7 +162,7 @@ Stays outside (24): `space.create`, `space.delete`, `space.archive`, `space.upda
 ceiling and concurrency limits), `space.workspace.add`, `space.workspace.remove`,
 `space.workspace.updateLabel` (registers local repo paths), `space.mcp.setEnabled`,
 `space.mcp.clearOverride`; and the 15 `space.github.*` methods, all registered in
-`lib/external-events/github/github-event-extension.ts` rather than in `rpc-handlers/`:
+`packages/space/src/rpc/space-github-handlers.ts` rather than in `rpc-handlers/`:
 `enable`, `disable`, `setToken`, `clearToken`, `getTokenStatus`, `watchRepo`, `unwatchRepo`,
 `listWatchedRepos`, `listConfig`, `autoConfigureWebhook`, `checkWebhook`, `setPollingEnabled`,
 `setFilterCurrentUser`, `pollOnce`, `health`. The three read-only ones — `listConfig`,

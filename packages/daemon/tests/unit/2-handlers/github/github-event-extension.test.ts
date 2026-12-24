@@ -1,4 +1,5 @@
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
@@ -1493,7 +1494,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
 
     await clientHub.request('space.github.disable', { spaceId: 'space-1' });
     await clientHub.request('space.github.watchRepo', {
@@ -1522,7 +1523,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     await clientHub.request('space.github.watchRepo', {
       spaceId: 'space-1',
       owner: 'acme',
@@ -1557,7 +1558,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     await clientHub.request('space.github.enable', { spaceId: 'space-1' });
     await clientHub.request('space.github.watchRepo', {
       spaceId: 'space-1',
@@ -1599,7 +1600,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -1648,7 +1649,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
@@ -1698,7 +1699,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const result = await clientHub.request<{
         watchedRepo: { webhookSecret: string; webhookRemoteId: number };
@@ -1794,7 +1795,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -1864,7 +1865,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -1941,7 +1942,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await Promise.allSettled([
         clientHub.request('space.github.unwatchRepo', {
           spaceId: 'space-1',
@@ -2016,7 +2017,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       const reconfigP = clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -2088,7 +2089,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       const checkP = clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -2186,7 +2187,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -2236,7 +2237,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -2510,7 +2511,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -2675,7 +2676,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -2821,7 +2822,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -3147,7 +3148,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -3212,7 +3213,7 @@ describe('GitHubEventExtension', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       const reconfigP = clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -3293,7 +3294,7 @@ describe('GitHubEventExtension', () => {
         webhookActive: true,
       });
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
@@ -3342,7 +3343,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.autoConfigureWebhook', {
@@ -3389,7 +3390,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -3448,7 +3449,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -3506,7 +3507,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -3567,7 +3568,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -3649,7 +3650,7 @@ describe('GitHubEventExtension', () => {
         webhookActive: true,
       });
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
@@ -3717,7 +3718,7 @@ describe('GitHubEventExtension', () => {
         webhookActive: true,
       });
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-2',
@@ -3780,7 +3781,7 @@ describe('GitHubEventExtension', () => {
         });
       }
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
@@ -3850,7 +3851,7 @@ describe('GitHubEventExtension', () => {
         });
       }
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
@@ -3906,7 +3907,7 @@ describe('GitHubEventExtension', () => {
         webhookActive: true,
       });
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.autoConfigureWebhook', {
@@ -3964,7 +3965,7 @@ describe('GitHubEventExtension', () => {
         webhookActive: true,
       });
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.watchRepo', {
         spaceId: 'space-1',
@@ -4012,7 +4013,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4079,7 +4080,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4156,7 +4157,7 @@ describe('GitHubEventExtension', () => {
         });
       }
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.checkWebhook', {
         spaceId: 'space-1',
@@ -4212,7 +4213,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4265,7 +4266,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4327,7 +4328,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4380,7 +4381,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4430,7 +4431,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4480,7 +4481,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4535,7 +4536,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4590,7 +4591,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4641,7 +4642,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4689,7 +4690,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     for (const spaceId of ['space-1', 'space-2']) {
       extension.repo.upsertWatchedRepo({
         spaceId,
@@ -4741,7 +4742,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     for (const spaceId of ['space-1', 'space-2']) {
       extension.repo.upsertWatchedRepo({
         spaceId,
@@ -4795,7 +4796,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4836,7 +4837,7 @@ describe('GitHubEventExtension', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     extension.repo.upsertWatchedRepo({
       spaceId: 'space-1',
       owner: 'acme',
@@ -4874,7 +4875,7 @@ describe('GitHubEventExtension', () => {
       config: new StaticExternalEventExtensionConfigStore({ globallyEnabled: true }),
       onSourceConfigChanged() {},
     };
-    missingTokenExtension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, missingTokenExtension, context);
 
     await expect(
       clientHub.request('space.github.autoConfigureWebhook', {
@@ -4899,7 +4900,7 @@ describe('GitHubEventExtension', () => {
     failingClientHub.registerTransport(failingClientTransport);
     failingHub.registerTransport(failingServerTransport);
     await Promise.all([failingClientTransport.initialize(), failingServerTransport.initialize()]);
-    failingExtension.registerRpcHandlers(failingHub, context);
+    setupSpaceGitHubHandlers(failingHub, failingExtension, context);
 
     try {
       await expect(
@@ -8048,7 +8049,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const result = await clientHub.request<{ success: boolean }>('space.github.setToken', {
         token: 'ghp_persisted_token_value',
@@ -8074,7 +8075,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(clientHub.request('space.github.setToken', { token: '   ' })).rejects.toThrow(
         'token is required'
@@ -8096,7 +8097,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.setToken', { token: 'ghp_secret' })
@@ -8119,7 +8120,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.setToken', { token: 'ghp_new_token_value' });
       expect(await store.get('neokai.external-events.github', 'default')).toBe(
@@ -8142,7 +8143,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.setToken', { token: 'not-a-github-token' })
@@ -8165,7 +8166,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.setToken', { token: 'ghp_short' })
@@ -8188,7 +8189,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.setToken', {
         token: 'github_pat_long_finegrained_token_value',
@@ -8212,7 +8213,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(clientHub.request('space.github.clearToken', {})).rejects.toThrow(
         'Credential store is not available for GitHub tokens'
@@ -8235,7 +8236,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.clearToken', {});
       expect(await store.get('neokai.external-events.github', 'default')).toBeNull();
@@ -8268,7 +8269,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{
         configured: boolean;
@@ -8300,7 +8301,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{
         configured: boolean;
@@ -8337,7 +8338,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{
         configured: boolean;
@@ -8372,7 +8373,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{
         configured: boolean;
@@ -8408,7 +8409,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{
         configured: boolean;
@@ -8444,7 +8445,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{
         configured: boolean;
@@ -8476,7 +8477,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -8515,7 +8516,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.setToken', { token: 'ghp_secret' })
@@ -8560,7 +8561,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.autoConfigureWebhook', {
         spaceId: 'space-1',
@@ -8592,7 +8593,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       const internals = extension as unknown as { pollTimer: { ref?: () => void } | null };
       expect(internals.pollTimer).toBeNull();
 
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.watchRepo', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -8619,7 +8620,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.watchRepo', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -8645,7 +8646,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       const internals = extension as unknown as {
         pollTimer: { ref?: () => void } | null;
         runPollCycle: () => Promise<void>;
@@ -8701,7 +8702,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       const internals = extension as unknown as { pollTimer: unknown };
       expect(internals.pollTimer).toBeNull();
 
@@ -8811,7 +8812,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -8850,7 +8851,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -8893,7 +8894,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -8926,7 +8927,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await clientHub.request('space.github.watchRepo', {
         spaceId: 'space-1',
@@ -8963,7 +8964,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -9002,7 +9003,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       expect(extension.repo.getPollingIntent('space-1')).toBe(false);
 
       await clientHub.request('space.github.setPollingEnabled', {
@@ -9036,7 +9037,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -9094,7 +9095,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -9135,7 +9136,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.setPollingEnabled', {
         spaceId: 'space-1',
         enabled: true,
@@ -9233,7 +9234,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       await clientHub.request('space.github.watchRepo', {
         spaceId: 'space-1',
         owner: 'acme',
@@ -9270,7 +9271,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
     };
     try {
       await extension.start(context);
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
       extension.repo.upsertWatchedRepo({
         spaceId: 'space-1',
         owner: 'acme',
@@ -9302,7 +9303,7 @@ describe('GitHubEventExtension — credential store + token RPC', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       await expect(
         clientHub.request('space.github.setPollingEnabled', { spaceId: 'space-1' })
@@ -11790,7 +11791,7 @@ describe('GitHub self-echo gate wiring (GE-W1)', () => {
       onSourceConfigChanged() {},
     };
     await extension.start(context);
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
 
     expect(extension.repo.getFilterCurrentUser('space-1')).toBe(true);
     await expect(
@@ -11825,7 +11826,7 @@ describe('GitHub self-echo gate wiring (GE-W1)', () => {
       onSourceConfigChanged() {},
     };
     try {
-      extension.registerRpcHandlers(hub, context);
+      setupSpaceGitHubHandlers(hub, extension, context);
 
       const status = await clientHub.request<{ login?: string }>('space.github.getTokenStatus', {});
       expect(status.login).toBe('octocat');

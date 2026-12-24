@@ -17,5 +17,5 @@ and that event in `deliveries` as `pending` with the saved session message in
 
 `quietPoll` and `reviewPoll` report `errors: 1`: the stub answers the repo path with an
 array, so `lastPartialPollError` names `Neo read checkout`. That is deliberate, because
-a valid answer could send the daemon to run a real git fetch. Polls run through
-`space.github.pollOnce`; the timer path and real GitHub are not covered here.
+a valid answer could send the daemon to run a real git fetch. Polls call the
+watcher directly; the timer path and real GitHub are not covered here.

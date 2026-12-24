@@ -1,5 +1,6 @@
 import { clearGitHubWebhookRegistration } from '../../../../src/storage/repositories/github-webhook-clear-persist';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { createHash } from 'node:crypto';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { describe, expect, test } from 'bun:test';
@@ -124,7 +125,7 @@ async function setupHub(
     onSourceConfigChanged() {},
   };
   await extension.start(context);
-  extension.registerRpcHandlers(hub, context);
+  setupSpaceGitHubHandlers(hub, extension, context);
   return clientHub;
 }
 
