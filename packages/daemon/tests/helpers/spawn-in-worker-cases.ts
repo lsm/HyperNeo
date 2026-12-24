@@ -43,8 +43,13 @@ const reader = endless.stdout!.getReader();
 await reader.read();
 await reader.cancel();
 
+const direct = start(['sh', '-c', 'echo direct-error >&2']);
+const unset = spawnInWorker(['sh', '-c', 'echo worker-error >&2']);
+await Promise.all([direct.exited, unset.exited]);
+
 console.log(
   JSON.stringify({
+    unsetErrorStreams: { direct: direct.stderr ?? null, worker: unset.stderr },
     both: { stdout, stderr, code, exitCode: both.exitCode, hasPid: (both.pid ?? 0) > 0 },
     largeOutputInOrder: lines.length === 200_000 && lines.every((line, n) => line === `${n + 1}`),
     environmentAndFolder: await text(later.stdout),

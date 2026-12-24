@@ -110,9 +110,12 @@ describe('runtime-spawn node backend specifics', () => {
 describe('spawnInWorker', () => {
   test('behaves like a direct start without starting anything on the calling thread', async () => {
     const cases = fileURLToPath(new URL('../../helpers/spawn-in-worker-cases.ts', import.meta.url));
-    const { stdout } = await promisify(execFile)('bun', [cases]);
+    const { stdout, stderr } = await promisify(execFile)('bun', [cases]);
     const { missing, ...observed } = JSON.parse(stdout);
+    expect(stderr).toContain('direct-error\n');
+    expect(stderr).toContain('worker-error\n');
     expect(observed).toEqual({
+      unsetErrorStreams: { direct: null, worker: null },
       both: { stdout: 'out\n', stderr: 'err\n', code: 3, exitCode: 3, hasPid: true },
       largeOutputInOrder: true,
       environmentAndFolder: 'set-later\n/\n',
