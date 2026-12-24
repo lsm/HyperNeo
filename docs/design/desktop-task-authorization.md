@@ -286,6 +286,9 @@ not affected.
 
 - The site is the origin of the innermost web area that contains the target, not the
   window's address. An embedded payment or sign-in frame therefore counts as its own site.
+- A browser extension's frame, such as a password manager's popup inside the page, has no origin of
+  its own. Only the browser can give a frame an extension address, so the frame around it counts.
+  Any extension the human installed is treated alike.
 - Anything but a listed origin, or an origin that cannot be read, returns
   `site_not_approved`.
 - A payment card names its own origin, so it also allows that one press on an unlisted site. It
