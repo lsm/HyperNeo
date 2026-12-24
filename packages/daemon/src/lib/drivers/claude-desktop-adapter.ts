@@ -250,21 +250,36 @@ async function readRecord(
   }
 }
 
+async function listClaudeScopes(sessionsDir: string, strict = false): Promise<string[]> {
+  const accounts = await listDir(sessionsDir, strict, true);
+  const scopes = await Promise.all(
+    accounts.map(async (account) =>
+      (await listDir(join(sessionsDir, account), strict)).map((scope) =>
+        join(sessionsDir, account, scope)
+      )
+    )
+  );
+  return scopes.flat();
+}
+
+async function readClaudeDesktopRecord(
+  { id }: Pick<WorkRef, 'id'>,
+  { sessionsDir }: Pick<ClaudeDesktopAdapterDeps, 'sessionsDir'>,
+  cache: ClaudeRecordCache
+): Promise<ClaudeDesktopRecord[]> {
+  const scopes = /^local_[\w-]+$/.test(id) ? await listClaudeScopes(sessionsDir) : [];
+  const found = await Promise.all(
+    scopes.map((scope) => readRecord(join(scope, `${id}.json`), cache, false))
+  );
+  return withStartedRecords(found.flat(), cache);
+}
+
 export async function readClaudeDesktopRecords(
   sessionsDir: string,
   cache: ClaudeRecordCache,
   strict = false
 ): Promise<ClaudeDesktopRecord[]> {
-  const accounts = await listDir(sessionsDir, strict, true);
-  const scopes = (
-    await Promise.all(
-      accounts.map(async (account) =>
-        (
-          await listDir(join(sessionsDir, account), strict)
-        ).map((scope) => join(sessionsDir, account, scope))
-      )
-    )
-  ).flat();
+  const scopes = await listClaudeScopes(sessionsDir, strict);
   const files = (
     await Promise.all(
       scopes.map(async (scope) =>
@@ -1027,7 +1042,7 @@ export function withClaudeTurnCut(
 
 const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as PipelineAPI)
   .input(['ref', 'deps', 'cache', 'since', 'receipt'])
-  .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
+  .pipe(readClaudeDesktopRecord, ['ref', 'deps', 'cache'], 'records')
   .pipe(requireClaudeRecord, ['ref', 'records'], 'result:outcome')
   .pipe((record: ClaudeDesktopRecord) => record, 'outcome', 'record')
   .pipe(probeLiveClaudeSessions, 'deps', 'probe')
