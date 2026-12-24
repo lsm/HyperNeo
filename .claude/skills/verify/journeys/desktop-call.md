@@ -39,9 +39,9 @@ recorded approval must refuse capture before dispatch. Pass prints `desktop work
 The desktop session has no second system prompt stored in its configuration.
 
 The runner first starts a non-desktop todo with Coordinator mode off. Its brief
-explains `report`, `operations_list`, `operations_describe`, and `invoke`. The
-scripted model selects the three dedicated tools via ToolSearch and uses each
-one. Inspect `ordinary-worker-results.json` and `ordinary-worker-brief.txt`.
+explains `report` and the `message.send` fallback. The scripted model selects
+`operations_list`, `operations_describe` and `report` via ToolSearch and uses
+each one. Inspect `ordinary-worker-results.json` and `ordinary-worker-brief.txt`.
 The brief capture normalizes generated IDs and paths and omits the SDK's
 environment disclosure. The runner enables Coordinator mode before starting
 the desktop todo to check that the desktop template ignores it.
