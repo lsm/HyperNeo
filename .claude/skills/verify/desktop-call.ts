@@ -293,7 +293,7 @@ try {
     askId: matter.id, title: 'Identify the Calculator window', plan: false,
     after: preparation ? [preparation.todo.id] : [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
-    instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000) : instruction,
+    instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(500) : instruction,
     target,
     desktopApps: [bundleId],
   });
