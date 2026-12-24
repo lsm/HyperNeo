@@ -1,11 +1,11 @@
 import {
-  activeDeliveryJobsCtes,
   ACTIVE_DELIVERY_RETRYING_CTE_SQL,
   NODE_EXECUTION_RELEVANCE_ORDER,
   TASK_AGENT_SESSION_PREDICATE,
   deliveryStateCase,
 } from './task-delivery.ts';
-import { TASK_MESSAGE_FLAG } from '../../../storage/schema/task-message-rows.ts';
+import { activeDeliveryJobsCtes } from '../../../daemon/src/lib/live-query/queries/delivery-jobs.ts';
+import { TASK_MESSAGE_FLAG } from '../../../daemon/src/storage/schema/task-message-rows.ts';
 
 export const SPACE_TASK_MESSAGES_COMPACT_RECENT_TURNS = 100;
 

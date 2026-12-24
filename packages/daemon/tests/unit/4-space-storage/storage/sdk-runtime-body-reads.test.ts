@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
-import { NAMED_QUERY_REGISTRY } from '../../../../src/lib/live-query/registry';
+import { NAMED_QUERY_REGISTRY as CORE_QUERIES } from '../../../../src/lib/live-query/registry';
+import { SPACE_LIVE_QUERIES } from '../../../../../space/src/live-query/registry';
 import { BACKGROUND_TASK_METADATA_SQL } from '../../../../src/lib/live-query/queries/messages';
 import {
   readHyperneoLastResult,
@@ -12,7 +13,9 @@ import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-m
 import { ensureTaskMessageRows } from '../../../../src/storage/schema/task-message-rows';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { runScopedQuery } from '../../../../src/lib/db-query/scoped-query';
+import { runScopedQuery } from '../../../../../space/src/db-query/scoped-query';
+
+const NAMED_QUERY_REGISTRY = new Map([...CORE_QUERIES, ...SPACE_LIVE_QUERIES]);
 
 let db: Database;
 let repo: SDKMessageRepository;

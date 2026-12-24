@@ -19,7 +19,6 @@
         "scripts/**/*.ts",
         "tests/**/*.ts",
         "claude-desktop-bridge/hooks/register.ts",
-        "src/lib/db-query/db-query-worker.ts",
         "src/lib/event-loop-watchdog-worker.ts",
         "src/lib/artifact-open-worker.ts",
         "src/lib/message-search-merge-worker.ts",
@@ -49,7 +48,7 @@
     },
     "packages/space": {
       "project": ["**/*.ts"],
-      "entry": ["src/daemon-module.ts", "src/storage/db-ops.ts"]
+      "entry": ["src/daemon-module.ts", "src/storage/db-ops.ts", "src/db-query/db-query-worker.ts"]
     },
     "packages/shared": {
       "entry": ["tests/**/*.ts"],

@@ -1,6 +1,6 @@
-import { sdkMessageBodyAt } from '../../storage/repositories/sdk-message-body-read.ts';
+import { sdkMessageBodyAt } from '../../../daemon/src/storage/repositories/sdk-message-body-read.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { Database } from '../../storage/sqlite-compat.ts';
+import { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { type DbScopeType, type ScopeTableConfig, getScopeConfig } from './scope-config.ts';
 import { maskCommentsAndStrings, type SqlValidationResult, validateSql } from './sql-validator.ts';
 

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
+import { listTaskCores } from '../../../../../space/src/storage/list-tasks';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 

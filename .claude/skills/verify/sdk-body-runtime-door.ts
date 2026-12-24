@@ -1,6 +1,6 @@
 import { verifyPromptContent } from '../../../packages/daemon/src/lib/agent/message-delivery-outbox.ts';
 import { readHyperneoLastResult, readHyperneoInputs, readHyperneoExchange } from '../../../packages/daemon/src/storage/repositories/hyperneo-work-detail-read.ts';
-import { runScopedQuery } from '../../../packages/daemon/src/lib/db-query/scoped-query.ts';
+import { runScopedQuery } from '../../../packages/space/src/db-query/scoped-query.ts';
 import { strict as assert } from 'node:assert';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
-import { DEBOUNCE_SPACE_TASK_FEEDS_MS } from '../../../packages/daemon/src/lib/live-query/queries/task-messages.ts';
+import { DEBOUNCE_SPACE_TASK_FEEDS_MS } from '../../../packages/space/src/live-query/task-messages.ts';
 import { BACKGROUND_TASK_METADATA_SQL, MESSAGES_BY_SESSION_SQL } from '../../../packages/daemon/src/lib/live-query/queries/messages.ts';
 
 const [mode, portText, runText] = process.argv.slice(2);

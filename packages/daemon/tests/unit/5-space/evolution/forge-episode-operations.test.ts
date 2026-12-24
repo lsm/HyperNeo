@@ -15,7 +15,7 @@ import {
   type OperationCaller,
   type OperationDefinition,
 } from '../../../../src/lib/operations/registry.ts';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository.ts';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository.ts';

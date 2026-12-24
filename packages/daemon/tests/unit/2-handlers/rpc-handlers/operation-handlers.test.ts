@@ -2,7 +2,7 @@ import { createDaemonOperationCatalog } from '../../../../src/lib/operations/cat
 import { createTaskCatalogOperations } from '../../../../../space/src/tasks/catalog-operations.ts';
 import { transitionStandaloneTask } from '../../../../../space/src/storage/transition-task';
 import { createStandaloneTaskMetadataEditor } from '../../../../../space/src/tasks/metadata-standalone';
-import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
+import { listTaskCores } from '../../../../../space/src/storage/list-tasks';
 import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import { Database } from '../../../../src/storage/sqlite-compat';

@@ -21,35 +21,19 @@ import {
   MAX_MESSAGES_BY_SESSION_WINDOW,
   MESSAGES_BY_SESSION_SQL,
 } from '../live-query/queries/messages.ts';
-import {
-  MAX_SPACE_TASK_MESSAGES_COMPACT_WINDOW,
-  SPACE_TASK_MESSAGES_COMPACT_TOOL_SUMMARY_LIMIT,
-} from '../live-query/queries/compact-task-messages.ts';
 import type { NamedQuery } from '../live-query/types.ts';
-import { schemaTableExists } from '../../storage/schema/extensions.ts';
-import { ensureTaskMessageRows } from '../../storage/schema/task-message-rows.ts';
 import {
   MessageHubHandlerError,
   ErrorCode,
   createEventMessage,
   SESSION_TRANSCRIPT_PAGE_SIZE,
 } from '@hyperneo/shared';
-import { SPACE_TASK_MESSAGES_COMPACT_RECENT_TURNS } from '../live-query/queries/task-message-window.ts';
-import { SPACE_TASK_ACTIVE_TURN_ENTRIES_BY_TASK_SQL } from '../live-query/queries/task-active-turn.ts';
 
 export { NAMED_QUERY_REGISTRY };
 
 export { MESSAGES_BY_SESSION_SQL };
 
 export { BACKGROUND_TASK_METADATA_SQL };
-
-export { SPACE_TASK_ACTIVE_TURN_ENTRIES_BY_TASK_SQL };
-
-/** @public */
-export { SPACE_TASK_MESSAGES_COMPACT_TOOL_SUMMARY_LIMIT };
-
-/** @public */
-export { SPACE_TASK_MESSAGES_COMPACT_RECENT_TURNS };
 
 export type { NamedQuery };
 
@@ -67,12 +51,13 @@ export function setupLiveQueryHandlers(
   liveQueries: LiveQueryEngine,
   db: BunDatabase,
   readMessageFeed?: (args: MessageFeedArgs) => Promise<LiveQueryEvaluation>,
-  readSessionList?: (includeArchived: number) => Promise<LiveQueryEvaluation>
+  readSessionList?: (includeArchived: number) => Promise<LiveQueryEvaluation>,
+  extensionQueries: ReadonlyMap<string, NamedQuery> = new Map()
 ): () => void {
   const subscriptions = new Map<string, Map<string, LiveQueryHandle<Record<string, unknown>>>>();
 
   const sessionsListBase = NAMED_QUERY_REGISTRY.get('sessions.list')!;
-  const activeRegistry = new Map(NAMED_QUERY_REGISTRY);
+  const activeRegistry = new Map([...NAMED_QUERY_REGISTRY, ...extensionQueries]);
 
   const stmtBackgroundTaskMetadata = readMessageFeed
     ? undefined
@@ -109,9 +94,6 @@ export function setupLiveQueryHandlers(
   });
 
   const stmtGroup = db.prepare('SELECT ref_id, group_type FROM session_groups WHERE id = ?');
-  const stmtSpace = schemaTableExists(db, 'spaces')
-    ? db.prepare('SELECT id FROM spaces WHERE id = ?')
-    : undefined;
   const stmtSession = readMessageFeed
     ? undefined
     : db.prepare('SELECT id FROM sessions WHERE id = ?');
@@ -137,8 +119,8 @@ export function setupLiveQueryHandlers(
       throw new Error(`Unknown query name: "${queryName}"`);
     }
 
-    if (queryName === 'spaceTaskMessages.byTask.compact' && params.length === 1) {
-      params.push(MAX_SPACE_TASK_MESSAGES_COMPACT_WINDOW);
+    if (namedQuery.defaultLastParam !== undefined && params.length === namedQuery.paramCount - 1) {
+      params.push(namedQuery.defaultLastParam);
     }
 
     if (params.length !== namedQuery.paramCount) {
@@ -146,6 +128,8 @@ export function setupLiveQueryHandlers(
         `Query "${queryName}" expects ${namedQuery.paramCount} parameter(s), got ${params.length}`
       );
     }
+
+    namedQuery.admit?.(params, db);
 
     if (queryName === 'sessionGroupMessages.byGroup') {
       const groupId = params[0] as string;
@@ -155,54 +139,6 @@ export function setupLiveQueryHandlers(
       }
       if (group.group_type === 'task') {
         throw new Error(`Unauthorized: task "${group.ref_id}" not found`);
-      }
-    } else if (
-      queryName === 'spaceTaskActivity.byTask' ||
-      queryName === 'spaceTaskMessages.byTask' ||
-      queryName === 'spaceTaskMessages.byTask.compact' ||
-      queryName === 'spaceTaskActiveTurn.byTask'
-    ) {
-      const taskId = params[0] as string;
-      let spaceTask: { space_id: string } | null = null;
-      try {
-        spaceTask = db
-          .prepare('SELECT space_id FROM space_tasks WHERE id = ? AND space_id IS NOT NULL')
-          .get(taskId) as {
-          space_id: string;
-        } | null;
-      } catch {
-        spaceTask = null;
-      }
-      if (!spaceTask) {
-        throw new Error(`Unauthorized: space task "${taskId}" not found`);
-      }
-      if (queryName === 'spaceTaskMessages.byTask.compact') {
-        const limit = params[1];
-        if (
-          typeof limit !== 'number' ||
-          !Number.isInteger(limit) ||
-          limit <= 0 ||
-          limit > MAX_SPACE_TASK_MESSAGES_COMPACT_WINDOW
-        ) {
-          throw new Error(
-            `Unauthorized: spaceTaskMessages.byTask.compact limit must be an integer in [1, ${MAX_SPACE_TASK_MESSAGES_COMPACT_WINDOW}], got ${String(limit)}`
-          );
-        }
-      }
-      if (
-        queryName === 'spaceTaskMessages.byTask.compact' ||
-        queryName === 'spaceTaskActiveTurn.byTask'
-      ) {
-        ensureTaskMessageRows(db, taskId);
-      }
-    } else if (
-      queryName === 'spaceSessions.bySpace' ||
-      queryName === 'mcpEnablement.bySpace' ||
-      queryName === 'spaceWorkspaces.bySpace'
-    ) {
-      const spaceId = params[0] as string;
-      if (!stmtSpace?.get(spaceId)) {
-        throw new Error(`Unauthorized: space "${spaceId}" not found`);
       }
     } else if (MESSAGE_FEED_QUERIES.has(queryName)) {
       const targetSessionId = params[0] as string;

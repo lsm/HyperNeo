@@ -1,4 +1,4 @@
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository.ts';
 import { afterEach, beforeEach, describe, expect, test, spyOn } from 'bun:test';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';

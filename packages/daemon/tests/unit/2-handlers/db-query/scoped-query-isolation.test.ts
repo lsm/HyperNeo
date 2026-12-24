@@ -3,7 +3,7 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   runScopedQuery,
   ScopedCopyBudgetExceededError,
-} from '../../../../src/lib/db-query/scoped-query.ts';
+} from '../../../../../space/src/db-query/scoped-query.ts';
 
 function makeDb(): Database {
   const db = new Database(':memory:');

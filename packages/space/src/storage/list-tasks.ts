@@ -1,8 +1,8 @@
 import type { SpaceBlockReason } from '@hyperneo/shared/types/space';
 import type { TaskCore, TaskLifecycleStatus } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { Database } from '../sqlite-compat.ts';
-import type { SQLiteValue } from '../types.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { SQLiteValue } from '../../../daemon/src/storage/types.ts';
 import { decodeTaskCoreRow } from './task-row.ts';
 
 export interface TaskListCursor {

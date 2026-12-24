@@ -27,9 +27,7 @@ import { desktopContextHandoffReads } from './storage/repositories/desktop-conte
 import { restartRecoveryReads } from './storage/repositories/sdk-message-repository.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
-import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import { startSessionDoor } from './lib/messaging/session-door.ts';
-import { stampActiveAttempt } from './lib/tasks/direct-attempt-flag.ts';
 import { homedir } from 'os';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -208,15 +206,10 @@ import {
 } from './storage/repositories/job-queue-repository.ts';
 import { JobQueueProcessor, applyStaleReclaimJitter } from './storage/job-queue-processor.ts';
 import { createCleanupHandler } from './lib/job-handlers/cleanup.handler.ts';
-import {
-  createMemoryConsolidationHandler,
-  enqueueMemoryConsolidationIfMissing,
-} from './lib/job-handlers/memory-consolidation.handler.ts';
 import { enqueueMailboxExpireIfMissing } from './lib/job-handlers/mailbox-expire.handler.ts';
 import { createSkillValidateHandler } from './lib/job-handlers/skill-validate.handler.ts';
 import {
   JOB_QUEUE_CLEANUP,
-  MEMORY_CONSOLIDATION,
   MESSAGE_DELIVERY,
   SKILL_VALIDATE,
   SESSION_SCHEDULE_FIRE,
@@ -558,8 +551,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     }
 
-    const spaceEnabled = isSpaceEnabled();
-    const spaceModule = spaceEnabled ? await loadSpaceDaemonModule() : null;
+    const spaceModule = isSpaceEnabled() ? await loadSpaceDaemonModule() : null;
     if (spaceModule) registerSchemaExtension(spaceModule.schema);
     const db = new Database(
       config.dbPath,
@@ -989,7 +981,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       clientEventGateway,
       stateManager,
-      (task) => stampActiveAttempt(db.getDatabase(), task as TaskCore)
+      spaceModule?.createClientEvents(db.getDatabase())
     );
     clientEventBridge.start();
 
@@ -1286,6 +1278,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         restartCutSessionIds: cutOffSessionIds,
         reactiveDb,
         liveQueries,
+        extensionLiveQueries: spaceModule?.liveQueries,
         skillsManager,
         mcpImportService,
         mcpOAuthOperations: mcpOAuth.operations,
@@ -1360,6 +1353,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           logError,
           sessionManager,
           taskAgentManager: space.taskAgentManager,
+          agentMemoryRepo: space.agentMemoryRepo,
         })
       );
 
@@ -1682,11 +1676,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       JOB_QUEUE_CLEANUP,
       createCleanupHandler(jobQueue, (params) => cleanupJobsInBatches(db.gateway, params))
     );
-    if (spaceEnabled)
-      jobProcessor.register(
-        MEMORY_CONSOLIDATION,
-        createMemoryConsolidationHandler(db.agentMemory, jobQueue)
-      );
     registerMailboxJobs({
       jobQueue,
       attendSessionAttention: rpcHandlers.attendSessionAttention,
@@ -1845,10 +1834,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     if (await scheduleUniqueJob(jobQueue, JOB_QUEUE_CLEANUP, Date.now())) {
       logInfo('[Daemon] Enqueued initial job_queue.cleanup job');
-    }
-    if (spaceEnabled) {
-      await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
-      logInfo('[Daemon] Ensured initial memory_consolidation job');
     }
     await enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');

@@ -6,7 +6,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
 import { SpaceTaskRepository } from '../../../packages/space/src/storage/space-task-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../packages/daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../../../packages/space/src/storage/direct-task-execution-repository.ts';
 import { createDirectStartRequester, createDirectStartJobHandler } from '../../../packages/space/src/tasks/direct-start-jobs.ts';
 import { DIRECT_TASK_START } from '../../../packages/space/src/tasks/direct-start-request.ts';
 

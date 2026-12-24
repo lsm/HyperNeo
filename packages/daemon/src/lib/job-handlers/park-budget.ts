@@ -14,11 +14,6 @@ export interface ParkAdmissionInput {
 
 export type ParkBudgetExhausted = 'park_count_exceeded' | 'park_window_exceeded';
 
-export const DIRECT_TASK_PARK_BUDGET: ParkBudget = {
-  maxParks: 60,
-  maxParkedMs: 30 * 60_000,
-};
-
 export const MESSAGE_DELIVERY_PARK_BUDGET: ParkBudget = {
   maxParks: 360,
   maxParkedMs: 30 * 60_000,

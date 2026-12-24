@@ -6,7 +6,7 @@ import { SessionRepository } from '../../../daemon/src/storage/repositories/sess
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+} from '../storage/direct-task-execution-repository.ts';
 import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import type { NodeExecution } from '@hyperneo/shared';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';

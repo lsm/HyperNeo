@@ -1,9 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SpaceWorkflow, WorkflowChannel } from '@hyperneo/shared';
-import type {
-  DaemonInternalEventMap,
-  SpaceWorkflowRunReopenedEvent,
-} from '../../../../src/lib/internal-event-bus.ts';
+import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-bus.ts';
+import type { SpaceWorkflowRunReopenedEvent } from '../../../../../space/src/internal-events.ts';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
 import {

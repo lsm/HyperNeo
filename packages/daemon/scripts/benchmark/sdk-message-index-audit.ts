@@ -7,6 +7,7 @@ import {
   BACKGROUND_TASK_METADATA_SQL,
   NAMED_QUERY_REGISTRY,
 } from '../../src/lib/rpc-handlers/live-query-handlers';
+import { SPACE_LIVE_QUERIES } from '../../../space/src/live-query/registry';
 import { createTables } from '../../src/storage/schema/index';
 import { createSpaceTables } from '../../tests/unit/helpers/space-test-db';
 
@@ -140,7 +141,7 @@ FROM sdk_messages
 WHERE task_id = ? AND session_id = ?`;
 
 function namedQuery(name: string, params: readonly unknown[]): PlanDefinition {
-  const query = NAMED_QUERY_REGISTRY.get(name);
+  const query = NAMED_QUERY_REGISTRY.get(name) ?? SPACE_LIVE_QUERIES.get(name);
   if (!query) throw new Error(`Named query ${name} is not registered`);
   return { name: `live.${name}`, sql: query.sql, params };
 }

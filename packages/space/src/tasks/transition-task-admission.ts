@@ -2,7 +2,7 @@ import type { TaskMutationDenial } from './mutation-denial.ts';
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import { z } from 'zod';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import type { RunDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { transitionStandaloneTask } from '../storage/transition-task.ts';

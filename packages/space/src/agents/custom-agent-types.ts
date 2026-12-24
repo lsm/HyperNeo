@@ -13,7 +13,7 @@ import type {
 import type {
   AgentMemoryCoreEntry,
   AgentMemorySearchResult,
-} from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
+} from '../storage/agent-memory-repository.ts';
 
 export interface SlotResolutionContext {
   agentId?: string;

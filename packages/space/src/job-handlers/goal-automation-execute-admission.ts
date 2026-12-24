@@ -5,7 +5,7 @@ import type {
   SpaceTask,
 } from '@hyperneo/shared';
 import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
-import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
+import type { EvolutionRepository } from '../storage/evolution-repository.ts';
 import { readCompletedTaskThreshold } from '../goals/automation-policy.ts';
 
 export interface GoalAutomationExternalEventSnapshot {

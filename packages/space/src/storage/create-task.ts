@@ -3,7 +3,7 @@ import type { TaskCore, TaskPriority } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { type ChangeRecorder, defineDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { decodeTaskCoreRow } from '../../../daemon/src/storage/tasks/task-row.ts';
+import { decodeTaskCoreRow } from './task-row.ts';
 
 export interface CreateStandaloneTaskInput {
   title: string;

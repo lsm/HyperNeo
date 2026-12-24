@@ -1,4 +1,4 @@
-import type { EnsureAgentSessionOutcome } from '../../../../src/lib/session/ensure-agent-session';
+import type { EnsureAgentSessionOutcome } from '../../../../../space/src/session-resolution/ensure-agent-session';
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';

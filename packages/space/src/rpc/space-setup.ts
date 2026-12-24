@@ -14,6 +14,7 @@ import { setupSpaceTaskMessageHandlers } from './space-task-message-handlers.ts'
 import { createDefaultSessionResolutionDeps } from '../runtime/session-resolution-deps.ts';
 import { ensureSession } from '../session-resolution/ensure-session.ts';
 import { TaskAgentManager } from '../runtime/task-agent-manager.ts';
+import { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
 import { spaceTaskWriter } from '../storage/space-task-repository.ts';
 import { GoalAutomationCursorRepository } from '../storage/goal-automation-cursor-repository.ts';
 import { WorkflowHookStateRepository } from '../storage/workflow-hook-state-repository.ts';
@@ -40,7 +41,7 @@ import {
 import { settleTaskDependents } from '../tasks/settle-dependents.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
 import { createSpaceOperationRegistryProvider } from '../tasks/operations.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import type { SessionMetadata, SpaceTask } from '@hyperneo/shared';
 import type { SpaceGoalOutcomeNotification } from '@hyperneo/shared';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
@@ -71,7 +72,7 @@ import { GoalAutomationService } from '../goals/automation-service.ts';
 import {
   GOAL_AUTOMATION_EXECUTE,
   SPACE_CONVERSATION_FRICTION_ANALYZE,
-} from '../../../daemon/src/lib/job-queue-constants.ts';
+} from '../job-queue-constants.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import { setupSpaceAgentReminderHandlers } from './space-agent-reminder-handlers.ts';
@@ -96,7 +97,7 @@ import { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscri
 import { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import { SpaceAgentTemplateManager } from '../agents/template-manager.ts';
 import { createAgentTemplateResolverFactory } from '../workflows/run-template-snapshot.ts';
-import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
+import { EvolutionRepository } from '../storage/evolution-repository.ts';
 import { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import { GOAL_OUTCOME_WAKE_ENABLED } from '../runtime/goal-outcome-wake-flag.ts';
 import { SpaceAgentInactivityWatchdogService } from '../agents/inactivity-watchdog-service.ts';
@@ -225,7 +226,12 @@ async function setupSpaceServices(
   const channelCycleRepo = new ChannelCycleRepository(deps.db.getDatabase());
   const taskScheduleRepo = new TaskScheduleRepository(deps.db.getDatabase());
   const spaceRepo = new SpaceRepository(deps.db.getDatabase());
-  const sessionRepo = new SessionRepository(deps.db.getDatabase());
+  const sqlite = deps.db.getDatabase();
+  const sessionRepo = new SessionRepository(sqlite);
+  const evolutionRepo = new EvolutionRepository(sqlite);
+  const agentMemoryRepo = new AgentMemoryRepository(sqlite, deps.reactiveDb, deps.db.getEmbedder());
+  agentMemoryRepo.backfillPendingEmbeddings();
+  setupAgentMemoryHandlers(deps.messageHub, { memoryRepo: agentMemoryRepo });
 
   const scheduleService = new ScheduleService({
     db: deps.db.getDatabase(),
@@ -240,12 +246,12 @@ async function setupSpaceServices(
   const outcomeNotificationRepo = new SpaceGoalOutcomeNotificationRepository(deps.db.getDatabase());
   const evolutionTraceEvidenceService = new EvolutionTraceEvidenceService({
     db: deps.db.getDatabase(),
-    evolutionRepo: deps.db.evolution,
+    evolutionRepo,
     taskRepo: spaceTaskRepo,
   });
   const evolutionConversationAnalysisService = new EvolutionConversationAnalysisService({
     db: deps.db.getDatabase(),
-    evolutionRepo: deps.db.evolution,
+    evolutionRepo,
     taskRepo: spaceTaskRepo,
     spaceRepo,
   });
@@ -254,7 +260,7 @@ async function setupSpaceServices(
     createConversationFrictionEvidenceHandler(evolutionConversationAnalysisService)
   );
   const evolutionScopeService = new EvolutionScopeService({
-    evolutionRepo: deps.db.evolution,
+    evolutionRepo,
     spaceRepo,
     goalRepo: spaceGoalRepo,
     taskRepo: spaceTaskRepo,
@@ -288,7 +294,7 @@ async function setupSpaceServices(
     resolveWorkspacePath: (spaceId, rawPath) =>
       deps.spaceManager.resolveRegisteredWorkspacePath(spaceId, rawPath),
     onGoalResumed: (goalId, spaceId) => {
-      for (const scope of deps.db.evolution.listScopes({ spaceId, spaceGoalId: goalId })) {
+      for (const scope of evolutionRepo.listScopes({ spaceId, spaceGoalId: goalId })) {
         try {
           syncGoalAutomationSelfNagScheduleForScope({
             goalRepo: spaceGoalRepo,
@@ -315,13 +321,13 @@ async function setupSpaceServices(
   const goalAutomationService = new GoalAutomationService({
     goalRepo: spaceGoalRepo,
     taskRepo: spaceTaskRepo,
-    evolutionRepo: deps.db.evolution,
+    evolutionRepo,
     cursorRepo: goalAutomationCursorRepo,
     jobQueue: deps.jobQueue,
     evolutionScopeService,
   });
   spaceGoalService.setGoalAutomationService(goalAutomationService);
-  createGoalAutomationSelfNagSchedules(spaceGoalRepo, scheduleService, deps.db.evolution);
+  createGoalAutomationSelfNagSchedules(spaceGoalRepo, scheduleService, evolutionRepo);
   deps.internalEventBus.subscribe(
     'externalEvent.published',
     (event) => {
@@ -500,7 +506,7 @@ async function setupSpaceServices(
     },
   });
   const evolutionEpisodeService = new EvolutionEpisodeService({
-    evolutionRepo: deps.db.evolution,
+    evolutionRepo,
     spaceRepo,
     taskRepo: spaceTaskRepo,
     workflowRunRepo: spaceWorkflowRunRepo,
@@ -517,7 +523,7 @@ async function setupSpaceServices(
       db: deps.db.getDatabase(),
       goalRepo: spaceGoalRepo,
       taskRepo: spaceTaskRepo,
-      evolutionRepo: deps.db.evolution,
+      evolutionRepo,
       cursorRepo: goalAutomationCursorRepo,
       episodeService: evolutionEpisodeService,
       jobQueue: deps.jobQueue,
@@ -606,7 +612,7 @@ async function setupSpaceServices(
     externalEventStore: deps.externalEventStore,
     externalEventService: deps.externalEventService,
     replyRoutingRegistry,
-    memoryRepo: deps.db.agentMemory,
+    memoryRepo: agentMemoryRepo,
     goalService: spaceGoalService,
     evolutionScopeService,
     artifactProfile,
@@ -1016,6 +1022,7 @@ async function setupSpaceServices(
       inactivityAborted = true;
       inactivityRunNowCancelled = true;
     },
+    agentMemoryRepo,
     spaceTaskRepo,
     spaceWorkflowRunRepo,
     artifactRepo,
@@ -1066,6 +1073,7 @@ function setupSpaceTaskAgents(
   }: Pick<TaskAgentManagerConfig, 'readGithubPr' | 'readGithubReviewThreads'>
 ) {
   const {
+    agentMemoryRepo,
     spaceTaskRepo,
     spaceWorkflowRunRepo,
     artifactRepo,
@@ -1170,7 +1178,7 @@ function setupSpaceTaskAgents(
     scheduleService,
     internalEventBus: deps.internalEventBus,
     replyRoutingRegistry,
-    memoryRepo: deps.db.agentMemory,
+    memoryRepo: agentMemoryRepo,
     goalService: spaceGoalService,
     evolutionScopeService,
     externalEventStore: deps.externalEventStore,
@@ -1450,7 +1458,6 @@ function completeSpaceSetup(
 }
 
 export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcHost) {
-  setupAgentMemoryHandlers(deps.messageHub, { memoryRepo: deps.db.agentMemory });
   setupSpaceExternalEventHandlers(deps);
   setupSpaceMcpHandlers(
     deps.messageHub,
@@ -1515,6 +1522,7 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
   };
   return {
     services: {
+      agentMemoryRepo: services.agentMemoryRepo,
       spaceRuntimeService: services.spaceRuntimeService,
       taskAgentManager,
       spaceWorktreeManager: services.spaceWorktreeManager,

@@ -4,6 +4,7 @@ import { invokeOperationFromHandler } from '../../../../../space/src/operations/
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
+import { McpAuditLogReads } from '../../../../../space/src/audit/audit-log-reads';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
@@ -186,7 +187,7 @@ describe('artifact operations', () => {
       { shape: 'note', summary: 'audited' },
       worker(sessionId)
     );
-    const entries = auditLogRepo.listBySession(sessionId);
+    const entries = new McpAuditLogReads(db).listBySession(sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]!).toMatchObject({
       toolName: 'save_artifact',
@@ -225,7 +226,7 @@ describe('artifact operations', () => {
     expect(badLink.success).toBe(false);
     expect(badLink.error).toContain('link');
     expect(artifactRepo.listByRun(RUN)).toEqual([]);
-    expect(auditLogRepo.listBySession(sessionId)).toEqual([]);
+    expect(new McpAuditLogReads(db).listBySession(sessionId)).toEqual([]);
   });
 
   test('lists run artifacts narrowed by nodeId and shape', async () => {

@@ -6,7 +6,8 @@ import {
   expandPrompt,
   type SlotOverrides,
 } from '../../../../../space/src/agents/custom-agent';
-import { PRESET_AGENT_TOOLS, SUB_SESSION_FEATURES } from '../../../../src/lib/agents/seed-agents';
+import { PRESET_AGENT_TOOLS } from '../../../../src/lib/agents/seed-agents';
+import { SUB_SESSION_FEATURES } from '../../../../../space/src/agents/sub-session-features.ts';
 
 function makeAgent(overrides?: Partial<SpaceLongHorizonAgent>): SpaceLongHorizonAgent {
   return {

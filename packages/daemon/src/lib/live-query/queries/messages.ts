@@ -2,7 +2,7 @@ import { joinedSdkMessageBody } from '../../../storage/repositories/sdk-message-
 import { toSqlStringList } from '../../../storage/sql-string-list.ts';
 import { HIDDEN_SYSTEM_SUBTYPES } from '@hyperneo/shared/sdk/type-guards';
 import type { TableChangeScope } from '../../../storage/reactive-database.ts';
-import { activeDeliveryJobsCtes } from './task-delivery.ts';
+import { activeDeliveryJobsCtes } from './delivery-jobs.ts';
 import { linkMessageImages } from '../../rpc-handlers/message-image-link.ts';
 import { capSdkMessage } from '../../rpc-handlers/message-output-cap.ts';
 import { thinMessage } from '../../rpc-handlers/message-thinning.ts';

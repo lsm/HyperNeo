@@ -13,7 +13,7 @@ import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
-import type { SpaceSessionMessage } from '../../../../src/lib/session/space-session-reads.ts';
+import type { SpaceSessionMessage } from '../../../../src/lib/session/session-reads.ts';
 import type { SessionInspectionRecord } from '../../../../src/storage/repositories/daemon-inventory-repository.ts';
 
 const input = { sessionId: 'existing:chat', limit: 5, includeArchived: false };

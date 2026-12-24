@@ -1,5 +1,5 @@
-import { defineDbOp } from '../db-gateway/db-op.ts';
-import type { Database } from '../sqlite-compat.ts';
+import { defineDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { AgentMemoryRow } from './agent-memory-repository.ts';
 
 export const agentMemoryPageRead = defineDbOp({

@@ -4,7 +4,7 @@ import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 import {
   resolveAgentRecord,
   type ResolveAgentRecordDeps,
-} from '../../../../src/lib/session-resolution/resolve-agent-record';
+} from '../../../../../space/src/session-resolution/resolve-agent-record';
 
 function makeAgent(
   id: string,

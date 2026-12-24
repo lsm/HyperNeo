@@ -8,7 +8,7 @@ import type {
   SpaceAgentTemplateRecord,
   SpaceAgentTemplateRepository,
 } from '../storage/space-agent-template-repository.ts';
-import { isRelocationMarkerLabel } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { isRelocationMarkerLabel } from './template-lifecycle.ts';
 import {
   normalizeTemplateLabels,
   stripRelocationMarkerLabels,

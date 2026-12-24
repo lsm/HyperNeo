@@ -8,8 +8,6 @@ import {
   validateExternalEvent,
 } from '../../../daemon/src/lib/external-events/event-validation.ts';
 import {
-  type DeliveryFailure,
-  type DeliveryTarget,
   type ExternalEvent,
   type ExternalEventDeliveryLogFilters,
   type ExternalEventDeliveryLogRecord,
@@ -19,9 +17,13 @@ import {
   type ExternalEventState,
   type ExternalEventUrgency,
   type StoreResult,
+} from '../../../daemon/src/lib/external-events/types.ts';
+import {
+  type DeliveryFailure,
+  type DeliveryTarget,
   TERMINAL_DELIVERY_STATES,
   TERMINAL_EVENT_STATES,
-} from '../../../daemon/src/lib/external-events/types.ts';
+} from './delivery-types.ts';
 
 interface ExternalEventRow {
   id: string;

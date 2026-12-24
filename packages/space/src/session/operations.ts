@@ -1,34 +1,36 @@
-import { errorMessage as failureMessage } from '../utils/error-message.ts';
+import { errorMessage as failureMessage } from '../../../daemon/src/lib/utils/error-message.ts';
 import type { Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
-import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
-import type { AgentSession } from '../agent/agent-session.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
 import {
   defineOperation,
   type OperationCaller,
   type OperationCallerRole,
   type OperationDefinition,
   type OperationPolicy,
-} from '../operations/registry.ts';
+} from '../../../daemon/src/lib/operations/registry.ts';
 import {
   admitSpaceCaller,
   type SpaceCallerAdmission,
   type SpaceCallerRejection,
-} from '../operations/space-caller-admission.ts';
+} from '../../../daemon/src/lib/operations/space-caller-admission.ts';
 import {
-  getSpaceSessionRow,
   listSessionMessages,
-  listSpaceSessionRows,
   parseJsonValue,
   parseProcessingState,
-  rowToSessionSummary,
-  SESSION_DETAIL_MESSAGE_LIMIT,
   SESSION_MESSAGE_LIMIT_DEFAULT,
   SESSION_MESSAGE_LIMIT_MAX,
+  type SpaceSessionMessage,
+} from '../../../daemon/src/lib/session/session-reads.ts';
+import {
+  getSpaceSessionRow,
+  listSpaceSessionRows,
+  rowToSessionSummary,
+  SESSION_DETAIL_MESSAGE_LIMIT,
   SPACE_SESSION_LIMIT_DEFAULT,
   SPACE_SESSION_LIMIT_MAX,
-  type SpaceSessionMessage,
   type SpaceSessionRow,
   type SpaceSessionSummary,
 } from './space-session-reads.ts';

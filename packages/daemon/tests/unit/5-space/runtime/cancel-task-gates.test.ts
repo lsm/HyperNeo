@@ -8,7 +8,7 @@ import {
   cancellationNotManaged,
   requireManagedCancellation,
 } from '../../../../../space/src/tasks/cancel-task';
-import type { DirectTaskAttempt } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import type { DirectTaskAttempt } from '../../../../../space/src/storage/direct-task-execution-repository';
 import type { SpaceMcpSessionPolicyContext } from '../../../../../space/src/session-resolution/space-mcp-session-policy';
 import type { CancellationRoute } from '../../../../../space/src/tasks/cancel-route';
 

@@ -3,6 +3,7 @@ import {
   BACKGROUND_TASK_METADATA_SQL,
   NAMED_QUERY_REGISTRY,
 } from '../../src/lib/rpc-handlers/live-query-handlers';
+import { SPACE_LIVE_QUERIES } from '../../../space/src/live-query/registry';
 
 const DB_PATH = process.env.BENCH_DB_PATH ?? '/tmp/hyperneo-bench/daemon-clone.db';
 
@@ -11,7 +12,7 @@ db.exec('PRAGMA query_only = ON');
 db.exec('PRAGMA busy_timeout = 10000');
 
 function getSql(name: string): string {
-  const q = NAMED_QUERY_REGISTRY.get(name);
+  const q = NAMED_QUERY_REGISTRY.get(name) ?? SPACE_LIVE_QUERIES.get(name);
   if (!q) throw new Error(`query ${name} not found`);
   return q.sql;
 }

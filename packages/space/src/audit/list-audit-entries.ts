@@ -1,6 +1,6 @@
 import { defineDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
+import { McpAuditLogReads } from './audit-log-reads.ts';
 
 interface AuditEntriesQuery {
   task_id?: string;
@@ -28,7 +28,7 @@ interface AuditEntriesPage {
 }
 
 function queryAuditEntriesPage(
-  auditLogRepo: McpAuditLogRepository,
+  auditLogRepo: McpAuditLogReads,
   spaceId: string,
   args: AuditEntriesQuery
 ): AuditEntriesPage {
@@ -67,5 +67,5 @@ export const auditPageRead = defineDbOp({
   name: 'space.audit.page.read',
   mode: 'read',
   run: (db: Database, input: { spaceId: string; query: AuditEntriesQuery }) =>
-    queryAuditEntriesPage(new McpAuditLogRepository(db), input.spaceId, input.query),
+    queryAuditEntriesPage(new McpAuditLogReads(db), input.spaceId, input.query),
 });

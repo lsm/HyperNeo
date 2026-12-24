@@ -1,4 +1,4 @@
-import { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
+import { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import {
   runScopedQuery,
   ScopedCopyBudgetExceededError,

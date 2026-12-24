@@ -1,8 +1,8 @@
 import type { SpaceTask } from '@hyperneo/shared';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
-import { DirectTaskExecutionRepository } from '../../storage/repositories/direct-task-execution-repository.ts';
-import type { Database } from '../../storage/sqlite-compat.ts';
-import type { TaskListPage } from '../../storage/tasks/list-tasks.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
+import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
+import type { TaskListPage } from '../storage/list-tasks.ts';
 
 type TaskWithAttemptFlag = TaskCore & { hasActiveDirectAttempt?: boolean };
 

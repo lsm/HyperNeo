@@ -1,4 +1,4 @@
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { reopenDirectCompletion } from './reopen-pending-completion.ts';
 import type { PendingCompletionReopenResult } from './pending-completion.ts';

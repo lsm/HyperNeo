@@ -7,7 +7,6 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { dirname, join } from 'node:path';
 import { withoutAuthorization } from './agent-memory-fetch-options.ts';
-import type { AgentMemoryEmbedder } from './agent-memory-repository.ts';
 import {
   loadRecoveredEmbedding,
   meanPoolEmbedding,
@@ -16,6 +15,13 @@ import {
   MODEL_REVISION,
   verifyEmbeddingAsset,
 } from './embedding-assets.ts';
+
+export interface AgentMemoryEmbedder {
+  model: string;
+  dimensions: number;
+  embedQuery(text: string): Float32Array | number[] | Promise<Float32Array | number[]>;
+  embedPassage(text: string): Float32Array | number[] | Promise<Float32Array | number[]>;
+}
 
 const log = new Logger('AgentMemory');
 export const MODEL_ID = 'Xenova/paraphrase-multilingual-mpnet-base-v2';

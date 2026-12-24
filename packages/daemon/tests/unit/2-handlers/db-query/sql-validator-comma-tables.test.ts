@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import { validateSql } from '../../../../src/lib/db-query/sql-validator.ts';
-import { runScopedQuery } from '../../../../src/lib/db-query/scoped-query.ts';
+import { validateSql } from '../../../../../space/src/db-query/sql-validator.ts';
+import { runScopedQuery } from '../../../../../space/src/db-query/scoped-query.ts';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
 function refs(sql: string): string[] {

@@ -12,7 +12,7 @@ import {
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository.ts';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository.ts';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';

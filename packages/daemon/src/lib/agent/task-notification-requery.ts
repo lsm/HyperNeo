@@ -1,6 +1,6 @@
 import { AGENT_TASK_NOTIFICATION_CONTINUE } from '@hyperneo/prompts';
 import { getSdkResultOriginKind, type SDKMessage } from '@hyperneo/shared/sdk';
-import type { SpaceWorkflowRunNeedsAttentionEvent } from '../internal-event-bus.ts';
+import type { SpaceWorkflowRunNeedsAttentionEvent } from '../../../../space/src/internal-events.ts';
 import { isHollowTaskNotificationResult } from '../session/last-message-classifier.ts';
 
 export const TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS = 5;

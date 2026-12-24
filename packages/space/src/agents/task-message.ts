@@ -5,7 +5,7 @@ import {
   TASK_MESSAGE_VERIFICATION_LABEL,
 } from '@hyperneo/prompts';
 import type { SpaceWorkflow, WorkflowChannel, WorkflowNode } from '@hyperneo/shared';
-import type { AgentMemoryCoreEntry } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
+import type { AgentMemoryCoreEntry } from '../storage/agent-memory-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { CustomAgentConfig, TaskMessageContext } from './custom-agent-types.ts';
 

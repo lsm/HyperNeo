@@ -11,8 +11,8 @@ import type {
 import {
   computeDefinitionVersion,
   verifyDefinitionVersion,
-  workflowWithCanonicalThinking,
 } from '../../../daemon/src/lib/workflows/definition-version.ts';
+import { workflowWithCanonicalThinking } from '../workflows/definition-version.ts';
 import {
   withRunTemplateSnapshots,
   type AgentTemplateResolver,

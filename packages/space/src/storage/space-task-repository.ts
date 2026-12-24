@@ -1,6 +1,6 @@
 import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { defineRepositoryOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
-import { decodeTaskCoreRow } from '../../../daemon/src/storage/tasks/task-row.ts';
+import { decodeTaskCoreRow } from './task-row.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { generateUUID, isRateOrUsageLimited } from '@hyperneo/shared';
 import type {

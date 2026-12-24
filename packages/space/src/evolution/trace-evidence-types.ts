@@ -1,6 +1,6 @@
 import type { EvidenceRef } from '@hyperneo/shared';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
-import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
+import type { EvolutionRepository } from '../storage/evolution-repository.ts';
 import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 
 export const TRACE_CAPTURE_VERSION = 1;

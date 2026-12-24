@@ -1,5 +1,5 @@
 import { describe, expect, it, mock } from 'bun:test';
-import { RepeatedToolErrorGuardrail } from '../../../../src/lib/agent/repeated-tool-error-guardrail';
+import { RepeatedToolErrorGuardrail } from '../../../../../space/src/runtime/repeated-tool-error-guardrail';
 import type { SpaceTask } from '@hyperneo/shared';
 
 function makeGuardrail(
