@@ -900,20 +900,18 @@ test.each(['clipboard_status', 'clipboard_clear', 'clipboard_save'])(
   }
 );
 
-test('a host with the commitment gate gets the stated effect and the audit keeps its answer', async () => {
+test('a host with the commitment gate gets the stated effect and the audit keeps the card without the label', async () => {
   features = ['commitmentGate'];
   reason = 'action_needs_card';
   dispatched = false;
-  body = { commitment: { card: 'unclear', label: 'confirm' } };
-  expect(await call(caller, { ...input, effect: 'continue' })).toMatchObject({
-    kind: 'completed',
-    value: { reason, commitment: { card: 'unclear', label: 'confirm' } },
-  });
+  body = { commitment: { card: 'unclear', label: 'confirm not-a-real-key-0000' } };
+  const result = await call(caller, { ...input, effect: 'continue' });
+  expect(result).toMatchObject({ kind: 'completed', value: { reason } });
+  expect(result).toHaveProperty('value.commitment', { card: 'unclear' });
   expect(requests[0]).toMatchObject({ effect: 'continue' });
-  expect(JSON.parse(audit()[0].params_summary)).toMatchObject({
-    effect: 'continue',
-    commitment: { card: 'unclear', label: 'confirm' },
-  });
+  const entry = JSON.parse(audit()[0].params_summary);
+  expect(entry.effect).toBe('continue');
+  expect(entry.commitment).toEqual({ card: 'unclear' });
   features = [];
   await call(caller, { ...input, effect: 'continue' });
   expect(requests[1]).not.toHaveProperty('effect');
