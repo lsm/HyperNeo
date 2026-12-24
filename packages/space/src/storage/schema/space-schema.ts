@@ -346,6 +346,11 @@ export const SPACE_SCHEMA: SchemaExtension = {
   baselineEffect: createSpaceGitHubBaselineObjects,
   sessionSkillVetoes: spaceSlotSkillVetoes,
   workspaceSources: spaceWorkspaceSources,
+  githubTables: {
+    watched: 'space_github_watched_repos',
+    settings: 'space_github_source_settings',
+    owners: 'spaces',
+  },
   migrations: {
     migration_170: runMigration170,
     migration_172: runMigration172,

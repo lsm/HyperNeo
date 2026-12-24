@@ -2,7 +2,6 @@ import type { Database } from '../sqlite-compat.ts';
 import type { GitHubWatchedRepo } from '../../lib/external-events/github/github-repository.ts';
 import { mapGitHubWatchedRepo } from './github-watched-repos-read.ts';
 import { gitHubWatchedSource, gitHubWatchedTableForScope } from './github-scope.ts';
-import { schemaTableExists } from '../schema/extensions.ts';
 
 export function findGitHubWatchedRepo(
   db: Database,
@@ -10,8 +9,8 @@ export function findGitHubWatchedRepo(
   owner: string,
   repo: string
 ): GitHubWatchedRepo | null {
-  const table = gitHubWatchedTableForScope(spaceId);
-  if (!schemaTableExists(db, table)) return null;
+  const table = gitHubWatchedTableForScope(db, spaceId);
+  if (!table) return null;
   const row = db
     .prepare(
       `SELECT * FROM ${table} WHERE space_id = ? AND lower(owner)=lower(?) AND lower(repo)=lower(?)`

@@ -138,7 +138,7 @@ describe('core reads with Space tables absent', () => {
     ).toEqual({ poll_cursor: null });
   });
 
-  it('space-off databases with the legacy tables still answer session reads', () => {
+  it('registered Space tables are read when the session tables are missing', () => {
     const bare = new Database(':memory:');
     try {
       bare.exec(`CREATE TABLE space_github_watched_repos (

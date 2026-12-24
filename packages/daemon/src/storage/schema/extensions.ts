@@ -2,6 +2,12 @@ import { readConfigFamily } from '../../lib/config-file.ts';
 import type { PromptProvenanceInit } from '../../lib/agent/agent-session.ts';
 import type { Database as BunDatabase } from '../sqlite-compat.ts';
 
+export interface ExtensionGitHubTables {
+  watched: string;
+  settings: string;
+  owners: string;
+}
+
 export interface SchemaExtension {
   id: string;
   tables(db: BunDatabase): void;
@@ -11,11 +17,16 @@ export interface SchemaExtension {
   migrations?: Readonly<Record<string, (db: BunDatabase) => void>>;
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
   workspaceSources?(db: BunDatabase): { path: string; label: string }[];
+  githubTables?: ExtensionGitHubTables;
 }
 
 const schemaExtensions = new Map<string, SchemaExtension>();
 
 export function registerSchemaExtension(extension: SchemaExtension): void {
+  const owner = [...schemaExtensions.values()].find((other) => other.githubTables);
+  if (extension.githubTables && owner && owner.id !== extension.id) {
+    throw new Error(`Extension "${owner.id}" already registered the GitHub tables`);
+  }
   schemaExtensions.set(extension.id, extension);
 }
 
@@ -52,6 +63,10 @@ export function extensionWorkspaceSources(db: BunDatabase): { path: string; labe
   return [...schemaExtensions.values()].flatMap(
     (extension) => extension.workspaceSources?.(db) ?? []
   );
+}
+
+export function extensionGitHubTables(): ExtensionGitHubTables[] {
+  return [...schemaExtensions.values()].flatMap((extension) => extension.githubTables ?? []);
 }
 
 export function isSpaceEnabled(): boolean {
