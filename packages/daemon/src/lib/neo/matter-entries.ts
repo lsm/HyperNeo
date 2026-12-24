@@ -222,6 +222,8 @@ function neoTodoListOrder<T extends NeoTodo>(todos: readonly T[]): T[] {
   return [...todos].sort((a, b) => NEO_TODO_LIST_ORDER[a.state] - NEO_TODO_LIST_ORDER[b.state]);
 }
 
+const isSettledGoal = (matter: NeoAsk) => matter.status !== 'open' && !!matter.doneWhen;
+
 export function neoSnapshotMatterEntries(
   entries: readonly NeoAskEntry[],
   doneTodosShown = NEO_DONE_TODOS_SHOWN
@@ -231,7 +233,7 @@ export function neoSnapshotMatterEntries(
 } {
   return {
     todoAsks: entries.map((entry) =>
-      entry.doneCount > doneTodosShown
+      entry.doneCount > (isSettledGoal(entry.ask) ? 0 : doneTodosShown)
         ? { ...entry, todos: entry.todos.filter((todo) => todo.state !== 'done') }
         : entry
     ),

@@ -554,3 +554,32 @@ test('an RPC snapshot leaves out the answered cards when the caller opts out', a
       .sort()
   );
 });
+
+test('a goal finished long ago stays in the snapshot, and older history still lists everything else once', async () => {
+  seed(60);
+  db.getDatabase().exec(
+    "UPDATE neo_matters SET status = 'done'; UPDATE neo_todos SET state = 'done'; UPDATE neo_matters SET done_when = '100 users' WHERE id = 'index-1'"
+  );
+  const app = await snapshot(rpc);
+  const shown = app.todoAsks!.map(({ ask }) => ask.id);
+  expect(shown).toContain('index-1');
+  expect(shown).not.toContain('index-2');
+  const byId = new Map(app.todoAsks!.map((entry) => [entry.ask.id, entry]));
+  expect(byId.get('index-1')).toMatchObject({ todos: [], doneCount: 1 });
+  expect(byId.get('index-59')!.todos).toHaveLength(1);
+  const older: string[] = [];
+  let before = app.historyCursor;
+  while (before) {
+    const page = await invokeOperation(registry, 'neo.matter.history', { before }, rpc);
+    if (page.kind !== 'completed') throw new Error(page.message);
+    const { entries, nextCursor } = page.value as {
+      entries: { matter: { id: string } }[];
+      nextCursor: typeof before;
+    };
+    older.push(...entries.map(({ matter }) => matter.id));
+    before = nextCursor;
+  }
+  expect([...shown, ...older].toSorted()).toEqual(
+    Array.from({ length: 60 }, (_, i) => `index-${i}`).toSorted()
+  );
+});

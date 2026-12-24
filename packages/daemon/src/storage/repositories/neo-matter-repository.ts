@@ -212,7 +212,7 @@ const ASK_COLUMNS = `id, project_id AS projectId, parent_id AS parentId, session
 type MatterEditColumn = 'topic' | 'done_when';
 const ASK_SELECT = `SELECT ${ASK_COLUMNS} FROM neo_matters`;
 
-const ASK_ATTENTION = `SELECT id FROM neo_matters WHERE status = 'open'
+const ASK_ALWAYS_LISTED = `SELECT id FROM neo_matters WHERE status = 'open' OR done_when IS NOT NULL
   UNION SELECT matter_id FROM neo_todos WHERE state NOT IN ('done', 'removed')
   UNION SELECT matter_id FROM neo_questions WHERE state = 'open' AND matter_id IS NOT NULL`;
 
@@ -555,7 +555,7 @@ export class NeoMatterRepository {
         .map((question) => question.askId),
     ]);
     const last = matters
-      .filter((matter) => matter.status !== 'open' && !attention.has(matter.id))
+      .filter((matter) => matter.status !== 'open' && !matter.doneWhen && !attention.has(matter.id))
       .at(-1);
     const unlisted = this.countMatters(projectId) - matters.length;
     const root = conversation?.id ? `neo:${conversation.id}` : null;
@@ -1034,7 +1034,7 @@ export class NeoMatterRepository {
     before?: { updatedAt: number; id: string }
   ): NeoAsk[] {
     const window = work
-      ? `id IN (WITH attention(id) AS MATERIALIZED (${ASK_ATTENTION})
+      ? `id IN (WITH attention(id) AS MATERIALIZED (${ASK_ALWAYS_LISTED})
           SELECT id FROM attention WHERE ?6 = 1
           UNION ALL SELECT id FROM (SELECT id FROM neo_matters
             WHERE (?1 = 0 OR project_id IS ?2) AND id NOT IN (SELECT id FROM attention)
