@@ -62,6 +62,7 @@ import {
   type NeoAskGroup,
   neoAskEntriesInOrder,
   neoAskEntryGroup,
+  neoGoalNeedsNothing,
   neoOpenCards,
 } from './neo-asks.ts';
 import { invokeOperation } from '../lib/operations.ts';
@@ -264,7 +265,7 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const inboxQueue = useMemo(() => {
     const queue = view?.humanQueue;
     const goals = new Set(
-      (view?.todoAsks ?? []).flatMap(({ ask }) => (ask.doneWhen ? [ask.id] : []))
+      (view?.todoAsks ?? []).filter(neoGoalNeedsNothing).map(({ ask }) => ask.id)
     );
     return (
       queue && {
@@ -416,12 +417,8 @@ export function NeoLive({ workerActivity }: { workerActivity?: WorkerActivity })
   const sceneGroups = askGroups.map((group) => ({
     ...group,
     entries: group.entries.filter(
-      ({ ask, questions }) =>
-        !publicConversation ||
-        !ask.doneWhen ||
-        questions.some((question) => question.state === 'open') ||
-        group.key === 'attention' ||
-        cardTarget?.askId === ask.id
+      (entry) =>
+        !publicConversation || !neoGoalNeedsNothing(entry) || cardTarget?.askId === entry.ask.id
     ),
   }));
   const askCard = (

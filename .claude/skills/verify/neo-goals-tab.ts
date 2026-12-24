@@ -55,6 +55,12 @@ try {
   matter('moving', 'Find ten users', 'Ten people use it every week');
   matter('asking', 'Pick a city', 'The first city is chosen');
   matter('plain', 'Fix the footer', null);
+  matter('stuck', 'Cut the bill', 'The bill is under fifty dollars');
+  store.updateTodo(
+    store.getTodo('stuck-step')!,
+    { state: 'blocked', blockedBy: 'failure', blockedReason: 'The export failed' },
+    now
+  );
   store.settleMatter(matter('ended', 'Speed up search', 'Search takes under a second'), 'done', 'Measured', now);
   store.askQuestion(
     'city', 'asking',
@@ -110,8 +116,8 @@ try {
     await page.locator('[data-ask="plain"]:visible').waitFor();
     const inbox = await shown();
     await page.screenshot({ path: join(run, `evidence/${label}-inbox.png`) });
-    assert.deepEqual([...inbox].sort(), ['asking', 'plain']);
-    assert.equal(await page.locator('[data-queue-state="working"]').innerText(), 'Working 1');
+    assert.deepEqual([...inbox].sort(), ['asking', 'plain', 'stuck']);
+    assert.equal(await page.locator('[data-queue-state="working"]').innerText(), 'Working 2');
 
     await page.getByRole('button', { name: 'Goals', exact: true }).click();
     await page.getByText('Ten people use it every week').waitFor();
@@ -128,7 +134,7 @@ try {
     for (const box of await cards.evaluateAll((nodes: Element[]) => nodes.map((node) => node.getBoundingClientRect().height)))
       assert(box > 40, `card height ${box}`);
     await page.screenshot({ path: join(run, `evidence/${label}-goals.png`) });
-    assert.deepEqual(goals, ['asking', 'moving', 'ended']);
+    assert.deepEqual(goals, ['asking', 'stuck', 'moving', 'ended']);
 
     await page.getByRole('button', { name: '+ New goal', exact: true }).click();
     await page.waitForFunction(() => document.activeElement?.closest('.neo-composer-dock'));
@@ -136,7 +142,7 @@ try {
     await context.close();
   }
   evidence.passed = true;
-  console.log('PASS goals tab lists goals, the Inbox only those that ask, and New goal focuses the chat box');
+  console.log('PASS goals tab lists goals, the Inbox only those that ask or are stuck, and New goal focuses the chat box');
 } finally {
   await browser?.close();
   front?.stop(true);

@@ -132,6 +132,45 @@ describe('NeoLive goals', () => {
     expect(screen.getByText('moving target')).toBeTruthy();
   });
 
+  it('shows a goal in the Inbox when one of its steps is stuck, not when it is held or waits', () => {
+    locale.value = 'en';
+    const { model, container } = mount(true, true);
+    const blocked = (id: string, blockedBy: 'failure' | 'held' | 'waiting') => {
+      const entry = goal(id, 'todo');
+      entry.todos = [testTodo(`${id}-step`, { askId: id, state: 'blocked', blockedBy })];
+      return entry;
+    };
+    act(() => {
+      model.value = {
+        ...model.value,
+        snapshot: {
+          ...model.value.snapshot,
+          todoAsks: [
+            blocked('failed', 'failure'),
+            blocked('parked', 'held'),
+            blocked('later', 'waiting'),
+          ],
+          ...({
+            humanQueue: {
+              counts: {},
+              items: ['failed', 'later'].map((askId) => ({
+                askId,
+                todoId: `${askId}-step`,
+                title: `Step of ${askId}`,
+                owner: 'worker' as const,
+                step: 'working' as const,
+              })),
+            },
+          } satisfies Partial<NeoSnapshot>),
+        },
+      };
+    });
+    const working = container.querySelector('[data-queue-state="working"]')!;
+    expect(working.textContent).toBe('Working 1');
+    fireEvent.click(working);
+    expect(asks(container)).toEqual(['failed']);
+  });
+
   it('keeps the steps of a goal that moves on its own out of the Inbox queue', () => {
     locale.value = 'en';
     const { model, container } = mount(true, true);
