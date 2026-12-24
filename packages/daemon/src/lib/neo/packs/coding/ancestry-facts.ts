@@ -7,7 +7,7 @@ import { codingAncestryReads, codingAncestryWrites } from './ancestry-facts-db.t
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { Logger } from '../../../logger.ts';
-import { type SpawnFn, spawnProcess } from '../../../runtime-spawn/index.ts';
+import { type SpawnFn, spawnInWorker } from '../../../runtime-spawn/index.ts';
 
 type Subject = { repo: string; baseOid: string; headOid: string };
 const Status = z.enum(['ahead', 'identical', 'behind', 'diverged']);
@@ -75,7 +75,7 @@ export class CodingAncestryFactsRepository {
     };
   }
 
-  refresh(input: Subject, spawn: SpawnFn = spawnProcess, now = Date.now) {
+  refresh(input: Subject, spawn: SpawnFn = spawnInWorker, now = Date.now) {
     let active = pending.get(this.db);
     if (!active) {
       active = new Map();

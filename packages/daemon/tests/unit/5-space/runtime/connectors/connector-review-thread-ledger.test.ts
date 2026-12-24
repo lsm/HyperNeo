@@ -50,7 +50,7 @@ function response(data: unknown): ReturnType<SpawnFn> {
 function fixture(spawn: SpawnFn) {
   const db = new Database(':memory:');
   createCodingPackTables(db);
-  vi.spyOn(runtimeSpawn, 'spawnProcess').mockImplementation(spawn);
+  vi.spyOn(runtimeSpawn, 'spawnInWorker').mockImplementation(spawn);
   const read: (url: string, cwd: string) => Promise<ConnectorOutcome> = Reflect.get(
     createNeoCodingReaders(() => db),
     'readReviewThreads'

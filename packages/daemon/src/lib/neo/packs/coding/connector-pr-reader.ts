@@ -7,7 +7,7 @@ import { codingConnectorIdentityReads } from './connector-identity-db.ts';
 import type { ConnectorOutcome } from '../../../github/connectors/connector.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { CodingPollFactsRepository } from './poll-facts.ts';
 
 const Pr = z.object({
@@ -103,7 +103,7 @@ async function project(
 
 export function createCodingConnectorPrReader(
   getDatabase: () => Database,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ): (url: string, workspacePath: string) => Promise<ConnectorOutcome> {
   return (superpipe({ getDatabase, spawn, now })('coding-ledger-connector-pr-read') as PipelineAPI)

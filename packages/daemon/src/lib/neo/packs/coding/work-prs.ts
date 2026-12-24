@@ -4,7 +4,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubGraphqlArgs, parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 
 export type NeoWorkPrReader = (urls: readonly string[]) => Promise<NeoWorkPr[] | null>;
 
@@ -465,7 +465,7 @@ const readGithubPr = (superpipe({})('neo-work-pr-read') as PipelineAPI)
 
 export async function readGithubPrs(
   urls: readonly string[],
-  spawnImpl: SpawnFn = spawnProcess
+  spawnImpl: SpawnFn = spawnInWorker
 ): Promise<NeoWorkPr[] | null> {
   const prs: NeoWorkPr[] = [];
   for (const url of urls) {

@@ -3,7 +3,7 @@ import { z } from 'zod';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { runGhJson, type GhResponseQuota } from '../../../github/gh-lookup-helpers.ts';
 import type { ConnectorOutcome } from '../../../github/connectors/connector.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { isRateLimitError } from '../../../session/rate-limit-detector.ts';
 import { CODING_LEDGER_MIN_RATE } from './pr-ledger.ts';
 
@@ -22,7 +22,7 @@ export async function runCodingGh(
   resourceHint: 'core' | 'graphql'
 ): ReturnType<LedgerQuotaRun> {
   let quota: GhResponseQuota | undefined;
-  const result = await runGhJson(args, homedir(), spawnProcess, {
+  const result = await runGhJson(args, homedir(), spawnInWorker, {
     resourceHint,
     onResponse: (value) => {
       quota = value;

@@ -1,11 +1,11 @@
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { type SpawnFn, spawnProcess } from '../../../runtime-spawn/index.ts';
+import { type SpawnFn, spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { CodingMergeFactsRepository } from './merge-facts.ts';
 
 export function createCodingMergeReader(
   db: () => Database,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ) {
   let facts: CodingMergeFactsRepository | undefined;

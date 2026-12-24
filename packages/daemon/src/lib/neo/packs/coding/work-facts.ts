@@ -5,7 +5,7 @@ import { callCodingBranchDb } from './branch-facts-db.ts';
 import { codingWorkReads, codingWorkWrites } from './work-facts-db.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { Logger } from '../../../logger.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { NEO_WORK_PR_READ_MS, readGithubPrs } from './work-prs.ts';
 
 type Row = {
@@ -93,7 +93,7 @@ export class CodingWorkFactsRepository {
 
   refresh(
     url: string,
-    spawn: SpawnFn = spawnProcess,
+    spawn: SpawnFn = spawnInWorker,
     now = Date.now
   ): Promise<ReturnType<CodingWorkFactsRepository['read']>> {
     const reads = workRequests(this.db),

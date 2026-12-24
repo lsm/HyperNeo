@@ -2,7 +2,7 @@ import { homedir } from 'node:os';
 import { z } from 'zod';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 
 import type { NeoWorkPrReader } from './work-prs.ts';
 import type { NeoDaemonCommit } from '../../daemon-commits.ts';
@@ -21,7 +21,7 @@ const contained = new Map<string, boolean>();
 
 export async function readMergeCommit(
   url: string,
-  spawnImpl: SpawnFn = spawnProcess
+  spawnImpl: SpawnFn = spawnInWorker
 ): Promise<string | null> {
   const known = merged.get(githubUrlKey(url));
   if (known) return known;
@@ -62,7 +62,7 @@ async function readContains(
 export async function readGithubDeploys(
   urls: readonly string[],
   daemonCommits: () => Promise<NeoDaemonCommit[]>,
-  spawnImpl: SpawnFn = spawnProcess,
+  spawnImpl: SpawnFn = spawnInWorker,
   readMerge: (url: string) => Promise<string | null> = (url) => readMergeCommit(url, spawnImpl),
   containsMerge: (url: string, merge: string, commit: string) => Promise<boolean> = (
     url,

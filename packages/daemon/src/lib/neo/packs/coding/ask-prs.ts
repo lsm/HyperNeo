@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { z } from 'zod';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { GITHUB_REF_PATH, githubGraphqlArgs } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 
 export type NeoRef = { owner: string; repo: string; number: number };
 export type NeoRefState = {
@@ -199,7 +199,7 @@ async function readGithubRefState(
 
 export async function readGithubRefStates(
   refs: readonly NeoRef[],
-  spawnImpl: SpawnFn = spawnProcess,
+  spawnImpl: SpawnFn = spawnInWorker,
   fresh = false
 ): Promise<NeoRefState[]> {
   const states: NeoRefState[] = [];

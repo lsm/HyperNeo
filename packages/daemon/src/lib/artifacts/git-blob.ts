@@ -8,7 +8,7 @@ import { VIDEO_MAX_BYTES, videoExtension } from '@hyperneo/shared/types/video-co
 import type { PipelineAPI, SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
 import { runGhJson } from '../github/gh-lookup-helpers.ts';
-import { spawnProcess } from '../runtime-spawn/index.ts';
+import { spawnInWorker } from '../runtime-spawn/index.ts';
 import { sensitivePath, unsafePath } from './file-policy.ts';
 
 const oid = z.string().regex(/^[a-f0-9]{40}$/);
@@ -57,7 +57,7 @@ async function json(target: Target, suffix: string, blob = false) {
   const result = await runGhJson(
     ['gh', 'api', '--hostname', 'github.com', endpoint],
     homedir(),
-    spawnProcess,
+    spawnInWorker,
     {
       stripGHRepo: true,
       hostHint: 'github.com',

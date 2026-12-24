@@ -5,10 +5,10 @@ import superpipe, { type DescribedRunner, type PipelineAPI } from 'superpipe';
 import { defineOperation, type OperationCaller } from '../../../operations/registry.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { buildGitHubLookupEnv } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 
 export const createCodingHumanMergeOperation = (
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   invalidate: (url: string) => void = () => {}
 ) => {
   const update = async (
