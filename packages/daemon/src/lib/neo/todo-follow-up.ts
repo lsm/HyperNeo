@@ -120,9 +120,7 @@ export function neoAskPlanGap(
     const kind = requiredImplementationKind(todo);
     if (kind) {
       if (kind === 'investigate' && noChangeNeeded.includes(todo.id)) continue;
-      const shippedItself =
-        kind === 'investigate' &&
-        implementationKinds.has(`${todo.check?.pack}:${todo.check?.kind}`);
+      const shippedItself = kind === 'investigate' && implementationKinds.has(`todo:${todo.id}`);
       const ranAfter = (step: NeoTodo) =>
         step.askId === askId &&
         step.state === 'done' &&

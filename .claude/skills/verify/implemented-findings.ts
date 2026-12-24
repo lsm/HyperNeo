@@ -5,6 +5,7 @@ import { basename, join, resolve } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { CodingTodoPrRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/todo-prs.ts';
 import {
   createNeoOperations,
   createNeoService,
@@ -102,8 +103,31 @@ try {
       startedAt + 1000
     );
   };
+  const merged = (todoId: string, number: number, files: number) => {
+    new CodingTodoPrRepository(db).record(
+      todoId,
+      [
+        {
+          url: `https://github.com/synthetic/app/pull/${number}`,
+          state: 'MERGED',
+          checks: 'none',
+          review: 'approved',
+          createdAt: at - 2 * day + 500,
+        },
+      ],
+      at
+    );
+    db.prepare(
+      `INSERT INTO pack_coding_pr_measurements (repo, number, head, merged, size_json)
+       VALUES ('synthetic/app', ?, 'head', 1, ?)`
+    ).run(number, JSON.stringify({ files, lines: files, testLines: 0 }));
+  };
   open('shipped');
   todo('shipped', 'fix-in-place', 'investigate', 'pr_merged', at - 2 * day);
+  merged('fix-in-place', 1, 2);
+  open('documented');
+  todo('documented', 'audit', 'investigate', 'pr_merged', at - 2 * day);
+  merged('audit', 2, 0);
   open('built-later');
   todo('built-later', 'earlier', 'general', null, at - 2 * day - 2000);
   todo('built-later', 'review', 'investigate', 'issue_closed', at - 2 * day, ['earlier']);
@@ -128,16 +152,17 @@ try {
   const reminded = [...turns.matchAll(/\(([a-z-]+)\): [^\n]*add an implementation todo/g)].map(
     (match) => match[1]
   );
-  assert.deepEqual([...new Set(reminded)], ['findings']);
+  assert.deepEqual([...new Set(reminded)].toSorted(), ['audit', 'findings']);
   const settle = createNeoOperations(service).find((op) => op.name === 'neo.matter.settle')!;
-  for (const matterId of ['shipped', 'built-later', 'unbuilt']) {
+  for (const matterId of ['shipped', 'built-later', 'documented', 'unbuilt']) {
+    const refused = matterId === 'documented' || matterId === 'unbuilt';
     const result = (await settle.execute(
       settle.inputSchema.parse({ matterId, status: 'done', outcome: 'Finished' }),
       { source: 'mcp' as const, sessionId: root, role: 'neo' as const }
     )) as { ok: boolean; reason?: string };
     (evidence.checks as unknown[]).push({ name: `settle ${matterId}`, result });
-    assert.equal(result.ok, matterId !== 'unbuilt', result.reason);
-    if (matterId === 'unbuilt') assert.match(result.reason ?? '', /^follow_up_missing/);
+    assert.equal(result.ok, !refused, result.reason);
+    if (refused) assert.match(result.reason ?? '', /^follow_up_missing/);
   }
   evidence.passed = true;
 } catch (error) {

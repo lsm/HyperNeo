@@ -25,15 +25,19 @@ const workKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[]) => [
   ...packs.flatMap((pack) => pack.workKinds ?? []),
 ];
 
-export const neoImplementationKinds = (
-  packs: readonly Pick<NeoPack, 'workKinds' | 'changeChecks'>[] = []
-) =>
-  new Set([
-    ...workKinds(packs)
+export const neoImplementationKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[] = []) =>
+  new Set(
+    workKinds(packs)
       .filter(({ implementsChange }) => implementsChange)
-      .map(({ id }) => id),
-    ...packs.flatMap((pack) => pack.changeChecks ?? []),
-  ]);
+      .map(({ id }) => id)
+  );
+
+export async function readNeoImplementations(
+  packs: readonly Pick<NeoPack, 'workKinds' | 'shippedTodos'>[]
+): Promise<ReadonlySet<string>> {
+  const shipped = await Promise.all(packs.map((pack) => pack.shippedTodos?.() ?? []));
+  return new Set([...neoImplementationKinds(packs), ...shipped.flat().map((id) => `todo:${id}`)]);
+}
 
 export function neoTodoWorkRefusal(
   draft: { named: Record<string, unknown> | null; estimate?: z.infer<typeof TodoEstimate> },

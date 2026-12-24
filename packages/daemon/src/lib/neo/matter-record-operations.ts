@@ -35,7 +35,7 @@ import {
   planNeoTodoDestination,
   recordNeoTodoAdmission,
 } from './todo-add-operation.ts';
-import { neoImplementationKinds, neoTodoWorkRefusal } from './todo-work.ts';
+import { neoTodoWorkRefusal, readNeoImplementations } from './todo-work.ts';
 import {
   DesktopAppsSchema,
   DesktopSitesSchema,
@@ -739,7 +739,7 @@ export function createNeoMatterRecordOperations(
       async (current: { matter: NeoAsk; todos: NeoTodo[] }, input: MatterSettlementInput) => {
         const family =
           input.status === 'done' ? await store.read('listFamilyTodos', input.matterId) : [];
-        const gap = doneMatterGap(input, family, neoImplementationKinds(packs()));
+        const gap = doneMatterGap(input, family, await readNeoImplementations(packs()));
         return gap ? { reason: { ok: false as const, reason: gap.reason } } : { value: current };
       },
       ['outcome', 'input'],
@@ -781,7 +781,7 @@ export function createNeoMatterRecordOperations(
         );
         if ('ok' in fresh) return fresh;
         const family = await store.read('listFamilyTodos', input.matterId);
-        const late = doneMatterGap(input, family, neoImplementationKinds(packs()));
+        const late = doneMatterGap(input, family, await readNeoImplementations(packs()));
         if (late) return { ok: false, reason: late.reason };
         const committed = await settlement.gateway.call(
           neoMatterSettlementWrites,
