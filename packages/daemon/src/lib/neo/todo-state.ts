@@ -42,6 +42,11 @@ export const neoTodoCovered = (
   cards: readonly Pick<NeoQuestion, 'state' | 'todos'>[]
 ) => cards.some((card) => neoQuestionCoversTodo(card, todo));
 
+export const isNeoDaemonTimedWait = (todo: Pick<NeoTodo, 'blockedBy' | 'wait'>) =>
+  todo.blockedBy === 'waiting' &&
+  !!todo.wait &&
+  (!!todo.wait.driverLimit || (!!todo.wait.resumeWorker && !todo.wait.until));
+
 export type NeoTodoPlace = 'waiting' | 'queued' | 'running';
 
 export function neoTodoPlace(

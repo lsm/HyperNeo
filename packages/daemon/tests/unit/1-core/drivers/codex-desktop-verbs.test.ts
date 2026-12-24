@@ -309,6 +309,11 @@ describe('codexRecentInputs and reply time', () => {
         at('2026-10-08T17:46:13.074Z', heard(`Fix the loader.\n${previousOpening}`)),
       ])
     ).toMatchObject([{ human: false }]);
+    const wakeOpening =
+      'Pass yield_time_ms 30000 to exec_command; while it runs, wait with one empty write_stdin of yield_time_ms 60000 (give the enclosing wait call the same). It returns as soon as the command exits, so never poll in short steps.\nTo wake this thread later, run `hyperneo wake in|every <minutes> <note>` (`hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note when due.';
+    expect(
+      codexRecentInputs([at('2026-10-08T17:46:14.074Z', heard(`Fix the loader.\n${wakeOpening}`))])
+    ).toMatchObject([{ human: false }]);
   });
 
   test('times the reply by the line it came from', () => {

@@ -14,7 +14,8 @@ import { isNeoCardWait, isNeoFocusedWorker } from './todo-state.ts';
 type Turn = { id: string; at: number; message: string };
 export type NeoWorkerBlocker =
   | { kind: 'needs-human' | 'environment'; reason: string }
-  | { kind: 'waiting'; reason: string; until: NeoTodoCheck };
+  | { kind: 'waiting'; reason: string; until: NeoTodoCheck }
+  | { kind: 'waiting'; reason: string; minutes: number };
 export function parseNeoWorkerBlocker(
   message: string,
   packs: readonly NeoPack[] = []
@@ -27,6 +28,8 @@ export function parseNeoWorkerBlocker(
   const reason = match?.[2].trim();
   if (!reason) return null;
   if (match?.[1] === 'waiting') {
+    const timed = reason.match(/^(\d{1,5}) min: (.+)$/);
+    if (timed) return { kind: 'waiting', reason: timed[2].trim(), minutes: Number(timed[1]) };
     const until = packs.map((pack) => pack.todos?.wait?.fromWorkerReport?.(reason)).find(Boolean);
     return until ? { kind: 'waiting', reason, until } : null;
   }
@@ -100,7 +103,14 @@ export const recordWorkerBlocker = (superpipe({})('neo.worker-final-blocker') as
       const { todo } = scope;
       if (blocker.kind !== 'waiting') return { value: { ...scope, patch: {} } };
       const admitted = admitNeoTodoWait(
-        { todoId: todo.id, reason: blocker.reason, until: blocker.until, prompt: null },
+        {
+          todoId: todo.id,
+          reason: blocker.reason,
+          prompt: null,
+          ...('until' in blocker
+            ? { until: blocker.until }
+            : { reviewAt: now + blocker.minutes * 60_000 }),
+        },
         now
       );
       if ('reason' in admitted) return { reason: null };

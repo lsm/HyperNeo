@@ -260,7 +260,7 @@ describe('codex-desktop start', () => {
         calls.find(([method]) => method === 'desktop/start-turn')?.[1].input as { text: string }[]
       )[0].text
     ).toBe(
-      `${request.message}\nPass yield_time_ms 30000 to exec_command; while it runs, wait with one empty write_stdin of yield_time_ms 60000 (give the enclosing wait call the same). It returns as soon as the command exits, so never poll in short steps.\nTo wake this thread later, run \`hyperneo wake in|every <minutes> <note>\` (\`hyperneo wake list\`, \`hyperneo wake delete <id>\`), then end your turn; the daemon sends the note when due.`
+      `${request.message}\nPass yield_time_ms 30000 to exec_command; while it runs, wait with one empty write_stdin of yield_time_ms 60000 (give the enclosing wait call the same). It returns as soon as the command exits, so never poll in short steps.`
     );
   });
 

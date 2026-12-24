@@ -1597,22 +1597,28 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     let continued = false;
     try {
       if (wait.resumeWorker && receipt.todo.blockedBy === 'worker') {
-        const sent = await proceed(id, `${released} Continue the todo where you left off.`);
+        const sent = await proceed(
+          id,
+          condition
+            ? `${released} Continue the todo where you left off.`
+            : `The wait you asked for is over. Now do this and continue the todo:\n${todo.blockedReason}`
+        );
         continued = 'sent' in sent;
       }
     } finally {
-      await note(
-        'todo.wait_ended',
-        todo,
-        wait.since,
-        released +
-          (continued
-            ? ' The daemon requested a continuation.'
-            : receipt.todo.startedAt === null
-              ? ''
-              : ' Please continue its worker.'),
-        { since: wait.since }
-      );
+      if (condition || !continued)
+        await note(
+          'todo.wait_ended',
+          todo,
+          wait.since,
+          released +
+            (continued
+              ? ' The daemon requested a continuation.'
+              : receipt.todo.startedAt === null
+                ? ''
+                : ' Please continue its worker.'),
+          { since: wait.since }
+        );
     }
   };
   const refreshWait = (superpipe({})('neo.todo.refresh-wait') as PipelineAPI)
@@ -1699,14 +1705,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const packs = deps.packs();
         const blocker = parseNeoWorkerBlocker(turn.message, packs);
         const until =
-          blocker?.kind === 'waiting'
+          blocker?.kind === 'waiting' && 'until' in blocker
             ? readNeoTodoWait(
                 { todoId: id, reason: blocker.reason, until: blocker.until },
                 packs,
                 null
               ).until
             : undefined;
-        if (blocker && (blocker.kind !== 'waiting' || until)) {
+        if (blocker && (!('until' in blocker) || until)) {
           cursor = null;
           const receipt = (await deps.write(neoTodoRunnerWrites, {
             method: 'blocker',
