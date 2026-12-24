@@ -53,7 +53,6 @@ async function start(root: string, phase: string) {
       request: 'Review the release changes',
       topic: 'Release',
       projectId: 'synthetic-project',
-      goalId: 'synthetic-goal',
       sourcePlan: null,
       desktopApps: [{ bundleId: 'org.example.app', name: 'Example', seen: 'all' }],
     };

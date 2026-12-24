@@ -68,12 +68,12 @@ describe('createWorkActivityReadOperation', () => {
     const { cursor } = await read({});
     expect(await read({ marks: true })).toMatchObject({
       marks: [],
-      markKinds: ['desktop', 'goal', 'schedule'],
+      markKinds: ['desktop', 'schedule'],
       more: false,
     });
     state(db, 1, 'a', 200);
     db.exec(`INSERT INTO activity_marks (kind, key, owner, change_seq, at) VALUES
-      ('desktop', 'worker-a', NULL, 1, 100), ('goal', 'goal-a', NULL, 2, 300),
+      ('desktop', 'worker-a', NULL, 1, 100),
       ('schedule', 'schedule-a', '{"adapter":"hyperneo","id":"session-a"}', 3, 400)`);
 
     const mixed = await read({ cursor, marks: true, limit: 2 });
@@ -84,7 +84,6 @@ describe('createWorkActivityReadOperation', () => {
     const rest = await read({ cursor: mixed.cursor, marks: true, limit: 2 });
     expect(rest.events).toEqual([]);
     expect(rest.marks).toEqual([
-      { kind: 'goal.changed', goalId: 'goal-a', at: 300 },
       {
         kind: 'schedule.changed',
         scheduleId: 'schedule-a',

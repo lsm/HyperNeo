@@ -3,7 +3,6 @@ import { runMigration467 } from './m467-google-connections.ts';
 import { runMigration456 } from './m456-neo-todo-query-indexes.ts';
 import { runMigration447 } from './m447-neo-todo-removed-index.ts';
 import { runMigration445 } from './m445-job-queue-message-lookup-index.ts';
-import { createNeoGoalsTable } from './m444-neo-goals.ts';
 import { runMigration432 } from './m432-artifact-files.ts';
 import { runMigration429 } from './m429-neo-rule-proposals.ts';
 import { runMigration428 } from './m428-pack-preference-proposals.ts';
@@ -132,7 +131,6 @@ import { createGitHubSessionIndexes, createGitHubSessionTables } from './github-
 registerSchemaExtension({ id: 'coding-todos', tables: prepareCodingTodoStorage });
 
 export function createTables(db: BunDatabase): void {
-  createNeoGoalsTable(db);
   createNeoTables(db);
   createNeoProjectSchema(db);
   createNeoPublicationTable(db);

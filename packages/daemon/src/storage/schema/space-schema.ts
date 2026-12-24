@@ -29,7 +29,7 @@ import { runMigration303 } from './m303-external-delivery-task-index.ts';
 import { runMigration312 } from './m312-drop-artifact-cache.ts';
 import { runMigration406 } from './m406-goal-owner-session.ts';
 import { runMigration420 } from './m420-neo-ask-goal.ts';
-import { runMigration444 } from './m444-neo-goals.ts';
+import { runSpaceMigration444 } from './m444-neo-goals.ts';
 import { migrateStandaloneTaskOwnership } from '../tasks/ownership-migration.ts';
 import { runMigration272 } from './m272-space-session-event-subscriptions.ts';
 import { runMigration281 } from './m281-space-agent-template-hides.ts';
@@ -376,6 +376,6 @@ export const SPACE_SCHEMA: SchemaExtension = {
     migration_312: runMigration312,
     migration_406: runMigration406,
     space_migration_420: runMigration420,
-    space_migration_444: runMigration444,
+    space_migration_444: runSpaceMigration444,
   },
 };

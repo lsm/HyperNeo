@@ -22,9 +22,7 @@ Both held entries retain their pre-upgrade message IDs even with the new wording
 
 Finished asks have no standalone wake. See `neo-turn-beat.md` for their
 recurring list and human card. The helper requires `neo_matters` to have no
-`stalled_wake_at` column. An idle ask attached to an active or paused goal
-stays quiet until the goal is completed, then joins the round started by
-already due entries.
+`stalled_wake_at` column.
 
 Retain `evidence/result.json` and daemon output. The unit contracts in
 `neo-stalled-asks.test.ts` additionally cover waiting/doing todos, a recent

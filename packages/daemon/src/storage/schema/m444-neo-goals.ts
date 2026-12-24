@@ -1,7 +1,7 @@
 import type { Database } from '../sqlite-compat.ts';
 import { rebuildMigrationTable } from './rebuild-migration-table.ts';
 
-export function createNeoGoalsTable(db: Database): void {
+function createNeoGoalsTable(db: Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS neo_goals (
     id TEXT PRIMARY KEY,
     owner_session_id TEXT NOT NULL,
@@ -43,7 +43,7 @@ function rebuild(db: Database, table: string, sql: string): void {
   rebuildMigrationTable(db, table, `${table}_m444`, sql);
 }
 
-export function runMigration444(db: Database): void {
+function separateGoals(db: Database, prepare: (db: Database) => void): void {
   const goals = tableSql(db, 'space_goals');
   const journal = tableSql(db, 'goal_journal');
   const asks = tableSql(db, 'neo_asks');
@@ -61,7 +61,7 @@ export function runMigration444(db: Database): void {
   db.exec('PRAGMA foreign_keys=OFF');
   try {
     db.transaction(() => {
-      createNeoGoalsTable(db);
+      prepare(db);
       if (legacy.test(journal))
         rebuild(db, 'goal_journal', journal.replace(legacy, 'REFERENCES neo_goals'));
       if (legacy.test(asks)) rebuild(db, 'neo_asks', asks.replace(legacy, 'REFERENCES neo_goals'));
@@ -90,3 +90,7 @@ export function runMigration444(db: Database): void {
     db.exec(`PRAGMA foreign_keys=${foreignKeys ? 'ON' : 'OFF'}`);
   }
 }
+
+export const runMigration444 = (db: Database) => separateGoals(db, createNeoGoalsTable);
+
+export const runSpaceMigration444 = (db: Database) => separateGoals(db, () => {});

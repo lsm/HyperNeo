@@ -13,7 +13,7 @@ export const NeoConversationWakeSchema: z.ZodType<NeoConversationWake> = z.objec
   summary: z.string().nullable(),
   additions: z.array(
     z.object({
-      kind: z.enum(['ask', 'todo', 'question', 'publication', 'journal']),
+      kind: z.enum(['ask', 'todo', 'question', 'publication']),
       id: z.string(),
       label: z.string(),
     })
@@ -33,12 +33,9 @@ export const NEO_WAKE_ADDITIONS = `WITH asks AS (
       UNION ALL SELECT 'todo', t.id, t.title FROM neo_todos t JOIN asks a ON a.id = t.matter_id
       UNION ALL SELECT 'question', q.id, q.text FROM neo_questions q JOIN asks a ON a.id = q.matter_id
       UNION ALL SELECT 'publication', publication_id, json_extract(payload_json, '$.shortText')
-        FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?5 AND (
+        FROM neo_publications WHERE conversation_id = ?3 AND created_at >= ?4 AND (
           (json_extract(payload_json, '$.producerInput.sessionId') = ?1 AND json_extract(payload_json, '$.producerInput.messageId') = ?2)
-          OR (json_extract(payload_json, '$.askOrigin.sessionId') = ?1 AND json_extract(payload_json, '$.askOrigin.messageId') = ?2))
-      UNION ALL SELECT 'journal', j.id, j.effect FROM goal_journal j
-        JOIN neo_goals g ON g.id = j.goal_id
-        WHERE j.goal_id = ?4 AND j.run_id = ?2 AND g.owner_session_id = ?1`;
+          OR (json_extract(payload_json, '$.askOrigin.sessionId') = ?1 AND json_extract(payload_json, '$.askOrigin.messageId') = ?2))`;
 
 export class NeoConversationWakeRepository {
   constructor(private readonly db: Database) {}
@@ -68,11 +65,6 @@ export class NeoConversationWakeRepository {
       NeoConversationWake,
       'scheduleId' | 'sourceKind' | 'sourceId'
     > & { legacyInputs?: string[]; title?: string | null };
-    const goal = this.db
-      .prepare('SELECT title FROM neo_goals WHERE id = ? AND owner_session_id = ?')
-      .get(source.sourceKind === 'goal' ? source.sourceId : null, `neo:${conversationId}`) as {
-      title: string;
-    } | null;
     const schedule = this.db
       .prepare('SELECT note FROM session_schedules WHERE id = ?')
       .get(source.scheduleId) as { note: string | null } | null;
@@ -111,14 +103,13 @@ export class NeoConversationWakeRepository {
         `neo:${conversationId}`,
         input.deliveredId,
         conversationId,
-        source.sourceKind === 'goal' ? source.sourceId : null,
         new Date(input.firedAt).toISOString()
       ) as NeoConversationWake['additions'];
     return {
       scheduleId: source.scheduleId,
       sourceKind: source.sourceKind,
       sourceId: source.sourceId,
-      title: goal?.title ?? source.title ?? schedule?.note ?? 'Scheduled check-in',
+      title: source.title ?? schedule?.note ?? 'Scheduled check-in',
       firedAt: input.firedAt,
       settledAt: end ? Date.parse(end.timestamp) : null,
       summary:

@@ -531,7 +531,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/neo-conversation-wake-repository.ts": {
-    "db": 12
+    "db": 10
   },
   "packages/daemon/src/storage/repositories/neo-driver-session-rows.ts": {
     "db": 38
@@ -618,7 +618,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 78
+    "db": 74
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 36

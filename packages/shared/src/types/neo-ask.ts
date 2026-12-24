@@ -62,7 +62,6 @@ export interface NeoAsk {
   sourcePlan?: string | null;
   doneWhen?: string | null;
   id: string;
-  goalId?: string | null;
   projectId: string | null;
   parentId: string | null;
   sessionId: string;

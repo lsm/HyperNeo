@@ -186,7 +186,7 @@ describe('createSessionScheduleOperations', () => {
       createSessionScheduleOperations(scheduler, scheduleAdapters)
     );
     let page = await read({});
-    expect(page.markKinds).toEqual(['desktop', 'goal', 'schedule']);
+    expect(page.markKinds).toEqual(['desktop', 'schedule']);
     const changed = async (action: () => Promise<unknown>, scheduleId?: string) => {
       notified = [];
       const result = await action();

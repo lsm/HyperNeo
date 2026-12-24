@@ -157,20 +157,4 @@ describe('goal owner-session migration', () => {
       db.close();
     }
   });
-
-  test('a fresh database keeps owner-session goals in standalone storage', () => {
-    const db = new Database(':memory:');
-    try {
-      runMigrations(db, () => {});
-      createTables(db);
-      db.exec(
-        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('o', 'neo:root', 'Grow', 1, 1)"
-      );
-      expect(db.prepare("SELECT owner_session_id FROM neo_goals WHERE id = 'o'").get()).toEqual({
-        owner_session_id: 'neo:root',
-      });
-    } finally {
-      db.close();
-    }
-  });
 });

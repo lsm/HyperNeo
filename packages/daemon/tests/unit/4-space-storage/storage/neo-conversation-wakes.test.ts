@@ -10,7 +10,6 @@ import {
   NeoConversationWakeRepository,
 } from '../../../../src/storage/repositories/neo-conversation-wake-repository';
 import { createTestDb, createTestSession } from '../../../helpers/database';
-import { insertGoalJournalRow, insertGoalRow } from '../../../helpers/goal-journal-row';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const foreignId = '10000000-0000-4000-8000-000000000002';
@@ -103,27 +102,6 @@ test('latest and both cursor directions retain timestamp/SDK-sequence ordering a
   expect(
     (await reader.read({ conversationId, limit: 1, after: previous.nextAfter! })).items
   ).toEqual([all[2]]);
-});
-
-test('a standalone goal wake retains its title and journal addition', () => {
-  const goal = insertGoalRow(db.getDatabase(), `neo:${conversationId}`, 'Independent goal', at);
-  put('goal-wake', 0, {
-    trigger: `scheduled_wake:${JSON.stringify({ scheduleId: 'schedule', sourceKind: 'goal', sourceId: goal.id })}`,
-  });
-  const entry = insertGoalJournalRow(db.getDatabase(), {
-    goalId: goal.id,
-    sessionId: `neo:${conversationId}`,
-    runId: 'goal-wake',
-    done: 'Read',
-    effect: 'Reader learned',
-    worked: 'Examples',
-    createdAt: at,
-  });
-  expect(wakes.get(conversationId, 'goal-wake')).toMatchObject({
-    title: 'Independent goal',
-    additions: [{ kind: 'journal', id: entry.id, label: 'Reader learned' }],
-  });
-  expect(wakes.get(foreignId, 'goal-wake')).toBeNull();
 });
 
 test.each([false, true])(
@@ -221,7 +199,6 @@ test('wake additions skip publications made before the wake fired', () => {
             `neo:${conversationId}`,
             'wake',
             conversationId,
-            null,
             new Date(at).toISOString(),
           ]),
         ],
