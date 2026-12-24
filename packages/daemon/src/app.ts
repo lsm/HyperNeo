@@ -1833,6 +1833,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });
         },
+        tellNeo: rpcHandlers.tellNeo,
         ...createScheduleDelivery(
           db,
           () => sessionManager.getOperationRegistry(),

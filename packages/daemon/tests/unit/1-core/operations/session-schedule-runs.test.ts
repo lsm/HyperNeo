@@ -1,3 +1,4 @@
+import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
@@ -72,7 +73,7 @@ describe('schedule.session.runs', () => {
     unfiredOnly?: true
   ) => {
     const outcome = await invokeOperation(
-      createOperationRegistry(createSessionScheduleOperations(scheduler)),
+      createOperationRegistry(createSessionScheduleOperations(scheduler, scheduleAdapters)),
       'schedule.session.runs',
       { scheduleId, limit, unfiredOnly },
       caller

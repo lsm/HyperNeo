@@ -297,7 +297,7 @@ rows for the goal's repos, and answered questions.
 
 1. Load the active row matching `pending_job_id` and record the due time.
 2. A busy, queued or needs-you recipient skips that time and keeps the configured
-   cadence.
+   cadence. An archived or missing recipient ends the schedule, and Neo gets its note.
 3. Read the source facts; a missing source completes the schedule.
 4. Otherwise deliver at every due time and re-enqueue using the configured cadence.
 

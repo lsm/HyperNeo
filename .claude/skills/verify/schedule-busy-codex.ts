@@ -14,6 +14,8 @@ assert.equal(process.env.HOME, join(run, 'home'));
 assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
 assert(!existsSync(join(run, 'data/daemon.db')));
 for (const name of ['data', 'bin', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+mkdirSync(join(run, 'home/.codex'), { recursive: true });
+writeFileSync(join(run, 'home/.codex/state_5.sqlite'), '');
 copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin/gh'));
 process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
 let fire: JobHandler | undefined;

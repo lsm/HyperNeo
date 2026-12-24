@@ -18,6 +18,7 @@ export interface ScheduleFireDeps {
   operations?: OperationRegistryProvider;
   workspaceRoot?: string;
   notified?(conversationId: string): void;
+  tellNeo?(key: string, text: string): Promise<boolean>;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
   deliver(
     schedule: SessionSchedule,
@@ -43,16 +44,18 @@ type Delivery = {
 type Gate<T> = { value: T } | { reason: Outcome };
 
 function targetSkip(status: ScheduleTargetStatus, waitProbe: boolean, alwaysFire = false) {
-  if (status === 'not_found' || status === 'not_open' || (waitProbe && status === 'archived'))
+  if (status === 'not_found' || status === 'not_open' || status === 'archived')
     return 'target_gone';
   if (
-    status === 'archived' ||
     (status === 'stopped' && !waitProbe) ||
     (!alwaysFire && (status === 'running' || status === 'queued'))
   )
     return 'skipped_busy';
   return status === 'needs_you' && !alwaysFire ? 'skipped_needs_you' : null;
 }
+
+const undeliveredNotice = ({ id, target, note }: SessionSchedule) =>
+  `Schedule ${id} came due, but its conversation ${target.adapter}:${target.id} is archived or gone, so the schedule has ended and nothing was sent there. If this work is still unfinished, add a todo for it; otherwise do nothing. Its note:\n${note ?? ''}`;
 
 export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const { scheduler } = deps;
@@ -71,6 +74,11 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       Date.now()
     );
     return { reason: { outcome: saved ? outcome : 'superseded' } };
+  };
+  const endUndelivered = async (job: Job, schedule: SessionSchedule) => {
+    if (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'self_wake')
+      await deps.tellNeo?.(`schedule-ended:${schedule.id}`, undeliveredNotice(schedule));
+    return skipRun(job, schedule, 'target_gone');
   };
   return (superpipe({})('sessionSchedule.fire') as PipelineAPI)
     .input(['job'])
@@ -153,6 +161,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const status = await deps.status(schedule.target);
         const alwaysFire = scheduler.source(schedule.sourceKind)?.alwaysFire;
         const skip = targetSkip(status, schedule.sourceKind === 'wait_probe', alwaysFire);
+        if (skip === 'target_gone') return endUndelivered(job, schedule);
         return skip ? skipRun(job, schedule, skip) : { value: run };
       },
       ['run', 'job'],
@@ -232,7 +241,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const delivery = bound
           ? await (deliver ?? deps.deliver)(schedule, messageId, text, expiresAt, wakeUpdate)
           : 'unconfirmed';
-        if (delivery === 'target_gone') return (await skipRun(job, schedule, 'target_gone')).reason;
+        if (delivery === 'target_gone') return (await endUndelivered(job, schedule)).reason;
         if (delivery === 'unconfirmed')
           return {
             outcome: (await scheduler.finishRun(

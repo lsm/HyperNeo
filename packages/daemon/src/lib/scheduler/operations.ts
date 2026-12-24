@@ -12,7 +12,8 @@ import type {
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
-import { WorkRefSchema } from '../drivers/types.ts';
+import { WorkRefSchema, type WorkAdapter } from '../drivers/types.ts';
+import { pickRoute } from '../drivers/work-operations.ts';
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { MIN_EVERY_MS } from './session-schedule-cadence.ts';
@@ -187,7 +188,10 @@ export function requireScheduleStatus(
     : fail(`wrong_status: the schedule is ${schedule.status}, not ${status}.`);
 }
 
-export function createSessionScheduleOperations(scheduler: SessionScheduler) {
+export function createSessionScheduleOperations(
+  scheduler: SessionScheduler,
+  adapters: () => readonly WorkAdapter[]
+) {
   const byId = (pipeline: ReturnType<SuperPipeFactory>, status: SessionSchedule['status'] | null) =>
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
@@ -232,6 +236,16 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
         return 'reason' in cadence ? fail(cadence.reason) : { value: input };
       },
       'input',
+      'result:outcome'
+    )
+    .pipe(
+      (input: z.infer<typeof Create>) => {
+        const route = pickRoute('send', input.target, adapters());
+        return 'reason' in route
+          ? fail(`${route.reason.reason}: ${route.reason.detail}`)
+          : { value: input };
+      },
+      'outcome',
       'result:outcome'
     )
     .pipe(
@@ -575,7 +589,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.session.create',
       description:
-        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron deliver at each due time and skip that time while the target is busy. once waits while the target is busy, delivers, then the schedule is done. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. The target is a work ref from work.find. Neo or the user only.',
+        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron deliver at each due time and skip that time while the target is busy. once waits while the target is busy, delivers, then the schedule is done. A schedule whose target is archived or gone ends, and Neo gets its note. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. The target is a work ref from work.find. Neo or the user only.',
       inputSchema: Create,
       resultSchema: ScheduleResult,
       policy: policy('mutate'),
