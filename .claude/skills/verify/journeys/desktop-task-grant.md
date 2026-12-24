@@ -19,13 +19,14 @@ The host lists `taskGrant`. Any site may be looked at: a click on the listed
 origin, an ordinary button on another origin and an arrow key are sent. Filling
 in or submitting needs a listed origin: a "Submit" on another origin and text
 typed into the payment frame's focused field are refused as `site_not_approved`.
+Choosing in a dropdown there, by click or arrow key, is refused too; Tab is sent.
 A focus on that field, which sends no click, is sent on any page. When no control has focus, typed text is sent if every frame is listed
 and returns `focus_unknown` if one is not. Without `taskGrant` the "Submit" is
 sent, as step by step. An approved payment card adds only the origin of the page
 it was approved on: its press there is sent, and a press on a third origin is
 refused.
 
-Expect exit zero, `sent=6 refused=4` (clicks sent, inputs refused) and
+Expect exit zero, `sent=6 refused=6` (clicks sent, inputs refused) and
 `driver_clicks=6`.
 
 Run the same proof on `dev` from before this change: the host lists no

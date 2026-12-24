@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
+    commitment::{chooses, gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -36,24 +36,30 @@ fn pressed_key(tool: &str, args: &Value) -> Option<String> {
     Some(key.to_ascii_lowercase().replace([' ', '-', '_'], ""))
 }
 
-/// A key that only moves around a page or opens a tab or window, so any site may get it.
-fn moves(tool: &str, args: &Value) -> bool {
-    let Some(key) = pressed_key(tool, args) else {
-        return false;
-    };
+/// A key that fills nothing in, so any site may get it. `Within` moves inside the page, which
+/// changes the value of a focused choice such as a dropdown; `Away` leaves the control alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Move {
+    Within,
+    Away,
+}
+
+fn moves(tool: &str, args: &Value) -> Option<Move> {
+    let key = pressed_key(tool, args)?;
     let held = args["modifiers"].as_array().map(Vec::as_slice).unwrap_or_default();
     match held {
-        [] => matches!(
-            key.as_str(),
+        [] => match key.as_str() {
             "up" | "down" | "left" | "right" | "uparrow" | "downarrow" | "leftarrow" | "rightarrow"
-                | "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | "tab" | "escape" | "esc"
-                | "pageup" | "pagedown" | "home" | "end"
-        ),
-        [one] if one == "shift" => key == "tab",
+            | "arrowup" | "arrowdown" | "arrowleft" | "arrowright" | "pageup" | "pagedown" | "home"
+            | "end" => Some(Move::Within),
+            "tab" | "escape" | "esc" => Some(Move::Away),
+            _ => None,
+        },
+        [one] if one == "shift" => (key == "tab").then_some(Move::Away),
         [one] if one == "command" || one == "cmd" => {
-            matches!(key.as_str(), "t" | "n" | "l" | "r" | "[" | "]")
+            matches!(key.as_str(), "t" | "n" | "l" | "r" | "[" | "]").then_some(Move::Away)
         }
-        _ => false,
+        _ => None,
     }
 }
 
@@ -673,7 +679,8 @@ pub(super) async fn site(
     if !matches!(tool, "click" | "double_click" | "right_click" | "drag" | "press_key" | "type_text" | "set_value") {
         return Ok(());
     }
-    if moves(tool, args) || (tool == "click" && args["action"] == "focus") {
+    let moving = moves(tool, args);
+    if moving == Some(Move::Away) || (tool == "click" && args["action"] == "focus") {
         return Ok(());
     }
     let press = matches!(tool, "click" | "double_click" | "right_click");
@@ -686,7 +693,7 @@ pub(super) async fn site(
     let body = read(channel, lookup, by).await?;
     let tree = &body["structuredContent"];
     if body["isError"] == true || !complete(tree) {
-        return Err(SITE);
+        return if moving.is_some() { Ok(()) } else { Err(SITE) };
     }
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let at = |x: &str, y: &str| {
@@ -706,6 +713,9 @@ pub(super) async fn site(
     } else {
         vec![rows.iter().find(|row| row["focused"] == true)]
     };
+    if moving.is_some() && !targets.iter().flatten().any(|row| chooses(row)) {
+        return Ok(());
+    }
     if site_allowed(tree, &targets, sites, press) {
         return Ok(());
     }
@@ -872,18 +882,21 @@ mod peer_tests {
     #[test]
     fn only_keys_that_move_around_go_to_any_site() {
         let moved = |key: &str, held: Value| moves("press_key", &json!({"key": key, "modifiers": held}));
-        for key in ["down", "ArrowUp", "Page Down", "escape", "tab", "home"] {
-            assert!(moved(key, Value::Null) && moved(key, json!([])), "{key}");
+        for (keys, kind) in [(["down", "ArrowUp", "Page Down", "home"], Move::Within), (["escape", "esc", "tab", "Tab"], Move::Away)] {
+            for key in keys {
+                assert_eq!((moved(key, Value::Null), moved(key, json!([]))), (Some(kind), Some(kind)), "{key}");
+            }
         }
-        assert!(moved("tab", json!(["shift"])));
-        assert!(moved("t", json!(["command"])) && moved("n", json!(["cmd"])));
+        assert_eq!(moved("tab", json!(["shift"])), Some(Move::Away));
+        assert_eq!(moved("t", json!(["command"])), Some(Move::Away));
+        assert_eq!(moved("n", json!(["cmd"])), Some(Move::Away));
         for key in ["return", "enter", "space", "a", "t", "delete"] {
-            assert!(!moved(key, Value::Null), "{key}");
+            assert_eq!(moved(key, Value::Null), None, "{key}");
         }
         for (key, held) in [("v", json!(["command"])), ("return", json!(["command"])), ("down", json!(["option"])), ("t", json!(["command", "shift"]))] {
-            assert!(!moved(key, held), "{key}");
+            assert_eq!(moved(key, held), None, "{key}");
         }
-        assert!(!moves("type_text", &json!({"text": "down", "key": "down"})));
+        assert_eq!(moves("type_text", &json!({"text": "down", "key": "down"})), None);
     }
 
     #[cfg(target_os = "macos")]

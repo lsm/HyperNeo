@@ -84,6 +84,18 @@ const unfocused = (...origins: string[]) =>
       elements: origins.map((origin, at) => row(at + 1, 'AXWebArea', '', origin, { x: 0, y: 0, w: 800, h: 600 })),
     })
   );
+const choice = { x: 200, y: 540, w: 200, h: 30 };
+writeFileSync(
+  join(workDir, 'site-page'),
+  JSON.stringify({
+    screenshot_frame_valid: true,
+    observations: [],
+    elements: [row(1, 'AXPopUpButton', 'State', 'https://other.example', choice, { focused: true })],
+  })
+);
+await act('a dropdown on another site', 'click', { element_token: 's00000001:1' }, taskGrant, false);
+await act('an arrow key on that dropdown', 'press_key', { key: 'down' }, taskGrant, false);
+await act('Tab away from it', 'press_key', { key: 'tab' }, taskGrant, true);
 unfocused('https://example.org');
 await act('typing with an unknown focus, all listed', 'type_text', { text: 'hello' }, taskGrant, true);
 unfocused('https://example.org', 'https://ads.example');

@@ -76,6 +76,7 @@ const COUPON: &str = "coupon|promo|voucher|优惠|優惠";
 const QUANTITY: &str = "quantity|qty|数量|數量";
 const FIELDS: &str = "AXTextField|AXTextArea|AXComboBox";
 const CHOICES: &str = "AXRadioButton|AXCheckBox|AXPopUpButton";
+const ADJUSTERS: &str = "AXSlider|AXIncrementor|AXRadioGroup";
 const BUTTONS: &str = "AXButton|AXLink";
 const CARD_FIELDS: &str =
     "card number|cardnumber|cc-number|cvc|cvv|expiration date|expiry|卡号|卡號";
@@ -455,9 +456,16 @@ pub(super) fn https_origin(address: &str) -> Option<String> {
         .map(|url| url.origin().ascii_serialization())
 }
 
-/// A press that only looks around: no name of the control says that it submits or commits.
+/// A control in a page whose value a press or an arrow key changes.
+pub(super) fn chooses(row: &Value) -> bool {
+    row["in_web_content"] == true && (has(row, CHOICES) || has(row, ADJUSTERS))
+}
+
+/// A press that only looks around: the control holds no value to change, and none of its names
+/// says that it submits or commits.
 fn browses(row: &Value) -> bool {
     row["web_origin"].is_string()
+        && !chooses(row)
         && !names(row)
             .iter()
             .any(|name| label_card(name).is_some() || leads(name) || stops(name))
@@ -1137,6 +1145,9 @@ mod tests {
         assert!(press(&other("AXTextField", "Search")));
         for label in ["Submit", "Confirm", "Pay now", "Send", "Delete", "Accept all", "Save", "提交", "Complete booking"] {
             assert!(!press(&other("AXButton", label)), "{label}");
+        }
+        for role in ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider", "AXIncrementor"] {
+            assert!(!press(&other(role, "I agree to the terms")), "{role}");
         }
         let unread = json!({"role": "AXButton", "label": "Next", "in_web_content": true, "walk_order": 1});
         assert!(!press(&unread), "a frame without an origin");
