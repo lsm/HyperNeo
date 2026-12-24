@@ -12,6 +12,8 @@ All notable changes to HyperNeo will be documented in this file.
 - A phone keeps its Relay session when one request has no answer (#14540).
 - A phone that asks a computer without Relay for access is told so (#14529).
 - Relay connection changes are kept in the production log (#14547).
+- Settings has a Remote access section with one Turn on button (#14587).
+- A phone that is cancelled or denied while pairing no longer keeps a place in the device limit (#14603).
 
 ### Goals
 - A matter can hold a result to reach and keeps working toward it, one step at a time. Each step is chosen in its own fresh Neo session, with the results of the earlier steps (#14516, #14524, #14538, #14555).
@@ -23,12 +25,19 @@ All notable changes to HyperNeo will be documented in this file.
 - A worker can make its own todo wait for a set time (#14553).
 - Schedules that message a conversation and worker self-wake schedules are removed; `hyperneo wake` is gone (#14559, #14568).
 - Reminders are delivered at every due time, and schedules whose target is gone now end (#14532, #14542).
+- A schedule can repeat every few minutes or hours, and Neo can create and manage every kind of schedule (#14595, #14594).
+- A paired relay can see which reminders came due (#14599).
 
 ### Neo, desktop and fixes
 - Neo says a short line before working when you are listening (#14548).
 - A worker's stated effect reaches the desktop host, and control labels stay out of the desktop call audit (#14571, #14570).
 - A worker's own changes no longer make its revision look stale (#14576).
 - Log evidence writes no longer freeze task creation (#14522).
+- A desktop worker can click a password manager's popup on an approved page (#14591).
+- A desktop worker can look around any site. Typing, submitting and signing in still need a listed site (#14597).
+- A window state returned with an input is accepted, so the next input is not refused as stale (#14590).
+- Automatic model routing can save a thinking effort preference (#14583).
+- Open takes a Claude chat, including one on a paired machine, to Claude Desktop from a desktop and to its claude.ai page from a phone (#14601, #14607).
 
 ## [0.75.0] - 2026-12-23
 
