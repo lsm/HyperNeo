@@ -361,7 +361,7 @@ test('worker tools require an exact raise target and never strip a requested del
   ]);
 });
 
-test('a desktop worker tool carries the stated effect to a whole-task host', async () => {
+test('a desktop worker tool carries the stated effect, or continue when none is stated', async () => {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   registerOperationMcpTools(
     (name, _, shape, handler) => tools.set(name, (args) => handler(z.object(shape).parse(args))),
@@ -372,15 +372,15 @@ test('a desktop worker tool carries the stated effect to a whole-task host', asy
   );
   features = ['commitmentGate', 'taskGrant'];
   const target = { pid: 123, window_id: 7 };
-  await tools.get('press_key')!({ ...target, key: 'Return', effect: 'continue' });
+  await tools.get('press_key')!({ ...target, key: 'Return', effect: 'send' });
   await tools.get('press_key')!({ ...target, key: 'Return' });
   expect(requests[0]).toMatchObject({
     tool: 'press_key',
     arguments: { ...target, key: 'Return' },
-    effect: 'continue',
+    effect: 'send',
   });
   expect(requests[0].arguments).not.toHaveProperty('effect');
-  expect(requests[1]).not.toHaveProperty('effect');
+  expect(requests[1]).toMatchObject({ effect: 'continue' });
 });
 
 test('a host without window raising reports it without suggesting an unavailable tool', async () => {

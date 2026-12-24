@@ -208,7 +208,7 @@ export function registerOperationMcpTools(
         effect: DesktopEffect.optional(),
       };
       register(name, description, shape, async (input) => {
-        const { effect, ...args } = input as Record<string, unknown>;
+        const { effect = 'continue', ...args } = input as Record<string, unknown>;
         const receipt = await invoke({ name: 'desktop.call', input: { tool: name, args, effect } });
         const outcome = JSON.parse(receipt.content[0].text);
         const ask = refusedAsk(name, args, effect, outcome);
