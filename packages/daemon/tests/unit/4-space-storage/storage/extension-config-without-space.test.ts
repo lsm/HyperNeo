@@ -1,7 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/extension-config-store.ts';
 import { GitHubEventExtensionRepository } from '../../../../src/lib/external-events/github/github-repository.ts';
-import { runMigration128 } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createWatchedTable } from '../../helpers/github-watched-read-fixture.ts';
 
@@ -33,7 +32,18 @@ describe('external event config with Space tables absent', () => {
 
   it('drops Space writes when migration 128 left the table with a dangling foreign key', async () => {
     db.exec('PRAGMA foreign_keys = ON');
-    runMigration128(db);
+    db.exec(`
+      CREATE TABLE space_external_event_source_configs (
+        space_id TEXT NOT NULL,
+        source TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        settings_json TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY(space_id, source),
+        FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE
+      )
+    `);
     const store = new ExternalEventExtensionConfigStore(db);
     await store.setSpaceConfig('sessions', 'github', {
       spaceId: 'sessions',

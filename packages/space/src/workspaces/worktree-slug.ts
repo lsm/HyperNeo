@@ -1,4 +1,4 @@
-import { slugify, resolveCollision } from '../../../daemon/src/lib/agents/slug.ts';
+import { slugify, resolveCollision } from '../agents/slug.ts';
 
 export function worktreeSlug(
   taskTitle: string,

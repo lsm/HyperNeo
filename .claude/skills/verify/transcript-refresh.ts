@@ -21,8 +21,8 @@ const legacyQueues = ['work.feed.claude', 'work.feed.codex', 'usage.ingest'];
 mkdirSync(dirname(dbPath), { recursive: true });
 const before = new Database(dbPath);
 try {
-  createTables(before);
   runMigrations(before, () => {});
+  createTables(before);
   before.prepare("DELETE FROM migration_markers WHERE key = 'migration_598'").run();
   const seed = before.prepare("INSERT INTO job_queue (id, queue, status, run_at, created_at) VALUES (?, ?, ?, 0, 0)");
   for (const name of legacyQueues) {

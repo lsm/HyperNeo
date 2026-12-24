@@ -16,8 +16,8 @@ describe('rankStart for an adapter-only Codex start', () => {
   let db: Database;
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
   });
   afterEach(() => db.close());
 

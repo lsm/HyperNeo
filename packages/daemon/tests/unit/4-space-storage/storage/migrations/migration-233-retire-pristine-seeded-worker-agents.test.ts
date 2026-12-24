@@ -3,7 +3,6 @@ import { readFileSync } from 'node:fs';
 import { PRESET_GENERAL_PROMPT, PRESET_PLANNER_PROMPT } from '@hyperneo/prompts';
 import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
 import { SpaceLongHorizonAgentRepository } from '../../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
-import { runMigration213 } from '../../../../../src/storage/schema/m213-inactivity-watchdog.ts';
 import { runMigration233 } from '../../../../../../space/src/storage/schema/m233-retire-pristine-seeded-worker-agents.ts';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';
 import { insertSpace } from '../../../helpers/space-agent-schema.ts';
@@ -285,7 +284,22 @@ describe('migration 233: retire pristine seeded worker agents', () => {
 
   test('keeps pristine workers with watchdog state', () => {
     const { db, repo, idsByName } = createDb();
-    runMigration213(db);
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS space_agent_inactivity_config (
+        id TEXT PRIMARY KEY,
+        space_id TEXT NOT NULL,
+        agent_id TEXT NOT NULL,
+        enabled INTEGER NOT NULL DEFAULT 0,
+        threshold_ms INTEGER,
+        prompt TEXT,
+        config_revision INTEGER NOT NULL DEFAULT 1,
+        created_at INTEGER NOT NULL,
+        updated_at INTEGER NOT NULL,
+        UNIQUE(space_id, agent_id),
+        FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE,
+        FOREIGN KEY (agent_id) REFERENCES space_long_horizon_agents(id) ON DELETE CASCADE
+      )
+    `);
     db.prepare(
       `INSERT INTO space_agent_inactivity_config (
          id, space_id, agent_id, enabled, config_revision, created_at, updated_at

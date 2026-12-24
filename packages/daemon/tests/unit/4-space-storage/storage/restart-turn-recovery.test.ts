@@ -141,8 +141,8 @@ describe('restart recovery reads', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     sdk = new SDKMessageRepository(db);
     sessions = new SessionRepository(db);
     for (const sessionId of ['asked', 'working', 'idle', 'space-worker', 'cooling'])

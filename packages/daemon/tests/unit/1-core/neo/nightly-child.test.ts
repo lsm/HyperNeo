@@ -36,8 +36,8 @@ describe('createNightlyChild', () => {
 
   beforeEach(() => {
     sqlite = new Sqlite(':memory:');
-    createTables(sqlite);
     runMigrations(sqlite, () => {});
+    createTables(sqlite);
     sqlite
       .prepare(
         `INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)

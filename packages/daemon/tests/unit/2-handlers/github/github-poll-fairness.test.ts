@@ -17,8 +17,8 @@ describe('GitHub polling fairness', () => {
   for (const stage of [4, 5, 6]) {
     test(`a completing stage-${stage} resume preserves events on a newly discovered earlier PR`, async () => {
       const db = new Database(':memory:');
-      createTables(db);
       runMigrations(db, () => {});
+      createTables(db);
       const config = createExternalEventConfigStore(db);
       await config.setGlobalConfig('github', {
         source: 'github',
@@ -110,8 +110,8 @@ describe('GitHub polling fairness', () => {
 
   test('a one-request share resumes check pages without reviving superseded failures', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const config = createExternalEventConfigStore(db);
     await config.setGlobalConfig('github', {
       source: 'github',
@@ -187,8 +187,8 @@ describe('GitHub polling fairness', () => {
 
   test('review pagination resumes across extension restart and still delivers the later verdict', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const config = createExternalEventConfigStore(db);
     await config.setGlobalConfig('github', {
       source: 'github',
@@ -257,8 +257,8 @@ describe('GitHub polling fairness', () => {
 
   test('a 201-PR repo cannot spend the small repos shares, and its scan resumes after restart', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const config = createExternalEventConfigStore(db);
     await config.setGlobalConfig('github', {
       source: 'github',

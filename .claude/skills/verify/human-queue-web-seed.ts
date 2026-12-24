@@ -19,8 +19,8 @@ mkdirSync(join(run, 'evidence'), { recursive: true });
 const db = new Database(path);
 try {
   runMigrations(db, () => {});
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const root = 'neo:10000000-0000-4000-8000-000000010781';
   db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES (?,'Synthetic inbox proof',?,'2026-11-16T00:00:00Z','2026-11-16T00:00:00Z','active','{"queryMode":"manual"}','{}')`).run(root, run);

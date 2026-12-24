@@ -51,8 +51,8 @@ describe('GitHub Space enable RPC writer wiring', () => {
   beforeEach(async () => {
     db = new Database(':memory:');
     db.exec('PRAGMA foreign_keys=ON');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.prepare(
       'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at)VALUES(?,?,?,?,?,?)'
     ).run(spaceId, spaceId, 'synthetic-wire-workspace', 'Synthetic wire', 1, 1);

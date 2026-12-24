@@ -1,5 +1,5 @@
 import type { SpaceWorkflowRepository } from '../storage/space-workflow-repository.ts';
-import { slugify, validateSlug } from '../../../daemon/src/lib/agents/slug.ts';
+import { slugify, validateSlug } from '../agents/slug.ts';
 import { WorkflowValidationError } from './workflow-validation-error.ts';
 
 export function validateName(

@@ -68,8 +68,8 @@ describe('coding.unclaimed-issues', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     dir = mkdtempSync(join(tmpdir(), 'coding-issues-'));
     db = new Database(join(dir, 'daemon.db'));
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     createCodingPackTables(db);
     gateway = new DbGateway(':memory:', db);
     bindGateway(db, gateway);

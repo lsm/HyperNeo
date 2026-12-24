@@ -20,9 +20,6 @@
   "packages/daemon/src/lib/agent/sdk-runtime-check.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/agents/legacy-long-horizon-migration.ts": {
-    "db": 12
-  },
   "packages/daemon/src/lib/artifacts/capture-store.ts": {
     "io": 1
   },

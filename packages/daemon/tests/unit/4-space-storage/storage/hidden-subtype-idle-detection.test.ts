@@ -4,7 +4,6 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { classifyLastMessageForIdleAgent } from '../../../../src/lib/session/last-message-classifier';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
-import { runMigration169 } from '../../../../src/storage/schema/migrations';
 import { runMigration413 } from '../../../../src/storage/schema/m413-sdk-message-columns';
 
 const HIDDEN_SUBTYPES = [
@@ -143,7 +142,12 @@ describe('hidden-subtype SQL filters — idle detection + SessionInfoPanel', () 
 			CREATE INDEX idx_sdk_messages_timestamp ON sdk_messages(timestamp);
 			CREATE INDEX idx_sdk_messages_task_id ON sdk_messages(task_id);
 		`);
-    runMigration169(db);
+    db.exec(`
+      ALTER TABLE sdk_messages
+        ADD COLUMN message_subtype_norm TEXT GENERATED ALWAYS AS (COALESCE(message_subtype, '')) VIRTUAL;
+      CREATE INDEX idx_sdk_messages_session_subtype_parent
+        ON sdk_messages(session_id, message_subtype_norm, parent_tool_use_id);
+    `);
     runMigration413(db);
     runMigration418(db);
     repository = new SDKMessageRepository(db as any);

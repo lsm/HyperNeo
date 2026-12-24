@@ -24,13 +24,20 @@ describe('Neo todo query plans at observed row counts', () => {
       expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'sessions'").get()).toEqual({
         name: 'sessions',
       });
-      runMigrations(db, () => {});
-      createTables(db);
-      expect(
-        db.prepare("SELECT name FROM sqlite_master WHERE name = 'idx_neo_todo_sessions_ref'").get()
-      ).toEqual({ name: 'idx_neo_todo_sessions_ref' });
     } finally {
       db.close();
+    }
+    const started = new Database(':memory:');
+    try {
+      runMigrations(started, () => {});
+      createTables(started);
+      expect(
+        started
+          .prepare("SELECT name FROM sqlite_master WHERE name = 'idx_neo_todo_sessions_ref'")
+          .get()
+      ).toEqual({ name: 'idx_neo_todo_sessions_ref' });
+    } finally {
+      started.close();
     }
   });
 

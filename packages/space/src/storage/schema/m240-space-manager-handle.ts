@@ -1,4 +1,4 @@
-import { slugifyWithinLimit } from '../../../../daemon/src/lib/agents/slug.ts';
+import { slugifyWithinLimit } from '../../agents/slug.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 
 function tableExists(db: BunDatabase, tableName: string): boolean {

@@ -47,8 +47,8 @@ describe('Public polling timer callback reader wiring', () => {
   let context: Parameters<GitHubEventExtension['start']>[0];
   beforeEach(async () => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.prepare(
       'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at)VALUES(?,?,?,?,?,?)'
     ).run(space, space, 'synthetic-workspace', space, 1, 1);

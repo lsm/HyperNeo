@@ -32,8 +32,8 @@ const SPACE_ID = 'space-par-int';
 function makeDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   db.prepare(
     `INSERT INTO spaces (id, workspace_path, name, description, background_context, instructions,
      allowed_models, session_ids, slug, status, autonomy_level, created_at, updated_at)

@@ -68,8 +68,8 @@ const revoke = () =>
 beforeEach(() => {
   sql = new Database(':memory:');
   runMigrations(sql, () => {});
-  createTables(sql);
   runMigrations(sql, () => {});
+  createTables(sql);
   neo = new NeoRepository(sql);
   neo.reserveBinding({ sessionId, kind: 'neo', projectId: null });
   sql

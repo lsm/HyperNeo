@@ -22,8 +22,8 @@ const db = new Database(path);
 const chrome = { bundleId: 'com.google.Chrome', name: 'Google Chrome' };
 try {
   runMigrations(db, () => {});
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const root = 'neo:10000000-0000-4000-8000-00000000d35c';
   db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES (?,'Synthetic desktop apps',?,'2026-11-21T00:00:00Z','2026-11-21T00:00:00Z','active','{"queryMode":"manual"}','{}')`).run(root, run);

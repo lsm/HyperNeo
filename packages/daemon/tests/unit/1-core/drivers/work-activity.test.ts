@@ -11,8 +11,8 @@ import { recordWorkDeliveryOutcome } from '../../../../src/storage/repositories/
 
 function database() {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   db.prepare(
     `INSERT INTO neo_session_bindings (session_id, kind) VALUES ('neo:main', 'neo')`
   ).run();

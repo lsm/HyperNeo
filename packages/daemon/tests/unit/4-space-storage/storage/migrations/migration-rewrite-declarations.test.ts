@@ -80,7 +80,7 @@ describe('migration rewrite declarations', () => {
 
     expect(untagged).toEqual([]);
     expect(migrationCalls(source, 'rewrite').map((call) => call.marker)).toContain(
-      'migrationMarkerKey(183)'
+      'migrationMarkerKey(359)'
     );
   });
 });

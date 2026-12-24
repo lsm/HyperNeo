@@ -51,8 +51,8 @@ for (const status of [404, 403]) {
       );
       vi.stubGlobal('fetch', anonymous);
       const db = new Database(':memory:');
-      createTables(db);
       runMigrations(db, () => {});
+      createTables(db);
       const config = createExternalEventConfigStore(db);
       await config.setGlobalConfig('github', {
         source: 'github',
@@ -294,8 +294,8 @@ describe('authenticated GitHub polling transport', () => {
       return Response.json([], { headers: { 'X-RateLimit-Remaining': '5000' } });
     }) as typeof fetch;
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const config = createExternalEventConfigStore(db);
     await config.setGlobalConfig('github', {
       source: 'github',
@@ -344,8 +344,8 @@ test('a failed configured credential read does not switch to anonymous or anothe
   const network = vi.fn(async () => Response.json([]));
   vi.stubGlobal('fetch', network);
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const config = createExternalEventConfigStore(db);
   await config.setGlobalConfig('github', {
     source: 'github',

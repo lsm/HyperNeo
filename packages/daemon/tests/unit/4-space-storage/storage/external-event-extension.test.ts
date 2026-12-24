@@ -33,8 +33,8 @@ async function createSignature(payload: string, secret: string): Promise<string>
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   db.prepare(
     `UPDATE external_event_extension_configs
 		 SET globally_enabled = 1, capabilities_json = ?
