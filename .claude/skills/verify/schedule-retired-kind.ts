@@ -67,11 +67,13 @@ try {
   };
   const beforeNeo = await fireEarly();
   assert.deepEqual(beforeNeo, { result: { outcome: 'skipped_neo_unavailable' }, status: 'active', retryAfterMs: 60_000 });
+  const stillNoNeo = await fireEarly();
+  assert.deepEqual(stillNoNeo, { result: { outcome: 'skipped_neo_unavailable' }, status: 'active', retryAfterMs: 86_400_000 });
   const root = (await call('neo.open')).sessionId;
   assert(root, 'Neo did not open');
   const afterNeo = await fireEarly();
   assert.deepEqual(afterNeo, { result: { outcome: 'source_gone' }, status: 'done', retryAfterMs: null });
-  Object.assign(evidence, { beforeNeo, afterNeo });
+  Object.assign(evidence, { beforeNeo, stillNoNeo, afterNeo });
   const refused = await call('schedule.session.create', { target: { adapter: 'hyperneo', id: root }, cadence: { kind: 'every', everyMs: 60_000 }, note: 'Release check' }).catch((error) => ({ error: String(error) }));
   assert.match(JSON.stringify(refused), /not_found|unknown|not found/i, JSON.stringify(refused));
   const id = new SessionScheduler(db, app.jobQueue).create({ target: { adapter: 'codex-desktop', id: 'synthetic-thread' }, sourceKind: 'reminder', sourceId: 'left-by-an-older-version', cadence: { kind: 'every', everyMs: 60_000 }, note: 'Check the rollout numbers', createdBySession: root }).id;

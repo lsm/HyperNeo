@@ -38,7 +38,9 @@ function nextRunAfter(
     outcome === 'failed' ||
     (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
-  if (once || outcome === 'skipped_neo_unavailable') return now + MIN_EVERY_MS;
+  if (outcome === 'skipped_neo_unavailable')
+    return now + (schedule.lastOutcome === outcome ? 86_400_000 : MIN_EVERY_MS);
+  if (once) return now + MIN_EVERY_MS;
   const { cadence, sourceKind } = schedule;
   const anchor = isOwnerPlan(sourceKind) ? (latestIntervalAt(schedule, now) ?? now) : now;
   const from =

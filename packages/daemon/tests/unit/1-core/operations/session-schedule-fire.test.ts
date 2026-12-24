@@ -156,7 +156,7 @@ describe('session schedule firing', () => {
     ['yearly', 'has no conversation yet', { kind: 'cron', cron: '0 9 1 1 *', timezone: 'UTC' }],
     ['yearly', 'cannot be reached', { kind: 'cron', cron: '0 9 1 1 *', timezone: 'UTC' }],
   ] as const)(
-    'an ending %s schedule tries again within a minute while Neo %s',
+    'an ending %s schedule tries again after a minute, then daily, while Neo %s',
     async (_name, why, cadence) => {
       const refuse = async (): Promise<boolean> => {
         if (why === 'cannot be reached') throw new Error('mailbox unavailable');
@@ -183,7 +183,7 @@ describe('session schedule firing', () => {
         await run(refuse);
         expect(scheduler.repo.get(row.id)).toMatchObject({
           status: 'active',
-          nextRunAt: now + 60000,
+          nextRunAt: now + (attempt === 0 ? 60_000 : 86_400_000),
           pendingJobId: expect.any(String),
         });
       }
