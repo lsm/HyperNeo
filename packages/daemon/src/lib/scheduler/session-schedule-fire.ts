@@ -81,7 +81,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
       (await deps
         .tellNeo(`schedule-ended:${schedule.id}`, undeliveredNotice(schedule))
         .catch(() => false));
-    return skipRun(job, schedule, told ? 'source_gone' : 'skipped_busy');
+    return skipRun(job, schedule, told ? 'source_gone' : 'skipped_neo_unavailable');
   };
   return (superpipe({})('sessionSchedule.fire') as PipelineAPI)
     .input(['job'])

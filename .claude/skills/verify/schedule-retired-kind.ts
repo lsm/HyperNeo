@@ -55,8 +55,23 @@ try {
   hub.registerTransport(transport); await transport.initialize();
   const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
   const db = app.db.getDatabase();
+  const early = new SessionScheduler(db, app.jobQueue).create({ target: { adapter: 'codex-desktop', id: 'synthetic-thread' }, sourceKind: 'reminder', sourceId: 'due-before-neo', cadence: { kind: 'every', everyMs: 7 * 86_400_000 }, note: 'Check the weekly report', createdBySession: null }).id;
+  const fireEarly = async () => {
+    const due = db.prepare('SELECT next_run_at AS at, pending_job_id AS job FROM session_schedules WHERE id = ?').get(early) as { at: number; job: string };
+    now = due.at;
+    Date.now = () => now;
+    const result = await fire!(app!.jobQueue.getJob(due.job)!);
+    Date.now = clock;
+    const after = db.prepare('SELECT status, next_run_at AS nextRunAt FROM session_schedules WHERE id = ?').get(early) as { status: string; nextRunAt: number | null };
+    return { result, status: after.status, retryAfterMs: after.nextRunAt && after.nextRunAt - now };
+  };
+  const beforeNeo = await fireEarly();
+  assert.deepEqual(beforeNeo, { result: { outcome: 'skipped_neo_unavailable' }, status: 'active', retryAfterMs: 60_000 });
   const root = (await call('neo.open')).sessionId;
   assert(root, 'Neo did not open');
+  const afterNeo = await fireEarly();
+  assert.deepEqual(afterNeo, { result: { outcome: 'source_gone' }, status: 'done', retryAfterMs: null });
+  Object.assign(evidence, { beforeNeo, afterNeo });
   const refused = await call('schedule.session.create', { target: { adapter: 'hyperneo', id: root }, cadence: { kind: 'every', everyMs: 60_000 }, note: 'Release check' }).catch((error) => ({ error: String(error) }));
   assert.match(JSON.stringify(refused), /not_found|unknown|not found/i, JSON.stringify(refused));
   const id = new SessionScheduler(db, app.jobQueue).create({ target: { adapter: 'codex-desktop', id: 'synthetic-thread' }, sourceKind: 'reminder', sourceId: 'left-by-an-older-version', cadence: { kind: 'every', everyMs: 60_000 }, note: 'Check the rollout numbers', createdBySession: root }).id;

@@ -148,9 +148,16 @@ describe('session schedule firing', () => {
       expect(scheduler.recover(now)).toBe(0);
     }
   );
-  test.each(['has no conversation yet', 'cannot be reached'])(
-    'a schedule stays due and tries again while Neo %s',
-    async (why) => {
+  test.each([
+    ['one-time', 'has no conversation yet', { kind: 'once', at: 1060000 }],
+    ['one-time', 'cannot be reached', { kind: 'once', at: 1060000 }],
+    ['interval', 'has no conversation yet', { kind: 'every', everyMs: 7 * 86_400_000 }],
+    ['interval', 'cannot be reached', { kind: 'every', everyMs: 7 * 86_400_000 }],
+    ['yearly', 'has no conversation yet', { kind: 'cron', cron: '0 9 1 1 *', timezone: 'UTC' }],
+    ['yearly', 'cannot be reached', { kind: 'cron', cron: '0 9 1 1 *', timezone: 'UTC' }],
+  ] as const)(
+    'an ending %s schedule tries again within a minute while Neo %s',
+    async (_name, why, cadence) => {
       const refuse = async (): Promise<boolean> => {
         if (why === 'cannot be reached') throw new Error('mailbox unavailable');
         return false;
@@ -160,7 +167,7 @@ describe('session schedule firing', () => {
         sourceKind: 'removed_source',
         sourceId: 'archived',
         note: 'Check the rollout',
-        cadence: { kind: 'once', at: now + 60000 },
+        cadence,
         createdBySession: null,
       });
       const run = (tell: () => Promise<boolean>) => {
