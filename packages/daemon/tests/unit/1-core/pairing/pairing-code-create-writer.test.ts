@@ -57,7 +57,8 @@ describe('pairing code creation writer admission', () => {
   const create = (
     caller = local,
     input: unknown = { kind: 'human', name: 'Synthetic phone' },
-    relayInvitation?: RelayInvitationIssuer
+    relayInvitation?: RelayInvitationIssuer,
+    reachesAddress: (address: string) => Promise<boolean> = async () => true
   ) =>
     invokeOperation(
       createOperationRegistry(
@@ -68,6 +69,7 @@ describe('pairing code creation writer admission', () => {
           now: () => now,
           revoked: () => {},
           relayInvitation,
+          reachesAddress,
         })
       ),
       'device.pair.create',
@@ -234,6 +236,32 @@ describe('pairing code creation writer admission', () => {
     expect(atIssuance).toEqual([{ denied_at: null, expires_at: now + PAIRING_CODE_TTL_MS }]);
     expect(codes()).toEqual(atIssuance);
     expect(mainSql).toBe(0);
+  });
+
+  test('an address that does not reach this daemon is left out of the relay QR', async () => {
+    const issue = async () => ({
+      version: 1 as const,
+      core_url: 'https://relay.example.test',
+      e_id: 'e',
+      e_signing_key: 's',
+      e_encryption_key: 'k',
+      credential_id: 'c',
+      r: 'r',
+      p: 'p',
+    });
+    const reached = await create(door, combined, issue);
+    const missed = await create(door, combined, issue, async () => false);
+    expect(reached).toMatchObject({ value: { ok: true, address: combined.address } });
+    expect(missed).toMatchObject({ value: { ok: true } });
+    if (missed.kind !== 'completed') throw new Error(missed.message);
+    expect(missed.value).not.toHaveProperty('address');
+  });
+
+  test('without relay, an address that does not reach this daemon makes no code', async () => {
+    expect(await create(door, combined, undefined, async () => false)).toMatchObject({
+      value: { ok: false, reason: expect.stringContaining('No relay or HTTPS') },
+    });
+    expect(count()).toBe(0);
   });
 
   test('an authenticated relay is refused before DB admission', async () => {

@@ -275,12 +275,6 @@ describe('external event extension startup primitives', () => {
       repo: 'widgets',
       pollingEnabled: true,
     });
-    await config.setSpaceConfig('space-1', 'github', {
-      spaceId: 'space-1',
-      source: 'github',
-      enabled: true,
-      settings: {},
-    });
     const rowsByUrl = new Map<string, unknown[]>([
       ['/issues/comments', [pollingRow()]],
       ['/pulls/comments', []],

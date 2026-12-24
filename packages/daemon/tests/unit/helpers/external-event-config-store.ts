@@ -11,16 +11,6 @@ export function createExternalEventConfigStore(db: BunDatabase): ExternalEventEx
 			settings_json TEXT,
 			created_at INTEGER NOT NULL,
 			updated_at INTEGER NOT NULL
-		);
-		CREATE TABLE IF NOT EXISTS space_external_event_source_configs (
-			space_id TEXT NOT NULL,
-			source TEXT NOT NULL,
-			enabled INTEGER NOT NULL DEFAULT 0,
-			settings_json TEXT NOT NULL,
-			created_at INTEGER NOT NULL,
-			updated_at INTEGER NOT NULL,
-			PRIMARY KEY(space_id, source),
-			FOREIGN KEY (space_id) REFERENCES spaces(id) ON DELETE CASCADE
 		)
 	`);
   return new ExternalEventExtensionConfigStore(db);

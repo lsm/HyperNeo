@@ -250,6 +250,11 @@ jobs:
         env:
           GLM_API_KEY: smoke-test
 
+      - name: Run one Relay handshake inside the binary
+        if: matrix.smoke
+        timeout-minutes: 2
+        run: ./dist/bin/${{ matrix.binary }} --hyperneo-relay-handshake-check
+
       - name: Start Claude and Copilot from a folder with no node_modules
         if: matrix.smoke
         run: bun scripts/sdk-runtime-check.ts ./dist/bin/${{ matrix.binary }} --network

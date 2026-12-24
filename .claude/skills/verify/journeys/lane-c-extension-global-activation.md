@@ -29,8 +29,7 @@ validation/clock/table helpers and lifecycle/RPC/caller roots. The global read
 body and shared parser now have the separate #9663 lookup extraction audit;
 that step keeps reads on main. Their dynamic
 plugin/transitive framework/startup closure is outside this owned wiring audit.
-The Space setter is activated separately by lane-c-extension-space-activation.md;
-reads and constructor DDL remain separate. Update the earlier
+Reads and constructor DDL remain separate. Update the earlier
 extraction proof to require zero public main UPSERTs while retaining its direct
 scratch-helper rollback contracts. Evidence: extension-global-activation.json.
 Close owned socket, lock, processors and app before cleanup. Deployment is Neo-owned.

@@ -64,12 +64,7 @@ function makeHarness(
               globallyEnabled: options.globallyEnabled ?? true,
               capabilities: {},
             }),
-            getSpaceConfig: async (spaceId: string) => ({
-              spaceId,
-              source: 'github',
-              enabled: options.spaces?.[spaceId] ?? true,
-              settings: {},
-            }),
+            isSpaceEnabled: (spaceId: string) => options.spaces?.[spaceId] ?? true,
             publishEvent: async (spaceId: string, event: NormalizedGitHubEvent) => {
               state.published.push({ spaceId, event });
             },

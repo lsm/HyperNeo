@@ -15,7 +15,7 @@ Drive setPollingEnabled false/true on that source, then false on an empty Space.
 Check replies, listConfig, committed source time, creation time, enabled and
 filter flags, default insertion and saved polling intent. After public writer
 activation, reject any target main SQL write and require zero main statement runs.
-Source and saved snapshot share the committed time, bounded by the RPC call.
+The saved intent keeps the committed time, bounded by the RPC call.
 Exact helper bindings remain pinned by focused helper tests; callback reads and
 global capability/timer ownership are outside this proof.
 

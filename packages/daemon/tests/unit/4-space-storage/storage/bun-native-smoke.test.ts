@@ -113,15 +113,10 @@ const proofs = [
   ['lane-c-artifact-git-row'],
   ['lane-c-extension-global-sql-extract'],
   ['lane-c-extension-global-read-extract'],
-  ['lane-c-extension-space-read-extract'],
   ['lane-c-extension-global-reader-command'],
-  ['lane-c-extension-space-reader-command'],
   ['lane-c-extension-global-reader-activation'],
   ['lane-c-extension-global-command'],
   ['lane-c-extension-global-activation'],
-  ['lane-c-extension-space-activation'],
-  ['lane-c-extension-space-sql-extract'],
-  ['lane-c-extension-space-command'],
   ['lane-c-github-space-enabled-extract'],
   ['lane-c-github-space-settings-read'],
   ['lane-c-github-watched-repos-read'],
@@ -211,8 +206,8 @@ describe('Bun native proof matrix registration', () => {
     try {
       const result = f.invoke();
       expect(result.status).toBe(0);
-      expect(result.stdout).toContain('111 legacy helpers');
-      expect(result.stdout).toContain('143 proof cases');
+      expect(result.stdout).toContain('106 legacy helpers');
+      expect(result.stdout).toContain('138 proof cases');
       expect(f.sequence()).toEqual(cases);
       const homes = [];
       for (const [name, ...mode] of proofs) {
@@ -253,7 +248,7 @@ describe('Bun native proof matrix registration', () => {
         expect(existsSync(tmp)).toBe(false);
         expect(existsSync(data)).toBe(false);
       }
-      expect(new Set(homes).size).toBe(143);
+      expect(new Set(homes).size).toBe(138);
     } finally {
       f.cleanup();
     }
@@ -279,7 +274,7 @@ describe('Bun native proof matrix registration', () => {
       writeFileSync(join(f.run, 'fail-helper'), failed + '\n');
       const result = f.invoke();
       expect(result.status).toBe(17);
-      expect(result.stdout).not.toContain('111 legacy helpers');
+      expect(result.stdout).not.toContain('106 legacy helpers');
       expect(JSON.parse(readFileSync(join(f.evidence, failed, 'run-status.json'), 'utf8'))).toEqual(
         { exitCode: 17 }
       );

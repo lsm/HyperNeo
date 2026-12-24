@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 describe('atomic GitHub Space enabled writer construction', () => {
-  test('native worker atomically commits source and saved config without main target SQL or replay', () => {
+  test('native worker atomically commits source and watched flags without main target SQL or replay', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'github-space-enabled-command-')));
     try {
       execFileSync(
@@ -39,11 +39,10 @@ describe('atomic GitHub Space enabled writer construction', () => {
         pass: true,
         publicMutationActivated: false,
         mainSqlAttempts: 0,
-        atomicReceiptVisibleThroughPublicRpc: true,
+        commitVisibleThroughPublicRpc: true,
         creationAndSharedSuppliedTimesPreserved: true,
-        snapshotFailureRollsBackSourceWatchedAndConfig: true,
-        orphanAndInvalidIdLeaveNoPartialState: true,
-        cursorFailureRollsBackSourceAndWatched: true,
+        watchedFailureRollsBackSource: true,
+        invalidIdLeavesNoPartialState: true,
         otherSpaceAndConstructorBackfillUntouched: true,
         ackWaitsForAtomicCommit: true,
         admissionFailureDoesNotWriteOrReplay: true,
