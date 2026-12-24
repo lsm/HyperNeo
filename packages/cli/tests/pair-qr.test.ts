@@ -141,7 +141,15 @@ describe('runPairQr', () => {
   test('creates a two-way code, shows the QR, and approves with the typed confirmation code', async () => {
     const calls: { name: string; input: unknown }[] = [];
     const replies: Record<string, unknown[]> = {
-      'device.pair.create': [{ ok: true, codeId: 'c1', code: 'ABCDEFGH23', expiresAt: 600_000 }],
+      'device.pair.create': [
+        {
+          ok: true,
+          codeId: 'c1',
+          code: 'ABCDEFGH23',
+          expiresAt: 600_000,
+          address: 'https://mac.example.ts.net',
+        },
+      ],
       'device.pair.pending': [
         {
           ok: true,
@@ -201,7 +209,13 @@ describe('runPairQr', () => {
         call: async (name) => {
           calls.push(name);
           if (name === 'device.pair.create')
-            return { ok: true, codeId: 'c1', code: 'ABCDEFGH23', expiresAt: 600_000 };
+            return {
+              ok: true,
+              codeId: 'c1',
+              code: 'ABCDEFGH23',
+              expiresAt: 600_000,
+              address: 'https://mac.example.ts.net',
+            };
           if (name === 'device.pair.pending')
             return {
               ok: true,
@@ -246,6 +260,25 @@ describe('runPairQr', () => {
       },
     ]);
     expect(out.join('\n')).toContain('Run hyperneo pair to use a typed code.');
+  });
+
+  test('says so and stops when the daemon leaves the address out and there is no relay', async () => {
+    const out: string[] = [];
+    const code = await runPairQr(['--qr'], {
+      call: async () => ({ ok: true, codeId: 'c1', code: 'ABCDEFGH23', expiresAt: 600_000 }),
+      tailscale: async (args) =>
+        args[0] === 'status'
+          ? { BackendState: 'Running', Self: { DNSName: 'mac.example.ts.net.' } }
+          : { TCP: { '443': {} } },
+      ask: async () => '',
+      print: (text) => out.push(text),
+      now: () => 1,
+      sleep: async () => {},
+    });
+    expect(code).toBe(1);
+    expect(out[0]).toBe(
+      'https://mac.example.ts.net does not reach this daemon, so the QR leaves it out.'
+    );
   });
 
   test('rejects flags it does not understand before making a code', async () => {
