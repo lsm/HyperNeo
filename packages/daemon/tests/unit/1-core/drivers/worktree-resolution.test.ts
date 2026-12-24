@@ -62,6 +62,33 @@ describe('Codex discovery with delayed worktree storage', () => {
   }, 10000);
 });
 
+describe('gitWorktreeProject', () => {
+  test('keeps earlier activity in the lag log when hundreds of folders are looked up', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'worktree-burst-'));
+    const folder = join(root, 'wt');
+    mkdirSync(folder);
+    writeFileSync(join(folder, '.git'), 'gitdir: /one/.git/worktrees/wt\n');
+    const activity = new EventLoopActivity();
+    const stop = activity.activate();
+    try {
+      activity.record('rpc.in:earlier');
+      const projects = await Promise.all(
+        Array.from({ length: 600 }, (_, n) =>
+          gitWorktreeProject(n % 2 ? folder : join(root, `gone-${n}`))
+        )
+      );
+      expect(projects[0]).toBe(join(root, 'gone-0'));
+      expect(projects[1]).toBe('/one');
+      const report = activity.drain();
+      expect(report.dropped).toBe(0);
+      expect(report.entries.map((entry) => entry.name)).toContain('rpc.in:earlier');
+    } finally {
+      stop();
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('worktree project cache', () => {
   test('reuses unchanged pointers per path and observes edits, replacement and recovery', async () => {
     const root = mkdtempSync(join(tmpdir(), 'worktree-cache-'));
