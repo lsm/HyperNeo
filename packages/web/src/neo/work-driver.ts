@@ -20,8 +20,13 @@ export function handoffNativeSessionLink(link: string): boolean {
 }
 
 export function noteOtherMachine(link: string, daemon: string | null | undefined): void {
-  if (daemon && isNativeSessionLink(link))
-    toast.info(t('session.onOtherMachine', { name: daemon }));
+  const name = daemon ?? viewedMachine();
+  if (name && isNativeSessionLink(link)) toast.info(t('session.onOtherMachine', { name }));
+}
+
+export function viewedMachine(): string | null {
+  const { hostname } = window.location;
+  return ['localhost', '127.0.0.1', '[::1]'].includes(hostname) ? null : hostname;
 }
 
 export function neoSessionLink(

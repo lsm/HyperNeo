@@ -207,6 +207,7 @@ export interface NeoQuestionSource extends WorkerIdentity {
   link: string | null;
   remoteControl?: RemoteControlState | boolean;
   remoteControlDetail?: string;
+  sameMachine?: true;
 }
 
 export interface NeoAnswerProvenance {

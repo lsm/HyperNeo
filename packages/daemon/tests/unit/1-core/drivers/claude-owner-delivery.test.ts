@@ -18,6 +18,7 @@ import {
   type ClaudeDesktopAdapterDeps,
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import { claudeInboxFrame } from '../../../../src/lib/drivers/claude-inbox';
+import { turnInput } from '../../../helpers/claude-turn-input';
 
 const context = { from: 'session:synthetic-origin', caller: { source: 'rpc' as const } };
 let dir: string;
@@ -100,8 +101,8 @@ function fixture(registered = false, overrides: Partial<ClaudeDesktopAdapterDeps
     searchChats: async () => [],
     spawn: (args) => {
       spawns.push(args);
-      recordInput(args.at(-1)!);
       return {
+        stdin: turnInput((message) => recordInput(message)),
         stdout: new Response('').body,
         stderr: new Response('').body,
         exited: Promise.resolve(0),

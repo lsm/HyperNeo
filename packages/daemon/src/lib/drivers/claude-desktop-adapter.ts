@@ -20,6 +20,7 @@ import {
 import { collectDescendantPids, listProcesses } from '../process-watchdog.ts';
 import { readClaudeSenderMode, claudeReceiverClass } from './claude-receiver-mode.ts';
 import { recordOfAnotherLogin } from './claude-login.ts';
+import { CLAUDE_TURN_INPUT, driveClaudeTurn } from './claude-worker-turn.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
 import type { createClaudeDesktopModsDriver } from './claude-desktop-mods-driver.ts';
@@ -1738,8 +1739,7 @@ export async function resumeIdleClaudeSession(
       '--permission-mode',
       mode,
       ...settings,
-      '--',
-      message,
+      ...CLAUDE_TURN_INPUT,
     ],
     folder,
     record,
@@ -2021,7 +2021,7 @@ export async function waitUntilLive(
 async function runClaudeTurn(
   args: string[],
   directory: string,
-  location: ClaudeTranscriptLocation,
+  location: ClaudeTranscriptLocation & { cliSessionId: string },
   message: string,
   deps: ClaudeDesktopAdapterDeps,
   polls: number,
@@ -2038,8 +2038,8 @@ async function runClaudeTurn(
       await deps.sleep(remaining);
       remaining = restartReservation.remaining();
     }
-    proc = deps.spawn(args, { cwd: directory, stdout: 'ignore', stderr: 'pipe' });
-    restartReservation.trackWorkerTurn(proc.exited);
+    proc = deps.spawn(args, { cwd: directory, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+    restartReservation.trackWorkerTurn(driveClaudeTurn(location.cliSessionId, message, proc));
     stderr = new Response(proc.stderr).text().catch(() => '');
     const exited = (code: number) => {
       exit = code;

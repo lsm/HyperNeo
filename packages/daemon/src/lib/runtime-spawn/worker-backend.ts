@@ -1,3 +1,4 @@
+import { withoutCopiedClaudeToken } from '../copied-claude-token.ts';
 import { runtimeWorkerUrl } from '../runtime-worker-url.ts';
 import type { SpawnFn, SpawnOptions, SpawnSignal } from './types.ts';
 
@@ -8,6 +9,7 @@ export type SpawnRequest = {
   options?: SpawnOptions;
   stopped?: Int32Array;
   cancel?: Output;
+  input?: string | null;
   signal?: SpawnSignal;
 };
 export type SpawnReply = {
@@ -103,6 +105,10 @@ export function createWorkerSpawn(): SpawnFn {
       get pid() {
         return pid;
       },
+      stdin: options.stdin && {
+        write: (text) => send({ input: text }),
+        end: () => send({ input: null }),
+      },
       stdout,
       stderr,
       exited,
@@ -128,7 +134,7 @@ export function createWorkerSpawn(): SpawnFn {
 
 function currentEnv(): Record<string, string> {
   return Object.fromEntries(
-    Object.entries(process.env).flatMap(([name, value]) =>
+    Object.entries(withoutCopiedClaudeToken(process.env)).flatMap(([name, value]) =>
       value === undefined ? [] : [[name, value]]
     )
   );

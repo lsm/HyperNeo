@@ -198,6 +198,7 @@ if (process.argv.includes('--worker')) {
     ({ app, invoke } = home);
 
     const dist = resolve('packages/web/dist');
+    let viewer = '203.0.113.7';
     front = Bun.serve({
       hostname: '127.0.0.1',
       port: 0,
@@ -206,7 +207,7 @@ if (process.argv.includes('--worker')) {
         if (refusal) return refusal;
         const path = new URL(request.url).pathname;
         if (path === '/ws') {
-          const device = await app.authenticateUpgrade(request, '127.0.0.1');
+          const device = await app.authenticateUpgrade(request, viewer);
           if (!device) return new Response('Unauthorized', { status: 401 });
           if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
           return new Response('Upgrade failed', { status: 500 });
@@ -241,6 +242,7 @@ if (process.argv.includes('--worker')) {
       ['phone', 'here', 390, 844],
     ];
     for (const [client, tab, width, height] of clients) {
+      viewer = client === 'desktop-app' && tab === 'here' ? '127.0.0.1' : '203.0.113.7';
       const context = await opened.newContext({
         storageState,
         viewport: { width, height },
@@ -348,7 +350,7 @@ if (process.argv.includes('--worker')) {
         tabUrl: string | null; website: string | null; launches: string[]; handoffs: string[];
       };
       assert(![...handoffs, ...launches].includes(native), `${key} handed this machine a session it does not have`);
-      if (key === 'desktop-app-here') assert.deepEqual(handoffs, [hereNative, inApp(hereBridge)], key);
+      if (key === 'desktop-app-here') assert.deepEqual(handoffs, [hereNative, hereNative], key);
       else if (key === 'desktop-app-goals') assert.deepEqual(handoffs, [inApp(bridge)], key);
       else if (key === 'phone-here') assert.equal(tabUrl, hereBridge, `${key} did not reach the local session`);
       else if (key.startsWith('phone')) assert.equal(tabUrl, bridge, `${key} did not open the phone link`);

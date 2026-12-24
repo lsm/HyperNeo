@@ -41,7 +41,7 @@ const states = ['stopped', 'working', 'terminal'] as const;
 const cases = (Object.keys(viewers) as Viewer[]).flatMap((viewer) =>
   states.map((state) => ({ viewer, state, key: `${viewer}-${state}`, id: crypto.randomUUID() }))
 );
-const results: Record<string, { opened: string[]; said: string; seconds: number }> = {};
+const results: Record<string, { opened: string[]; said: string; label: string; seconds: number }> = {};
 let passed = false;
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
 let transport: WebSocketClientTransport | undefined;
@@ -225,24 +225,34 @@ try {
         await page.waitForTimeout(1_000);
         const pages: { url(): string; isClosed(): boolean }[] = [];
         context.on('page', (tab: { url(): string; isClosed(): boolean }) => pages.push(tab));
-        const started = Date.now();
-        await button.click();
         const found = async () => [
           ...launches,
           ...((await page.evaluate(() => Reflect.get(window, 'handoffs'))) as string[]),
           ...pages.filter((tab) => !tab.isClosed() && tab.url().startsWith('https:')).map((tab) => tab.url()),
         ];
         const status = row.locator('[role="status"]');
-        while (Date.now() - started < 50_000) {
-          if ((await found()).length || ((await status.count()) && !(await button.isDisabled()))) break;
+        const settle = async (before: number) => {
+          const started = Date.now();
           await page.waitForTimeout(250);
+          while (Date.now() - started < 50_000) {
+            if ((await found()).length > before || ((await status.count()) && !(await button.isDisabled()))) break;
+            await page.waitForTimeout(250);
+          }
+          return Math.round((Date.now() - started) / 100) / 10;
+        };
+        await button.click();
+        let seconds = await settle(0);
+        if (viewer.endsWith('-same')) {
+          await page.waitForTimeout(2_000);
+          await button.evaluate((node: HTMLElement) => node.click());
+          seconds = Math.max(seconds, await settle(1));
         }
-        const seconds = Math.round((Date.now() - started) / 100) / 10;
         await page.waitForTimeout(400);
         await row.scrollIntoViewIfNeeded();
         await page.screenshot({ path: join(evidence, `${key}.png`) });
         results[key] = {
           opened: await found(),
+          label: await button.innerText(),
           said: (await status.count()) ? await status.first().innerText() : '',
           seconds,
         };
@@ -257,11 +267,11 @@ try {
   const touched = (id: string) => calls.filter((call) => call.id === id && call.kind !== 'turn');
   const failures: string[] = [];
   for (const { id, key, viewer, state } of cases) {
-    const { opened: links, said, seconds } = results[key];
+    const { opened: links, said, label, seconds } = results[key];
     const same = viewer.endsWith('-same');
     const bridge = `session_${id.replaceAll('-', '')}`;
     const expected = same
-      ? [`claude://claude.ai/epitaxy/local_${id}`]
+      ? Array(2).fill(`claude://claude.ai/epitaxy/local_${id}`)
       : state === 'terminal'
         ? []
         : [`${viewer === 'phone' ? 'https' : 'claude'}://claude.ai/code/${bridge}`];
@@ -269,6 +279,7 @@ try {
       failures.push(`${key}: opened ${JSON.stringify(links)}, said ${JSON.stringify(said)}`);
     if (same && touched(id).length) failures.push(`${key}: touched the session it only had to show`);
     if (!same && state === 'terminal' && !/terminal/.test(said)) failures.push(`${key}: said ${JSON.stringify(said)}`);
+    if (state === 'terminal' && label !== 'Open') failures.push(`${key}: the button says ${label}`);
     if (seconds > 20) failures.push(`${key}: took ${seconds} s`);
     if (state === 'working' && existsSync(join(home, `ended-${id}`))) failures.push(`${key}: the turn was stopped`);
   }

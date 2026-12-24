@@ -50,9 +50,14 @@ const args = process.argv.slice(2);
 if (args[0] === 'agents' && args[1] === '--json') {
   console.log('[]');
 } else if (args[0] === '-p' && args[1] === '--resume' && args[2] === ${JSON.stringify(workerId)}) {
+  let message = '';
+  for await (const line of console) {
+    message = JSON.parse(line).message.content;
+    break;
+  }
   appendFileSync(${JSON.stringify(transcript)}, JSON.stringify({
     type: 'user', uuid: crypto.randomUUID(), timestamp: new Date().toISOString(),
-    message: { role: 'user', content: args.at(-1) },
+    message: { role: 'user', content: message },
   }) + '\\n');
   writeFileSync(${JSON.stringify(workerPid)}, String(process.pid));
   const deadline = Date.now() + 60_000;
