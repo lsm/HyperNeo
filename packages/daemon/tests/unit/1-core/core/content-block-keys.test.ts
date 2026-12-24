@@ -291,11 +291,32 @@ describe('rewriteSessionFileForProviderSwitch', () => {
       'glm'
     );
     while (!replacementSize()) await nextTurn();
-    expect(removeToolResultFromSessionFile(workspace, sdkSessionId, 'output')).toBe(true);
+    const removal = removeToolResultFromSessionFile(workspace, sdkSessionId, 'output');
+    expect(await removal).toBe(true);
     expect(await rewrite).toMatchObject({ stripped: true, thinkingBlocksRemoved: 1 });
     const saved = readFileSync(file, 'utf-8');
     expect(saved.startsWith(cleaned)).toBe(true);
     expect(saved).not.toContain('secret output');
+  });
+
+  test('an output removed while late lines are collected waits for them', async () => {
+    const output = `${JSON.stringify({ type: 'user', uuid: 'output', message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: toolUse.id, content: 'secret output' }] } })}\n`;
+    writeFileSync(file, history + output);
+    const order: string[] = [];
+    const rewrite = rewriteSessionFileForProviderSwitch(
+      workspace,
+      sdkSessionId,
+      'anthropic',
+      'glm'
+    ).then(() => order.push('rewrite'));
+    while (!replacementSize()) await nextTurn();
+    while (replacementSize()) await nextTurn();
+    await Promise.resolve(removeToolResultFromSessionFile(workspace, sdkSessionId, 'output')).then(
+      () => order.push('removal')
+    );
+    await rewrite;
+    expect(order).toEqual(['rewrite', 'removal']);
+    expect(readFileSync(file, 'utf-8')).not.toContain('secret output');
   });
 
   test.each(Array.from({ length: 11 }, (_, n) => n))(
