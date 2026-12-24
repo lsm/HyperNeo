@@ -17,7 +17,9 @@ passes and whose doer is a local session. It closes the todo through Neo's
   `remaining_unsent`, and the next close queues the question again;
 - the doer's `message.send` with items `["next PR"]` makes the next close queue
   "Continue with: next PR";
-- the doer's `[]` answer lets the close finish the todo.
+- every answer goes through the `report` tool, the only reply tool a computer-control worker has;
+- the doer's `[]` answer lets the close finish the todo, and `neo.todo.read` returns the
+  result text sent with that answer, not the doer's later closing remark.
 
 The doer role and the failed delivery outcome are fixtures; the job processor is
 stopped, so no model turn runs. On `dev` before the Decide slice the first close

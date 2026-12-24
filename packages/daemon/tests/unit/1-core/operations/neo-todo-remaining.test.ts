@@ -7,12 +7,17 @@ const asked = { at: 1, key: 'k', input: null, doer: 'worker' };
 
 describe('planNeoRemainingRecord', () => {
   test.each([
-    ['the doer', { remaining: null, doer }, sender, { at: 5, session: 'worker', items: ['x'] }],
+    [
+      'the doer',
+      { remaining: null, doer },
+      sender,
+      { at: 5, session: 'worker', items: ['x'], text: 'Did it' },
+    ],
     [
       'the doer after a question',
       { remaining: { asked }, doer },
       sender,
-      { at: 5, session: 'worker', items: ['x'] },
+      { at: 5, session: 'worker', items: ['x'], text: 'Did it' },
     ],
     ['a todo with no doer', { remaining: null, doer: null }, sender, null],
     ['a legacy todo', { remaining: { legacy: true as const }, doer }, sender, null],
@@ -29,6 +34,14 @@ describe('planNeoRemainingRecord', () => {
       null,
     ],
   ])('a report from %s', (_, todo, from, expected) => {
-    expect(planNeoRemainingRecord(todo, from, { items: ['x'] }, 5)).toEqual(expected);
+    expect(planNeoRemainingRecord(todo, from, { items: ['x'], text: ' Did it ' }, 5)).toEqual(
+      expected
+    );
+  });
+
+  test('an answer without a result does not count', () => {
+    expect(
+      planNeoRemainingRecord({ remaining: { asked }, doer }, sender, { items: [], text: ' ' }, 5)
+    ).toBeNull();
   });
 });

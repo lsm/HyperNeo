@@ -119,12 +119,16 @@ describe('Neo external worker reply instructions', () => {
     }
   );
 
-  test.each(['claude-desktop', 'codex-desktop', 'copilot-cli', 'antigravity-cli', 'cursor-cli'])(
-    'a %s reply sender maps back to its worker',
-    (adapter) => {
-      expect(sessionWorkerRef(`${adapter}:w1`, false)).toEqual({ adapter, id: 'w1' });
-    }
-  );
+  test.each([
+    'claude-desktop',
+    'codex-desktop',
+    'copilot-cli',
+    'antigravity-cli',
+    'antigravity-desktop',
+    'cursor-cli',
+  ])('a %s reply sender maps back to its worker', (adapter) => {
+    expect(sessionWorkerRef(`${adapter}:w1`, false)).toEqual({ adapter, id: 'w1' });
+  });
 
   test('leaves humans, other workers and HyperNeo SDK sessions unchanged', async () => {
     for (const adapter of ['claude-code', 'codex-desktop', 'future', 'hyperneo', 'space']) {

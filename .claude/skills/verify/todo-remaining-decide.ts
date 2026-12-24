@@ -4,7 +4,8 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
-import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
+import { todoWorkerReportTarget } from '../../../packages/daemon/src/lib/desktop/opt-in.ts';
 import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../packages/daemon/src/storage/repositories/neo-todo-session-repository.ts';
@@ -58,10 +59,19 @@ try {
     observed.push({ step, value, state: todo.state, blockedReason: todo.blockedReason, remaining, inputs: inputs.map(({ id, message, outcome }) => ({ id, message: message.slice(0, 120), outcome })) });
     return { value, todo, remaining, inputs };
   };
-  const answer = async (items: string[]) => {
+  const tools = new Map<string, (input: Record<string, unknown>) => Promise<{ content: { text: string }[] }>>();
+  registerOperationMcpTools(
+    (name, _description, _schema, call) => tools.set(name, call as never),
+    () => registry,
+    () => ({ sessionId: 'doer', role: 'direct_task_worker' }),
+    undefined,
+    'desktop',
+    () => todoWorkerReportTarget(db, 'doer')
+  );
+  const answer = async (items: string[], text = 'Report') => {
     await new Promise((done) => setTimeout(done, 5));
-    const sent = await invokeOperation(registry, 'message.send', { to: owner, kind: 'done', text: 'Report', remaining: { todoId: 'lane', items } }, { source: 'mcp', sessionId: 'doer', role: 'direct_task_worker' });
-    assert.equal(sent.kind, 'completed', JSON.stringify(sent));
+    const sent = await tools.get('report')!({ kind: 'done', text, remaining: items });
+    assert.equal(sent.content[0].text, 'Report received.');
     await new Promise((done) => setTimeout(done, 5));
   };
 
@@ -70,6 +80,7 @@ try {
   assert.equal(first.todo.state, 'doing');
   assert.equal(first.inputs.length, 1);
   assert.match(first.inputs[0].message, /Your check passed/);
+  assert.match(first.inputs[0].message, /what you did, what came of it with exact numbers/);
   assert.match(first.inputs[0].message, /Ship the lane as several PRs/);
   assert.equal(first.remaining.asked.input, first.inputs[0].id);
 
@@ -92,12 +103,15 @@ try {
   assert.match(more.inputs[2].message, /Continue with: next PR/);
   assert.notEqual(more.todo.state, 'done');
 
-  await answer([]);
+  await answer([], 'Merged 2 PRs; coverage went from 60% to 62%.');
+  store.updateTodo(store.getTodo('lane')!, { report: 'No response requested.' }, Date.now());
   const done = await edit('doer says nothing remains');
   assert.equal(done.value.ok, true, JSON.stringify(done.value));
   assert.equal(done.todo.state, 'done');
+  const read = JSON.parse((await neo({ name: 'neo.todo.read', input: { todoId: 'lane' } })).content[0].text);
+  assert.equal(read.todo.report, 'Merged 2 PRs; coverage went from 60% to 62%.');
   assert.equal(done.inputs.length, 3);
-  console.log('PASS: asked on check, unsent blocked then re-asked, continue on items, done on []; questions=3');
+  console.log('PASS: asked on check, unsent blocked then re-asked, continue on items, done on [] with the result kept; questions=3');
 } catch (error) {
   observed.push({ error: String(error) });
   throw error;

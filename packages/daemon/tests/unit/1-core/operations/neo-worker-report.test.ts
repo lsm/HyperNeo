@@ -1597,7 +1597,9 @@ test("a done report's remaining lands on the named todo only from that todo's do
       text: 'All done',
       remaining: { todoId: 'todo', items: [] },
     });
-    expect(remaining('todo')).toMatchObject({ report: { session: 'worker', items: [] } });
+    expect(remaining('todo')).toMatchObject({
+      report: { session: 'worker', items: [], text: 'All done' },
+    });
   } finally {
     service.dispose();
     db.close();

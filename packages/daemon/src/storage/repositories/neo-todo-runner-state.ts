@@ -160,8 +160,10 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
       now: number,
       judgement: NeoTodoJudgement,
       { reason }: ReturnType<typeof neoPlanCompletion>,
-      folder: NeoWorkerFolder | null
+      folder: NeoWorkerFolder | null,
+      byDoer: NeoDoerDecision
     ) => {
+      const report = byDoer.kind === 'done' && byDoer.report ? { report: byDoer.report } : {};
       return reason
         ? store.commitState(
             id,
@@ -169,9 +171,9 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
             now,
             { state: 'no_opinion' }
           )
-        : store.commitState(id, change, now, judgement, true, folder);
+        : store.commitState(id, { ...change, ...report }, now, judgement, true, folder);
     },
-    ['store', 'id', 'change', 'now', 'judgement', 'planCompletion', 'folder'],
+    ['store', 'id', 'change', 'now', 'judgement', 'planCompletion', 'folder', 'byDoer'],
     'outcome'
   )
   .end('outcome') as (

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Session } from '@hyperneo/shared';
 import {
   createNeoGoalRounds,
+  renderNeoGoalSteps,
   type NeoGoalPlan,
 } from '../../../../src/lib/neo/attention/goal-round.ts';
 import { NEO_CHILD_LIMIT } from '../../../../src/lib/neo/child-session.ts';
@@ -22,6 +23,46 @@ const item = (id: string): NeoGoalPlan => ({
   } as unknown as NeoGoalPlan['plan'],
 });
 
+const step = (id: string, finishedAt: number, report: string | null) => ({
+  id,
+  title: `Step ${id}`,
+  state: 'done' as const,
+  report,
+  evidence: null,
+  finishedAt,
+});
+
+describe('renderNeoGoalSteps', () => {
+  test('lists finished steps oldest first with their results', () => {
+    const text = renderNeoGoalSteps([
+      step('b', 2, 'Coverage 62%'),
+      step('a', 1, 'Coverage 60%'),
+      { ...step('c', 3, null), evidence: 'PR merged' },
+      step('d', 4, null),
+      { ...step('open', 5, 'Halfway'), state: 'doing' },
+      { ...step('e', 6, 'Halfway'), evidence: 'Neo saw it live' },
+    ]);
+    expect(text.split('\n')).toEqual([
+      '- Step a (a): Coverage 60%',
+      '- Step b (b): Coverage 62%',
+      '- Step c (c): Closed on: PR merged',
+      '- Step d (d): no result was saved; read the todo and its worker.',
+      '- Step e (e): Halfway',
+      '  Closed on: Neo saw it live',
+    ]);
+    expect(renderNeoGoalSteps([])).toBe('None yet.');
+  });
+
+  test('keeps the newest steps when there are too many', () => {
+    const many = Array.from({ length: 20 }, (_, at) => step(`s${at}`, at, 'x'.repeat(2000)));
+    const text = renderNeoGoalSteps(many);
+    expect(text).toMatch(/^13 earlier steps are not shown/);
+    expect(text).toContain('Step s19');
+    expect(text).not.toContain('Step s12 ');
+    expect(text.length).toBeLessThan(12_200);
+  });
+});
+
 describe('createNeoGoalRounds', () => {
   let created: CreateSessionParams[];
   let archived: string[];
@@ -31,6 +72,7 @@ describe('createNeoGoalRounds', () => {
   let failures: unknown[];
   const deps = {
     neo: () => neo,
+    steps: async (matterId: string) => [step(`${matterId}-1`, 1, `Result of ${matterId}`)],
     create: async (params: CreateSessionParams) => {
       created.push(params);
       return params.sessionId!;
@@ -78,7 +120,9 @@ describe('createNeoGoalRounds', () => {
     expect(sent[0].text).toMatch(
       /matter a, "Grow a"[\s\S]*100 users[\s\S]*memory\.search[\s\S]*all todos are finished/
     );
+    expect(sent[0].text).toContain('- Step a-1 (a-1): Result of a');
     expect(sent[0].text).not.toContain('Grow b');
+    expect(sent[0].text).not.toContain('Result of b');
     expect([goals.running('a'), goals.running('b'), goals.running('c')]).toEqual([
       true,
       true,

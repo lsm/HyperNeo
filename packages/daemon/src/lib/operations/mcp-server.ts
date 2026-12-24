@@ -60,6 +60,12 @@ const WorkerReport = z.strictObject({
     ),
   check: PlanCheckReportSchema.optional(),
   steps: PlanBreakdownSteps.optional(),
+  remaining: z
+    .array(z.string())
+    .optional()
+    .describe(
+      'With kind done, when asked what remains: what is still not done, or [] when all of it is. Put the result in text.'
+    ),
   copySteps: CopySteps.optional().describe(
     'IDs of completed copy steps marked on desktop actions.'
   ),
@@ -99,7 +105,8 @@ export function registerOperationMcpTools(
         ? WorkerReport.shape
         : WorkerReport.omit({ copySteps: true }).shape,
       async (args) => {
-        const { kind, text, question, check, steps, copySteps, harder } = WorkerReport.parse(args);
+        const { kind, text, question, check, steps, copySteps, harder, remaining } =
+          WorkerReport.parse(args);
         const target = await reportTarget?.();
         if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
           return {
@@ -116,6 +123,7 @@ export function registerOperationMcpTools(
             ...(harder ? { harder: target.todoId } : {}),
             ...(check ? { check } : {}),
             ...(steps ? { steps } : {}),
+            ...(remaining ? { remaining: { todoId: target.todoId, items: remaining } } : {}),
             ...(copySteps ? { copySteps } : {}),
             ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
           },

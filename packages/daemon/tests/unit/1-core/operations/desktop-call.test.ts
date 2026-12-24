@@ -1238,3 +1238,37 @@ scopedTest('unavailable planner and cancelled or ended tasks cannot offer hints'
   expect((await scopedForm().read()).content).toHaveLength(1);
   expect(requests.filter((r) => r.action === 'planForm')).toHaveLength(3);
 });
+
+test('a desktop worker says what remains of its own todo through report', async () => {
+  const sent: unknown[] = [];
+  const tools = new Map<string, (input: Record<string, unknown>) => Promise<unknown>>();
+  registerOperationMcpTools(
+    (name, _description, _schema, call) => tools.set(name, call as never),
+    createOperationRegistry([
+      defineOperation({
+        name: 'message.send',
+        description: 'send',
+        inputSchema: z.looseObject({}),
+        resultSchema: z.object({ kind: z.literal('accepted') }),
+        policy: { safetyClass: 'mutate', roles: ['direct_task_worker'] },
+        execute: async (input) => {
+          sent.push(input);
+          return { kind: 'accepted' as const };
+        },
+      }),
+    ]),
+    () => ({ sessionId: 'worker', role: 'direct_task_worker' }),
+    undefined,
+    'desktop',
+    () => ({ to: 'neo:owner', todoId: 'todo' })
+  );
+  await tools.get('report')!({ kind: 'done', text: 'Signed in', remaining: [] });
+  expect(sent).toEqual([
+    {
+      to: 'neo:owner',
+      kind: 'done',
+      text: 'Signed in',
+      remaining: { todoId: 'todo', items: [] },
+    },
+  ]);
+});

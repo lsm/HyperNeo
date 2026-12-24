@@ -285,15 +285,22 @@ describe('Writer-backed todo operation activation', () => {
     await gateway.run(neoPlanCheckWrites, { method: 'recordAsked', args: ['first', asked] });
     await gateway.run(neoPlanCheckWrites, {
       method: 'recordRemaining',
-      args: ['first', { at: 6, session: 'worker', items: [] }],
+      args: ['first', { at: 6, session: 'worker', items: [], text: 'Merged 3 PRs' }],
     });
     expect(
       await call('neo.todo.edit', { todoId: 'first', done: 'met', evidence: 'All PRs merged' })
-    ).toMatchObject({ ok: true, todo: { state: 'done' } });
+    ).toMatchObject({ ok: true, todo: { state: 'done', report: 'Merged 3 PRs' } });
   });
 
-  test('done overrides a doer that has not answered', async () => {
+  test('done needs a result: the doer is asked unless a reason gives it', async () => {
     new NeoTodoSessionRepository(db).claimWorker({ adapter: 'hyperneo', id: 'worker' }, 'first');
+    expect(await call('neo.todo.done', { todoId: 'first' })).toMatchObject({
+      ok: false,
+      reason: expect.stringMatching(/^remaining_unreported:/),
+    });
+    expect(store.getTodo('first')?.state).not.toBe('done');
+    expect(askedDoers).toEqual(['first']);
+    askedDoers.length = 0;
     expect(
       await call('neo.todo.done', { todoId: 'first', reason: 'Verified merged' })
     ).toMatchObject({ ok: true, todo: { state: 'done' } });

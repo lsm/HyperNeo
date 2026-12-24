@@ -57,7 +57,7 @@ export function createNeoStepSweep(
     goalRounds: {
       running: (id) => goals.running.has(id),
       start: async (item, commit) => {
-        const plan = briefNeoGoalRound(item);
+        const plan = briefNeoGoalRound(item, store.listTodos(item.goal.id));
         if (await commit(sessionId, plan))
           goals.rounds.push({ goalId: item.goal.id, text: plan.message?.text ?? '' });
       },
