@@ -14,9 +14,15 @@ import {
 import { createGoogleTokenAccess } from './token-access.ts';
 
 type Client = { clientId: string; clientSecret?: string };
-type ConnectInput = Partial<Client> & { connectionId?: string };
-type Login = { authorizeUrl: string; result: Promise<LoginOutcome>; cancel: () => void };
-export type StartLogin = (client: Client) => Promise<Login>;
+type ConnectInput = Partial<Client> & { connectionId?: string; callbackPort?: number };
+type CompleteInput = { loginId: string } & ({ code: string; state: string } | { cancelled: true });
+type Login = {
+  authorizeUrl: string;
+  result: Promise<LoginOutcome>;
+  cancel: () => void;
+  redeem: (input: { code: string; state: string }) => Promise<LoginOutcome | null>;
+};
+export type StartLogin = (client: Client, callbackPort?: number) => Promise<Login>;
 type Outcome = LoginOutcome;
 type Flow = {
   id: string;
@@ -24,6 +30,7 @@ type Flow = {
   accountId?: string;
   client: Client;
   login?: Login;
+  settled?: Promise<void>;
   cancelled: boolean;
   deniedAccounts: Set<string>;
   view: View;
@@ -188,7 +195,7 @@ export function createConnectionLifecycle(deps: {
       view: { state: 'pending', loginId: id },
     };
     current = flow;
-    void login.result
+    flow.settled = login.result
       .then((outcome) =>
         serial(() =>
           completeLogin(
@@ -234,7 +241,17 @@ export function createConnectionLifecycle(deps: {
     }
     return trackConnection(account, client, login);
   };
+  const complete = async (input: CompleteInput): Promise<View> => {
+    const flow = current;
+    if (!flow || flow.id !== input.loginId) return { state: 'missing' };
+    if ('cancelled' in input) flow.login?.cancel();
+    else if (flow.login && !(await flow.login.redeem(input)))
+      return { state: 'failed', reason: 'callback_refused' };
+    await flow.settled;
+    return flow.view;
+  };
   return {
+    complete,
     token: access.token,
     http,
     connect: (input: ConnectInput) => serial(() => startConnection(input)),
@@ -242,9 +259,9 @@ export function createConnectionLifecycle(deps: {
       closed: deps.closed,
       read: deps.read,
       readClient: async (account: ConnectionStatus) => (await deps.vault.read(account))?.client,
-      startLogin: async (client: Client) => {
+      startLogin: async (client: Client, callbackPort?: number) => {
         cancel();
-        const login = await deps.startLogin(client);
+        const login = await deps.startLogin(client, callbackPort);
         const closed = deps.closed.aborted;
         if (closed) login.cancel();
         return { login, closed };
@@ -323,14 +340,20 @@ export function createGoogleConnectOperation(
       async (
         input: ConnectInput,
         account: ConnectionStatus | null,
+        records: ConnectionStatus[],
         googleConnect: GoogleConnect
-      ) =>
-        input.clientId
-          ? { clientId: input.clientId, clientSecret: input.clientSecret }
-          : account
-            ? ((await googleConnect.readClient(account)) ?? null)
-            : null,
-      ['input', 'account', 'googleConnect'],
+      ) => {
+        if (input.clientId) return { clientId: input.clientId, clientSecret: input.clientSecret };
+        const saved = account
+          ? [account]
+          : records.filter((record) => record.health !== 'disconnected');
+        for (const record of saved) {
+          const client = await googleConnect.readClient(record);
+          if (client) return client;
+        }
+        return null;
+      },
+      ['input', 'account', 'records', 'googleConnect'],
       'candidate'
     )
     .pipe(
@@ -343,8 +366,9 @@ export function createGoogleConnectOperation(
     )
     .pipe((client: Client) => client, 'outcome', 'client')
     .pipe(
-      (client: Client, googleConnect: GoogleConnect) => googleConnect.startLogin(client),
-      ['client', 'googleConnect'],
+      (client: Client, input: ConnectInput, googleConnect: GoogleConnect) =>
+        googleConnect.startLogin(client, input.callbackPort),
+      ['client', 'input', 'googleConnect'],
       'started'
     )
     .pipe(
@@ -372,15 +396,18 @@ export function createGoogleConnectOperation(
   return defineOperation({
     name: 'connections.google.connect',
     description:
-      'Connect Google or reconnect the named account. Returns a one-use consent URL, never credentials.',
+      'Connect a Google account or reconnect the named one, reusing saved client details when clientId is omitted. Returns a one-use consent URL, never credentials. A phone passes callbackPort, its own 127.0.0.1 port that receives /oauth/google/callback, then calls connections.google.complete.',
     policy: { safetyClass: 'human_only', caller: 'local_user' },
     inputSchema: googleClient
       .partial()
-      .extend({ connectionId: z.string().min(1).max(200).optional() })
+      .extend({
+        connectionId: z.string().min(1).max(200).optional(),
+        callbackPort: z.number().int().min(1024).max(65535).optional(),
+      })
       .strict()
       .refine(
-        (input) => input.clientId || (input.connectionId && !input.clientSecret),
-        'Provide clientId, or connectionId to reuse saved client details.'
+        (input) => input.clientId || !input.clientSecret,
+        'Provide clientId with clientSecret, or neither to reuse saved client details.'
       ),
     resultSchema: googleConnectionAttempt,
     execute: (input) => startConnectionPipeline(input),

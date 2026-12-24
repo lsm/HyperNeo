@@ -93,6 +93,6 @@ try {
     } finally { server?.stop(true); await app.cleanup(); stops++; }
   }
 } finally { fake.stop(true); }
-assert.equal(exchanges, 4); assert.equal(starts, stops);
+assert.equal(exchanges, 5); assert.equal(starts, stops);
 writeFileSync(join(run, 'evidence/google-settings-runtime.json'), JSON.stringify({ surface: 'isolated daemon and headless browser, synthetic Google OAuth with real PKCE/OIDC validation', starts, stops, exchanges, resourcesClosed: true }, null, 2));
 console.log('PASS: real Connections settings, consent, account mismatch, reconnect, restart persistence and disconnect; resources closed');

@@ -15,11 +15,12 @@ type Client = Parameters<typeof exchangeGoogleCode>[4];
 
 export async function startGoogleLogin(
   client: Client,
-  options: { fetchImpl?: typeof fetch; timeoutMs?: number } = {}
+  options: { fetchImpl?: typeof fetch; timeoutMs?: number; callbackPort?: number } = {}
 ) {
   if (!client.clientId.trim()) throw new Error('Google Desktop client ID is required');
   return startLoopbackLogin({
     timeoutMs: options.timeoutMs,
+    callbackPort: options.callbackPort,
     redirect: (port) => `http://127.0.0.1:${port}/oauth/google/callback`,
     exchange: (code, verifier, redirectUri, nonce, signal) =>
       exchangeGoogleCode(
@@ -39,7 +40,7 @@ export async function startGoogleLogin(
         redirect_uri: redirectUri,
         scope: SCOPES.join(' '),
         access_type: 'offline',
-        prompt: 'consent',
+        prompt: 'select_account consent',
         code_challenge: challenge,
         code_challenge_method: 'S256',
         state,

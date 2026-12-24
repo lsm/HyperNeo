@@ -5841,8 +5841,123 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "loginId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "state": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "loginId",
+              "code",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "cancelled": {
+                "const": true,
+                "type": "boolean"
+              },
+              "loginId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "loginId",
+              "cancelled"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "name": "connections.google.complete",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "authorizeUrl": {
+            "format": "uri",
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "complete",
+              "failed",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "storage": {
+            "additionalProperties": false,
+            "properties": {
+              "backend": {
+                "enum": [
+                  "keychain",
+                  "keychain-unavailable",
+                  "keychain-fallback",
+                  "database"
+                ],
+                "type": "string"
+              },
+              "keychainAvailable": {
+                "type": "boolean"
+              },
+              "warning": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "backend",
+              "keychainAvailable"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "callbackPort": {
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
           "clientId": {
             "maxLength": 500,
             "minLength": 1,
@@ -20003,6 +20118,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "connectLink": {
+                "type": "string"
+              },
               "connections": {
                 "items": {
                   "additionalProperties": false,
@@ -20046,7 +20164,8 @@
               }
             },
             "required": [
-              "connections"
+              "connections",
+              "connectLink"
             ],
             "type": "object"
           }
