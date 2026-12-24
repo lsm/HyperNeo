@@ -3176,12 +3176,16 @@ if CommandLine.arguments.count == 2 {
             focus(row)
             result = send('press_key', {'key': 'Return'})
             self.assertTrue(result['dispatched'], (row, result))
+        self.assertTrue(send('type_text', {'text': 'https://example.com\n'})['dispatched'])
+        for args in ({'text': 'javascript:pay()\n'}, {'text': 'one\ntwo\n'}, {'text': 'a@example.com\n', 'x': 900, 'y': 520}):
+            result = send('type_text', args)
+            self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
         approved = [('click', {'x': 400, 'y': 230}, 'send'), ('press_key', explicit_return, 'step')]
         for tool, args, kind in approved:
             self.assertEqual(send(tool, args, approvedCard='test-approval')['reason'], 'action_needs_card')
             result = send(tool, args, approvedCard='test-approval', cardKind=kind)
             self.assertTrue(result['dispatched'], result)
-        print('sensitive_inputs_refused=16 ordinary_inputs_dispatched=5 approved_inputs_dispatched=2')
+        print('sensitive_inputs_refused=19 ordinary_inputs_dispatched=6 approved_inputs_dispatched=2')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()

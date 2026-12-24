@@ -37,7 +37,7 @@ python3 packages/desktop/tests/worker-drivers.py \
   WorkerDrivers.test_sensitive_input_needs_a_card
 ```
 
-Expect `sensitive_inputs_refused=16 ordinary_inputs_dispatched=5
+Expect `sensitive_inputs_refused=19 ordinary_inputs_dispatched=6
 approved_inputs_dispatched=2`.
 
 For the `unclear` card in the browser, see [the payment card](desktop-payment-card.md).
