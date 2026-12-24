@@ -9,6 +9,7 @@ VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh "$EVIDENCE" \
 ```
 
 Two phones link through the relay with the pinned SDK. The desktop cancels one
-pairing ticket and denies the other. Both phones stay admitted at first, so they
-can read the outcome. Within about two minutes the relay refuses both, and the
-daemon holds no link and no queued revocation.
+pairing ticket and denies the other. The denied phone reads `denied` from
+`/pair2/status` over the tunnel. The relay refuses the cancelled phone within
+about a minute and the denied phone within about two, and the daemon holds no
+link and no queued revocation.

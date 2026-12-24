@@ -13,7 +13,7 @@ import { Logger } from '../logger.ts';
 import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { type RelayEndpointOptions, startRelayEndpoint } from './relay-endpoint.ts';
 import { createRelayTunnel, type RelayFlow, type RelayTunnelHandlers } from './relay-phone.ts';
-import { createRelayRevoker, ENDED_PAIR_GRACE_MS } from './relay-revocations.ts';
+import { createRelayRevoker, DENIED_PAIR_GRACE_MS } from './relay-revocations.ts';
 
 const log = new Logger('relay-pairs');
 const WINDOW_BYTES = 4 * 1024 * 1024;
@@ -302,7 +302,7 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
   });
   const retiring = setInterval(() => {
     if (routes) void revokePeers();
-  }, ENDED_PAIR_GRACE_MS);
+  }, DENIED_PAIR_GRACE_MS);
   retiring.unref();
 
   return {

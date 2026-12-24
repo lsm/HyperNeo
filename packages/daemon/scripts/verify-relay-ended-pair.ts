@@ -6,6 +6,7 @@ import { createDaemonApp } from '../src/app.ts';
 import { getConfig } from '../src/config.ts';
 import { readLocalCredential } from '../src/lib/pairing/local-credential.ts';
 import { seedNodeList, useRelayStack } from './relay-v1-stack.ts';
+import { connectProofPhone } from './verify-relay-phone.ts';
 import { verifyRelayRedemption } from './verify-relay-redemption.ts';
 
 const [entry, directory] = process.argv.slice(2);
@@ -51,21 +52,14 @@ try {
   const db = app.db.getDatabase();
   const count = (table: string) =>
     (db.prepare(`SELECT count(*) AS n FROM ${table}`).get() as { n: number }).n;
-  for (const end of ['cancel', 'deny']) {
+  const link = async () => {
     const ticket = await pair('request?relayOnly=1', {});
     const phone = await verifyRelayRedemption(stack, run, ticket.relay);
     phones.push(phone);
     await phone.paired;
-    await pair(end, { requestId: ticket.requestId });
-  }
-  const ended = Date.now();
-  assert.equal(count('relay_qr_joins'), 2);
-  for (const phone of phones) {
-    await phone.renew();
-    assert.notEqual(phone.status().state, 'offline', 'the phone can still read the outcome');
-  }
-  process.stdout.write('Links 2 s after cancel and deny: 2. Phones still admitted: 2.\n');
-  for (const phone of phones) {
+    return { requestId: ticket.requestId as string, phone };
+  };
+  const revoked = async (phone: (typeof phones)[number]) => {
     while (phone.status().state !== 'offline') {
       await delay(2000, undefined, { signal });
       await phone.renew();
@@ -74,13 +68,26 @@ try {
       state: 'offline',
       lastError: 'The Relay endpoint was revoked.',
     });
-  }
+  };
+  const cancelled = await link();
+  const denied = await link();
+  const ended = Date.now();
+  const seconds = () => Math.round((Date.now() - ended) / 1000);
+  await pair('cancel', { requestId: cancelled.requestId });
+  await pair('deny', { requestId: denied.requestId });
+  const tunnel = await connectProofPhone(denied.phone);
+  const status = await tunnel.http('GET', `/pair2/status?requestId=${denied.requestId}`);
+  assert.equal(status.status, 200);
+  assert.equal(status.json().state, 'denied');
+  tunnel.close();
+  process.stdout.write('The denied phone read its outcome over the relay: denied.\n');
+  await revoked(cancelled.phone);
+  process.stdout.write(`Cancelled phone revoked by the relay after ${seconds()} s.\n`);
+  await revoked(denied.phone);
+  process.stdout.write(`Denied phone revoked by the relay after ${seconds()} s.\n`);
   while (count('relay_revocations')) await delay(100, undefined, { signal });
   assert.equal(count('relay_qr_joins'), 0);
-  const seconds = Math.round((Date.now() - ended) / 1000);
-  process.stdout.write(
-    `Revoked by the relay: 2 of 2 after ${seconds} s. Links: 0. Queued revocations: 0.\n`
-  );
+  process.stdout.write('Links: 0. Queued revocations: 0.\n');
 } finally {
   for (const phone of phones) phone.close();
   await app?.cleanup();
