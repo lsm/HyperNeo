@@ -100,7 +100,7 @@ export interface ArchiveSessionResponse {
   commitStatus?: WorktreeCommitStatus;
   commitsRemoved?: number;
   worktree?: NonNullable<SessionMetadata['worktreeCleanup']>;
-  reason?: 'has_clones' | 'owns_goals' | 'agent_primary_session';
+  reason?: 'has_clones' | 'agent_primary_session';
   clones?: CloneSummary[];
   agentName?: string;
 }
@@ -110,7 +110,7 @@ export type UnarchiveSessionResponse =
 
 export interface DeleteSessionResponse {
   success: boolean;
-  reason?: 'has_clones' | 'owns_goals' | 'agent_primary_session';
+  reason?: 'has_clones' | 'agent_primary_session';
   clones?: CloneSummary[];
   agentName?: string;
 }
