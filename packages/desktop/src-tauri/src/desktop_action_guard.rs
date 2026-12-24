@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{chooses, gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
+    commitment::{arrow_browses, gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -692,8 +692,9 @@ pub(super) async fn site(
     }
     let body = read(channel, lookup, by).await?;
     let tree = &body["structuredContent"];
-    if body["isError"] == true || !complete(tree) {
-        return if moving.is_some() { Ok(()) } else { Err(SITE) };
+    let whole = body["isError"] != true && complete(tree);
+    if !whole && moving.is_none() {
+        return Err(SITE);
     }
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let at = |x: &str, y: &str| {
@@ -713,10 +714,10 @@ pub(super) async fn site(
     } else {
         vec![rows.iter().find(|row| row["focused"] == true)]
     };
-    if moving.is_some() && !targets.iter().flatten().any(|row| chooses(row)) {
+    if moving.is_some() && arrow_browses(tree, targets[0], whole) {
         return Ok(());
     }
-    if site_allowed(tree, &targets, sites, press) {
+    if whole && site_allowed(tree, &targets, sites, press) {
         return Ok(());
     }
     Err(if keyed && targets == [None] { FOCUS } else { SITE })

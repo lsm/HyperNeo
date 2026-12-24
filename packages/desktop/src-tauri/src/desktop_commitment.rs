@@ -456,9 +456,20 @@ pub(super) fn https_origin(address: &str) -> Option<String> {
         .map(|url| url.origin().ascii_serialization())
 }
 
-/// A control in a page whose value a press or an arrow key changes.
-pub(super) fn chooses(row: &Value) -> bool {
+/// A control in a page whose value a press changes.
+fn chooses(row: &Value) -> bool {
     row["in_web_content"] == true && (has(row, CHOICES) || has(row, ADJUSTERS))
+}
+
+/// An arrow key that changes no value in a page. Without a focused row, any control in the page
+/// that arrows can change may have the focus, and a partial read may leave one out.
+pub(super) fn arrow_browses(read: &Value, focused: Option<&Value>, whole: bool) -> bool {
+    let steps =
+        |row: &Value| chooses(row) || (row["in_web_content"] == true && has(row, "AXComboBox"));
+    match focused {
+        Some(row) => !steps(row),
+        None => whole && !rows(read).iter().any(|row| steps(row)),
+    }
 }
 
 /// A press that only looks around: the control holds no value to change, and none of its names
@@ -1151,6 +1162,16 @@ mod tests {
         }
         let unread = json!({"role": "AXButton", "label": "Next", "in_web_content": true, "walk_order": 1});
         assert!(!press(&unread), "a frame without an origin");
+        for role in ["AXComboBox", "AXPopUpButton", "AXSlider", "AXRadioButton"] {
+            let row = other(role, "State");
+            let shown = json!({"elements": [row]});
+            assert!(!arrow_browses(&shown, Some(&row), true), "{role}");
+            assert!(!arrow_browses(&shown, None, true), "{role} may have the focus");
+        }
+        let link = other("AXLink", "Next");
+        let shown = json!({"elements": [link]});
+        assert!(arrow_browses(&shown, None, true) && arrow_browses(&shown, Some(&link), false));
+        assert!(!arrow_browses(&shown, None, false), "a partial read");
         let field = other("AXTextField", "Name");
         assert!(!site_allowed(&page(&[field.clone()]), &[Some(&field)], &sites, false));
         let split = [Some(&field), None];

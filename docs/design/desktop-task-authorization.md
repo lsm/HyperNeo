@@ -289,12 +289,14 @@ not affected.
   window's address. An embedded payment or sign-in frame therefore counts as its own site.
 - Any site may be looked at: arrow keys, Tab, Escape, page keys, and a click on a control whose
   name does not submit or commit. A checkbox, radio button, dropdown or slider holds a value, so
-  a click or arrow key on one counts as filling in. The danger is a page that talks the worker into giving
-  something away, and that takes filling in or submitting. Those, and any click in a frame whose
+  a click or arrow key on one counts as filling in, and so does an arrow key in a combo box. The
+  danger is a page that talks the worker into giving something away, and that takes filling in or
+  submitting. Those, and any click in a frame whose
   origin cannot be read, need a listed origin and otherwise return `site_not_approved`.
 - macOS often does not say which control has focus in a background window. Typed text then goes
-  when every page and frame in the window is listed. Otherwise it returns `focus_unknown`, and
-  the worker names the field.
+  when every page and frame in the window is listed, and an arrow key also when the whole window
+  was read and holds no control it could change. Otherwise it returns `focus_unknown`, and the
+  worker names the field.
 - A payment card names its own origin, so it also allows that one press on an unlisted site. It
   does not add the site to the task.
 - A card form often sits in a payment company's frame, and 1Password needs the field focused.

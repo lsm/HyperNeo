@@ -96,6 +96,27 @@ writeFileSync(
 await act('a dropdown on another site', 'click', { element_token: 's00000001:1' }, taskGrant, false);
 await act('an arrow key on that dropdown', 'press_key', { key: 'down' }, taskGrant, false);
 await act('Tab away from it', 'press_key', { key: 'tab' }, taskGrant, true);
+const unlisted = (role: string, focused: boolean, partial = false) =>
+  writeFileSync(
+    join(workDir, 'site-page'),
+    JSON.stringify({
+      screenshot_frame_valid: true,
+      observations: [],
+      truncated: partial,
+      elements: [
+        row(1, 'AXWebArea', '', 'https://other.example', { x: 0, y: 0, w: 800, h: 600 }),
+        row(2, role, 'State', 'https://other.example', choice, { focused }),
+      ],
+    })
+  );
+unlisted('AXComboBox', true);
+await act('an arrow key on a combo box there', 'press_key', { key: 'down' }, taskGrant, false);
+unlisted('AXPopUpButton', false);
+await act('an arrow key, focus unknown, with a dropdown', 'press_key', { key: 'down' }, taskGrant, false, 'focus_unknown');
+unlisted('AXLink', false);
+await act('an arrow key, focus unknown, nothing to choose', 'press_key', { key: 'down' }, taskGrant, true);
+unlisted('AXLink', false, true);
+await act('an arrow key, focus unknown, page partly read', 'press_key', { key: 'down' }, taskGrant, false, 'focus_unknown');
 unfocused('https://example.org');
 await act('typing with an unknown focus, all listed', 'type_text', { text: 'hello' }, taskGrant, true);
 unfocused('https://example.org', 'https://ads.example');
