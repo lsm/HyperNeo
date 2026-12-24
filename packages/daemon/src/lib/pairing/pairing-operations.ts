@@ -7,6 +7,7 @@ import type {
 import { isLocalUser } from '../operations/caller.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { RelaySignInRequired } from '../relay/relay-account.ts';
+import { reachesThisDaemon } from './daemon-reach.ts';
 import type { PairWaits } from './pair-waits.ts';
 import type { PairingLimiter } from './pairing-limiter.ts';
 import { createDeviceRevoker } from './revoke-device.ts';
@@ -26,6 +27,7 @@ export interface PairingOperationDeps {
   readonly revoked: (deviceId: string) => void;
   readonly waits: PairWaits;
   readonly relayInvitation?: RelayInvitationIssuer;
+  readonly reachesAddress?: (address: string) => Promise<boolean>;
 }
 
 export const ALLOW_NEEDS_PAIRED_HUMAN =
@@ -122,6 +124,7 @@ export function createDevicePairingOperations({
   revoked,
   waits,
   relayInvitation,
+  reachesAddress = reachesThisDaemon,
 }: PairingOperationDeps) {
   const revoke = createDeviceRevoker(pairing, now, revoked);
   const isPairedHuman = (caller: OperationCaller) =>
@@ -167,6 +170,14 @@ export function createDevicePairingOperations({
       return reason ? { ok: false, reason } : { ok: true };
     };
 
+  const keepReachableAddress = async (input: CreateCodeInput): Promise<Gate<CreateCodeInput>> => {
+    if (input.qr !== 'combined' || (await reachesAddress(input.address ?? ''))) {
+      return { value: input };
+    }
+    if (!relayInvitation) return { reason: relayUnavailable };
+    return { value: { ...input, qr: 'relay-only', address: undefined } };
+  };
+
   const createCode = async (input: CreateCodeInput, caller: OperationCaller) => {
     const repo = pairing();
     const created = await repo.createCodeAsync({
@@ -185,7 +196,7 @@ export function createDevicePairingOperations({
     if (!created.ok || !input.qr) return created;
     try {
       const relay = await relayInvitation?.({ codeId: created.codeId });
-      if (relay) return { ...created, relay };
+      if (relay) return { ...created, ...(input.address && { address: input.address }), relay };
     } catch (error) {
       if (input.qr === 'relay-only' && error instanceof RelaySignInRequired) {
         return {
@@ -194,7 +205,7 @@ export function createDevicePairingOperations({
         };
       }
     }
-    return input.qr === 'relay-only' ? relayUnavailable : created;
+    return input.qr === 'relay-only' ? relayUnavailable : { ...created, address: input.address };
   };
   const create = (superpipe({})('device.pair.create') as PipelineAPI)
     .input(['input', 'caller'])
@@ -204,6 +215,7 @@ export function createDevicePairingOperations({
       'created',
       'result:created'
     )
+    .pipe(keepReachableAddress, 'created', 'result:created')
     .pipe(createCode, ['created', 'caller'], 'created')
     .endAsync('created') as Run<ReturnType<typeof createCode>>;
 
@@ -383,6 +395,7 @@ export function createDevicePairingOperations({
           expiresAt: z.number(),
           approval: z.enum(['approved', 'pending']),
           relay: RelayQrFieldsSchema.optional(),
+          address: z.string().optional(),
         }),
         Refused,
       ]),
