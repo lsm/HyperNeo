@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Logger } from '../../../../daemon/src/lib/logger.ts';
-import { getPresetAgentTemplates } from '../../../../daemon/src/lib/agents/seed-agents.ts';
+import { getPresetAgentTemplates } from '../../agents/seed-agents.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 
 const log = new Logger('migration-229');

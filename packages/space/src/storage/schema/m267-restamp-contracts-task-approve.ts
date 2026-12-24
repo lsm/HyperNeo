@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { getPresetAgentTemplates } from '../../../../daemon/src/lib/agents/seed-agents.ts';
+import { getPresetAgentTemplates } from '../../agents/seed-agents.ts';
 import { MIGRATED_AGENT_TEMPLATE_KEY_PREFIX } from '../../agents/template-synthesis.ts';
 import { Logger } from '../../../../daemon/src/lib/logger.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';

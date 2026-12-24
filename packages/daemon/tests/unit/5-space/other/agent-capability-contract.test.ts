@@ -5,8 +5,8 @@ import {
   createCustomAgentInit,
   resolveAgentInit,
 } from '../../../../../space/src/agents/custom-agent';
-import { PRESET_AGENT_TOOLS } from '../../../../src/lib/agents/seed-agents';
-import { deriveWorkerDisallowedTools } from '../../../../src/lib/agents/tool-policy';
+import { PRESET_AGENT_TOOLS } from '../../../../../space/src/agents/seed-agents';
+import { deriveWorkerDisallowedTools } from '../../../../src/lib/tools/tool-policy';
 
 describe('deriveWorkerDisallowedTools — shared tool-policy resolver', () => {
   test('empty / null / undefined profile is permissive: no built-ins denied', () => {

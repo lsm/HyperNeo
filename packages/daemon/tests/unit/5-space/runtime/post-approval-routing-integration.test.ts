@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import type { SpaceTask, SpaceWorkflow } from '@hyperneo/shared';
-import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents.ts';
+import { getPresetAgentTemplates } from '../../../../../space/src/agents/seed-agents.ts';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';

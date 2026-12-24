@@ -21,7 +21,7 @@ import {
   getLongHorizonAgentTemplate,
   getLongHorizonAgentTemplates,
   getBuiltInSpaceAgentTemplates,
-} from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+} from './long-horizon-templates.ts';
 import { deriveAgentTemplate } from './template-derivation.ts';
 import { validateAgentModel as validateLongHorizonModel } from './agent-validation.ts';
 import {

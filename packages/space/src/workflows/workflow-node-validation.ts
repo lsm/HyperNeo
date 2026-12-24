@@ -1,6 +1,6 @@
 import type { WorkflowNodeInput } from '@hyperneo/shared';
 import type { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
-import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { getLongHorizonAgentTemplate } from '../agents/long-horizon-templates.ts';
 import { validateGlobPattern } from '../../../daemon/src/lib/external-events/topic-validator.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {

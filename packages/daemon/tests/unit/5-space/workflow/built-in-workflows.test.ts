@@ -15,8 +15,8 @@ import {
   getLongHorizonAgentTemplate,
   WORKER_TEMPLATE_KEY_PREFIX,
   workerTemplateKey,
-} from '../../../../src/lib/agents/long-horizon-templates.ts';
-import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents.ts';
+} from '../../../../../space/src/agents/long-horizon-templates.ts';
+import { getPresetAgentTemplates } from '../../../../../space/src/agents/seed-agents.ts';
 import {
   exportWorkflow,
   validateExportedWorkflow,

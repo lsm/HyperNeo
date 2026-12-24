@@ -8,7 +8,7 @@ import {
   LONG_HORIZON_OWNER_REVIEW_CONTRACT,
   LONG_HORIZON_SCHEDULING_GUARDRAIL,
 } from '../agents/long-horizon-tools.ts';
-import { deriveWorkerDisallowedTools } from '../../../daemon/src/lib/agents/tool-policy.ts';
+import { deriveWorkerDisallowedTools } from '../../../daemon/src/lib/tools/tool-policy.ts';
 
 const LONG_TERM_AGENT_SESSION_FEATURES = {
   rewind: false,

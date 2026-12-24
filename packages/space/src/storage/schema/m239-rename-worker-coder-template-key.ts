@@ -1,6 +1,6 @@
 import { asRecord } from '../../../../daemon/src/lib/record.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
-import { getLongHorizonAgentTemplate } from '../../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { getLongHorizonAgentTemplate } from '../../agents/long-horizon-templates.ts';
 import { RELOCATED_FROM_LABEL_PREFIX } from '../../agents/template-lifecycle.ts';
 import {
   computeDefinitionVersion,

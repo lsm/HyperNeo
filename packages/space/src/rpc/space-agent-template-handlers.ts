@@ -4,7 +4,7 @@ import type {
   UpdateSpaceAgentTemplateParams,
 } from '@hyperneo/shared';
 import { isReservedAgentHandle } from '../messaging/agent-handle.ts';
-import { getLongHorizonAgentTemplates } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+import { getLongHorizonAgentTemplates } from '../agents/long-horizon-templates.ts';
 import type { SpaceAgentTemplateManager } from '../agents/template-manager.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 

@@ -12,7 +12,7 @@ import type { SpaceAgentResult } from './validation.ts';
 import {
   getBuiltInSpaceAgentTemplates,
   getLongHorizonAgentTemplates,
-} from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
+} from './long-horizon-templates.ts';
 import type { TemplateInstanceScan } from './template-pipelines.ts';
 import {
   runCreateTemplate,
