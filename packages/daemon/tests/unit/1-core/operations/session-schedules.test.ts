@@ -1,3 +1,4 @@
+import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
@@ -38,7 +39,7 @@ describe('session schedules', () => {
 
   const call = async (name: string, input: unknown, caller = neo) => {
     const outcome = await invokeOperation(
-      createOperationRegistry(createSessionScheduleOperations(scheduler)),
+      createOperationRegistry(createSessionScheduleOperations(scheduler, scheduleAdapters)),
       name,
       input,
       caller
@@ -59,6 +60,21 @@ describe('session schedules', () => {
     note: '  Check the report\rKeep details here  ',
     cadence: once(),
     ...patch,
+  });
+
+  test('creating refuses a target nothing can send to, here or on another machine', async () => {
+    for (const refused of [
+      { adapter: 'neo', id: 'root' },
+      { adapter: 'codex-desktop', id: 'thread', daemon: 'other' },
+    ])
+      expect(
+        await call('schedule.session.create', {
+          target: refused,
+          cadence: hourly,
+          note: 'Release check',
+        })
+      ).toEqual({ ok: false, reason: expect.stringContaining('cannot receive messages') });
+    expect(pending()).toEqual([]);
   });
 
   test('only the local human can create a scheduled Todo, and a retry opens one Matter', async () => {

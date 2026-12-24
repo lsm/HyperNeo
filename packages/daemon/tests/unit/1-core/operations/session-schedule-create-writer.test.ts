@@ -1,3 +1,4 @@
+import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
@@ -48,7 +49,7 @@ describe('ordinary session reminder writer', () => {
 
   const call = (draft: unknown = input, local = true) =>
     invokeOperation(
-      createOperationRegistry(createSessionScheduleOperations(scheduler)),
+      createOperationRegistry(createSessionScheduleOperations(scheduler, scheduleAdapters)),
       'schedule.session.create',
       draft,
       local ? { source: 'rpc', principal: 'local' } : { source: 'mcp', sessionId: 'worker' }

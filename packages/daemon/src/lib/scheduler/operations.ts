@@ -13,8 +13,14 @@ import type {
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
+import type { WorkAdaptersResultSchema } from '../drivers/work-operations.ts';
+import { invokeOperation } from '../operations/invoke.ts';
 import { isLocalUser } from '../operations/caller.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+  type OperationRegistryProvider,
+} from '../operations/registry.ts';
 import { MIN_EVERY_MS } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
@@ -187,7 +193,27 @@ export function requireScheduleStatus(
     : fail(`wrong_status: the schedule is ${schedule.status}, not ${status}.`);
 }
 
-export function createSessionScheduleOperations(scheduler: SessionScheduler) {
+type AdapterList = z.infer<typeof WorkAdaptersResultSchema>;
+
+function requireReceivingAdapter<T extends { target: SessionSchedule['target'] }>(
+  input: T,
+  listed: AdapterList
+): Gate<T> {
+  if (!listed.ok) return fail(`${listed.reason}: ${listed.detail}`);
+  const receiving = listed.value.flatMap(({ id, capabilities }) =>
+    capabilities.includes('send') ? [id] : []
+  );
+  return receiving.includes(input.target.adapter)
+    ? { value: input }
+    : fail(
+        `unknown_adapter: ${input.target.adapter} cannot receive messages ${input.target.daemon ? `on ${input.target.daemon}` : 'here'}. Adapters that can: ${receiving.join(', ')}.`
+      );
+}
+
+export function createSessionScheduleOperations(
+  scheduler: SessionScheduler,
+  operations: OperationRegistryProvider
+) {
   const byId = (pipeline: ReturnType<SuperPipeFactory>, status: SessionSchedule['status'] | null) =>
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
@@ -234,6 +260,21 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
       'input',
       'result:outcome'
     )
+    .pipe(
+      async ({ target: { daemon } }: z.infer<typeof Create>) => {
+        const listed = await invokeOperation(
+          operations(),
+          'work.adapters',
+          daemon ? { daemon } : {},
+          { source: 'internal', role: 'neo' }
+        );
+        if (listed.kind !== 'completed') throw new Error(listed.message);
+        return listed.value as AdapterList;
+      },
+      'outcome',
+      'listed'
+    )
+    .pipe(requireReceivingAdapter, ['outcome', 'listed'], 'result:outcome')
     .pipe(
       async (input: z.infer<typeof Create>, caller: OperationCaller) => ({
         ok: true as const,
@@ -575,7 +616,7 @@ export function createSessionScheduleOperations(scheduler: SessionScheduler) {
     defineOperation({
       name: 'schedule.session.create',
       description:
-        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron deliver at each due time and skip that time while the target is busy. once waits while the target is busy, delivers, then the schedule is done. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. The target is a work ref from work.find. Neo or the user only.',
+        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron deliver at each due time and skip that time while the target is busy. once waits while the target is busy, delivers, then the schedule is done. A schedule whose target is archived or gone ends, and Neo gets its note. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. The target is a work ref from work.find. Neo or the user only.',
       inputSchema: Create,
       resultSchema: ScheduleResult,
       policy: policy('mutate'),

@@ -1,3 +1,4 @@
+import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { createWorkActivityReadOperation } from '../../../../src/lib/drivers/work-activity';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
@@ -51,7 +52,9 @@ describe('createSessionScheduleOperations', () => {
   };
 
   test('direct reminders require their current local owner and overdue confirmation', async () => {
-    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const registry = createOperationRegistry(
+      createSessionScheduleOperations(scheduler, scheduleAdapters)
+    );
     const human: OperationCaller = { source: 'rpc', principal: 'local' };
     const root = { adapter: 'hyperneo', id: 'neo:root' };
     const at = Date.now() - 60000;
@@ -114,7 +117,9 @@ describe('createSessionScheduleOperations', () => {
   });
 
   test('a remote reminder retains the full delivery target on its activity mark', async () => {
-    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const registry = createOperationRegistry(
+      createSessionScheduleOperations(scheduler, scheduleAdapters)
+    );
     const remote = { ...target, daemon: 'remote' };
     const { cursor } = await read({});
     const { schedule } = await call(registry, 'schedule.session.create', {
@@ -134,7 +139,9 @@ describe('createSessionScheduleOperations', () => {
   });
 
   test('only local legacy reminders can infer the owner from their target', async () => {
-    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const registry = createOperationRegistry(
+      createSessionScheduleOperations(scheduler, scheduleAdapters)
+    );
     const local = { adapter: 'hyperneo', id: 'neo:root' };
     for (const [sourceKind, destination, createdBySession, expected] of [
       ['reminder', local, null, { ownerSessionId: local.id }],
@@ -175,7 +182,9 @@ describe('createSessionScheduleOperations', () => {
   });
 
   test('creating, pausing, resuming and deleting a schedule each mark it on the activity stream', async () => {
-    const registry = createOperationRegistry(createSessionScheduleOperations(scheduler));
+    const registry = createOperationRegistry(
+      createSessionScheduleOperations(scheduler, scheduleAdapters)
+    );
     let page = await read({});
     expect(page.markKinds).toEqual(['desktop', 'goal', 'schedule']);
     const changed = async (action: () => Promise<unknown>, scheduleId?: string) => {

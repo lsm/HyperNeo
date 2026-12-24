@@ -238,6 +238,7 @@ export interface RPCHandlerSetupResult<SpaceServices> {
   attendPollingConcern: (event: NeoAttentionEvent) => Promise<unknown>;
   attendSessionExternalEvent: (delivery: SessionEventDelivery) => Promise<boolean>;
   attendSessionAttention: AttendSessionAttention;
+  tellNeo: (key: string, text: string) => Promise<boolean>;
 }
 
 export async function setupRPCHandlers<SpaceServices = never>(
@@ -580,7 +581,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ),
     ...createNeoHomeOperations(neoService, neoHome),
     createNeoHomeGithubOperation(neoService, neoHome),
-    ...createSessionScheduleOperations(sessionScheduler),
+    ...createSessionScheduleOperations(sessionScheduler, () =>
+      deps.sessionManager.getOperationRegistry()
+    ),
     createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await neoService.attentionClone.recover();
@@ -696,6 +699,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       }
       return true;
     },
+    tellNeo: neoService.wakeNeo.bind(neoService),
     handlePeerMessage: createPeerMessageRoute(neoService),
     frontInference: createNeoFrontHandler(neoService),
     driverRefresh: () => refreshNeoDriverWork(neoService),

@@ -1,3 +1,4 @@
+import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { createTestSession } from '../../../helpers/database';
@@ -35,7 +36,7 @@ describe('one-shot reminder cadence', () => {
     clock.mockRestore();
     db.close();
   });
-  const operations = () => createSessionScheduleOperations(scheduler);
+  const operations = () => createSessionScheduleOperations(scheduler, scheduleAdapters);
   const create = async (at: number) => {
     const outcome = await invokeOperation(
       createOperationRegistry(operations()),

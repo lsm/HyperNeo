@@ -1,3 +1,4 @@
+import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DESKTOP_WORKER_TOOLS } from '../../../../src/lib/desktop/worker-profile';
 import { neoWorkerReply } from '../../../../src/lib/neo/driver-work';
@@ -53,7 +54,8 @@ describe('worker self-wake schedules', () => {
   });
   afterEach(() => db.close());
 
-  const registry = () => createOperationRegistry(createSessionScheduleOperations(scheduler));
+  const registry = () =>
+    createOperationRegistry(createSessionScheduleOperations(scheduler, scheduleAdapters));
   const call = async (name: string, input: unknown, caller: OperationCaller) => {
     const outcome = await invokeOperation(registry(), name, input, caller);
     return outcome.kind === 'completed' ? outcome.value : outcome;
