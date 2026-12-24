@@ -25,12 +25,15 @@ const workKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[]) => [
   ...packs.flatMap((pack) => pack.workKinds ?? []),
 ];
 
-export const neoImplementationKinds = (packs: readonly Pick<NeoPack, 'workKinds'>[] = []) =>
-  new Set(
-    workKinds(packs)
+export const neoImplementationKinds = (
+  packs: readonly Pick<NeoPack, 'workKinds' | 'changeChecks'>[] = []
+) =>
+  new Set([
+    ...workKinds(packs)
       .filter(({ implementsChange }) => implementsChange)
-      .map(({ id }) => id)
-  );
+      .map(({ id }) => id),
+    ...packs.flatMap((pack) => pack.changeChecks ?? []),
+  ]);
 
 export function neoTodoWorkRefusal(
   draft: { named: Record<string, unknown> | null; estimate?: z.infer<typeof TodoEstimate> },

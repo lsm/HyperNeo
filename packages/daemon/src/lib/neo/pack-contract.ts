@@ -274,6 +274,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;
   workKinds?: readonly NeoWorkKind[];
+  changeChecks?: readonly `${string}:${string}`[];
   rankLines?(
     kind: string,
     candidates: readonly NeoLine[],

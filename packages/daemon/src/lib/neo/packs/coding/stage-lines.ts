@@ -24,6 +24,8 @@ export type CodingLines = {
   models: () => readonly ModelInfo[];
 };
 
+export const CODING_CHANGE_CHECKS = ['coding:pr_merged'] as const;
+
 export const CODING_WORK_KINDS: readonly NeoWorkKind[] = [
   {
     id: 'coding.write',
