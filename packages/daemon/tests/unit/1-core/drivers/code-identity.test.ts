@@ -88,8 +88,13 @@ describe('git history workspace discovery', () => {
   test('reads origin first when another remote sorts before it', async () => {
     git(repo, 'remote', 'add', 'makai', 'git@github.com:lsm/makai.git');
     git(repo, 'remote', 'add', 'origin', 'git@github.com:lsm/open-agent-protocol.git');
+    git(repo, 'remote', 'set-url', '--push', 'origin', 'git@github.com:lsm/oap-push.git');
     const identity = await readCodeIdentity(repo);
-    expect(identity.remotes?.[0]).toBe('git@github.com:lsm/open-agent-protocol.git');
+    expect(identity.remotes).toEqual([
+      'git@github.com:lsm/open-agent-protocol.git',
+      'git@github.com:lsm/oap-push.git',
+      'git@github.com:lsm/makai.git',
+    ]);
     expect(identity.repoName).toBe('open-agent-protocol');
   });
 
