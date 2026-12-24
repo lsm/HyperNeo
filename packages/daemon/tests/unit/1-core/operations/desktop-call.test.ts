@@ -293,6 +293,16 @@ describe('desktop worker messages', () => {
     expect(sent).toEqual([]);
   });
 
+  test('a press refused for its step sends no request and leaves the press to the human', async () => {
+    const { sent, tools } = openWorker({ commitment: { card: 'step' } });
+    await tools.get('click')!(target);
+    expect(await tools.get('ask_permission')!({ summary: 'Open the form' })).toMatchObject({
+      isError: true,
+      content: [{ text: expect.stringContaining('ask the human to press it') }],
+    });
+    expect(sent).toEqual([]);
+  });
+
   test('a refused clipboard save asks for the clipboard', async () => {
     const { sent, tools } = openWorker({ commitment: undefined });
     const args = { pid: 123, filename: 'key.txt' };
