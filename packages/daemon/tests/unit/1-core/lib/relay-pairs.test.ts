@@ -212,6 +212,63 @@ describe('startRelayPairs', () => {
     expect(sessions).toEqual([]);
   });
 
+  async function scannedCode() {
+    const devices = new DevicePairingRepository(database.getDatabase());
+    const { id } = devices.createCode('human', null, false, now(), true);
+    const invitation = {
+      credential: randomBytes(32).toString('hex'),
+      psk: randomBytes(32).toString('hex'),
+    };
+    const target = { codeId: id };
+    await database.gateway.run(recordRelayQr, { host, now: now(), target, ...invitation });
+    return { ...invitation, devices, codeId: id };
+  }
+
+  it.each([
+    [
+      'cancelled request',
+      async () => {
+        const invitation = await draft();
+        return { invitation, end: () => requests.cancelRequest(invitation.requestId, now()) };
+      },
+    ],
+    [
+      'denied request',
+      async () => {
+        const invitation = await draft();
+        return { invitation, end: () => requests.denyRequest(invitation.requestId, now()) };
+      },
+    ],
+    [
+      'denied code',
+      async () => {
+        const invitation = await scannedCode();
+        const { devices, codeId } = invitation;
+        return { invitation, end: () => devices.deny(codeId, now()) };
+      },
+    ],
+  ])('revokes and removes the Relay link of a %s a minute later', async (_, arrange) => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    const pairs = await connected(startRelayPairs(options()));
+    const { invitation, end } = await arrange();
+    pairs.invite(invitation);
+    const pair = redeem(invitation.credential);
+    await invitations[0].onPaired(pair);
+    await vi.waitFor(() => expect(sessions).toHaveLength(1));
+    end();
+    announceDeviceRevoked('another-device');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(relay.revoke).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(120_000);
+    const peerId = pair.record.subarray(64, 96).toString('hex');
+    await vi.waitFor(() => expect(relay.revoke).toHaveBeenCalledExactlyOnceWith(peerId));
+    const count = (table: string) =>
+      database.getDatabase().prepare(`SELECT count(*) AS n FROM ${table}`).get();
+    await vi.waitFor(() => expect(count('relay_revocations')).toEqual({ n: 0 }));
+    expect(count('relay_qr_joins')).toEqual({ n: 0 });
+    expect(sessions[0].closed).toBe(true);
+  });
+
   it('deletes the saved pair when pairing expires during the save', async () => {
     const pairs = await connected(startRelayPairs(options()));
     const invitation = await draft();
