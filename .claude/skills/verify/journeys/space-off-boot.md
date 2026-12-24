@@ -1,8 +1,8 @@
 # Space-off boot
 
 Prove a daemon boots with Space off, the default, and on a fresh database creates no
-Space-extension tables. The core `space_github_*` tables stay in both modes because
-Neo's PR watching uses them, so `spaceTables: 0` does not mean no `space_*` table. Run from the worktree root with no daemon or mock server needed:
+Space table, including the two GitHub ones. Run from the worktree root with no daemon
+or mock server needed:
 
 ```bash
 RUN=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/hyperneo-space-off-XXXXXX")" && pwd -P)

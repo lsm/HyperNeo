@@ -22,14 +22,11 @@ import {
 } from '../../../storage/repositories/github-space-settings-read.ts';
 import { persistGitHubSpaceEnabled } from '../../../storage/repositories/github-space-enabled-persist.ts';
 import {
-  GITHUB_SESSION_SCOPE,
-  GITHUB_SESSION_WATCHED_TABLE,
-  GITHUB_SPACE_WATCHED_TABLE,
   gitHubWatchedSource,
   gitHubWatchedTableForId,
   gitHubWatchedTableForScope,
+  gitHubWatchedTables,
 } from '../../../storage/repositories/github-scope.ts';
-import { schemaTableExists } from '../../../storage/schema/extensions.ts';
 import type { Database as BunDatabase } from '../../../storage/sqlite-compat.ts';
 import type { GitHubPollResume } from './github-poll-slice.ts';
 
@@ -139,8 +136,8 @@ export class GitHubEventExtensionRepository {
   }
 
   removeWatchedRepo(spaceId: string, owner: string, repo: string): boolean {
-    const table = gitHubWatchedTableForScope(spaceId);
-    if (!schemaTableExists(this.db, table)) return false;
+    const table = gitHubWatchedTableForScope(this.db, spaceId);
+    if (!table) return false;
     return (
       this.db
         .prepare(
@@ -214,22 +211,15 @@ export class GitHubEventExtensionRepository {
     webhookLastCheckedAt: number;
     webhookConfiguredAt: number;
   }): void {
-    const tables: string[] = [];
-    if (schemaTableExists(this.db, GITHUB_SESSION_WATCHED_TABLE))
-      tables.push(GITHUB_SESSION_WATCHED_TABLE);
-    if (schemaTableExists(this.db, GITHUB_SPACE_WATCHED_TABLE))
-      tables.push(GITHUB_SPACE_WATCHED_TABLE);
     this.db.transaction(() => {
-      for (const table of tables) {
-        const excluded =
-          table === GITHUB_SPACE_WATCHED_TABLE ? ` AND space_id != '${GITHUB_SESSION_SCOPE}'` : '';
+      for (const { table, where } of gitHubWatchedTables(this.db)) {
         this.db
           .prepare(
             `UPDATE ${table}
 	         SET webhook_remote_id = ?, webhook_secret = ?, webhook_url = ?, webhook_active = ?, webhook_last_checked_at = ?,
 	             webhook_last_error = NULL, webhook_configured_at = ?, updated_at = ?
 	         WHERE lower(owner)=lower(?) AND lower(repo)=lower(?) AND webhook_auto_registered = 1
-	           AND webhook_remote_id = ?${excluded}`
+	           AND webhook_remote_id = ? AND ${where}`
           )
           .run(
             params.webhookRemoteId,
