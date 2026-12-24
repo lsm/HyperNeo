@@ -1,10 +1,10 @@
-import { execFile } from 'node:child_process';
 import { access, open, opendir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import daemonPackage from '../../../package.json' with { type: 'json' };
 import { BUILD_METADATA } from '../build-metadata.ts';
 import { findCodexStatePath } from '../../storage/codex-desktop-read.ts';
+import { spawnInWorker } from '../runtime-spawn/index.ts';
+import { collectWithMaxBuffer } from '../utils/script-utils.ts';
 import { findExecutable } from './find-executable.ts';
 import type { WorkAdapter } from './types.ts';
 import type { DriverHealth } from '@hyperneo/shared/types/settings';
@@ -16,7 +16,23 @@ export const LOCAL_HEALTH_DRIVERS = [
   'claude-code',
   'copilot-cli',
 ] as const;
-const execute = promisify(execFile);
+const VERSION_TIMEOUT_MS = 10_000;
+
+async function readVersion(args: string[]): Promise<string> {
+  const proc = spawnInWorker(args, { stdout: 'pipe', stderr: 'pipe' });
+  const timer = setTimeout(() => proc.kill('SIGKILL'), VERSION_TIMEOUT_MS);
+  try {
+    const [output, problem, code] = await Promise.all([
+      collectWithMaxBuffer(proc.stdout, 16384),
+      collectWithMaxBuffer(proc.stderr, 16384),
+      proc.exited,
+    ]);
+    if (code !== 0) throw new Error(problem.text.trim() || `${args[0]} exited with code ${code}`);
+    return output.text;
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 async function clientVersions(id: string, home: string): Promise<Record<string, string>> {
   if (id === 'hyperneo') return { daemon: BUILD_METADATA.version };
@@ -27,20 +43,24 @@ async function clientVersions(id: string, home: string): Promise<Record<string, 
     );
     for (const plist of plists) {
       try {
-        const result = await execute(
+        const desktop = await readVersion([
           'plutil',
-          ['-extract', 'CFBundleShortVersionString', 'raw', '-o', '-', plist],
-          { timeout: 3000, maxBuffer: 16384 }
-        );
-        if (result.stdout.trim()) return { desktop: result.stdout.trim() };
+          '-extract',
+          'CFBundleShortVersionString',
+          'raw',
+          '-o',
+          '-',
+          plist,
+        ]);
+        if (desktop.trim()) return { desktop: desktop.trim() };
       } catch {}
     }
     throw new Error(`${apps.join(' or ')} is not installed or its version cannot be read.`);
   }
   const command = findExecutable(id === 'claude-code' ? 'claude' : 'copilot');
   if (!command) throw new Error(`${id} client is not installed on PATH.`);
-  const { stdout } = await execute(command, ['--version'], { timeout: 3000, maxBuffer: 16384 });
-  const version = stdout.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0];
+  const output = await readVersion([command, '--version']);
+  const version = output.match(/\d+\.\d+\.\d+(?:[-+][\w.-]+)?/)?.[0];
   if (!version) throw new Error(`${id} client returned no readable version.`);
   return id === 'copilot-cli'
     ? { cli: version, sdk: daemonPackage.dependencies['@github/copilot-sdk'] }

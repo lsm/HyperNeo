@@ -31,6 +31,26 @@ test('CLI health works without Bun using the same executable lookup as its adapt
   }
 });
 
+test('a client that cannot say its version reports what it printed', async () => {
+  const home = directories(join(tmpdir(), 'driver-health-'));
+  const bin = join(home, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'claude'), '#!/bin/sh\necho "broken install" >&2\nexit 3\n', {
+    mode: 0o700,
+  });
+  vi.stubEnv('PATH', bin);
+  try {
+    const probe = createDriverHealthProbe({ home, adapters: () => [] });
+    expect(await probe('claude-code')).toMatchObject({
+      status: 'unavailable',
+      reason: 'Client: broken install',
+      clientVersions: {},
+    });
+  } finally {
+    vi.unstubAllEnvs();
+  }
+});
+
 test('a missing Codex database reports its reason without running a discovery scan', async () => {
   const home = directories(join(tmpdir(), 'driver-health-'));
   let calls = 0;
