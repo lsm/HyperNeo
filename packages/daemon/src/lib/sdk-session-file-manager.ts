@@ -911,11 +911,11 @@ export function rewriteSessionFileForProviderSwitch(
   targetProvider: string
 ): Promise<ProviderSwitchHistoryResult> {
   const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
-  if (previousProvider === targetProvider || !existsSync(sessionFile))
-    return Promise.resolve(historyUnchanged());
+  if (previousProvider === targetProvider) return Promise.resolve(historyUnchanged());
   const earlier = providerSwitchRewrites.get(sessionFile);
   const run = (async () => {
     await earlier;
+    if (!(await accessible(sessionFile))) return historyUnchanged();
     try {
       return await cleanTranscript(sessionFile, previousProvider, targetProvider);
     } catch (error) {
