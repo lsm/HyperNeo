@@ -173,6 +173,8 @@ export async function startProdServer(config: Config) {
       if (enrolled) return enrolled;
       if (daemonContext.handlePair2 && url.pathname.startsWith('/pair2/'))
         return daemonContext.handlePair2(req, server.requestIP(req)?.address ?? null);
+      const delivered = daemonContext.handleExtensionRoute(req);
+      if (delivered) return delivered;
 
       if (isWebSocketPath(url.pathname)) {
         const device = await daemonContext.authenticateUpgrade(

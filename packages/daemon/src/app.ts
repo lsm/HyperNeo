@@ -425,6 +425,7 @@ export interface DaemonAppContext {
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
   handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleRelayEnroll: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
+  handleExtensionRoute: (req: Request) => Promise<Response> | null;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -1392,6 +1393,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
           })
         : null;
+    const handleExtensionRoute = (req: Request) => {
+      const { pathname } = new URL(req.url);
+      const route = extensionManager
+        .getRegisteredRoutes()
+        .find((entry) => entry.path === pathname && entry.method === req.method);
+      return route ? route.handle(req) : null;
+    };
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
@@ -1604,12 +1612,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           return rpcHandlers.handlePeerMessage(req);
         if (url.pathname === '/neo-peer/pair' && req.method === 'POST') return handlePeerPair(req);
 
-        const extensionRoute = extensionManager
-          .getRegisteredRoutes()
-          .find((route) => route.path === url.pathname && route.method === req.method);
-        if (extensionRoute) {
-          return extensionRoute.handle(req);
-        }
+        const delivered = handleExtensionRoute(req);
+        if (delivered) return delivered;
 
         if (url.pathname === '/hello' && req.method === 'GET') {
           return new Response('Hello World', {
@@ -2061,6 +2065,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair2,
       handleJoin,
       handleRelayEnroll,
+      handleExtensionRoute,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,

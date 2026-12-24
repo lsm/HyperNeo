@@ -22,5 +22,13 @@ bash .claude/skills/verify/proof-run.sh \
   /absolute/fresh/evidence-embedded .claude/skills/verify/github-webhook-web-server.ts packages/cli/prod-entry.ts
 ```
 
+For the development server, keep `NODE_ENV=test` and pass its entry:
+
+```bash
+bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-dev \
+  .claude/skills/verify/github-webhook-web-server.ts \
+  .claude/skills/verify/github-webhook-dev-server-entry.ts
+```
+
 A pass answers `200` with `spaces: 1` and stores one event. `404`, or `200` with HTML,
 means the server lost the route.
