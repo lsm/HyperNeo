@@ -74,8 +74,11 @@ const childCode = `
 const fs = require('node:fs');
 const p = ${JSON.stringify(workspace)};
 const outside = ${JSON.stringify(outside)};
-let swaps = 0;
+let swaps = 1;
+fs.renameSync(p + '/racing', p + '/parked');
+fs.renameSync(p + '/parked', p + '/racing');
 fs.writeFileSync(p + '/ready', 'ready');
+await Bun.sleep(3000);
 while (!fs.existsSync(p + '/stop')) {
   fs.renameSync(p + '/racing', p + '/parked');
   fs.symlinkSync(outside, p + '/racing');
