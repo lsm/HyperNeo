@@ -118,7 +118,7 @@ writeFileSync(
 await act('a dropdown on another site', 'click', { element_token: 's00000001:1' }, taskGrant, false);
 await act('an arrow key on that dropdown', 'press_key', { key: 'down' }, taskGrant, false);
 await act('Tab away from it', 'press_key', { key: 'tab' }, taskGrant, true);
-const unlisted = (role: string, focused: boolean, partial = false) =>
+const unlisted = (role: string, focused: boolean, partial = false, label = 'State') =>
   writeFileSync(
     join(workDir, 'site-page'),
     JSON.stringify({
@@ -127,13 +127,17 @@ const unlisted = (role: string, focused: boolean, partial = false) =>
       truncated: partial,
       elements: [
         row(1, 'AXWebArea', '', 'https://other.example', { x: 0, y: 0, w: 800, h: 600 }),
-        row(2, role, 'State', 'https://other.example', choice, { focused }),
+        row(2, role, label, 'https://other.example', choice, { focused }),
       ],
     })
   );
 unlisted('AXComboBox', true);
 await act('an arrow key on a combo box there', 'press_key', { key: 'down' }, taskGrant, false);
 await act('a click on that combo box', 'click', { element_token: 's00000001:2' }, taskGrant, false);
+unlisted('AXButton', false, false, 'Log out');
+await act('a Log out button there', 'click', { element_token: 's00000001:2' }, taskGrant, false);
+unlisted('AXButton', false, false, '');
+await act('a button without a name there', 'click', { element_token: 's00000001:2' }, taskGrant, false);
 unlisted('AXPopUpButton', false);
 await act('an arrow key, focus unknown, with a dropdown', 'press_key', { key: 'down' }, taskGrant, false, 'focus_unknown');
 unlisted('AXLink', false);

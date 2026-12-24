@@ -65,6 +65,8 @@ const ACCOUNT_ZH: &str = "更改账户|修改账户|更改帳戶|修改帳戶|�
 const FILLERS: &str = "a|an|the|my|your|this";
 const STOPS: &str = "confirm|submit|book|complete|final|reserve|checkout|subscribe";
 const STOPS_ZH: &str = "确认|確認|提交|送出|预订|預訂|预约|預約|完成|订阅|訂閱|结账|結帳|結賬";
+const CHANGES: &str = "sign out|signout|log out|logout|unsubscribe|choose file|upload|\
+    登出|退出登录|退出登錄|注销|註銷|上传|上傳|选择文件|選擇檔案|取消订阅|取消訂閱";
 const CONTACT_VERBS: &str = "confirm|submit|确认|確認|提交";
 const CONTACTS: &str =
     "email|e-mail|email address|your email|phone|phone number|your phone number|\
@@ -472,13 +474,19 @@ pub(super) fn arrow_browses(read: &Value, focused: Option<&Value>, whole: bool) 
 }
 
 /// A press that only looks around: the control holds no value to change, and none of its names
-/// says that it submits or commits.
+/// says that it submits or commits. A button without a name does not say.
 fn browses(row: &Value) -> bool {
+    let names = names(row);
+    let unnamed = names.is_empty() && (has(row, BUTTONS) || row["role"] == "AXImage");
     row["web_origin"].is_string()
         && !chooses(row)
-        && !names(row)
-            .iter()
-            .any(|name| label_card(name).is_some() || leads(name) || stops(name))
+        && !unnamed
+        && !names.iter().any(|name| {
+            label_card(name).is_some()
+                || leads(name)
+                || stops(name)
+                || list(CHANGES).any(|start| name.starts_with(start))
+        })
 }
 
 /// The origin that answers for a row in a page. A browser extension's frame, such as a password
@@ -1175,12 +1183,14 @@ mod tests {
         assert!(press(&other("AXLink", "Opening hours")));
         assert!(press(&other("AXButton", "Next")));
         assert!(press(&other("AXTextField", "Search")));
-        for label in ["Submit", "Confirm", "Pay now", "Send", "Delete", "Accept all", "Save", "提交", "Complete booking"] {
+        for label in ["Submit", "Confirm", "Pay now", "Send", "Delete", "Accept all", "Save", "提交", "Complete booking", "Log out", "Sign out of all devices", "Unsubscribe", "Choose File", "Upload", "退出登录", ""] {
             assert!(!press(&other("AXButton", label)), "{label}");
         }
         for role in ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider", "AXIncrementor", "AXComboBox", "AXMenuButton"] {
             assert!(!press(&other(role, "I agree to the terms")), "{role}");
         }
+        assert!(!press(&other("AXImage", "")), "an icon without a name");
+        assert!(press(&other("AXGroup", "")) && press(&other("AXTextField", "")));
         let unread = json!({"role": "AXButton", "label": "Next", "in_web_content": true, "walk_order": 1});
         assert!(!press(&unread), "a frame without an origin");
         for role in ["AXComboBox", "AXPopUpButton", "AXSlider", "AXRadioButton"] {

@@ -19,7 +19,7 @@ The host lists `taskGrant`. Any site may be looked at: a click on the listed
 origin, an ordinary button on another origin and an arrow key are sent. Filling
 in or submitting needs a listed origin: a "Submit" on another origin and text
 typed into the payment frame's focused field are refused as `site_not_approved`.
-Choosing in a dropdown there, by click or arrow key, is refused too; Tab is sent. With an
+Choosing in a dropdown there, by click or arrow key, is refused too, and so is "Log out" or a button without a name; Tab is sent. With an
 unknown focus an arrow key is sent only when the whole page was read and holds no such control.
 A focus on that field, which sends no click, is sent on any page. When no control has focus, typed text is sent if every frame is listed
 and returns `focus_unknown` if one is not. A click in the extension's popup is sent because the
@@ -28,7 +28,7 @@ sent, as step by step. An approved payment card adds only the origin of the page
 it was approved on: its press there is sent, and a press on a third origin is
 refused.
 
-Expect exit zero, `sent=7 refused=11` (clicks sent, inputs refused) and
+Expect exit zero, `sent=7 refused=13` (clicks sent, inputs refused) and
 `driver_clicks=7`.
 
 Run the same proof on `dev` from before this change: the host lists no

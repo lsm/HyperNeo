@@ -292,7 +292,8 @@ not affected.
   Any extension the human installed is treated alike.
 - Any site may be looked at: arrow keys, Tab, Escape, page keys, and a click on a control whose
   name does not submit or commit. A checkbox, radio button, dropdown, combo box, menu button
-  or slider holds a value, so a click or arrow key on one counts as filling in. The
+  or slider holds a value, so a click or arrow key on one counts as filling in. Signing out,
+  unsubscribing, uploading and a button without a name do too. The
   danger is a page that talks the worker into giving something away, and that takes filling in or
   submitting. Those, and any click in a frame whose
   origin cannot be read, need a listed origin and otherwise return `site_not_approved`.
