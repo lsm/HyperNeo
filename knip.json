@@ -23,6 +23,7 @@
         "src/lib/event-loop-watchdog-worker.ts",
         "src/lib/artifact-open-worker.ts",
         "src/lib/message-search-merge-worker.ts",
+        "src/lib/runtime-spawn/spawn-worker.ts",
         "src/lib/message-search-worker.ts",
         "src/lib/neo/packs/coding/project-mirror-worker.ts",
         "src/lib/voice/stream-relay-worker.ts",

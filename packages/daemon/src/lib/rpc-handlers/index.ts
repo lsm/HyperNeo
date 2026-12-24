@@ -38,7 +38,7 @@ import { createCodexSetupOperation } from '../drivers/codex-setup-operation.ts';
 import { codexSetupQuestion } from '../drivers/codex-setup-question.ts';
 import type { createCodexSetup } from '../drivers/codex-setup.ts';
 import { sharedLiveSessions } from '../drivers/claude-desktop-adapter.ts';
-import { spawnProcess } from '../runtime-spawn/index.ts';
+import { spawnInWorker } from '../runtime-spawn/index.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { createRemoteSendForwarder } from '../remote-daemons/forward-send.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
@@ -426,7 +426,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     name: claudeInboxName(resolve(deps.config.dbPath)),
     routes: new ClaudeInboxRouteRepository(deps.db.getDatabase()),
     registrationsDir: join(homedir(), '.claude', 'sessions'),
-    liveSessions: sharedLiveSessions(spawnProcess).fresh,
+    liveSessions: sharedLiveSessions(spawnInWorker).fresh,
     hasSession: (sessionId) => {
       const session = deps.sessionManager.getSessionFromDB(sessionId);
       return !!session && !['archived', 'ended'].includes(session.status);
@@ -441,14 +441,14 @@ export async function setupRPCHandlers<SpaceServices = never>(
     db: deps.db.getDatabase(),
     env: process.env,
     registrationsDir: join(homedir(), '.claude', 'sessions'),
-    liveSessions: sharedLiveSessions(spawnProcess).listed,
+    liveSessions: sharedLiveSessions(spawnInWorker).listed,
     hasSession: (id) => {
       const session = deps.sessionManager.getSessionFromDB(id);
       return !!session && !['archived', 'ended'].includes(session.status);
     },
     onError: (error) => log.warn('Claude Desktop mods bridge unavailable', error),
   });
-  void sharedLiveSessions(spawnProcess)
+  void sharedLiveSessions(spawnInWorker)
     .listed()
     .catch(() => {});
   const sessionScheduler = new SessionScheduler(deps.db.getDatabase(), deps.jobQueue, deps.db);

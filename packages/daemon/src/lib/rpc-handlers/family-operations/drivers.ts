@@ -195,7 +195,7 @@ import { neoRootFolderRead } from '../../../storage/repositories/neo-root-folder
 import { neoStartPlace } from '../../neo/start-place.ts';
 import { createCodingStartPlacePolicy } from '../../neo/packs/coding/start-place.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
-import { spawnProcess } from '../../runtime-spawn/index.ts';
+import { spawnInWorker, spawnProcess } from '../../runtime-spawn/index.ts';
 import { readClaudeRunningLink } from '../../drivers/claude-running-link.ts';
 import { WorktreeManager } from '../../worktree-manager.ts';
 import { readWorkTurnPage, type WorkTurnPage } from '../../../storage/work-turn-page.ts';
@@ -508,8 +508,8 @@ function claudeCodeAdapters(
           ? readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
           : [],
       projectsDir: join(homedir(), '.claude', 'projects'),
-      liveSessions: sharedLiveSessions(spawnProcess).fresh,
-      liveSessionsListed: sharedLiveSessions(spawnProcess).listed,
+      liveSessions: sharedLiveSessions(spawnInWorker).fresh,
+      liveSessionsListed: sharedLiveSessions(spawnInWorker).listed,
       ownedSessions,
       machine: hostname(),
       spawn: spawnProcess,
@@ -544,7 +544,7 @@ function claudeDesktopAdapters(
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const shutdown = new AbortController();
   const { signal } = shutdown;
-  const live = sharedLiveSessions(spawnProcess);
+  const live = sharedLiveSessions(spawnInWorker);
   const whileRunning =
     <Args extends unknown[], Value>(effect: (...args: Args) => Value) =>
     (...args: Args): Value => {

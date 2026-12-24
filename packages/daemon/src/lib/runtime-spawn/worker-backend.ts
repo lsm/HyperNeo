@@ -1,0 +1,120 @@
+import { runtimeWorkerUrl } from '../runtime-worker-url.ts';
+import type { SpawnFn, SpawnOptions, SpawnSignal } from './types.ts';
+
+type Output = 'stdout' | 'stderr';
+export type SpawnRequest = {
+  id: number;
+  args?: string[];
+  options?: SpawnOptions;
+  cancel?: Output;
+  signal?: SpawnSignal;
+};
+export type SpawnReply = {
+  id: number;
+  pid?: number;
+  stream?: Output;
+  chunk?: Uint8Array;
+  code?: number;
+  error?: string;
+  finished?: true;
+};
+type Child = { reply(reply: SpawnReply): void };
+type SpawnWorker = Worker & { ref?(): void; unref?(): void };
+
+export function createWorkerSpawn(): SpawnFn {
+  const children = new Map<number, Child>();
+  let active: SpawnWorker | undefined;
+  let sequence = 0;
+
+  const forget = (id: number) => {
+    children.delete(id);
+    if (!children.size) active?.unref?.();
+  };
+  const startWorker = () => {
+    const worker: SpawnWorker = new Worker(
+      runtimeWorkerUrl(
+        './spawn-worker.ts',
+        './daemon/src/lib/runtime-spawn/spawn-worker.ts',
+        import.meta.url
+      ).toString(),
+      { type: 'module' }
+    );
+    const reset = () => {
+      if (active !== worker) return;
+      active = undefined;
+      for (const [id, child] of [...children]) child.reply({ id, error: 'Spawn worker stopped' });
+      worker.terminate();
+    };
+    worker.onerror = reset;
+    worker.addEventListener('close', reset);
+    worker.onmessage = ({ data }: MessageEvent<SpawnReply>) => children.get(data.id)?.reply(data);
+    return worker;
+  };
+
+  return (args, options = {}) => {
+    const id = ++sequence;
+    const worker = (active ??= startWorker());
+    const send = (request: Omit<SpawnRequest, 'id'>) => {
+      if (children.has(id)) worker.postMessage({ id, ...request });
+    };
+    const controllers: Partial<Record<Output, ReadableStreamDefaultController<Uint8Array>>> = {};
+    const open = (name: Output) =>
+      new ReadableStream<Uint8Array>({
+        start: (controller) => void (controllers[name] = controller),
+        cancel: () => {
+          delete controllers[name];
+          send({ cancel: name });
+        },
+      });
+    const close = (name: Output) => {
+      controllers[name]?.close();
+      delete controllers[name];
+    };
+    const stdout = options.stdout === 'ignore' ? null : open('stdout');
+    const stderr = options.stderr === 'pipe' ? open('stderr') : null;
+    let pid: number | undefined;
+    let exitCode: number | null = null;
+    const { promise: exited, resolve, reject } = Promise.withResolvers<number>();
+    exited.catch(() => {});
+
+    if (!children.size) worker.ref?.();
+    children.set(id, {
+      reply: (reply) => {
+        if (reply.pid !== undefined) pid = reply.pid;
+        if (reply.stream && reply.chunk) controllers[reply.stream]?.enqueue(reply.chunk);
+        else if (reply.stream) close(reply.stream);
+        if (reply.code !== undefined) {
+          exitCode = reply.code;
+          resolve(reply.code);
+        }
+        if (reply.error !== undefined) reject(new Error(reply.error));
+        if (reply.error === undefined && !reply.finished) return;
+        close('stdout');
+        close('stderr');
+        forget(id);
+      },
+    });
+    send({ args, options: { ...options, env: options.env ?? currentEnv() } });
+
+    return {
+      get pid() {
+        return pid;
+      },
+      stdout,
+      stderr,
+      exited,
+      get exitCode() {
+        return exitCode;
+      },
+      kill: (signal) => send({ signal }),
+    };
+  };
+}
+
+function currentEnv(): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(process.env).flatMap(([name, value]) =>
+      value === undefined ? [] : [[name, value]]
+    )
+  );
+}
