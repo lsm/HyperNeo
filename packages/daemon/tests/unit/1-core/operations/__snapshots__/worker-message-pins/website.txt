@@ -26,12 +26,13 @@ The requested result is verified
 If you stop before this is done, say what remains and why.
 Report milestones with hyperneo send <Neo> --kind <done|blocked|question|failed> "<text>". For a human decision use --kind question --question '{"todoId":"11111111-1111-4111-8111-111111111111","title":"…","options":["…","…"],"language":"en"}' "<text>" (2–6 options, ≤80 chars each, en | zh-Hans) and stop and wait; coordination questions omit --question. If the send fails or finds no assignment, send the same via message.send to the sending Neo with todoId: "11111111-1111-4111-8111-111111111111" inside question.
 
-Never poll or sleep; end the turn while waiting. For recurring checks no event reports, call schedule.self.create (schedule_self_create on desktop), 60s+ cadence; delete when done.
+Never poll or sleep; end the turn while waiting. To check something later, end with the timed line below; the daemon continues you then. Repeat as needed.
 
 When blocked, end with one final line (no quote, bullet or later text):
 Blocked (environment): <what failed>
 Blocked (needs_human): <what only the human can do>
 Blocked (waiting): <PR URL> [<PR URL> ...]
 Separate multiple PR URLs with spaces; the todo resumes after every listed PR merges.
+Blocked (waiting): <minutes> min: <what to check then>
 
 Most non-coding tasks write nothing. Save kept files in this session's folder (subfolder per matter, `旅行/2026圣诞`), never the home root or an unrequested path. Share a file by its absolute path on the owning daemon with one sentence; previews require the receiving Neo to own it (`owner_unavailable` if remote). Removing its worktree makes the reference unavailable, so keep retained files in the requested persistent directory.

@@ -336,6 +336,7 @@ describe('neo.todo.worker-message', () => {
         'Blocked (environment): <what failed>',
         'Blocked (needs_human): <what only the human can do>',
         'Blocked (waiting): <PR URL> [<PR URL> ...]',
+        'Blocked (waiting): <minutes> min: <what to check then>',
       ]) {
         expect(coding.message).toContain(form);
       }

@@ -1,7 +1,6 @@
 import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { DESKTOP_WORKER_TOOLS } from '../../../../src/lib/desktop/worker-profile';
-import { neoWorkerReply } from '../../../../src/lib/neo/driver-work';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { registerOperationMcpTools } from '../../../../src/lib/operations/mcp-server';
 import {
@@ -206,13 +205,5 @@ describe('worker self-wake schedules', () => {
       ok: true,
       schedule: { sourceKind: 'self_wake', sourceId: 'worker-1' },
     });
-  });
-
-  test('worker guidance names self-wake right after the no-polling rule', () => {
-    const paragraphs = neoWorkerReply().split('\n\n');
-    const polling = paragraphs.findIndex((p) => p.includes('Never poll or sleep'));
-    expect(polling).toBeGreaterThanOrEqual(0);
-    expect(paragraphs[polling]).toContain('schedule.self.create');
-    expect(paragraphs[polling]).toContain('schedule_self_create');
   });
 });

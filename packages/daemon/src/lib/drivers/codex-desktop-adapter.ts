@@ -511,14 +511,16 @@ export function codexTurnState(lines: readonly string[]): CodexTurnState {
   return withReplyAt({ marker: null, ...end, reply: turnReply(said) }, replyAt);
 }
 
-const PREVIOUS_CODEX_WORKER_INSTRUCTIONS =
-  'To trim this thread\'s PR links, call mcp__codex_app__list_artifacts, check each PR\'s GitHub state, then call mcp__codex_app__remove_artifact({artifact_type:"pull_request", url}) for merged/closed PRs; own thread only; never edit ~/.codex state files directly.\nPass yield_time_ms 30000 to exec_command. While a command still runs, wait with one empty write_stdin of yield_time_ms 60000, and give the enclosing exec or wait call the same time; each returns as soon as the command exits, so never poll in short steps.\nTo wake this thread later, run `hyperneo wake in <minutes> <note>` (or `hyperneo wake every <minutes> <note>`; `hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note here when due.';
+const PREVIOUS_CODEX_WORKER_INSTRUCTIONS = [
+  'To trim this thread\'s PR links, call mcp__codex_app__list_artifacts, check each PR\'s GitHub state, then call mcp__codex_app__remove_artifact({artifact_type:"pull_request", url}) for merged/closed PRs; own thread only; never edit ~/.codex state files directly.\nPass yield_time_ms 30000 to exec_command. While a command still runs, wait with one empty write_stdin of yield_time_ms 60000, and give the enclosing exec or wait call the same time; each returns as soon as the command exits, so never poll in short steps.\nTo wake this thread later, run `hyperneo wake in <minutes> <note>` (or `hyperneo wake every <minutes> <note>`; `hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note here when due.',
+  'Pass yield_time_ms 30000 to exec_command; while it runs, wait with one empty write_stdin of yield_time_ms 60000 (give the enclosing wait call the same). It returns as soon as the command exits, so never poll in short steps.\nTo wake this thread later, run `hyperneo wake in|every <minutes> <note>` (`hyperneo wake list`, `hyperneo wake delete <id>`), then end your turn; the daemon sends the note when due.',
+];
 
 function codexHumanInput(payload: Record<string, unknown>, text: string): boolean {
   if (
     text.endsWith(WORK_AGENT_INPUT) ||
     text.endsWith(CODEX_WORKER_INSTRUCTIONS.trim()) ||
-    text.endsWith(PREVIOUS_CODEX_WORKER_INSTRUCTIONS)
+    PREVIOUS_CODEX_WORKER_INSTRUCTIONS.some((previous) => text.endsWith(previous))
   )
     return false;
   const metadata = payload.internal_chat_message_metadata_passthrough as

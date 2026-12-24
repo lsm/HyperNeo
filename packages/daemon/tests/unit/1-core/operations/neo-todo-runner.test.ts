@@ -4847,6 +4847,55 @@ describe('worker final-line blockers', () => {
     }
   });
 
+  test('continues the assigned worker at the time it asked for, as often as it asks', async () => {
+    const h = setup(false);
+    const clock = vi.spyOn(Date, 'now');
+    const sends = () => h.calls.filter((call) => call.name === 'work.send');
+    try {
+      const { id } = h.add({ pack: 'coding', kind: 'pr_merged', params: {} });
+      await h.runner.start(id);
+      let at = h.sessions.inputs.list(id)[0].acceptedAt + 100;
+      for (const round of [1, 2]) {
+        clock.mockReturnValue(at + 1);
+        h.setStatus({
+          ok: true,
+          value: {
+            status: 'done',
+            lastActivityAt: at,
+            turnEnds: [
+              { id: `round-${round}`, at, message: 'Blocked (waiting): 30 min: check the queue' },
+            ],
+          },
+        });
+        await h.runner.refresh(() => {});
+        expect(h.store.getTodo(id)).toMatchObject({
+          state: 'blocked',
+          blockedBy: 'waiting',
+          blockedReason: 'check the queue',
+          wait: { reviewAt: at + 1 + 30 * 60_000, resumeWorker: true },
+        });
+        clock.mockReturnValue(at + 30 * 60_000);
+        await h.runner.refresh(() => {});
+        expect(sends()).toHaveLength(round - 1);
+        clock.mockReturnValue(at + 1 + 30 * 60_000);
+        await h.runner.refresh(() => {});
+        await h.runner.refresh(() => {});
+        expect(sends()).toHaveLength(round);
+        expect(sends().at(-1)?.input).toMatchObject({
+          ref,
+          todoId: id,
+          message: expect.stringContaining('check the queue'),
+        });
+        expect(h.store.getTodo(id)).toMatchObject({ state: 'doing', blockedBy: null });
+        at += 40 * 60_000;
+      }
+      expect(h.told.filter((text) => text.includes('stopped waiting'))).toHaveLength(0);
+    } finally {
+      clock.mockRestore();
+      h.db.close();
+    }
+  });
+
   test.each(['needs_human', 'environment'] as const)(
     'routes %s to its todo without nudging the worker',
     async (kind) => {
@@ -4982,6 +5031,8 @@ describe('worker final-line blockers', () => {
     'Blocked (environment):',
     'Blocked (environment):   ',
     'Blocked (waiting): the other step',
+    'Blocked (waiting): 0 min: check the queue',
+    'Blocked (waiting): 43201 min: check the queue',
     'Blocked (waiting): https://github.com/example/work/issues/1',
     'Ordinary report',
   ])('leaves non-contract prose unchanged: %s', async (message) => {
