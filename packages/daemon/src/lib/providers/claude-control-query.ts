@@ -5,7 +5,10 @@ import { withSdkTranscriptRetention } from '../agent/sdk-transcript-retention.ts
 export const USAGE_QUERY_TIMEOUT_MS = 20_000;
 
 export async function runClaudeControlQuery<T>(
-  options: Pick<Options, 'cwd' | 'env' | 'pathToClaudeCodeExecutable' | 'persistSession'>,
+  options: Pick<
+    Options,
+    'cwd' | 'env' | 'pathToClaudeCodeExecutable' | 'persistSession' | 'settingSources'
+  >,
   read: (query: Query) => Promise<T>,
   timeout = USAGE_QUERY_TIMEOUT_MS
 ): Promise<T> {

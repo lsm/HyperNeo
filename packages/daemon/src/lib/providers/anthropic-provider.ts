@@ -16,8 +16,7 @@ import type {
 } from '@hyperneo/shared/provider';
 import type { SDKControlGetUsageResponse } from '@hyperneo/shared/sdk';
 import type { ModelInfo } from '@hyperneo/shared';
-import { awaitSDKCliPath, isRunningUnderBun } from '../agent/sdk-cli-resolver.js';
-import { withSdkTranscriptRetention } from '../agent/sdk-transcript-retention.ts';
+import { awaitSDKCliPath } from '../agent/sdk-cli-resolver.js';
 import { applyRecordedFailureToAuthStatus } from './provider-failure-store.js';
 import { providerEnvCoordinator } from './provider-env-enrollment.ts';
 import { anthropicContextWindow, isAnthropicSdkModelId } from './anthropic-sdk-models.js';
@@ -467,16 +466,21 @@ export class AnthropicProvider implements Provider {
       : CLAUDE_SUBSCRIPTION_OAUTH_CONFIG.refreshScopes.join(' ');
   }
 
+  private controlQueryEnv(): Record<string, string | undefined> {
+    const env: Record<string, string | undefined> = { ...this.env };
+    for (const [key, value] of Object.entries(this.buildSdkConfig().envVars)) {
+      env[key] = value === '' ? undefined : value;
+    }
+    return env;
+  }
+
   private async readControlQuery<T>(
     read: (
       query: ReturnType<typeof import('@anthropic-ai/claude-agent-sdk')['query']>
     ) => Promise<T>,
     timeout?: number
   ): Promise<T> {
-    const env: Record<string, string | undefined> = { ...this.env };
-    for (const [key, value] of Object.entries(this.buildSdkConfig().envVars)) {
-      env[key] = value === '' ? undefined : value;
-    }
+    const env = this.controlQueryEnv();
     const scopes = this.loginScopes();
     if (scopes) env.CLAUDE_CODE_OAUTH_SCOPES = scopes;
     const cli = await awaitSDKCliPath();
@@ -499,35 +503,17 @@ export class AnthropicProvider implements Provider {
   private async loadModelsFromSdk(
     timeout: number = PROVIDER_MODEL_LOAD_TIMEOUT_MS
   ): Promise<ModelInfo[]> {
-    const { query } = await import('@anthropic-ai/claude-agent-sdk');
-    const env: Record<string, string | undefined> = { ...this.env };
-    for (const [key, value] of Object.entries(this.buildSdkConfig().envVars)) {
-      env[key] = value === '' ? undefined : value;
-    }
-    const tmpQuery = query({
-      prompt: '',
-      options: {
-        model: 'default',
-        env,
+    const sdkModels = await runClaudeControlQuery(
+      {
+        env: this.controlQueryEnv(),
         cwd: process.cwd(),
-        maxTurns: 0,
         pathToClaudeCodeExecutable: await awaitSDKCliPath(),
-        executable: isRunningUnderBun() ? 'bun' : undefined,
-        settings: withSdkTranscriptRetention(),
+        settingSources: ['user', 'project', 'local'],
       },
-    });
-
-    try {
-      const sdkModels = await Promise.race([
-        tmpQuery.supportedModels(),
-        new Promise<never>((_, reject) =>
-          setTimeout(() => reject(new Error('SDK model load timeout')), timeout)
-        ),
-      ]);
-      return this.convertSdkModels(sdkModels);
-    } finally {
-      tmpQuery.interrupt().catch(() => {});
-    }
+      (query) => query.supportedModels(),
+      timeout
+    );
+    return this.convertSdkModels(sdkModels);
   }
 
   convertSdkModels(sdkModels: SdkModelRow[]): ModelInfo[] {
