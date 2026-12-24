@@ -120,6 +120,7 @@ import {
 } from '../../drivers/claude-desktop-adapter.ts';
 import { sessionNativeIdReads } from '../../../storage/repositories/session-native-ids-worker.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
+import { shareInFlight } from '../../drivers/share-in-flight.ts';
 import {
   ownedSessionWriter,
   recordHyperneoSessionChanges,
@@ -516,13 +517,15 @@ function claudeCodeAdapters(
       sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
       unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
-      desktopSessions: async () =>
-        new Set(
-          (existsSync(CLAUDE_DESKTOP_SESSIONS)
-            ? await readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
-            : []
-          ).flatMap((record) => record.cliSessionId ?? [])
-        ),
+      desktopSessions: shareInFlight(
+        async () =>
+          new Set(
+            (existsSync(CLAUDE_DESKTOP_SESSIONS)
+              ? await readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
+              : []
+            ).flatMap((record) => record.cliSessionId ?? [])
+          )
+      ),
     }),
   ];
 }
