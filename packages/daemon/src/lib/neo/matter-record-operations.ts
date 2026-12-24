@@ -84,7 +84,7 @@ const Open = z.object({
     'Bundle ids of the apps on this Mac the work will drive. The card lists their names; after yes, each todo you add may claim some of them in its own desktopApps.'
   ),
   desktopSites: DesktopSitesSchema.optional().describe(
-    'Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser.'
+    'Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser. With Whole task, each covers its whole domain, so list one per domain.'
   ),
 });
 

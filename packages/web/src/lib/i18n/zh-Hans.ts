@@ -480,7 +480,8 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.planSignoffCiGreen': '必需检查已通过（{checks} 项）。',
   'question.planSignoffCiNotGreen': '必需检查未全部通过（{checks} 项）。',
   'question.planSignoffCiNone': '没有必需检查。',
-  'question.desktopTask': '整个任务：普通步骤不再询问；付款、发送、删除和账户更改仍会询问。',
+  'question.desktopTask':
+    '整个任务：普通步骤不再询问，所列网站的整个域名都算在内；付款、发送、删除和账户更改仍会询问。',
   'question.desktopStep': '逐步：每个确认步骤前都询问。',
   'question.proposalSourcePlan': '{request}\n\n原计划：{plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\n没有原计划。{apps}',

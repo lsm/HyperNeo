@@ -1324,7 +1324,7 @@ impl Drivers {
                     let seen = active.channel.payment_shown || self.seen(&request, &bundle);
                     let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
                     let sites = request.sites(&bundle);
-                    let sites = sites.as_deref();
+                    let sites = sites.as_ref();
                     let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
@@ -2246,7 +2246,7 @@ mod peer_tests {
         assert_eq!(request.check_scope(&json!("editor")), Ok(()));
         assert_eq!(request.check_scope(&json!("other")), Err("app_not_in_todo_scope"));
         assert_eq!(request.check_scope(&json!("io.hyperneo.app")), Err("app_not_grantable"));
-        assert_eq!(request.sites(&json!("editor")).unwrap(), ["https://example.org"]);
+        assert_eq!(request.sites(&json!("editor")).unwrap().listed, ["https://example.org"]);
         assert!(request.sites(&json!("other")).is_none());
 
         let stored = |account: &str, app: &str| Ok((account, app) == ("all\nverified", "editor"));

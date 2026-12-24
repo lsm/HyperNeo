@@ -70,14 +70,14 @@ impl Request {
             .then_some(()).ok_or("app_not_in_todo_scope")
     }
 
-    pub(super) fn sites(&self, app: &Value) -> Option<Vec<String>> {
+    pub(super) fn sites(&self, app: &Value) -> Option<commitment::Sites> {
         let id = app.as_str()?;
         let (_, sites) = self.task_grant.as_ref()?.iter()
             .find(|(name, _)| name.eq_ignore_ascii_case(id))?;
-        let paid_site = self.payment_facts.as_ref()
+        let paid = self.payment_facts.as_ref()
             .filter(|_| self.card_kind == Some(commitment::Card::Payment))
             .and_then(|facts| commitment::https_origin(facts["address"].as_str()?));
-        Some(sites.iter().cloned().chain(paid_site).collect())
+        Some(commitment::Sites { listed: sites.clone(), paid })
     }
 }
 
