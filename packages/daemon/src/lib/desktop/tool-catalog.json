@@ -113,11 +113,6 @@
         "y": { "type": "number" },
         "action": { "type": "string" },
         "button": { "enum": ["left", "right", "middle"], "type": "string" },
-        "copy_step": {
-          "type": "string",
-          "pattern": "^[a-z0-9_-]{1,40}$",
-          "description": "Copy step ID; reuse it on retry."
-        },
         "repeatable": {
           "type": "boolean",
           "description": "Allow one idle retry only if two presses have the same effect as one."
@@ -212,11 +207,6 @@
         "element_token": { "pattern": "^s[0-9a-f]{8}:[0-9]+$", "type": "string" },
         "key": { "type": "string" },
         "modifiers": { "items": { "type": "string" }, "type": "array" },
-        "copy_step": {
-          "type": "string",
-          "pattern": "^[a-z0-9_-]{1,40}$",
-          "description": "Copy step ID; reuse it on retry."
-        },
         "repeatable": {
           "type": "boolean",
           "description": "Allow one idle retry only if two key presses have the same effect as one."

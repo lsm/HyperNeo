@@ -248,7 +248,6 @@ export const DesktopDispatchReply = z.object({
   reason: z.string().nullable(),
   dispatched: z.boolean(),
   occupied: z.number().int().min(1).max(4).optional(),
-  clipboard_changed: z.boolean().optional(),
   commitment: z.object({ card: z.string().nullable() }).optional().catch(undefined),
   clipboard: ClipboardChange.optional().catch('unverifiable'),
   content: z

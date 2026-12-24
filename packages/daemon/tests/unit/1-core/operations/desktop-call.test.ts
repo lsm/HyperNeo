@@ -262,7 +262,7 @@ describe('desktop worker messages', () => {
     const { sent, tools, outcome } = openWorker();
     const ask = () => tools.get('ask_permission')!({ summary: 'Pay the\ninvoice' });
     expect(await ask()).toMatchObject({ isError: true });
-    await tools.get('click')!({ ...target, copy_step: 'one', effect: 'payment' });
+    await tools.get('click')!({ ...target, repeatable: true, effect: 'payment' });
     Object.assign(outcome, { ok: true, reason: null, dispatched: true, class: 'observe' });
     await tools.get('get_window_state')!({ pid: 123, window_id: 7 });
     expect(await ask()).not.toHaveProperty('isError');

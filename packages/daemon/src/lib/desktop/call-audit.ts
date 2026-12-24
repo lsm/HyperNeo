@@ -7,12 +7,7 @@ import {
 } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import { readDesktopAppBuild } from './app-build.ts';
 import { type DesktopDispatchReply, dispatchDesktopCall } from './host-dispatch.ts';
-import {
-  ClipboardStatus,
-  CopyStep,
-  observesClipboard,
-  provesClipboardCopy,
-} from './clipboard-evidence.ts';
+import { ClipboardStatus, observesClipboard } from './clipboard-evidence.ts';
 
 type Reply = z.infer<typeof DesktopDispatchReply>;
 type Request = Parameters<typeof dispatchDesktopCall>[1];
@@ -25,7 +20,7 @@ type AuditOutcome =
     })
   | {
       decision: 'unknown';
-      reason: 'desktop_host_error' | 'copy_pending';
+      reason: 'desktop_host_error';
       dispatched: 'unknown';
       error?: string;
     };
@@ -33,8 +28,7 @@ type AuditOutcome =
 function desktopCallAuditEntry(
   { worker, todo, tool, callId, approvedCard, effect, cardKind }: Request,
   outcome: AuditOutcome,
-  target: AuditTarget,
-  copyStep: string | undefined
+  target: AuditTarget
 ): CreateMcpAuditLogParams {
   return {
     sessionId: worker,
@@ -53,7 +47,6 @@ function desktopCallAuditEntry(
       decision: outcome.decision,
       reason: outcome.reason,
       dispatched: outcome.dispatched,
-      copyStep,
       clipboard: observesClipboard(tool) && 'clipboard' in outcome ? outcome.clipboard : undefined,
       cleared: 'cleared' in outcome ? outcome.cleared : undefined,
       saved: 'saved' in outcome ? outcome.saved : undefined,
@@ -85,7 +78,7 @@ export type DesktopQueued = (todoId: string, occupied: number) => Promise<void>;
 export async function dispatchAuditedDesktopCall(
   dataDir: string,
   { onQueued, effect, taskGrant, ...input }: Omit<Request, 'callId'> & { onQueued?: DesktopQueued },
-  recordAudit: (entry: CreateMcpAuditLogParams, copyId?: string) => void | Promise<void>,
+  recordAudit: (entry: CreateMcpAuditLogParams) => void | Promise<void>,
   fallback: AuditTarget = { bundle_id: null, class: null }
 ): Promise<Reply> {
   const build = (effect || taskGrant) && (await readDesktopAppBuild(dataDir));
@@ -96,15 +89,8 @@ export async function dispatchAuditedDesktopCall(
     ...(gated && { effect }),
     ...(taskGrant && build?.features.includes('taskGrant') && { taskGrant }),
   };
-  const copyStep = CopyStep.safeParse(input.arguments.copy_step).data;
   const record = (outcome: AuditOutcome, target: AuditTarget = fallback) =>
-    recordAudit(
-      desktopCallAuditEntry(request, outcome, target, copyStep),
-      copyStep ? request.callId : undefined
-    );
-  if (copyStep) {
-    await record({ decision: 'unknown', reason: 'copy_pending', dispatched: 'unknown' });
-  }
+    recordAudit(desktopCallAuditEntry(request, outcome, target));
   const reply = await dispatchDesktopCall(dataDir, request).catch(async (error: Error) => {
     const outcome = {
       decision: 'unknown',
@@ -125,10 +111,8 @@ export async function dispatchAuditedDesktopCall(
   const clipboardTool = observesClipboard(input.tool);
   const completed =
     clipboardTool && reply.decision === 'allowed' && reply.reason === null && reply.dispatched;
-  if (clipboardTool) {
+  if (clipboardTool)
     reply.clipboard = completed ? (reply.clipboard ?? 'unverifiable') : 'unverifiable';
-    reply.clipboard_changed = copyStep ? provesClipboardCopy(reply.clipboard) : undefined;
-  }
   const notice = reply.decision === 'refused' ? reply.content : undefined;
   const target = {
     bundle_id: reply.bundle_id ?? fallback.bundle_id,
@@ -148,7 +132,6 @@ export async function dispatchAuditedDesktopCall(
       reason,
       content: notice,
       clipboard: undefined,
-      clipboard_changed: undefined,
       structuredContent: saved,
     };
   }

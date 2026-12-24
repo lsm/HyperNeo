@@ -14,8 +14,8 @@ save or grant permission to read or send the resulting file.
   One tap creates the named file and clears the same clipboard after save.
   Show both effects, the exact destination and that the worker can read it.
   The earlier clear cannot cover this disclosure because the contents
-  change during copy. Neither a worker label, `copy_step` nor the change
-  count identifies the writer. Show the app as task context only.
+  change during copy. The change count does not identify
+  the writer. Show the app as task context only.
 
 ## One card, one attempt
 

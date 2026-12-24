@@ -42,14 +42,6 @@ pub(super) fn baseline() -> Option<Baseline> {
     })
 }
 
-pub(super) fn proves_copy(observation: &Value) -> bool {
-    observation["changed"] == true
-        && observation["was_empty"] == true
-        && observation["byte_length"]
-            .as_u64()
-            .is_some_and(|size| size > 0)
-}
-
 pub(super) fn clear_refusal(person_away: bool, approval: Option<&str>) -> Option<&str> {
     match approval {
         Some("allowed") => None,

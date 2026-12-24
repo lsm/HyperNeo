@@ -10,7 +10,7 @@ In `test_stop_keeps_the_window_until_the_running_input_ends`, queue the
 second worker before racing its retry against Stop. Expect the first
 input to finish before the second starts.
 
-Use the isolated daemon and desktop socket setup from `desktop-copy.ts`.
+Use the isolated daemon and desktop socket setup from `clipboard-action-card.ts`.
 Connect the human WebSocket as in `desktop-call.ts`. Set the synthetic
 matter’s origin message and record the initial `neo.publication.read` page
 for its Neo conversation.
