@@ -46,8 +46,9 @@ The brief capture normalizes generated IDs and paths and omits the SDK's
 environment disclosure. The runner enables Coordinator mode before starting
 the desktop todo to check that the desktop template ignores it.
 
-Pass `--long-brief` to the helper to send an oversized task with a configured
-payment preference and a seeded previous worker report. The provider must
+Pass `--long-brief` to the helper to send a long task, still under the 20,000-unit
+worker start limit, with a configured payment preference and a seeded previous
+worker report. The provider must
 receive all six preferences as valid JSON with guidance for every value
 listed by the preference operation, the completion condition, the previous report, and the start of the
 task. The provider must also receive the instructions for requesting the exact
