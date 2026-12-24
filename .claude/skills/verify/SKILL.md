@@ -685,10 +685,6 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
-Check [schedule deletion rollback](journeys/schedule-delete-rollback.md) when changing removal.
-Check [schedule run history](journeys/schedule-run-history.md) when changing history reads.
-Check [schedule list reads](journeys/schedule-list-reads.md) when changing reminder labels.
-Check [schedule source facts](journeys/schedule-source-facts.md) when changing note lookups.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.
