@@ -68,6 +68,49 @@ describe('coding worker handoff', () => {
     }
   });
 
+  test('names renamed, spaced and staged files, and a checkout without a branch', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'handoff-status-'));
+    try {
+      const git = (...args: string[]) =>
+        execFileSync(
+          'git',
+          ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', ...args],
+          { cwd: root, stdio: 'pipe' }
+        );
+      const changes = async () => {
+        const brief = await withCodingWorkerStartBrief('Continue.', {
+          replacedWorker: { folder: root },
+        });
+        return {
+          branch: /^Branch: (.*)$/m.exec(brief)?.[1],
+          files: brief
+            .split('Uncommitted changes:\n')[1]
+            ?.split('\nUnpushed commits')[0]
+            .split('\n'),
+        };
+      };
+      git('init', '-q', '-b', 'fix/empty.start');
+      writeFileSync(join(root, 'before.txt'), 'same content\n');
+      writeFileSync(join(root, 'edited.txt'), 'one\n');
+      expect(await changes()).toEqual({
+        branch: 'fix/empty.start',
+        files: ['?? before.txt', '?? edited.txt'],
+      });
+      git('add', '.');
+      git('commit', '-q', '-m', 'first');
+      git('mv', 'before.txt', 'after.txt');
+      writeFileSync(join(root, 'edited.txt'), 'two\n');
+      writeFileSync(join(root, 'with space.txt'), 'new');
+      git('checkout', '-q', '--detach');
+      expect(await changes()).toEqual({
+        branch: 'detached HEAD',
+        files: ['R  after.txt', ' M edited.txt', '?? with space.txt'],
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   test('a large inherited checkout still fits a worker start', async () => {
     const root = mkdtempSync(join(tmpdir(), 'handoff-wide-'));
     try {
