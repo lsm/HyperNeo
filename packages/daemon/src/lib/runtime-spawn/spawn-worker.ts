@@ -42,6 +42,7 @@ async function start(id: number, args: string[], options: SpawnRequest['options'
 }
 
 port.onmessage = ({ data }) => {
+  if (data.stopped && Atomics.load(data.stopped, 0)) return;
   if (data.args) void start(data.id, data.args, data.options);
   else if (data.cancel)
     running

@@ -126,4 +126,19 @@ describe('spawnInWorker', () => {
     expect(missing).toMatchObject({ output: '', exitCode: null });
     expect(missing.reason).toContain('hyperneo-definitely-missing-binary');
   });
+
+  test('stops a command at once while another start is stuck, and never runs it later', async () => {
+    const cases = fileURLToPath(
+      new URL('../../helpers/spawn-in-worker-stuck-cases.ts', import.meta.url)
+    );
+    const { stdout } = await promisify(execFile)('bun', [cases]);
+    expect(JSON.parse(stdout)).toEqual({
+      codes: [137, 143],
+      exitCodes: [137, 143],
+      outputs: ['', ''],
+      stoppedBeforeTheStartReturned: true,
+      keptCode: 0,
+      ran: ['kept'],
+    });
+  });
 });
