@@ -1,4 +1,3 @@
-import { type SimpleGit, simpleGit } from 'simple-git';
 import { dirname, join, normalize } from 'node:path';
 import { existsSync, mkdirSync, realpathSync } from 'node:fs';
 import type {
@@ -8,6 +7,7 @@ import type {
   GitBranchesResponse,
 } from '@hyperneo/shared';
 import { Logger } from './logger.ts';
+import { gitReader, type GitReader, requireRepositoryFolder } from './read-git.ts';
 import { exclusiveWorkerRoot } from './drivers/exclusive-worker-workspace.ts';
 import { getProjectShortKey, getWorktreeBaseDir } from './worktree-path-utils.ts';
 
@@ -32,21 +32,26 @@ export function normalizeBranchName(value: string | null | undefined): string | 
   return name;
 }
 
+function parseLocalBranches(output: string): { all: string[]; current: string | undefined } {
+  const all: string[] = [];
+  let current: string | undefined;
+  for (const line of output.split('\n').filter(Boolean)) {
+    const label = line.slice(1);
+    const name = label.startsWith('(')
+      ? /^\((?:HEAD )?detached (?:from|at) (\S+)\)$/.exec(label)?.[1]
+      : label;
+    if (!name) continue;
+    all.push(name);
+    if (line.startsWith('*')) current = name;
+  }
+  return { all, current };
+}
+
 export class WorktreeManager {
-  private gitCache = new Map<string, SimpleGit>();
   private logger = new Logger('WorktreeManager');
 
-  private getGit(repoPath: string): SimpleGit {
-    if (!this.gitCache.has(repoPath)) {
-      this.gitCache.set(
-        repoPath,
-        simpleGit({
-          baseDir: repoPath,
-          allowEnvironment: ['GIT_ALLOW_PROTOCOL', 'GIT_PROTOCOL_FROM_USER'],
-        })
-      );
-    }
-    return this.gitCache.get(repoPath)!;
+  private getGit(repoPath: string): GitReader {
+    return gitReader(repoPath, { timeoutMs: null });
   }
 
   async findGitRoot(path: string): Promise<string | null> {
@@ -57,7 +62,7 @@ export class WorktreeManager {
       while (currentPath !== root) {
         if (existsSync(join(currentPath, '.git'))) {
           const git = this.getGit(currentPath);
-          await git.revparse(['--git-dir']);
+          await git.raw(['rev-parse', '--git-dir']);
           return currentPath;
         }
         currentPath = dirname(currentPath);
@@ -65,7 +70,7 @@ export class WorktreeManager {
 
       if (existsSync(join(root, '.git'))) {
         const git = this.getGit(root);
-        await git.revparse(['--git-dir']);
+        await git.raw(['rev-parse', '--git-dir']);
         return root;
       }
 
@@ -109,9 +114,11 @@ export class WorktreeManager {
     let branches: string[] = [];
     let currentBranch: string | null = null;
     try {
-      const summary = await git.branchLocal();
-      branches = summary.all;
-      currentBranch = normalizeBranchName(summary.current);
+      const listed = parseLocalBranches(
+        await git.raw(['branch', '--list', '--format=%(HEAD)%(refname:lstrip=2)'])
+      );
+      branches = listed.all;
+      currentBranch = normalizeBranchName(listed.current);
     } catch (error) {
       this.logger.warn(`getRepoGitInfo: failed to list branches for ${gitRoot}:`, error);
     }
@@ -126,8 +133,7 @@ export class WorktreeManager {
 
     let isDirty = false;
     try {
-      const status = await git.status();
-      isDirty = !status.isClean();
+      isDirty = (await git.raw(['status', '--porcelain', '-unormal'])) !== '';
     } catch (error) {
       this.logger.warn(`getRepoGitInfo: failed to read status for ${gitRoot}:`, error);
     }
@@ -160,7 +166,7 @@ export class WorktreeManager {
       const branch = `origin/${defaultBranch}`;
       const ref = `refs/remotes/${branch}`;
       try {
-        await this.getGit(repoPath).revparse(['--verify', ref]);
+        await this.getGit(repoPath).raw(['rev-parse', '--verify', ref]);
         return { branch, ref };
       } catch {}
     }
@@ -210,7 +216,7 @@ export class WorktreeManager {
       if (branchExists) {
         this.logger.warn(`Stale branch detected: ${branchName} — deleting and recreating`);
         try {
-          await git.branch(['-D', branchName]);
+          await git.raw(['branch', '-D', branchName]);
         } catch {
           this.logger.warn(
             `Could not delete branch ${branchName} (may be checked out in another worktree) — falling back to session/${safeSessionId}`
@@ -256,6 +262,7 @@ export class WorktreeManager {
     const git = this.getGit(mainRepoPath);
 
     try {
+      await requireRepositoryFolder(mainRepoPath);
       const worktrees = await this.listWorktrees(mainRepoPath);
       const canonicalPath = existsSync(worktreePath) ? realpathSync(worktreePath) : worktreePath;
 
@@ -265,7 +272,7 @@ export class WorktreeManager {
 
       if (deleteBranch && branch) {
         try {
-          await git.branch(['-D', branch]);
+          await git.raw(['branch', '-D', branch]);
         } catch {}
       }
     } catch (error) {
@@ -344,13 +351,13 @@ export class WorktreeManager {
   }
 
   async getCurrentBranch(worktreePath: string): Promise<string | null> {
-    const git = simpleGit(worktreePath);
+    const git = this.getGit(worktreePath);
 
     try {
       return normalizeBranchName(await git.raw(['branch', '--show-current']));
     } catch {
       try {
-        return normalizeBranchName(await git.revparse(['--abbrev-ref', 'HEAD']));
+        return normalizeBranchName(await git.raw(['rev-parse', '--abbrev-ref', 'HEAD']));
       } catch {
         return null;
       }
@@ -366,7 +373,7 @@ export class WorktreeManager {
         return false;
       }
 
-      await git.branch(['-m', oldBranch, newBranch]);
+      await git.raw(['branch', '-m', oldBranch, newBranch]);
       return true;
     } catch (error) {
       this.logger.error('Failed to rename branch:', error);
@@ -386,11 +393,11 @@ export class WorktreeManager {
     } catch {}
 
     try {
-      await git.revparse(['--verify', 'main']);
+      await git.raw(['rev-parse', '--verify', 'main']);
       return 'main';
     } catch {
       try {
-        await git.revparse(['--verify', 'master']);
+        await git.raw(['rev-parse', '--verify', 'master']);
         return 'master';
       } catch {
         return 'HEAD';
@@ -419,7 +426,7 @@ export class WorktreeManager {
       const devBranches = ['dev', 'develop', 'development', 'main', 'master'];
       for (const branch of devBranches) {
         try {
-          await git.revparse(['--verify', branch]);
+          await git.raw(['rev-parse', '--verify', branch]);
           return branch;
         } catch {}
       }
@@ -431,7 +438,7 @@ export class WorktreeManager {
 
     for (const preferredBranch of ['main', 'master']) {
       try {
-        await git.revparse(['--verify', preferredBranch]);
+        await git.raw(['rev-parse', '--verify', preferredBranch]);
         return preferredBranch;
       } catch {}
     }
@@ -488,10 +495,11 @@ export class WorktreeManager {
     const { mainRepoPath, branch } = worktree;
 
     try {
+      await requireRepositoryFolder(mainRepoPath);
       const git = this.getGit(mainRepoPath);
 
       try {
-        await git.revparse(['--verify', branch]);
+        await git.raw(['rev-parse', '--verify', branch]);
       } catch {
         const defaultBranch = await this.getDefaultBranch(mainRepoPath);
         return {
@@ -507,7 +515,7 @@ export class WorktreeManager {
       }
 
       try {
-        await git.revparse(['--verify', base]);
+        await git.raw(['rev-parse', '--verify', base]);
       } catch {
         return {
           hasCommitsAhead: false,
