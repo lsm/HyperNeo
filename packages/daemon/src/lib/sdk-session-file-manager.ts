@@ -5,7 +5,14 @@ import {
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
-import { constants, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
+import {
+  constants,
+  existsSync,
+  readFileSync,
+  realpathSync,
+  renameSync,
+  writeFileSync,
+} from 'node:fs';
 import { homedir } from 'node:os';
 import {
   access,
@@ -16,12 +23,12 @@ import {
   readdir,
   readFile,
   realpath,
-  rename,
   stat,
   unlink,
   type FileHandle,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../storage/database.ts';
 import { rewriteProviderOnlyBlocks, stripDisallowedBlockKeys } from './content-block-keys.ts';
@@ -791,40 +798,78 @@ interface HistoryCleaner {
   removed: { thinkingBlocks: number };
 }
 
+interface TranscriptLines {
+  pieces: Buffer[];
+  cleanable: boolean;
+}
+
 const historyUnchanged = (): ProviderSwitchHistoryResult => ({
   stripped: false,
   thinkingBlocksRemoved: 0,
   backupPath: null,
 });
 
-async function* transcriptChunks(source: FileHandle): AsyncGenerator<Buffer> {
-  let rest = Buffer.alloc(0);
+const LATE_WRITE_GRACE_MS = 200;
+const CLEANABLE_BLOCKS = ['"thinking"', '"tool_use"', '"mcp_tool_use"', '"mcp_tool_result"'];
+const CLEANABLE_BLOCK_BYTES = Math.max(...CLEANABLE_BLOCKS.map((name) => name.length));
+
+const namesCleanableBlock = (text: string | Buffer) =>
+  CLEANABLE_BLOCKS.some((name) => text.includes(name));
+
+function withPiece({ pieces, cleanable }: TranscriptLines, piece: Buffer): TranscriptLines {
+  const seam = () =>
+    Buffer.concat([
+      pieces.at(-1)?.subarray(-CLEANABLE_BLOCK_BYTES) ?? Buffer.alloc(0),
+      piece.subarray(0, CLEANABLE_BLOCK_BYTES),
+    ]);
+  return {
+    pieces: [...pieces, piece],
+    cleanable: cleanable || namesCleanableBlock(piece) || namesCleanableBlock(seam()),
+  };
+}
+
+async function* transcriptLines(source: FileHandle): AsyncGenerator<TranscriptLines> {
+  const none: TranscriptLines = { pieces: [], cleanable: false };
+  let unfinished = none;
   while (true) {
-    const chunk = Buffer.allocUnsafe(TRANSCRIPT_CHUNK_BYTES);
-    const { bytesRead } = await source.read(chunk, 0, chunk.length, null);
-    const pending = Buffer.concat([rest, chunk.subarray(0, bytesRead)]);
-    const end = bytesRead ? pending.lastIndexOf(0x0a) + 1 : pending.length;
-    if (end) yield pending.subarray(0, end);
-    if (!bytesRead) return;
-    rest = pending.subarray(end);
+    const buffer = Buffer.allocUnsafe(TRANSCRIPT_CHUNK_BYTES);
+    const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
+    if (!bytesRead) break;
+    let chunk = buffer.subarray(0, bytesRead);
+    const firstEnd = chunk.indexOf(0x0a) + 1;
+    if (unfinished.pieces.length && firstEnd) {
+      yield withPiece(unfinished, chunk.subarray(0, firstEnd));
+      unfinished = none;
+      chunk = chunk.subarray(firstEnd);
+    }
+    const end = chunk.lastIndexOf(0x0a) + 1;
+    if (end) yield withPiece(none, chunk.subarray(0, end));
+    if (end < chunk.length) unfinished = withPiece(unfinished, chunk.subarray(end));
   }
+  if (unfinished.pieces.length) yield unfinished;
+}
+
+function cleanPieces({ pieces, cleanable }: TranscriptLines, { cleanLine }: HistoryCleaner) {
+  if (!cleanable) return pieces;
+  const text = Buffer.concat(pieces).toString('utf8');
+  const cleaned = text.split('\n').map(cleanLine).join('\n');
+  return cleaned === text ? pieces : [Buffer.from(cleaned)];
 }
 
 async function rewriteTranscriptLines(
   sessionFile: string,
-  { cleanLine }: HistoryCleaner
+  cleaner: HistoryCleaner
 ): Promise<{ backupPath: string | null } | null> {
   const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   const temporary = `${sessionFile}.${generateUUID()}.tmp`;
   const source = await open(sessionFile, 'r');
-  let output: FileHandle | null = null;
+  let output = null as FileHandle | null;
   let backupPath: string | null = null;
   let offset = 0;
-  try {
-    for await (const chunk of transcriptChunks(source)) {
-      const text = chunk.toString('utf8');
-      const rewritten = text.split('\n').map(cleanLine).join('\n');
-      if (!output && rewritten !== text) {
+  const copyLines = async () => {
+    for await (const lines of transcriptLines(source)) {
+      const cleaned = cleanPieces(lines, cleaner);
+      if (!output && cleaned !== lines.pieces) {
         backupPath = await backupSDKSessionFile(sessionFile);
         await copyFile(
           sessionFile,
@@ -834,20 +879,29 @@ async function rewriteTranscriptLines(
         output = await open(temporary, 'a');
         await output.truncate(offset);
       }
-      await output?.appendFile(rewritten);
-      offset += chunk.length;
+      if (output) for (const piece of cleaned) await output.appendFile(piece);
+      for (const piece of lines.pieces) offset += piece.length;
     }
-    if (!output) return null;
-    if ((sessionFileRewrites.get(sessionFile) ?? 0) !== generation)
-      throw new Error('the transcript was replaced meanwhile');
-    await rename(temporary, sessionFile);
-    invalidateTranscript(sessionFile);
-    return { backupPath };
+  };
+  cleaner.removed.thinkingBlocks = 0;
+  let edited = false;
+  try {
+    await copyLines();
+    edited = (sessionFileRewrites.get(sessionFile) ?? 0) !== generation;
+    if (output && !edited) {
+      renameSync(temporary, sessionFile);
+      invalidateTranscript(sessionFile);
+      await copyLines();
+      await delay(LATE_WRITE_GRACE_MS);
+      await copyLines();
+    }
   } finally {
     await source.close();
     await output?.close();
     await unlink(temporary).catch(() => {});
   }
+  if (edited) return rewriteTranscriptLines(sessionFile, cleaner);
+  return output && { backupPath };
 }
 
 export function rewriteSessionFileForProviderSwitch(
@@ -878,7 +932,7 @@ export function rewriteSessionFileForProviderSwitch(
 function historyCleaner(previousProvider: string, targetProvider: string): HistoryCleaner {
   const removed = { thinkingBlocks: 0 };
   const cleanLine = (line: string) => {
-    if (!line.trim()) return line;
+    if (!namesCleanableBlock(line)) return line;
     try {
       const message = JSON.parse(line) as SDKFileMessage;
       const original = message.message?.content;
@@ -960,6 +1014,7 @@ async function trimCheckpoint(
   filePath: string,
   { messageUuid, resumeUuid }: { messageUuid: string; resumeUuid?: string }
 ): Promise<TranscriptCut> {
+  await providerSwitchRewrites.get(filePath);
   const handle = await open(filePath, 'r+');
   try {
     const before = await handle.stat();
