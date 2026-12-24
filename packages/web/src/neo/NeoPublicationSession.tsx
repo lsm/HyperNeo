@@ -40,6 +40,7 @@ export function NeoPublicationSession({
   const [following, setFollowing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
   const [claudeAppTried, setClaudeAppTried] = useState(false);
+  const [appMissed, setAppMissed] = useState(false);
   const [ready, setReady] = useState<{ link: string; label: string } | null>(null);
   useEffect(() => {
     let current = true;
@@ -127,6 +128,7 @@ export function NeoPublicationSession({
           setRefusal(null);
           void openInClaudeDesktop(source.id).then((handled) => {
             setClaudeAppTried(true);
+            setAppMissed(!handled);
             setRefusal(t(handled ? 'session.claudeAppOpened' : 'session.claudeAppMissing'));
           });
           return;
@@ -134,10 +136,13 @@ export function NeoPublicationSession({
         setFollowing(true);
         setRefusal(null);
         if (desktop) {
-          void openCheckedClaudeSession(follow)
+          void openCheckedClaudeSession(follow, appMissed)
             .then((result) => {
               const state = result.state;
-              if (state === 'unavailable' || (state === 'on' && !result.opened))
+              if (result.appMissed) {
+                setAppMissed(true);
+                setRefusal(t('session.claudeAppUnopened'));
+              } else if (state === 'unavailable' || (state === 'on' && !result.opened))
                 setRefusal(result.detail ?? t('session.loadFailed'));
               if (state !== 'unavailable')
                 setSource(
@@ -172,7 +177,7 @@ export function NeoPublicationSession({
   return detail || state === 'refused' ? (
     <span class="inline-flex flex-col items-end gap-1">
       {open}
-      <span role="status" class="text-right text-xs text-fg-muted">
+      <span role="status" class="max-w-40 text-right text-xs text-fg-muted">
         {detail ?? t('session.remoteControlRefused')}
       </span>
     </span>

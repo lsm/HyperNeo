@@ -269,6 +269,12 @@ if (process.argv.includes('--worker')) {
       }, client === 'desktop-app');
       const page = await context.newPage();
       page.setDefaultTimeout(15_000);
+      const launches: string[] = [];
+      const protocol = await context.newCDPSession(page);
+      await protocol.send('Page.enable');
+      protocol.on('Page.frameRequestedNavigation', (event: { url: string }) => {
+        if (event.url.startsWith('claude:')) launches.push(event.url);
+      });
       await page.goto(`${origin}/neo`);
       if (client === 'phone' && tab !== 'chat')
         await page.getByRole('button', { name: /^Your work/ }).first().click();
@@ -291,10 +297,24 @@ if (process.argv.includes('--worker')) {
       }
       await page.waitForTimeout(1_000);
       await page.screenshot({ path: join(run, `evidence/${key}-after-click.png`) });
+      let tabUrl = tabOpened && !tabOpened.isClosed() ? tabOpened.url() : null;
+      let website: string | null = null;
+      if (client === 'web') {
+        await row.getByText('Claude Desktop did not open here.', { exact: false }).waitFor();
+        await page.screenshot({ path: join(run, `evidence/${key}-no-app.png`) });
+        const again = context.waitForEvent('page');
+        await button.evaluate((node: HTMLElement) => node.click());
+        const fallback = await again;
+        await fallback.waitForURL(bridge);
+        website = fallback.url();
+      }
+      if (key === 'desktop-app-here') {
+        await button.click();
+        await page.waitForFunction(() => (Reflect.get(window, 'handoffs') as string[]).length > 1);
+      }
       const links = await page.evaluate(() => Reflect.get(window, 'handoffs') as string[]);
-      const tabUrl = tabOpened && !tabOpened.isClosed() ? tabOpened.url() : null;
       if (tabUrl === bridge || tabUrl === hereBridge) await tabOpened!.screenshot({ path: join(run, `evidence/${key}-opened.png`) });
-      results[key] = { tabUrl, handoffs: links, row: await row.innerText() };
+      results[key] = { tabUrl, website, launches, handoffs: links, row: await row.innerText() };
       await context.close();
     }
     evidence.results = results;
@@ -322,12 +342,21 @@ if (process.argv.includes('--worker')) {
     await page.screenshot({ path: join(run, 'evidence/phone-goals-unreachable.png') });
     evidence.unreachable = await row.innerText();
     await context.close();
+    const inApp = (url: string) => url.replace('https:', 'claude:');
     for (const [key, result] of Object.entries(results)) {
-      const { tabUrl, handoffs } = result as { tabUrl: string | null; handoffs: string[] };
-      assert(!handoffs.includes(native), `${key} handed this machine a session it does not have`);
-      if (key === 'desktop-app-here') assert.deepEqual(handoffs, [hereNative], `${key} left the local app`);
+      const { tabUrl, website, launches, handoffs } = result as {
+        tabUrl: string | null; website: string | null; launches: string[]; handoffs: string[];
+      };
+      assert(![...handoffs, ...launches].includes(native), `${key} handed this machine a session it does not have`);
+      if (key === 'desktop-app-here') assert.deepEqual(handoffs, [hereNative, inApp(hereBridge)], key);
+      else if (key === 'desktop-app-goals') assert.deepEqual(handoffs, [inApp(bridge)], key);
       else if (key === 'phone-here') assert.equal(tabUrl, hereBridge, `${key} did not reach the local session`);
-      else assert(tabUrl === bridge || handoffs.includes(bridge), `${key} did not open the remote session`);
+      else if (key.startsWith('phone')) assert.equal(tabUrl, bridge, `${key} did not open the phone link`);
+      else {
+        assert.equal(tabUrl, null, `${key} opened the website first`);
+        assert.deepEqual(launches, [inApp(bridge)], `${key} did not ask Claude Desktop`);
+        assert.equal(website, bridge, `${key} offered no way on without the app`);
+      }
     }
     evidence.passed = true;
   } finally {

@@ -600,6 +600,8 @@ export const en = {
     'Opened in Claude Desktop. Not there? Tap Open again to use Remote Control.',
   'session.claudeAppMissing':
     'Claude Desktop did not open here. Tap Open again to use Remote Control.',
+  'session.claudeAppUnopened':
+    'Claude Desktop did not open here. Tap Open again to open claude.ai.',
   'session.remoteControlOff': 'Open · Remote Control off',
   'session.remoteControlConnecting': 'Open · Connecting',
   'session.remoteControlRefused':

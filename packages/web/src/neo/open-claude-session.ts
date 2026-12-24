@@ -15,8 +15,11 @@ export function opensInClaudeDesktop(): boolean {
   );
 }
 
-export async function openInClaudeDesktop(sessionId: string): Promise<boolean> {
-  const link = `claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`;
+export function openInClaudeDesktop(sessionId: string): Promise<boolean> {
+  return handToClaudeDesktop(`claude://claude.ai/epitaxy/${encodeURIComponent(sessionId)}`);
+}
+
+async function handToClaudeDesktop(link: string): Promise<boolean> {
   if (hasNativeSessionLinkOpener())
     return (
       (await openNativeSessionLink(link)?.then(
@@ -43,18 +46,23 @@ type FollowedSession =
   | { adapter: string; link: string | null; remoteControl?: RemoteControlState | boolean }
   | { ok: false; detail?: string };
 
-export async function openCheckedClaudeSession(follow: () => Promise<FollowedSession>): Promise<{
+export async function openCheckedClaudeSession(
+  follow: () => Promise<FollowedSession>,
+  website = false
+): Promise<{
   state: RemoteControlState | 'unavailable';
   opened: boolean;
   popupBlocked?: true;
+  appMissed?: true;
   detail?: string;
 }> {
   const native = hasNativeSessionLinkOpener();
+  const desktopApp = !website && opensInClaudeDesktop();
   let state: RemoteControlState | 'unavailable' = 'unavailable';
   let tab: Window | null = null;
   let opened = false;
   try {
-    if (!native) {
+    if (!native && !desktopApp) {
       tab = window.open('about:blank', '_blank');
       if (tab) tab.opener = null;
     }
@@ -66,6 +74,11 @@ export async function openCheckedClaudeSession(follow: () => Promise<FollowedSes
         'unavailable';
     if (state !== 'on' || !('link' in result) || !isClaudeRemoteControlUrl(result.link))
       return { state, opened };
+    if (desktopApp) {
+      opened = await handToClaudeDesktop(result.link.replace('https:', 'claude:'));
+      if (opened) return { state, opened };
+      if (!native) return { state, opened, appMissed: true };
+    }
     if (native) {
       const handoff = openNativeSessionLink(result.link);
       if (!handoff) return { state, opened };

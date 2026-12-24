@@ -108,7 +108,7 @@ try {
     ignoreDefaultArgs: ['--disable-popup-blocking'],
     executablePath: process.env.VERIFY_BROWSER || undefined,
   });
-  const context = await browser.newContext();
+  const context = await browser.newContext({ hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const origin = server.url.origin;
   await context.route('**/*', async (route) => {
@@ -170,7 +170,9 @@ try {
   await nativePage.getByText('on', { exact: true }).waitFor();
   assert.equal(context.pages().length, 2);
   const links = await nativePage.evaluate(() => Reflect.get(window, 'nativeLinks'));
-  assert.deepEqual(links, [{ command: 'plugin:session-links|open', input: { url: bridge } }]);
+  assert.deepEqual(links, [
+    { command: 'plugin:session-links|open', input: { url: bridge.replace('https:', 'claude:') } },
+  ]);
   const publication = await context.newPage();
   publication.on('pageerror', (error) => console.log(error.stack));
   publication.on('console', (message) => { if (message.type() === 'error') console.log(message.text()); });
