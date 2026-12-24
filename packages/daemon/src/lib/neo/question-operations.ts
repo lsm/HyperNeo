@@ -234,11 +234,11 @@ export async function stageNeoWorkerQuestion(
   readAction: (todoId: string, action: WorkerAction) => Promise<string | { snapshot: ActionFacts }>,
   staged: (todo: NeoTodo, question: StagedWorkerQuestion, reportId: string) => void
 ): Promise<{ ok: true } | Rejection> {
-  const parsed = WorkerQuestion.safeParse(raw);
+  const expected = expectedReportLanguage(language);
+  const parsed = WorkerQuestion.safeParse({ language: expected, ...(raw as object) });
   if (!parsed.success)
     return { ok: false, reason: 'invalid_report: use a short title and 2–6 short options.' };
   const { todoId, ...question } = parsed.data;
-  const expected = expectedReportLanguage(language);
   if (question.language !== expected)
     return { ok: false, reason: `report_language: provide the card in ${expected}.` };
   const assignedTodo = () => {

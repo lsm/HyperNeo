@@ -23135,8 +23135,7 @@
             "required": [
               "todoId",
               "title",
-              "options",
-              "language"
+              "options"
             ],
             "type": "object"
           },

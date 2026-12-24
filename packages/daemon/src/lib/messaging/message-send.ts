@@ -111,7 +111,7 @@ export const SendMessageInputSchema = z
         todoId: z.string().min(1),
         title: z.string().min(1),
         options: z.array(z.string()),
-        language: z.enum(['en', 'zh-Hans']),
+        language: z.enum(['en', 'zh-Hans']).optional(),
         action: WorkerActionSchema.optional(),
         site: DesktopSiteRequest.optional(),
       })

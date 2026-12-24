@@ -1,6 +1,6 @@
 import { DesktopTurn } from '../../../../src/lib/desktop/host-dispatch.ts';
 import { fixtureEndpoint } from '../desktop/fixture-endpoint.ts';
-import { afterEach, beforeEach, expect, test } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { createServer, type Server } from 'node:net';
@@ -189,31 +189,139 @@ test('only a counted desktop queue refusal notifies the bound todo', async () =>
   expect(notices).toEqual([['todo', 4]]);
 });
 
-test('desktop report rejects action fields outside question.action before MCP strips them', () => {
-  const schemas = new Map<string, z.ZodObject>();
-  registerOperationMcpTools(
-    (name, _, shape) => schemas.set(name, z.object(shape)),
-    registry(),
-    () => caller,
-    undefined,
-    'desktop'
-  );
-  const report = schemas.get('report')!;
-  const question = { title: 'Submit?', options: ['Yes', 'No'], language: 'en' };
-  const base = { kind: 'question', text: 'Ready', question };
-  const fields = {
-    app: 'org.example.app',
-    summary: 'Submit the form',
-    call: {
-      tool: 'click',
-      args: { pid: 1, window_id: 2, element_token: 's00000001:2', ui_tree_revision: 3 },
-    },
+describe('desktop worker messages', () => {
+  const target = {
+    pid: 123,
+    window_id: 7,
+    element_token: 's00000001:2',
+    ui_tree_revision: 3,
   };
-  expect(report.safeParse({ ...base, ...fields }).success).toBe(false);
-  expect(report.safeParse({ ...base, question: { ...question, ...fields } }).success).toBe(false);
-  expect(report.parse(base)).toEqual(base);
-  const valid = { ...base, question: { ...question, action: { kind: 'account', ...fields } } };
-  expect(report.parse(valid)).toMatchObject(valid);
+  const openWorker = (reply: Record<string, unknown> = {}) => {
+    const sent: Record<string, unknown>[] = [];
+    const outcome = {
+      ok: false,
+      decision: 'refused',
+      reason: 'action_needs_card',
+      dispatched: false,
+      bundle_id: 'org.example.app',
+      class: 'pointer',
+      commitment: { card: 'payment' },
+      ...reply,
+    };
+    const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
+    const schemas = new Map<string, z.ZodRawShape>();
+    registerOperationMcpTools(
+      (name, _, shape, handler) => {
+        schemas.set(name, shape);
+        tools.set(name, handler as never);
+      },
+      createOperationRegistry([
+        defineOperation({
+          name: 'message.send',
+          description: 'send',
+          inputSchema: z.looseObject({}),
+          resultSchema: z.object({ kind: z.literal('accepted') }),
+          policy: { safetyClass: 'mutate', roles: ['direct_task_worker'] },
+          execute: async (input) => {
+            sent.push(input);
+            return { kind: 'accepted' as const };
+          },
+        }),
+        defineOperation({
+          name: 'desktop.call',
+          description: 'call',
+          inputSchema: z.looseObject({}),
+          resultSchema: z.looseObject({}),
+          policy: { safetyClass: 'mutate', roles: ['direct_task_worker'] },
+          execute: async () => outcome,
+        }),
+      ]),
+      () => ({ sessionId: 'worker', role: 'direct_task_worker' }),
+      undefined,
+      'desktop',
+      () => ({ to: 'neo:owner', todoId: 'todo' })
+    );
+    return { sent, tools, schemas, outcome };
+  };
+
+  test('both tools take only text and lists of text', () => {
+    const { schemas } = openWorker();
+    for (const name of ['report', 'ask_permission']) {
+      const { properties } = z.toJSONSchema(z.object(schemas.get(name)!)) as {
+        properties: Record<string, { type: string; items?: { type: string } }>;
+      };
+      for (const { type, items } of Object.values(properties))
+        expect(type === 'string' || (type === 'array' && items?.type === 'string')).toBe(true);
+    }
+  });
+
+  test('ask_permission asks once for the call that was just refused', async () => {
+    const { sent, tools, outcome } = openWorker();
+    const ask = () => tools.get('ask_permission')!({ summary: 'Pay the\ninvoice' });
+    expect(await ask()).toMatchObject({ isError: true });
+    await tools.get('click')!({ ...target, copy_step: 'one', effect: 'payment' });
+    Object.assign(outcome, { ok: true, reason: null, dispatched: true, class: 'observe' });
+    await tools.get('get_window_state')!({ pid: 123, window_id: 7 });
+    expect(await ask()).not.toHaveProperty('isError');
+    expect(sent).toEqual([
+      {
+        to: 'neo:owner',
+        kind: 'question',
+        text: 'Pay the invoice',
+        question: {
+          todoId: 'todo',
+          title: 'Pay the invoice',
+          options: ['Approve', "Don't approve"],
+          action: {
+            kind: 'payment',
+            app: 'org.example.app',
+            summary: 'Pay the invoice',
+            call: { tool: 'click', args: target },
+          },
+        },
+      },
+    ]);
+    expect(await ask()).toMatchObject({ isError: true });
+  });
+
+  test('a later input that went through leaves nothing to approve', async () => {
+    const { sent, tools, outcome } = openWorker();
+    await tools.get('click')!(target);
+    Object.assign(outcome, { ok: true, reason: null, dispatched: true });
+    await tools.get('click')!(target);
+    expect(await tools.get('ask_permission')!({ summary: 'Pay' })).toMatchObject({ isError: true });
+    expect(sent).toEqual([]);
+  });
+
+  test('a refused clipboard save asks for the clipboard', async () => {
+    const { sent, tools } = openWorker({ commitment: undefined });
+    const args = { pid: 123, filename: 'key.txt' };
+    await tools.get('clipboard_save')!(args);
+    await tools.get('ask_permission')!({ summary: 'Save the copied key' });
+    expect(sent[0]).toMatchObject({
+      question: { action: { kind: 'clipboard', call: { tool: 'clipboard_save', args } } },
+    });
+  });
+
+  test('report sends a question with its options, and refuses one without the other', async () => {
+    const { sent, tools } = openWorker();
+    const question = { question: 'Which plan?', options: ['Basic', 'Plus'] };
+    const base = { kind: 'question', text: 'Two plans fit.' };
+    await tools.get('report')!({ ...base, ...question });
+    expect(sent).toEqual([
+      {
+        to: 'neo:owner',
+        ...base,
+        question: { todoId: 'todo', title: 'Which plan?', options: ['Basic', 'Plus'] },
+      },
+    ]);
+    for (const bad of [
+      { ...base, question: 'Which plan?' },
+      { ...base, ...question, kind: 'done' },
+    ])
+      expect(await tools.get('report')!(bad)).toMatchObject({ isError: true });
+    expect(sent).toHaveLength(1);
+  });
 });
 
 test('worker tools require an exact raise target and never strip a requested delivery mode', async () => {

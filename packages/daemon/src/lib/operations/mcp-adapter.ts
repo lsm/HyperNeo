@@ -16,7 +16,7 @@ export const OperationMcpInvocationSchema = z.object({
 });
 
 type TextBlock = { type: 'text'; text: string };
-type McpResult = { content: [TextBlock, ...CallToolResult['content']]; isError?: boolean };
+export type McpResult = { content: [TextBlock, ...CallToolResult['content']]; isError?: boolean };
 
 function mcpResult(value: unknown, isError = false): McpResult {
   return {

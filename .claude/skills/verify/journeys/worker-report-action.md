@@ -1,13 +1,11 @@
-# Desktop report action placement
+# Desktop worker message tools
 
 Connect an MCP client over an in-memory transport to a server registered with
-`registerOperationMcpTools` in desktop mode. Count report target lookups and
-return no assignment so the proof cannot send a message or run a click.
+`registerOperationMcpTools` in desktop mode. Return no assignment, so the proof
+cannot send a message or run a click.
 
-1. Call `report` with kind `question`, text and a question with a title, two
-   options and language. Put app, summary and a click call beside question.
-2. Repeat with those fields directly inside question. Both calls must return
-   input errors with zero target lookups.
-3. Send the plain question, then put those fields and kind `account` inside
-   `question.action`. Both should reach the missing assignment error, for two
-   lookups in total.
+1. List the tools. `report` and `ask_permission` take only text and lists of
+   text.
+2. Call `ask_permission` before any input. It answers that there is nothing to
+   approve.
+3. Call `report` with `question` but no `options`. It is refused.
