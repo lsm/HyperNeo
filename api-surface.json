@@ -34438,7 +34438,7 @@
             "type": "array"
           },
           "desktopSites": {
-            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser.",
+            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser. With Whole task, each covers its whole domain, so list one per domain.",
             "items": {
               "format": "uri",
               "type": "string"
