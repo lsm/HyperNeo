@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
-import {} from '../../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import {} from '../../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { runMigration144 } from '../../../../../src/storage/schema';
 
 describe('Migration 144: long-horizon Space agents', () => {

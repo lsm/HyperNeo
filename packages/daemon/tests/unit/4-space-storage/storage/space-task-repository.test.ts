@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
 import { createSpaceTables } from '../../helpers/space-test-db';

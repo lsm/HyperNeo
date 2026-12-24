@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration245 } from '../../../../../src/storage/schema/m245-reminder-space-index';
+import { runMigration245 } from '../../../../../../space/src/storage/schema/m245-reminder-space-index';
 import { Database } from '../../../../../src/storage/sqlite-compat';
 
 const REMINDER_QUERY = `SELECT agent_id, COUNT(*) AS reminder_count

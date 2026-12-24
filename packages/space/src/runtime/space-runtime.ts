@@ -21,7 +21,7 @@ import {
 import { settleTaskDependents } from '../tasks/settle-dependents.ts';
 import { createDirectOutcomeRequester } from '../tasks/direct-outcome-jobs.ts';
 import { prepareSpaceTaskStatusUpdate } from '../tasks/status-preparation.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
 import { TASK_SLOT_STATUSES, availableTaskSlots } from '../tasks/capacity.ts';
 import { orderWork } from '../../../daemon/src/lib/work-queue/order.ts';
 import { selectOrphanedInProgressTasks } from '../tasks/orphaned-task-recovery.ts';
@@ -59,20 +59,20 @@ import {
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
-import type { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
+import type { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
 import type { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
 import type { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import {
   type SpaceTaskRepository,
   spaceTaskWrites,
   type WriteSpaceTask,
-} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+} from '../storage/space-task-repository.ts';
 import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workflow-event-subscription-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import { TERMINAL_RUN_RECONCILE_SETTLED_TASK_STATUSES } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import { ToolContinuationRecoveryRepository } from '../../../daemon/src/storage/repositories/tool-continuation-recovery-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
+import { TERMINAL_RUN_RECONCILE_SETTLED_TASK_STATUSES } from '../storage/space-workflow-run-repository.ts';
+import { ToolContinuationRecoveryRepository } from '../storage/tool-continuation-recovery-repository.ts';
 import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { renderEventBlock } from '../../../daemon/src/lib/external-events/deferred-event-digest.ts';
@@ -105,8 +105,8 @@ import type {
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
-import { MAX_AGENT_SLOT_EVENT_INTERESTS } from '../../../daemon/src/lib/workflows/agent-slot-limits.ts';
-import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
+import { MAX_AGENT_SLOT_EVENT_INTERESTS } from '../workflows/agent-slot-limits.ts';
+import { unifiedAgentRecordExists } from '../agents/worker-long-horizon-mapper.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 import {
   assertValidSpaceTaskTransition,
@@ -114,16 +114,16 @@ import {
   SpaceTaskManager,
   VALID_SPACE_TASK_TRANSITIONS,
 } from '../tasks/task-manager.ts';
-import { TaskRejection } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { TaskRejection } from '../tasks/transitions.ts';
 import {
   isReservedWorkflowAgentName,
   type SpaceWorkflowManager,
-} from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+} from '../workflows/workflow-manager.ts';
 import {
   createAgentTemplateResolver,
   runTemplateResolves,
   runTemplateSnapshotRecord,
-} from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
+} from '../workflows/run-template-snapshot.ts';
 import { normalizeMeaningfulTaskResult } from '../tasks/result-utils.ts';
 import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
 import { CompletionDetector } from '../workflows/completion-detector.ts';
@@ -205,7 +205,7 @@ import {
   isTransientSpawnError,
   MissingWorkflowAgentError,
 } from '../workflows/node-execution-validation.ts';
-import { canTransition as canTransitionRunStatus } from '../../../daemon/src/lib/workflows/run-status-machine.ts';
+import { canTransition as canTransitionRunStatus } from '../workflows/run-status-machine.ts';
 import { selectTimedOutExecutions } from '../workflows/run-tick-admission-gates.ts';
 import type {
   AdmitSpawnExecutionOutcome,

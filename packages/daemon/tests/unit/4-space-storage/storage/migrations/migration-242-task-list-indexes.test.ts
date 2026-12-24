@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../../src/storage/schema';
-import { runMigration242 } from '../../../../../src/storage/schema/m242-task-list-indexes';
+import { runMigration242 } from '../../../../../../space/src/storage/schema/m242-task-list-indexes';
 
 describe('core task list indexes', () => {
   let db: Database;

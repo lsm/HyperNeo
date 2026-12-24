@@ -15,10 +15,10 @@ import {
   getProviderRegistry,
   providerMayOfferModel,
 } from '../../../daemon/src/lib/providers/registry.js';
-import { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
-import { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
+import { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
+import { SpaceAgentRepository } from '../storage/space-agent-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceWorkflowRepository } from '../storage/space-workflow-repository.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type {
   DaemonInternalEventMap,
@@ -35,10 +35,10 @@ import {
   publishUnifiedAgentCreated,
   publishUnifiedAgentUpdated,
 } from '../agents/unified-agent-events.ts';
-import { isRunnableUnifiedAgent } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
+import { isRunnableUnifiedAgent } from '../agents/worker-long-horizon-mapper.ts';
 import { exportBundle, normalizeOverride, validateExportBundle } from '../export-format.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
 import {
   RESERVED_SPACE_AGENT_HANDLES,
   slugifyWithinLimit,

@@ -4,11 +4,11 @@ import { handleTaskScheduleFire } from '../../../../../space/src/job-handlers/ta
 import { TASK_SCHEDULE_FIRE } from '../../../../src/lib/job-queue-constants';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
-import { ScheduleService } from '../../../../src/lib/schedule/schedule-service';
+import { ScheduleService } from '../../../../../space/src/schedule/schedule-service';
 import { SpaceGoalService } from '../../../../../space/src/goals/service';
 import {
   InternalEventBus,

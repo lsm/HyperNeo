@@ -9,10 +9,10 @@ import {
 import { SpaceActorRegistryAdapter } from '../../../../space/src/messaging/actor-registry';
 import { NodeExecutionRepository } from '../../../../space/src/storage/node-execution-repository';
 import { SessionRepository } from '../../../src/storage/repositories/session-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../src/storage/repositories/space-repository';
-import { SpaceWorkflowRepository } from '../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../space/src/storage/space-repository';
+import { SpaceWorkflowRepository } from '../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../space/src/storage/space-workflow-run-repository';
 import type { MessageRecord } from '../../../../messaging/src/types';
 import { createSpaceTables } from '../helpers/space-test-db';
 import { seedWorkerMirror } from '../helpers/seed-worker-mirror';

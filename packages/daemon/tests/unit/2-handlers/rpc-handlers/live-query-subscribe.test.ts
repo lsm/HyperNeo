@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { MessageHub } from '@hyperneo/shared';
 import { ErrorCode, MessageHubHandlerError } from '@hyperneo/shared';
 import { setupLiveQueryHandlers } from '../../../../src/lib/rpc-handlers/live-query-handlers';
-import { SpaceWorkspaceRepository } from '../../../../src/storage/repositories/space-workspace-repository';
+import { SpaceWorkspaceRepository } from '../../../../../space/src/storage/space-workspace-repository';
 import { LiveQueryEngine } from '../../../../src/storage/live-query';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';

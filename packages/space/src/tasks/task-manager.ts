@@ -16,7 +16,7 @@ import {
   isRetryableTaskStatus,
   TaskRejection,
   retryTargetStatus,
-} from '../../../daemon/src/lib/tasks/transitions.ts';
+} from './transitions.ts';
 
 export { VALID_SPACE_TASK_TRANSITIONS, isValidSpaceTaskTransition, assertValidSpaceTaskTransition };
 
@@ -62,7 +62,7 @@ import {
   dependencyRejectionMessage,
   planNewTaskDependencies,
   planTaskDependencies,
-} from '../../../daemon/src/lib/tasks/dependency-plan.ts';
+} from './dependency-plan.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type {
   InternalCreateSpaceTaskParams,
@@ -74,13 +74,10 @@ import type {
 } from '@hyperneo/shared';
 import { isRateOrUsageLimited } from '@hyperneo/shared';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import {
-  SpaceTaskRepository,
-  spaceTaskWrites,
-} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
+import { SpaceTaskRepository, spaceTaskWrites } from '../storage/space-task-repository.ts';
 import { spaceTaskLaneFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
-import { SpaceWorktreeRepository } from '../../../daemon/src/storage/repositories/space-worktree-repository.ts';
+import { SpaceWorktreeRepository } from '../storage/space-worktree-repository.ts';
 import { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { arraysEqual } from '../utils/array-utils.ts';

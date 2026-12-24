@@ -1,10 +1,10 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import * as workflowHookStateRepository from '../../../../src/storage/repositories/workflow-hook-state-repository.ts';
+import * as workflowHookStateRepository from '../../../../../space/src/storage/workflow-hook-state-repository.ts';
 
 const { WorkflowHookStateRepository } =
   workflowHookStateRepository as typeof workflowHookStateRepository & {
-    WorkflowHookStateRepository: typeof import('../../../../src/storage/repositories/workflow-hook-state-repository.ts').WorkflowHookStateRepository;
+    WorkflowHookStateRepository: typeof import('../../../../../space/src/storage/workflow-hook-state-repository.ts').WorkflowHookStateRepository;
   };
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 

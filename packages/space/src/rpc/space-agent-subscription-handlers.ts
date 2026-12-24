@@ -1,5 +1,5 @@
 import type { MessageHub, SpaceLongHorizonAgentEventSubscriptionStatus } from '@hyperneo/shared';
-import type { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
+import type { SpaceAgentRepository } from '../storage/space-agent-repository.ts';
 import type { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
 import { composeLongHorizonSubscriptionPattern } from '../external-events/long-horizon-subscription-pattern.ts';
 import {

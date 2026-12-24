@@ -1,5 +1,5 @@
 import type { SpaceTask, SpaceTaskStatus } from '@hyperneo/shared';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 
 type TaskStatusFields = Pick<
   Parameters<SpaceTaskRepository['updateTask']>[1],

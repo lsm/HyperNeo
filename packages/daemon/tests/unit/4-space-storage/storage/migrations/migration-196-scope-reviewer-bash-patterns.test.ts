@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { computeAgentTemplateHash } from '../../../../../src/lib/agents/template-hash.ts';
+import { computeAgentTemplateHash } from '../../../../../../space/src/agents/template-hash.ts';
 import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
 import { runMigrations } from '../../../../../src/storage/schema/index.ts';
 import {
@@ -7,7 +7,7 @@ import {
   PRE_SCOPE_REVIEWER_PROMPT,
   PRE_SCOPE_REVIEWER_TOOLS,
   runMigration196,
-} from '../../../../../src/storage/schema/m196-scope-reviewer-bash-patterns.ts';
+} from '../../../../../../space/src/storage/schema/m196-scope-reviewer-bash-patterns.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import { createLegacySpaceAgentTables } from '../../../helpers/space-agent-schema.ts';
 

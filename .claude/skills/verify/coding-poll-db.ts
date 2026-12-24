@@ -8,7 +8,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createPollingGitFixture } from './github-poll-git.ts';
 import { ExternalEventExtensionConfigStore } from '../../../packages/daemon/src/lib/external-events/extension-config-store.ts';
 import type { GitHubEventExtension } from '../../../packages/daemon/src/lib/external-events/github/github-event-extension.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
 import { CodingPollFactsRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/poll-facts.ts';
 
 const [mode,directory]=process.argv.slice(2);assert(['before','verify'].includes(mode));

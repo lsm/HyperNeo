@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, jest, spyOn } from 'bun:test';
 import { Database } from '../../../src/storage/sqlite-compat';
 import { SpaceGoalService } from '../../../../space/src/goals/service';
-import { ScheduleService } from '../../../src/lib/schedule/schedule-service';
+import { ScheduleService } from '../../../../space/src/schedule/schedule-service';
 import { JobQueueRepository } from '../../../src/storage/repositories/job-queue-repository';
 import { SpaceGoalEventRepository } from '../../../../space/src/storage/space-goal-event-repository';
 import { SpaceGoalOutcomeNotificationRepository } from '../../../../space/src/storage/space-goal-outcome-notification-repository';
 import { SpaceGoalRepository } from '../../../../space/src/storage/space-goal-repository';
-import { SpaceRepository } from '../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../src/storage/repositories/space-task-repository';
-import { TaskScheduleRepository } from '../../../src/storage/repositories/task-schedule-repository';
+import { SpaceRepository } from '../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../space/src/storage/space-task-repository';
+import { TaskScheduleRepository } from '../../../../space/src/storage/task-schedule-repository';
 import { createSpaceTables } from '../helpers/space-test-db';
 
 function createJobQueueTable(db: Database): void {

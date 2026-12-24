@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import { runMigrations } from '../../../../../src/storage/schema/index.ts';
 import { runMigration53 } from '../../../../../src/storage/schema/migrations.ts';
-import { SpaceWorkflowRepository } from '../../../../../src/storage/repositories/space-workflow-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../../space/src/storage/space-workflow-repository.ts';
 
 function columnExists(db: BunDatabase, table: string, column: string): boolean {
   const info = db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;

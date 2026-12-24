@@ -1,5 +1,5 @@
-import type { SpaceWorkspaceRecord } from '../../../daemon/src/storage/repositories/space-workspace-repository.ts';
-import { nodeWorkspaceValidationIo } from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
+import type { SpaceWorkspaceRecord } from '../storage/space-workspace-repository.ts';
+import { nodeWorkspaceValidationIo } from './validation-pipeline.ts';
 import {
   runRegisterWorkspace,
   runRemoveWorkspace,

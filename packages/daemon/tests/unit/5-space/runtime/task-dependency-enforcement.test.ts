@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
 import { settleTaskDependents } from '../../../../../space/src/tasks/settle-dependents.ts';
 

@@ -9,7 +9,7 @@ import {
 import {
   PRE_TRANSITION_REVIEW_CONTRACT_SHA256,
   runMigration270,
-} from '../../../../../src/storage/schema/m270-restamp-contracts-task-transition-review.ts';
+} from '../../../../../../space/src/storage/schema/m270-restamp-contracts-task-transition-review.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 const RETIRED_NAME = 'task.submitForReview';

@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { GitHubEventExtensionRepository } from '../../../../src/lib/external-events/github/github-repository';
-import { createSpaceGitHubTables } from '../../../../src/storage/schema/space-github';
+import { createSpaceGitHubTables } from '../../../../../space/src/storage/schema/space-github';
 
 type Persist = (db: Database, spaceId: string, enabled: boolean, now: number) => void;
 async function persistence(): Promise<Persist> {

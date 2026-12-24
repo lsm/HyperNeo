@@ -1,6 +1,6 @@
 import type { MessageHub } from '@hyperneo/shared';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 
 export function setupNodeExecutionHandlers(
   messageHub: MessageHub,

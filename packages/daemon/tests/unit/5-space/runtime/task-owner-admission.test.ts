@@ -1,11 +1,11 @@
 import { beforeEach, afterEach, expect, test } from 'bun:test';
 import type { SessionStatus } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 import {

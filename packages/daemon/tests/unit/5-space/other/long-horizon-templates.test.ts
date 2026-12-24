@@ -116,7 +116,7 @@ describe('retired worker.coder alias', () => {
 
   test('a worker.coder template key is no longer reserved as a retired alias', async () => {
     const { validateTemplateKey } = await import(
-      '../../../../src/lib/agents/template-field-validation.ts'
+      '../../../../../space/src/agents/template-field-validation.ts'
     );
     expect(validateTemplateKey('worker.coder')).toBeNull();
   });

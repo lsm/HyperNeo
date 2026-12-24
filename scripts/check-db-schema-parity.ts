@@ -7,7 +7,7 @@ import { createTables, runMigrations } from '../packages/daemon/src/storage/sche
 import { Database } from '../packages/daemon/src/storage/sqlite-compat';
 import { createSpaceTables } from '../packages/daemon/tests/unit/helpers/space-test-db';
 import { registerSchemaExtension } from '../packages/daemon/src/storage/schema/extensions';
-import { SPACE_SCHEMA } from '../packages/daemon/src/storage/schema/space-schema';
+import { SPACE_SCHEMA } from '../packages/space/src/storage/schema/space-schema';
 
 registerSchemaExtension(SPACE_SCHEMA);
 

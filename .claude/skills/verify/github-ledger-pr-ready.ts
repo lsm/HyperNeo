@@ -4,9 +4,9 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { BUILD_METADATA } from '../../../packages/daemon/src/lib/build-metadata.ts';
-import { HookExecutor } from '../../../packages/daemon/src/lib/hooks/hook-executor.ts';
+import { HookExecutor } from '../../../packages/space/src/hooks/hook-executor.ts';
 import { createNeoCodingReaders } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
-import { createGithubConnector } from '../../../packages/daemon/src/lib/github/connectors/github-connector.ts';
+import { createGithubConnector } from '../../../packages/space/src/github/connectors/github-connector.ts';
 import type { WorkflowHook } from '../../../packages/shared/src/types/space.ts';
 
 const run=resolve(process.argv[2]),baseline=process.argv[3]==='baseline';

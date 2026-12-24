@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration271 } from '../../../../../src/storage/schema/m271-relocate-built-in-key-templates.ts';
+import { runMigration271 } from '../../../../../../space/src/storage/schema/m271-relocate-built-in-key-templates.ts';
 import { runMigrations } from '../../../../../src/storage/schema/migrations.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 

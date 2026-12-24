@@ -5,8 +5,8 @@ import {
   type ConnectorOp,
   type ConnectorOutcome,
 } from '../../../../../src/lib/github/connectors/connector.ts';
-import { createExternalStateValidator } from '../../../../../src/lib/github/connectors/external-state-validator.ts';
-import type { HookExecutorContext } from '../../../../../src/lib/hooks/hook-executor';
+import { createExternalStateValidator } from '../../../../../../space/src/github/connectors/external-state-validator.ts';
+import type { HookExecutorContext } from '../../../../../../space/src/hooks/hook-executor';
 
 function ctxWithData(prUrl?: string, extra?: Record<string, unknown>): HookExecutorContext {
   return {

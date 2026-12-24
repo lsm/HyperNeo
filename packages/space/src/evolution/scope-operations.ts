@@ -17,7 +17,7 @@ import {
   type OperationCaller,
   type OperationPolicy,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import type { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
+import type { ScheduleService } from '../schedule/schedule-service.ts';
 import {
   admitEvolutionMutator,
   admitEvolutionReader,

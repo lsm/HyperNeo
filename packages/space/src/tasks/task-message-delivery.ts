@@ -2,14 +2,14 @@ import type { NodeExecution, SpaceTask } from '@hyperneo/shared';
 import { parseAddress } from '../../../messaging/src/address.ts';
 import type { ActorResolver } from '../../../messaging/src/contracts.ts';
 import type { ActorRef } from '../../../messaging/src/types.ts';
-import { normalizeAgentNameToken } from '../../../daemon/src/lib/messaging/agent-handle.ts';
+import { normalizeAgentNameToken } from '../messaging/agent-handle.ts';
 import { formatAgentMessage, type AgentMessageLevel } from '../messaging/envelope.ts';
-import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
+import { MIGRATED_WORKER_TEMPLATE_KEY } from '../agents/worker-long-horizon-mapper.ts';
 import type {
   EnsureSessionOutcome,
   SessionTarget,
 } from '../../../daemon/src/lib/session-resolution/target.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import { jsonResult, type ToolResult } from '../tools/tool-result.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';

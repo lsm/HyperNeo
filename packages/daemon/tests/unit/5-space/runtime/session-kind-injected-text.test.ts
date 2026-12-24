@@ -17,7 +17,7 @@ import { buildAgentSessionConfig } from '../../../../../space/src/session-resolu
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import type { SettingsManager } from '../../../../src/lib/settings-manager.ts';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
 import {
   SpaceRuntimeService,
   type SpaceRuntimeServiceConfig,
@@ -38,8 +38,8 @@ import {
 import { AgentMemoryRepository } from '../../../../src/storage/repositories/agent-memory-repository.ts';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository.ts';
 import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
-import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createTestDb, createTestInternalEventBus } from '../../../helpers/database.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';

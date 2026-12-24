@@ -1,0 +1,629 @@
+import {
+  canonicalThinkingFields,
+  storedThinking,
+} from '../../../daemon/src/lib/thinking-level-write.ts';
+import { buildWorkflowOptionsPatch } from './workflow-options-patch.ts';
+import { buildWorkflowNodeConfig, type WorkflowNodeConfig } from './workflow-node-config.ts';
+import { buildWorkflowNodeView } from './workflow-node-view.ts';
+import type {
+  CreateSpaceWorkflowParams,
+  PostApprovalRoute,
+  SpaceAutonomyLevel,
+  SpaceWorkflow,
+  SpaceWorkflowSummary,
+  UpdateSpaceWorkflowParams,
+  WorkflowChannel,
+  WorkflowHook,
+  WorkflowNode,
+  WorkflowNodeInput,
+} from '@hyperneo/shared';
+import { generateUUID } from '@hyperneo/shared';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
+import { buildWorkflowIdentityPatch } from './workflow-identity-patch.ts';
+import {
+  computeDefinitionVersion,
+  stableVersionTimestamp,
+  verifyDefinitionVersion,
+  workflowWithCanonicalThinking,
+} from '../../../daemon/src/lib/workflows/definition-version.ts';
+import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
+import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
+import { workflowDeleteWrites, type WorkflowDeleteResult } from './workflow-delete-write.ts';
+import {
+  type DefinitionVersionSource,
+  SpaceWorkflowDefinitionVersionRepository,
+} from '../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
+
+const log = new Logger('space-workflow-repository');
+
+export const LIST_SPACE_WORKFLOWS_SQL = `SELECT * FROM space_workflows WHERE space_id = ? ORDER BY created_at ASC, rowid ASC`;
+
+export const LIST_SPACE_WORKFLOW_NODES_SQL = `SELECT * FROM space_workflow_nodes WHERE workflow_id = ? ORDER BY rowid ASC`;
+
+interface WorkflowRow {
+  id: string;
+  space_id: string;
+  name: string;
+  description: string;
+  start_node_id: string | null;
+  end_node_id?: string | null;
+  tags: string;
+  channels: string | null;
+  hooks: string | null;
+  layout: string | null;
+  template_name: string | null;
+  template_hash: string | null;
+  instructions: string | null;
+  completion_autonomy_level: number;
+  post_approval?: string | null;
+  disabled: number;
+  handle: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface NodeRow {
+  id: string;
+  workflow_id: string;
+  name: string;
+  description: string;
+  config: string | null;
+  created_at: number;
+  updated_at: number;
+}
+
+interface NodeConfigJson extends WorkflowNodeConfig {
+  completionActions?: unknown;
+}
+
+function parseJson<T>(raw: string | null | undefined, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+interface NodeMigrationContext {
+  strippedFields: Set<string>;
+}
+
+function rowToNode(row: NodeRow, ctx?: NodeMigrationContext): WorkflowNode {
+  const cfg = parseJson<NodeConfigJson>(row.config, {});
+  const node = buildWorkflowNodeView(row, cfg);
+
+  if (cfg.completionActions !== undefined && ctx) {
+    ctx.strippedFields.add('completionActions');
+  }
+
+  return node;
+}
+
+function rowToWorkflow(row: WorkflowRow, nodes: WorkflowNode[]): SpaceWorkflow {
+  const startNodeId = row.start_node_id ?? nodes[0]?.id ?? '';
+  const tags = parseJson<string[]>(row.tags, []);
+  const layout = parseJson<Record<string, { x: number; y: number }> | null>(row.layout, null);
+  const channels = parseJson<WorkflowChannel[] | null>(row.channels, null);
+  const hooks = parseJson<WorkflowHook[] | null>(row.hooks, null);
+
+  const wf: SpaceWorkflow = {
+    id: row.id,
+    spaceId: row.space_id,
+    name: row.name,
+    description: row.description || undefined,
+    nodes,
+    startNodeId,
+    tags,
+    completionAutonomyLevel: row.completion_autonomy_level as SpaceAutonomyLevel,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+  };
+  if (row.end_node_id) wf.endNodeId = row.end_node_id;
+  if (channels && channels.length > 0) wf.channels = channels;
+  if (hooks && hooks.length > 0) wf.hooks = hooks;
+  if (layout) wf.layout = layout;
+  if (row.template_name) wf.templateName = row.template_name;
+  if (row.template_hash) wf.templateHash = row.template_hash;
+  if (row.instructions) wf.instructions = row.instructions;
+  const postApproval = parseJson<PostApprovalRoute | null>(row.post_approval ?? null, null);
+  if (postApproval && typeof postApproval === 'object') {
+    wf.postApproval = postApproval;
+  }
+  if (row.disabled) {
+    wf.disabled = true;
+  }
+  if (row.handle) {
+    wf.handle = row.handle;
+  }
+  return wf;
+}
+
+function admitNodeThinking(node: WorkflowNodeInput): WorkflowNodeInput {
+  return node.agents
+    ? { ...node, agents: node.agents.map((agent) => canonicalThinkingFields(agent)) }
+    : node;
+}
+
+export class SpaceWorkflowRepository {
+  private readonly definitionVersions: SpaceWorkflowDefinitionVersionRepository;
+
+  constructor(private db: BunDatabase) {
+    this.definitionVersions = new SpaceWorkflowDefinitionVersionRepository(db);
+  }
+
+  createWorkflow(params: CreateSpaceWorkflowParams): SpaceWorkflow {
+    const workflowId = generateUUID();
+    const now = Date.now();
+
+    const completionAutonomyLevel: SpaceAutonomyLevel =
+      params.completionAutonomyLevel ?? (3 as SpaceAutonomyLevel);
+
+    const nodeInputs = params.nodes ?? [];
+    const resolvedNodes: Array<{ id: string; input: WorkflowNodeInput }> = nodeInputs.map(
+      (input) => ({
+        id: input.id ?? generateUUID(),
+        input: admitNodeThinking(input),
+      })
+    );
+
+    const startNodeId = params.startNodeId ?? resolvedNodes[0]?.id ?? null;
+    const endNodeId = params.endNodeId ?? null;
+
+    const channelsJson =
+      params.channels && params.channels.length > 0 ? JSON.stringify(params.channels) : null;
+    const hooksJson = params.hooks && params.hooks.length > 0 ? JSON.stringify(params.hooks) : null;
+    const layoutJson = params.layout ? JSON.stringify(params.layout) : null;
+    const postApprovalJson = params.postApproval ? JSON.stringify(params.postApproval) : null;
+
+    this.db
+      .prepare(
+        `INSERT INTO space_workflows (id, space_id, name, description, start_node_id, end_node_id, tags, channels, hooks, layout, template_name, template_hash, instructions, completion_autonomy_level, post_approval, disabled, handle, created_at, updated_at)
+	         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        workflowId,
+        params.spaceId,
+        params.name.trim(),
+        params.description ?? '',
+        startNodeId,
+        endNodeId,
+        JSON.stringify(params.tags ?? []),
+        channelsJson,
+        hooksJson,
+        layoutJson,
+        params.templateName ?? null,
+        params.templateHash ?? null,
+        params.instructions ?? null,
+        completionAutonomyLevel,
+        postApprovalJson,
+        params.disabled ? 1 : 0,
+        params.handle ?? null,
+        now,
+        now
+      );
+
+    for (let i = 0; i < resolvedNodes.length; i++) {
+      const { id, input } = resolvedNodes[i];
+      this.insertNode(workflowId, input, id, i, now);
+    }
+
+    const created = this.getWorkflow(workflowId)!;
+    this.recordDefinitionVersion(created, 'create');
+    return created;
+  }
+
+  getWorkflow(id: string): SpaceWorkflow | null {
+    const row = this.db.prepare(`SELECT * FROM space_workflows WHERE id = ?`).get(id) as
+      | WorkflowRow
+      | undefined;
+    if (!row) return null;
+    const ctx: NodeMigrationContext = { strippedFields: new Set<string>() };
+    const nodes = this.fetchNodes(id, ctx);
+    this.emitMigrationLog(row, ctx);
+    return rowToWorkflow(row, nodes);
+  }
+
+  getWorkflowForRun(run: {
+    workflowId: string;
+    definitionVersion: string | null;
+  }): SpaceWorkflow | null {
+    const versionHash = run.definitionVersion;
+    if (!versionHash) return null;
+    try {
+      const version = this.definitionVersions.getVersion(run.workflowId, versionHash);
+      if (!version) {
+        log.warn(
+          `getWorkflowForRun: pinned version ${versionHash} is missing for workflow ${run.workflowId}`
+        );
+        return null;
+      }
+      const parsed = JSON.parse(version.payload) as SpaceWorkflow;
+      if (!parsed || !Array.isArray(parsed.nodes)) {
+        log.warn(`getWorkflowForRun: pinned payload for ${versionHash} has invalid shape`);
+        return null;
+      }
+      if (!verifyDefinitionVersion(version.payload, versionHash)) {
+        log.warn(
+          `getWorkflowForRun: payload hash mismatch for workflow ${run.workflowId} (version ${versionHash})`
+        );
+        return null;
+      }
+      return {
+        ...parsed,
+        createdAt: version.createdAt,
+        updatedAt: stableVersionTimestamp(versionHash),
+      };
+    } catch (err) {
+      log.warn(
+        `getWorkflowForRun: failed to rehydrate pinned version ${versionHash} for workflow ${run.workflowId}:`,
+        err
+      );
+      return null;
+    }
+  }
+
+  listWorkflows(spaceId: string): SpaceWorkflow[] {
+    const rows = this.db.prepare(LIST_SPACE_WORKFLOWS_SQL).all(spaceId) as WorkflowRow[];
+    return rows.map((r) => {
+      const ctx: NodeMigrationContext = { strippedFields: new Set<string>() };
+      const nodes = this.fetchNodes(r.id, ctx);
+      this.emitMigrationLog(r, ctx);
+      return rowToWorkflow(r, nodes);
+    });
+  }
+
+  listWorkflowSummaries(spaceId: string): SpaceWorkflowSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, space_id, name, description, tags, template_name, template_hash, disabled, handle, completion_autonomy_level, created_at, updated_at
+				 FROM space_workflows
+				 WHERE space_id = ?
+				 ORDER BY created_at ASC, rowid ASC`
+      )
+      .all(spaceId) as Array<
+      Pick<
+        WorkflowRow,
+        | 'id'
+        | 'space_id'
+        | 'name'
+        | 'description'
+        | 'tags'
+        | 'template_name'
+        | 'template_hash'
+        | 'disabled'
+        | 'handle'
+        | 'completion_autonomy_level'
+        | 'created_at'
+        | 'updated_at'
+      >
+    >;
+
+    const nodeCounts = this.db
+      .prepare(
+        `SELECT workflow_id, COUNT(*) as count
+				 FROM space_workflow_nodes
+				 WHERE workflow_id IN (SELECT id FROM space_workflows WHERE space_id = ?)
+				 GROUP BY workflow_id`
+      )
+      .all(spaceId) as Array<{ workflow_id: string; count: number }>;
+    const countByWorkflowId = new Map<string, number>();
+    for (const nc of nodeCounts) {
+      countByWorkflowId.set(nc.workflow_id, nc.count);
+    }
+
+    return rows.map((r) => ({
+      id: r.id,
+      spaceId: r.space_id,
+      name: r.name,
+      description: r.description || undefined,
+      tags: parseJson<string[]>(r.tags, []),
+      templateName: r.template_name ?? undefined,
+      templateHash: r.template_hash ?? null,
+      disabled: !!r.disabled,
+      handle: r.handle ?? undefined,
+      nodeCount: countByWorkflowId.get(r.id) ?? 0,
+      completionAutonomyLevel:
+        (r.completion_autonomy_level as SpaceAutonomyLevel) ?? (3 as SpaceAutonomyLevel),
+      createdAt: r.created_at,
+      updatedAt: r.updated_at,
+    }));
+  }
+
+  private emitMigrationLog(row: WorkflowRow, ctx: NodeMigrationContext): void {
+    if (ctx.strippedFields.size === 0) return;
+    const stripped = [...ctx.strippedFields].sort().join(',');
+    log.warn(
+      `workflow.migrated: workflowId=${row.id} workflowName=${row.name} ` +
+        `strippedFields=[${stripped}]`
+    );
+  }
+
+  updateWorkflow(id: string, params: UpdateSpaceWorkflowParams): SpaceWorkflow | null {
+    const row = this.db.prepare(`SELECT * FROM space_workflows WHERE id = ?`).get(id) as
+      | WorkflowRow
+      | undefined;
+    if (!row) return null;
+
+    const now = Math.max(Date.now(), row.updated_at + 1);
+    const { fields, values } = buildWorkflowIdentityPatch(params);
+
+    const options = buildWorkflowOptionsPatch(params);
+    fields.push(...options.fields);
+    values.push(...options.values);
+
+    const nodes = params.nodes?.map(admitNodeThinking);
+    const hasNodeReplacement = params.nodes !== undefined;
+
+    if (fields.length > 0 || hasNodeReplacement) {
+      fields.push('updated_at = ?');
+      values.push(now, id);
+      if (fields.length > 0) {
+        this.db
+          .prepare(`UPDATE space_workflows SET ${fields.join(', ')} WHERE id = ?`)
+          .run(...values);
+      }
+    }
+
+    if (hasNodeReplacement) {
+      this.updateWorkflowNodesInPlace(id, nodes ?? [], now);
+    }
+
+    const updated = this.getWorkflow(id)!;
+    this.recordDefinitionVersion(updated, 'update');
+    return updated;
+  }
+
+  updateWorkflowNodeToolGuards(workflowId: string, nodes: WorkflowNode[]): void {
+    const now = Date.now();
+    const updateNode = this.db.prepare(
+      `UPDATE space_workflow_nodes SET config = ?, updated_at = ? WHERE workflow_id = ? AND id = ?`
+    );
+
+    for (const node of nodes) {
+      const cfg: NodeConfigJson = {
+        agents: node.agents.map((agent) => canonicalThinkingFields(agent, storedThinking)),
+        ...(node.postApproval ? { postApproval: node.postApproval } : {}),
+        ...(node.transitions && node.transitions.length > 0
+          ? { transitions: node.transitions }
+          : {}),
+      };
+      const result = updateNode.run(JSON.stringify(cfg), now, workflowId, node.id);
+      if (result.changes === 0) {
+        log.error(
+          `workflow.nodeToolGuards.update.missingNode: workflowId=${workflowId} nodeId=${node.id}`
+        );
+      }
+    }
+
+    this.db.prepare(`UPDATE space_workflows SET updated_at = ? WHERE id = ?`).run(now, workflowId);
+
+    const afterGuards = this.getWorkflow(workflowId);
+    if (afterGuards) this.recordDefinitionVersion(afterGuards, 'update');
+  }
+
+  private recordDefinitionVersion(workflow: SpaceWorkflow, source: DefinitionVersionSource): void {
+    try {
+      const { versionHash, payload } = computeDefinitionVersion(
+        workflowWithCanonicalThinking(workflow)
+      );
+      this.definitionVersions.appendVersion({
+        workflowId: workflow.id,
+        spaceId: workflow.spaceId,
+        versionHash,
+        payload,
+        source,
+        createdAt: Date.now(),
+      });
+    } catch (err) {
+      log.warn('Failed to record workflow definition version (non-fatal):', err);
+    }
+  }
+
+  backfillExistingDefinitionVersions(): number {
+    const rows = this.db
+      .prepare(`SELECT id FROM space_workflows ORDER BY created_at ASC, rowid ASC`)
+      .all() as Array<{ id: string }>;
+    let count = 0;
+    for (const { id } of rows) {
+      try {
+        const workflow = this.getWorkflow(id);
+        if (!workflow) continue;
+        const existing = computeDefinitionVersion(workflow).versionHash;
+        const canonical = computeDefinitionVersion(
+          workflowWithCanonicalThinking(workflow)
+        ).versionHash;
+        if (
+          this.definitionVersions.getVersion(id, existing) ||
+          this.definitionVersions.getVersion(id, canonical)
+        )
+          continue;
+        this.recordDefinitionVersion(workflow, 'backfill');
+        count += 1;
+      } catch (err) {
+        log.warn(`backfillDefinitionVersion: skipped workflow ${id} (non-fatal):`, err);
+      }
+    }
+    return count;
+  }
+
+  deleteWorkflow(id: string): boolean {
+    const result = this.db.prepare(`DELETE FROM space_workflows WHERE id = ?`).run(id);
+    return result.changes > 0;
+  }
+
+  deleteWorkflowAsync(id: string): Promise<WorkflowDeleteResult> {
+    return gatewayFor(this.db).call(workflowDeleteWrites, 'delete', id);
+  }
+
+  hasExecutableRuns(workflowId: string): boolean {
+    const runsTable = this.db
+      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='space_workflow_runs'`)
+      .get();
+    const tasksTable = this.db
+      .prepare(`SELECT name FROM sqlite_master WHERE type='table' AND name='space_tasks'`)
+      .get();
+    if (!runsTable || !tasksTable) return false;
+
+    const row = this.db
+      .prepare(
+        `SELECT 1 FROM space_workflow_runs r
+         WHERE r.workflow_id = ?
+           AND (
+             NOT EXISTS (
+               SELECT 1 FROM space_tasks t WHERE t.workflow_run_id = r.id
+             )
+             OR EXISTS (
+               SELECT 1 FROM space_tasks t
+               WHERE t.workflow_run_id = r.id AND t.archived_at IS NULL
+             )
+           )
+         LIMIT 1`
+      )
+      .get(workflowId) as { '1': number } | null | undefined;
+    return row != null;
+  }
+
+  getWorkflowByHandle(spaceId: string, handle: string): SpaceWorkflow | null {
+    const row = this.db
+      .prepare(`SELECT * FROM space_workflows WHERE space_id = ? AND handle = ?`)
+      .get(spaceId, handle) as WorkflowRow | undefined;
+    if (!row) return null;
+    const ctx: NodeMigrationContext = { strippedFields: new Set<string>() };
+    const nodes = this.fetchNodes(row.id, ctx);
+    this.emitMigrationLog(row, ctx);
+    return rowToWorkflow(row, nodes);
+  }
+
+  getHandlesForSpace(spaceId: string): string[] {
+    const rows = this.db
+      .prepare(`SELECT handle FROM space_workflows WHERE space_id = ? AND handle IS NOT NULL`)
+      .all(spaceId) as Array<{ handle: string }>;
+    return rows.map((r) => r.handle);
+  }
+
+  private fetchNodes(workflowId: string, ctx?: NodeMigrationContext): WorkflowNode[] {
+    const rows = this.db.prepare(LIST_SPACE_WORKFLOW_NODES_SQL).all(workflowId) as NodeRow[];
+    return rows.map((r) => rowToNode(r, ctx));
+  }
+
+  private updateWorkflowNodesInPlace(
+    workflowId: string,
+    nodes: WorkflowNodeInput[],
+    now: number
+  ): void {
+    const existingRows = this.db
+      .prepare(`SELECT id FROM space_workflow_nodes WHERE workflow_id = ? ORDER BY rowid ASC`)
+      .all(workflowId) as Array<{ id: string }>;
+    const existingNodeIds = new Set(existingRows.map((row) => row.id));
+    const incomingNodeIds = new Set(
+      nodes.map((node) => node.id).filter((id): id is string => !!id)
+    );
+    const updateNode = this.db.prepare(
+      `UPDATE space_workflow_nodes SET name = ?, config = ?, updated_at = ? WHERE workflow_id = ? AND id = ?`
+    );
+    const insertNodeRow = this.db.prepare(
+      `INSERT INTO space_workflow_nodes
+				(id, workflow_id, name, description, config, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?)`
+    );
+    const rowOrderByNodeId = new Map<string, number>();
+
+    for (let i = 0; i < nodes.length; i++) {
+      const node = nodes[i];
+      if (!node.id) {
+        log.error(`workflow.node.update.missingStableId: workflowId=${workflowId}`);
+        continue;
+      }
+      rowOrderByNodeId.set(node.id, i + 1);
+      const configJson = JSON.stringify(buildWorkflowNodeConfig(node));
+      if (existingNodeIds.has(node.id)) {
+        const result = updateNode.run(node.name, configJson, now, workflowId, node.id);
+        if (result.changes === 0) {
+          log.error(`workflow.node.update.missingNode: workflowId=${workflowId} nodeId=${node.id}`);
+        }
+      } else {
+        insertNodeRow.run(node.id, workflowId, node.name, '', configJson, now, now);
+      }
+    }
+
+    for (const nodeId of existingNodeIds) {
+      if (!incomingNodeIds.has(nodeId)) {
+        this.db
+          .prepare(`DELETE FROM space_workflow_nodes WHERE workflow_id = ? AND id = ?`)
+          .run(workflowId, nodeId);
+      }
+    }
+
+    this.reorderWorkflowNodeRows(workflowId, rowOrderByNodeId);
+  }
+
+  private reorderWorkflowNodeRows(workflowId: string, rowOrderByNodeId: Map<string, number>): void {
+    if (rowOrderByNodeId.size === 0) return;
+
+    const existingRows = this.db
+      .prepare(`SELECT id FROM space_workflow_nodes WHERE workflow_id = ? ORDER BY rowid ASC`)
+      .all(workflowId) as Array<{ id: string }>;
+    const sortedIds = [...existingRows]
+      .sort((a, b) => {
+        const aOrder = rowOrderByNodeId.get(a.id) ?? Number.MAX_SAFE_INTEGER;
+        const bOrder = rowOrderByNodeId.get(b.id) ?? Number.MAX_SAFE_INTEGER;
+        return aOrder - bOrder;
+      })
+      .map((row) => row.id);
+    if (sortedIds.every((id, index) => id === existingRows[index]?.id)) return;
+
+    const rowsById = new Map<string, NodeRow>();
+    for (const row of this.db
+      .prepare(`SELECT * FROM space_workflow_nodes WHERE workflow_id = ?`)
+      .all(workflowId) as NodeRow[]) {
+      rowsById.set(row.id, row);
+    }
+
+    this.db.transaction(() => {
+      this.db.prepare(`DELETE FROM space_workflow_nodes WHERE workflow_id = ?`).run(workflowId);
+      const insertNodeRow = this.db.prepare(
+        `INSERT INTO space_workflow_nodes
+					(id, workflow_id, name, description, config, created_at, updated_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?)`
+      );
+      for (const nodeId of sortedIds) {
+        const row = rowsById.get(nodeId);
+        if (!row) continue;
+        insertNodeRow.run(
+          row.id,
+          row.workflow_id,
+          row.name,
+          row.description,
+          row.config,
+          row.created_at,
+          row.updated_at
+        );
+      }
+    })();
+  }
+
+  private insertNode(
+    workflowId: string,
+    input: WorkflowNodeInput,
+    nodeId: string,
+    _index: number,
+    now: number
+  ): void {
+    this.db
+      .prepare(
+        `INSERT INTO space_workflow_nodes
+		           (id, workflow_id, name, description, config, created_at, updated_at)
+		         VALUES (?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        nodeId,
+        workflowId,
+        input.name,
+        '',
+        JSON.stringify(buildWorkflowNodeConfig(input)),
+        now,
+        now
+      );
+  }
+}

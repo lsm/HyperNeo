@@ -1,10 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Space } from '@hyperneo/shared';
-import type { SpaceWorkspaceRecord } from '../../../daemon/src/storage/repositories/space-workspace-repository.ts';
-import type {
-  WorkspaceRegistrySnapshot,
-  WorkspaceValidationIo,
-} from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
+import type { SpaceWorkspaceRecord } from '../storage/space-workspace-repository.ts';
+import type { WorkspaceRegistrySnapshot, WorkspaceValidationIo } from './validation-pipeline.ts';
 import {
   buildRegistrySnapshot,
   type WorkspaceRegistryReader,

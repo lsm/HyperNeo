@@ -5,7 +5,7 @@ import { Database } from '../../../../../src/storage/sqlite-compat.ts';
 import {
   PRE_GOAL_TASK_TRIGGER_TASK_MANAGER_SHA256,
   runMigration269,
-} from '../../../../../src/storage/schema/m269-restamp-goal-task-trigger.ts';
+} from '../../../../../../space/src/storage/schema/m269-restamp-goal-task-trigger.ts';
 
 function retired(): string {
   return LH_TASK_MANAGER_INSTRUCTIONS.replaceAll('goal.task.trigger', 'goal.triggerTask');

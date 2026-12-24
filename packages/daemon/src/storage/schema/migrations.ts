@@ -342,20 +342,12 @@ import { createEvolutionTables } from './evolution.ts';
 import { createLongHorizonAgentTables } from './long-horizon-agents.ts';
 import { runMigration94 as runMigration94External } from './m94-backfill-workflow-templates.ts';
 import { runMigration106 as runMigration106External } from './m106-backfill-agent-templates.ts';
-import { runMigration170 as runMigration170External } from './m170-backfill-missing-preset-agents.ts';
 import { runMigration171 } from './m171-backfill-post-approval-review-channels.ts';
-import { runMigration172 as runMigration172External } from './m172-backfill-orphaned-preset-agents.ts';
-import { runMigration184 as runMigration184External } from './m184-backfill-reviewer-bash-tools.ts';
 import { runMigration185 as runMigration185External } from './m185-workflow-event-subscriptions.ts';
-import { runMigration196 as runMigration196External } from './m196-scope-reviewer-bash-patterns.ts';
 import { runMigration198 } from './m198-session-counters.ts';
-import { runMigration206 } from './m206-restamp-reviewer-depth-tiers.ts';
-import { runMigration207 } from './m207-restamp-reviewer-review-modes.ts';
-import { runMigration208 } from './m208-restamp-reviewer-gate-artifact-fields.ts';
 import { runMigration213 } from './m213-inactivity-watchdog.ts';
 import { runMigration214 } from './m214-backfill-session-agent-provenance.ts';
 import { runMigration215 } from './m215-space-agent-model-pool.ts';
-import { runMigration216 } from './m216-restamp-reviewer-base-advance-policy.ts';
 import { runMigration217 } from './m217-space-workspaces.ts';
 import { runMigration218 } from './m218-space-goals-workspace-path.ts';
 import { runMigration219 } from './m219-space-tasks-workspace-path.ts';
@@ -367,12 +359,7 @@ import { runMigration224 } from './m224-retarget-node-executions-agent-fk.ts';
 import { runMigration225 } from './m225-space-agent-templates.ts';
 import { runMigration226 } from './m226-space-agent-templates-version.ts';
 import { runMigration227 } from './m227-space-agent-template-version-seq.ts';
-import { runMigration228 } from './m228-migrate-workflow-agent-template-refs.ts';
-import { runMigration229 } from './m229-restamp-reviewer-typename-bot-filter.ts';
-import { runMigration230 } from './m230-restamp-reviewer-check-seeding-contract.ts';
-import { runMigration231 } from './m231-clear-resolved-workflow-slot-agent-ids.ts';
 import { runMigration232 } from './m232-drop-legacy-space-agents.ts';
-import { runMigration233 } from './m233-retire-pristine-seeded-worker-agents.ts';
 import { runMigration234 } from './m234-drop-space-agent-inbox-messages.ts';
 import { runMigration235 } from './m235-expire-legacy-pending-agent-messages.ts';
 import { runMigration236 } from './m236-deferred-message-partial-index.ts';
@@ -729,11 +716,11 @@ export function runMigrations(
 
   run(migrationMarkerKey(169), () => runMigration169(db));
 
-  run(migrationMarkerKey(170), () => runMigration170(db));
+  space(run, 170);
 
   run(migrationMarkerKey(171), () => runMigration171(db));
 
-  run(migrationMarkerKey(172), () => runMigration172(db));
+  space(run, 172);
 
   run(migrationMarkerKey(173), () => runMigration173(db));
 
@@ -755,7 +742,7 @@ export function runMigrations(
 
   rewrite(migrationMarkerKey(183), () => runMigration183(db));
 
-  run(migrationMarkerKey(184), () => runMigration184(db));
+  space(run, 184);
 
   run(migrationMarkerKey(185), () => runMigration185(db));
 
@@ -777,7 +764,7 @@ export function runMigrations(
 
   rewrite(migrationMarkerKey(195), () => runMigration195(db));
 
-  run(migrationMarkerKey(196), () => runMigration196(db));
+  space(run, 196);
 
   run(migrationMarkerKey(197), () => runMigration197(db));
 
@@ -797,11 +784,11 @@ export function runMigrations(
 
   run(migrationMarkerKey(205), () => runMigration205(db));
 
-  run(migrationMarkerKey(206), () => runMigration206(db));
+  space(run, 206);
 
-  run(migrationMarkerKey(207), () => runMigration207(db));
+  space(run, 207);
 
-  run(migrationMarkerKey(208), () => runMigration208(db));
+  space(run, 208);
 
   run(migrationMarkerKey(210), () => runMigration210(db));
 
@@ -815,7 +802,7 @@ export function runMigrations(
 
   run(migrationMarkerKey(215), () => runMigration215(db));
 
-  run(migrationMarkerKey(216), () => runMigration216(db));
+  space(run, 216);
 
   run(migrationMarkerKey(217), () => runMigration217(db));
 
@@ -841,17 +828,17 @@ export function runMigrations(
 
   run(migrationMarkerKey(238), () => runMigration238(db));
 
-  run(migrationMarkerKey(228), () => runMigration228(db));
+  space(run, 228);
 
-  run(migrationMarkerKey(229), () => runMigration229(db));
+  space(run, 229);
 
-  run(migrationMarkerKey(230), () => runMigration230(db));
+  space(run, 230);
 
-  run(migrationMarkerKey(231), () => runMigration231(db));
+  space(run, 231);
 
   run(migrationMarkerKey(232), () => runMigration232(db));
 
-  run(migrationMarkerKey(233), () => runMigration233(db));
+  space(run, 233);
 
   run(migrationMarkerKey(234), () => runMigration234(db));
 
@@ -6323,14 +6310,6 @@ export function runMigration106(db: BunDatabase): void {
   runMigration106External(db);
 }
 
-export function runMigration170(db: BunDatabase): void {
-  runMigration170External(db);
-}
-
-export function runMigration172(db: BunDatabase): void {
-  runMigration172External(db);
-}
-
 export function runMigration182(db: BunDatabase): void {
   if (!tableExists(db, 'job_queue')) return;
   db.exec(`
@@ -9923,16 +9902,8 @@ export function runMigration181(db: BunDatabase): void {
   }
 }
 
-export function runMigration184(db: BunDatabase): void {
-  runMigration184External(db);
-}
-
 export function runMigration185(db: BunDatabase): void {
   runMigration185External(db);
-}
-
-export function runMigration196(db: BunDatabase): void {
-  runMigration196External(db);
 }
 
 export function runMigration186(db: BunDatabase): void {

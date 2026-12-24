@@ -1,5 +1,5 @@
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
-import { externalEventSweeps } from '../../../daemon/src/storage/repositories/space-external-event-sweep-repository.ts';
+import { externalEventSweeps } from '../storage/space-external-event-sweep-repository.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { DeliveryTerminalEvent, PendingDeliverySummary } from './queue-health-metrics.ts';

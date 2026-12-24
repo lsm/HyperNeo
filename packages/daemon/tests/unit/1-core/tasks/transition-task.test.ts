@@ -1,13 +1,13 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import type { Database } from '../../../../src/storage/database';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import {
   transitionStandaloneTask,
   decidePersistedTaskTransition,
-} from '../../../../src/storage/tasks/transition-task';
+} from '../../../../../space/src/storage/transition-task';
 import { readTaskCore } from '../../../../../space/src/storage/task-reader';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { runDbOpOn, fixtureChanges } from '../../helpers/run-db-op';
 import { createTestDb } from '../../../helpers/database';
 

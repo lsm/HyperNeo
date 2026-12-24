@@ -48,7 +48,7 @@
     },
     "packages/space": {
       "project": ["**/*.ts"],
-      "entry": ["src/daemon-module.ts"]
+      "entry": ["src/daemon-module.ts", "src/storage/db-ops.ts"]
     },
     "packages/shared": {
       "entry": ["tests/**/*.ts"],

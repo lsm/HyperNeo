@@ -5,7 +5,7 @@ import type {
   SpaceWorkflowRunReopenedEvent,
 } from '../../../../src/lib/internal-event-bus.ts';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
-import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
+import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
 import {
   ActivationError,
   ARCHIVED_TASK_ERROR_MESSAGE,
@@ -13,10 +13,10 @@ import {
 } from '../../../../../space/src/messaging/channel-router.ts';
 import { ChannelCycleRepository } from '../../../../../space/src/storage/channel-cycle-repository.ts';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';

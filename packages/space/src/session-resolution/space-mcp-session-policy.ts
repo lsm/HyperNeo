@@ -1,8 +1,8 @@
 import type { Session } from '@hyperneo/shared';
 import type { OperationCallerRole } from '../../../daemon/src/lib/operations/registry.ts';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { DirectTaskWorkerIdentity } from '../tasks/direct-task-worker-identity.ts';
 
 export type SpaceMcpSessionRole = OperationCallerRole;

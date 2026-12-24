@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration273 } from '../../../../../src/storage/schema/m273-backfill-agent-session-ids.ts';
+import { runMigration273 } from '../../../../../../space/src/storage/schema/m273-backfill-agent-session-ids.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 function makeDb(): BunDatabase {

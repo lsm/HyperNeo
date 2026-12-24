@@ -9,7 +9,7 @@ import {
 import {
   PRE_TASK_APPROVE_CONTRACT_SHA256,
   runMigration267,
-} from '../../../../../src/storage/schema/m267-restamp-contracts-task-approve.ts';
+} from '../../../../../../space/src/storage/schema/m267-restamp-contracts-task-approve.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 const RETIRED_NAME = 'task.resolvePendingCompletion';

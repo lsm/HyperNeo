@@ -71,7 +71,7 @@ import { join } from 'node:path';
 import { configureLogger, LogLevel } from '@hyperneo/shared';
 import { resetProviderRegistry } from '../../src/lib/providers/registry';
 import { registerSchemaExtension } from '../../src/storage/schema/extensions';
-import { SPACE_SCHEMA } from '../../src/storage/schema/space-schema';
+import { SPACE_SCHEMA } from '../../../space/src/storage/schema/space-schema';
 
 process.env.HYPERNEO_SPACE ??= 'on';
 const isolatedDataDir = mkdtempSync(join(tmpdir(), 'hyperneo-unit-data-'));

@@ -2,7 +2,7 @@ import type { MessageHub, MessageImage, MessageInputKind } from '@hyperneo/share
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { parseAddress } from '../../../messaging/src/address.ts';
 import type { Database } from '../../../daemon/src/storage/database.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,

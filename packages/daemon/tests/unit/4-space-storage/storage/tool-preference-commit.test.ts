@@ -4,7 +4,7 @@ import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 import { createTables } from '../../../../src/storage/schema/index.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
 import {
   captureToolPreferenceRow,
   commitToolPreferenceRows,

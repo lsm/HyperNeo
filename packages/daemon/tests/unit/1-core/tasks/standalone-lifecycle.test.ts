@@ -7,8 +7,8 @@ import {
   requireValidTransition,
   requireCompletionResult,
   type StandaloneTaskStatus,
-} from '../../../../src/lib/tasks/standalone-lifecycle';
-import { isValidTaskTransition } from '../../../../src/lib/tasks/transitions';
+} from '../../../../../space/src/tasks/standalone-lifecycle';
+import { isValidTaskTransition } from '../../../../../space/src/tasks/transitions';
 
 const task: TaskCore = {
   id: 'task',

@@ -14,10 +14,7 @@ import {
   type SpaceCallerAdmission,
   type SpaceCallerRejection,
 } from '../../../daemon/src/lib/operations/space-caller-admission.ts';
-import {
-  auditPageRead,
-  type AuditEntryView,
-} from '../../../daemon/src/lib/audit/list-audit-entries.ts';
+import { auditPageRead, type AuditEntryView } from './list-audit-entries.ts';
 
 export interface AuditOperationDependencies {
   readonly db: Database;

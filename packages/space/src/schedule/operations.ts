@@ -14,7 +14,7 @@ import {
   type SpaceCallerAdmission,
   type SpaceCallerRejection,
 } from '../../../daemon/src/lib/operations/space-caller-admission.ts';
-import type { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
+import type { ScheduleService } from './schedule-service.ts';
 
 export interface ScheduleAuditEntry {
   readonly toolName: string;

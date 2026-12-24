@@ -196,13 +196,11 @@ import {
   eventLoopStallStackPath,
   readAndClearEventLoopStallMarker,
 } from './lib/event-loop-stall-marker.ts';
-import { WorkflowHookRuntimeService } from './lib/workflows/hook-runtime-service.ts';
-import { WorkflowHookStateRepository } from './storage/repositories/workflow-hook-state-repository.ts';
 import type { SpaceManager } from '../../space/src/managers/space-manager.ts';
 import { loadSpaceDaemonModule } from './lib/space-module-loader.ts';
 import type { SpaceRuntimeService } from '../../space/src/runtime/space-runtime-service.ts';
 import type { TaskAgentManager } from '../../space/src/runtime/task-agent-manager.ts';
-import type { SpaceWorktreeManager } from './lib/workspaces/worktree-manager.ts';
+import type { SpaceWorktreeManager } from '../../space/src/workspaces/worktree-manager.ts';
 import {
   cleanupJobsInBatches,
   JobQueueRepository,
@@ -460,8 +458,6 @@ export interface DaemonAppContext {
   spaceRuntimeService?: SpaceRuntimeService;
   taskAgentManager?: TaskAgentManager;
   spaceWorktreeManager?: SpaceWorktreeManager;
-  workflowHookStateRepository: WorkflowHookStateRepository;
-  workflowHookRuntimeService: WorkflowHookRuntimeService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   skillsManager: SkillsManager;
@@ -614,8 +610,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     const internalEventBus = createDaemonInternalEventBus();
     const jobQueue = new JobQueueRepository(db.getDatabase());
-    const workflowHookStateRepository = new WorkflowHookStateRepository(db.getDatabase());
-    const workflowHookRuntimeService = new WorkflowHookRuntimeService();
     const { jobQueueMaxConcurrent, messageDeliveryMaxConcurrent } =
       getDeliveryConfig().deliveryPolicy;
     const jobProcessor = new JobQueueProcessor(jobQueue, {
@@ -2106,8 +2100,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       spaceRuntimeService: space?.spaceRuntimeService,
       taskAgentManager: space?.taskAgentManager,
       spaceWorktreeManager: space?.spaceWorktreeManager,
-      workflowHookStateRepository,
-      workflowHookRuntimeService,
       jobQueue,
       jobProcessor,
       skillsManager,

@@ -6,7 +6,7 @@ import { createLegacySpaceAgentTables } from '../../../helpers/space-agent-schem
 import { runMigrations } from '../../../../../src/storage/schema/index.ts';
 import { runMigration106 } from '../../../../../src/storage/schema/migrations.ts';
 import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
-import { computeAgentTemplateHash } from '../../../../../src/lib/agents/template-hash.ts';
+import { computeAgentTemplateHash } from '../../../../../../space/src/agents/template-hash.ts';
 
 interface AgentRow {
   id: string;

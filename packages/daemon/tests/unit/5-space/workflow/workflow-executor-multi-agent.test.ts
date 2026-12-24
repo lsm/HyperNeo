@@ -4,16 +4,16 @@ import { resolveNodeAgents } from '@hyperneo/shared';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-runtime.ts';
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
-import type { SpaceAgentLookup } from '../../../../src/lib/workflows/workflow-manager.ts';
+import type { SpaceAgentLookup } from '../../../../../space/src/workflows/workflow-manager.ts';
 import {
   SpaceWorkflowManager,
   WorkflowValidationError,
-} from '../../../../src/lib/workflows/workflow-manager.ts';
+} from '../../../../../space/src/workflows/workflow-manager.ts';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';

@@ -14,8 +14,9 @@ import { setupSpaceTaskMessageHandlers } from './space-task-message-handlers.ts'
 import { createDefaultSessionResolutionDeps } from '../runtime/session-resolution-deps.ts';
 import { ensureSession } from '../session-resolution/ensure-session.ts';
 import { TaskAgentManager } from '../runtime/task-agent-manager.ts';
-import { spaceTaskWriter } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
+import { spaceTaskWriter } from '../storage/space-task-repository.ts';
+import { GoalAutomationCursorRepository } from '../storage/goal-automation-cursor-repository.ts';
+import { WorkflowHookStateRepository } from '../storage/workflow-hook-state-repository.ts';
 import {
   deliverSpaceAgentMessage,
   type SessionInjectionOutcome,
@@ -30,7 +31,7 @@ import type { SessionReportHandler } from '../../../daemon/src/lib/messaging/mes
 import type { createNeoCodingReaders } from '../../../daemon/src/lib/neo/packs/runtime.ts';
 
 type CodingPrStateReader = ReturnType<typeof createNeoCodingReaders>['readPrState'];
-import { spaceTaskViews } from '../../../daemon/src/storage/repositories/space-task-view.ts';
+import { spaceTaskViews } from '../storage/space-task-view.ts';
 import { registerDirectStartJobs } from '../tasks/direct-start-jobs.ts';
 import {
   createDirectOutcomeRequester,
@@ -47,11 +48,11 @@ import { setupSpaceHandlers } from './space-handlers.ts';
 import { publishUnifiedAgentCreated } from '../agents/unified-agent-events.ts';
 import { createResolveClones } from '../../../daemon/src/lib/session/clone-cascade.ts';
 import { nameClonedAgent } from '../agents/agent-identity.ts';
-import { nodeWorkspaceValidationIo } from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
+import { nodeWorkspaceValidationIo } from '../workspaces/validation-pipeline.ts';
 import { createCloneLifecycleEffects } from '../../../daemon/src/lib/rpc-handlers/session-handlers.ts';
 import { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import { ReplyRoutingRegistry } from '../messaging/reply-routing-registry.ts';
-import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
+import { SpaceWorktreeManager } from '../workspaces/worktree-manager.ts';
 import { CodingArtifactProfile } from '../workflows/coding-artifact-profile.ts';
 import {
   setupSpaceWorkflowHandlers,
@@ -59,13 +60,10 @@ import {
   restampBuiltInWorkflowsOnStartup,
 } from './space-workflow-handlers.ts';
 import { SpaceTaskManager } from '../tasks/task-manager.ts';
-import {
-  SpaceWorkflowManager,
-  createSpaceAgentLookup,
-} from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import type { SpaceAgentLookup } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import { SpaceWorkflowManager, createSpaceAgentLookup } from '../workflows/workflow-manager.ts';
+import type { SpaceAgentLookup } from '../workflows/workflow-manager.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import { createConversationFrictionEvidenceHandler } from '../job-handlers/conversation-friction-evidence.handler.ts';
 import { handleGoalAutomationExecute } from '../job-handlers/goal-automation-execute.handler.ts';
@@ -85,19 +83,19 @@ import {
   setupSpaceAgentV2Handlers,
 } from './space-agent-v2-handlers.ts';
 import { buildTemplateExtrasSeeder } from '../agents/template-extras-seeding.ts';
-import { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
+import { SpaceWorkflowRepository } from '../storage/space-workflow-repository.ts';
 import {
   SpaceLongHorizonAgentRepository,
   templateInstanceScanFromRepo,
-} from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
+} from '../storage/space-long-horizon-agent-repository.ts';
+import { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
 import { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
-import { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
-import { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
+import { SpaceAgentRepository } from '../storage/space-agent-repository.ts';
+import { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
 import { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
 import { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
-import { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
-import { createAgentTemplateResolverFactory } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
+import { SpaceAgentTemplateManager } from '../agents/template-manager.ts';
+import { createAgentTemplateResolverFactory } from '../workflows/run-template-snapshot.ts';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import { GOAL_OUTCOME_WAKE_ENABLED } from '../runtime/goal-outcome-wake-flag.ts';
@@ -107,8 +105,8 @@ import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
 } from '../storage/space-agent-inactivity-repository.ts';
-import { TaskScheduleRepository } from '../../../daemon/src/storage/repositories/task-schedule-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import { TaskScheduleRepository } from '../storage/task-schedule-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
 import { setupTaskScheduleHandlers } from './task-schedule-handlers.ts';
 import { setupSpaceGoalHandlers } from './space-goal-handlers.ts';
 import { subscribeAgentActivationOutcomeRedelivery } from '../goals/agent-activation-outcome-redelivery.ts';
@@ -118,7 +116,7 @@ import { EvolutionConversationAnalysisService } from '../evolution/conversation-
 import { EvolutionEpisodeService } from '../evolution/episode-service.ts';
 import { EvolutionScopeService } from '../evolution/scope-service.ts';
 import { EvolutionTraceEvidenceService } from '../evolution/trace-evidence-service.ts';
-import { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
+import { ScheduleService } from '../schedule/schedule-service.ts';
 import { SpaceGoalEventRepository } from '../storage/space-goal-event-repository.ts';
 import { SpaceGoalOutcomeNotificationRepository } from '../storage/space-goal-outcome-notification-repository.ts';
 import { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
@@ -313,11 +311,12 @@ async function setupSpaceServices(
       }
     },
   });
+  const goalAutomationCursorRepo = new GoalAutomationCursorRepository(deps.db.getDatabase());
   const goalAutomationService = new GoalAutomationService({
     goalRepo: spaceGoalRepo,
     taskRepo: spaceTaskRepo,
     evolutionRepo: deps.db.evolution,
-    cursorRepo: deps.db.goalAutomationCursors,
+    cursorRepo: goalAutomationCursorRepo,
     jobQueue: deps.jobQueue,
     evolutionScopeService,
   });
@@ -519,7 +518,7 @@ async function setupSpaceServices(
       goalRepo: spaceGoalRepo,
       taskRepo: spaceTaskRepo,
       evolutionRepo: deps.db.evolution,
-      cursorRepo: deps.db.goalAutomationCursors,
+      cursorRepo: goalAutomationCursorRepo,
       episodeService: evolutionEpisodeService,
       jobQueue: deps.jobQueue,
       taskCreatedEventHub: {

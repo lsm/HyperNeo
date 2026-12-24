@@ -7,7 +7,7 @@ import {
   neoPlanCheckBrief,
   recordedPlanAttempt,
 } from '../../neo/todo-follow-up.ts';
-import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
+import { getBuiltInSpaceAgentTemplates } from '../../agents/long-horizon-templates.ts';
 import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
 import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
 import { qualifyRemoteOrigin, renderRemoteAddress } from '../../mailbox/address.ts';

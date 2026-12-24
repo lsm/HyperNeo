@@ -5,7 +5,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { BUILD_METADATA } from '../../../packages/daemon/src/lib/build-metadata.ts';
 import { createNeoCodingReaders } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
-import { createGithubConnector } from '../../../packages/daemon/src/lib/github/connectors/github-connector.ts';
+import { createGithubConnector } from '../../../packages/space/src/github/connectors/github-connector.ts';
 
 const run=resolve(process.argv[2]),baseline=process.argv[3]==='baseline';
 assert.equal(process.env.NODE_ENV,'test');assert.equal(process.env.HOME,join(run,'home'));

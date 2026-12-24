@@ -1,4 +1,4 @@
-import { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
+import { WorkflowHookStateRepository } from '../storage/workflow-hook-state-repository.ts';
 import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { WorkflowArtifactProfile } from './artifact-profile.ts';

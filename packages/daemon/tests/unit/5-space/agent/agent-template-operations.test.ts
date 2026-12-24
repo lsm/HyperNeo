@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Session } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
-import { SpaceAgentReminderRepository } from '../../../../src/storage/repositories/space-agent-reminder-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
+import { SpaceAgentReminderRepository } from '../../../../../space/src/storage/space-agent-reminder-repository';
 import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
-import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createAgentTemplateOperations } from '../../../../../space/src/agents/agent-template-operations';
-import { SpaceAgentTemplateManager } from '../../../../src/lib/agents/template-manager';
+import { SpaceAgentTemplateManager } from '../../../../../space/src/agents/template-manager';
 import {
   createOperationRegistry,
   type OperationCaller,

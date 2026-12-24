@@ -8,8 +8,8 @@ import type { OperationCaller } from '../../../../src/lib/operations/registry.ts
 import { StaleTaskGuardError } from '../../../../../space/src/tasks/task-manager.ts';
 import { MIN_SPACE_CONCURRENT_TASKS } from '@hyperneo/shared';
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

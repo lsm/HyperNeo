@@ -2,7 +2,7 @@ import type { SpaceBlockReason, SpaceTask } from '@hyperneo/shared/types/space';
 import type { TaskCore, TaskLifecycleStatus } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { VALID_TASK_TRANSITIONS } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { VALID_TASK_TRANSITIONS } from './transitions.ts';
 import {
   defineOperation,
   type OperationCaller,

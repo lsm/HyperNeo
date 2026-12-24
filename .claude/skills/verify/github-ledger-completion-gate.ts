@@ -7,11 +7,11 @@ import { BUILD_METADATA } from '../../../packages/daemon/src/lib/build-metadata.
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { CodingPrLedgerRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/pr-ledger.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../packages/daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import { WorkflowHookStateRepository } from '../../../packages/daemon/src/storage/repositories/workflow-hook-state-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../packages/space/src/storage/space-task-repository.ts';
+import { SpaceWorkflowRepository } from '../../../packages/space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../packages/space/src/storage/space-workflow-run-repository.ts';
+import { WorkflowHookStateRepository } from '../../../packages/space/src/storage/workflow-hook-state-repository.ts';
 import { SessionRepository } from '../../../packages/daemon/src/storage/repositories/session-repository.ts';
 
 const run=resolve(process.argv[2]),mode=process.argv[3]??'verify';

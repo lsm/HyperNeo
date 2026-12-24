@@ -12,7 +12,7 @@ import {
   type InactivityNagDeliveryOutcome,
   type InactivityWatchdogSessionSnapshot,
 } from '../../../../../space/src/agents/inactivity-watchdog-service';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 const NOW = 10_000_000;

@@ -1,8 +1,8 @@
 import { describe, expect, mock, test } from 'bun:test';
 import { createTables, runMigrations } from '../../../../../src/storage/schema';
 import { Database } from '../../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../../space/src/storage/space-task-repository';
 import { readTaskCore } from '../../../../../../space/src/storage/task-reader';
 
 function previousDatabase() {

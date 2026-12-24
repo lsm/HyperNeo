@@ -5,9 +5,9 @@ import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-
 import { EvolutionTraceEvidenceService } from '../../../../../space/src/evolution/trace-evidence-service';
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('EvolutionTraceEvidenceService', () => {

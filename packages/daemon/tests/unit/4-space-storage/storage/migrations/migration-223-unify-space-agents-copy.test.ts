@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { SettingSource } from '@hyperneo/shared';
-import { SpaceLongHorizonAgentRepository } from '../../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
 import { runMigration223 } from '../../../../../src/storage/schema/m223-unify-space-agents-copy.ts';
 import { createTables, runMigrations } from '../../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat.ts';

@@ -7,8 +7,8 @@ import {
   isReminderDeliveryInFlight,
   reminderOccurrenceKey,
 } from '../agents/reminder-delivery-registry.ts';
-import type { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import type { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
 import type {
   JobQueueRepository,
   Job,

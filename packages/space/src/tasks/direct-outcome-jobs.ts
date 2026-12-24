@@ -10,7 +10,7 @@ import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
 } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import {
   requestDirectTaskFinalization,
   readDirectFinalizationRequest,

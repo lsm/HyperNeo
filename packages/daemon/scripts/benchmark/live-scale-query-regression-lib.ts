@@ -6,7 +6,7 @@ import {
 import {
   LIST_SPACE_WORKFLOWS_SQL,
   LIST_SPACE_WORKFLOW_NODES_SQL,
-} from '../../src/storage/repositories/space-workflow-repository';
+} from '../../../space/src/storage/space-workflow-repository';
 import {
   HAS_RECOVERY_INTERCEPTED_RESULT_AFTER_SQL,
   HAS_TERMINAL_RESULT_AFTER_SQL,

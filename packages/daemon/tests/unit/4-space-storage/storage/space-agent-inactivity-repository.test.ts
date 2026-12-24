@@ -4,7 +4,7 @@ import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
 } from '../../../../../space/src/storage/space-agent-inactivity-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('SpaceAgentInactivity repositories', () => {

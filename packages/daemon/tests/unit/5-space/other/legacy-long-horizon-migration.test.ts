@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { migrateLegacyLongHorizonAgentData } from '../../../../src/lib/agents/legacy-long-horizon-migration.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
 import { runMigration155 } from '../../../../src/storage/schema/migrations.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createLongHorizonAgentTables } from '../../../../src/storage/schema/long-horizon-agents.ts';

@@ -1,11 +1,8 @@
 import type { Database } from '../../../daemon/src/storage/database.ts';
-import { transitionStandaloneTask } from '../../../daemon/src/storage/tasks/transition-task.ts';
+import { transitionStandaloneTask } from '../storage/transition-task.ts';
 import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
-import {
-  createStandaloneTask,
-  type CreateStandaloneTaskInput,
-} from '../../../daemon/src/storage/tasks/create-task.ts';
-import type { TransitionStandaloneTaskInput } from '../../../daemon/src/storage/tasks/transition-task.ts';
+import { createStandaloneTask, type CreateStandaloneTaskInput } from '../storage/create-task.ts';
+import type { TransitionStandaloneTaskInput } from '../storage/transition-task.ts';
 import { readTaskCore } from '../storage/task-reader.ts';
 import type { OperationDefinition } from '../../../daemon/src/lib/operations/registry.ts';
 import { FAIL_CLOSED_LONG_HORIZON_AGENT_REPO } from '../session-resolution/space-mcp-session-policy.ts';

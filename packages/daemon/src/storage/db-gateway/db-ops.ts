@@ -51,14 +51,11 @@ import {
 import { neoCardActionWrites } from '../repositories/neo-card-action-worker.ts';
 import { neoTodoDesktopControlWrite } from '../repositories/neo-todo-desktop-control-write.ts';
 import { historySnapshotReads } from '../repositories/sdk-history-snapshot-read.ts';
-import { toolRecoveryWrites } from '../repositories/tool-continuation-recovery-repository.ts';
 import {
   voiceRecordingReads,
   voiceRecordingWrites,
 } from '../repositories/voice-recording-repository.ts';
 import { turnVectorWrites } from '../turn-vectors.ts';
-import { taskSchedulePauseWrites } from '../repositories/task-schedule-pause-write.ts';
-import { taskScheduleDeleteWrites } from '../repositories/task-schedule-delete-write.ts';
 import {
   fileNightlyReview,
   readNightlyEvidence,
@@ -97,7 +94,6 @@ import {
   desktopContextHandoffWrites,
 } from '../repositories/desktop-context-handoff-worker.ts';
 import { desktopTodosRead } from '../../lib/desktop/opt-in.ts';
-import { auditPageRead } from '../../lib/audit/list-audit-entries.ts';
 import { desktopCallAuditWrite } from '../../lib/desktop/call-audit.ts';
 import {
   desktopClipboardReads,
@@ -180,7 +176,6 @@ import {
 } from '../repositories/neo-attention-round-write.ts';
 import { heldNeoNotes } from '../repositories/neo-attention-round-read.ts';
 import { neoWakeQueueWrite } from '../repositories/neo-wake-queue-repository.ts';
-import { externalEventSweeps } from '../repositories/space-external-event-sweep-repository.ts';
 import {
   sessionDeliveryList,
   sessionEventDetail,
@@ -275,11 +270,6 @@ import {
 import { sessionWrites } from '../repositories/session-repository.ts';
 import { sessionToolPreferenceReads } from '../repositories/session-tool-preference-read.ts';
 import { evolutionLogWrites } from '../repositories/evolution-repository.ts';
-import { spaceTaskViews } from '../repositories/space-task-view.ts';
-import { spaceTaskWrites } from '../repositories/space-task-repository.ts';
-import { createStandaloneTask } from '../tasks/create-task.ts';
-import { editStandaloneTaskWithDependencies } from '../tasks/set-task-dependencies.ts';
-import { transitionStandaloneTask } from '../tasks/transition-task.ts';
 import {
   deleteWorkFeedBatch,
   readWorkFeedOffsetsOp,
@@ -325,10 +315,7 @@ import { sessionScheduleCreateWrites } from '../repositories/session-schedule-cr
 import { sessionScheduleProgressReads } from '../repositories/session-schedule-progress-worker.ts';
 import { sessionScheduleRunWrites } from '../repositories/session-schedule-run-write.ts';
 import { neoHumanInputReads } from '../repositories/neo-human-input-worker.ts';
-import { workflowRunPinWrites } from '../repositories/workflow-run-pin-write.ts';
-import { agentReminderDeleteWrites } from '../repositories/agent-reminder-delete-write.ts';
 import { neoNamedFolderReads } from '../repositories/neo-named-folder-worker.ts';
-import { workflowDeleteWrites } from '../repositories/workflow-delete-write.ts';
 import { codingStageTargetReads } from '../../lib/neo/packs/coding/stage-target-db.ts';
 import { codingLedgerPollReads } from '../../lib/neo/packs/coding/ledger-poll-db.ts';
 import { recordNeoWorkerReport } from '../repositories/neo-worker-report-write.ts';
@@ -365,10 +352,8 @@ import {
   agentMemoryConsolidationWrites,
   agentMemoryDuplicatePlans,
 } from '../repositories/agent-memory-repository.ts';
-import { spaceListReads } from '../repositories/space-repository.ts';
 import { neoFrontTargetsReads } from '../repositories/neo-front-targets-read.ts';
 import { neoHeldCardsReads } from '../repositories/neo-held-cards-read.ts';
-import { spaceAgentReminderReads } from '../repositories/space-agent-reminder-repository.ts';
 import { humanDeviceResetWrites } from '../repositories/human-device-reset-write.ts';
 import { humanDeviceResetReads } from '../repositories/human-device-reset-read.ts';
 import { workspaceHistoryRemoveWrites } from '../repositories/workspace-history-remove-write.ts';
@@ -394,7 +379,6 @@ import {
 export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
   [
     historySnapshotReads,
-    toolRecoveryWrites,
     voiceRecordingReads,
     voiceRecordingWrites,
     turnVectorWrites,
@@ -416,7 +400,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     desktopTodosRead,
     desktopContextHandoffReads,
     desktopContextHandoffWrites,
-    auditPageRead,
     desktopCallAuditWrite,
     desktopClipboardReads,
     desktopClipboardWrites,
@@ -506,7 +489,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     submitSessionEvent,
     jobQueueReads,
     parkDeliveryJob,
-    externalEventSweeps,
     workSessionWrites,
     messageSearchIndexWrites,
     messageSearchVectorReads,
@@ -525,12 +507,7 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     sessionMcpListRead,
     appMcpRegistryRead,
     toolDefaultTransitions,
-    spaceTaskViews,
-    spaceTaskWrites,
     evolutionLogWrites,
-    createStandaloneTask,
-    transitionStandaloneTask,
-    editStandaloneTaskWithDependencies,
     codingLedgerReads,
     codingLedgerWrites,
     codingPrMeasurementReads,
@@ -644,13 +621,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     sessionScheduleCreateWrites,
     sessionScheduleProgressReads,
     sessionScheduleRunWrites,
-    workflowRunPinWrites,
     neoHumanInputReads,
-    agentReminderDeleteWrites,
-    workflowDeleteWrites,
-    taskSchedulePauseWrites,
     neoNamedFolderReads,
-    taskScheduleDeleteWrites,
     codingStageTargetReads,
     codingLedgerPollReads,
     neoConversationAskPageReads,
@@ -677,10 +649,8 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     pairingStateReads,
     agentMemoryConsolidationWrites,
     agentMemoryDuplicatePlans,
-    spaceListReads,
     neoFrontTargetsReads,
     neoHeldCardsReads,
-    spaceAgentReminderReads,
     neoIntakeLookupReads,
     humanDeviceResetWrites,
     humanDeviceResetReads,

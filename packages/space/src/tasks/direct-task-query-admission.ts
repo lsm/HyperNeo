@@ -5,8 +5,8 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import {
   loadDirectTaskWorkerEvidence,
   requireDirectTaskWorkerIdentity,

@@ -1,12 +1,12 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
-import { computeAgentTemplateHash } from '../../../../../src/lib/agents/template-hash.ts';
+import { computeAgentTemplateHash } from '../../../../../../space/src/agents/template-hash.ts';
 import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
 import { createLegacySpaceAgentTables } from '../../../helpers/space-agent-schema.ts';
 import { runMigrations } from '../../../../../src/storage/schema/index.ts';
 import {
   OLD_REVIEWER_PROMPT_PRE_DEPTH_TIERS,
   runMigration206,
-} from '../../../../../src/storage/schema/m206-restamp-reviewer-depth-tiers.ts';
+} from '../../../../../../space/src/storage/schema/m206-restamp-reviewer-depth-tiers.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 interface AgentRow {

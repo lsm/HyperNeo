@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { runMigration303 } from '../../../../src/storage/schema/m303-external-delivery-task-index';
+import { runMigration303 } from '../../../../../space/src/storage/schema/m303-external-delivery-task-index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
 describe('runMigration303', () => {

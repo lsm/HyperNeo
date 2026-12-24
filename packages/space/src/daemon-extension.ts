@@ -3,12 +3,12 @@ import {
   type DaemonInternalEventMap,
   type InternalEventBus,
 } from '../../daemon/src/lib/internal-event-bus.ts';
-import { SpaceLongHorizonAgentRepository } from '../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceAgentReminderRepository } from '../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import { SpaceAgentRepository } from '../../daemon/src/storage/repositories/space-agent-repository.ts';
+import { SpaceLongHorizonAgentRepository } from './storage/space-long-horizon-agent-repository.ts';
+import { SpaceAgentReminderRepository } from './storage/space-agent-reminder-repository.ts';
+import { SpaceAgentRepository } from './storage/space-agent-repository.ts';
 import { SpaceManager } from './managers/space-manager.ts';
 import type { SpaceRuntimeService } from './runtime/space-runtime-service.ts';
-import type { SpaceWorktreeManager } from '../../daemon/src/lib/workspaces/worktree-manager.ts';
+import type { SpaceWorktreeManager } from './workspaces/worktree-manager.ts';
 import { JobQueueRepository } from '../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { JobQueueProcessor } from '../../daemon/src/storage/job-queue-processor.ts';
 import {
@@ -23,9 +23,9 @@ import {
 } from './job-handlers/long-horizon-agent-reminder-fire.handler.ts';
 import { readReminderOccurrenceState } from './agents/reminder-delivery-registry.ts';
 import { resolveAgentSessionId } from './session-resolution/long-term-agent-session.ts';
-import { TaskScheduleRepository } from '../../daemon/src/storage/repositories/task-schedule-repository.ts';
-import { SpaceRepository } from '../../daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../daemon/src/storage/repositories/space-task-repository.ts';
+import { TaskScheduleRepository } from './storage/task-schedule-repository.ts';
+import { SpaceRepository } from './storage/space-repository.ts';
+import { SpaceTaskRepository } from './storage/space-task-repository.ts';
 import { SpaceGoalRepository } from './storage/space-goal-repository.ts';
 import type { DaemonExtension } from '../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts';

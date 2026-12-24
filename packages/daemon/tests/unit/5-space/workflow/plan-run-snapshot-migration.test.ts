@@ -6,7 +6,7 @@ import {
   gateSource,
   isRunSnapshotMigrationSkip,
   type SnapshotlessPinnedRun,
-} from '../../../../src/lib/workflows/plan-run-snapshot-migration.ts';
+} from '../../../../../space/src/workflows/plan-run-snapshot-migration.ts';
 
 function template(): SpaceAgentTemplate {
   return {

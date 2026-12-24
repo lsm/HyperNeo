@@ -1,8 +1,8 @@
 import type { WorkflowHook, WorkflowRunArtifact } from '@hyperneo/shared';
 import { isConnectorsLayerEnabled } from '../../../daemon/src/lib/github/connectors/connector.ts';
-import { getBuiltInConnectorDeps } from '../../../daemon/src/lib/github/connectors/production.ts';
+import { getBuiltInConnectorDeps } from '../github/connectors/production.ts';
 import type { HookActionMeta, HookEngineConfig } from './hook-engine.ts';
-import type { HookExecutorContext } from '../../../daemon/src/lib/hooks/hook-executor.ts';
+import type { HookExecutorContext } from './hook-executor.ts';
 import { boundArtifactData, boundHookLocalState, boundParams } from './hook-param-bounds.ts';
 
 export const PR_READY_VALIDATED_IDENTITY_HOOK_ID = '__pr_ready_validated_identity__';

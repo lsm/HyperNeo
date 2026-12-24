@@ -243,7 +243,7 @@
       "maxLines": 773,
       "followUp": "M2/M4 fabric bridge split"
     },
-    "packages/daemon/src/storage/repositories/space-task-repository.ts": {
+    "packages/space/src/storage/space-task-repository.ts": {
       "maxLines": 809,
       "followUp": "M3 repository split"
     },
@@ -295,7 +295,7 @@
       "maxLines": 748,
       "followUp": "M3 repository split"
     },
-    "packages/daemon/src/storage/repositories/space-workflow-repository.ts": {
+    "packages/space/src/storage/space-workflow-repository.ts": {
       "maxLines": 745,
       "followUp": "M3 repository split"
     },
@@ -427,7 +427,7 @@
       "maxLines": 585,
       "followUp": "M10 cleanup split when touched"
     },
-    "packages/daemon/src/storage/repositories/space-long-horizon-agent-repository.ts": {
+    "packages/space/src/storage/space-long-horizon-agent-repository.ts": {
       "maxLines": 580,
       "followUp": "M3 repository split"
     },
@@ -475,7 +475,7 @@
       "maxLines": 541,
       "followUp": "M10 cleanup split when touched"
     },
-    "packages/daemon/src/lib/schedule/schedule-service.ts": {
+    "packages/space/src/schedule/schedule-service.ts": {
       "maxLines": 533,
       "followUp": "M10 cleanup split when touched"
     },

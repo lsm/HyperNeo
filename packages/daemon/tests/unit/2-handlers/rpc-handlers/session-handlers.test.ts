@@ -30,12 +30,12 @@ import { getProviderRegistry, resetProviderRegistry } from '../../../../src/lib/
 import { detectStrandedProviders } from '../../../../src/lib/rpc-handlers/session-handlers';
 import type { SessionManager } from '../../../../src/lib/session-manager';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
 import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runtime-service';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
-import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 
 function createMockInternalEventBus(): InternalEventBus<DaemonInternalEventMap> {

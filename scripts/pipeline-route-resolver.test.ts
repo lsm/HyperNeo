@@ -441,6 +441,18 @@ const workerSource = new Map([
 test.each([
   ['registered method', 'db(database).call(query, "read", input)', undefined, 'named'],
   ['dynamic method', 'db(database).call(query, method, input)', undefined, 'unknown'],
+  [
+    'fallback table after the registry',
+    'db(database).call(query, "read", input)',
+    ['db-gateway-worker.ts', 'DB_OPS.get(name)', 'DB_OPS.get(name) ?? extra?.get(name)'],
+    'named',
+  ],
+  [
+    'table that wins over the registry',
+    'db(database).call(query, "read", input)',
+    ['db-gateway-worker.ts', 'DB_OPS.get(name)', 'extra?.get(name) ?? DB_OPS.get(name)'],
+    'unknown',
+  ],
   ['dynamic command', 'db(database).call(command, "read", input)', undefined, 'unknown'],
   [
     'unregistered command',

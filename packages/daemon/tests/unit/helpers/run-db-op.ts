@@ -3,7 +3,7 @@ import { ChangeRecorder, type RunDbOp } from '../../../src/storage/db-gateway/db
 import {
   spaceTaskWriter,
   type WriteSpaceTask,
-} from '../../../src/storage/repositories/space-task-repository';
+} from '../../../../space/src/storage/space-task-repository';
 import type { Database } from '../../../src/storage/sqlite-compat';
 
 export function runDbOpOn(db: Database, notify: (table: string) => void = () => {}): RunDbOp {

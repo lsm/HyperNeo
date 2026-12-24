@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { runMigration444 } from '../../../../src/storage/schema/m444-neo-goals.ts';
-import { runMigration406 } from '../../../../src/storage/schema/m406-goal-owner-session.ts';
+import { runMigration406 } from '../../../../../space/src/storage/schema/m406-goal-owner-session.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 

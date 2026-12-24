@@ -18,7 +18,7 @@ async function freshSchema() {
   const { createTables, runMigrations } = await import('../../../../src/storage/schema/index.ts');
   const { Database } = await import('../../../../src/storage/sqlite-compat.ts');
   const { registerSchemaExtension } = await import('../../../../src/storage/schema/extensions.ts');
-  const { SPACE_SCHEMA } = await import('../../../../src/storage/schema/space-schema.ts');
+  const { SPACE_SCHEMA } = await import('../../../../../space/src/storage/schema/space-schema.ts');
   const db = new Database(':memory:');
   return {
     db,

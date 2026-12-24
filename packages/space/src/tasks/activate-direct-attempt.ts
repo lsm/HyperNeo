@@ -17,9 +17,9 @@ import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
 } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { assertValidTaskTransition } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { assertValidTaskTransition } from './transitions.ts';
 import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
 import {
   matchesDirectPreparedSession,

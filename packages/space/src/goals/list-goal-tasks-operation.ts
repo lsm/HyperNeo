@@ -1,7 +1,7 @@
 import type { SpaceGoal, SpaceTaskCompact } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import {
   defineOperation,
   type OperationCaller,

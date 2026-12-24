@@ -56,8 +56,8 @@ import {
 import { CODER_OWNED_MERGE_INSTRUCTIONS } from '../../../../../space/src/workflows/post-approval-merge-template.ts';
 import { seedBuiltInWorkflows } from '../../../../../space/src/workflows/seed-built-in-workflows.ts';
 import { computeWorkflowHash } from '../../../../../space/src/workflows/template-hash.ts';
-import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
+import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { PR_MERGE_POST_APPROVAL_INSTRUCTIONS } from './fixtures/retired-post-approval-merge-template.ts';

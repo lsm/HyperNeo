@@ -33,7 +33,7 @@ try {
   transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
   hub.registerTransport(transport); await transport.initialize();
   const raw = app.db.getDatabase();
-  const { SpaceRepository } = await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
+  const { SpaceRepository } = await import('../../../packages/space/src/storage/space-repository.ts');
   const spaces = new SpaceRepository(raw);
   const space = spaces.createSpace({ slug: 'skills-fixture', name: 'Skills fixture', workspacePath: join(run, 'space') });
   const frozen: SessionToolSelection = { version: 1, choices: {} };

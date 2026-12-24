@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 
 describe('Space workflow writes with owner-independent task storage', () => {
   let db: Database;

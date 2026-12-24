@@ -1,5 +1,5 @@
 import { EVOLUTION_CONVERSATION_FRICTION_PROMPT, fillPrompt } from '@hyperneo/prompts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
 import { oneShotModelIds, runOneShotModel } from '../../../daemon/src/lib/agent/one-shot-model.ts';
 import { getAvailableModels } from '../../../daemon/src/lib/model-service.ts';
 import { getProviderService } from '../../../daemon/src/lib/provider-service.ts';

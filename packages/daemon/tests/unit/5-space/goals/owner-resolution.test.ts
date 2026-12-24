@@ -3,7 +3,7 @@ import {
   decideGoalOwnerResolution,
   type GoalOwnerCandidate,
   type GoalOwnerResolutionInput,
-} from '../../../../src/storage/repositories/space-goal-owner-resolution';
+} from '../../../../../space/src/storage/space-goal-owner-resolution';
 
 const active = { state: 'active' } as const;
 const missing = { state: 'missing' } as const;

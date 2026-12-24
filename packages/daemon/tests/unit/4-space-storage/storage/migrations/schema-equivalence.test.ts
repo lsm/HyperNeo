@@ -8,9 +8,9 @@ import {
 } from '../../../../../src/storage/schema/index.ts';
 import { runMigration472 } from '../../../../../src/storage/schema/m472-drop-room-era-tables.ts';
 import { runMigration473 } from '../../../../../src/storage/schema/m473-drop-inbox-items.ts';
-import { createSpaceGitHubTables } from '../../../../../src/storage/schema/space-github.ts';
+import { createSpaceGitHubTables } from '../../../../../../space/src/storage/schema/space-github.ts';
 import { humanSessionColumnsPredicate } from '../../../../../src/storage/schema/session-counters.ts';
-import spaceBaselineSchema from '../../../../../src/storage/schema/baseline-space-v041.json' with {
+import spaceBaselineSchema from '../../../../../../space/src/storage/schema/baseline-space-v041.json' with {
   type: 'json',
 };
 import baselineSchema from '../../../../../src/storage/schema/baseline-v041.json' with {

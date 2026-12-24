@@ -3,10 +3,10 @@ import type { WorkflowHook } from '@hyperneo/shared';
 import {
   HookExecutor,
   type HookExecutorContext,
-} from '../../../../../src/lib/hooks/hook-executor.ts';
-import { createPrMergedValidator } from '../../../../../src/lib/github/connectors/presets.ts';
-import { registerBuiltInValidator } from '../../../../../src/lib/hooks/built-in-validator-registry.ts';
-import { createGithubConnector } from '../../../../../src/lib/github/connectors/github-connector.ts';
+} from '../../../../../../space/src/hooks/hook-executor.ts';
+import { createPrMergedValidator } from '../../../../../../space/src/github/connectors/presets.ts';
+import { registerBuiltInValidator } from '../../../../../../space/src/hooks/built-in-validator-registry.ts';
+import { createGithubConnector } from '../../../../../../space/src/github/connectors/github-connector.ts';
 import { createCodingConnectorPrReader } from '../../../../../src/lib/neo/packs/coding/connector-pr-reader.ts';
 import { createCodingPackTables } from '../../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';

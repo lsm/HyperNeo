@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { HookExecutor } from '../../../packages/daemon/src/lib/hooks/hook-executor.ts';
+import { HookExecutor } from '../../../packages/space/src/hooks/hook-executor.ts';
 import { createNeoCodingReaders } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { CodingPollFactsRepository } from '../../../packages/daemon/src/lib/neo/packs/coding/poll-facts.ts';
 import type { WorkflowHook } from '../../../packages/shared/src/types/space.ts';

@@ -21,19 +21,19 @@ import { NodeExecutionRepository } from '../storage/node-execution-repository.ts
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import type { SpaceSessionEventSubscriptionRepository } from '../storage/space-session-event-subscription-repository.ts';
 import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
-import type { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
+import type { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
 import type { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
-import { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
+import { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
 import type { SpaceGoalOutcomeNotificationRepository } from '../storage/space-goal-outcome-notification-repository.ts';
 import {
   SpaceLongHorizonAgentRepository,
   templateInstanceScanFromRepo,
-} from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+} from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { SpaceWorkflowEventSubscriptionRepository } from '../storage/space-workflow-event-subscription-repository.ts';
-import type { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { SpaceWorkflowRepository } from '../storage/space-workflow-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { AgentSession } from '../../../daemon/src/lib/agent/agent-session.ts';
@@ -81,14 +81,14 @@ import type {
 } from '../../../daemon/src/lib/session-resolution/target.ts';
 import { SpaceActorRegistryAdapter } from '../messaging/actor-registry.ts';
 import type { OwnedAgentLookup } from '../agents/unified-agent-events.ts';
-import { unifiedAgentRecordExists } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
+import { unifiedAgentRecordExists } from '../agents/worker-long-horizon-mapper.ts';
 import {
   encodeActorIdComponent,
   resolveAgentSessionId,
 } from '../session-resolution/long-term-agent-session.ts';
-import { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
+import { SpaceAgentTemplateManager } from '../agents/template-manager.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
 import { SpaceMessageResolver } from '../messaging/space-adapter.ts';
 import { agentMemoryCapabilityContribution } from '../tools/agent-memory-briefing.ts';
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
@@ -114,7 +114,7 @@ import {
 } from '../session-resolution/space-mcp-session-policy.ts';
 import { SpaceRuntime } from './space-runtime.ts';
 import type { TaskAgentManager } from './task-agent-manager.ts';
-import { canTransition as canTransitionRunStatus } from '../../../daemon/src/lib/workflows/run-status-machine.ts';
+import { canTransition as canTransitionRunStatus } from '../workflows/run-status-machine.ts';
 
 const log = new Logger('space-runtime-service');
 
@@ -163,7 +163,7 @@ export interface SpaceRuntimeServiceConfig {
   artifactRepo?: WorkflowRunArtifactRepository;
   artifactProfile?: WorkflowArtifactProfile;
   selectWorkflowWithLlm?: SelectWorkflowWithLlm;
-  scheduleService?: import('../../../daemon/src/lib/schedule/schedule-service.ts').ScheduleService;
+  scheduleService?: import('../schedule/schedule-service.ts').ScheduleService;
   internalEventBus?: InternalEventBus<DaemonInternalEventMap>;
   commandBus?: InternalCommandBus<DaemonCommandMap>;
   externalEventStore?: ExternalEventStore;

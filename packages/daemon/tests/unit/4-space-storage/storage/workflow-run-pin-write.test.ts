@@ -2,10 +2,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import type { TableChange } from '../../../../src/storage/db-gateway/db-op.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
-import { workflowRunPinWrites } from '../../../../src/storage/repositories/workflow-run-pin-write.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
+import { workflowRunPinWrites } from '../../../../../space/src/storage/workflow-run-pin-write.ts';
 import { computeDefinitionVersion } from '../../../../src/lib/workflows/definition-version.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 

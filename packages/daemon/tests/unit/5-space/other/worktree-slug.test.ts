@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { worktreeSlug } from '../../../../src/lib/workspaces/worktree-slug';
+import { worktreeSlug } from '../../../../../space/src/workspaces/worktree-slug';
 
 describe('worktreeSlug', () => {
   describe('empty / whitespace-only titles — fallback to task-{taskNumber}', () => {

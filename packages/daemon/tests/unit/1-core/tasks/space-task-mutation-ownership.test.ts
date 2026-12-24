@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, mock, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
 
 describe('Space mutations with owner-independent task storage', () => {

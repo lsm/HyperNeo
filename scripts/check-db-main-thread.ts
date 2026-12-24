@@ -5,6 +5,7 @@ import ts from 'typescript';
 const baselinePath = 'scripts/main-thread-sync-baseline.json';
 const lifecycle = [
   'storage/schema/',
+  'lib/space/storage/schema/',
   'storage/database-core.ts',
   'storage/database-lock.ts',
   'storage/sqlite-node.ts',

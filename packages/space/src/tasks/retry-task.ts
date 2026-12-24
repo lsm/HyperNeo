@@ -1,7 +1,7 @@
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import {
   defineOperation,
@@ -10,11 +10,7 @@ import {
 } from '../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
-import {
-  awaitsWorkerHandoff,
-  isRetryableTaskStatus,
-  retryTargetStatus,
-} from '../../../daemon/src/lib/tasks/transitions.ts';
+import { awaitsWorkerHandoff, isRetryableTaskStatus, retryTargetStatus } from './transitions.ts';
 import { isActiveSessionInSpace, resolveSpaceTaskOwner } from './metadata.ts';
 import { guardTaskSlot } from './capacity.ts';
 import {

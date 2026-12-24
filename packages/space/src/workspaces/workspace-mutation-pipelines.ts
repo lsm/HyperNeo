@@ -1,12 +1,12 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type { SpaceWorkspaceRecord } from '../../../daemon/src/storage/repositories/space-workspace-repository.ts';
+import type { SpaceWorkspaceRecord } from '../storage/space-workspace-repository.ts';
 import {
   checkWorkspaceRegistryGates,
   validateWorkspaceRegistration,
   type WorkspaceRegistrySnapshot,
   type WorkspaceValidationIo,
   type WorkspaceValidationVerdict,
-} from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
+} from './validation-pipeline.ts';
 import { admitWorkspaceLabel } from './workspace-label.ts';
 import {
   buildRegistrySnapshot,

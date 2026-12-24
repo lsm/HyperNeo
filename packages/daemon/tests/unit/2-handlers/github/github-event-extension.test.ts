@@ -2,7 +2,7 @@ import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { afterEach, describe, expect, test } from 'bun:test';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { createSpaceGitHubTables } from '../../../../src/storage/schema/space-github';
+import { createSpaceGitHubTables } from '../../../../../space/src/storage/schema/space-github';
 import { ExternalEventService, type ExternalEvent } from '../../../../src/lib/external-events';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
 import { GitHubEventExtension } from '../../../../src/lib/external-events/github';
