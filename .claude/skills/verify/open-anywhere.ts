@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
+import { networkInterfaces } from 'node:os';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { discoverCredentials } from '../../../packages/daemon/src/lib/credential-discovery.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { createWebSocketHandlers } from '../../../packages/daemon/src/routes/setup-websocket.ts';
+import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { NeoMatterRepository } from '../../../packages/daemon/src/storage/repositories/neo-matter-repository.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
@@ -28,6 +30,24 @@ writeFileSync(
   `#!/bin/sh\nexec '${process.execPath}' '${resolve('.claude/skills/verify/open-anywhere-claude.ts')}' "$@"\n`,
   { mode: 0o700 }
 );
+
+const codexThread = crypto.randomUUID();
+mkdirSync(join(home, '.codex'), { recursive: true });
+const codexState = new Database(join(home, '.codex/state_5.sqlite'));
+codexState.exec(`
+  CREATE TABLE projects(id TEXT, name TEXT, updated_at_ms INTEGER);
+  CREATE TABLE project_roots(project_id TEXT, path TEXT);
+  CREATE TABLE threads(id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
+    cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER);
+`);
+codexState
+  .prepare("INSERT INTO threads VALUES (?, 'Codex worker', '', '', ?, 'vscode', 0, ?)")
+  .run(codexThread, project, Date.now());
+codexState.close();
+const ownAddress = Object.values(networkInterfaces())
+  .flatMap((all) => all ?? [])
+  .find(({ internal, family }) => !internal && family === 'IPv4')?.address;
+assert(ownAddress, 'This proof needs a network address besides loopback');
 
 const viewers = {
   'app-same': { peer: '127.0.0.1', width: 1280, height: 800, app: true, phone: false },
@@ -129,6 +149,21 @@ try {
        ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target, ref = excluded.ref, link = excluded.link`
     ).run(`${key}-step`, JSON.stringify({ kind: 'existing', ref }), JSON.stringify(ref), now, `claude://claude.ai/epitaxy/${ref.id}`);
   }
+  const codex = { adapter: 'codex-desktop', id: codexThread };
+  store.openMatter({
+    id: 'codex', sessionId: neo, projectId: null, originMessageId: 'neo-track:codex', title: 'codex', request: 'codex', createdAt: now,
+  });
+  store.addTodo(
+    'codex-step', 'codex',
+    { title: 'Session codex', doneWhen: 'Done', check: null, instruction: null, named: null, approvedAt: now, dependsOn: [] },
+    now
+  );
+  store.updateTodo(store.getTodo('codex-step')!, { state: 'doing' }, now);
+  db.prepare('UPDATE neo_matters SET done_when = ? WHERE id = ?').run('Done', 'codex');
+  db.prepare(
+    `INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at, link) VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target, ref = excluded.ref, link = excluded.link`
+  ).run('codex-step', JSON.stringify({ kind: 'existing', ref: codex }), JSON.stringify(codex), now, `codex://threads/${codexThread}`);
   await transport!.close();
   await daemon.cleanup();
   ({ daemon, invoke } = await open());
@@ -153,6 +188,7 @@ try {
   const { chromium } = createRequire(join(process.env.NODE_PATH ?? '', 'x'))('playwright');
   const opened = await chromium.launch({
     headless: true,
+    args: ['--host-resolver-rules=MAP mac.test 127.0.0.1'],
     ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
   });
   browser = opened;
@@ -164,29 +200,33 @@ try {
   assert.equal(paired.status(), 200);
   const storageState = await pairing.storageState();
   const dist = resolve('packages/web/dist');
+  const serve = (peer: string) => {
+    const front = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      async fetch(request, server) {
+        const refusal = await daemon.guardRequest(request);
+        if (refusal) return refusal;
+        const path = new URL(request.url).pathname;
+        if (path === '/ws') {
+          const device = await daemon.authenticateUpgrade(request, peer);
+          if (!device) return new Response('Unauthorized', { status: 401 });
+          if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
+          return new Response('Upgrade failed', { status: 500 });
+        }
+        const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
+        return (await file.exists()) ? new Response(file) : new Response('Not found', { status: 404 });
+      },
+      websocket: createWebSocketHandlers(daemon.transport, daemon.sessionManager),
+    });
+    fronts.push(front);
+    return front;
+  };
 
   await Promise.all(
     (Object.keys(viewers) as Viewer[]).map(async (viewer) => {
       const { peer, width, height, app: native, phone } = viewers[viewer];
-      const front = Bun.serve({
-        hostname: '127.0.0.1',
-        port: 0,
-        async fetch(request, server) {
-          const refusal = await daemon.guardRequest(request);
-          if (refusal) return refusal;
-          const path = new URL(request.url).pathname;
-          if (path === '/ws') {
-            const device = await daemon.authenticateUpgrade(request, peer);
-            if (!device) return new Response('Unauthorized', { status: 401 });
-            if (server.upgrade(request, { data: { connectionSessionId: 'global', device } })) return;
-            return new Response('Upgrade failed', { status: 500 });
-          }
-          const file = Bun.file(join(dist, path === '/neo' ? 'neo/index.html' : path));
-          return (await file.exists()) ? new Response(file) : new Response('Not found', { status: 404 });
-        },
-        websocket: createWebSocketHandlers(daemon.transport, daemon.sessionManager),
-      });
-      fronts.push(front);
+      const front = serve(peer);
       const context = await opened.newContext({
         storageState,
         viewport: { width, height },
@@ -263,9 +303,31 @@ try {
       await context.close();
     })
   );
+  const notes: Record<string, boolean> = {};
+  for (const [where, peer] of [['same', ownAddress], ['other', '203.0.113.7']]) {
+    const context = await opened.newContext({
+      storageState: {
+        ...storageState,
+        cookies: storageState.cookies.map((cookie: object) => ({ ...cookie, domain: 'mac.test' })),
+      },
+      viewport: { width: 1280, height: 800 },
+      locale: 'en-US',
+    });
+    const page = await context.newPage();
+    page.setDefaultTimeout(20_000);
+    await page.goto(`http://mac.test:${serve(peer).port}/neo`);
+    await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    await page.locator('[data-ask="codex"]:visible').locator('button').filter({ hasText: /^Open/ }).first().click();
+    await page.waitForTimeout(2_000);
+    notes[where] = (await page.getByText('This chat is on mac.test.', { exact: false }).count()) > 0;
+    await page.screenshot({ path: join(evidence, `codex-${where}-network-name.png`) });
+    await context.close();
+  }
+  writeFileSync(join(evidence, 'codex-notes.json'), JSON.stringify(notes));
   const calls = readFileSync(join(home, 'calls.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
   const touched = (id: string) => calls.filter((call) => call.id === id && call.kind !== 'turn');
   const failures: string[] = [];
+  if (notes.same || !notes.other) failures.push(`codex notes: ${JSON.stringify(notes)}`);
   for (const { id, key, viewer, state } of cases) {
     const { opened: links, said, label, seconds } = results[key];
     const same = viewer.endsWith('-same');

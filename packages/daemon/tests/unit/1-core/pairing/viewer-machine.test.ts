@@ -51,11 +51,15 @@ describe('viewerSharesMachine', () => {
   });
 
   test('compares the viewer with the address of the attached daemon', async () => {
-    const daemon = 'ws://203.0.113.7:9283/ws';
-    expect(await viewerSharesMachine('203.0.113.7', daemon)).toBe(true);
+    const daemon = 'ws://100.64.0.7:9283/ws';
+    expect(await viewerSharesMachine('100.64.0.7', daemon)).toBe(true);
     expect(await viewerSharesMachine('127.0.0.1', daemon)).toBe(false);
-    expect(await viewerSharesMachine('203.0.113.8', daemon)).toBe(false);
+    expect(await viewerSharesMachine('100.64.0.8', daemon)).toBe(false);
     expect(await viewerSharesMachine('127.0.0.1', 'ws://127.0.0.1:9284/ws')).toBe(true);
     expect(await viewerSharesMachine('127.0.0.1', 'not a url')).toBe(false);
+  });
+
+  test('never takes a public address for one computer, since a whole network can share it', async () => {
+    expect(await viewerSharesMachine('203.0.113.7', 'wss://203.0.113.7/ws')).toBe(false);
   });
 });

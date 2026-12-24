@@ -2332,3 +2332,39 @@ it('counts only the unfinished todos on the card', () => {
   expect(app.container.querySelector('[data-ask-status]')?.textContent).toContain('· 2 个待办');
   expect(app.container.textContent).not.toContain('28 个待办');
 });
+
+describe('opening a session that has only a local app link', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it.each([
+    ['this computer under a network name', { sameMachine: true }, undefined, null],
+    ['an attached daemon on this computer', { sameMachine: true }, 'worker', null],
+    ['another computer', {}, undefined, 'mac.test'],
+    ['an attached daemon elsewhere', {}, 'worker', 'worker'],
+  ])('names the other computer only when it is one: %s', async (_, viewed, daemon, named) => {
+    locale.value = 'en';
+    vi.stubGlobal('location', { ...window.location, hostname: 'mac.test' });
+    const link = 'codex://threads/abc';
+    const worker = { adapter: 'codex-desktop', id: 'abc', name: 'W', label: 'Codex · W', daemon };
+    const request = vi.fn(async () => ({ ...worker, provider: 'Codex', link, ...viewed }));
+    const hub = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({ request } as never);
+    const onOpen = vi.fn();
+    try {
+      const app = render(
+        <NeoAskTodos
+          entry={entry({ todos: [todo('a', { state: 'doing', link, worker })] })}
+          onAnswer={vi.fn()}
+          onOpen={onOpen}
+        />
+      );
+      fireEvent.click(app.getByRole('button', { name: 'Open Todo a' }));
+      expect(onOpen).toHaveBeenCalledExactlyOnceWith(link, 'Codex · W');
+      await new Promise((done) => setTimeout(done));
+      expect(toastsSignal.value.map(({ message }) => message)).toEqual(
+        named ? [t('session.onOtherMachine', { name: named })] : []
+      );
+    } finally {
+      hub.mockRestore();
+    }
+  });
+});
