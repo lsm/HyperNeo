@@ -1,7 +1,7 @@
 # A daemon that does not depend on Space
 
 Status: proposal. No code changes here.
-Read on `dev` at `6fbf51646a`, after #14589 and #14605.
+Builds on #14659 (read at `ecc954ea8f`, still open), which moves the Space-only code that could move with the same behaviour.
 
 ## Goal
 
@@ -13,35 +13,30 @@ Done means that `packages/daemon/src`:
 - names no Space table, except in migrations that are already released;
 - runs nothing that only does work for a Space.
 
-## What the study found
+## What #14659 already does
 
-**Most of the leftover code is not needed by the daemon.** It is still there because one shared file refers to it. Only small parts are really used: reading a session's messages and state, the desktop worker's settings, and GitHub watching.
+It moves about 7,400 lines: agent memory, the database query tool, evolution storage, the repeated-tool-error check, task records, and Space's live queries, client events and five session operations. This design does not repeat any of it.
 
-**The old migrations can go.** #7209 made the daemon refuse any database older than migration 238 before it writes anything. Every supported database already has migrations 13–238 marked as done, so they never run. #7198 planned to delete them and stopped after 1–12.
+About 1,500 lines outside the schema folder stay, plus the old migrations inside it. They stay because the daemon and Space share something there, so each needs a decision. This document makes those decisions.
 
-**There is more than 2,300 lines.** That count missed about 4,200 lines that only Space uses but whose names do not say so: agent memory, the agents' database query tool, the live queries for Space tasks, and the repeated-tool-error check.
+If #14659 changes before it merges, anything it leaves behind becomes one more plain move. The decisions below stay the same.
 
-## Each use, and what happens to it
+## What needs a design
 
-| What | Why the daemon has it | Does the daemon need it? | Decision |
+| What stays | Why the daemon has it | Does the daemon need it? | Decision |
 |---|---|---|---|
-| Evolution evidence (590 lines) and the repeated-tool-error check (343) | Every session calls the check on each tool result | No. It stops at once unless the session belongs to a Space task with an evolution scope | Move to Space, behind one session hook |
-| Built-in worker templates (262) | Starting a worker looks its template up in the Space list | Only `worker.desktop`. No daemon code asks for another one | Start the desktop worker from `lib/desktop/worker-profile.ts`, which already holds its prompt and tools. Move the list to Space |
+| GitHub settings | One watcher handles the daemon's own repositories and Space's | Watching: yes. Space's tables: no | The daemon owns the watcher, see below |
+| Migrations 13–238 and what they import | They run in one numbered list | No. They can never run | Delete, see below |
+| Workflow version code (114 lines) | Migration 566 imports it | Only for Space rows | Move with the Space half of 566 |
+| Worker template list (237) | Starting a worker looks its template up in this list | Only `worker.desktop`. No daemon code asks for another one | Start the desktop worker from `lib/desktop/worker-profile.ts`, which already holds its prompt and tools. Move the list to Space |
 | Tool limits for a worker (21) | Used when the desktop worker starts | Yes | Keep, under `lib/tools` |
-| Session reading (248) | One file holds two jobs | Reading messages and state: yes (about 100 lines). Listing the sessions of a Space: no | Keep the first part as `session-reads.ts`. Move the rest to Space |
-| `session.list`, `session.get`, `session.message.list`, `session.state.update`, `session.interrupt` operations (491) | Registered with the other session operations | No. Each one requires a Space. The web app's `session.list` and `session.get` requests are separate handlers and stay | Move to Space, same names |
 | Space caller check (34) | Two session-settings operations use it to refuse agents outside the target's Space | The refusal, yes. The Space rule, no | The daemon refuses agents other than Neo unless an extension allows the call. The rule moves to Space |
-| GitHub settings | The watcher handles the daemon's own repositories and Space's in one loop | Watching: yes. Space's tables: no | See below |
-| Agent memory (1,099) | A cleanup job, registered only when Space is on | No. Neo has its own memory and shares only the text-embedding helper | Move to Space. Keep the helper |
-| Database query tool (1,352) | Its worker file lives in the daemon | No. Only Space starts it | Move to Space |
-| Live queries for Space tasks (1,448) and task records (413) | One shared query list and one shared event bridge | No | Move to Space. An extension can add its own queries and events |
-| Workflow version code (141) | Migration 566 | Only for Space rows | Move with the Space half of 566 |
-| Interfaces Space plugs into | `app.ts` and the RPC setup name Space types | An extension point: yes. Space types: no | One neutral contract, see below |
+| Interfaces Space plugs into | `app.ts`, sessions, session copies and the RPC setup name Space types | An extension point: yes. Space types: no | One neutral contract, see below |
 | Space tables named inside general queries | Message search, session status, inventory, tool defaults | No | An extension supplies its part of the query |
 
-`space-input-evidence.ts` is only badly named: it reads the input and replies of any session. Rename it.
+`space-input-evidence.ts` is only badly named: it reads the input and replies of any session. Rename it in a small PR of its own.
 
-## The three parts that need a design
+## The three larger parts
 
 ### GitHub becomes the daemon's own watcher
 
@@ -55,18 +50,20 @@ The webhook address `/webhook/github/space` stays, because it is registered at G
 
 ### One contract for extensions
 
-Today Space connects through `SchemaExtension`, `DaemonExtension`, `SpaceRpc`, `SpaceSessionPort`, `SessionSpacePort` and five type imports in `app.ts`. Extend the two neutral ones and delete the others:
+After #14659 Space still connects in several ways: `SchemaExtension`, `DaemonExtension`, `SpaceRpc`, `SpaceSessionPort`, `SessionSpacePort`, a list of separate factories in its module, and five type imports in `app.ts`. Extend the two neutral ones and delete the others:
 
 - `SchemaExtension` (storage): tables, migrations, database operations, GitHub tables, and the extension's part of shared queries.
 - `DaemonExtension` (running code): operations, requests, live queries, client events, built-in skills, and session hooks.
 
-The session hooks cover what sessions already ask Space: which role this session has, whether it may start now, what happened in its tools, and whether a caller may change it. With no extension there is no hook, and the daemon uses its own default.
+The session hooks cover what sessions already ask Space: which role a session has, whether it may start now, what happened in its tools, whether it may be copied, and whether a caller may change it. Sessions also listen for Space's workflow events, and deleting or archiving one sends a Space event; both move behind these hooks. With no extension there is no hook, and the daemon uses its own default.
 
 `space-module-loader.ts` and the `HYPERNEO_SPACE` switch remain the only places that know Space exists.
 
 ### Old databases keep upgrading
 
-- **Older than 238:** no change. The daemon already refuses them and says to upgrade through v0.41.0–v0.44.x first.
+#7209 made the daemon refuse any database older than migration 238 before it writes anything. Every supported database already has migrations 13–238 marked as done, so they never run. #7198 planned to delete them and stopped after 1–12.
+
+- **Older than 238:** no change. The daemon still says to upgrade through v0.41.0–v0.44.x first.
 - **238 or newer:** no change. Deleting 13–238 deletes code that does not run.
 - **Two repair steps sit between those migrations without a number, so they run at every start.** The one for replaced messages stays in the daemon. The one for workflow artifacts moves to Space, because only Space has that table.
 - **Migration 566 is split in two,** as 420 and 444 already are. The daemon half updates sessions, settings, goals and todos. The Space half gets its own marker, `space_migration_566`, and runs when Space is on. Running it again on an upgraded database changes nothing: it turns old thinking names into new ones and leaves new names alone.
@@ -76,30 +73,26 @@ Each step that touches the schema must show that a fresh database, a v0.41.0 dat
 
 ## Steps
 
-Each step is one or more PRs from `dev`, and each builds and passes alone. A moved file changes only its import paths. Estimates leave out moved lines, which are given separately.
+Each step is one or more PRs from `dev` after #14659 has merged, and each builds and passes alone. A moved file changes only its import paths. Estimates leave out moved lines, which are given separately.
 
-1. **Add a check that stops new Space use.** It fails when daemon code imports Space or names a Space table. It starts with today's list of files, and that list may only shrink. The later steps empty it.
+1. **Add a check that stops new Space use.** It fails when daemon code imports Space or names a Space table. It starts with the files that still do, and that list may only shrink. The later steps empty it.
    Estimate: 3 files, 90 lines, 60 test lines.
 2. **Delete migrations 13–238** and finish #7198: first the 13 in Space, then the daemon's, cut by number range. Four table-creation files (392 lines) and `slug.ts` (104) move to Space.
    Estimate: 40 files, 12,800 lines, 26,000 test lines, nearly all removed. Another 16 test files also cover newer migrations and are trimmed.
-3. **Split migration 566** and move the workflow version code and migration 265 (158 lines).
+3. **Split migration 566** and move the workflow version code and migration 265 (131 lines).
    Estimate: 7 files, 130 lines, 120 test lines.
-4. **Move evolution evidence** and the repeated-tool-error check behind the session hook (933 lines moved).
-   Estimate: 8 files, 150 lines, 100 test lines.
-5. **Start the desktop worker from its own profile** and move the template list (262 lines moved).
+4. **Start the desktop worker from its own profile** and move the template list (237 lines moved).
    Estimate: 6 files, 60 lines, 60 test lines.
-6. **Split session reading** and move the five operations and the caller rule (about 670 lines moved). Two PRs.
-   Estimate: 12 files, 170 lines, 120 test lines.
-7. **Separate GitHub.** Three PRs: read the settings directly and drop the copy; take table names from the extension; move the 15 requests (345 lines moved).
+5. **Give session settings the daemon's own caller rule** and move the Space rule (34 lines moved).
+   Estimate: 5 files, 60 lines, 60 test lines.
+6. **Separate GitHub.** Three PRs: read the settings directly and drop the copy; take table names from the extension; move the 15 requests (345 lines moved).
    Estimate: 26 files, 450 lines, 370 test lines.
-8. **Move the tools only Space uses.** Three PRs: the query tool (1,352 lines), agent memory (1,099), and task queries and records (1,861).
-   Estimate: 22 files, 230 lines, 150 test lines.
-9. **Use one extension contract.** Two PRs: Space's client events, then the interfaces and `app.ts`.
-   Estimate: 13 files, 420 lines, 200 test lines.
-10. **Remove Space tables from general queries.** Two PRs: tool defaults; then search, session status and inventory. The list from step 1 is now empty, so delete it and keep the check.
-    Estimate: 14 files, 320 lines, 240 test lines.
+7. **Use one extension contract.** Two PRs: the session hooks, then the remaining interfaces and `app.ts`.
+   Estimate: 18 files, 380 lines, 180 test lines.
+8. **Remove Space tables from general queries.** Two PRs: tool defaults; then search, session status and inventory. The list from step 1 is now empty, so delete it and keep the check.
+   Estimate: 14 files, 320 lines, 240 test lines.
 
-Step 2 comes before 4 and 5, because the old migrations also use that code. Step 9 comes after 4, 6 and 8. The others can go in any order.
+Step 2 comes before 4, because the old migrations also use the template list. Step 7 comes after 5. The others can go in any order, with 8 last.
 
 ## How each step is proved
 
