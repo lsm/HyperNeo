@@ -94,6 +94,11 @@ try {
   pause('VOICE_CASE_5');
   await send('VOICE_CASE_5', 'live_voice', true);
   await wait('live turn processing before leaving', () => held);
+  const ackFirst = 'before any other tool call';
+  const note = (marker: string) => requests.find(r => r.last.includes(marker))!.last;
+  assert(note('VOICE_CASE_5').includes(ackFirst), 'a live voice input asks for the acknowledgment before tool work');
+  assert(!note('VOICE_TYPING').includes(ackFirst), 'a silent input keeps the screen-only note');
+  console.log('Verified: live voice input asks for the acknowledgment first');
   await listen(false);
   release();
   await wait('case 5 current no reaches native SDK', () => requests.some(r => r.last.includes('The human stopped listening.') && r.fact === 'no'));

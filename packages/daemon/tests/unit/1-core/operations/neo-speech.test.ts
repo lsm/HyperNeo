@@ -179,7 +179,7 @@ describe('spoken replies separate from publications', () => {
       sendStatus: 'enqueued',
     };
     expect(speech.prepareInput(sessionId, loaded).content).toBe(
-      'Check the synthetic task\n\n[listening: yes]\nPublish a linked reply to this message in this turn with spoken. Answer now if you can. Otherwise publish a short acknowledgment with progress: true and replyTo set to this message ID, then continue.'
+      'Check the synthetic task\n\n[listening: yes]\nPublish a linked reply to this message in this turn with spoken. Answer now if you can without calling another tool. Otherwise, before any other tool call, publish one short acknowledgment with progress: true and replyTo set to this message ID, saying what you will check or do and the likely answer if you know it, then continue and report the verified result.'
     );
   });
 
