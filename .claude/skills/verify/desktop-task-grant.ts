@@ -111,6 +111,7 @@ const unlisted = (role: string, focused: boolean, partial = false) =>
   );
 unlisted('AXComboBox', true);
 await act('an arrow key on a combo box there', 'press_key', { key: 'down' }, taskGrant, false);
+await act('a click on that combo box', 'click', { element_token: 's00000001:2' }, taskGrant, false);
 unlisted('AXPopUpButton', false);
 await act('an arrow key, focus unknown, with a dropdown', 'press_key', { key: 'down' }, taskGrant, false, 'focus_unknown');
 unlisted('AXLink', false);

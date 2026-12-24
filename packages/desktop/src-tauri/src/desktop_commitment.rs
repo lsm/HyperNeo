@@ -76,7 +76,7 @@ const COUPON: &str = "coupon|promo|voucher|优惠|優惠";
 const QUANTITY: &str = "quantity|qty|数量|數量";
 const FIELDS: &str = "AXTextField|AXTextArea|AXComboBox";
 const CHOICES: &str = "AXRadioButton|AXCheckBox|AXPopUpButton";
-const ADJUSTERS: &str = "AXSlider|AXIncrementor|AXRadioGroup";
+const ADJUSTERS: &str = "AXSlider|AXIncrementor|AXRadioGroup|AXComboBox|AXMenuButton";
 const BUTTONS: &str = "AXButton|AXLink";
 const CARD_FIELDS: &str =
     "card number|cardnumber|cc-number|cvc|cvv|expiration date|expiry|卡号|卡號";
@@ -456,7 +456,7 @@ pub(super) fn https_origin(address: &str) -> Option<String> {
         .map(|url| url.origin().ascii_serialization())
 }
 
-/// A control in a page whose value a press changes.
+/// A control in a page whose value a press or an arrow key changes.
 fn chooses(row: &Value) -> bool {
     row["in_web_content"] == true && (has(row, CHOICES) || has(row, ADJUSTERS))
 }
@@ -464,11 +464,9 @@ fn chooses(row: &Value) -> bool {
 /// An arrow key that changes no value in a page. Without a focused row, any control in the page
 /// that arrows can change may have the focus, and a partial read may leave one out.
 pub(super) fn arrow_browses(read: &Value, focused: Option<&Value>, whole: bool) -> bool {
-    let steps =
-        |row: &Value| chooses(row) || (row["in_web_content"] == true && has(row, "AXComboBox"));
     match focused {
-        Some(row) => !steps(row),
-        None => whole && !rows(read).iter().any(|row| steps(row)),
+        Some(row) => !chooses(row),
+        None => whole && !rows(read).iter().any(|row| chooses(row)),
     }
 }
 
@@ -1157,7 +1155,7 @@ mod tests {
         for label in ["Submit", "Confirm", "Pay now", "Send", "Delete", "Accept all", "Save", "提交", "Complete booking"] {
             assert!(!press(&other("AXButton", label)), "{label}");
         }
-        for role in ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider", "AXIncrementor"] {
+        for role in ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider", "AXIncrementor", "AXComboBox", "AXMenuButton"] {
             assert!(!press(&other(role, "I agree to the terms")), "{role}");
         }
         let unread = json!({"role": "AXButton", "label": "Next", "in_web_content": true, "walk_order": 1});

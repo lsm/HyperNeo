@@ -27,7 +27,7 @@ sent, as step by step. An approved payment card adds only the origin of the page
 it was approved on: its press there is sent, and a press on a third origin is
 refused.
 
-Expect exit zero, `sent=6 refused=9` (clicks sent, inputs refused) and
+Expect exit zero, `sent=6 refused=10` (clicks sent, inputs refused) and
 `driver_clicks=6`.
 
 Run the same proof on `dev` from before this change: the host lists no

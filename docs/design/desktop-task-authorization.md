@@ -288,8 +288,8 @@ not affected.
 - The site is the origin of the innermost web area that contains the target, not the
   window's address. An embedded payment or sign-in frame therefore counts as its own site.
 - Any site may be looked at: arrow keys, Tab, Escape, page keys, and a click on a control whose
-  name does not submit or commit. A checkbox, radio button, dropdown or slider holds a value, so
-  a click or arrow key on one counts as filling in, and so does an arrow key in a combo box. The
+  name does not submit or commit. A checkbox, radio button, dropdown, combo box, menu button
+  or slider holds a value, so a click or arrow key on one counts as filling in. The
   danger is a page that talks the worker into giving something away, and that takes filling in or
   submitting. Those, and any click in a frame whose
   origin cannot be read, need a listed origin and otherwise return `site_not_approved`.
