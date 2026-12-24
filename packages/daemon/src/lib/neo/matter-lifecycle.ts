@@ -20,7 +20,7 @@ export function decideNeoMatterLifecycle(facts: NeoMatterLifecycleFacts, scan?: 
   const questionOpen = openQuestionAdvisory.includes(0);
   const finished =
     !hasOpenChild &&
-    todoStates.includes('done') &&
+    (facts.doneWhen !== null || todoStates.includes('done')) &&
     todoStates.every((state) => state === 'done' || state === 'removed');
   return {
     settlementCandidate:
