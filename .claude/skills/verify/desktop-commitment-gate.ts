@@ -41,6 +41,7 @@ const plan = {
   site: 'https://example.org',
   steps: [{ tool: 'click', label: 'Confirm', page: 'Fixture', leadsTo: 'Details' }],
 };
+const fakeKey = 'not-a-real-key-0000';
 let sent = 0;
 let refused = 0;
 
@@ -70,7 +71,8 @@ async function press(name: string, effect: 'continue' | 'payment' | undefined, c
   assert.equal(audit.effect, effect, name);
   assert.equal(audit.commitment.card, card, name);
   refused++;
-  console.log(`${name}: needs ${card}, label ${reply.commitment?.label}`);
+  assert(!`${audits.at(-1)}${JSON.stringify(reply)}`.toLowerCase().includes(fakeKey), `${name}: label kept`);
+  console.log(`${name}: needs ${card}`);
 }
 
 async function approve(name: string, kind: 'unclear' | 'account' | 'step', change: string, reason: string | null) {
@@ -101,6 +103,9 @@ async function approve(name: string, kind: 'unclear' | 'account' | 'step', chang
 }
 
 page('');
+writeFileSync(join(work, 'button-label'), `Confirm ${fakeKey.toUpperCase()}`);
+await press('a button that shows a key', 'continue', 'step');
+rmSync(join(work, 'button-label'));
 await press('Confirm without a stated effect', undefined, 'step');
 await press('Confirm before a payment method', 'continue', 'step');
 await press('Confirm stated as payment', 'payment', 'payment');

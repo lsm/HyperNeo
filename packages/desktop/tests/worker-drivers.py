@@ -109,8 +109,9 @@ with channel.makefile('rb') as stream:
         if name == 'get_window_state' and os.path.exists(scenario):
             revision += 1
             change = open(scenario).read() if arguments.get('session') == 'hyperneo-revision-check' else ''
+            named = os.path.join(os.path.dirname(home), 'button-label')
             button = {'role': 'AXButton', 'walk_order': 1, 'depth': 2, 'element_index': 0,
-                      'label': 'Remove' if change == 'target' else 'Confirm',
+                      'label': 'Remove' if change == 'target' else open(named).read() if os.path.exists(named) else 'Confirm',
                       'element_token': f's{revision:08x}:0',
                       'frame': {'x': 110, 'y': 70, 'w': 80, 'h': 30}}
             field = {'role': 'AXTextField', 'walk_order': 4, 'depth': 2, 'element_index': 1, 'title': 'Email',
