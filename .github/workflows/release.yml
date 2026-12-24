@@ -265,6 +265,29 @@ jobs:
           name: ${{ matrix.binary }}
           path: dist/bin/${{ matrix.binary }}
 
+  arm64-relay-handshake:
+    name: Relay handshake ${{ matrix.binary }}
+    runs-on: ubuntu-24.04-arm
+    needs: release-build
+    timeout-minutes: 5
+
+    strategy:
+      fail-fast: false
+      matrix:
+        binary: [hyperneo-linux-arm64, hyperneod-linux-arm64]
+
+    steps:
+      - name: Download binary artifact
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ matrix.binary }}
+
+      - name: Run one Relay handshake inside the binary
+        timeout-minutes: 2
+        run: |
+          chmod +x ./${{ matrix.binary }}
+          ./${{ matrix.binary }} --hyperneo-relay-handshake-check
+
   # ============================================
   # DESKTOP RELEASE BUILD
   # Build, sign, and notarize macOS desktop artifacts; build unsigned Linux and Windows artifacts
@@ -525,7 +548,7 @@ jobs:
     name: Package npm
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [wait-for-ci, release-build]
+    needs: [wait-for-ci, release-build, arm64-relay-handshake]
 
     steps:
       - uses: actions/checkout@v6
