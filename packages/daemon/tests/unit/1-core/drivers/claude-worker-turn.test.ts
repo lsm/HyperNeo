@@ -80,6 +80,22 @@ test('keeps a session opened elsewhere reachable for a while after its turn ends
   expect(seen.closed).toBe(true);
 });
 
+test('a later turn from another device is never cut off, however long it stays silent', async () => {
+  const { id, written, seen, print } = turn(40);
+  const switched = claudeTurnSwitch(id)!('Parser');
+  const { request_id } = written[1];
+  await print(`${JSON.stringify({ type: 'control_response', response: { request_id } })}\n`);
+  await switched;
+  await print('{"type":"result"}\n');
+  await print('{"type":"assistant","parent_tool_use_id":null}\n');
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(seen.closed).toBe(false);
+  await print('{"type":"result"}\n{"type":"assistant","parent_tool_use_id":"toolu_1"}\n');
+  expect(seen.closed).toBe(false);
+  await new Promise((resolve) => setTimeout(resolve, 80));
+  expect(seen.closed).toBe(true);
+});
+
 test('answers a waiting switch when Claude exits', async () => {
   const { id, seen, exit } = turn();
   const switched = claudeTurnSwitch(id)!('Parser');
