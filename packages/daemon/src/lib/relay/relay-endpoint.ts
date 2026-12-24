@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { RelayCoreClient, RelayListStore, RelayRoutes, recoverLists } from 'hyperneo-relay';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import { Logger } from '../logger.ts';
+import { emitStructuredLogEvent, Logger } from '../logger.ts';
 
 const log = new Logger('relay-endpoint');
 const RENEW_MS = 6 * 60 * 60_000;
@@ -76,8 +76,16 @@ export function startRelayEndpoint(options: RelayEndpointOptions) {
   let renewing = Promise.resolve();
 
   function report(next: RelayEndpointStatus) {
-    if (next.state !== status.state)
-      log.info(`Relay is ${next.state}`, 'lastError' in next ? next.lastError : '');
+    if (next.state !== status.state) {
+      const lastError = 'lastError' in next ? next.lastError : undefined;
+      emitStructuredLogEvent({
+        level: lastError ? 'warn' : 'info',
+        source: 'logger',
+        module: 'hyperneo:daemon:relay-endpoint',
+        args: [`Relay is ${next.state}`],
+        metadata: { lastError },
+      });
+    }
     status = next;
   }
 
