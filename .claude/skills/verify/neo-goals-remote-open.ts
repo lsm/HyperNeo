@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join, resolve } from 'node:path';
@@ -72,7 +72,26 @@ if (process.argv.includes('--worker')) {
       lastActivityAt: Date.now(),
     })
   );
-  for (const [name, body] of [['claude', 'echo "[]"'], ['gh', 'exit 1'], ['ps', 'exit 0']])
+  const registrations = join(other, 'home/.claude/sessions');
+  mkdirSync(registrations, { recursive: true, mode: 0o700 });
+  writeFileSync(
+    join(registrations, `${process.pid}.json`),
+    JSON.stringify({
+      sessionId,
+      pid: process.pid,
+      procStart: execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.pid)], {
+        env: { LC_ALL: 'C', TZ: 'UTC' },
+        encoding: 'utf8',
+      }).trim(),
+      bridgeSessionId: 'session_SyntheticRemote',
+      entrypoint: 'claude-desktop',
+      version: '2.1.302',
+      status: 'idle',
+      statusUpdatedAt: Date.now(),
+    })
+  );
+  const running = JSON.stringify([{ sessionId, pid: process.pid, status: 'idle' }]);
+  for (const [name, body] of [['claude', `echo '${running}'`], ['gh', 'exit 1'], ['ps', 'exit 0']])
     writeFileSync(join(other, 'bin', name), `#!/bin/sh\n${body}\n`, { mode: 0o700 });
 
   const child = spawn(process.execPath, [import.meta.path, '--worker', other], {
@@ -95,7 +114,7 @@ if (process.argv.includes('--worker')) {
       child.once('close', (code) => fail(new Error(`Worker daemon exited with ${code}`)));
     });
     home = await open(run);
-    const { app, invoke } = home;
+    let { app, invoke } = home;
     await app.db.updateGlobalSettings({ language: 'en' });
     const attached = await invoke<{ kind: string }>('daemon.attach', { daemonId: ref.daemon, ...paired });
     assert.equal(attached.kind, 'attached');
@@ -122,6 +141,38 @@ if (process.argv.includes('--worker')) {
       ).run(`${id}-step`, JSON.stringify({ kind: 'existing', ref }), JSON.stringify(ref), now, native);
       if (doneWhen) db.prepare('UPDATE neo_matters SET done_when = ? WHERE id = ?').run(doneWhen, id);
     }
+    const codex = { adapter: 'codex-desktop', id: crypto.randomUUID(), daemon: ref.daemon };
+    store.openMatter({
+      id: 'codex', sessionId: neo, projectId: null, originMessageId: 'neo-track:codex',
+      title: 'Ship the codex step', request: 'Ship the codex step', createdAt: now,
+    });
+    store.addTodo(
+      'codex-step', 'codex',
+      { title: 'Codex step elsewhere', doneWhen: 'Done', check: null, instruction: null, named: null, approvedAt: now, dependsOn: [] },
+      now
+    );
+    store.updateTodo(store.getTodo('codex-step')!, { state: 'doing' }, now);
+    db.prepare('UPDATE neo_matters SET done_when = ? WHERE id = ?').run('It ships', 'codex');
+    db.prepare(
+      `INSERT INTO neo_todo_sessions (todo_id, target, ref, started_at, link) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(todo_id) DO UPDATE SET target = excluded.target, ref = excluded.ref, link = excluded.link`
+    ).run('codex-step', JSON.stringify({ kind: 'existing', ref: codex }), JSON.stringify(codex), now, `codex://threads/${codex.id}`);
+    const group = {
+      id: crypto.randomUUID(),
+      at: now,
+      line: 'Claude · Synthetic remote worker needs you',
+      lineCodes: [],
+      notices: [
+        { key: 'remote', ref, title: 'Synthetic remote worker', kind: 'needs_you', at: now, link: native },
+      ],
+    };
+    await app.db.writeSDKMessage('saveSDKMessage', neo, {
+      type: 'system', subtype: 'session_notices', uuid: group.id, session_id: neo, content: group.line, group,
+    } as never);
+    await home.transport.close();
+    await app.cleanup();
+    home = await open(run);
+    ({ app, invoke } = home);
 
     const dist = resolve('packages/web/dist');
     front = Bun.serve({
@@ -159,6 +210,8 @@ if (process.argv.includes('--worker')) {
     for (const [client, tab, width, height] of [
       ['web', 'goals', 1280, 800],
       ['web', 'inbox', 1280, 800],
+      ['web', 'chat', 1280, 800],
+      ['phone', 'chat', 390, 844],
       ['phone', 'goals', 390, 844],
       ['desktop-app', 'goals', 1280, 800],
     ] as const) {
@@ -191,12 +244,14 @@ if (process.argv.includes('--worker')) {
       const page = await context.newPage();
       page.setDefaultTimeout(15_000);
       await page.goto(`${origin}/neo`);
-      if (client === 'phone') await page.getByRole('button', { name: /^Your work/ }).first().click();
+      if (client === 'phone' && tab !== 'chat')
+        await page.getByRole('button', { name: /^Your work/ }).first().click();
       if (tab === 'goals') await page.getByRole('button', { name: 'Goals', exact: true }).click();
-      else await page.locator('[data-queue-state="all"]').click();
-      const matter = tab === 'goals' ? 'goal' : 'plain';
-      const row = page.locator(`[data-ask="${matter}"]:visible`);
-      const button = row.getByRole('button', { name: /^Open/ }).first();
+      if (tab === 'inbox') await page.locator('[data-queue-state="all"]').click();
+      const row = page.locator(
+        tab === 'chat' ? '[data-notice="remote"]' : `[data-ask="${tab === 'goals' ? 'goal' : 'plain'}"]:visible`
+      );
+      const button = row.locator('button, a').filter({ hasText: /^Open/ }).first();
       await button.waitFor();
       await page.waitForTimeout(1_000);
       const key = `${client}-${tab}`;
@@ -204,7 +259,12 @@ if (process.argv.includes('--worker')) {
       const popup = context.waitForEvent('page', { timeout: 5_000 }).catch(() => null);
       await button.click();
       const tabOpened = await popup;
-      await page.waitForTimeout(3_000);
+      for (let n = 0; n < 60; n++) {
+        const settled = tabOpened ? tabOpened.isClosed() || tabOpened.url() === bridge : n >= 3;
+        if (settled) break;
+        await page.waitForTimeout(1_000);
+      }
+      await page.waitForTimeout(1_000);
       await page.screenshot({ path: join(run, `evidence/${key}-after-click.png`) });
       const links = await page.evaluate(() => Reflect.get(window, 'handoffs') as string[]);
       const tabUrl = tabOpened && !tabOpened.isClosed() ? tabOpened.url() : null;
@@ -213,6 +273,30 @@ if (process.argv.includes('--worker')) {
       await context.close();
     }
     evidence.results = results;
+    const elsewhere = await opened.newContext({ storageState, viewport: { width: 1280, height: 800 }, locale: 'en-US' });
+    const codexPage = await elsewhere.newPage();
+    codexPage.setDefaultTimeout(30_000);
+    await codexPage.goto(`http://127.0.0.1:${front.port}/neo`);
+    await codexPage.getByRole('button', { name: 'Goals', exact: true }).click();
+    await codexPage.locator('[data-ask="codex"]:visible').locator('button').filter({ hasText: /^Open/ }).first().click();
+    await codexPage.getByText('This chat is on worker.', { exact: false }).waitFor();
+    await codexPage.waitForTimeout(1_000);
+    await codexPage.screenshot({ path: join(run, 'evidence/web-goals-codex-after-click.png') });
+    await elsewhere.close();
+    child.kill('SIGTERM');
+    await exited;
+    const context = await opened.newContext({ storageState, viewport: { width: 390, height: 844 }, locale: 'en-US' });
+    const page = await context.newPage();
+    page.setDefaultTimeout(30_000);
+    await page.goto(`http://127.0.0.1:${front.port}/neo`);
+    await page.getByRole('button', { name: /^Your work/ }).first().click();
+    await page.getByRole('button', { name: 'Goals', exact: true }).click();
+    const row = page.locator('[data-ask="goal"]:visible');
+    await row.getByText('This chat didn’t open.').waitFor();
+    assert.equal(await row.getByRole('button', { name: /^Open/ }).first().isDisabled(), true);
+    await page.screenshot({ path: join(run, 'evidence/phone-goals-unreachable.png') });
+    evidence.unreachable = await row.innerText();
+    await context.close();
     for (const [key, result] of Object.entries(results)) {
       const { tabUrl, handoffs } = result as { tabUrl: string | null; handoffs: string[] };
       assert(!handoffs.includes(native), `${key} handed this machine a session it does not have`);
