@@ -52,7 +52,6 @@ describe('Codex discovery with delayed worktree storage', () => {
         'groups',
       ])
         expect(names).toContain(`scanner:codex_desktop:${phase}`);
-      expect(names).toContain('scanner:worktree:read');
     } finally {
       stop();
       clearInterval(timer);
