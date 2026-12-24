@@ -1,5 +1,7 @@
 # Neo company: home repo, scheduler, goals
 
+The goal parts of this proposal (journal, goal schedules, goals panel) are replaced; see section 3.
+
 Status: proposal, awaiting the human's approval. Nothing here is built yet. Section 0 (sessions message each other) is the top requirement and its slices go first.
 
 Root Neo owns the projects it runs for the human (OAP and the review bot first). It
@@ -316,121 +318,11 @@ goal). Startup recovery re-enqueues active rows whose `pending_job_id` job is go
 Per schedule: source (e.g. "Goal: OAP adapters ship"), cadence, next run, last run, last
 outcome and skip reason, and pause/resume. The web and iOS rendering is in section 6.
 
-## 3. Goals subsystem (fs2)
+## 3. Goals
 
-### What we keep, what changes
-
-We keep the existing goal system: `space_goals`, `space_goal_events`, `lib/goals/`
-and the `goal.*` operations. Its model is already the brief's: one_shot, measurable and
-recurring types, metrics, progress, summary, next steps and check-ins. Two things tie it
-to Spaces today:
-
-- **Scope.** `space_id` is `NOT NULL` with a cascade foreign key, every operation input
-  carries a `spaceId` (`goal-operation-scope.ts`), and `service.ts:149` throws without
-  one.
-- **Work.** Goals work through `space_tasks` (`task-pointers.ts`) and check in through
-  Space `task_schedules`.
-
-A goal gains an owner session instead: root Neo for now. It works through that session's
-asks and todos, not Space tasks, and its cadence is a `session_schedules` row
-(section 2). Space goals keep working unchanged; they are goals whose scope is a Space.
-
-### Model
-
-- `space_goals` (table rebuild, details in section 8):
-  - `space_id` becomes nullable.
-  - New `owner_session_id`. Exactly one of the two is set.
-  - New `done_test` text. A goal needs a metric target or a done-test.
-  - New `mandate_ref`: the mandate section that defines the goal (`mandate.md#<goal
-    slug>`).
-  - New `mandate_rev`: the home-repo commit the goal last reconciled with.
-  - New `works_note`, `works_note_through` and `facts_lines`.
-  - The name stays. A rename touches about 30 files and many foreign keys for no
-    behaviour change.
-- `space_goal_events` stays the audit trail, with the same nullable `space_id`. It
-  gains event type `journal_compacted` and sources `neo` and `human`.
-- New `goal_journal`: one row per work cycle with `goal_id`, `run_id` (the scheduler
-  run; null for a cycle the human started), `done`, `effect`, `evidence` (JSON
-  `{kind: pr|todo|metric|url|commit|text, ref, note}[]`), `worked`, `failed`,
-  `session_id` and `created_at`.
-- `neo_asks.goal_id` (nullable): the asks Neo files in a goal's cycle carry it. Their
-  todos, PRs and questions are the goal's facts.
-
-### Operations
-
-- `goal.create | get | list | update | event.list` take `spaceId` or `ownerSessionId`.
-  - The scope gate resolves an owner-session goal only for its own session.
-    `space_mismatch` becomes `scope_mismatch`.
-  - Space-only operations refuse it with `space_goal_only`: `goal.task.*`,
-    `goal.owner.*` and `goal.outcome.*`.
-  - `goal.create` for an owner session creates its schedule through the scheduler
-    service. `goal.update` to `paused` pauses it, and `completed` or `archived` deletes
-    it.
-- `goal.journal.append {goalId, runId?, done, effect, evidence[], worked, failed?}` is
-  for the owner session only. A second append with the same `runId` replaces the first,
-  so a retried turn leaves one entry.
-- `goal.journal.list {goalId, before?, limit}`.
-- `goal.facts {goalId}` is a read: the same facts the scheduler sees, so Neo and the UI
-  agree with it.
-- `neo.ask.propose` takes an optional `goalId`, and its gate checks that the caller owns
-  the goal.
-
-### Goals as a schedule source
-
-Goals registers `ScheduleSource` kind `goal` (section 2).
-
-`facts(goalId)` returns `null` once the goal is completed or archived, which marks the
-schedule done. Otherwise it returns the facts below. Each becomes one sorted line, and
-the digest is their hash:
-
-- the metric values and progress;
-- the states of the goal's asks and todos;
-- the coding pack's PR rows for those todos, through its existing `statusLine` and `prs`
-  hooks (no new pack API);
-- the questions answered since the last cycle;
-- `mandate changed` when the home repo's HEAD for `mandate.md` is past `mandate_rev`.
-
-The goal stores its last lines (`facts_lines`), so the summary names only the lines that
-changed.
-
-`message(goalId, {summary, nudge: false})` builds a changed-facts wake:
-`Goal "<title>": <summary>. Read <mandate_ref> and the note below, act,
-then append a journal entry for run <runId>.` The goal's "what works" note is inlined,
-so Neo needs no extra read.
-
-### The cycle
-
-1. The scheduler fires (section 2).
-2. Neo acts with its usual tools. Asks it opens carry `goalId`.
-3. Neo calls `goal.journal.append` with the run id and updates `progress`, `summary`
-   and `next_steps` with `goal.update`.
-4. Neo ends with its one-line summary, which labels the chat row (section 5).
-
-Unchanged facts do not start a cycle. The third quiet wake sends the human one
-idle card; further unchanged wakes back off without additional cards or turns.
-
-### What works
-
-When 10 entries are past `works_note_through`, a changed-facts wake message also asks
-Neo to rewrite the note:
-- Neo folds the new entries into it and calls `goal.update {worksNote}`.
-- That records `journal_compacted` and moves `works_note_through`.
-
-Compaction is a summarizing model step; goals only decides when to ask for it. Journal
-rows are kept, so a poor note can be rebuilt from them.
-
-### Mandate and milestones
-
-- The mandate defines a goal (section 4); HyperNeo holds its refinement (metrics,
-  done-test, progress, journal).
-- Neo creates a goal from a mandate section with `mandate_ref` and `mandate_rev`, and
-  reconciles when the `mandate changed` fact appears.
-- A milestone (completed, metric target crossed, done-test met) that changes the goal's
-  definition, or that belongs in a progress digest, goes through section 4's flow:
-  - On yes, the commit sha goes into the journal as evidence and becomes the new
-    `mandate_rev`.
-  - On no, a journal entry records the refusal, and the next cycle reads it.
-- Goals never writes git itself.
+Replaced. A goal is a matter with a `done_when` line. A fresh Neo session picks each next step
+from the results of the steps before it, and the steps are the matter's todos. There is no
+separate goal table, journal or schedule source.
 
 ## 4. Human-confirmed mandate changes (fs3)
 
@@ -495,21 +387,6 @@ owns the Swift side against these contracts.
   - It reuses `SyntheticMessageBlock`'s chevron pattern and theme tokens.
 - **iOS.** The same item as a disclosure row. The additions carry their labels, so no
   extra reads are needed.
-
-### Goals
-
-- **Web.** A "Goals" section in Neo's side panel, beside "Your work" (`NeoLive.tsx`,
-  next to `NeoAskTodos`), listing root's active goals.
-  - Each row shows the title, type, a progress bar or "done-test" chip, the next wake,
-    and the last journal `effect`.
-  - Opening a goal shows its metrics, done-test, `mandate_ref` (linked to the home
-    repo's remote when it has one), next steps, the "what works" note, and the journal,
-    newest first with evidence as links and paged by `goal.journal.list`.
-- **Why a new component.** `GoalDetailPanel` stays the Space view. It reads
-  `spaceStore` tasks and agents that owner-session goals do not have, so the Neo panel
-  is a new, smaller component.
-- **iOS.** `goal.list {ownerSessionId}`, `goal.get` and `goal.journal.list`. Layout is
-  Neo iOS's call.
 
 ### Schedules on the session page
 
