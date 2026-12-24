@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import {
   openCheckedClaudeSession,
   openInClaudeDesktop,
@@ -6,6 +6,7 @@ import {
 } from '../open-claude-session.ts';
 
 const bridge = 'https://claude.ai/code/session_FreshBridge';
+const appBridge = 'claude://claude.ai/code/session_FreshBridge';
 const source = { adapter: 'claude-desktop', link: bridge, remoteControl: 'on' } as const;
 
 function reserveTab() {
@@ -19,7 +20,9 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('openCheckedClaudeSession', () => {
+describe('openCheckedClaudeSession on a phone', () => {
+  beforeEach(() => pointer(true));
+
   test('reserves a blank tab and clears its opener before following', async () => {
     const { tab, open } = reserveTab();
     const follow = vi.fn(async () => {
@@ -83,6 +86,55 @@ describe('openCheckedClaudeSession', () => {
     ).toEqual({ state: 'unavailable', opened: false });
     expect(tab.close).toHaveBeenCalledOnce();
   });
+});
+
+describe('openCheckedClaudeSession on a desktop', () => {
+  beforeEach(() => pointer(false));
+
+  test('hands the Remote Control session to Claude Desktop without a tab', async () => {
+    const { open } = reserveTab();
+    const assign = vi.fn(() => window.dispatchEvent(new Event('blur')));
+    vi.stubGlobal('location', { ...window.location, assign });
+    expect(await openCheckedClaudeSession(async () => source)).toEqual({
+      state: 'on',
+      opened: true,
+    });
+    expect(assign).toHaveBeenCalledExactlyOnceWith(appBridge);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  test('reports a browser that did not hand over to Claude Desktop', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('location', { ...window.location, assign: vi.fn() });
+      const result = openCheckedClaudeSession(async () => source);
+      await vi.advanceTimersByTimeAsync(1500);
+      expect(await result).toEqual({ state: 'on', opened: false, appMissed: true });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test('opens claude.ai in a tab when asked for the website', async () => {
+    const { tab } = reserveTab();
+    expect(await openCheckedClaudeSession(async () => source, true)).toEqual({
+      state: 'on',
+      opened: true,
+    });
+    expect(tab.location.replace).toHaveBeenCalledExactlyOnceWith(bridge);
+  });
+
+  test('the desktop app falls back to claude.ai when it cannot open the link', async () => {
+    const invoke = vi.fn(async (_command: string, { url }: { url: string }) => {
+      if (url === appBridge) throw new Error('Unsupported session link');
+    });
+    vi.stubGlobal('__TAURI_INTERNALS__', { invoke });
+    expect(await openCheckedClaudeSession(async () => source)).toEqual({
+      state: 'on',
+      opened: true,
+    });
+    expect(invoke.mock.calls.map(([, input]) => input.url)).toEqual([appBridge, bridge]);
+  });
 
   test('native handoff waits for the check without reserving a tab', async () => {
     const { open } = reserveTab();
@@ -95,7 +147,9 @@ describe('openCheckedClaudeSession', () => {
       })
     ).toEqual({ state: 'on', opened: true });
     expect(open).not.toHaveBeenCalled();
-    expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', { url: bridge });
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('plugin:session-links|open', {
+      url: appBridge,
+    });
   });
 });
 

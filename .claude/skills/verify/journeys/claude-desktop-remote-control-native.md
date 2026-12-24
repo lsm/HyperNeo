@@ -103,12 +103,13 @@ bash .claude/skills/verify/proof-run.sh /absolute/fresh/evidence-directory \
   .claude/skills/verify/claude-remote-control-open.ts
 ```
 
+The browser context is a phone (coarse pointer), where claude.ai is the way in.
 While the follow request is pending, the first trusted click reserves one
 blank tab with no opener. Releasing a confirmed link navigates that same tab.
 An off reply carrying a stale URL closes the reserved tab without navigating.
 A blocked popup preserves the confirmed on state and reports that no tab opened.
-A simulated native bridge gets one handoff after the check and opens no
-popup. The proof intercepts the synthetic bridge URL inside Chromium and
+A simulated native bridge gets one `claude://claude.ai/code/session_…` handoff
+after the check and opens no popup. The proof intercepts the synthetic bridge URL inside Chromium and
 records the results in `open.json`. The same journey mounts the production
 publication control with synthetic operation replies. The first click checks
 and opens a confirmed link. A second click with a retained stale source still

@@ -373,7 +373,7 @@ function NoticeRow({
           <div
             key={notice.key + notice.at}
             data-notice={notice.key}
-            class="grid grid-cols-[4.5rem_minmax(0,1fr)_4.5rem] items-center"
+            class="grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(4.5rem,auto)] items-center"
           >
             {mute ? (
               <button
