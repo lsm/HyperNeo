@@ -17,5 +17,5 @@ target field and both reported versions.
 
 Return a complete window and use its revision and point in the worker's
 report. Relay it and read the open card over human RPC. Require five Safari
-reads, two build lookups, two refusals, one open SAVE card, zero input calls
+reads, two refusals, one open SAVE card, zero input calls
 and wrapper exit code zero. No live account or app update is involved.
