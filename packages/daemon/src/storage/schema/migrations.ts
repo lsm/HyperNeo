@@ -743,6 +743,7 @@ export function runMigrations(
   run(migrationMarkerKey(564), () => runMigration564(db));
   run(migrationMarkerKey(565), () => runMigration565(db));
   run(migrationMarkerKey(566), () => runMigration566(db));
+  spaceStep('space_migration_566');
   run(migrationMarkerKey(567), () => runMigration567(db));
   run(migrationMarkerKey(568), () => runMigration568(db));
   run(migrationMarkerKey(569), () => runMigration569(db));

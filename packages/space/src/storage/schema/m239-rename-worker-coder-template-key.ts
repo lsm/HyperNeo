@@ -5,8 +5,8 @@ import { RELOCATED_FROM_LABEL_PREFIX } from '../../agents/template-lifecycle.ts'
 import {
   computeDefinitionVersion,
   verifyDefinitionVersion,
-} from '../../../../daemon/src/lib/workflows/definition-version.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
+} from '../../workflows/definition-hash.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from '../space-workflow-definition-version-repository.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 
 const OLD_TEMPLATE_KEY = 'worker.coder';

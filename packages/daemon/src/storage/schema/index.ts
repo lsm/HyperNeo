@@ -31,7 +31,6 @@ import { DEFAULT_GLOBAL_TOOLS_CONFIG, DEFAULT_GLOBAL_SETTINGS } from '@hyperneo/
 
 // knip-ignore-next-line
 export { runMigrations } from './migrations.ts';
-export { runMigration265 } from './m265-workflow-run-blocked-retries.ts';
 export { runMigration266 } from './m266-task-assistant-messages-index.ts';
 export { reclaimPendingMigrationSpace } from './migration-space-reclaim.ts';
 // knip-ignore-next-line

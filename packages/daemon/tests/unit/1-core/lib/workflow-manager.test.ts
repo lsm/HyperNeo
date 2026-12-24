@@ -16,9 +16,9 @@ import { runMigration281 } from '../../../../../space/src/storage/schema/m281-sp
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
 import type { SpaceAgentLookup } from '../../../../../space/src/workflows/workflow-manager';
 import { createSpaceAgentSchema, insertSpace } from '../../helpers/space-agent-schema';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../../src/storage/repositories/space-workflow-definition-version-repository';
+import { SpaceWorkflowDefinitionVersionRepository } from '../../../../../space/src/storage/space-workflow-definition-version-repository';
 import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
-import { computeDefinitionVersion } from '../../../../src/lib/workflows/definition-version';
+import { computeDefinitionVersion } from '../../../../../space/src/workflows/definition-hash';
 import { stableVersionTimestamp } from '../../../../../space/src/workflows/definition-version';
 import {
   CODER_ONLY_PROMPT,

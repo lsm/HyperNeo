@@ -1,11 +1,11 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../../src/storage/repositories/space-workflow-definition-version-repository.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from '../../../../../space/src/storage/space-workflow-definition-version-repository.ts';
 import {
   computeDefinitionVersion,
   stableStringify,
-} from '../../../../src/lib/workflows/definition-version.ts';
+} from '../../../../../space/src/workflows/definition-hash.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
 

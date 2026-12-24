@@ -7,7 +7,7 @@ import {
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat.ts';
 import { runMigration238 } from '../../../../../src/storage/schema/m238-space-agent-template-labels.ts';
 import { runMigration231 } from '../../../../../../space/src/storage/schema/m231-clear-resolved-workflow-slot-agent-ids.ts';
-import { computeDefinitionVersion } from '../../../../../src/lib/workflows/definition-version.ts';
+import { computeDefinitionVersion } from '../../../../../../space/src/workflows/definition-hash.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
 import {
   createSpaceAgentSchema,

@@ -12,7 +12,7 @@ import { SpaceRepository } from '../../../packages/space/src/storage/space-repos
 import { SpaceWorkflowRepository } from '../../../packages/space/src/storage/space-workflow-repository.ts';
 import { SpaceWorkflowRunRepository } from '../../../packages/space/src/storage/space-workflow-run-repository.ts';
 import { workflowRunPinWrites } from '../../../packages/space/src/storage/workflow-run-pin-write.ts';
-import { computeDefinitionVersion } from '../../../packages/daemon/src/lib/workflows/definition-version.ts';
+import { computeDefinitionVersion } from '../../../packages/space/src/workflows/definition-hash.ts';
 
 const [mode, directory] = process.argv.slice(2), run = resolve(directory);
 assert(['before', 'verify'].includes(mode));

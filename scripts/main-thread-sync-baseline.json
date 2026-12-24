@@ -587,7 +587,7 @@
   "packages/daemon/src/storage/repositories/skill-repository.ts": {
     "db": 8
   },
-  "packages/daemon/src/storage/repositories/space-workflow-definition-version-repository.ts": {
+  "packages/space/src/storage/space-workflow-definition-version-repository.ts": {
     "db": 4
   },
   "packages/daemon/src/storage/repositories/tool-default-transition.ts": {

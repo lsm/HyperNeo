@@ -20,10 +20,7 @@ import type {
 import { generateUUID } from '@hyperneo/shared';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { buildWorkflowIdentityPatch } from './workflow-identity-patch.ts';
-import {
-  computeDefinitionVersion,
-  verifyDefinitionVersion,
-} from '../../../daemon/src/lib/workflows/definition-version.ts';
+import { computeDefinitionVersion, verifyDefinitionVersion } from '../workflows/definition-hash.ts';
 import {
   stableVersionTimestamp,
   workflowWithCanonicalThinking,
@@ -34,7 +31,7 @@ import { workflowDeleteWrites, type WorkflowDeleteResult } from './workflow-dele
 import {
   type DefinitionVersionSource,
   SpaceWorkflowDefinitionVersionRepository,
-} from '../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
+} from './space-workflow-definition-version-repository.ts';
 
 const log = new Logger('space-workflow-repository');
 
