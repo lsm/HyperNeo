@@ -246,8 +246,7 @@ test('worker tools require an exact raise target and never strip a requested del
 test('a desktop worker tool carries the stated effect to a whole-task host', async () => {
   const tools = new Map<string, (args: Record<string, unknown>) => Promise<unknown>>();
   registerOperationMcpTools(
-    (name, _, shape, handler) =>
-      tools.set(name, (args) => handler(z.object(shape).parse(args) as never, undefined)),
+    (name, _, shape, handler) => tools.set(name, (args) => handler(z.object(shape).parse(args))),
     registry(),
     () => caller,
     undefined,

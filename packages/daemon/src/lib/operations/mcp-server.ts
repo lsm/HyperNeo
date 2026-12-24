@@ -1,5 +1,6 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
+import { DesktopEffect } from '../desktop/call-input.ts';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
@@ -148,13 +149,15 @@ export function registerOperationMcpTools(
       const schema = z.fromJSONSchema(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
       ) as z.ZodObject;
-      const shape =
-        'window_id' in schema.shape
-          ? { ...schema.shape, delivery_mode: z.never().optional() }
-          : schema.shape;
-      register(name, description, shape, (args) =>
-        invoke({ name: 'desktop.call', input: { tool: name, args } })
-      );
+      const shape = {
+        ...schema.shape,
+        ...('window_id' in schema.shape && { delivery_mode: z.never().optional() }),
+        effect: DesktopEffect.optional(),
+      };
+      register(name, description, shape, (input) => {
+        const { effect, ...args } = input as Record<string, unknown>;
+        return invoke({ name: 'desktop.call', input: { tool: name, args, effect } });
+      });
     }
     const operations = resolveOperationRegistry(registry);
     for (const [name, operation] of Object.entries(DESKTOP_OPERATION_TOOLS)) {

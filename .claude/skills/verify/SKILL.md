@@ -63,6 +63,7 @@ record](journeys/desktop-payment-seen.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
 For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
+For an ordinary press under Whole task, check [the stated effect](journeys/desktop-stated-effect.md).
 For shared desktop grants and input checks, follow [app scope and input](journeys/desktop-shared-input.md).
 For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
 For Windows and Linux host startup, check the [control endpoint](journeys/portable-control.md).
