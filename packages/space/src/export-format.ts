@@ -18,7 +18,7 @@ import type {
   ExportedHandoffTransition,
   SpaceExportBundle,
 } from '@hyperneo/shared';
-import { validateSlug } from '../../daemon/src/lib/agents/slug.ts';
+import { validateSlug } from './agents/slug.ts';
 import { MAX_AGENT_SLOT_EVENT_INTERESTS } from './workflows/agent-slot-limits.ts';
 
 const _workflowConditionSchema = z

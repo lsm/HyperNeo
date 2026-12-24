@@ -1,17 +1,19 @@
 import { describe, expect, test } from 'bun:test';
+import { createSpaceAgentTemplatesTable } from '../../../../../../space/src/storage/schema/space-agent-templates.ts';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../../../helpers/space-agent-template-tables.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat.ts';
-import { runMigration225 } from '../../../../../src/storage/schema/m225-space-agent-templates.ts';
-import { runMigration226 } from '../../../../../src/storage/schema/m226-space-agent-templates-version.ts';
-import { runMigration227 } from '../../../../../src/storage/schema/m227-space-agent-template-version-seq.ts';
 import { runMigration238 } from '../../../../../src/storage/schema/m238-space-agent-template-labels.ts';
 import { runMigration243 } from '../../../../../../space/src/storage/schema/m243-space-agent-template-space-key.ts';
 import { runMigration244 } from '../../../../../../space/src/storage/schema/m244-backfill-template-ownership.ts';
 
 function db(): BunDatabase {
   const database = new BunDatabase(':memory:');
-  runMigration225(database);
-  runMigration226(database);
-  runMigration227(database);
+  createSpaceAgentTemplatesTable(database);
+  addSpaceAgentTemplateVersion(database);
+  createSpaceAgentTemplateVersionSeq(database);
   runMigration238(database);
   database.exec(`CREATE TABLE spaces (id TEXT PRIMARY KEY)`);
   database.exec(
@@ -135,7 +137,7 @@ describe('migration 244: backfill template ownership', () => {
 
   test('is a no-op before the column exists', () => {
     const bare = new BunDatabase(':memory:');
-    runMigration225(bare);
+    createSpaceAgentTemplatesTable(bare);
     expect(() => runMigration244(bare)).not.toThrow();
     bare.close();
   });

@@ -1,13 +1,9 @@
 import { afterEach, describe, expect, test } from 'bun:test';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
-import {
-  runMigration169,
-  runMigration188,
-  runMigrations,
-} from '../../../../../src/storage/schema/migrations';
+import { runMigrations } from '../../../../../src/storage/schema/migrations';
 import { reclaimPendingMigrationSpace } from '../../../../../src/storage/schema/migration-space-reclaim';
 
 interface MessageRow {
@@ -39,80 +35,14 @@ describe('migration space reclaim', () => {
       PRAGMA auto_vacuum = NONE;
       PRAGMA journal_mode = WAL;
       PRAGMA foreign_keys = ON;
-      CREATE TABLE sessions (
-        id TEXT PRIMARY KEY,
-        status TEXT DEFAULT 'active',
-        config TEXT NOT NULL DEFAULT '{}',
-        metadata TEXT NOT NULL DEFAULT '{}'
-      );
-      INSERT INTO sessions (id) VALUES ('session');
-      CREATE TABLE sdk_messages (
-        id TEXT PRIMARY KEY,
-        session_id TEXT NOT NULL,
-        message_type TEXT NOT NULL,
-        message_subtype TEXT,
-        sdk_message TEXT NOT NULL,
-        timestamp TEXT NOT NULL,
-        send_status TEXT DEFAULT 'consumed'
-          CHECK(send_status IN ('deferred', 'enqueued', 'consumed', 'failed')),
-        task_id TEXT,
-        is_renderable INTEGER NOT NULL DEFAULT 1,
-        is_terminal INTEGER NOT NULL DEFAULT 0,
-        parent_tool_use_id TEXT,
-        conversation_turn_index INTEGER,
-        sdk_uuid TEXT,
-        FOREIGN KEY (session_id) REFERENCES sessions(id) ON DELETE CASCADE
-      );
-      CREATE INDEX idx_sdk_messages_session_timestamp
-        ON sdk_messages(session_id, timestamp, id);
-      CREATE TABLE migration_markers (
-        key TEXT PRIMARY KEY,
-        applied_at INTEGER NOT NULL
-      );
-      CREATE TABLE migration_space_reclaims (
-        migration_key TEXT PRIMARY KEY,
-        reclaimed_at INTEGER NOT NULL
-      );
-      CREATE TABLE message_search_content (
-        kind TEXT NOT NULL,
-        source_id TEXT NOT NULL,
-        message_id TEXT,
-        session_id TEXT,
-        task_id TEXT,
-        space_id TEXT,
-        task_number INTEGER,
-        message_type TEXT,
-        title TEXT,
-        body TEXT,
-        timestamp INTEGER,
-        PRIMARY KEY (kind, source_id)
-      );
-      CREATE VIRTUAL TABLE message_search_fts USING fts5(
-        title,
-        body,
-        content='message_search_content',
-        content_rowid='rowid',
-        detail=column,
-        tokenize='unicode61'
-      );
-      CREATE TRIGGER message_search_content_ai
-      AFTER INSERT ON message_search_content BEGIN
-        INSERT INTO message_search_fts(rowid, title, body)
-        VALUES (new.rowid, new.title, new.body);
-      END;
-      CREATE TRIGGER message_search_content_ad
-      AFTER DELETE ON message_search_content BEGIN
-        INSERT INTO message_search_fts(message_search_fts, rowid, title, body)
-        VALUES ('delete', old.rowid, old.title, old.body);
-      END;
-      CREATE TRIGGER message_search_content_au
-      AFTER UPDATE OF title, body ON message_search_content BEGIN
-        INSERT INTO message_search_fts(message_search_fts, rowid, title, body)
-        VALUES ('delete', old.rowid, old.title, old.body);
-        INSERT INTO message_search_fts(rowid, title, body)
-        VALUES (new.rowid, new.title, new.body);
-      END;
     `);
+    db.exec(
+      readFileSync(new URL('./fixtures/schema-baseline/v0.41.0.sql', import.meta.url), 'utf8')
+    );
+    db.exec(
+      `INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
+       VALUES ('session', '', '', '', 'active', '{}', '{}')`
+    );
     db.prepare(
       `INSERT INTO message_search_content (kind, source_id, title, body) VALUES (?, ?, ?, ?)`
     ).run('task', 'search-sentinel', 'Search sentinel', 'vacuum searchable needle');
@@ -133,14 +63,7 @@ describe('migration space reclaim', () => {
       );
     }
 
-    runMigration169(db);
-    runMigration188(db);
     const mark = db.prepare(`INSERT INTO migration_markers (key, applied_at) VALUES (?, ?)`);
-    for (let version = 1; version <= 210; version++) {
-      if (version === 183) continue;
-      mark.run(`migration_${String(version).padStart(3, '0')}`, version);
-    }
-    mark.run('migration_room_cleanup', 0);
     mark.run('schema_baseline_space', 0);
     db.exec(`
       INSERT INTO migration_space_reclaims (migration_key, reclaimed_at)
@@ -154,11 +77,12 @@ describe('migration space reclaim', () => {
         ORDER BY id
       `)
       .all() as MessageRow[];
+    db.exec(`
+      CREATE TABLE rewrite_leftover AS SELECT sdk_message FROM sdk_messages;
+      DROP TABLE rewrite_leftover;
+    `);
     const firstPending = runMigrations(db, () => {});
     expect(firstPending).toEqual([
-      { migrationKey: 'migration_183' },
-      { migrationKey: 'migration_211' },
-      { migrationKey: 'migration_212' },
       { migrationKey: 'migration_243' },
       { migrationKey: 'migration_246' },
       { migrationKey: 'migration_359' },
@@ -188,19 +112,19 @@ describe('migration space reclaim', () => {
     expect(reclaim).toEqual({
       kind: 'reclaimed',
       freelistBefore: freelistBefore.freelist_count,
-      reclaimedMigrations: 6,
+      reclaimedMigrations: 3,
     });
     expect(db.prepare('PRAGMA main.freelist_count').get()).toEqual(freelistBefore);
     expect(
       db
         .prepare(
-          `SELECT migration_key FROM migration_space_reclaims WHERE migration_key IN ('migration_183', 'migration_211', 'migration_212') ORDER BY migration_key`
+          `SELECT migration_key FROM migration_space_reclaims WHERE migration_key IN ('migration_243', 'migration_246', 'migration_359') ORDER BY migration_key`
         )
         .all()
     ).toEqual([
-      { migration_key: 'migration_183' },
-      { migration_key: 'migration_211' },
-      { migration_key: 'migration_212' },
+      { migration_key: 'migration_243' },
+      { migration_key: 'migration_246' },
+      { migration_key: 'migration_359' },
     ]);
     expect(
       db
@@ -225,13 +149,13 @@ describe('migration space reclaim', () => {
     expect(db.prepare('PRAGMA integrity_check').get()).toEqual({ integrity_check: 'ok' });
     expect(runMigrations(db, () => {})).toEqual([]);
 
-    db.prepare(`DELETE FROM migration_space_reclaims WHERE migration_key = ?`).run('migration_183');
-    expect(runMigrations(db, () => {})).toEqual([{ migrationKey: 'migration_183' }]);
+    db.prepare(`DELETE FROM migration_space_reclaims WHERE migration_key = ?`).run('migration_359');
+    expect(runMigrations(db, () => {})).toEqual([{ migrationKey: 'migration_359' }]);
     const freelistAfterSkip = db.prepare('PRAGMA main.freelist_count').get() as {
       freelist_count: number;
     };
     const reclaimWithoutVacuum = reclaimPendingMigrationSpace(db, [
-      { migrationKey: 'migration_183' },
+      { migrationKey: 'migration_359' },
     ]);
     expect(reclaimWithoutVacuum).toEqual({
       kind: 'reclaimed',

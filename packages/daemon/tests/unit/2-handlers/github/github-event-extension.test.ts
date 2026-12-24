@@ -40,8 +40,8 @@ async function createSignature(payload: string, secret: string): Promise<string>
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   return db;
 }
 

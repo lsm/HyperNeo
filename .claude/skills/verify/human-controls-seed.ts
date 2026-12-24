@@ -16,8 +16,8 @@ mkdirSync(join(run, 'data'), { recursive: true });
 const db = new Database(path);
 try {
   runMigrations(db, () => {});
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const root = 'neo:10000000-0000-4000-8000-000000010486';
   db.prepare(
     `INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)

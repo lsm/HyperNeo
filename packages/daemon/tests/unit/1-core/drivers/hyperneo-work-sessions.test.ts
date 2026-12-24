@@ -21,8 +21,8 @@ import { recordHyperneoSessionChanges } from '../../../../src/lib/drivers/work-s
 
 function database() {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const insert = db.prepare(
     `INSERT INTO sessions (id, title, workspace_path, status, created_at, last_active_at,
        processing_state, type, config, metadata)

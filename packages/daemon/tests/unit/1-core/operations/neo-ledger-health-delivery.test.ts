@@ -26,8 +26,8 @@ async function using(
   }) => Promise<void>
 ) {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   createCodingPackTables(db);
   const notes = neoAttentionNotes(db, new NeoAskTodoRepository(db), () => {}, [
     ...CODING_ATTENTION_KINDS,

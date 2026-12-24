@@ -23,8 +23,8 @@ const owner: OperationCaller = { source: 'mcp', sessionId: session, role: 'neo' 
 
 function setup() {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const store = new NeoAskTodoRepository(db);
   const publications = new NeoPublicationRepository(db);
   const inputs = new Map<string, NeoConversationAsk>();

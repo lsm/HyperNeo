@@ -44,11 +44,11 @@ describe('createTables', () => {
           ['legacy_neo_asks', 'neo_ask_items', 'neo_ask_work', 'neo_ask_checks'].includes(name) ||
           name === 'neo_agent_work_targets'
       );
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     expect(legacy()).toEqual([]);
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     expect(legacy()).toEqual([]);
   });
 });

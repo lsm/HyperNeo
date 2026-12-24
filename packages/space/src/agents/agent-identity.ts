@@ -1,9 +1,6 @@
 import type { SpaceAgentAutonomyLevel, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  RESERVED_SPACE_AGENT_HANDLES,
-  slugifyWithinLimit,
-} from '../../../daemon/src/lib/agents/slug.ts';
+import { RESERVED_SPACE_AGENT_HANDLES, slugifyWithinLimit } from './slug.ts';
 
 export function displayNameTaken(
   agents: readonly SpaceLongHorizonAgent[],

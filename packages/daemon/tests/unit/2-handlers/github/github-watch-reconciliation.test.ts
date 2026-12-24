@@ -19,8 +19,8 @@ import { neoAttentionNotes } from '../../helpers/neo-attention-notes.ts';
 describe('GitHub watch reconciliation', () => {
   test('startup and cycles restore subscriptions and todo-only watches', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.exec(
       `INSERT INTO sessions (id, title, workspace_path, status, created_at, last_active_at, config, metadata) VALUES ('owner','Owner','/tmp','active',1,1,'{}','{}')`
     );
@@ -74,8 +74,8 @@ describe('GitHub watch reconciliation', () => {
   });
   test('inventory excludes finished work, archived subscribers, wildcards and invalid repository names', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.exec(`INSERT INTO sessions (id,title,workspace_path,status,created_at,last_active_at,config,metadata) VALUES ('archived','Archived','/tmp','archived',1,1,'{}','{}');
       INSERT INTO sessions (id,title,workspace_path,status,created_at,last_active_at,config,metadata) VALUES ('active','Active','/tmp','active',1,1,'{}','{}');
       INSERT INTO neo_matters (id,session_id,title,request,status,repo,created_at,updated_at) VALUES ('ask','active','Ask','Request','open','fixture/fallback',1,1)`);
@@ -116,8 +116,8 @@ describe('GitHub watch reconciliation', () => {
 
   test('the inventory reads nothing on the main connection', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.exec(
       `INSERT INTO sessions (id,title,workspace_path,status,created_at,last_active_at,config,metadata) VALUES ('active','Active','/tmp','active',1,1,'{}','{}')`
     );
@@ -141,8 +141,8 @@ describe('GitHub watch reconciliation', () => {
 
   test('a poll reads the watch list a fixed number of times and keeps a repository added meanwhile', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const listed = ['one', 'two', 'three'].map((repo) => ({ owner: 'fixture', repo }));
     let reads = 0;
     let during = () => {};
@@ -197,8 +197,8 @@ describe('GitHub watch reconciliation', () => {
 
   test('the timer discovers later todos after the last watch is reaped', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.exec(`INSERT INTO sessions (id,title,workspace_path,status,created_at,last_active_at,config,metadata) VALUES ('owner','Owner','/tmp','active',1,1,'{}','{}');
       INSERT INTO neo_matters (id,session_id,title,request,status,created_at,updated_at) VALUES ('ask','owner','Ask','Request','open',1,1)`);
     const inventory = new GitHubWatchInventory(db);
@@ -247,8 +247,8 @@ describe('GitHub watch reconciliation', () => {
 
   test('three missed polling cycles are one GitHub health digest that retires on recovery', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     createCodingPackTables(db);
     const ledger = new CodingPrLedgerRepository(db);
     const notes = neoAttentionNotes(db, new NeoAskTodoRepository(db), () => {}, [

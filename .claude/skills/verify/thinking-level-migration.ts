@@ -6,9 +6,69 @@ import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/loca
 import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
 import { SpaceWorkflowRepository } from '../../../packages/space/src/storage/space-workflow-repository.ts';
 import coreBaseline from '../../../packages/daemon/src/storage/schema/baseline-v041.json' with { type: 'json' };
-import { runMigration111 } from '../../../packages/daemon/src/storage/schema/migrations.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+function createLegacySpaceGitHubTables(db: Database): void {
+  db.exec(`
+		CREATE TABLE IF NOT EXISTS space_github_watched_repos (
+			id TEXT PRIMARY KEY,
+			space_id TEXT NOT NULL,
+			owner TEXT NOT NULL,
+			repo TEXT NOT NULL,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			webhook_enabled INTEGER NOT NULL DEFAULT 1,
+			polling_enabled INTEGER NOT NULL DEFAULT 0,
+			webhook_secret TEXT,
+			last_webhook_at INTEGER,
+			last_poll_at INTEGER,
+			poll_cursor TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			UNIQUE(space_id, owner, repo)
+		)
+	`);
+  db.exec(`
+		CREATE TABLE IF NOT EXISTS space_github_events (
+			id TEXT PRIMARY KEY,
+			space_id TEXT NOT NULL,
+			task_id TEXT,
+			source TEXT NOT NULL CHECK(source IN ('webhook', 'polling')),
+			delivery_id TEXT NOT NULL,
+			event_type TEXT NOT NULL,
+			action TEXT NOT NULL,
+			repo_owner TEXT NOT NULL,
+			repo_name TEXT NOT NULL,
+			pr_number INTEGER NOT NULL,
+			pr_url TEXT NOT NULL,
+			actor TEXT NOT NULL,
+			actor_type TEXT NOT NULL,
+			body TEXT NOT NULL DEFAULT '',
+			summary TEXT NOT NULL DEFAULT '',
+			external_url TEXT NOT NULL DEFAULT '',
+			external_id TEXT NOT NULL DEFAULT '',
+			occurred_at INTEGER NOT NULL,
+			dedupe_key TEXT NOT NULL,
+			raw_payload TEXT NOT NULL,
+			state TEXT NOT NULL DEFAULT 'received' CHECK(state IN ('received', 'processed', 'ignored', 'ambiguous', 'routed', 'delivered', 'failed')),
+			matched_by TEXT,
+			confidence TEXT,
+			route_note TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			UNIQUE(space_id, dedupe_key)
+		)
+	`);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_space_github_watched_repo_lookup ON space_github_watched_repos(owner, repo, enabled)`
+  );
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_space_github_events_task ON space_github_events(task_id, occurred_at)`
+  );
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_space_github_events_repo ON space_github_events(space_id, repo_owner, repo_name, pr_number)`
+  );
+}
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -75,7 +135,7 @@ if (process.argv.includes('--first-space')) {
   const db = new Database(config.dbPath);
   try {
     for (const sql of coreBaseline) db.exec(sql);
-    runMigration111(db);
+    createLegacySpaceGitHubTables(db);
     db.exec('CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const mark = db.prepare('INSERT INTO migration_markers (key, applied_at) VALUES (?, 1)');
     for (let version = 1; version <= 238; version++) {

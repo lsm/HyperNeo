@@ -61,8 +61,8 @@ describe('GitHub capability callback reader wiring', () => {
   let releaseConfig: (() => void) | undefined;
   beforeEach(async () => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.prepare(
       'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at)VALUES(?,?,?,?,?,?)'
     ).run(space, space, 'synthetic-workspace', space, 1, 1);

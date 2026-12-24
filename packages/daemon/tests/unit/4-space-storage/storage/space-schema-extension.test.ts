@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const SPACE_TABLES = [
@@ -88,5 +89,48 @@ describe('Space schema extension', () => {
     expect(existing.db.prepare("SELECT id FROM spaces WHERE id = 'kept'").get()).toEqual({
       id: 'kept',
     });
+  });
+
+  test('the workflow artifact repair waits for Space and then runs at every start', async () => {
+    const db = await freshSchema();
+    db.db.exec(
+      readFileSync(
+        new URL('./migrations/fixtures/schema-baseline/v0.41.0.sql', import.meta.url),
+        'utf8'
+      )
+    );
+    db.db.exec(`
+      INSERT INTO spaces (id, slug, workspace_path, name, created_at, updated_at)
+        VALUES ('space-1', 'space-1', '/tmp/space-1', 'Space', 1, 1);
+      INSERT INTO space_workflows (id, space_id, name, created_at, updated_at)
+        VALUES ('wf-1', 'space-1', 'Flow', 1, 1);
+      INSERT INTO space_workflow_runs (id, space_id, workflow_id, title, created_at, updated_at)
+        VALUES ('run-1', 'space-1', 'wf-1', 'Run', 1, 1);
+    `);
+    const insertLegacy = (id: string) =>
+      db.db
+        .prepare(
+          `INSERT INTO workflow_run_artifacts (id, run_id, node_id, artifact_type, artifact_key, data, created_at, updated_at)
+           VALUES (?, 'run-1', ?, 'pr', '', '{"url":"https://example.com/pr/1"}', 1, 1)`
+        )
+        .run(id, id);
+    const artifactType = (id: string) =>
+      (
+        db.db.prepare('SELECT artifact_type FROM workflow_run_artifacts WHERE id = ?').get(id) as {
+          artifact_type: string;
+        }
+      ).artifact_type;
+
+    insertLegacy('before-space');
+    db.migrate();
+    expect(artifactType('before-space')).toBe('pr');
+
+    db.turnSpaceOn();
+    db.migrate();
+    expect(artifactType('before-space')).toBe('link');
+
+    insertLegacy('after-space');
+    db.migrate();
+    expect(artifactType('after-space')).toBe('link');
   });
 });

@@ -1,12 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
+import { createSpaceAgentTemplatesTable } from '../../../../../space/src/storage/schema/space-agent-templates.ts';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../../helpers/space-agent-template-tables.ts';
 import type { EventInterest } from '@hyperneo/shared';
 import { MAX_NODE_HANDOFF_TRANSITIONS } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
-import { runMigration225 } from '../../../../src/storage/schema/m225-space-agent-templates';
-import { runMigration226 } from '../../../../src/storage/schema/m226-space-agent-templates-version';
-import { runMigration227 } from '../../../../src/storage/schema/m227-space-agent-template-version-seq';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
 import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
 import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
@@ -181,9 +183,9 @@ describe('SpaceWorkflowManager', () => {
     });
 
     it('rejects a built-in template key hidden in the Space', () => {
-      runMigration225(db);
-      runMigration226(db);
-      runMigration227(db);
+      createSpaceAgentTemplatesTable(db);
+      addSpaceAgentTemplateVersion(db);
+      createSpaceAgentTemplateVersionSeq(db);
       runMigration238(db);
       runMigration243(db);
       runMigration246(db);
@@ -227,9 +229,9 @@ describe('SpaceWorkflowManager', () => {
     });
 
     it('accepts a templateKey stored in the agent template library and keeps the agentId fallback', () => {
-      runMigration225(db);
-      runMigration226(db);
-      runMigration227(db);
+      createSpaceAgentTemplatesTable(db);
+      addSpaceAgentTemplateVersion(db);
+      createSpaceAgentTemplateVersionSeq(db);
       runMigration238(db);
       runMigration243(db);
       runMigration246(db);
@@ -259,9 +261,9 @@ describe('SpaceWorkflowManager', () => {
     });
 
     it('rejects a templateKey absent from both built-ins and the template library', () => {
-      runMigration225(db);
-      runMigration226(db);
-      runMigration227(db);
+      createSpaceAgentTemplatesTable(db);
+      addSpaceAgentTemplateVersion(db);
+      createSpaceAgentTemplateVersionSeq(db);
       runMigration238(db);
       runMigration243(db);
       runMigration246(db);
@@ -288,9 +290,9 @@ describe('SpaceWorkflowManager', () => {
     });
 
     it('keeps a migrated slot valid through its agentId when the stored template is deleted', () => {
-      runMigration225(db);
-      runMigration226(db);
-      runMigration227(db);
+      createSpaceAgentTemplatesTable(db);
+      addSpaceAgentTemplateVersion(db);
+      createSpaceAgentTemplateVersionSeq(db);
       runMigration238(db);
       runMigration243(db);
       runMigration246(db);
@@ -322,9 +324,9 @@ describe('SpaceWorkflowManager', () => {
     });
 
     it('still rejects a templateKey with no resolvable template or agent fallback', () => {
-      runMigration225(db);
-      runMigration226(db);
-      runMigration227(db);
+      createSpaceAgentTemplatesTable(db);
+      addSpaceAgentTemplateVersion(db);
+      createSpaceAgentTemplateVersionSeq(db);
       runMigration238(db);
       runMigration243(db);
       runMigration246(db);

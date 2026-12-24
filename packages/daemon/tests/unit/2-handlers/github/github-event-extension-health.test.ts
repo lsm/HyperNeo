@@ -15,8 +15,8 @@ import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/exte
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   return db;
 }
 

@@ -43,8 +43,8 @@ async function started(
 
 function freshDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   return db;
 }
 
@@ -117,8 +117,8 @@ describe('polling without the Space event tables', () => {
 describe('watchSessionRepo', () => {
   test('watches a repo for sessions with polling on and webhooks off, once', async () => {
     const db = new BunDatabase(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const github = await started(db);
     await github.watchSessionRepo('Acme', 'Widgets');
     const first = github.repo.getWatchedRepo(SESSION_EVENT_SCOPE, 'acme', 'widgets');

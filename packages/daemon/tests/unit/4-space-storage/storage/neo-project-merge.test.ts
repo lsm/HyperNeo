@@ -152,8 +152,8 @@ describe('Neo project merge storage', () => {
   test('the upgrade runner applies project merges independently of input receipt migration 369', () => {
     const upgrade = new Database(':memory:');
     try {
-      createTables(upgrade);
       runMigrations(upgrade, () => {});
+      createTables(upgrade);
       upgrade.exec(
         "DROP TABLE neo_project_merges; DELETE FROM migration_markers WHERE key = 'migration_370'"
       );

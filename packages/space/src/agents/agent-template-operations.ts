@@ -20,10 +20,7 @@ import {
   getNextRunAt,
   isValidCronExpression,
 } from '../../../daemon/src/lib/scheduler/cron-utils.ts';
-import {
-  RESERVED_SPACE_AGENT_HANDLES,
-  slugifyWithinLimit,
-} from '../../../daemon/src/lib/agents/slug.ts';
+import { RESERVED_SPACE_AGENT_HANDLES, slugifyWithinLimit } from './slug.ts';
 import {
   decideAutonomyAdmission,
   resolveEffectiveAutonomyLevel,

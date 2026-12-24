@@ -19,8 +19,7 @@ import {
   computeIsTerminal,
   extractParentToolUseId,
 } from '../../../../src/storage/repositories/sdk-message-repository';
-import { createTables, runMigration74 } from '../../../../src/storage/schema';
-import { runMigration191 } from '../../../../src/storage/schema/migrations';
+import { createTables } from '../../../../src/storage/schema';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';
 import { fillSdkMessageFixtureColumns } from '../../helpers/sdk-message-fixture-columns';
@@ -105,7 +104,23 @@ describe('NAMED_QUERY_REGISTRY', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createTables(db);
-    runMigration74(db);
+    db.exec(`
+      CREATE TABLE node_executions (
+        id TEXT PRIMARY KEY,
+        workflow_run_id TEXT NOT NULL,
+        workflow_node_id TEXT NOT NULL,
+        agent_name TEXT NOT NULL,
+        agent_id TEXT,
+        agent_session_id TEXT,
+        status TEXT NOT NULL DEFAULT 'pending',
+        result TEXT,
+        created_at INTEGER NOT NULL,
+        started_at INTEGER,
+        completed_at INTEGER,
+        updated_at INTEGER NOT NULL,
+        last_activity_at INTEGER
+      )
+    `);
   });
 
   afterEach(() => {
@@ -143,7 +158,6 @@ describe('NAMED_QUERY_REGISTRY', () => {
   });
 
   test('nodeExecutions.byRun projects lastActivityAt alongside updatedAt', () => {
-    runMigration191(db);
     const workflowRunId = 'run-nodeexec-projection';
     const expectedActivity = now + 12_345;
     db.exec(`

@@ -65,8 +65,8 @@ describe('neo.helper.report', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     gateway = new DbGateway(':memory:', db);
     holds = createNeoMatterHolds();
     holds.give(HELPER, ['login', 'charts']);

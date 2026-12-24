@@ -269,8 +269,8 @@ describe('coding issue watch storage', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     createCodingPackTables(db);
     gateway = new DbGateway(':memory:', db);
     bindGateway(db, gateway);

@@ -1,7 +1,7 @@
 # Space workspaces
 
 A space can own several git repositories. The registry is the `space_workspaces` table
-(migration 217, `packages/daemon/src/storage/schema/m217-space-workspaces.ts`): at most one row
+(released migration 217): at most one row
 per space has `is_primary = 1` (partial unique index `idx_space_workspaces_primary`), and
 `UNIQUE(space_id, path)` prevents registering the same path twice within one space. The
 pre-existing `spaces.workspace_path` column is kept as the primary workspace: migration 217
