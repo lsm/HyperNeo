@@ -234,6 +234,15 @@ export function ConnectionsSettings() {
                 setError('');
                 setClientId('');
                 setClientSecret('');
+                if (
+                  next === 'google' &&
+                  view.accounts.some(
+                    (account) => account.provider === next && account.health !== 'disconnected'
+                  )
+                ) {
+                  void act({ provider: next, action: 'connect', input: {} });
+                  return;
+                }
                 setSetup({});
               }}
             >

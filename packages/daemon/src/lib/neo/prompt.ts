@@ -1,5 +1,6 @@
 import {
   NEO_PACK_CHECK,
+  NEO_GOOGLE_SIGN_IN,
   NEO_HUMAN_WORK,
   NEO_MEMORY,
   NEO_PAIRED_DAEMON,
@@ -59,6 +60,7 @@ export function neoPrompt(
     neoPackBriefing(packs),
     NEO_FOCUSED_DISCUSSION,
     NEO_HUMAN_WORK,
+    NEO_GOOGLE_SIGN_IN,
     NEO_MEMORY,
     NEO_PAIRED_DAEMON,
     NEO_DRIVER_HEALTH,

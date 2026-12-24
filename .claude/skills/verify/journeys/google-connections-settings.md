@@ -28,7 +28,8 @@ client details, approve fake consent and observe the account, health and granted
 Gmail/Calendar access. Capture pending, connected and mobile states. A wrong
 identity on reconnect produces an error while preserving the existing account;
 a correct reconnect reuses saved client details. Restart the daemon against its
-own synthetic database and observe the persisted account. Reconnect, disconnect,
+own synthetic database and observe the persisted account. Connect a second account
+with Connect Google: consent opens at once, with no client form. Reconnect, disconnect,
 reload and confirm that the disabled account remains visible. Reconnect after
 credential erasure asks for client configuration again. Capture the result.
 

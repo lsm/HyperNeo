@@ -543,3 +543,13 @@ it('preserves a failed action notice while successful polling adds fresh account
   await screen.findByText('two@example.test');
   expect(screen.getByRole('alert').textContent).toContain('credential_delete_failed');
 });
+
+it('adds a second Google account without asking for the client again', async () => {
+  accounts = [{ ...account, health: 'healthy' }];
+  render(<MainContent />);
+  await screen.findByText('one@example.test');
+  fireEvent.click(screen.getByRole('button', { name: 'Connect Google' }));
+  await waitFor(() => expect(popup.location.href).toBe(consentUrl));
+  expect(invocations('connections.google.connect')[0].input).toEqual({});
+  expect(screen.queryByLabelText('Desktop client ID')).toBeNull();
+});
