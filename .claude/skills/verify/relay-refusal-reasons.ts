@@ -19,8 +19,8 @@ const path = join(run, 'data/relay-refusal.db');
 const db = new Database(path);
 runMigrations(db, () => {});
 createTables(db);
-db.exec(`DELETE FROM migration_markers WHERE key = 'migration_602';
-  DROP TRIGGER cancelled_ticket_retires_relay;
+db.exec(`DELETE FROM migration_markers WHERE key IN ('migration_602', 'migration_607');
+  DROP TRIGGER IF EXISTS cancelled_ticket_retires_relay;
   CREATE TRIGGER cancelled_ticket_retires_relay AFTER UPDATE OF cancelled_at, denied_at ON pairing_requests
     WHEN NEW.granted_at IS NULL AND (NEW.cancelled_at IS NOT NULL OR NEW.denied_at IS NOT NULL)
     BEGIN DELETE FROM relay_qr_joins WHERE request_id = NEW.id; END;

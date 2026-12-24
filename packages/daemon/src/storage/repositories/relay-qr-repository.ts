@@ -78,6 +78,11 @@ export const recoverPairingGrant = (superpipe({})('pairing.grant.recover') as Pi
   peer: RelayQrPeer | undefined
 ) => { device: Grant; credential: string } | null;
 
+const ENDED_TARGET = `(request_id IN (SELECT id FROM pairing_requests
+    WHERE granted_at IS NULL AND (cancelled_at IS NOT NULL OR denied_at <= ?))
+  OR code_id IN (SELECT id FROM pairing_codes
+    WHERE used_at IS NULL AND (voided_at IS NOT NULL OR denied_at <= ?)))`;
+
 const REFUSED_TARGETS = `LEFT JOIN pairing_requests r ON r.id = j.request_id AND r.browser_join = 0
       AND r.granted_at IS NULL AND r.cancelled_at IS NULL
       AND (r.denied_at IS NOT NULL OR r.expires_at <= ?)
@@ -136,6 +141,35 @@ export const readRelayPin = defineDbOp({
       deviceId: string | null;
       target: 'code' | 'ticket' | null;
     } | null,
+});
+
+const retire = (superpipe({})('relay.pair.retire-ended') as PipelineAPI)
+  .input(['db', 'cutoff'])
+  .pipe(
+    (db: Database, { host, deniedBefore }: { host: string; deniedBefore: number }) =>
+      db.transaction(() => {
+        const ended = db
+          .prepare(`DELETE FROM relay_qr_joins WHERE relay_host = ?
+            AND NOT EXISTS (SELECT 1 FROM paired_devices d
+              WHERE d.relay_credential_id = relay_qr_joins.credential_id AND d.revoked_at IS NULL)
+            AND ${ENDED_TARGET}
+          RETURNING peer_id AS peerId`)
+          .all(host, deniedBefore, deniedBefore) as { peerId: string | null }[];
+        const queue = db.prepare(
+          'INSERT OR IGNORE INTO relay_revocations (relay_host, peer_id) VALUES (?, ?)'
+        );
+        for (const { peerId } of ended) if (peerId) queue.run(host, peerId);
+        return ended.length;
+      })(),
+    ['db', 'cutoff'],
+    'retired'
+  )
+  .end('retired') as (db: Database, cutoff: { host: string; deniedBefore: number }) => number;
+
+export const retireEndedRelayPairs = defineDbOp({
+  name: 'relay.pair.retire-ended',
+  mode: 'write',
+  run: retire,
 });
 
 export const readRelayRevocations = defineDbOp({
@@ -254,11 +288,11 @@ const commit = (superpipe({})('relay.qr.pin') as PipelineAPI)
   .pipe(
     (db: Database, { host, credential, peerId, peerKey, record, now, ...pair }: Pin) =>
       db.transaction(() => {
-        db.prepare(`DELETE FROM relay_qr_joins WHERE peer_id = ? AND NOT EXISTS (
+        db.prepare(`DELETE FROM relay_qr_joins WHERE peer_id = ? AND credential_id <> ? AND NOT EXISTS (
       SELECT 1 FROM paired_devices WHERE relay_credential_id = relay_qr_joins.credential_id
       ) AND NOT EXISTS (
       SELECT 1 FROM relay_live_qr_joins l WHERE l.credential_id = relay_qr_joins.credential_id
-      AND l.expires_at > ?)`).run(peerId, now);
+      AND l.expires_at > ?)`).run(peerId, credential, now);
         const saved = db
           .prepare(`UPDATE OR IGNORE relay_qr_joins SET psk = NULL, peer_id = ?, peer_key = ?, record = ?,
         peer_certificate = ?, pair_secret = ?
@@ -313,8 +347,9 @@ const drop = (superpipe({})('relay.pair.drop') as PipelineAPI)
   .pipe(
     (db: Database, credential: string) =>
       db
-        .prepare('DELETE FROM relay_qr_joins WHERE credential_id = ? AND record IS NOT NULL')
-        .run(credential).changes,
+        .prepare(`DELETE FROM relay_qr_joins WHERE credential_id = ? AND record IS NOT NULL
+          AND NOT COALESCE(${ENDED_TARGET}, 0)`)
+        .run(credential, Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER).changes,
     ['db', 'credential'],
     'dropped'
   )
