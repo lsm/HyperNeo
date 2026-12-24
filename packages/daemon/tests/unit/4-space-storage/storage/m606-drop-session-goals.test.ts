@@ -1,4 +1,5 @@
 import { expect, test } from 'bun:test';
+import { markActivity } from '../../../../src/storage/repositories/activity-marks-worker.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { runMigration606 } from '../../../../src/storage/schema/m606-drop-session-goals.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
@@ -47,6 +48,8 @@ test('migration 606 drops session goals and keeps matters, proposals and Space g
       INSERT INTO space_goals (id, space_id, title, created_at, updated_at)
         VALUES ('space-goal', 'space', 'Space goal', 1, 1);`);
 
+    db.exec(`INSERT INTO activity_marks (kind, key, change_seq, at)
+      VALUES ('desktop', 'worker', 1, 1), ('goal', 'older', 2, 2), ('goal', 'newest', 100, 3)`);
     const goalKeys = () =>
       db
         .prepare(
@@ -56,7 +59,16 @@ test('migration 606 drops session goals and keeps matters, proposals and Space g
     expect(goalKeys()).toEqual([{ table: 'neo_goals' }]);
 
     runMigration606(db);
+    runMigration606(db);
     createTables(db);
+
+    markActivity(db, { kind: 'desktop', key: 'worker', at: 4 });
+    expect(
+      db.prepare('SELECT kind, change_seq AS seq FROM activity_marks ORDER BY change_seq').all()
+    ).toEqual([
+      { kind: 'desktop', seq: 100 },
+      { kind: 'desktop', seq: 101 },
+    ]);
 
     expect(goalKeys()).toEqual([]);
 

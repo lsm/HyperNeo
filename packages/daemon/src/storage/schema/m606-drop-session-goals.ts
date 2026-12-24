@@ -4,7 +4,11 @@ import type { Database } from '../sqlite-compat.ts';
 export const runMigration606 = (superpipe({})('database.migrate.drop-session-goals') as PipelineAPI)
   .input('db')
   .pipe(
-    (db: Database) =>
+    (db: Database) => {
+      const linked = db
+        .prepare("SELECT 1 FROM pragma_table_info('neo_matters') WHERE name = 'goal_id'")
+        .get();
+      if (!linked) return;
       db.transaction(() =>
         db.exec(`
           DROP INDEX IF EXISTS idx_neo_matters_goal;
@@ -21,9 +25,12 @@ export const runMigration606 = (superpipe({})('database.migrate.drop-session-goa
           DROP TABLE IF EXISTS goal_events;
           DROP TABLE IF EXISTS goal_rounds;
           DROP TABLE IF EXISTS neo_goals;
-          DELETE FROM activity_marks WHERE kind = 'goal';
+          DELETE FROM activity_marks
+            WHERE kind = 'goal' AND change_seq < (SELECT MAX(change_seq) FROM activity_marks);
+          UPDATE activity_marks SET kind = 'desktop' WHERE kind = 'goal';
         `)
-      )(),
+      )();
+    },
     'db',
     'done'
   )
