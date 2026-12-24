@@ -34,3 +34,7 @@ still the same, and an approved payment still shows the same amount, payee and m
 A generic button such as "Next" that pays, sends or deletes, on a page that shows no payment and
 that the worker states as `continue`, is pressed without a card. Asking on every such button stopped
 far more ordinary work than it protected.
+
+Text typed into a browser's address bar is not judged. A `javascript:` address typed there runs in the
+page and could press a button without a card. No worker
+instruction calls for one.
