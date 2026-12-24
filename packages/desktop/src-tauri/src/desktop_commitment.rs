@@ -65,6 +65,8 @@ const ACCOUNT_ZH: &str = "更改账户|修改账户|更改帳戶|修改帳戶|�
 const FILLERS: &str = "a|an|the|my|your|this";
 const STOPS: &str = "confirm|submit|book|complete|final|reserve|checkout|subscribe";
 const STOPS_ZH: &str = "确认|確認|提交|送出|预订|預訂|预约|預約|完成|订阅|訂閱|结账|結帳|結賬";
+const CHANGES: &str = "sign out|signout|log out|logout|unsubscribe|choose file|upload|\
+    登出|退出登录|退出登錄|注销|註銷|上传|上傳|选择文件|選擇檔案|取消订阅|取消訂閱";
 const CONTACT_VERBS: &str = "confirm|submit|确认|確認|提交";
 const CONTACTS: &str =
     "email|e-mail|email address|your email|phone|phone number|your phone number|\
@@ -76,6 +78,7 @@ const COUPON: &str = "coupon|promo|voucher|优惠|優惠";
 const QUANTITY: &str = "quantity|qty|数量|數量";
 const FIELDS: &str = "AXTextField|AXTextArea|AXComboBox";
 const CHOICES: &str = "AXRadioButton|AXCheckBox|AXPopUpButton";
+const ADJUSTERS: &str = "AXSlider|AXIncrementor|AXRadioGroup|AXComboBox|AXMenuButton";
 const BUTTONS: &str = "AXButton|AXLink";
 const CARD_FIELDS: &str =
     "card number|cardnumber|cc-number|cvc|cvv|expiration date|expiry|卡号|卡號";
@@ -456,6 +459,36 @@ pub(super) fn https_origin(address: &str) -> Option<String> {
         .map(|url| url.origin().ascii_serialization())
 }
 
+/// A control in a page whose value a press or an arrow key changes.
+fn chooses(row: &Value) -> bool {
+    row["in_web_content"] == true && (has(row, CHOICES) || has(row, ADJUSTERS))
+}
+
+/// An arrow key that changes no value in a page. Without a focused row, any control in the page
+/// that arrows can change may have the focus, and a partial read may leave one out.
+pub(super) fn arrow_browses(read: &Value, focused: Option<&Value>, whole: bool) -> bool {
+    match focused {
+        Some(row) => !chooses(row),
+        None => whole && !rows(read).iter().any(|row| chooses(row)),
+    }
+}
+
+/// A press that only looks around: the control holds no value to change, and none of its names
+/// says that it submits or commits. A button without a name does not say.
+fn browses(row: &Value) -> bool {
+    let names = names(row);
+    let unnamed = names.is_empty() && (has(row, BUTTONS) || row["role"] == "AXImage");
+    row["web_origin"].is_string()
+        && !chooses(row)
+        && !unnamed
+        && !names.iter().any(|name| {
+            label_card(name).is_some()
+                || leads(name)
+                || stops(name)
+                || list(CHANGES).any(|start| name.starts_with(start))
+        })
+}
+
 /// The origin that answers for a row in a page. A browser extension's frame, such as a password
 /// manager's popup, has none of its own; only the browser can give a frame that address, so the
 /// page that shows it answers for it.
@@ -480,26 +513,29 @@ fn site_of<'a>(read: &'a Value, row: &'a Value) -> Option<&'a str> {
 
 /// Whole task: whether an input may act on what it targets. The site is the origin of the web
 /// area that holds the target, so a frame counts as its own site. The browser's own controls and
-/// a window without web content have none. A focus sends no click, so it may reach a text field
-/// in another origin's frame while the page itself is listed.
+/// a window without web content have none. Any site may be looked at; only a listed one may be
+/// filled in or submitted. An unknown target needs every page and
+/// every control in one listed; a text row, which takes no input, carries no origin.
 pub(super) fn site_allowed(
     read: &Value,
     targets: &[Option<&Value>],
-    page: Option<&str>,
     sites: &[String],
-    focus: bool,
+    press: bool,
 ) -> bool {
     let listed = |origin: Option<&str>| {
         origin.is_some_and(|origin| sites.iter().any(|site| site.eq_ignore_ascii_case(origin)))
     };
-    let web = rows(read).iter().any(|row| row["in_web_content"] == true);
+    let rows = rows(read);
+    let web = rows.iter().any(|row| row["in_web_content"] == true);
+    let mut areas = rows.iter().filter(|row| row["role"] == "AXWebArea").peekable();
+    let mut controls = read["elements"].as_array().into_iter().flatten();
+    let known = areas.peek().is_some()
+        && areas.all(|area| listed(site_of(read, area)))
+        && controls.all(|row| row["in_web_content"] != true || listed(site_of(read, row)));
     targets.iter().all(|target| match target {
-        None => !web,
+        None => !web || known,
         Some(row) if row["in_web_content"] != true => true,
-        Some(row) => {
-            listed(site_of(read, row))
-                || (focus && has(row, FIELDS) && listed(page.and_then(https_origin).as_deref()))
-        }
+        Some(row) => listed(site_of(read, row)) || (press && browses(row)),
     })
 }
 
@@ -1127,26 +1163,77 @@ mod tests {
         let unread = json!({"role": "AXButton", "in_web_content": true, "walk_order": 2});
         let page = json!({"elements": [&shop, &other, &frame, &address, &unread], "observations": []});
         let native = json!({"elements": [{"role": "AXButton", "label": "OK"}]});
-        let listed = Some("https://shop.example/cart?step=2");
-        let allowed = |targets: &[Option<&Value>], page_url: Option<&str>, focus: bool| {
-            site_allowed(&page, targets, page_url, &sites, focus)
+        let allowed = |targets: &[Option<&Value>]| site_allowed(&page, targets, &sites, false);
+        assert!(allowed(&[Some(&shop)]));
+        assert!(!allowed(&[Some(&other)]));
+        assert!(!allowed(&[Some(&frame)]));
+        assert!(allowed(&[Some(&address)]));
+        assert!(!allowed(&[Some(&unread)]));
+        assert!(!allowed(&[None]));
+        assert!(!allowed(&[Some(&shop), Some(&other)]));
+        assert!(allowed(&[Some(&shop), Some(&address)]));
+        assert!(site_allowed(&native, &[None], &sites, false));
+        assert!(site_allowed(&page, &[Some(&json!({"in_web_content": true, "web_origin": "HTTPS://SHOP.EXAMPLE"}))], &sites, false));
+        assert!(!site_allowed(&page, &[Some(&shop)], &[], false));
+    }
+
+    #[test]
+    fn a_site_that_is_not_listed_can_be_looked_at_but_not_filled_in() {
+        let sites = ["https://shop.example".to_owned()];
+        let other = |role: &str, label: &str| {
+            json!({"role": role, "label": label, "in_web_content": true, "web_origin": "https://other.example", "walk_order": 1})
         };
-        assert!(allowed(&[Some(&shop)], None, false));
-        assert!(!allowed(&[Some(&other)], listed, false));
-        assert!(!allowed(&[Some(&other)], listed, true));
-        assert!(!allowed(&[Some(&frame)], listed, false));
-        assert!(allowed(&[Some(&frame)], listed, true));
-        assert!(!allowed(&[Some(&frame)], Some("https://other.example/"), true));
-        assert!(!allowed(&[Some(&frame)], Some("http://shop.example/"), true));
-        assert!(!allowed(&[Some(&frame)], None, true));
-        assert!(allowed(&[Some(&address)], None, false));
-        assert!(!allowed(&[Some(&unread)], listed, false));
-        assert!(!allowed(&[None], listed, false));
-        assert!(!allowed(&[Some(&shop), Some(&other)], listed, false));
-        assert!(allowed(&[Some(&shop), Some(&address)], None, false));
-        assert!(site_allowed(&native, &[None], None, &sites, false));
-        assert!(site_allowed(&page, &[Some(&json!({"in_web_content": true, "web_origin": "HTTPS://SHOP.EXAMPLE"}))], None, &sites, false));
-        assert!(!site_allowed(&page, &[Some(&shop)], None, &[], false));
+        let press = |row: &Value| site_allowed(&page(&[row.clone()]), &[Some(row)], &sites, true);
+        assert!(press(&other("AXLink", "Opening hours")));
+        assert!(press(&other("AXButton", "Next")));
+        assert!(press(&other("AXTextField", "Search")));
+        for label in ["Submit", "Confirm", "Pay now", "Send", "Delete", "Accept all", "Save", "提交", "Complete booking", "Log out", "Sign out of all devices", "Unsubscribe", "Choose File", "Upload", "退出登录", ""] {
+            assert!(!press(&other("AXButton", label)), "{label}");
+        }
+        for role in ["AXCheckBox", "AXRadioButton", "AXPopUpButton", "AXSlider", "AXIncrementor", "AXComboBox", "AXMenuButton"] {
+            assert!(!press(&other(role, "I agree to the terms")), "{role}");
+        }
+        assert!(!press(&other("AXImage", "")), "an icon without a name");
+        assert!(press(&other("AXGroup", "")) && press(&other("AXTextField", "")));
+        let unread = json!({"role": "AXButton", "label": "Next", "in_web_content": true, "walk_order": 1});
+        assert!(!press(&unread), "a frame without an origin");
+        for role in ["AXComboBox", "AXPopUpButton", "AXSlider", "AXRadioButton"] {
+            let row = other(role, "State");
+            let shown = json!({"elements": [row]});
+            assert!(!arrow_browses(&shown, Some(&row), true), "{role}");
+            assert!(!arrow_browses(&shown, None, true), "{role} may have the focus");
+        }
+        let link = other("AXLink", "Next");
+        let shown = json!({"elements": [link]});
+        assert!(arrow_browses(&shown, None, true) && arrow_browses(&shown, Some(&link), false));
+        assert!(!arrow_browses(&shown, None, false), "a partial read");
+        let field = other("AXTextField", "Name");
+        assert!(!site_allowed(&page(&[field.clone()]), &[Some(&field)], &sites, false));
+        let split = [Some(&field), None];
+        assert!(!site_allowed(&page(&[field.clone()]), &split, &sites, true));
+    }
+
+    #[test]
+    fn an_unknown_focus_is_fine_only_when_every_page_in_the_window_is_listed() {
+        let sites = ["https://shop.example".to_owned()];
+        let area = |at: u64, origin: Option<&str>| {
+            json!({"role": "AXWebArea", "in_web_content": true, "web_origin": origin, "walk_order": at})
+        };
+        let typed = |rows: &[Value]| site_allowed(&page(rows), &[None], &sites, false);
+        let shop = area(1, Some("https://shop.example"));
+        assert!(typed(&[shop.clone()]));
+        assert!(!typed(&[shop.clone(), area(2, Some("https://ads.example"))]));
+        assert!(!typed(&[shop.clone(), area(2, None)]));
+        let field = |origin: Option<&str>| {
+            json!({"role": "AXTextField", "in_web_content": true, "web_origin": origin, "walk_order": 2})
+        };
+        assert!(typed(&[shop.clone(), field(Some("https://shop.example"))]));
+        assert!(!typed(&[shop.clone(), field(Some("https://pay.example"))]));
+        assert!(!typed(&[shop.clone(), field(None)]));
+        let text = json!({"role": "AXStaticText", "in_web_content": true, "walk_order": 2});
+        let read = json!({"elements": [shop], "observations": [text]});
+        assert!(site_allowed(&read, &[None], &sites, false));
+        assert!(!typed(&[json!({"role": "AXButton", "in_web_content": true, "walk_order": 1})]));
     }
 
     #[test]
@@ -1178,13 +1265,13 @@ mod tests {
             button(13, 12, None),
         ]});
         let allowed = |at: usize| {
-            site_allowed(&read, &[Some(&read["elements"][at - 1])], None, &sites, false)
+            site_allowed(&read, &[Some(&read["elements"][at - 1])], &sites, false)
         };
         assert!(allowed(3), "an extension frame in a listed page");
         assert!(allowed(13), "an extension frame inside another");
         assert!(!allowed(5), "a frame the page made itself");
         assert!(!allowed(8), "an extension frame in an unlisted frame");
         assert!(!allowed(10), "an extension page with no page around it");
-        assert!(!site_allowed(&read, &[Some(&read["elements"][2])], None, &[], false));
+        assert!(!site_allowed(&read, &[Some(&read["elements"][2])], &[], false));
     }
 }

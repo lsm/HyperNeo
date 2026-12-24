@@ -38,7 +38,8 @@ A starting card that lists apps gets one more choice:
 | Confirm an email address or phone number | the worker decides | a card, which can cover up to five |
 | Pay | one card | one card |
 | Delete, send a message to someone, change an account, accept terms on their own | a card | a card |
-| Use a site the starting card does not list | a card | today's rules |
+| Look around a site the starting card does not list | no card | no card |
+| Type into or submit a page on such a site | a card | today's rules |
 
 In Whole task the worker, not a word list, decides what an ordinary button does. It has read
 the pages and knows whether "Confirm" only opens the next one. The host steps in where a wrong
@@ -289,8 +290,17 @@ not affected.
 - A browser extension's frame, such as a password manager's popup inside the page, has no origin of
   its own. Only the browser can give a frame an extension address, so the frame around it counts.
   Any extension the human installed is treated alike.
-- Anything but a listed origin, or an origin that cannot be read, returns
-  `site_not_approved`.
+- Any site may be looked at: arrow keys, Tab, Escape, page keys, and a click on a control whose
+  name does not submit or commit. A checkbox, radio button, dropdown, combo box, menu button
+  or slider holds a value, so a click or arrow key on one counts as filling in. Signing out,
+  unsubscribing, uploading and a button without a name do too. The
+  danger is a page that talks the worker into giving something away, and that takes filling in or
+  submitting. Those, and any click in a frame whose
+  origin cannot be read, need a listed origin and otherwise return `site_not_approved`.
+- macOS often does not say which control has focus in a background window. Typed text then goes
+  when every page, frame and control in the window is listed, and an arrow key also when the whole window
+  was read and holds no control it could change. Otherwise it returns `focus_unknown`, and the
+  worker names the field.
 - A payment card names its own origin, so it also allows that one press on an unlisted site. It
   does not add the site to the task.
 - A card form often sits in a payment company's frame, and 1Password needs the field focused.
