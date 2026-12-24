@@ -160,7 +160,8 @@ describe('chooseLine', () => {
 });
 
 describe('validatePackPreference', () => {
-  const declares = (kind: 'routes' | 'lineRules' | 'holdRules'): NeoPack => ({
+  type Kind = 'routes' | 'lineRules' | 'holdRules' | 'effortPolicy';
+  const declares = (kind: Kind): NeoPack => ({
     ...pack('model-routing'),
     preferences: {
       value: {
@@ -173,7 +174,25 @@ describe('validatePackPreference', () => {
       },
     },
   });
-  test.each<[string, 'routes' | 'lineRules' | 'holdRules', unknown, boolean]>([
+  test.each<[string, Kind, unknown, boolean]>([
+    [
+      'an effort policy',
+      'effortPolicy',
+      { default: 'medium', raise: true, never: ['max', 'ultra'] },
+      true,
+    ],
+    [
+      'an effort policy that excludes its own default',
+      'effortPolicy',
+      { default: 'high', raise: false, never: ['high'] },
+      false,
+    ],
+    [
+      'an effort policy with an unknown level',
+      'effortPolicy',
+      { default: 'huge', raise: true, never: [] },
+      false,
+    ],
     [
       'routes for a kind and a repo',
       'routes',

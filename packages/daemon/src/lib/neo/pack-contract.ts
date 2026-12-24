@@ -171,7 +171,8 @@ export interface NeoPackPreferenceDeclaration {
     | { kind: 'routes' }
     | { kind: 'modelTiers' }
     | { kind: 'lineRules' }
-    | { kind: 'holdRules' };
+    | { kind: 'holdRules' }
+    | { kind: 'effortPolicy' };
   default: unknown;
   ask: string;
   askWhen?: { key: string; equals: unknown };

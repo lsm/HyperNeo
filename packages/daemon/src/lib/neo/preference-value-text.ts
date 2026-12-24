@@ -1,6 +1,7 @@
 import type { ModelTier } from '@hyperneo/shared/usage-routing';
 import { type NeoLine, type NeoPackPreferenceDeclaration, THIS_MACHINE } from './pack-contract.ts';
 import type {
+  PreferenceEffortPolicy,
   PreferenceHoldRule,
   PreferenceLineRule,
   PreferenceRoute,
@@ -95,6 +96,24 @@ function holdRuleText({ reason, line, action, afterMinutes }: PreferenceHoldRule
   return `${then} when ${line ? lineText(line, words) : 'a line'} ${HELD[reason].en}`;
 }
 
+function effortPolicyText(
+  { default: level, raise, never }: PreferenceEffortPolicy,
+  { zh, mark }: Words
+) {
+  const excluded = never.length ? never.map(mark).join(zh ? '、' : ', ') : '';
+  if (zh)
+    return [
+      `从 ${mark(level)} 开始`,
+      raise ? '难或高风险的工作可以调高' : '不调高',
+      ...(excluded ? [`不用 ${excluded}`] : []),
+    ].join('，');
+  return [
+    `start at ${mark(level)}`,
+    raise ? 'raise for clearly hard or high-stakes work' : 'never raise',
+    ...(excluded ? [`never use ${excluded}`] : []),
+  ].join(', ');
+}
+
 const entries = <T>(value: unknown, text: (entry: T, words: Words) => string, words: Words) =>
   (value as T[]).map((entry) => text(entry, words)).join(words.zh ? '；' : '; ') || list([], words);
 
@@ -120,6 +139,8 @@ export function preferenceValueText(
       return entries(value, lineRuleText, words);
     case 'holdRules':
       return entries(value, holdRuleText, words);
+    case 'effortPolicy':
+      return effortPolicyText(value as PreferenceEffortPolicy, words);
     case 'globs':
     case 'repositories':
       return list(value as string[], words);
