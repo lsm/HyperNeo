@@ -13,6 +13,7 @@ import {
   type DevProxyController,
   type DevProxyOptions,
 } from './dev-proxy';
+import { createDaemonWorktreeBase, removeDaemonWorktrees } from './daemon-worktrees.ts';
 
 export interface DaemonServerOptions {
   port?: number;
@@ -249,6 +250,10 @@ async function spawnDaemonServer(options: DaemonServerOptions = {}): Promise<Dae
   const serverPath = path.join(__dirname, 'standalone-server.ts');
   const dataDir = mkdtempSync(path.join(tmpdir(), 'daemon-auth-'));
 
+  const worktreeBase = createDaemonWorktreeBase(
+    customEnv.TEST_WORKTREE_BASE_DIR ?? process.env.TEST_WORKTREE_BASE_DIR
+  );
+
   const daemonEnv: Record<string, string> = {
     ...process.env,
     ...customEnv,
@@ -258,6 +263,7 @@ async function spawnDaemonServer(options: DaemonServerOptions = {}): Promise<Dae
     ANTHROPIC_AUTH_TOKEN: shouldUseDevProxy ? '' : process.env.ANTHROPIC_AUTH_TOKEN,
     CLAUDE_CODE_OAUTH_TOKEN: shouldUseDevProxy ? '' : process.env.CLAUDE_CODE_OAUTH_TOKEN,
     HYPERNEO_DATA_DIR: dataDir,
+    TEST_WORKTREE_BASE_DIR: worktreeBase,
     PORT: userPort.toString(),
     NODE_ENV: 'test',
   };
@@ -361,6 +367,7 @@ async function spawnDaemonServer(options: DaemonServerOptions = {}): Promise<Dae
         }
         daemonProcess.once('exit', () => resolve());
       });
+      removeDaemonWorktrees(worktreeBase);
       await devProxyLease.release();
       rmSync(dataDir, { recursive: true, force: true });
     },
@@ -392,6 +399,7 @@ async function createInProcessDaemonServer(
   const devProxyLease = await acquireDevProxyLease(shouldUseDevProxy, devProxyOptions);
   const devProxy = devProxyLease.controller;
 
+  const originalWorktreeBase = process.env.TEST_WORKTREE_BASE_DIR;
   const originalCustomEnv: Record<string, string | undefined> = {};
   for (const key of Object.keys(customEnv)) {
     originalCustomEnv[key] = process.env[key];
@@ -417,9 +425,8 @@ async function createInProcessDaemonServer(
     mkdirSync(workspace, { recursive: true });
   }
 
-  if (!process.env.TEST_WORKTREE_BASE_DIR) {
-    process.env.TEST_WORKTREE_BASE_DIR = `/tmp/daemon-worktrees-${Date.now()}`;
-  }
+  const worktreeBase = createDaemonWorktreeBase(process.env.TEST_WORKTREE_BASE_DIR);
+  process.env.TEST_WORKTREE_BASE_DIR = worktreeBase;
 
   process.env.HYPERNEO_WORKSPACE_PATH = workspace;
   const config = getConfig();
@@ -514,6 +521,13 @@ async function createInProcessDaemonServer(
         if (!isExternalWorkspace) {
           rmSync(workspace, { recursive: true, force: true });
         }
+      }
+
+      removeDaemonWorktrees(worktreeBase);
+      if (originalWorktreeBase === undefined) {
+        delete process.env.TEST_WORKTREE_BASE_DIR;
+      } else {
+        process.env.TEST_WORKTREE_BASE_DIR = originalWorktreeBase;
       }
 
       await devProxyLease.release();
