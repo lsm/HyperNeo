@@ -90,7 +90,8 @@ With each click, key press or code entry, the worker states the effect it expect
 cancelling an order as `delete`. Action cards state it too, through their kind, from today's kinds. The worker judges from the pages it has
 seen: whether it is signed in, whether a payment method was given, what the page asks and what
 comes next. Anything but `continue` needs a card of that kind. If it cannot tell, it asks. The
-audit record keeps the stated effect and the label, so a wrong judgement can be found.
+audit record keeps the session, the stated effect and the card the host asked for, so a wrong
+judgement can be traced to its call. It leaves out the label, which is page text and can hold a key.
 
 In Whole task the host accepts `continue` unless one of its own checks below says otherwise. In
 Step by step the statement does not save a card. An input without a statement, as from an older
@@ -403,7 +404,8 @@ and the pressing.
   page helper that charges, such as an "Apply coupon" that also places the order, is caught only by
   the worker. This is accepted: a card at every coupon or quantity button brings back the repeated
   cards. The
-  audit record keeps the label and stated effect so such a miss can be found.
+  audit record keeps the session, stated effect and card kind but not the label, which can hold a
+  key, so finding such a miss also needs the worker's session.
 - A shop can show one payee or amount and charge another. The card shows what the page shows.
 - A payment method chosen inside a frame the read cannot see can change after approval without
   being noticed. The card says when the method was not shown.
