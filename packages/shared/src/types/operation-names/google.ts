@@ -1,3 +1,5 @@
+export const GOOGLE_CONNECT_LINK = 'hyperneo://connect/google';
+
 export const GOOGLE_OPERATION_NAMES = [
   'calendar.list',
   'gmail.draft',

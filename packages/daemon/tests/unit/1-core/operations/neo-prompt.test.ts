@@ -34,6 +34,11 @@ describe('root Neo system prompt', () => {
     expect(neoToolDescription('work.find')).toContain(guidance);
     expect(neoToolDescription('work.start')).toContain(guidance);
   });
+  test('hands the human a Google sign-in link instead of sending a worker', () => {
+    expect(neoPrompt([])).toContain(
+      'do not send a worker. Reply with connectLink from google.accounts'
+    );
+  });
   test('never points Neo at a [message id: …] line the intake no longer writes', () => {
     for (const text of [
       neoPrompt([]),

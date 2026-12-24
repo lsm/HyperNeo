@@ -3,7 +3,10 @@ import { vi } from 'vitest';
 import { createTestDb } from '../../../helpers/database.ts';
 import { DatabaseCredentialStore } from '../../../../src/lib/credentials/credential-store.ts';
 import { createGoogleConnectionOperations } from '../../../../src/lib/connections/operations.ts';
-import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
+import {
+  createOperationRegistry,
+  type OperationCaller,
+} from '../../../../src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import type { startGoogleLogin } from '../../../../src/lib/connections/google-login.ts';
 import { ConnectionVault } from '../../../../src/lib/connections/vault.ts';
@@ -14,6 +17,7 @@ let db: Awaited<ReturnType<typeof createTestDb>>;
 let store: DatabaseCredentialStore;
 let attempts: Array<ReturnType<typeof Promise.withResolvers<Outcome>>>;
 let registry: ReturnType<typeof createOperationRegistry>;
+let started: { client: object; callbackPort?: number }[];
 let pauseStart: {
   entered: ReturnType<typeof Promise.withResolvers<void>>;
   release: ReturnType<typeof Promise.withResolvers<void>>;
@@ -35,11 +39,13 @@ beforeEach(async () => {
   db = await createTestDb();
   store = new DatabaseCredentialStore(db.getDatabase(), 'synthetic-key');
   attempts = [];
+  started = [];
   pauseStart = null;
   registry = createOperationRegistry(
     createGoogleConnectionOperations(() => db.getDatabase(), {
       createStore: () => store,
-      startLogin: async () => {
+      startLogin: async (used, options) => {
+        started.push({ client: used, callbackPort: options?.callbackPort });
         if (pauseStart) {
           const pause = pauseStart;
           pauseStart = null;
@@ -54,6 +60,11 @@ beforeEach(async () => {
           cancel: () => {
             attempt.resolve({ ok: false, reason: 'cancelled' });
             return true;
+          },
+          redeem: async ({ state }) => {
+            if (state !== 'synthetic-state') return null;
+            attempt.resolve(success);
+            return success;
           },
         };
       },
@@ -313,4 +324,95 @@ test('storage warnings are visible but extra secret fields cannot cross the stat
     storage: { backend: 'keychain-fallback', warning: 'Synthetic degraded storage' },
   });
   expect(JSON.stringify(response)).not.toContain('must-not-cross-status');
+});
+
+test('a second account reuses the saved client and needs no client details', async () => {
+  const start = await call('connections.google.connect', client);
+  attempts[0].resolve(success);
+  const first = await settle(start.loginId);
+  const next = await call('connections.google.connect', {});
+  expect(started[1].client).toEqual(client);
+  attempts[1].resolve({ ...success, accountId: 'subject-2', email: 'two@example.test' });
+  const second = await settle(next.loginId);
+  expect(second.state).toBe('complete');
+  expect(second.connectionId).not.toBe(first.connectionId);
+});
+
+test('connect asks for client details once every saved account is disconnected', async () => {
+  const start = await call('connections.google.connect', client);
+  attempts[0].resolve(success);
+  const first = await settle(start.loginId);
+  await call('connections.google.disconnect', { connectionId: first.connectionId });
+  expect(await call('connections.google.connect', {})).toMatchObject({
+    state: 'failed',
+    reason: 'client_not_configured',
+  });
+});
+
+test('a phone hands its callback back and receives the stored connection', async () => {
+  const { loginId } = await call('connections.google.connect', { ...client, callbackPort: 45678 });
+  expect(started[0].callbackPort).toBe(45678);
+  const complete = (input: object) => call('connections.google.complete', { loginId, ...input });
+  expect(await complete({ code: 'synthetic-code', state: 'wrong' })).toMatchObject({
+    state: 'failed',
+    reason: 'callback_refused',
+  });
+  expect((await status(loginId)).state).toBe('pending');
+  const done = await complete({ code: 'synthetic-code', state: 'synthetic-state' });
+  expect(done).toMatchObject({ state: 'complete', connectionId: expect.any(String) });
+  expect(JSON.stringify(done)).not.toContain('synthetic-access');
+  expect(await complete({ code: 'synthetic-code', state: 'synthetic-state' })).toMatchObject(done);
+});
+
+test('closing the phone sign-in ends that login and an old login cannot be completed', async () => {
+  const old = await call('connections.google.connect', { ...client, callbackPort: 45678 });
+  const { loginId } = await call('connections.google.connect', { ...client, callbackPort: 45679 });
+  expect(
+    await call('connections.google.complete', { loginId: old.loginId, cancelled: true })
+  ).toMatchObject({ state: 'missing' });
+  expect(await call('connections.google.complete', { loginId, cancelled: true })).toMatchObject({
+    state: 'failed',
+    reason: 'cancelled',
+  });
+});
+
+const remote = { source: 'rpc' as const, principal: 'local', clientId: 'client-1' };
+
+test.each([
+  ['a paired phone', { ...remote, device: { deviceId: 'device-1', kind: 'human' } }, true],
+  ['an agent device', { ...remote, device: { deviceId: 'device-1', kind: 'agent' } }, false],
+  ['a relay device', { ...remote, device: { deviceId: 'device-1', kind: 'relay' } }, false],
+  ['an unpaired client', remote, false],
+  ['an agent session', { source: 'mcp', sessionId: 's', role: 'neo' }, false],
+] as [string, OperationCaller, boolean][])(
+  '%s signing in to Google',
+  async (_who, caller, allowed) => {
+    for (const [name, input] of [
+      ['connections.google.connect', { ...client, callbackPort: 45678 }],
+      ['connections.google.complete', { loginId: 'unknown', code: 'c', state: 's' }],
+    ] as const) {
+      const outcome = await invokeOperation(registry, name, input, caller);
+      expect(outcome.kind).toBe(allowed ? 'completed' : 'failed');
+      if (outcome.kind === 'failed') expect(outcome.code).toBe('forbidden');
+    }
+  }
+);
+
+test('completing a login that is being replaced reports it cancelled, not pending', async () => {
+  const old = await call('connections.google.connect', { ...client, callbackPort: 45678 });
+  const pause = {
+    entered: Promise.withResolvers<void>(),
+    release: Promise.withResolvers<void>(),
+  };
+  pauseStart = pause;
+  const replacing = call('connections.google.connect', { ...client, callbackPort: 45679 });
+  await pause.entered.promise;
+  const completing = call('connections.google.complete', {
+    loginId: old.loginId,
+    cancelled: true,
+  });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  pause.release.resolve();
+  expect(await completing).toMatchObject({ state: 'failed', reason: 'cancelled' });
+  expect((await replacing).state).toBe('pending');
 });

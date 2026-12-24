@@ -28,6 +28,7 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     beginCommit: () => void
   ) => Promise<Success | FailedLogin>;
   timeoutMs?: number;
+  callbackPort?: number;
   serve?: typeof createHttpWsServer;
   signal?: AbortSignal;
 }) {
@@ -51,7 +52,7 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     clearTimeout(timer);
     options.signal?.removeEventListener('abort', cancel);
     controller.abort();
-    server.stop(false);
+    server?.stop(false);
     ipv6?.stop(false);
     complete(outcome);
   };
@@ -64,6 +65,26 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     controller.signal.throwIfAborted();
     committing = true;
     clearTimeout(timer);
+  };
+  const redeem = async (input: { code: string; state: string }) => {
+    if (input.state !== state) return null;
+    if (settled || used) return result;
+    used = true;
+    try {
+      finish(
+        await options.exchange(
+          input.code,
+          verifier,
+          redirectUri,
+          nonce,
+          controller.signal,
+          beginCommit
+        )
+      );
+    } catch {
+      finish({ ok: false, reason: 'login_failed' });
+    }
+    return result;
   };
   const answer = (status: number) =>
     new Response(
@@ -103,32 +124,17 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
       }
       const codes = url.searchParams.getAll('code');
       if (codes.length !== 1 || !codes[0] || codes[0].length > 4096) return answer(400);
-      used = true;
-      try {
-        const outcome = await options.exchange(
-          codes[0],
-          verifier,
-          redirectUri,
-          nonce,
-          controller.signal,
-          beginCommit
-        );
-        if (settled) return answer(400);
-        finish(outcome);
-        return answer(outcome.ok ? 200 : 400);
-      } catch {
-        finish({ ok: false, reason: 'login_failed' });
-        return answer(400);
-      }
+      const outcome = await redeem({ code: codes[0], state });
+      return answer(outcome?.ok ? 200 : 400);
     },
   };
-  const server = await serve(serverOptions);
-  if (server.port === 8399) {
+  const server = options.callbackPort ? undefined : await serve(serverOptions);
+  if (server?.port === 8399) {
     server.stop(true);
     throw new Error('Reserved callback port');
   }
-  redirectUri = options.redirect(server.port);
-  if (new URL(redirectUri).hostname === 'localhost') {
+  redirectUri = options.redirect(server?.port ?? options.callbackPort!);
+  if (server && new URL(redirectUri).hostname === 'localhost') {
     try {
       ipv6 = await serve({ ...serverOptions, hostname: '::1', port: server.port });
     } catch (error) {
@@ -147,7 +153,7 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
       controller.signal
     );
     controller.signal.throwIfAborted();
-    return { authorizeUrl: url.toString(), result, cancel };
+    return { authorizeUrl: url.toString(), result, cancel, redeem };
   } catch (error) {
     finish({ ok: false, reason: 'login_failed' });
     throw error;

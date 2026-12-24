@@ -123,6 +123,7 @@ async function invoke(
 test('eligible sessions discover account ids without credential or subject data', async () => {
   const result = await invoke('google.accounts', {});
   expect(result.connections.map((row: { id: string }) => row.id)).toEqual(['one', 'two']);
+  expect(result.connectLink).toBe('hyperneo://connect/google');
   expect(JSON.stringify(result)).not.toContain('subject-one');
   expect(JSON.stringify(result)).not.toContain('synthetic-access');
 });
