@@ -1,0 +1,22 @@
+{
+  "imports": [
+    "packages/daemon/src/app.ts",
+    "packages/daemon/src/lib/agent/task-notification-requery.ts",
+    "packages/daemon/src/lib/internal-event-bus.ts"
+  ],
+  "tables": [
+    "packages/daemon/src/storage/message-search.ts",
+    "packages/daemon/src/storage/repositories/daemon-inventory-repository.ts",
+    "packages/daemon/src/storage/repositories/sdk-message-repository.ts",
+    "packages/daemon/src/storage/repositories/session-initial-tool-selection.ts",
+    "packages/daemon/src/storage/repositories/session-repository.ts",
+    "packages/daemon/src/storage/repositories/session-tool-preference-read.ts",
+    "packages/daemon/src/storage/repositories/session-tool-selection-migration.ts",
+    "packages/daemon/src/storage/repositories/space-workflow-definition-version-repository.ts",
+    "packages/daemon/src/storage/repositories/tool-default-transition.ts",
+    "packages/daemon/src/storage/repositories/tool-preference-commit.ts",
+    "packages/daemon/src/storage/schema/m265-workflow-run-blocked-retries.ts",
+    "packages/daemon/src/storage/schema/m566-thinking-levels.ts",
+    "packages/daemon/src/storage/work-turn-page.ts"
+  ]
+}

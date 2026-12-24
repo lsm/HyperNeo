@@ -134,6 +134,7 @@ jobs:
         run: |
           bun run check:db-main-thread
           bun run check:get-database
+          bun run check:space-use
           bun run check:pipeline-ratchet
 
   # ============================================
