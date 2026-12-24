@@ -11,7 +11,7 @@ import {
   PR_READY_VALIDATED_IDENTITY_HOOK_ID,
   type HookActionMeta,
   type HookActionOutcome,
-} from '../../../../src/lib/hooks/hook-engine';
+} from '../../../../../space/src/hooks/hook-engine';
 import { workflowHookAddressing } from '../../../../../space/src/workflows/hook-matching';
 import { HookExecutor } from '../../../../src/lib/hooks/hook-executor';
 import type {
@@ -2613,8 +2613,8 @@ describe('hook method coverage', () => {
       .sort();
 
     expect(wrapping).toEqual([
-      'daemon/src/lib/hooks/hook-binding.ts',
-      'daemon/src/lib/hooks/hook-engine.ts',
+      'space/src/hooks/hook-binding.ts',
+      'space/src/hooks/hook-engine.ts',
       'space/src/messaging/node-send-message.ts',
     ]);
     const sendMessage = readFileSync(

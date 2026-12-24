@@ -14,7 +14,7 @@ import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus.ts';
-import { QUEUED_RETRYABLE_ACTION_STATE_KEY } from '../../../../src/lib/hooks/hook-engine.ts';
+import { QUEUED_RETRYABLE_ACTION_STATE_KEY } from '../../../../../space/src/hooks/hook-engine.ts';
 
 type RequestHandler = (data: unknown) => Promise<unknown>;
 

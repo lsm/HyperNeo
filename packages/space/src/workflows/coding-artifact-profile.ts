@@ -2,7 +2,7 @@ import { WorkflowHookStateRepository } from '../../../daemon/src/storage/reposit
 import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { WorkflowArtifactProfile } from './artifact-profile.ts';
-import { PR_READY_VALIDATED_IDENTITY_HOOK_ID } from '../../../daemon/src/lib/hooks/hook-engine.ts';
+import { PR_READY_VALIDATED_IDENTITY_HOOK_ID } from '../hooks/hook-engine.ts';
 
 const log = new Logger('coding-artifact-profile');
 
