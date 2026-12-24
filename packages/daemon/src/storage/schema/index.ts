@@ -16,7 +16,11 @@ import { createNeoTables } from './neo.ts';
 import { createNeoPublicationTable } from './m288-neo-publications.ts';
 import { createNeoConversationAskTable } from './m289-neo-conversation-asks.ts';
 import { createSessionIncarnationTable } from './m290-session-incarnations.ts';
-import { backfillSessionCounters, createSessionCounters } from './session-counters.ts';
+import {
+  backfillSessionCounters,
+  createSessionCounters,
+  humanSessionColumnsPredicate,
+} from './session-counters.ts';
 import { createTaskMessageRows } from './task-message-rows.ts';
 import { SDK_MESSAGE_COLUMN_TYPES } from '../sdk-message-columns.ts';
 import { createSdkMessageFilterIndexes } from './sdk-message-filter-indexes.ts';
@@ -526,7 +530,7 @@ export function createTables(db: BunDatabase): void {
   createGitHubSessionTables(db);
   createExtensionTables(db);
   createSessionCounters(db);
-  backfillSessionCounters(db);
+  backfillSessionCounters(db, humanSessionColumnsPredicate(''));
   createTaskMessageRows(db);
   runMigration419(db);
 
