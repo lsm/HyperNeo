@@ -511,6 +511,33 @@ fn site_of<'a>(read: &'a Value, row: &'a Value) -> Option<&'a str> {
     None
 }
 
+/// What a whole-task call may fill in or submit: every address on the domain of a site the human
+/// listed, and the one origin an approved payment names.
+#[derive(Debug, Default)]
+pub(super) struct Sites {
+    pub(super) listed: Vec<String>,
+    pub(super) paid: Option<String>,
+}
+
+impl Sites {
+    fn cover(&self, origin: &str) -> bool {
+        let domain = domain(origin);
+        self.paid.iter().chain(&self.listed).any(|site| site.eq_ignore_ascii_case(origin))
+            || (domain.is_some() && self.listed.iter().any(|site| self::domain(site) == domain))
+    }
+}
+
+/// The domain one owner registered, and the port. Hosts under a suffix that many owners share,
+/// such as github.io, have separate domains; an IP address or a private name has none.
+fn domain(origin: &str) -> Option<(String, Option<u16>)> {
+    let url = url::Url::parse(origin).ok().filter(|url| url.scheme() == "https")?;
+    let Some(url::Host::Domain(host)) = url.host() else {
+        return None;
+    };
+    let domain = psl::domain(host.as_bytes()).filter(|domain| domain.suffix().is_known())?;
+    Some((String::from_utf8(domain.as_bytes().to_vec()).ok()?, url.port()))
+}
+
 /// Whole task: whether an input may act on what it targets. The site is the origin of the web
 /// area that holds the target, so a frame counts as its own site. The browser's own controls and
 /// a window without web content have none. Any site may be looked at; only a listed one may be
@@ -519,12 +546,10 @@ fn site_of<'a>(read: &'a Value, row: &'a Value) -> Option<&'a str> {
 pub(super) fn site_allowed(
     read: &Value,
     targets: &[Option<&Value>],
-    sites: &[String],
+    sites: &Sites,
     press: bool,
 ) -> bool {
-    let listed = |origin: Option<&str>| {
-        origin.is_some_and(|origin| sites.iter().any(|site| site.eq_ignore_ascii_case(origin)))
-    };
+    let listed = |origin: Option<&str>| origin.is_some_and(|origin| sites.cover(origin));
     let rows = rows(read);
     let web = rows.iter().any(|row| row["in_web_content"] == true);
     let mut areas = rows.iter().filter(|row| row["role"] == "AXWebArea").peekable();
@@ -1150,9 +1175,33 @@ mod tests {
         assert_eq!(serde_json::from_value::<Effect>(json!("continue")).unwrap(), Effect::Continue);
     }
 
+    fn listed(site: &str) -> Sites {
+        Sites { listed: vec![site.to_owned()], paid: None }
+    }
+
+    #[test]
+    fn a_listed_site_covers_its_domain_and_a_payment_only_its_origin() {
+        let cover = |site: &str, origin: &str| listed(site).cover(origin);
+        assert!(cover("https://accounts.google.com", "https://myaccount.google.com"));
+        assert!(cover("https://www.shop.co.uk", "https://SHOP.co.uk"));
+        assert!(!cover("https://google.com", "https://google.com.evil.net"));
+        assert!(!cover("https://google.com", "https://notgoogle.com"));
+        assert!(!cover("https://google.com", "http://google.com"));
+        assert!(!cover("https://google.com", "https://google.com:8443"));
+        assert!(!cover("https://a.co.uk", "https://b.co.uk"));
+        assert!(!cover("https://alice.github.io", "https://bob.github.io"));
+        assert!(!cover("https://10.0.0.1", "https://9.0.0.1"));
+        assert!(!cover("https://one.corp", "https://two.one.corp"));
+        assert!(cover("https://10.0.0.1", "https://10.0.0.1"));
+        assert!(cover("https://one.corp", "https://one.corp"));
+        let paid = Sites { listed: vec![], paid: Some("https://pay.google.com".into()) };
+        assert!(paid.cover("https://pay.google.com"));
+        assert!(!paid.cover("https://google.com"));
+    }
+
     #[test]
     fn whole_task_acts_only_on_a_listed_site_and_its_own_controls() {
-        let sites = ["https://shop.example".to_owned()];
+        let sites = listed("https://shop.example");
         let row = |role: &str, origin: Option<&str>| {
             json!({"role": role, "in_web_content": origin.is_some(), "web_origin": origin, "walk_order": 1})
         };
@@ -1174,12 +1223,12 @@ mod tests {
         assert!(allowed(&[Some(&shop), Some(&address)]));
         assert!(site_allowed(&native, &[None], &sites, false));
         assert!(site_allowed(&page, &[Some(&json!({"in_web_content": true, "web_origin": "HTTPS://SHOP.EXAMPLE"}))], &sites, false));
-        assert!(!site_allowed(&page, &[Some(&shop)], &[], false));
+        assert!(!site_allowed(&page, &[Some(&shop)], &Sites::default(), false));
     }
 
     #[test]
     fn a_site_that_is_not_listed_can_be_looked_at_but_not_filled_in() {
-        let sites = ["https://shop.example".to_owned()];
+        let sites = listed("https://shop.example");
         let other = |role: &str, label: &str| {
             json!({"role": role, "label": label, "in_web_content": true, "web_origin": "https://other.example", "walk_order": 1})
         };
@@ -1215,7 +1264,7 @@ mod tests {
 
     #[test]
     fn an_unknown_focus_is_fine_only_when_every_page_in_the_window_is_listed() {
-        let sites = ["https://shop.example".to_owned()];
+        let sites = listed("https://shop.example");
         let area = |at: u64, origin: Option<&str>| {
             json!({"role": "AXWebArea", "in_web_content": true, "web_origin": origin, "walk_order": at})
         };
@@ -1238,7 +1287,7 @@ mod tests {
 
     #[test]
     fn an_extension_popup_counts_as_the_page_that_shows_it() {
-        let sites = ["https://shop.example".to_owned()];
+        let sites = listed("https://shop.example");
         let area = |at: u64, parent: Option<u64>, url: &str, origin: Option<&str>| {
             json!({"role": "AXWebArea", "element_index": at, "parent_index": parent, "walk_order": at,
                 "in_web_content": true, "url": url, "web_origin": origin})
@@ -1272,6 +1321,6 @@ mod tests {
         assert!(!allowed(5), "a frame the page made itself");
         assert!(!allowed(8), "an extension frame in an unlisted frame");
         assert!(!allowed(10), "an extension page with no page around it");
-        assert!(!site_allowed(&read, &[Some(&read["elements"][2])], &[], false));
+        assert!(!site_allowed(&read, &[Some(&read["elements"][2])], &Sites::default(), false));
     }
 }

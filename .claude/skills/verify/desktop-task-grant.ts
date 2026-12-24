@@ -57,6 +57,8 @@ writeFileSync(
       row(2, 'AXButton', 'Continue', 'https://other.example', { x: 500, y: 300, w: 100, h: 20 }),
       row(3, 'AXTextField', 'Card number', 'https://pay.example', { x: 200, y: 400, w: 500, h: 30 }, { focused: true }),
       row(9, 'AXButton', 'Submit', 'https://other.example', { x: 500, y: 340, w: 100, h: 20 }),
+      row(10, 'AXButton', 'Submit', 'https://account.example.org', { x: 500, y: 380, w: 100, h: 20 }),
+      row(11, 'AXButton', 'Submit', 'https://bob.github.io', { x: 500, y: 420, w: 100, h: 20 }),
       { ...frame(8, 0, 'https://example.org/'), web_origin: 'https://example.org' },
       frame(4, 8, 'moz-extension://0f1e/menu.html'),
       popup(5, 4, { x: 200, y: 460, w: 200, h: 30 }),
@@ -88,6 +90,9 @@ async function act(
 await act('a button on the listed site', 'click', { element_token: 's00000001:1' }, taskGrant, true);
 await act('an ordinary button on another site', 'click', { element_token: 's00000001:2' }, taskGrant, true);
 await act('a submit on another site', 'click', { element_token: 's00000001:9' }, taskGrant, false);
+await act('a submit on a subdomain of the listed site', 'click', { element_token: 's00000001:10' }, taskGrant, true);
+const shared = { 'com.apple.finder': ['https://alice.github.io'] };
+await act('a submit on another owner of a shared suffix', 'click', { element_token: 's00000001:11' }, shared, false);
 await act('a focus in the payment frame', 'click', { x: 500, y: 720, action: 'focus' }, taskGrant, true);
 const elsewhere = { 'com.apple.finder': ['https://elsewhere.example'] };
 await act('a focus on an unlisted page', 'click', { x: 500, y: 720, action: 'focus' }, elsewhere, true);
@@ -194,5 +199,6 @@ async function pay(name: string, origin: string, expected: boolean) {
   else refused++;
 }
 await pay('an approved payment on its own unlisted site', 'https://example.org', true);
+await pay('an approved payment on a subdomain', 'https://pay.example.org', false);
 await pay('an approved payment on a third site', 'https://pay.example', false);
 console.log(`sent=${sent} refused=${refused}`);

@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{arrow_browses, gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
+    commitment::{arrow_browses, gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode, Sites},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -672,7 +672,7 @@ pub(super) async fn site(
     channel: &mut Channel,
     tool: &str,
     args: &Value,
-    sites: &[String],
+    sites: &Sites,
     frame: Option<Frame>,
     by: Instant,
 ) -> Result<(), &'static str> {

@@ -24,18 +24,22 @@ unknown focus an arrow key is sent only when the whole page was read and holds n
 A focus on that field, which sends no click, is sent on any page. When no control has focus, typed text is sent if every frame and
 control is listed and returns `focus_unknown` if one is not. A click in the extension's popup is sent because the
 listed page shows it; the same popup in a frame the page made itself is refused. Without `taskGrant` the "Submit" is
-sent, as step by step. An approved payment card adds only the origin of the page
-it was approved on: its press there is sent, and a press on a third origin is
-refused.
+sent, as step by step. A listed site covers its domain: "Submit" on a
+subdomain is sent, and one on another owner's `github.io` host is refused. An approved payment
+card adds only the origin of the page it was approved on: its press there is sent, and a press on
+a subdomain or a third origin is refused.
 
-Expect exit zero, `sent=7 refused=14` (clicks sent, inputs refused) and
-`driver_clicks=7`.
+Expect exit zero, `sent=8 refused=16` (clicks sent, inputs refused) and
+`driver_clicks=8`.
 
 Run the same proof on `dev` from before this change: the host lists no
 `taskGrant` feature, so the script stops before the first input.
 
 On `dev` from before any site could be looked at, the script stops at the
 ordinary button on another site.
+
+On `dev` from before a site covered its domain, the script stops at the
+submit on a subdomain.
 
 On `dev` from before extension popups were allowed, the script stops at the
 extension's popup, which is refused as `site_not_approved`.

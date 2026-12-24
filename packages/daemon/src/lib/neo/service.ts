@@ -1669,7 +1669,7 @@ export class NeoService {
             const guidance = question.action
               ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card shows the action for the human to approve.`
               : question.site
-                ? `Desktop site request on todo ${staged.id}: add ${question.site.site} to ${question.site.app}.\nUse neo.question.ask with kind relay. Only the human's button on the card adds the site; do not answer the worker yourself.`
+                ? `Desktop site request on todo ${staged.id}: add ${question.site.site} to ${question.site.app}.\nUse neo.question.ask with kind relay and say that yes covers every address on that domain. Only the human's button on the card adds the site; do not answer the worker yourself.`
                 : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`;
             hold(reportId, { type: 'todo', id: staged.id }, [guidance, prepared].join('\n\n'));
           }

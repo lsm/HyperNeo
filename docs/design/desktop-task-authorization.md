@@ -244,7 +244,7 @@ is added.
 
 - `sites`: exact HTTPS origins, on browser entries only, in the form the `step` plan already
   uses. `neo.matter.propose` takes them as `desktopSites` and the card shows them.
-  Subdomains and other ports are separate origins.
+  With Whole task each covers its whole domain, as described below.
 - `inputs: 'task'`: written when the human chooses Whole task.
 - `paymentSeen: true`: written by the daemon, in both modes, as described above.
 
@@ -301,7 +301,12 @@ not affected.
   when every page, frame and control in the window is listed, and an arrow key also when the whole window
   was read and holds no control it could change. Otherwise it returns `focus_unknown`, and the
   worker names the field.
-- A payment card names its own origin, so it also allows that one press on an unlisted site. It
+- A listed site covers every HTTPS address on its registrable domain and port, read from the public
+  suffix list, because one job on one site moves between its subdomains. Hosts under a shared
+  suffix, such as `github.io`, have separate owners and stay separate. An IP address or a private
+  name covers only itself. The card says so. The cost is that pages other people write on the same
+  domain, such as a public form on `docs.google.com`, are covered too.
+- A payment card names its own origin and covers no other, so it also allows that one press on an unlisted site. It
   does not add the site to the task.
 - A card form often sits in a payment company's frame, and 1Password needs the field focused.
   The worker may focus a text field there through the accessibility focus attribute, which
