@@ -248,7 +248,8 @@ describe('rewriteSessionFileForProviderSwitch', () => {
 
   const replacementSize = () => {
     const name = readdirSync(dirname(file)).find((entry) => entry.endsWith('.tmp'));
-    return name ? statSync(join(dirname(file), name)).size : 0;
+    if (!name) return 0;
+    return statSync(join(dirname(file), name), { throwIfNoEntry: false })?.size ?? 0;
   };
   const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
 
