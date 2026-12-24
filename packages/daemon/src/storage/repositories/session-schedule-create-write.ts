@@ -65,15 +65,11 @@ export class SessionScheduleCreator {
   }
 
   create(input: NewSessionSchedule, now: number): SessionSchedule {
-    return this.createWithStatus(input, now).schedule;
-  }
-
-  createWithStatus(input: NewSessionSchedule, now: number) {
     const schedules = new SessionScheduleRepository(this.db, this.changes);
     const existing = schedules.getBySource(input.sourceKind, input.sourceId);
-    if (existing) return { created: false, schedule: existing };
+    if (existing) return existing;
     const nextRunAt = requireNextRun(input.cadence, now, input.sourceKind);
-    return this.enqueue(schedules, input, nextRunAt, now);
+    return this.enqueue(schedules, input, nextRunAt, now).schedule;
   }
 
   private enqueue(
@@ -121,5 +117,5 @@ export const sessionScheduleCreateWrites = defineRepositoryOp(
   'session.schedule.create.write',
   'write',
   SessionScheduleCreator,
-  ['create', 'createWithStatus', 'direct'] as const
+  ['create', 'direct'] as const
 );

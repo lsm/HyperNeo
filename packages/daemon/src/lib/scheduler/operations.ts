@@ -11,7 +11,6 @@ import type {
   SessionScheduleRun,
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
-import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
 import type { WorkAdaptersResultSchema } from '../drivers/work-operations.ts';
 import { invokeOperation } from '../operations/invoke.ts';
@@ -71,7 +70,6 @@ const CreateReminder = z
   })
   .strict();
 
-const SelfCreate = Create.pick({ cadence: true, note: true });
 const List = z.object({ target: WorkRefSchema.optional(), scope: z.literal('owner').optional() });
 const ById = z.object({ scheduleId: z.string().min(1) });
 const EndReminder = ById.extend({
@@ -102,7 +100,6 @@ const Listed = z.object({
   ok: z.literal(true),
   schedules: z.array(ScheduleShape.extend({ sourceLabel: z.string().nullable() })),
 });
-const SelfListResult = z.union([ListFailure, Listed]);
 const ListResult = z.union([ListFailure, Listed.extend({ scope: z.literal('owner').optional() })]);
 
 const RunsResult = z.union([
@@ -148,39 +145,6 @@ function canAccessSchedule(caller: OperationCaller, { reminder, owner, current }
   return owner
     ? owner === current && canReadOwner(caller, owner)
     : !reminder || isLocalUser(caller);
-}
-
-export function requireSelfWakeCadence(
-  cadence: SessionSchedule['cadence']
-): Gate<SessionSchedule['cadence']> {
-  const valid = requireValidCadence(cadence);
-  if ('reason' in valid) return fail(valid.reason);
-  return cadence.kind !== 'cron' || cadence.cron.trim().split(/\s+/).length === 5
-    ? valid
-    : fail('invalid_cadence: a self-wake cron has exactly five fields, at most once a minute.');
-}
-
-const CODEX_DESKTOP_SENDER = 'codex-desktop:';
-
-export function selfWakeTarget(sessionId: string): SessionSchedule['target'] {
-  return sessionId.startsWith(CODEX_DESKTOP_SENDER) &&
-    sessionId.length > CODEX_DESKTOP_SENDER.length
-    ? { adapter: 'codex-desktop', id: sessionId.slice(CODEX_DESKTOP_SENDER.length) }
-    : { adapter: 'hyperneo', id: sessionId };
-}
-
-export function requireOwnSelfWake(
-  schedule: SessionSchedule | null,
-  caller: OperationCaller
-): Gate<SessionSchedule> {
-  const own = caller.sessionId ? selfWakeTarget(caller.sessionId) : null;
-  return schedule?.sourceKind === 'self_wake' &&
-    own &&
-    !schedule.target.daemon &&
-    schedule.target.adapter === own.adapter &&
-    schedule.target.id === own.id
-    ? { value: schedule }
-    : fail('not_found: no such schedule.');
 }
 
 export function requireScheduleStatus(
@@ -392,24 +356,21 @@ export function createSessionScheduleOperations(
       'outcome'
     )
     .endAsync('outcome');
-  const deleteSchedule = (pipeline: PipelineAPI) =>
-    pipeline
-      .pipe(
-        async (schedule: SessionSchedule) =>
-          (await gatewayFor(scheduler.db).call(
-            sessionScheduleRunWrites,
-            'remove',
-            schedule.id,
-            schedule.pendingJobId
-          ))
-            ? { ok: true as const, schedule }
-            : BUSY,
-        'outcome',
-        'outcome'
-      )
-      .endAsync('outcome');
-
-  const remove = deleteSchedule(byId(superpipe({})('schedule.session.delete'), null));
+  const remove = byId(superpipe({})('schedule.session.delete'), null)
+    .pipe(
+      async (schedule: SessionSchedule) =>
+        (await gatewayFor(scheduler.db).call(
+          sessionScheduleRunWrites,
+          'remove',
+          schedule.id,
+          schedule.pendingJobId
+        ))
+          ? { ok: true as const, schedule }
+          : BUSY,
+      'outcome',
+      'outcome'
+    )
+    .endAsync('outcome');
 
   const refreshReminder = fail('changed: refresh the reminder before ending it.');
   const endReminder = byId(superpipe({})('schedule.reminder.end'), null)
@@ -471,97 +432,10 @@ export function createSessionScheduleOperations(
     )
     .endAsync('outcome');
 
-  const admitSelfWakeCaller = async (caller: OperationCaller): Promise<Gate<OperationCaller>> =>
-    caller.sessionId &&
-    (await gatewayFor(scheduler.db).call(
-      workStartedSessionReads,
-      'trustedWorker',
-      selfWakeTarget(caller.sessionId)
-    ))
-      ? { value: caller }
-      : fail('forbidden: only a worker HyperNeo started schedules its own wake.');
-  const self = (pipeline: ReturnType<SuperPipeFactory>) =>
-    (pipeline as PipelineAPI)
-      .input(['input', 'caller'])
-      .pipe(admitSelfWakeCaller, 'caller', 'result:outcome');
-  const selfCreate = self(superpipe({})('schedule.self.create'))
-    .pipe(
-      (input: z.infer<typeof SelfCreate>) => requireSelfWakeCadence(input.cadence),
-      'input',
-      'result:outcome'
-    )
-    .pipe(
-      (input: z.infer<typeof SelfCreate>, caller: OperationCaller) =>
-        gatewayFor(scheduler.db).call(
-          sessionScheduleCreateWrites,
-          'createWithStatus',
-          {
-            target: selfWakeTarget(caller.sessionId as string),
-            sourceKind: 'self_wake',
-            sourceId: caller.sessionId as string,
-            note: input.note,
-            cadence: input.cadence,
-            createdBySession: caller.sessionId as string,
-          },
-          Date.now()
-        ),
-      ['input', 'caller'],
-      'receipt'
-    )
-    .pipe(
-      ({ created, schedule }: { created: boolean; schedule: SessionSchedule }) =>
-        created
-          ? { ok: true as const, schedule }
-          : fail('exists: this session already has a self-wake schedule; delete it first.').reason,
-      'receipt',
-      'outcome'
-    )
-    .endAsync('outcome');
-
-  const selfList = self(superpipe({})('schedule.self.list'))
-    .pipe(
-      async (caller: OperationCaller): Promise<SessionScheduleListResult> => ({
-        ok: true as const,
-        schedules: (
-          await gatewayFor(scheduler.db).call(
-            sessionScheduleProgressReads,
-            'selfWakes',
-            selfWakeTarget(caller.sessionId as string)
-          )
-        ).map((schedule) => ({
-          ...schedule,
-          sourceLabel: schedule.note,
-        })),
-      }),
-      'caller',
-      'outcome'
-    )
-    .endAsync('outcome');
-
-  const selfDelete = deleteSchedule(
-    self(superpipe({})('schedule.self.delete')).pipe(
-      async (input: z.infer<typeof ById>, caller: OperationCaller) =>
-        requireOwnSelfWake(
-          await gatewayFor(scheduler.db).call(
-            sessionScheduleProgressReads,
-            'get',
-            input.scheduleId
-          ),
-          caller
-        ),
-      ['input', 'caller'],
-      'result:outcome'
-    )
-  );
-
   type Run = (input: unknown, caller: OperationCaller) => unknown;
   const policy = (safetyClass: 'read' | 'mutate' | 'destructive') => ({
     safetyClass,
     roles: ['neo' as const],
-  });
-  const selfPolicy = (safetyClass: 'read' | 'mutate' | 'destructive') => ({
-    safetyClass,
-    roles: ['universal_read' as const],
   });
   return [
     defineOperation({
@@ -583,35 +457,6 @@ export function createSessionScheduleOperations(
       policy: policy('mutate'),
       execute: async (input, caller) =>
         (createReminder as Run)(input, caller) as z.infer<typeof SavedReminder>,
-    }),
-    defineOperation({
-      name: 'schedule.self.create',
-      description:
-        'Schedule your own wake-ups. Workers HyperNeo started only (HyperNeo sessions and Codex Desktop threads); the target is always your session, and a session has at most one. Cadence every (everyMs, at least 60000), cron (five fields, timezone) or once (at, a future epoch-ms time). Each due time sends you the note while you are idle; a due time while you are busy is skipped. Limited to 1500 runs a day. Delete it with schedule.self.delete when the task no longer needs it.',
-      inputSchema: SelfCreate,
-      resultSchema: ScheduleResult,
-      policy: selfPolicy('mutate'),
-      execute: async (input, caller) =>
-        (selfCreate as Run)(input, caller) as z.infer<typeof ScheduleResult>,
-    }),
-    defineOperation({
-      name: 'schedule.self.list',
-      description: "List your session's self-wake schedule.",
-      inputSchema: z.object({}),
-      resultSchema: SelfListResult,
-      policy: selfPolicy('read'),
-      execute: async (input, caller) =>
-        (selfList as Run)(input, caller) as z.infer<typeof SelfListResult>,
-    }),
-    defineOperation({
-      name: 'schedule.self.delete',
-      description:
-        'Delete your self-wake schedule to stop waking, or before creating one with a new cadence.',
-      inputSchema: ById,
-      resultSchema: ScheduleResult,
-      policy: selfPolicy('destructive'),
-      execute: async (input, caller) =>
-        (selfDelete as Run)(input, caller) as z.infer<typeof ScheduleResult>,
     }),
     defineOperation({
       name: 'schedule.session.create',

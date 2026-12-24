@@ -62,10 +62,10 @@ the human's decision.
 ## `blue_pill(note)`
 
 One operation, `context.self.handoff { note }`, exposed to desktop workers as the MCP tool
-`blue_pill` through the same name map as the self-wake tools (`DESKTOP_SELF_WAKE_TOOLS` in
+`blue_pill` through the name map (`DESKTOP_OPERATION_TOOLS` in
 [`worker-profile.ts`](../../packages/daemon/src/lib/desktop/worker-profile.ts) and the
 desktop branch of [`mcp-server.ts`](../../packages/daemon/src/lib/operations/mcp-server.ts)).
-The caller must be a started local HyperNeo worker, as for `schedule.self.*`; the tool
+The caller must be a started local HyperNeo worker; the tool
 always acts on the caller. It saves the note (1–4,000 characters) as `pendingHandoff` in
 the session's existing `metadata` JSON before it returns "Saved. End your turn now; you will continue in a fresh context."
 
@@ -94,7 +94,7 @@ a new job; the session id and todo binding stay as they are.
 
 `startFreshContext` keeps the HyperNeo session id and rotates only the SDK conversation,
 recording the old one in `pastSdkSessionIds` and carrying the cost baseline forward. The
-`work_started_sessions` row, the todo's worker binding, the worktree, self-wake schedules
+`work_started_sessions` row, the todo's worker binding, the worktree
 and the chat stay the same; the resume message shows as a divider in the chat.
 
 ## Out of scope

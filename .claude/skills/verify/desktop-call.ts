@@ -49,7 +49,7 @@ const ordinaryReport = 'The ordinary worker sent its milestone.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
-const modelTools = ['report', 'blue_pill', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const modelTools = ['report', 'blue_pill', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
 const ordinaryPrefix = 'mcp__hyperneo-operations__';
 const ordinaryCalls = [
   { name: 'operations_list', input: { query: 'message.send' } },

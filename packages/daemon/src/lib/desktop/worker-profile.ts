@@ -20,9 +20,6 @@ export function isLocalDesktopStart(target: {
 export const DESKTOP_MCP_SERVER_NAME = 'desktop';
 export const DESKTOP_OPERATION_TOOLS = {
   blue_pill: 'context.self.handoff',
-  schedule_self_create: 'schedule.self.create',
-  schedule_self_list: 'schedule.self.list',
-  schedule_self_delete: 'schedule.self.delete',
 } as const;
 export const DESKTOP_WORKER_TOOLS = [
   'report',
