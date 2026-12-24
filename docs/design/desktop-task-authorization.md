@@ -298,7 +298,7 @@ not affected.
   submitting. Those, and any click in a frame whose
   origin cannot be read, need a listed origin and otherwise return `site_not_approved`.
 - macOS often does not say which control has focus in a background window. Typed text then goes
-  when every page and frame in the window is listed, and an arrow key also when the whole window
+  when every page, frame and control in the window is listed, and an arrow key also when the whole window
   was read and holds no control it could change. Otherwise it returns `focus_unknown`, and the
   worker names the field.
 - A payment card names its own origin, so it also allows that one press on an unlisted site. It

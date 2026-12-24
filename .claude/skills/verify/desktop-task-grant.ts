@@ -118,7 +118,7 @@ writeFileSync(
 await act('a dropdown on another site', 'click', { element_token: 's00000001:1' }, taskGrant, false);
 await act('an arrow key on that dropdown', 'press_key', { key: 'down' }, taskGrant, false);
 await act('Tab away from it', 'press_key', { key: 'tab' }, taskGrant, true);
-const unlisted = (role: string, focused: boolean, partial = false, label = 'State') =>
+const unlisted = (role: string, focused: boolean, partial = false, label = 'State', area = 'https://other.example') =>
   writeFileSync(
     join(workDir, 'site-page'),
     JSON.stringify({
@@ -126,7 +126,7 @@ const unlisted = (role: string, focused: boolean, partial = false, label = 'Stat
       observations: [],
       truncated: partial,
       elements: [
-        row(1, 'AXWebArea', '', 'https://other.example', { x: 0, y: 0, w: 800, h: 600 }),
+        row(1, 'AXWebArea', '', area, { x: 0, y: 0, w: 800, h: 600 }),
         row(2, role, label, 'https://other.example', choice, { focused }),
       ],
     })
@@ -148,6 +148,8 @@ unfocused('https://example.org');
 await act('typing with an unknown focus, all listed', 'type_text', { text: 'hello' }, taskGrant, true);
 unfocused('https://example.org', 'https://ads.example');
 await act('typing with an unknown focus, one unlisted', 'type_text', { text: 'hello' }, taskGrant, false, 'focus_unknown');
+unlisted('AXTextField', false, false, 'Card number', 'https://example.org');
+await act('typing with an unknown focus, one unlisted field', 'type_text', { text: 'hello' }, taskGrant, false, 'focus_unknown');
 
 const facts = {
   address: 'https://example.org?form=1#details',

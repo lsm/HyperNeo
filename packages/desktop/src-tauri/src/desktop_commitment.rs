@@ -514,7 +514,8 @@ fn site_of<'a>(read: &'a Value, row: &'a Value) -> Option<&'a str> {
 /// Whole task: whether an input may act on what it targets. The site is the origin of the web
 /// area that holds the target, so a frame counts as its own site. The browser's own controls and
 /// a window without web content have none. Any site may be looked at; only a listed one may be
-/// filled in or submitted. An unknown target needs every page listed.
+/// filled in or submitted. An unknown target needs every page and
+/// every control in one listed; a text row, which takes no input, carries no origin.
 pub(super) fn site_allowed(
     read: &Value,
     targets: &[Option<&Value>],
@@ -527,7 +528,10 @@ pub(super) fn site_allowed(
     let rows = rows(read);
     let web = rows.iter().any(|row| row["in_web_content"] == true);
     let mut areas = rows.iter().filter(|row| row["role"] == "AXWebArea").peekable();
-    let known = areas.peek().is_some() && areas.all(|area| listed(site_of(read, area)));
+    let mut controls = read["elements"].as_array().into_iter().flatten();
+    let known = areas.peek().is_some()
+        && areas.all(|area| listed(site_of(read, area)))
+        && controls.all(|row| row["in_web_content"] != true || listed(site_of(read, row)));
     targets.iter().all(|target| match target {
         None => !web || known,
         Some(row) if row["in_web_content"] != true => true,
@@ -1219,7 +1223,16 @@ mod tests {
         let shop = area(1, Some("https://shop.example"));
         assert!(typed(&[shop.clone()]));
         assert!(!typed(&[shop.clone(), area(2, Some("https://ads.example"))]));
-        assert!(!typed(&[shop, area(2, None)]));
+        assert!(!typed(&[shop.clone(), area(2, None)]));
+        let field = |origin: Option<&str>| {
+            json!({"role": "AXTextField", "in_web_content": true, "web_origin": origin, "walk_order": 2})
+        };
+        assert!(typed(&[shop.clone(), field(Some("https://shop.example"))]));
+        assert!(!typed(&[shop.clone(), field(Some("https://pay.example"))]));
+        assert!(!typed(&[shop.clone(), field(None)]));
+        let text = json!({"role": "AXStaticText", "in_web_content": true, "walk_order": 2});
+        let read = json!({"elements": [shop], "observations": [text]});
+        assert!(site_allowed(&read, &[None], &sites, false));
         assert!(!typed(&[json!({"role": "AXButton", "in_web_content": true, "walk_order": 1})]));
     }
 
