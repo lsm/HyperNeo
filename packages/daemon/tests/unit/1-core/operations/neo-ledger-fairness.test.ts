@@ -19,8 +19,8 @@ const response = (repo: string) => ({
 });
 async function using(run: (ledger: CodingPrLedgerRepository) => Promise<void>) {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   createCodingPackTables(db);
   try {
     await run(new CodingPrLedgerRepository(db));

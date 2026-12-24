@@ -24,8 +24,8 @@ if (phase === 'seed') {
   const db = new Database(join(run, 'data/daemon.db'));
   try {
     runMigrations(db, () => {});
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     for (const [id, title, provider] of [[root, 'Synthetic Neo', 'anthropic'], [ref.id, 'Review worker', 'glm']])
       db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,'2026-10-23T00:00:00Z','2026-10-23T00:00:00Z','active',?,'{}')`)
         .run(id, title, join(run, 'workspace'), JSON.stringify({ provider, queryMode: 'manual' }));

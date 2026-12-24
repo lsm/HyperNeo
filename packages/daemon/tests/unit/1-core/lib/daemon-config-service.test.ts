@@ -1,14 +1,13 @@
 import { describe, expect, test } from 'bun:test';
 import { createTables } from '../../../../src/storage/schema/index.ts';
-import { runMigration222 } from '../../../../src/storage/schema/m222-daemon-config.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 
 function createDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
-  runMigration222(db);
+  createTables(db);
   return db;
 }
-describe('migration 222 — daemon_config table', () => {
+describe('daemon_config table', () => {
   test('creates a single-row table enforced by CHECK', () => {
     const db = createDb();
     db.exec(`INSERT INTO daemon_config (id, config_json, updated_at) VALUES (1, '{}', 1)`);
@@ -20,8 +19,8 @@ describe('migration 222 — daemon_config table', () => {
 
   test('is idempotent', () => {
     const db = new BunDatabase(':memory:');
-    runMigration222(db);
-    runMigration222(db);
+    createTables(db);
+    createTables(db);
     const row = db
       .prepare(
         `SELECT COUNT(*) AS n FROM sqlite_master WHERE type = 'table' AND name = 'daemon_config'`

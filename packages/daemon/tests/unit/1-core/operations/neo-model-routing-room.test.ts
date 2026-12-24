@@ -43,8 +43,8 @@ describe('neo.model.rank', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
   });
 
   afterEach(() => db.close());

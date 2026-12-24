@@ -21,8 +21,8 @@ test('project save admits one revision and notifies only durable committed state
   const path = join(folder, 'synthetic.db');
   const writer = new Database(path);
   writer.exec('PRAGMA journal_mode=WAL');
-  createTables(writer);
   runMigrations(writer, () => {});
+  createTables(writer);
   const observer = new Database(path, { readonly: true });
   const main = new Database(':memory:');
   const gateway = new DbGateway(':memory:', writer);

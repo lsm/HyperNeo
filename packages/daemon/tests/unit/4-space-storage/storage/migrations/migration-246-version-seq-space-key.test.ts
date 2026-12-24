@@ -1,7 +1,9 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration225 } from '../../../../../src/storage/schema/m225-space-agent-templates.ts';
-import { runMigration226 } from '../../../../../src/storage/schema/m226-space-agent-templates-version.ts';
-import { runMigration227 } from '../../../../../src/storage/schema/m227-space-agent-template-version-seq.ts';
+import { createSpaceAgentTemplatesTable } from '../../../../../../space/src/storage/schema/space-agent-templates.ts';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../../../helpers/space-agent-template-tables.ts';
 import { runMigration238 } from '../../../../../src/storage/schema/m238-space-agent-template-labels.ts';
 import { runMigration243 } from '../../../../../../space/src/storage/schema/m243-space-agent-template-space-key.ts';
 import { runMigration246 } from '../../../../../../space/src/storage/schema/m246-template-version-seq-space-key.ts';
@@ -9,9 +11,9 @@ import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compa
 
 function migratedDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
-  runMigration225(db);
-  runMigration226(db);
-  runMigration227(db);
+  createSpaceAgentTemplatesTable(db);
+  addSpaceAgentTemplateVersion(db);
+  createSpaceAgentTemplateVersionSeq(db);
   runMigration238(db);
   return db;
 }

@@ -115,8 +115,8 @@ describe('coding pull request reminders through the Neo queue', () => {
 
   function open() {
     db = new Database(join(dir, 'daemon.db'));
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     gateway = new DbGateway(':memory:', db);
     bindGateway(db, gateway);
     jobs = new JobQueueRepository(db);

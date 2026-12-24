@@ -23,8 +23,8 @@ describe('rankStart with the model judge', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     seen = [];
   });
   afterEach(() => db.close());

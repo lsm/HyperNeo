@@ -113,8 +113,8 @@ describe('syncWorkSessions', () => {
 describe('startWorkSessionSync', () => {
   test('syncs every adapter once at startup and leaves later runs to the todo sweep', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const handlers = new Map<string, JobHandler>();
     startWorkSessionSync(
       gatewayFor(db),
@@ -136,8 +136,8 @@ describe('startWorkSessionSync', () => {
 
   test('runs one sync per adapter a second after a verb, and syncs only that adapter', async () => {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const handlers = new Map<string, JobHandler>();
     const scanned: string[] = [];
     const scan = (id: string) =>
@@ -281,8 +281,8 @@ describe('saveSessions', () => {
 describe('workerName', () => {
   function database() {
     const db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.exec('PRAGMA foreign_keys = OFF');
     return db;
   }

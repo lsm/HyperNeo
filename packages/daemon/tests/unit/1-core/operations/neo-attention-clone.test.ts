@@ -111,8 +111,8 @@ describe('createNeoAttentionClone', () => {
     holds = createNeoMatterHolds();
     released = 0;
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     gateway = new DbGateway(':memory:', db);
     db.prepare(
       `INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata)

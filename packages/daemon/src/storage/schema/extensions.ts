@@ -15,6 +15,7 @@ export interface SchemaExtension {
   baseline?: { statements: readonly string[]; presentWhenTable: string };
   baselineEffect?(db: BunDatabase): void;
   migrations?: Readonly<Record<string, (db: BunDatabase) => void>>;
+  repair?(db: BunDatabase): void;
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
   workspaceSources?(db: BunDatabase): { path: string; label: string }[];
   githubTables?: ExtensionGitHubTables;
@@ -48,6 +49,10 @@ export function extensionMigration(key: string): ((db: BunDatabase) => void) | u
     if (migration) return migration;
   }
   return undefined;
+}
+
+export function runExtensionRepairs(db: BunDatabase): void {
+  for (const extension of schemaExtensions.values()) extension.repair?.(db);
 }
 
 export function extensionSessionSkillVetoes(

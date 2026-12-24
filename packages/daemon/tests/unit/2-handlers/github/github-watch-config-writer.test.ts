@@ -56,8 +56,8 @@ describe('watchRepo atomic config writer', () => {
   beforeEach(async () => {
     pollInterval = 0;
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.prepare(
       'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at)VALUES(?,?,?,?,1,1)'
     ).run(space, space, 'synthetic-validation-workspace', space);

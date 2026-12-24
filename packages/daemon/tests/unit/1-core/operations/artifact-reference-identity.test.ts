@@ -46,8 +46,8 @@ describe('artifact reference committed identity admission', () => {
     main = new Database(':memory:');
     worker = new Database(':memory:');
     runMigrations(main, () => {});
-    createTables(main);
     runMigrations(worker, () => {});
+    createTables(main);
     createTables(worker);
     gateway = new AdmissionGateway(':memory:', worker);
     bindGateway(main, gateway);

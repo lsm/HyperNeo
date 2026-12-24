@@ -47,8 +47,8 @@ describe('producer artifact references on todo evidence', () => {
   beforeEach(() => {
     db = new Database(':memory:');
     runMigrations(db, () => {});
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     const work = new NeoAskTodoRepository(db);
     work.openMatter({
       id: 'ask',

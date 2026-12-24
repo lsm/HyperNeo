@@ -61,8 +61,8 @@ describe('a merged project in a real store', () => {
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'neo-project-merge-wire-'));
     writer = new Sqlite(join(directory, 'fictional.db'));
-    createTables(writer);
     runMigrations(writer, () => {});
+    createTables(writer);
     const sessions = new SessionRepository(writer);
     const sdk = new SDKMessageRepository(writer as never);
     const jobs = new JobQueueRepository(writer);

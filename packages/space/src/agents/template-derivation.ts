@@ -6,7 +6,7 @@ import type {
   SpaceAgentAutonomyLevel,
   Thinking,
 } from '@hyperneo/shared';
-import { slugifyWithinLimit } from '../../../daemon/src/lib/agents/slug.ts';
+import { slugifyWithinLimit } from './slug.ts';
 
 export interface AgentTemplateDerivationSource {
   displayName: string;

@@ -15,8 +15,8 @@ function databases() {
   const main = new Database(':memory:'),
     writer = new Database(':memory:');
   for (const db of [main, writer]) {
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     createCodingPackTables(db, 0);
   }
   const gateway = new DbGateway(':memory:', writer);

@@ -19,8 +19,6 @@ import { MESSAGE_DELIVERY } from '../../../../src/lib/job-queue-constants';
 import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { runMigration182 } from '../../../../src/storage/schema/migrations';
-import { runMigration221 } from '../../../../src/storage/schema/m221-drop-message-delivery-active-turn-index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 
@@ -55,8 +53,6 @@ function setupRepo(): { db: Database; repo: JobQueueRepository } {
       send_status TEXT
     );
   `);
-  runMigration182(db as unknown as Parameters<typeof runMigration182>[0]);
-  runMigration221(db as unknown as Parameters<typeof runMigration221>[0]);
   return { db, repo: new JobQueueRepository(db as never) };
 }
 

@@ -1,7 +1,7 @@
-import { createEvolutionTables } from '../../../src/storage/schema/evolution';
+import { createEvolutionTables } from '../../../../space/src/storage/schema/evolution';
 import { SDK_MESSAGE_COLUMN_TYPES } from '../../../src/storage/sdk-message-columns';
 import { createSdkMessageFilterIndexes } from '../../../src/storage/schema/sdk-message-filter-indexes';
-import { createLongHorizonAgentTables } from '../../../src/storage/schema/long-horizon-agents';
+import { createLongHorizonAgentTables } from '../../../../space/src/storage/schema/long-horizon-agents';
 import { runMigration248 } from '../../../../space/src/storage/schema/m248-direct-task-execution';
 import { runMigration250 } from '../../../../space/src/storage/schema/m250-direct-stop-requests';
 import { runMigration251 } from '../../../../space/src/storage/schema/m251-direct-session-provenance';
@@ -22,7 +22,7 @@ import {
 } from '../../../../space/src/storage/schema/space-github';
 import { createTaskMessageRows } from '../../../src/storage/schema/task-message-rows';
 import { runMigration419 } from '../../../src/storage/schema/m419-task-message-body-triggers';
-import { createWorkflowEventSubscriptionTables } from '../../../src/storage/schema/workflow-event-subscriptions';
+import { createWorkflowEventSubscriptionTables } from '../../../../space/src/storage/schema/workflow-event-subscriptions';
 import type { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 
 export function createSpaceTables(db: BunDatabase): void {

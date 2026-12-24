@@ -25,7 +25,7 @@ import {
   type WorkspaceValidationIo,
 } from '../workspaces/validation-pipeline.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import { slugify, validateSlug } from '../../../daemon/src/lib/agents/slug.ts';
+import { slugify, validateSlug } from '../agents/slug.ts';
 import type { Space, CreateSpaceParams, UpdateSpaceParams } from '@hyperneo/shared';
 
 const execAsync = promisify(exec);

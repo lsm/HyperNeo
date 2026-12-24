@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { runMigrations } from '../../../../src/storage/schema/migrations.ts';
 import { SessionExternalEventStore } from '../../../../src/lib/external-events/session-external-event-store.ts';
@@ -16,6 +17,12 @@ describe('latestPrState', () => {
   test('a watched PR finds its latest state without scanning the GitHub event table', () => {
     const db = new Database(':memory:');
     try {
+      db.exec(
+        readFileSync(
+          new URL('./migrations/fixtures/schema-baseline/v0.41.0.sql', import.meta.url),
+          'utf8'
+        )
+      );
       seedPrHistory(db);
       runMigrations(db, () => {});
       expect(db.prepare('SELECT count(*) AS count FROM session_external_events').get()).toEqual({

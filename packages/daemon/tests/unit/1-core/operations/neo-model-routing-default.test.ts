@@ -21,8 +21,8 @@ describe('a coding start with no routes or rules saved', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
   });
 
   afterEach(() => db.close());
