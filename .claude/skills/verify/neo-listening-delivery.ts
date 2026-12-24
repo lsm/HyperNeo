@@ -5,6 +5,7 @@ import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/s
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { QueryOptionsBuilder } from '../../../packages/daemon/src/lib/agent/query-options-builder.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { handoffPromptToMailbox } from '../../../packages/daemon/src/lib/mailbox/handoff.ts';
 
 const run = resolve(process.argv.at(-1)!);
@@ -54,7 +55,7 @@ QueryOptionsBuilder.prototype.build = async function (...args) {
 };
 const app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db') }), disableWorktrees: true }, verbose: false });
 const hub = new MessageHub({ defaultSessionId: 'global' });
-const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false });
+const transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, createSocket: createLocalSocket, autoReconnect: false });
 hub.registerTransport(transport);
 const wait = async (label: string, ready: () => boolean) => {
   const deadline = Date.now() + 60000;
