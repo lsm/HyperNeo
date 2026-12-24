@@ -5,7 +5,7 @@ import { loadRuntimeSamplingProfiler } from './runtime-sampling-profiler.ts';
 import { EventLoopActivity, nameProcessStarts, observeLagGc } from './event-loop-activity.ts';
 import { emitStructuredLogEvent, subscribeToStructuredLogs } from './logger.ts';
 import type { MessageHub } from '@hyperneo/shared';
-import { SlowReplyTracker, type SlowReply } from './slow-reply-tracker.ts';
+import { requestName, SlowReplyTracker, type SlowReply } from './slow-reply-tracker.ts';
 import { collectSlowQueryTicks, takeSlowestQuery } from '../storage/sqlite-query-observability.ts';
 
 export const EVENT_LOOP_LAG_TICK_MS = 250;
@@ -188,12 +188,7 @@ export function rpcActivityName(
   message: { type?: string; method?: string; data?: unknown },
   direction: string
 ): string {
-  const operation = (message.data as { name?: unknown } | null | undefined)?.name;
-  return message.type === 'REQ' &&
-    message.method === 'operation.invoke' &&
-    typeof operation === 'string'
-    ? `rpc.${direction}:operation.invoke:${operation}`
-    : `rpc.${direction}:${message.method}`;
+  return `rpc.${direction}:${message.type === 'REQ' ? requestName(message) : message.method}`;
 }
 
 export function startDaemonLagDiagnostics(
