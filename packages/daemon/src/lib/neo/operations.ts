@@ -30,6 +30,7 @@ import {
   neoWakeReads,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
+import { neoHelperSaid } from '../../storage/repositories/neo-attention-round-read.ts';
 import { NeoWorkingSessionSchema } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder } from './project-mirror.ts';
@@ -107,7 +108,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
-import { createNeoHelperReportOperation, helperSentences } from './helper-report-operation.ts';
+import { createNeoHelperReportOperation } from './helper-report-operation.ts';
 import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
@@ -658,12 +659,9 @@ export function createNeoOperations(
   const database = service.db.getDatabase();
   const mutationGateway = gatewayFor(database);
   const helperRead = (matterId: string, caller: OperationCaller) =>
-    helperHolder(service.matterHolds, matterId, caller, () => {
-      const neoId = service.defaultSessionId();
-      return neoId
-        ? helperSentences(database, neoId, matterId, (id) => service.todos.getTodo(id)?.askId)
-        : [];
-    });
+    helperHolder(service.matterHolds, matterId, caller, () =>
+      service.runDbOp(neoHelperSaid, matterId)
+    );
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
     readNeoMessageStatuses((refs) => service.db.getNeoMessageStatusFactsAsync(refs), items);
   const conversationReader = new NeoConversationReader(database, messageStatuses);

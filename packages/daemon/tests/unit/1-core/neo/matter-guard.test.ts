@@ -232,13 +232,13 @@ describe('the matter lock on operations', () => {
     expect(holds.holder('login')?.by).toBe('helper');
   });
 
-  test('a read says since when the helper has the matter, but not to the helper itself', () => {
+  test('a read says since when the helper has the matter, but not to the helper itself', async () => {
     holds.give(HELPER, ['login']);
-    expect(helperHolder(holds, 'login', neo())).toEqual({
+    expect(await helperHolder(holds, 'login', neo())).toEqual({
       heldBy: 'The helper has had this since 2026-12-10T03:00:00.000Z.',
     });
-    expect(helperHolder(holds, 'login', helper())).toEqual({});
+    expect(await helperHolder(holds, 'login', helper())).toEqual({});
     holds.read('chart');
-    expect(helperHolder(holds, 'chart', neo())).toEqual({});
+    expect(await helperHolder(holds, 'chart', neo())).toEqual({});
   });
 });
