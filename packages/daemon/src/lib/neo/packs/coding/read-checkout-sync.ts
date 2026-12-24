@@ -7,7 +7,7 @@ import { z } from 'zod';
 import { workerRoot } from '../../../data-dir.ts';
 import { buildGitHubLookupEnv } from '../../../github/gh-lookup-helpers.ts';
 import { Logger } from '../../../logger.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import type { NeoAttentionEvent } from '../../attention/decide.ts';
 import { getNeoReadCheckoutPath } from './read-checkout-path.ts';
 
@@ -27,7 +27,7 @@ const exec = promisify(execFile);
 
 async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_000) {
   const windows = process.platform === 'win32';
-  const child = spawnProcess(args, {
+  const child = spawnInWorker(args, {
     cwd: path,
     detached: !windows,
     stdout: 'pipe',
@@ -37,7 +37,10 @@ async function runCheckoutCommand(path: string, args: string[], timeoutMs = 30_0
   let timedOut = false;
   const timer = setTimeout(() => {
     timedOut = true;
-    if (!child.pid) return;
+    if (!child.pid) {
+      child.kill('SIGKILL');
+      return;
+    }
     if (windows) {
       const taskkill = join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'taskkill.exe');
       void exec(taskkill, ['/pid', String(child.pid), '/t', '/f'], {
