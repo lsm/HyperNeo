@@ -5,7 +5,7 @@ import type { Database } from '../../../../src/storage/sqlite-compat.ts';
 describe('GitHubEventExtensionRepository tables', () => {
   let db: Database;
   let repo: GitHubEventExtensionRepository;
-  let registerTables: () => void;
+  let registerTables: (id?: string) => void;
 
   const copyTable = (from: string, to: string) => {
     const { sql } = db.prepare('SELECT sql FROM sqlite_schema WHERE name = ?').get(from) as {
@@ -40,9 +40,9 @@ describe('GitHubEventExtensionRepository tables', () => {
     copyTable('github_session_watched_repos', 'plugin_repos');
     copyTable('github_session_source_settings', 'plugin_settings');
     db.exec("CREATE TABLE plugin_owners (id TEXT); INSERT INTO plugin_owners VALUES ('team')");
-    registerTables = () =>
+    registerTables = (id = 'plugin') =>
       registerSchemaExtension({
-        id: 'plugin',
+        id,
         tables: () => {},
         githubTables: {
           watched: 'plugin_repos',
@@ -101,6 +101,16 @@ describe('GitHubEventExtensionRepository tables', () => {
       webhookConfiguredAt: 1,
     });
     expect(repo.listWatchedRepos().map((row) => row.webhookRemoteId)).toEqual([8, 8]);
+  });
+
+  test('refuses GitHub tables from a second extension, whose scopes it could not route', () => {
+    registerTables();
+    registerTables();
+    expect(() => registerTables('second')).toThrow(
+      'Extension "plugin" already registered the GitHub tables'
+    );
+    watch('team', 'shared');
+    expect(polled()).toEqual(['shared']);
   });
 
   test('leaves the tables of an extension that is turned off alone', async () => {

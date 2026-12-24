@@ -23,6 +23,10 @@ export interface SchemaExtension {
 const schemaExtensions = new Map<string, SchemaExtension>();
 
 export function registerSchemaExtension(extension: SchemaExtension): void {
+  const owner = [...schemaExtensions.values()].find((other) => other.githubTables);
+  if (extension.githubTables && owner && owner.id !== extension.id) {
+    throw new Error(`Extension "${owner.id}" already registered the GitHub tables`);
+  }
   schemaExtensions.set(extension.id, extension);
 }
 
