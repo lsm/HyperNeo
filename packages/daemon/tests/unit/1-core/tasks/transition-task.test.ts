@@ -5,7 +5,7 @@ import {
   transitionStandaloneTask,
   decidePersistedTaskTransition,
 } from '../../../../src/storage/tasks/transition-task';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { runDbOpOn, fixtureChanges } from '../../helpers/run-db-op';

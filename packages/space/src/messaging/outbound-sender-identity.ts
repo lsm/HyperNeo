@@ -3,7 +3,7 @@ import type {
   OperationCallerRole,
 } from '../../../daemon/src/lib/operations/registry.ts';
 import { normalizeReplyTargetHandle } from '../../../daemon/src/lib/messaging/agent-handle.ts';
-import type { AgentMessageLevel } from '../../../daemon/src/lib/messaging/envelope.ts';
+import type { AgentMessageLevel } from './envelope.ts';
 
 export const OUTBOUND_SENDER_REJECTION = 'sender_identity_unavailable' as const;
 

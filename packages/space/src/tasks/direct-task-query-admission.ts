@@ -13,7 +13,7 @@ import {
   type DirectTaskWorkerEvidence,
   type DirectTaskWorkerIdentity,
   type DirectTaskWorkerLookups,
-} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+} from './direct-task-worker-identity.ts';
 
 export interface DirectTaskQueryAdmissionInput {
   sessionId: string;

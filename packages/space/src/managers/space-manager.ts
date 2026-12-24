@@ -16,7 +16,7 @@ import {
   buildRegistrySnapshot,
   SpaceWorkspaceManager,
   WorkspaceRegistrationError,
-} from '../../../daemon/src/lib/workspaces/workspace-manager.ts';
+} from '../workspaces/workspace-manager.ts';
 import {
   checkWorkspaceRegistryGates,
   nodeWorkspaceValidationIo,

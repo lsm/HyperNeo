@@ -5,7 +5,7 @@ import {
   resolveSpaceMcpSessionPolicy,
   type SpaceMcpSessionRole,
   spaceWorkflowWorkerRequiredMcpServers,
-} from '../../../../src/lib/session-resolution/space-mcp-session-policy.ts';
+} from '../../../../../space/src/session-resolution/space-mcp-session-policy.ts';
 
 const now = Date.now();
 

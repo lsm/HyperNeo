@@ -4,7 +4,7 @@ import {
   createScheduleOperations,
   type ScheduleAuditEntry,
   type ScheduleOperationDependencies,
-} from '../../../../src/lib/schedule/operations';
+} from '../../../../../space/src/schedule/operations';
 import {
   createOperationRegistry,
   type OperationCaller,

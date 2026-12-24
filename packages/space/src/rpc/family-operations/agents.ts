@@ -5,8 +5,8 @@ import {
 } from '../../agents/agent-template-operations.ts';
 import type { CreateAgentDependencies } from '../../agents/create-agent-operation.ts';
 import { createInactivityOperations } from '../../agents/inactivity-operations.ts';
-import { reminderOccurrenceIsClaimed } from '../../../../daemon/src/lib/agents/reminder-delivery-registry.ts';
-import { resolveAgentSessionId } from '../../../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
+import { reminderOccurrenceIsClaimed } from '../../agents/reminder-delivery-registry.ts';
+import { resolveAgentSessionId } from '../../session-resolution/long-term-agent-session.ts';
 import { createAgentOperations } from '../../agents/operations.ts';
 import {
   publishSpaceAgentV2Mirror,

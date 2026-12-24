@@ -9,11 +9,11 @@ import {
   QueryOptionsBuilder,
   type QueryOptionsBuilderContext,
 } from '../../../../src/lib/agent/query-options-builder.ts';
-import { createCustomAgentInit } from '../../../../src/lib/agents/custom-agent.ts';
-import { buildCustomAgentTaskMessage } from '../../../../src/lib/agents/task-message.ts';
+import { createCustomAgentInit } from '../../../../../space/src/agents/custom-agent.ts';
+import { buildCustomAgentTaskMessage } from '../../../../../space/src/agents/task-message.ts';
 import { operationsCapabilityContribution } from '../../../../src/lib/operations/door-briefing.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
-import { buildAgentSessionConfig } from '../../../../src/lib/session-resolution/agent-session-config.ts';
+import { buildAgentSessionConfig } from '../../../../../space/src/session-resolution/agent-session-config.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import type { SettingsManager } from '../../../../src/lib/settings-manager.ts';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
@@ -37,7 +37,7 @@ import {
 } from '../../../../src/lib/mcp/built-in-servers.ts';
 import { AgentMemoryRepository } from '../../../../src/storage/repositories/agent-memory-repository.ts';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository.ts';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';

@@ -14,7 +14,7 @@ import type {
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import { decideGoalOwnershipMutationAdmission } from '../goals/ownership-gates.ts';
 import type { SpaceGoalService } from '../goals/service.ts';
-import { invokeOperationFromHandler } from '../../../daemon/src/lib/operations/handler-invoker.ts';
+import { invokeOperationFromHandler } from '../operations/handler-invoker.ts';
 import type { OperationRegistrySource } from '../../../daemon/src/lib/operations/registry.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 

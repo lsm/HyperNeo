@@ -15,10 +15,7 @@ import {
   type GoalRejection,
   type GoalRejectionReason,
 } from './goal-operation-scope.ts';
-import {
-  GOAL_OWNER_POLICY,
-  GoalMetricsSchema,
-} from '../../../daemon/src/lib/goals/goal-contract.ts';
+import { GOAL_OWNER_POLICY, GoalMetricsSchema } from './goal-contract.ts';
 import { GoalOutcomeNotificationSchema, SpaceGoalSchema } from './goal-result-schemas.ts';
 import type { SpaceGoalService } from './service.ts';
 

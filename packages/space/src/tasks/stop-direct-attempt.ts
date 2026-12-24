@@ -10,7 +10,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   requireDirectTaskWorkerIdentity,
   type DirectTaskWorkerEvidence,
-} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+} from './direct-task-worker-identity.ts';
 import {
   decideStopVerification,
   directSessionGone,

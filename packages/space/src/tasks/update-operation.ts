@@ -5,10 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import type { TaskDependencyRejection, TaskMetadataInput } from './metadata-editor.ts';
 import { defineOperation } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  TaskCoreSchema,
-  TaskWithSpaceFieldsSchema,
-} from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { TaskCoreSchema, TaskWithSpaceFieldsSchema } from './get-operation.ts';
 
 type UpdateTaskResult = TaskCore | TaskMutationDenial | TaskDependencyRejection | null;
 

@@ -7,7 +7,7 @@ import {
   workerTarget,
   workflowNodeName,
 } from './actor-address.ts';
-import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
+import { ChannelResolver } from './channel-resolver.ts';
 
 export interface LegacyNodeTargetTranslatorConfig {
   spaceId: string;

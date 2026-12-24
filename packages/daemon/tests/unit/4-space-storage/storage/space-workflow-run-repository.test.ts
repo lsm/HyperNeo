@@ -1,4 +1,4 @@
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

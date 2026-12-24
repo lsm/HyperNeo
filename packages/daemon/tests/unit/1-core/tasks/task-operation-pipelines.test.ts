@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
 import { createCreateTaskOperation } from '../../../../../space/src/tasks/create-operation';
-import { createGetTaskOperation } from '../../../../src/lib/tasks/get-operation';
+import { createGetTaskOperation } from '../../../../../space/src/tasks/get-operation';
 import { createListTasksOperation } from '../../../../../space/src/tasks/list-operation';
 import { createTransitionTaskOperation } from '../../../../../space/src/tasks/transition-operation';
 import { createUpdateTaskOperation } from '../../../../../space/src/tasks/update-operation';

@@ -6,7 +6,7 @@ import {
   SpaceActorRegistryAdapter,
 } from '../../../../space/src/messaging/actor-registry';
 import { longTermAgentSessionId } from '../helpers/legacy-agent-session-id';
-import { NodeExecutionRepository } from '../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../space/src/storage/node-execution-repository';
 import { SessionRepository } from '../../../src/storage/repositories/session-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceRepository } from '../../../src/storage/repositories/space-repository';

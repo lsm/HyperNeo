@@ -28,7 +28,7 @@ import {
   type SpaceRuntimeConfig,
 } from '../../../../../space/src/runtime/space-runtime';
 import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
 import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
@@ -37,7 +37,7 @@ import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/reposit
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
 import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
+import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';
 import { createSpaceTables } from '../../helpers/space-test-db';

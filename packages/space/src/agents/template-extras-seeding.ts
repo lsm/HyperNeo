@@ -1,5 +1,5 @@
 import type { SpaceAgent, SpaceAgentTemplate } from '@hyperneo/shared';
-import { composeLongHorizonSubscriptionPattern } from '../../../daemon/src/lib/external-events/long-horizon-subscription-pattern.ts';
+import { composeLongHorizonSubscriptionPattern } from '../external-events/long-horizon-subscription-pattern.ts';
 import {
   validateGlobPattern,
   validateSource,

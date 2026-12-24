@@ -15,7 +15,7 @@ import {
   type OperationCallerRole,
 } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { resolveSessionCallerScope } from '../../../../src/lib/session-resolution/space-caller-scope';
+import { resolveSessionCallerScope } from '../../../../../space/src/session-resolution/space-caller-scope';
 
 let db: Database;
 let agentRepo: SpaceLongHorizonAgentRepository;

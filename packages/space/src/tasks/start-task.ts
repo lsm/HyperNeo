@@ -12,7 +12,7 @@ import {
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
 import { isActiveSessionInSpace } from './metadata.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import {
   claimDirectStart,
   directTaskStartIdentity,

@@ -6,8 +6,8 @@ import type { OperationCaller } from '../../../daemon/src/lib/operations/registr
 import { createTaskMetadataEditor, type TaskMetadataOwner } from './metadata-editor.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { SpaceTaskManager } from './task-manager.ts';
-import { resolveSessionSpaceId } from '../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import { resolveSessionSpaceId } from '../session-resolution/space-caller-scope.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import { createSpaceTaskFieldUpdater, type SpaceTaskFieldEffects } from './field-effects.ts';
 
 const log = new Logger('SpaceTaskMetadata');

@@ -7,10 +7,7 @@ import {
   type OperationCaller,
   type OperationDefinition,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  TaskCoreSchema,
-  TaskWithSpaceFieldsSchema,
-} from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { TaskCoreSchema, TaskWithSpaceFieldsSchema } from './get-operation.ts';
 
 export const StandaloneCreateTaskInputSchema = z
   .object({

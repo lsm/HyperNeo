@@ -9,7 +9,7 @@ import { setupOperationHandlers } from '../../../../src/lib/rpc-handlers/operati
 import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
 import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
 import { editStandaloneTaskWithDependencies } from '../../../../src/storage/tasks/set-task-dependencies';
-import { readTaskCore } from '../../../../src/storage/tasks/task-reader';
+import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { transitionStandaloneTask } from '../../../../src/storage/tasks/transition-task';
 import { createTestSession } from '../../../helpers/database';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db';

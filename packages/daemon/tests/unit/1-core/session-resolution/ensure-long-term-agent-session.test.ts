@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
-import type { SessionResolutionDeps } from '../../../../src/lib/session-resolution/deps';
-import { ensureLongTermAgentSession } from '../../../../src/lib/session-resolution/ensure-long-term-agent-session';
+import type { SessionResolutionDeps } from '../../../../../space/src/session-resolution/deps';
+import { ensureLongTermAgentSession } from '../../../../../space/src/session-resolution/ensure-long-term-agent-session';
 import { type SessionTargetAgent } from '../../../../src/lib/session-resolution/target';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 

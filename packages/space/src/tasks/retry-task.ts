@@ -8,8 +8,8 @@ import {
   type OperationCaller,
   type OperationCallerRole,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
-import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
+import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
 import {
   awaitsWorkerHandoff,
   isRetryableTaskStatus,

@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'bun:test';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
-import { createGetTaskOperation } from '../../../../src/lib/tasks/get-operation';
+import { createGetTaskOperation } from '../../../../../space/src/tasks/get-operation';
 
 const task: TaskCore = {
   id: 'task-id',

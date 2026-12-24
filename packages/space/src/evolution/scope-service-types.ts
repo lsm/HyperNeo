@@ -5,7 +5,7 @@ import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
 import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
 import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { EvolutionTraceEvidenceService } from './trace-evidence-service.ts';
 import type { TraceEvidenceDiagnostic } from './trace-evidence-types.ts';
 

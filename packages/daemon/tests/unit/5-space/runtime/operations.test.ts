@@ -15,7 +15,7 @@ import { createStandaloneTask } from '../../../../src/storage/tasks/create-task'
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
-import type { DirectTaskWorkerIdentity } from '../../../../src/lib/tasks/direct-task-worker-identity';
+import type { DirectTaskWorkerIdentity } from '../../../../../space/src/tasks/direct-task-worker-identity';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';

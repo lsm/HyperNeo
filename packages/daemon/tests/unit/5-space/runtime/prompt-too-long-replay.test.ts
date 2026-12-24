@@ -11,10 +11,10 @@ import {
   COMPACT_RESULT_TIMEOUT_MS,
   isPromptTooLongErrorMessage,
   MAX_PROMPT_TOO_LONG_RECOVERY_ATTEMPTS,
-} from '../../../../src/lib/session/prompt-too-long-recovery';
+} from '../../../../../space/src/session/prompt-too-long-recovery';
 import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-runtime.ts';
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
 import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
