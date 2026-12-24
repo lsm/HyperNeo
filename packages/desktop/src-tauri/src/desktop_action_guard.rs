@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{gate, label, payment_facts, Effect, Input, Judged},
+    commitment::{commits, gate, label, payment_facts, Effect, Input, Judged},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -468,7 +468,8 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
-/// Judge a click or a key press that activates something; other inputs are not gated. `aims` says
+/// Judge a click, a key press that activates something or an input the worker says commits; other
+/// inputs are not gated. `aims` says
 /// the host may press the control a click is aimed at, which is then the one judged and returned,
 /// so a page that changes afterwards cannot put another control under the press.
 #[allow(clippy::too_many_arguments)]
@@ -484,7 +485,8 @@ pub(super) async fn commitment(
     let key = activation_key(tool, args);
     let text = args["text"].as_str().filter(|_| tool == "type_text");
     let returns = key == Some(Key::Return) || text.is_some_and(|text| text.contains(LINE_BREAKS));
-    if !(matches!(tool, "click" | "double_click" | "right_click") || key.is_some() || returns) {
+    let activates = matches!(tool, "click" | "double_click" | "right_click") || key.is_some() || returns;
+    if !activates && effect.is_none_or(|effect| effect == Effect::Continue) {
         return Ok(None);
     }
     let token = args["element_token"].is_string();
@@ -548,10 +550,17 @@ pub(super) async fn commitment(
     }
     let none = json!({});
     let target = found.unwrap_or(&none);
+    if (key.is_some() || returns) && found.is_none() && commits(&tree) {
+        return Err("target_unverified");
+    }
     let judge = |input: &Input| gate(input, effect, Some(&tree));
     let default = Some(&system["default"]).filter(|row| row.is_object());
     let hit = Some(&system["hit"]).filter(|row| row.is_object());
-    let input = if returns { Input::Return { field: target, default } } else { Input::Press(target) };
+    let input = match (activates, returns) {
+        (false, _) => Input::Press(&none),
+        (_, true) => Input::Return { field: target, default },
+        _ => Input::Press(target),
+    };
     let card = judge(&input).or_else(|| hit.and_then(|row| judge(&Input::Press(row))));
     Ok(Some(Judged { card, label: label(target), read: whole, aim }))
 }

@@ -306,6 +306,12 @@ fn pressed(row: &Value, read: Option<&Value>) -> Option<Card> {
     })
 }
 
+/// Whether pressing some control in the window would need a card.
+pub(super) fn commits(read: &Value) -> bool {
+    payment_page(read)
+        || rows(read).into_iter().any(|row| has(row, BUTTONS) && pressed(row, None).is_some())
+}
+
 /// The commitment gate: no card, or the one kind of card an input needs. Everything goes except
 /// what a control's name, the worker's own statement or a payment on this page says commits.
 pub(super) fn gate(input: &Input, effect: Option<Effect>, read: Option<&Value>) -> Option<Card> {

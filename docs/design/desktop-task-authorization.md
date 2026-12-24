@@ -23,7 +23,8 @@ It has read the pages, so its statement decides, with two checks in the Desktop 
 
 Everything else goes. The host remembers nothing from earlier pages and keeps no list of sites.
 A window read in part is judged by what was read and by the worker's statement. If nothing could be
-read, or macOS cannot say what a press would hit, the press is refused without a card.
+read, or macOS cannot say what a press would hit, the press is refused without a card. So is Return
+or Space when no control has the focus and the page has a button that would need a card.
 
 ## An approved press
 
@@ -31,6 +32,9 @@ A card covers one press of its kind. The host sends it only if the page could be
 still the same, and an approved payment still shows the same amount, payee and method.
 
 ## What this does not protect against
+
+A one-time code that a page submits on its last digit, unless the worker states what it commits. Codes
+are mostly typed to sign in, so typing one does not ask by itself.
 
 A generic button such as "Next" that pays, sends or deletes, on a page that shows no payment and
 that the worker states as `continue`, is pressed without a card. Asking on every such button stopped

@@ -34560,7 +34560,7 @@
             "type": "array"
           },
           "desktopSites": {
-            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser. With Whole task, each covers its whole domain, so list one per domain.",
+            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser. List every site you expect, one per domain; they inform the human and are not a limit.",
             "items": {
               "format": "uri",
               "type": "string"
@@ -48919,13 +48919,6 @@
           },
           "confirmedCombined": {
             "type": "boolean"
-          },
-          "desktopInputs": {
-            "enum": [
-              "task",
-              "step"
-            ],
-            "type": "string"
           },
           "questionId": {
             "minLength": 1,

@@ -3131,6 +3131,15 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(send('click', press, approvedCard='test-approval')['reason'], 'action_needs_card')
         self.assertEqual(send('click', press, approvedCard='test-approval', cardKind='delete')['reason'], 'action_needs_card')
         self.assertTrue(send('click', press, approvedCard='test-approval', cardKind='send')['dispatched'])
+        code = {'text': '123456', 'element_token': 's00000001:6'}
+        stated = send('type_text', code, effect='payment')
+        self.assertEqual((stated['reason'], stated['commitment']['card']), ('action_needs_card', 'payment'), stated)
+        self.assertTrue(send('type_text', code)['dispatched'])
+        focus()
+        for tool, args in [('press_key', {'key': 'Space'}), ('press_key', {'key': 'Return'}), ('type_text', {'text': 'a\n'})]:
+            unknown = send(tool, args)
+            self.assertEqual((unknown['reason'], unknown['dispatched']), ('target_unverified', False), unknown)
+        focus({'role': 'AXGroup'})
         for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
                            ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
             unread = send(tool, args)
@@ -3139,7 +3148,7 @@ if CommandLine.arguments.count == 2 {
         for tool, args in [('press_key', {'key': 'Return'}), ('double_click', {'x': 900, 'y': 520})]:
             unread = send(tool, args)
             self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
-        print('committing_inputs_refused=7 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1 unread_inputs_refused=4')
+        print('committing_inputs_refused=7 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1 unread_inputs_refused=4 unfocused_keys_refused=3 stated_code=card')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()
