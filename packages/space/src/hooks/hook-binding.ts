@@ -1,5 +1,5 @@
 import type { WorkflowHookResult } from '@hyperneo/shared';
-import { Logger } from '../logger.ts';
+import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { HookActionMeta, HookEngine } from './hook-engine.ts';
 
 const log = new Logger('hook-binding');
@@ -34,11 +34,11 @@ const RAW_HANDLER = Symbol('rawHandler');
 function hookResult(
   data: Record<string, unknown>,
   isError = false
-): import('../tools/tool-result.ts').ToolResult {
+): import('../../../daemon/src/lib/tools/tool-result.ts').ToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(data) }], isError };
 }
 
-export type AnyToolResult = import('../tools/tool-result.ts').ToolResult;
+export type AnyToolResult = import('../../../daemon/src/lib/tools/tool-result.ts').ToolResult;
 
 type WrappedHandler<T extends Record<string, unknown>> = ((args: T) => Promise<AnyToolResult>) & {
   [RAW_HANDLER]?: (args: T) => Promise<AnyToolResult>;

@@ -198,7 +198,7 @@ import {
   clearAllRetryableHookActionTimers,
   HookEngine,
   QUEUED_RETRYABLE_ACTION_STATE_KEY,
-} from '../../../daemon/src/lib/hooks/hook-engine.ts';
+} from '../hooks/hook-engine.ts';
 import { workflowHookAddressing } from '../workflows/hook-matching.ts';
 import {
   assertExecutionValidAgainstWorkflow,

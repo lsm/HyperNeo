@@ -14,7 +14,7 @@ import {
   QUEUED_RETRYABLE_ACTION_STATE_KEY,
   hasPendingRetryableHookAction,
   triggerRetryableHookAction,
-} from '../../../daemon/src/lib/hooks/hook-engine.ts';
+} from '../hooks/hook-engine.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 
 const log = new Logger('space-workflow-run-handlers');

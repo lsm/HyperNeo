@@ -4,7 +4,7 @@ import { type McpServerConfig, MessageHub, type SpaceWorkflow } from '@hyperneo/
 import { z } from 'zod';
 import { AgentSession } from '../../../../src/lib/agent/agent-session.ts';
 import { createAuditOperations } from '../../../../src/lib/audit/operations.ts';
-import { HookEngine } from '../../../../src/lib/hooks/hook-engine.ts';
+import { HookEngine } from '../../../../../space/src/hooks/hook-engine.ts';
 import { createDiscoveryOperations } from '../../../../src/lib/operations/discovery.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
