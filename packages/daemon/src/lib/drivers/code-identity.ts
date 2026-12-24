@@ -1,6 +1,6 @@
 import { readFile, stat } from 'node:fs/promises';
 import { basename, dirname, join, resolve } from 'node:path';
-import { simpleGit } from 'simple-git';
+import { readGit } from '../read-git.ts';
 import type { Place, PlaceGroup } from './types.ts';
 
 type CodeIdentity = Pick<Place, 'codeIdentity' | 'remotes' | 'repoName'>;
@@ -20,26 +20,31 @@ export function repoNameFromCommonDir(commonDir: string): string | null {
   return basename(root).replace(/\.git$/, '') || null;
 }
 
+function remoteUrls(listed: string): string[] {
+  const remotes = [...listed.matchAll(/^(\S+)\t(.*) \((?:fetch|push)\)/gm)];
+  return [
+    ...new Set(
+      remotes
+        .sort((a, b) => Number(b[1] === 'origin') - Number(a[1] === 'origin'))
+        .flatMap(([, , url]) => url || [])
+    ),
+  ];
+}
+
 export async function readCodeIdentity(folder: string): Promise<CodeIdentity> {
   try {
-    const git = simpleGit({ baseDir: folder, timeout: { block: 3_000 } });
-    const shallow = (await git.raw(['rev-parse', '--is-shallow-repository'])).trim() !== 'false';
-    const remotes = [
-      ...new Set(
-        (await git.getRemotes(true))
-          .sort((a, b) => Number(b.name === 'origin') - Number(a.name === 'origin'))
-          .flatMap(({ refs }) => [refs.fetch, refs.push])
-          .filter(Boolean)
-      ),
-    ];
+    const shallow = await readGit(folder, ['rev-parse', '--is-shallow-repository']);
+    const remotes = remoteUrls(await readGit(folder, ['remote', '-v']));
     const commonDir = (
-      await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])
+      await readGit(folder, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
     ).trim();
     const repoName = repoNameFromRemote(remotes[0]) ?? repoNameFromCommonDir(commonDir);
     const named = repoName ? { repoName } : {};
-    if (shallow) return remotes.length ? { remotes, ...named } : named;
+    if (shallow.trim() !== 'false') return remotes.length ? { remotes, ...named } : named;
     const roots = (
-      await git.raw(['--no-replace-objects', 'rev-list', '--max-parents=0', 'HEAD']).catch(() => '')
+      await readGit(folder, ['--no-replace-objects', 'rev-list', '--max-parents=0', 'HEAD']).catch(
+        () => ''
+      )
     )
       .trim()
       .split(/\s+/)
