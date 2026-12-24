@@ -130,6 +130,48 @@ describe('rankStart with the model judge', () => {
     ]);
   });
 
+  const saveEffort = (value: unknown) =>
+    db
+      .prepare(
+        `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
+         VALUES ('model-routing', 'global', '', 'effort', ?, 'human', 1)`
+      )
+      .run(JSON.stringify(value));
+
+  test('hands the judge the built-in effort preference when none is saved', async () => {
+    await pack(() => createJudge(1)).rankStart!({ draft, target, scope: {} });
+    expect(seen[0]?.effort).toEqual({ default: 'medium', raise: true, never: [] });
+  });
+
+  test('a saved effort preference reaches the judge and its never levels leave the candidates', async () => {
+    const effort: JudgeInput['effort'] = { default: 'low', raise: false, never: ['high'] };
+    saveEffort(effort);
+    await pack(() => createJudge(1)).rankStart!({ draft, target, scope: {} });
+    expect(seen[0]?.effort).toEqual(effort);
+    expect(seen[0]?.ranking.ranked.map(({ line }) => `${line.model}:${line.effort}`)).toEqual([
+      'opus:low',
+      'opus:medium',
+      'sonnet:low',
+      'sonnet:medium',
+    ]);
+  });
+
+  test('a named model starts at the saved default effort and an explicit effort still wins', async () => {
+    saveEffort({ default: 'high', raise: true, never: ['low'] });
+    const routing = pack(() => createJudge(1));
+    expect(
+      await routing.rankStart!({ draft, target: { ...target, model: 'opus' }, scope: {} })
+    ).toMatchObject({ model: 'opus', effort: 'high' });
+    expect(
+      await routing.rankStart!({
+        draft,
+        target: { ...target, model: 'opus', effort: 'low' },
+        scope: {},
+      })
+    ).toMatchObject({ model: 'opus', effort: 'low' });
+    expect(seen).toEqual([]);
+  });
+
   test('records providerNamed only when the caller named the provider', async () => {
     const routing = pack(() => createJudge(1));
     const recordFor = async (providerNamed: boolean) => {

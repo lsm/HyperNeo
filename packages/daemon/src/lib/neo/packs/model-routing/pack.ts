@@ -37,7 +37,7 @@ import {
   waitsOnSomeone,
 } from './cooldowns.ts';
 import { DEFAULT_ON_HOLD, type HoldRule } from './held.ts';
-import type { JudgeInput, judgeModel } from './judge.ts';
+import { DEFAULT_EFFORT, type EffortPolicy, type JudgeInput, type judgeModel } from './judge.ts';
 import {
   type Availability,
   type ModelTier,
@@ -91,6 +91,19 @@ const preferences = {
     '工作者被某条线路挡住时，等多久再告诉 Neo？',
     DEFAULT_ON_HOLD
   ),
+  effort: {
+    label: { en: 'Thinking effort', 'zh-Hans': '思考等级' },
+    question: {
+      en: 'Which thinking effort should automatic routing start from?',
+      'zh-Hans': '自动选择线路时，从哪个思考等级开始？',
+    },
+    valueLabels: {},
+    valueDescriptions: {},
+    scope: 'global',
+    type: { kind: 'effortPolicy' },
+    default: DEFAULT_EFFORT,
+    ask: 'Which thinking effort should automatic routing start from, may harder or riskier work raise it, and which levels are never used?',
+  } satisfies NeoPackPreferenceDeclaration,
 };
 
 export const MODEL_ROUTING_PACK_BRIEF: NeoPackBrief = {
@@ -596,7 +609,8 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
     const scope = { ...placement, repo: repo?.replace(/^github\.com\//i, '') };
     const { named } = draft;
     const kind = typeof named?.workKind === 'string' ? named.workKind : 'general';
-    const effort = 'medium';
+    const effortPolicy = readPreference(deps.database(), 'effort') as EffortPolicy;
+    const effort = effortPolicy.default;
     const { adapter: harness, provider, model, place } = target;
     const automatic = !model && !target.effort;
     const ids = place?.daemon
@@ -672,7 +686,9 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
         (saved?.effort && (!levels?.length || levels.includes(saved.effort))
           ? saved.effort
           : undefined);
-      const published = THINKING.filter((value) => levels?.includes(value));
+      const published = THINKING.filter(
+        (value) => levels?.includes(value) && !effortPolicy.never.includes(value)
+      );
       const efforts = requested
         ? [requested]
         : !levels?.length
@@ -765,6 +781,7 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           scope,
           catalog: [...(deps.models?.() ?? []), ...catalog] as ModelInfo[],
           tiers: readPreference(deps.database(), 'modelTiers') as ModelTier[],
+          effort: effortPolicy,
         })
         .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
       if (pick instanceof Error) return { reason: pick.message };

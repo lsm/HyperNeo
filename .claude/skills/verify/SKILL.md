@@ -829,6 +829,7 @@ For a card a human message made unnecessary, check [the one-shot reminder](journ
 For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
 
 For the model judge on automatic starts, see [judged worker start](journeys/judged-worker-start.md).
+For the saved thinking effort preference, see [effort preference](journeys/effort-preference.md).
 
 For sends to idle Claude Desktop workers, see [standby delivery](journeys/claude-standby-delivery.md).
 
