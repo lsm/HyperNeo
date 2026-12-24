@@ -1,5 +1,4 @@
 import { prepareDaemonWorkerSandbox } from './daemon-scratch.ts';
-import { execFile } from 'node:child_process';
 import {
   lstat,
   mkdir,
@@ -13,8 +12,8 @@ import {
 } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import { promisify } from 'node:util';
 import { z } from 'zod';
+import { readGit } from '../read-git.ts';
 import { queueSettingsWrite, resolveSettingsTarget } from '../settings-target.ts';
 import { workerWorkEnvironment } from '../work-locations.ts';
 import { secretNamePatterns } from '../neo/secret-read-rules.ts';
@@ -28,7 +27,6 @@ import {
 
 const WorkSettings = z.object({ env: z.record(z.string(), z.unknown()).optional() }).loose();
 const Marker = z.object({ roots: z.array(z.string().refine(isAbsolute)).min(1) });
-const execGit = promisify(execFile);
 
 type SettingsTracking = 'tracked' | 'untracked' | 'unverified';
 
@@ -118,7 +116,7 @@ export async function writeAtomic(path: string, value: unknown) {
 }
 
 async function settingsTracking(path: string, cwd = dirname(path)): Promise<SettingsTracking> {
-  const env: NodeJS.ProcessEnv = { ...process.env, LC_ALL: 'C' };
+  const env = { ...process.env, LC_ALL: 'C' } as Record<string, string>;
   for (const key of [
     'GIT_DIR',
     'GIT_WORK_TREE',
@@ -128,17 +126,17 @@ async function settingsTracking(path: string, cwd = dirname(path)): Promise<Sett
   ])
     delete env[key];
   try {
-    await execGit('git', ['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path], {
-      cwd,
+    await readGit(cwd, ['--literal-pathspecs', 'ls-files', '--error-unmatch', '--', path], {
       env,
+      timeoutMs: null,
     });
     return 'tracked';
   } catch (error) {
-    const { code, stderr } = error as { code?: number | string; stderr?: string };
-    if (code === 1 && stderr?.includes('did not match any file(s) known to git'))
-      return 'untracked';
-    if (code === 128 && stderr?.startsWith('fatal: not a git repository')) return 'untracked';
-    return 'unverified';
+    const problem = error instanceof Error ? error.message : '';
+    return /^error: pathspec [^]* did not match any file\(s\) known to git/m.test(problem) ||
+      problem.startsWith('fatal: not a git repository')
+      ? 'untracked'
+      : 'unverified';
   }
 }
 
