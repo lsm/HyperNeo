@@ -1,5 +1,4 @@
 import { createHmac } from 'node:crypto';
-import { InProcessTransport, MessageHub } from '@hyperneo/shared';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import type { GitHubEventExtension } from '../../../../src/lib/external-events/github/github-event-extension.ts';
 import type {
@@ -14,8 +13,6 @@ const secret = 'synthetic-secret';
 describe('GitHub source settings with Space off', () => {
   let db: Database;
   let extension: GitHubEventExtension;
-  let client: MessageHub;
-  let transports: InProcessTransport[];
   let context: ExternalEventExtensionContext;
   let published: ExternalEvent[];
   let requested: string[];
@@ -60,18 +57,10 @@ describe('GitHub source settings with Space off', () => {
         return new Response(JSON.stringify(body), { status: 200 });
       }) as unknown as typeof fetch,
     });
-    transports = [...InProcessTransport.createPair()];
-    client = new MessageHub();
-    const server = new MessageHub();
-    client.registerTransport(transports[0]);
-    server.registerTransport(transports[1]);
-    await Promise.all(transports.map((transport) => transport.initialize()));
     await extension.start(context);
-    extension.registerRpcHandlers(server, context);
   });
   afterEach(async () => {
     await extension.stop();
-    await Promise.all(transports.map((transport) => transport.close()));
     db.close();
   });
 
@@ -123,39 +112,35 @@ describe('GitHub source settings with Space off', () => {
 
   test('polls a watched repository until the source is turned off, and again once it is on', async () => {
     expect(await polledRepo()).toBe(true);
-    await client.request('space.github.disable', { spaceId: scope });
+    extension.repo.setRepoEnabled(scope, false);
     expect(await polledRepo()).toBe(false);
-    await client.request('space.github.enable', { spaceId: scope });
+    extension.repo.setRepoEnabled(scope, true);
     expect(await polledRepo()).toBe(true);
   });
 
   test('publishes a webhook event only while the source is on', async () => {
-    await client.request('space.github.disable', { spaceId: scope });
+    extension.repo.setRepoEnabled(scope, false);
     expect(await (await comment('reviewer')).json()).toMatchObject({ spaces: 0 });
     expect(published).toEqual([]);
-    await client.request('space.github.enable', { spaceId: scope });
+    extension.repo.setRepoEnabled(scope, true);
     expect(await (await comment('reviewer')).json()).toMatchObject({ spaces: 1 });
     expect(published).toHaveLength(1);
   });
 
   test('publishes events from the token owner once their filter is turned off', async () => {
-    await client.request('space.github.getTokenStatus', {});
+    await extension.resolveTokenStatus(true);
     await comment('self');
     expect(published).toEqual([]);
-    await client.request('space.github.setFilterCurrentUser', { spaceId: scope, enabled: false });
+    extension.repo.setFilterCurrentUser(scope, false);
     await comment('self');
     expect(published).toHaveLength(1);
   });
 
-  test('lists the saved settings and creates no Space table', async () => {
-    await client.request('space.github.disable', { spaceId: scope });
-    await client.request('space.github.setFilterCurrentUser', { spaceId: scope, enabled: false });
-    expect(await client.request('space.github.listConfig', { spaceId: scope })).toEqual({
-      spaceId: scope,
-      source: 'github',
-      enabled: false,
-      settings: { pollingIntent: false, filterCurrentUser: false, watchedRepos: [] },
-    });
+  test('saves its settings and creates no Space table', async () => {
+    extension.repo.setRepoEnabled(scope, false);
+    extension.repo.setFilterCurrentUser(scope, false);
+    expect(extension.repo.isSpaceEnabled(scope)).toBe(false);
+    expect(extension.repo.getFilterCurrentUser(scope)).toBe(false);
     const spaceTables = db
       .prepare("SELECT name FROM sqlite_schema WHERE type = 'table' AND name GLOB 'space*'")
       .all();

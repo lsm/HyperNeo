@@ -118,7 +118,6 @@ import { WorkspaceHistoryRepository } from '../../storage/repositories/workspace
 import { ExternalEventExtensionConfigStore } from '../external-events/extension-config-store.ts';
 import {
   isHttpExtension,
-  isRpcExtension,
   type ExternalEventExtensionManager,
 } from '../external-events/extension-manager.ts';
 import type { ExternalEventExtensionContext } from '../external-events/types.ts';
@@ -199,13 +198,6 @@ export function setupExternalEventExtensionHandlers(deps: RPCHandlerDependencies
         if (isHttpExtension(extension)) {
           deps.externalEventExtensionManager.registerRoutes(
             extension.routes,
-            deps.externalEventExtensionContext
-          );
-        }
-        if (isRpcExtension(extension) && config.capabilities.rpcConfig) {
-          deps.externalEventExtensionManager.registerRpcHandlers(
-            params.source,
-            deps.messageHub,
             deps.externalEventExtensionContext
           );
         }

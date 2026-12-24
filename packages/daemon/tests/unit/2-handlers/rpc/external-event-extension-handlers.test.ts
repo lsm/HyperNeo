@@ -6,7 +6,6 @@ import { ExternalEventExtensionManager } from '../../../../src/lib/external-even
 import type {
   ExternalEventExtensionContext,
   HttpExternalEventExtension,
-  RpcExternalEventExtension,
 } from '../../../../src/lib/external-events/types';
 import { setupExternalEventExtensionHandlers } from '../../../../src/lib/rpc-handlers';
 import type { RPCHandlerDependencies } from '../../../../src/lib/rpc-handlers';
@@ -67,7 +66,7 @@ describe('external event extension RPC handlers', () => {
     });
   });
 
-  test('toggles global enablement and manages routes, RPC handlers, and lifecycle', async () => {
+  test('toggles global enablement and manages routes and lifecycle', async () => {
     const extension = createExtension('github');
     extensionManager.register(extension);
     await configStore.setGlobalConfig('github', {
@@ -85,7 +84,6 @@ describe('external event extension RPC handlers', () => {
     expect(extension.starts).toBe(1);
     expect(extensionManager.isStarted('github')).toBe(true);
     expect(extensionManager.getRegisteredRoutes()).toHaveLength(1);
-    expect(handlers.has('github.test')).toBe(true);
     expect((await configStore.getGlobalConfig('github')).globallyEnabled).toBe(true);
 
     await handlers.get('externalEvents.extensions.setGlobalEnabled')!({
@@ -96,7 +94,6 @@ describe('external event extension RPC handlers', () => {
     expect(extension.stops).toBe(1);
     expect(extensionManager.isStarted('github')).toBe(false);
     expect(extensionManager.getRegisteredRoutes()).toHaveLength(0);
-    expect(handlers.has('github.test')).toBe(false);
     expect((await configStore.getGlobalConfig('github')).globallyEnabled).toBe(false);
   });
 
@@ -124,7 +121,7 @@ describe('external event extension RPC handlers', () => {
     expect((await configStore.getGlobalConfig('github')).globallyEnabled).toBe(false);
   });
 
-  test('keeps config and handlers unchanged when extension start fails', async () => {
+  test('keeps config and routes unchanged when extension start fails', async () => {
     const extension = createExtension('github');
     extension.failStart = true;
     extensionManager.register(extension);
@@ -146,7 +143,6 @@ describe('external event extension RPC handlers', () => {
     expect(extension.stops).toBe(0);
     expect(extensionManager.isStarted('github')).toBe(false);
     expect(extensionManager.getRegisteredRoutes()).toHaveLength(0);
-    expect(handlers.has('github.test')).toBe(false);
     expect((await configStore.getGlobalConfig('github')).globallyEnabled).toBe(false);
   });
 });
@@ -199,13 +195,10 @@ function createExtension(sourceId: string): TestExtension {
       this.stops += 1;
       if (this.failStop) throw new Error('stop failed');
     },
-    registerRpcHandlers(hubLike) {
-      hubLike.onRequest(`${sourceId}.test`, () => ({ ok: true }));
-    },
   };
 }
 
-interface TestExtension extends HttpExternalEventExtension, RpcExternalEventExtension {
+interface TestExtension extends HttpExternalEventExtension {
   starts: number;
   stops: number;
   failStart: boolean;
