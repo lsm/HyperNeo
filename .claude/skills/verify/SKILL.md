@@ -139,6 +139,8 @@ For archive choosing a saved helper whose folder is gone, check [the folderless 
 
 For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
 
+For worktrees left behind by online tests, check [a second pass in one checkout](journeys/online-space-test-retry.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
