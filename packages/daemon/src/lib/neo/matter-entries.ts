@@ -313,7 +313,6 @@ export const NeoMatterEntrySchema = z.object({
   ask: z.object({
     focusedSession: NeoQuestionSchema.shape.sourceSession,
     id: z.string(),
-    goalId: Nullable.optional(),
     projectId: Nullable,
     parentId: Nullable,
     sessionId: z.string(),

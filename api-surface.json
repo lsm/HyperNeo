@@ -1085,26 +1085,6 @@
                   "at": {
                     "type": "number"
                   },
-                  "goalId": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "const": "goal.changed",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "at",
-                  "goalId"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "at": {
-                    "type": "number"
-                  },
                   "kind": {
                     "const": "schedule.changed",
                     "type": "string"
@@ -25373,8 +25353,7 @@
                                       "ask",
                                       "todo",
                                       "question",
-                                      "publication",
-                                      "journal"
+                                      "publication"
                                     ],
                                     "type": "string"
                                   },
@@ -30562,12 +30541,6 @@
                     ],
                     "type": "object"
                   },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "id": {
                     "type": "string"
                   },
@@ -31455,12 +31428,6 @@
                             "link"
                           ],
                           "type": "object"
-                        },
-                        "goalId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "id": {
                           "type": "string"
@@ -33725,12 +33692,6 @@
                     ],
                     "type": "object"
                   },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "id": {
                     "type": "string"
                   },
@@ -35084,12 +35045,6 @@
                     ],
                     "type": "object"
                   },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "id": {
                     "type": "string"
                   },
@@ -36000,12 +35955,6 @@
                           "link"
                         ],
                         "type": "object"
-                      },
-                      "goalId": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
                       },
                       "id": {
                         "type": "string"
@@ -38448,12 +38397,6 @@
                     ],
                     "type": "object"
                   },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
-                  },
                   "id": {
                     "type": "string"
                   },
@@ -39324,12 +39267,6 @@
                       "link"
                     ],
                     "type": "object"
-                  },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   },
                   "id": {
                     "type": "string"
@@ -43412,12 +43349,6 @@
                           ],
                           "type": "object"
                         },
-                        "goalId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
                         "id": {
                           "type": "string"
                         },
@@ -45520,8 +45451,7 @@
                               "ask",
                               "todo",
                               "question",
-                              "publication",
-                              "journal"
+                              "publication"
                             ],
                             "type": "string"
                           },
@@ -62945,12 +62875,6 @@
                           ],
                           "type": "object"
                         },
-                        "goalId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
-                        },
                         "id": {
                           "type": "string"
                         },
@@ -65053,8 +64977,7 @@
                               "ask",
                               "todo",
                               "question",
-                              "publication",
-                              "journal"
+                              "publication"
                             ],
                             "type": "string"
                           },
@@ -84806,7 +84729,7 @@
             "type": "integer"
           },
           "marks": {
-            "description": "Include desktop, goal and schedule change marks.",
+            "description": "Include desktop and schedule change marks.",
             "type": "boolean"
           }
         },
@@ -85053,7 +84976,6 @@
             "items": {
               "enum": [
                 "desktop",
-                "goal",
                 "schedule"
               ],
               "type": "string"
@@ -85081,27 +85003,6 @@
                     "kind",
                     "at",
                     "worker"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "at": {
-                      "type": "number"
-                    },
-                    "goalId": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "const": "goal.changed",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "at",
-                    "goalId"
                   ],
                   "type": "object"
                 },

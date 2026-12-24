@@ -13,7 +13,6 @@ import type { Database as BunDatabase } from '../sqlite-compat.ts';
 import type { SQLiteValue } from '../types.ts';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import { neoSessionStatus } from '../../lib/neo/session-status.ts';
-import { markGoalActivity } from './activity-marks-worker.ts';
 import { JobQueueRepository } from './job-queue-repository.ts';
 import type { ReactiveDatabase, TableChangeScope } from '../reactive-database.ts';
 import {
@@ -531,9 +530,8 @@ export class SessionRepository {
       const shouldRebuildSearchRows =
         updates.status !== undefined || updates.type !== undefined || 'context' in updates;
       if (updates.status === 'archived') {
-        const marked = this.detachChildren(id, now);
+        this.detachChildren(id);
         this.deleteMessageSearchRows(id);
-        if (marked) this.changes?.notifyChange('activity_marks');
       } else if (shouldRebuildSearchRows) {
         this.rebuildMessageSearchRows(id, now);
       }
@@ -762,22 +760,14 @@ export class SessionRepository {
     const deleteTurnEndRows = this.tableExists('delivery_turn_end')
       ? this.db.prepare(`DELETE FROM delivery_turn_end WHERE session_id = ?`)
       : null;
-    const deleteGoals = this.tableExists('neo_goals')
-      ? this.db.prepare(`DELETE FROM neo_goals WHERE owner_session_id = ? RETURNING id`)
-      : null;
     const deleteSession = this.db.prepare(`DELETE FROM sessions WHERE id = ?`);
-    const marked = this.db.transaction(() => {
-      const now = Date.now();
-      const detached = this.detachChildren(id, now);
+    this.db.transaction(() => {
+      this.detachChildren(id);
       deleteOverrides.run(id);
       deleteSearchRows?.run(id);
       deleteTurnEndRows?.run(id);
-      const deleted = (deleteGoals?.all(id) ?? []) as { id: string }[];
-      for (const goal of deleted) markGoalActivity(this.db, goal.id, now);
       deleteSession.run(id);
-      return detached || deleted.length > 0;
     })();
-    if (marked) this.changes?.notifyChange('activity_marks');
     this.changes?.notifyChange('sessions', { sessionId: id });
   }
 
@@ -788,23 +778,8 @@ export class SessionRepository {
     return rows.map((row) => this.rowToSession(row));
   }
 
-  private markSessionGoals(sessions: { id: string }[], now: number): boolean {
-    if (!sessions.length || !this.tableExists('neo_goals')) return false;
-    const query = this.db.prepare('SELECT id FROM neo_goals WHERE owner_session_id = ?');
-    let marked = false;
-    for (const session of sessions) {
-      const goals = query.all(session.id) as { id: string }[];
-      for (const goal of goals) markGoalActivity(this.db, goal.id, now);
-      marked ||= goals.length > 0;
-    }
-    return marked;
-  }
-
-  private detachChildren(id: string, now: number): boolean {
-    const detached = this.db
-      .prepare('UPDATE sessions SET parent_id = NULL WHERE parent_id = ? RETURNING id')
-      .all(id) as { id: string }[];
-    return this.markSessionGoals(detached, now);
+  private detachChildren(id: string): void {
+    this.db.prepare('UPDATE sessions SET parent_id = NULL WHERE parent_id = ?').run(id);
   }
 
   detachFromParent(id: string): void {
@@ -812,12 +787,9 @@ export class SessionRepository {
   }
 
   setParent(id: string, parentId: string | null): void {
-    const reparented = this.db
-      .prepare(
-        'UPDATE sessions SET parent_id = ?1 WHERE id = ?2 AND parent_id IS NOT ?1 RETURNING id'
-      )
-      .all(parentId, id) as { id: string }[];
-    if (this.markSessionGoals(reparented, Date.now())) this.changes?.notifyChange('activity_marks');
+    this.db
+      .prepare('UPDATE sessions SET parent_id = ?1 WHERE id = ?2 AND parent_id IS NOT ?1')
+      .run(parentId, id);
     this.changes?.notifyChange('sessions', { sessionId: id });
   }
 

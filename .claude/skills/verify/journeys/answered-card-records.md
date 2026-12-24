@@ -11,7 +11,7 @@ RPCs. It answers two cards by button with a human message between the answers,
 then quotes a reply card in chat and records that answer through
 `neo.question.recordReply`. The snapshot shows all three answers in
 chronological order, including the child whose parent is off the ask page and
-the reused goal ask. A card from another conversation and an agent-resolved
+the third ask. A card from another conversation and an agent-resolved
 card are absent. It checks the open-card membership flags, the `neo.open`
 result, both paired human/relay request orders, and the Neo MCP result. The
 first MCP read has a legacy Neo binding and no conversation row. It checks all

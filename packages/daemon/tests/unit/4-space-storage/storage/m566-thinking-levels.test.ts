@@ -9,6 +9,7 @@ describe('saved thinking on database upgrade', () => {
       runMigrations(db, () => {});
       createTables(db);
       db.exec("DELETE FROM migration_markers WHERE key = 'migration_566'");
+      db.exec('CREATE TABLE neo_goals (planner TEXT, sink TEXT)');
       const model = { provider: 'anthropic', model: 'sonnet' };
       const saved = {
         thinkingLevel: ' THINK32K ',

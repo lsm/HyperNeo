@@ -206,7 +206,7 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   deliveryScope: 'delivery_scope',
 };
 
-const ASK_COLUMNS = `id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
+const ASK_COLUMNS = `id, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
   desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, done_when AS doneWhen, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt`;
 type MatterEditColumn = 'topic' | 'done_when';
@@ -750,12 +750,11 @@ export class NeoMatterRepository {
   ): NeoAsk {
     this.db
       .prepare(
-        `INSERT INTO neo_matters (id, goal_id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_matters (id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         matter.id,
-        matter.goalId ?? null,
         matter.projectId,
         matter.parentId ?? null,
         matter.sessionId,

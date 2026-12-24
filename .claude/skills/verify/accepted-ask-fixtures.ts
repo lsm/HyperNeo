@@ -5,11 +5,11 @@ import type { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/
 export function seedHistoricalAsk(
   store: NeoAskTodoRepository,
   sessionId: string,
-  input: { title: string; request: string; goalId?: string | null; projectId?: string | null }
+  input: { title: string; request: string; projectId?: string | null }
 ) {
-  const prior = store.findMatter(sessionId, null, input.title, input.goalId ?? null);
+  const prior = store.findMatter(sessionId, null, input.title);
   if (prior) return prior;
-  return approveMatter(store, store.openMatter({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, goalId: input.goalId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() }));
+  return approveMatter(store, store.openMatter({ id: crypto.randomUUID(), sessionId, projectId: input.projectId ?? null, originMessageId: null, title: input.title, request: input.request, createdAt: Date.now() }));
 }
 
 export async function approveStandaloneProposal(

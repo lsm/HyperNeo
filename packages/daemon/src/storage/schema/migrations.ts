@@ -2,6 +2,7 @@ import { runMigration600 } from './m600-relay-device-invitations.ts';
 import { runMigration601 } from './m601-pairing-recovery.ts';
 import { runMigration602 } from './m602-relay-keep-refused-targets.ts';
 import { runMigration603 } from './m603-schedule-missed-slots.ts';
+import { runMigration606 } from './m606-drop-session-goals.ts';
 import { runMigration605 } from './m605-matter-done-when.ts';
 import { runMigration604 } from './m604-relay-pair-secrets.ts';
 import { runMigration599 } from './m599-schedule-run-period.ts';
@@ -1243,6 +1244,7 @@ export function runMigrations(
   run(migrationMarkerKey(603), () => runMigration603(db));
   run(migrationMarkerKey(604), () => runMigration604(db));
   run(migrationMarkerKey(605), () => runMigration605(db));
+  run(migrationMarkerKey(606), () => runMigration606(db));
   run(NEO_PLAN_SIGNOFF_ROLLOUT, () => undefined);
 
   return findPendingMigrationSpaceReclaims(db, [...rewriteMigrationKeys]);

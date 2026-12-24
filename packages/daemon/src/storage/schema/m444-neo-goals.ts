@@ -1,7 +1,7 @@
 import type { Database } from '../sqlite-compat.ts';
 import { rebuildMigrationTable } from './rebuild-migration-table.ts';
 
-export function createNeoGoalsTable(db: Database): void {
+function createNeoGoalsTable(db: Database): void {
   db.exec(`CREATE TABLE IF NOT EXISTS neo_goals (
     id TEXT PRIMARY KEY,
     owner_session_id TEXT NOT NULL,

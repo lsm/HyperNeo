@@ -35,14 +35,9 @@ createServer(async (req, res) => {
   const content = body.messages?.slice(afterAssistant).flatMap((message) => message.content) ?? [];
   const toolResult = content.some((block) => typeof block === 'object' && block !== null && 'type' in block && block.type === 'tool_result');
   const last = JSON.stringify(content ?? '');
-  const goalId = /verify-goal-ask:([a-zA-Z0-9-]+)/.exec(last)?.[1];
-  const ask = goalId ? {
-    name: 'neo.matter.propose',
-    input: { title: 'Publish guide', sourcePlan: null, request: 'Publish the adapter guide because the goal calls for it', goalId },
-  } : ASK;
   const block =
-    invoke && (goalId || last.includes(MARKER)) && !toolResult
-      ? { type: 'tool_use', id: `toolu_${Date.now()}`, name: invoke.name, input: ask }
+    invoke && last.includes(MARKER) && !toolResult
+      ? { type: 'tool_use', id: `toolu_${Date.now()}`, name: invoke.name, input: ASK }
       : { type: 'text', text: 'Filed the request. Done.' };
   console.log(`${new Date().toISOString()} ${req.url} -> ${block.type}`);
   const message = {

@@ -77,9 +77,9 @@ describe('scheduled wakes in the public conversation', () => {
       cursor: { role: 'wake', sequence: expect.any(Number) },
       wake: {
         scheduleId: fixture.scheduleId,
-        sourceKind: 'goal',
-        sourceId: fixture.goal.id,
-        title: fixture.goal.title,
+        sourceKind: 'reminder',
+        sourceId: fixture.scheduleId,
+        title: 'Publish the guide',
         settledAt: null,
         summary: null,
         additions: fixture.expected,

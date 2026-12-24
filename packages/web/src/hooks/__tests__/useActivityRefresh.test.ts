@@ -61,7 +61,7 @@ describe('useActivityRefresh', () => {
     await tick(100);
     expect(apply).toHaveBeenCalledTimes(2);
 
-    hub.request.mockResolvedValueOnce({ cursor: 'a', events: [], markKinds: ['goal'] });
+    hub.request.mockResolvedValueOnce({ cursor: 'a', events: [], markKinds: ['desktop'] });
     hub.disconnect();
     await act(async () => hub.connect());
     await tick(100);

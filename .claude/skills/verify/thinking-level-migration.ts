@@ -140,10 +140,6 @@ try {
       db.prepare(`INSERT INTO space_workflow_runs (id, space_id, workflow_id, definition_version, title, status, created_at, updated_at)
         VALUES (?,?,?,?,'Fixture run','done',1,1)`).run(id, space.id, workflow.id, pin);
     }
-    const insertGoal = db.prepare(`INSERT INTO neo_goals (id, owner_session_id, title, status, created_at, updated_at, planner, sink)
-      VALUES (?,'fixture-session','Fixture goal','paused',1,1,?,?)`);
-    insertGoal.run('goal', JSON.stringify({ ...model, effort: 'think16k' }), JSON.stringify({ id: 'neo.todo', settings: { target } }));
-    insertGoal.run('native', JSON.stringify({ ...model, effort: 'auto' }), JSON.stringify({ id: 'neo.todo', settings: { target: nativeTarget } }));
     db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('fixture-ask','fixture-session','Fixture ask','Keep the fixture closed','done',1,1);
       INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
@@ -157,6 +153,7 @@ try {
         .run(id, JSON.stringify(config), 'think32k');
     }
     db.exec("DELETE FROM migration_markers WHERE key = 'migration_566'");
+    db.exec('CREATE TABLE neo_goals (planner TEXT, sink TEXT)');
   })();
   await stop();
 
@@ -190,7 +187,6 @@ try {
       current: { agents, ...rest }, hooksForRun, hooksForInvalid, versionRows, pins,
       agent: readAgent('space_long_horizon_agents', "id = 'fixture-agent'"),
       template: readAgent('space_agent_templates', "key = 'fixture.thinking'"),
-      goals: db.prepare('SELECT planner, sink FROM neo_goals ORDER BY id').all(),
       todos: db.prepare('SELECT target, actual_effort FROM neo_todo_sessions ORDER BY todo_id').all(),
       stage: db.prepare("SELECT value_json FROM neo_pack_preferences WHERE key = 'write.effort'").get(),
     };
@@ -216,10 +212,6 @@ try {
   assert.deepEqual(upgraded.current.agents, [canonicalSlot, canonicalInherited]);
   assert.deepEqual(upgraded.agent, { thinking_level: 'max', model_pool: JSON.stringify(canonicalPool) });
   assert.deepEqual(upgraded.template, { thinking_level: 'off', model_pool: JSON.stringify(canonicalPool) });
-  assert.deepEqual(upgraded.goals, [
-    { planner: JSON.stringify({ ...model, effort: 'medium' }), sink: JSON.stringify({ id: 'neo.todo', settings: { target: { ...target, effort: 'xhigh' } } }) },
-    { planner: JSON.stringify({ ...model, effort: 'auto' }), sink: JSON.stringify({ id: 'neo.todo', settings: { target: nativeTarget } }) },
-  ]);
   assert.deepEqual(upgraded.todos, [{ ...target, effort: 'xhigh' }, nativeTarget, { ...target, effort: 'auto' },
     { ...target, effort: 'unknown' }, { ...target, effort: null }, { ...model, adapter: 'hyperneo' }]
     .map((entry) => ({ target: JSON.stringify(entry), actual_effort: 'think32k' })));
@@ -240,7 +232,7 @@ try {
   await stop();
   assert.deepEqual(await observe(), upgraded);
   evidence.restartUnchanged = true;
-  console.log('PASS legacy Settings, sessions, Neo goals and targets, Space agents and workflows, verified immutable pins and restart');
+  console.log('PASS legacy Settings, sessions, todo targets, Space agents and workflows, verified immutable pins and restart');
 } finally {
   await stop();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
