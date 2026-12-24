@@ -67,24 +67,24 @@ export async function startLoopbackLogin<Success extends { ok: true }>(options: 
     clearTimeout(timer);
   };
   const redeem = async (input: { code: string; state: string }) => {
-    if (settled || used || input.state !== state) return null;
+    if (input.state !== state) return null;
+    if (settled || used) return result;
     used = true;
-    let outcome: Success | FailedLogin;
     try {
-      outcome = await options.exchange(
-        input.code,
-        verifier,
-        redirectUri,
-        nonce,
-        controller.signal,
-        beginCommit
+      finish(
+        await options.exchange(
+          input.code,
+          verifier,
+          redirectUri,
+          nonce,
+          controller.signal,
+          beginCommit
+        )
       );
     } catch {
-      outcome = { ok: false, reason: 'login_failed' };
+      finish({ ok: false, reason: 'login_failed' });
     }
-    if (settled) return null;
-    finish(outcome);
-    return outcome;
+    return result;
   };
   const answer = (status: number) =>
     new Response(
