@@ -195,7 +195,7 @@ import { neoRootFolderRead } from '../../../storage/repositories/neo-root-folder
 import { neoStartPlace } from '../../neo/start-place.ts';
 import { createCodingStartPlacePolicy } from '../../neo/packs/coding/start-place.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
-import { spawnInWorker, spawnProcess } from '../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../runtime-spawn/index.ts';
 import { readClaudeRunningLink } from '../../drivers/claude-running-link.ts';
 import { WorktreeManager } from '../../worktree-manager.ts';
 import { readWorkTurnPage, type WorkTurnPage } from '../../../storage/work-turn-page.ts';
@@ -512,7 +512,7 @@ function claudeCodeAdapters(
       liveSessionsListed: sharedLiveSessions(spawnInWorker).listed,
       ownedSessions,
       machine: hostname(),
-      spawn: spawnProcess,
+      spawn: spawnInWorker,
       sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
       unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
@@ -566,9 +566,9 @@ function claudeDesktopAdapters(
     liveSessionsListed: whileRunning(live.listed),
     liveSessionsCurrent: whileRunning(live.current),
     runningLink: whileRunning((session) =>
-      readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnProcess)
+      readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnInWorker)
     ),
-    spawn: whileRunning(spawnProcess),
+    spawn: whileRunning(spawnInWorker),
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     homeDir: homedir(),
@@ -642,7 +642,7 @@ function copilotAdapters(
     directory,
     projectFolder: gitWorktreeProject,
     gitCheckout: readGitCheckout,
-    spawn: spawnProcess,
+    spawn: spawnInWorker,
     worktreesDir: join(workerRoot(), 'copilot-worktrees'),
     machine: hostname(),
     env: process.env,
@@ -698,7 +698,7 @@ function codexDesktopAdapters(
       worktreesDir: join(codexHome, 'worktrees'),
       machine: hostname(),
       now: Date.now,
-      spawn: spawnProcess,
+      spawn: spawnInWorker,
       appServer: async () =>
         syncOnCodexTurns(
           await connectRecoveredCodexAppServer(
@@ -711,7 +711,7 @@ function codexDesktopAdapters(
       bootstrapServer: () => startCodexBootstrapServer(),
       prepareDesktopProject: ensureCodexDesktopProject,
       startDesktopTurn: (threadId, request) =>
-        startCodexDesktopTurn(join(codexHome, 'ipc', 'ipc.sock'), spawnProcess, threadId, request),
+        startCodexDesktopTurn(join(codexHome, 'ipc', 'ipc.sock'), spawnInWorker, threadId, request),
       folderExists: existsSync,
       makeFolder: (folder: string) => mkdirSync(folder),
       homeDir: homedir(),
@@ -747,7 +747,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const prepareExecution: WorkExecutionPreparer = (request, location) =>
     workStartPreparation.prepare(request, location, context.executionPreparations?.() ?? [], {
       run: async (command, directory) => {
-        const process = spawnProcess([...command], {
+        const process = spawnInWorker([...command], {
           cwd: directory,
           stdout: 'pipe',
           stderr: 'pipe',

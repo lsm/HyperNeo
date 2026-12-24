@@ -2042,7 +2042,10 @@ async function runClaudeTurn(
       exit = code;
       if (confirmed) afterTurn?.();
     };
-    proc.exited.then(exited, () => exited(-1));
+    proc.exited.then(exited, (error: unknown) => {
+      stderr = Promise.resolve(error instanceof Error ? error.message : String(error));
+      exited(-1);
+    });
   } catch (error) {
     return reject('not_delivered', error instanceof Error ? error.message : String(error));
   }
