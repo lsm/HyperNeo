@@ -1295,6 +1295,22 @@ describe('claude-desktop adapter against the app session records', () => {
       },
     };
 
+    test('a claude that cannot be started says why the message was not delivered', async () => {
+      resumeAs('auto');
+      const missing = 'Executable not found in $PATH: "claude"';
+      const result = await adapter([], 0, () => {}, {}, undefined, undefined, undefined, {
+        spawn: () => ({
+          stdout: null,
+          stderr: new Response('').body,
+          exited: Promise.reject(new Error(missing)),
+          exitCode: null,
+          kill: () => {},
+        }),
+      }).send?.(ref, 'run the audit', context);
+      expect(result).toMatchObject({ ok: false, reason: 'not_delivered' });
+      expect(JSON.stringify(result)).toContain(JSON.stringify(missing).slice(1, -1));
+    });
+
     test('an idle user-created session receives no HyperNeo worker instructions', async () => {
       expect(await resumeAs('auto').send?.(ref, 'run the audit', context)).toEqual(delivered);
       expect(spawned).toHaveLength(1);
