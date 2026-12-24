@@ -412,6 +412,13 @@ describe('ModelSwitchHandler', () => {
               writeFileSync(path, content);
             }
 
+            let atStop: string | undefined;
+            restartSpy.mockImplementation(
+              async (options?: { beforeStart?: () => Promise<void> }) => {
+                atStop = readFileSync(transcript, 'utf8');
+                await options?.beforeStart?.();
+              }
+            );
             handler = createHandler({ queryObject: active ? createContext().queryObject : null });
             const result = await handler.switchModel(VALID_MODEL, 'anthropic');
 
@@ -422,6 +429,7 @@ describe('ModelSwitchHandler', () => {
               { type: 'tool_use', id: 'tool', name: 'test', input: {} },
             ]);
             expect(readFileSync(decoy, 'utf8')).toBe(content);
+            expect(atStop).toBe(active ? content : undefined);
             expect(restartSpy).toHaveBeenCalledTimes(active ? 1 : 0);
           });
         }

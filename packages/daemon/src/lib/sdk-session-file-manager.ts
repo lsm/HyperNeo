@@ -5,17 +5,7 @@ import {
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
-import {
-  constants,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { constants, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
   access,
@@ -26,10 +16,13 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   stat,
   unlink,
+  type FileHandle,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../storage/database.ts';
 import { rewriteProviderOnlyBlocks, stripDisallowedBlockKeys } from './content-block-keys.ts';
@@ -114,14 +107,18 @@ export async function recoverSDKSessionFile(
   return source && (await copyTranscript(source, target)) ? 'recovered' : null;
 }
 
-export function removeToolResultFromSessionFile(
+export async function removeToolResultFromSessionFile(
   workspacePath: string,
   sdkSessionId: string | null,
   messageUuid: string
-): boolean {
+): Promise<boolean> {
+  if (!sdkSessionId) return false;
+  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  return editTranscript(sessionFile, () => removeToolResult(sessionFile, messageUuid));
+}
+
+function removeToolResult(sessionFile: string, messageUuid: string): boolean {
   try {
-    if (!sdkSessionId) return false;
-    const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
     if (!existsSync(sessionFile)) return false;
 
     const content = readFileSync(sessionFile, 'utf-8');
@@ -229,8 +226,12 @@ function isFiniteTokenCount(value: unknown): value is number {
 export function sanitizeAssistantUsageInSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
-): SDKSessionUsageSanitizationResult {
+): Promise<SDKSessionUsageSanitizationResult> {
   const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  return editTranscript(sessionFile, () => sanitizeAssistantUsage(sessionFile));
+}
+
+function sanitizeAssistantUsage(sessionFile: string): SDKSessionUsageSanitizationResult {
   const result: SDKSessionUsageSanitizationResult = {
     success: true,
     filePath: sessionFile,
@@ -299,7 +300,7 @@ export function sanitizeAssistantUsageInSDKSessionFile(
   return result;
 }
 
-const VALIDATE_CHUNK_BYTES = 8 * 1024 * 1024;
+const TRANSCRIPT_CHUNK_BYTES = 8 * 1024 * 1024;
 const VALIDATED_SESSION_FILES_MAX = 64;
 
 interface ValidatedSessionFile {
@@ -315,6 +316,21 @@ interface ValidatedSessionFile {
 const validatedSessionFiles = new Map<string, ValidatedSessionFile>();
 
 const sessionFileRewrites = new Map<string, number>();
+const transcriptEdits = new Map<string, Promise<void>>();
+
+function editTranscript<T>(path: string, edit: () => T | Promise<T>): Promise<T> {
+  const run = (transcriptEdits.get(path) ?? Promise.resolve()).then(edit);
+  const settled = run
+    .then(
+      () => {},
+      () => {}
+    )
+    .finally(() => {
+      if (transcriptEdits.get(path) === settled) transcriptEdits.delete(path);
+    });
+  transcriptEdits.set(path, settled);
+  return run;
+}
 
 function rewriteSessionFile(path: string, content: string): void {
   writeFileSync(path, content, 'utf-8');
@@ -358,6 +374,11 @@ export async function validateSDKSessionFile(
 }
 
 async function validateTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
+  await transcriptEdits.get(sessionFile);
+  return scanTranscript(sessionFile);
+}
+
+async function scanTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
   const result: SDKSessionValidationResult = { valid: true, orphanedToolResults: [], errors: [] };
   const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   let rewritten = false;
@@ -398,7 +419,7 @@ async function validateTranscript(sessionFile: string): Promise<SDKSessionValida
               toolUseIds: new Set(),
               pending: [],
             };
-      let buffer = Buffer.alloc(Math.min(VALIDATE_CHUNK_BYTES, Math.max(1, size - state.offset)));
+      let buffer = Buffer.alloc(Math.min(TRANSCRIPT_CHUNK_BYTES, Math.max(1, size - state.offset)));
       let partial = '';
       while (state.offset < size) {
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, state.offset);
@@ -450,21 +471,21 @@ async function validateTranscript(sessionFile: string): Promise<SDKSessionValida
 
 const BACKUPS_PER_SESSION = 2;
 
-function backupSDKSessionFile(sessionFilePath: string): string | null {
+async function backupSDKSessionFile(sessionFilePath: string): Promise<string | null> {
   try {
     const backupDir = join(dirname(sessionFilePath), 'backups');
-    mkdirSync(backupDir, { recursive: true });
+    await mkdir(backupDir, { recursive: true });
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const fileName = sessionFilePath.split('/').pop() || 'session.jsonl';
     const backupPath = join(backupDir, `${fileName}.backup.${timestamp}`);
 
-    copyFileSync(sessionFilePath, backupPath);
-    const ownBackups = readdirSync(backupDir)
+    await copyFile(sessionFilePath, backupPath, constants.COPYFILE_FICLONE);
+    const ownBackups = (await readdir(backupDir))
       .filter((name) => name.startsWith(`${fileName}.backup.`))
       .sort();
     for (const surplus of ownBackups.slice(0, -BACKUPS_PER_SESSION)) {
-      unlinkSync(join(backupDir, surplus));
+      await unlink(join(backupDir, surplus));
     }
     return backupPath;
   } catch {
@@ -511,7 +532,20 @@ function survivingParentUuid(
   return undefined;
 }
 
-export async function repairSDKSessionFile(
+export function repairSDKSessionFile(
+  workspacePath: string,
+  sdkSessionId: string,
+  kaiSessionId: string,
+  db: Database
+): Promise<SDKSessionRepairResult> {
+  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  return editTranscript(sessionFile, () =>
+    repairTranscript(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
+  );
+}
+
+async function repairTranscript(
+  sessionFile: string,
   workspacePath: string,
   sdkSessionId: string,
   kaiSessionId: string,
@@ -525,9 +559,9 @@ export async function repairSDKSessionFile(
   };
 
   try {
-    const validation = await validateSDKSessionFile(workspacePath, sdkSessionId);
+    const validation = await scanTranscript(sessionFile);
 
-    if (validation.valid) {
+    if (!validation || validation.valid) {
       result.success = true;
       return result;
     }
@@ -535,8 +569,6 @@ export async function repairSDKSessionFile(
     if (validation.errors.length > 0) {
       result.errors.push(...validation.errors);
     }
-
-    const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
 
     const content = readFileSync(sessionFile, 'utf-8');
     const lines = content.split('\n').filter((line) => line.trim());
@@ -630,7 +662,7 @@ export async function repairSDKSessionFile(
       return result;
     }
 
-    result.backupPath = backupSDKSessionFile(sessionFile);
+    result.backupPath = await backupSDKSessionFile(sessionFile);
     if (!result.backupPath) {
       result.errors.push('Failed to create backup - aborting repair');
       return result;
@@ -742,10 +774,12 @@ export async function deleteSDKSessions(
 ): Promise<number> {
   let deleted = 0;
   for (const id of sdkSessionIds) {
-    if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
     const filePath = getSDKSessionFilePath(workspacePath, id);
-    validatedSessionFiles.delete(filePath);
-    sessionFileRewrites.delete(filePath);
+    await editTranscript(filePath, async () => {
+      if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
+      validatedSessionFiles.delete(filePath);
+      sessionFileRewrites.delete(filePath);
+    });
   }
   return deleted;
 }
@@ -791,78 +825,197 @@ interface ProviderSwitchHistoryResult {
   backupPath: string | null;
 }
 
+interface HistoryCleaner {
+  cleanLine: (line: string) => string;
+  removed: { thinkingBlocks: number };
+}
+
+interface TranscriptLines {
+  pieces: Buffer[];
+  cleanable: boolean;
+}
+
+const historyUnchanged = (): ProviderSwitchHistoryResult => ({
+  stripped: false,
+  thinkingBlocksRemoved: 0,
+  backupPath: null,
+});
+
+const LATE_WRITE_GRACE_MS = 200;
+const CLEANABLE_BLOCKS = ['"thinking"', '"tool_use"', '"mcp_tool_use"', '"mcp_tool_result"'];
+const CLEANABLE_BLOCK_BYTES = Math.max(...CLEANABLE_BLOCKS.map((name) => name.length));
+
+const namesCleanableBlock = (text: string | Buffer) =>
+  CLEANABLE_BLOCKS.some((name) => text.includes(name));
+
+function withPiece({ pieces, cleanable }: TranscriptLines, piece: Buffer): TranscriptLines {
+  const seam = () =>
+    Buffer.concat([
+      pieces.at(-1)?.subarray(-CLEANABLE_BLOCK_BYTES) ?? Buffer.alloc(0),
+      piece.subarray(0, CLEANABLE_BLOCK_BYTES),
+    ]);
+  return {
+    pieces: [...pieces, piece],
+    cleanable: cleanable || namesCleanableBlock(piece) || namesCleanableBlock(seam()),
+  };
+}
+
+async function* transcriptLines(source: FileHandle): AsyncGenerator<TranscriptLines> {
+  const none: TranscriptLines = { pieces: [], cleanable: false };
+  let unfinished = none;
+  while (true) {
+    const buffer = Buffer.allocUnsafe(TRANSCRIPT_CHUNK_BYTES);
+    const { bytesRead } = await source.read(buffer, 0, buffer.length, null);
+    if (!bytesRead) break;
+    let chunk = buffer.subarray(0, bytesRead);
+    const firstEnd = chunk.indexOf(0x0a) + 1;
+    if (unfinished.pieces.length && firstEnd) {
+      yield withPiece(unfinished, chunk.subarray(0, firstEnd));
+      unfinished = none;
+      chunk = chunk.subarray(firstEnd);
+    }
+    const end = chunk.lastIndexOf(0x0a) + 1;
+    if (end) yield withPiece(none, chunk.subarray(0, end));
+    if (end < chunk.length) unfinished = withPiece(unfinished, chunk.subarray(end));
+  }
+  if (unfinished.pieces.length) yield unfinished;
+}
+
+function cleanPieces({ pieces, cleanable }: TranscriptLines, { cleanLine }: HistoryCleaner) {
+  if (!cleanable) return pieces;
+  const text = Buffer.concat(pieces).toString('utf8');
+  const cleaned = text.split('\n').map(cleanLine).join('\n');
+  return cleaned === text ? pieces : [Buffer.from(cleaned)];
+}
+
+async function rewriteTranscriptLines(
+  sessionFile: string,
+  cleaner: HistoryCleaner
+): Promise<{ backupPath: string | null } | null> {
+  const temporary = `${sessionFile}.${generateUUID()}.tmp`;
+  const source = await open(sessionFile, 'r');
+  let output = null as FileHandle | null;
+  let backupPath: string | null = null;
+  let offset = 0;
+  const copyLines = async () => {
+    for await (const lines of transcriptLines(source)) {
+      const cleaned = cleanPieces(lines, cleaner);
+      if (!output && cleaned !== lines.pieces) {
+        backupPath = await backupSDKSessionFile(sessionFile);
+        await copyFile(
+          sessionFile,
+          temporary,
+          constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE
+        );
+        output = await open(temporary, 'a');
+        await output.truncate(offset);
+      }
+      if (output) for (const piece of cleaned) await output.appendFile(piece);
+      for (const piece of lines.pieces) offset += piece.length;
+    }
+  };
+  try {
+    await copyLines();
+    if (output) {
+      await rename(temporary, sessionFile);
+      invalidateTranscript(sessionFile);
+      await copyLines();
+      await delay(LATE_WRITE_GRACE_MS);
+      await copyLines();
+    }
+  } finally {
+    await source.close();
+    await output?.close();
+    await unlink(temporary).catch(() => {});
+  }
+  return output && { backupPath };
+}
+
 export function rewriteSessionFileForProviderSwitch(
   workspacePath: string,
   sdkSessionId: string,
   previousProvider: string,
   targetProvider: string
-): ProviderSwitchHistoryResult {
-  const result: ProviderSwitchHistoryResult = {
-    stripped: false,
-    thinkingBlocksRemoved: 0,
-    backupPath: null,
-  };
-
-  if (previousProvider === targetProvider) return result;
-
-  try {
-    const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
-
-    if (!existsSync(sessionFile)) {
-      return result;
+): Promise<ProviderSwitchHistoryResult> {
+  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  if (previousProvider === targetProvider) return Promise.resolve(historyUnchanged());
+  return editTranscript(sessionFile, async () => {
+    if (!(await accessible(sessionFile))) return historyUnchanged();
+    try {
+      return await cleanTranscript(sessionFile, previousProvider, targetProvider);
+    } catch (error) {
+      logger.warn(`Could not clean ${sessionFile} for ${targetProvider}: ${error}`);
+      return historyUnchanged();
     }
-
-    const content = readFileSync(sessionFile, 'utf-8');
-    const lines = content.split('\n').filter((line) => line.trim());
-
-    let modified = false;
-    const updatedLines = lines.map((line) => {
-      try {
-        const message = JSON.parse(line) as SDKFileMessage;
-
-        if (
-          (message.type === 'assistant' || message.type === 'user') &&
-          Array.isArray(message.message?.content)
-        ) {
-          const original = message.message.content;
-          const filtered = prepareProviderSwitchContent(
-            original,
-            message.type,
-            previousProvider,
-            targetProvider
-          );
-
-          if (
-            filtered.length < original.length ||
-            filtered.some((block, index) => block !== original[index])
-          ) {
-            result.thinkingBlocksRemoved += original.length - filtered.length;
-            message.message.content = filtered;
-            modified = true;
-            return JSON.stringify(message);
-          }
-        }
-      } catch {}
-      return line;
-    });
-
-    if (modified) {
-      result.backupPath = backupSDKSessionFile(sessionFile);
-
-      rewriteSessionFile(sessionFile, `${updatedLines.join('\n')}\n`);
-      result.stripped = true;
-    }
-  } catch {}
-
-  return result;
+  });
 }
+
+function historyCleaner(previousProvider: string, targetProvider: string): HistoryCleaner {
+  const removed = { thinkingBlocks: 0 };
+  const cleanLine = (line: string) => {
+    if (!namesCleanableBlock(line)) return line;
+    try {
+      const message = JSON.parse(line) as SDKFileMessage;
+      const original = message.message?.content;
+      if (
+        !message.message ||
+        !Array.isArray(original) ||
+        (message.type !== 'assistant' && message.type !== 'user')
+      )
+        return line;
+      const filtered = prepareProviderSwitchContent(
+        original,
+        message.type,
+        previousProvider,
+        targetProvider
+      );
+      if (
+        filtered.length === original.length &&
+        filtered.every((block, index) => block === original[index])
+      )
+        return line;
+      removed.thinkingBlocks += original.length - filtered.length;
+      message.message.content = filtered;
+      return JSON.stringify(message);
+    } catch {
+      return line;
+    }
+  };
+  return { cleanLine, removed };
+}
+
+const cleanTranscript = (superpipe({})('provider-switch-history') as PipelineAPI)
+  .input(['sessionFile', 'previousProvider', 'targetProvider'])
+  .pipe(historyCleaner, ['previousProvider', 'targetProvider'], 'cleaner')
+  .pipe(rewriteTranscriptLines, ['sessionFile', 'cleaner'], 'rewritten')
+  .pipe(
+    (
+      rewritten: { backupPath: string | null } | null,
+      { removed }: HistoryCleaner
+    ): ProviderSwitchHistoryResult =>
+      rewritten
+        ? { stripped: true, thinkingBlocksRemoved: removed.thinkingBlocks, ...rewritten }
+        : historyUnchanged(),
+    ['rewritten', 'cleaner'],
+    'history'
+  )
+  .endAsync('history') as (
+  sessionFile: string,
+  previousProvider: string,
+  targetProvider: string
+) => Promise<ProviderSwitchHistoryResult>;
 
 type TranscriptCut = { truncated: boolean; linesRemoved: number; canResume?: boolean };
 
 const truncateTranscript = (superpipe({})('truncate-session-file-at-message') as PipelineAPI)
   .input(['workspace', 'id', 'checkpoint'])
   .pipe(transcriptPath, ['workspace', 'id'], 'filePath')
-  .pipe(trimCheckpoint, ['filePath', 'checkpoint'], 'cut')
+  .pipe(
+    (filePath: string, checkpoint: { messageUuid: string; resumeUuid?: string }) =>
+      editTranscript(filePath, () => trimCheckpoint(filePath, checkpoint)),
+    ['filePath', 'checkpoint'],
+    'cut'
+  )
   .endAsync('cut') as (
   workspace: string,
   id: string,

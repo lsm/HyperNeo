@@ -15,6 +15,7 @@ import {
   repairSDKSessionFile,
   validateAndRepairSDKSession,
   deleteSDKSessions,
+  rewriteSessionFileForProviderSwitch,
   archiveSDKSessions,
   removeToolResultFromSessionFile,
   truncateSessionFileAtMessage,
@@ -90,7 +91,10 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, `${messages.join('\n')}\n`, 'utf-8');
 
-      const result = sanitizeAssistantUsageInSDKSessionFile(testWorkspacePath, testSdkSessionId);
+      const result = await sanitizeAssistantUsageInSDKSessionFile(
+        testWorkspacePath,
+        testSdkSessionId
+      );
 
       expect(result.success).toBe(true);
       expect(result.sanitizedCount).toBe(1);
@@ -114,7 +118,10 @@ describe('SDK Session File Manager', () => {
         'utf-8'
       );
 
-      const result = sanitizeAssistantUsageInSDKSessionFile(testWorkspacePath, testSdkSessionId);
+      const result = await sanitizeAssistantUsageInSDKSessionFile(
+        testWorkspacePath,
+        testSdkSessionId
+      );
 
       expect(result.success).toBe(true);
       expect(result.sanitizedCount).toBe(1);
@@ -139,7 +146,10 @@ describe('SDK Session File Manager', () => {
       writeFileSync(testSessionFile, original, 'utf-8');
       const before = readFileSync(testSessionFile, 'utf-8');
 
-      const result = sanitizeAssistantUsageInSDKSessionFile(testWorkspacePath, testSdkSessionId);
+      const result = await sanitizeAssistantUsageInSDKSessionFile(
+        testWorkspacePath,
+        testSdkSessionId
+      );
 
       expect(result.success).toBe(true);
       expect(result.sanitizedCount).toBe(0);
@@ -161,7 +171,10 @@ describe('SDK Session File Manager', () => {
         'utf-8'
       );
 
-      const result = sanitizeAssistantUsageInSDKSessionFile(testWorkspacePath, testSdkSessionId);
+      const result = await sanitizeAssistantUsageInSDKSessionFile(
+        testWorkspacePath,
+        testSdkSessionId
+      );
 
       expect(result.success).toBe(true);
       expect(result.sanitizedCount).toBe(1);
@@ -171,7 +184,7 @@ describe('SDK Session File Manager', () => {
     });
 
     test('does not rewrite non-existent session files', async () => {
-      const result = sanitizeAssistantUsageInSDKSessionFile(
+      const result = await sanitizeAssistantUsageInSDKSessionFile(
         testWorkspacePath,
         'nonexistent-session'
       );
@@ -1051,6 +1064,58 @@ describe('SDK Session File Manager', () => {
       expect(readFileSync(otherPath())).toEqual(before);
     });
 
+    test('a transcript deleted during a provider change stays deleted', async () => {
+      const assistant = (content: unknown) =>
+        `${JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), sessionId: own, message: { role: 'assistant', content } })}\n`;
+      const long = assistant([{ type: 'text', text: 'x'.repeat(1_000_000) }]);
+      writeFileSync(
+        ownPath(),
+        `${line(own, 'own transcript')}\n${assistant([{ type: 'thinking', thinking: 'old', signature: 's' }])}${long.repeat(60)}`
+      );
+
+      let rewriting = true;
+      const rewrites = Promise.all(
+        Array.from({ length: 10 }, () =>
+          rewriteSessionFileForProviderSwitch(workspace, own, 'anthropic', 'glm')
+        )
+      ).finally(() => {
+        rewriting = false;
+      });
+      let goneWhileRewriting = false;
+      const deleting = deleteSDKSessions(workspace, [own]);
+      while (rewriting) {
+        goneWhileRewriting ||= !existsSync(ownPath());
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+
+      expect(await deleting).toBe(1);
+      expect(goneWhileRewriting).toBe(false);
+      expect((await rewrites)[0].stripped).toBe(true);
+      expect(readdirSync(projectDir).filter((name) => name.startsWith(`${own}.jsonl`))).toEqual([]);
+    });
+
+    test('a provider change that starts while a transcript is being deleted leaves it deleted', async () => {
+      const ids = Array.from(
+        { length: 40 },
+        (_, n) => `dddddddd-0000-4000-8000-${String(n).padStart(12, '0')}`
+      );
+      const assistant = (content: unknown) =>
+        `${JSON.stringify({ type: 'assistant', uuid: crypto.randomUUID(), message: { role: 'assistant', content } })}\n`;
+      const transcript =
+        assistant([{ type: 'thinking', thinking: 'old', signature: 's' }]) +
+        assistant([{ type: 'text', text: 'x'.repeat(1_000_000) }]).repeat(4);
+      for (const id of ids) writeFileSync(join(projectDir, `${id}.jsonl`), transcript);
+
+      await Promise.all(
+        ids.flatMap((id) => [
+          deleteSDKSessions(workspace, [id]),
+          rewriteSessionFileForProviderSwitch(workspace, id, 'anthropic', 'glm'),
+        ])
+      );
+
+      expect(ids.filter((id) => existsSync(join(projectDir, `${id}.jsonl`)))).toEqual([]);
+    });
+
     test('a session without an SDK id touches no transcript', async () => {
       const before = { own: readFileSync(ownPath()), other: readFileSync(otherPath()) };
 
@@ -1072,7 +1137,7 @@ describe('SDK Session File Manager', () => {
 
   describe('removeToolResultFromSessionFile', () => {
     test('should return false when SDK session file does not exist', async () => {
-      const result = removeToolResultFromSessionFile(
+      const result = await removeToolResultFromSessionFile(
         testWorkspacePath,
         'nonexistent-sdk-session-id',
         'message-uuid-123'
@@ -1082,7 +1147,11 @@ describe('SDK Session File Manager', () => {
     });
 
     test('should return false when sdkSessionId is not provided', async () => {
-      const result = removeToolResultFromSessionFile(testWorkspacePath, null, 'message-uuid-123');
+      const result = await removeToolResultFromSessionFile(
+        testWorkspacePath,
+        null,
+        'message-uuid-123'
+      );
 
       expect(result).toBe(false);
     });
@@ -1100,7 +1169,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = removeToolResultFromSessionFile(
+      const result = await removeToolResultFromSessionFile(
         testWorkspacePath,
         testSdkSessionId,
         'nonexistent-message-uuid'
@@ -1122,7 +1191,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = removeToolResultFromSessionFile(
+      const result = await removeToolResultFromSessionFile(
         testWorkspacePath,
         testSdkSessionId,
         'target-uuid'
@@ -1158,7 +1227,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = removeToolResultFromSessionFile(
+      const result = await removeToolResultFromSessionFile(
         testWorkspacePath,
         testSdkSessionId,
         'user-uuid-with-result'
@@ -1196,7 +1265,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = removeToolResultFromSessionFile(
+      const result = await removeToolResultFromSessionFile(
         testWorkspacePath,
         null,
         'target-message-uuid'
@@ -1229,7 +1298,7 @@ describe('SDK Session File Manager', () => {
       ];
       writeFileSync(testSessionFile, messages.join('\n') + '\n', 'utf-8');
 
-      const result = removeToolResultFromSessionFile(
+      const result = await removeToolResultFromSessionFile(
         testWorkspacePath,
         testSdkSessionId,
         'multi-result-uuid'

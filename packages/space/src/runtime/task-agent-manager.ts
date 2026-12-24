@@ -2293,7 +2293,7 @@ export class TaskAgentManager {
     const shouldReplayPendingMessages =
       options.replayPendingMessages ?? options.startQuery !== false;
     try {
-      this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
+      await this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
       if (agentSession.getSessionData().status === 'archived') {
         log.warn(
           `TaskAgentManager.restorePostApprovalWorkerSession: session ${sessionId} archived during provisioning — skipping query startup`
@@ -3523,14 +3523,17 @@ export class TaskAgentManager {
     return false;
   }
 
-  private sanitizeSDKSessionTranscriptForRehydration(
+  private async sanitizeSDKSessionTranscriptForRehydration(
     agentSession: AgentSession,
     workspacePath: string
-  ): void {
+  ): Promise<void> {
     const session = agentSession.getSessionData();
     if (!session.sdkSessionId) return;
 
-    const result = sanitizeAssistantUsageInSDKSessionFile(workspacePath, session.sdkSessionId);
+    const result = await sanitizeAssistantUsageInSDKSessionFile(
+      workspacePath,
+      session.sdkSessionId
+    );
     if (!result.success) {
       log.warn(
         `TaskAgentManager.rehydrate: failed to sanitize SDK transcript for session ${session.id} ` +
@@ -3879,7 +3882,7 @@ export class TaskAgentManager {
       );
     }
 
-    this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
+    await this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
 
     if (agentSession.getSessionData().status === 'archived') {
       log.warn(

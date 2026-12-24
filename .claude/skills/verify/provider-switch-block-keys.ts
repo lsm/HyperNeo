@@ -1,7 +1,17 @@
 process.env.HYPERNEO_SPACE ??= 'on';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import assert from 'node:assert/strict';
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync,
+  closeSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  statSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs';
 import { join, resolve } from 'node:path';
 import {
   getSDKProjectDir,
@@ -22,6 +32,35 @@ const sdk = await import(
   '../../../packages/daemon/node_modules/@anthropic-ai/claude-agent-sdk/sdk.mjs'
 );
 const returnToAnthropic = process.argv.includes('--return-to-anthropic');
+const large = process.argv.includes('--large-transcript');
+const LARGE_BYTES = 800_000_000;
+const BLOCK_LIMIT_MS = 250;
+let longestBlockMs = 0;
+let watch: ReturnType<typeof setInterval> | undefined;
+const watchBlocks = () => {
+  let last = performance.now();
+  watch = setInterval(() => {
+    const now = performance.now();
+    longestBlockMs = Math.max(longestBlockMs, now - last - 5);
+    last = now;
+  }, 5);
+};
+const pad = (file: string) => {
+  const fd = openSync(file, 'a');
+  const filler = 'x'.repeat(2_000);
+  let batch = '';
+  for (let n = 0; n < 2_000; n++)
+    batch += `${JSON.stringify({ type: n % 2 ? 'user' : 'assistant', uuid: `pad-${n}`, message: { role: n % 2 ? 'user' : 'assistant', content: [{ type: 'text', text: filler }] } })}\n`;
+  for (let written = 0; written < LARGE_BYTES; written += batch.length) writeSync(fd, batch);
+  closeSync(fd);
+};
+const readHead = (file: string) => {
+  const fd = openSync(file, 'r');
+  const head = Buffer.alloc(64 * 1024);
+  const text = head.toString('utf8', 0, readSync(fd, head, 0, head.length, 0));
+  closeSync(fd);
+  return text.slice(0, text.lastIndexOf('\n'));
+};
 const mcpBlocks = [
   { type: 'mcp_tool_use', id: 'mcpu_synthetic', name: 'lookup', input: { query: 'weather' } },
   {
@@ -34,7 +73,9 @@ const starts: { model: string; replayedBlocks: { type: string; text?: string }[]
 const releases: (() => void)[] = [];
 let sdkSessionId = '';
 const replayedBlocks = () =>
-  readFileSync(getSDKSessionFilePath(workspace, sdkSessionId), 'utf8')
+  (large ? readHead : (file: string) => readFileSync(file, 'utf8'))(
+    getSDKSessionFilePath(workspace, sdkSessionId)
+  )
     .trim()
     .split('\n')
     .map((line) => JSON.parse(line))
@@ -60,6 +101,7 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
     const rejected =
       backOnAnthropic &&
       history.some((block: { type: string }) => mcpBlocks.some((mcp) => block.type === mcp.type));
+    if (typeof prompt !== 'string' && !first) clearInterval(watch);
     if (typeof prompt !== 'string')
       starts.push({ model: options?.model ?? '', replayedBlocks: history });
     return {
@@ -101,6 +143,10 @@ mock.module('@anthropic-ai/claude-agent-sdk', () => ({
               },
             }) + '\n'
           );
+        }
+        if (first && large) {
+          pad(getSDKSessionFilePath(workspace, sdkSessionId));
+          setTimeout(watchBlocks, 0);
         }
         if (returnToAnthropic && turn === 1) {
           appendFileSync(
@@ -198,7 +244,11 @@ const evidence: Record<string, unknown> = {
   passed: false,
   starts,
 };
-const until = async (check: () => boolean | Promise<boolean>, label: string, timeout = 15000) => {
+const until = async (
+  check: () => boolean | Promise<boolean>,
+  label: string,
+  timeout = large ? 60_000 : 15_000
+) => {
   const deadline = Date.now() + timeout;
   while (!(await check())) {
     assert(Date.now() < deadline, label);
@@ -247,6 +297,16 @@ try {
   assert.deepEqual(starts[1].replayedBlocks.filter((block) => block.type === 'tool_use'), [
     { type: 'tool_use', id: 'toolu_synthetic', name: 'Bash', input: { command: 'ls' } },
   ]);
+  if (large) {
+    evidence.transcriptMB = Math.round(
+      statSync(getSDKSessionFilePath(workspace, sdkSessionId)).size / 1e6
+    );
+    evidence.longestBlockMs = Math.round(longestBlockMs);
+    console.log(
+      JSON.stringify({ transcriptMB: evidence.transcriptMB, longestBlockMs: evidence.longestBlockMs })
+    );
+    assert.ok(longestBlockMs > 0 && longestBlockMs < BLOCK_LIMIT_MS, `Blocked ${longestBlockMs} ms`);
+  }
   if (returnToAnthropic) {
     assert.match((evidence.session as Session).config.model, /^glm-5\.3/);
     const switched = await hub.request<{ success: boolean; error?: string }>(

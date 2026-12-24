@@ -93,7 +93,11 @@ export function setupMessageHandlers(
     if (!sdkWorkspacePath) {
       throw new Error('Session has no workspace path for SDK session file update');
     }
-    const success = removeToolResultFromSessionFile(sdkWorkspacePath, sdkSessionId, messageUuid);
+    const success = await removeToolResultFromSessionFile(
+      sdkWorkspacePath,
+      sdkSessionId,
+      messageUuid
+    );
 
     if (!success) {
       throw new Error('Failed to remove output from SDK session file');
