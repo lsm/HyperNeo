@@ -1,8 +1,15 @@
-import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
+import { readGit } from '../../../daemon/src/lib/read-git.ts';
 
-export function resolveRepoRoot(repoRoot: string): { commandCwd: string; dirKey: string } {
+const GIT_TIMEOUT_MS = 30_000;
+
+export const runWorktreeGit = (cwd: string, ...args: string[]): Promise<string> =>
+  readGit(cwd, args, { timeoutMs: null, signal: AbortSignal.timeout(GIT_TIMEOUT_MS) });
+
+export async function resolveRepoRoot(
+  repoRoot: string
+): Promise<{ commandCwd: string; dirKey: string }> {
   let cwdRoot = repoRoot;
   try {
     cwdRoot = realpathSync(repoRoot);
@@ -11,11 +18,10 @@ export function resolveRepoRoot(repoRoot: string): { commandCwd: string; dirKey:
   }
   let commonDir = '';
   try {
-    const commonDirRaw = execFileSync('git', ['rev-parse', '--git-common-dir'], {
-      cwd: cwdRoot,
-      encoding: 'utf8',
-      timeout: 30_000,
-    }).replace(/\n$/, '');
+    const commonDirRaw = (await runWorktreeGit(cwdRoot, 'rev-parse', '--git-common-dir')).replace(
+      /\n$/,
+      ''
+    );
     if (commonDirRaw) {
       commonDir = isAbsolute(commonDirRaw) ? commonDirRaw : resolve(cwdRoot, commonDirRaw);
     }
@@ -24,11 +30,10 @@ export function resolveRepoRoot(repoRoot: string): { commandCwd: string; dirKey:
     return { commandCwd: cwdRoot, dirKey: cwdRoot };
   }
   try {
-    const topLevel = execFileSync('git', ['rev-parse', '--show-toplevel'], {
-      cwd: cwdRoot,
-      encoding: 'utf8',
-      timeout: 30_000,
-    }).replace(/\n$/, '');
+    const topLevel = (await runWorktreeGit(cwdRoot, 'rev-parse', '--show-toplevel')).replace(
+      /\n$/,
+      ''
+    );
     return { commandCwd: topLevel || cwdRoot, dirKey: projectDirKey(commonDir) };
   } catch {
     return { commandCwd: cwdRoot, dirKey: projectDirKey(commonDir) };
@@ -81,24 +86,17 @@ export function readWorktreeClaim(
   return null;
 }
 
-export function worktreeCurrentBranch(worktreePath: string): string | null {
+export async function worktreeCurrentBranch(worktreePath: string): Promise<string | null> {
   try {
-    return execFileSync('git', ['-C', worktreePath, 'rev-parse', '--abbrev-ref', 'HEAD'], {
-      encoding: 'utf8',
-      timeout: 30_000,
-    }).trim();
+    return (await runWorktreeGit(worktreePath, 'rev-parse', '--abbrev-ref', 'HEAD')).trim();
   } catch {
     return null;
   }
 }
 
-export function registeredWorktreePaths(commandCwd: string): Set<string> {
+export async function registeredWorktreePaths(commandCwd: string): Promise<Set<string>> {
   try {
-    const list = execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], {
-      cwd: commandCwd,
-      encoding: 'utf8',
-      timeout: 30_000,
-    });
+    const list = await runWorktreeGit(commandCwd, 'worktree', 'list', '--porcelain', '-z');
     const paths = new Set<string>();
     for (const record of list.split('\0')) {
       if (!record.startsWith('worktree ')) continue;
@@ -112,16 +110,21 @@ export function registeredWorktreePaths(commandCwd: string): Set<string> {
   }
 }
 
-function isRegisteredWorktree(commandCwd: string, worktreePath: string): boolean {
+async function isRegisteredWorktree(commandCwd: string, worktreePath: string): Promise<boolean> {
   let target: string | null = null;
   try {
     target = realpathSync(worktreePath);
   } catch {
     return false;
   }
-  return registeredWorktreePaths(commandCwd).has(target);
+  return (await registeredWorktreePaths(commandCwd)).has(target);
 }
 
-export function isLiveRegisteredWorktree(commandCwd: string, worktreePath: string): boolean {
-  return existsSync(join(worktreePath, '.git')) && isRegisteredWorktree(commandCwd, worktreePath);
+export async function isLiveRegisteredWorktree(
+  commandCwd: string,
+  worktreePath: string
+): Promise<boolean> {
+  return (
+    existsSync(join(worktreePath, '.git')) && (await isRegisteredWorktree(commandCwd, worktreePath))
+  );
 }
