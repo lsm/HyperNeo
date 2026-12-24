@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,6 +35,7 @@ describe('Space database operations', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllGlobals();
     scope.onmessage = onmessage;
     scope.postMessage = postMessage;
     if (space === undefined) delete process.env.HYPERNEO_SPACE;
@@ -74,6 +76,31 @@ describe('Space database operations', () => {
       { id: 1, error: 'Unknown read DB op: space.list.read' },
       { id: 2, result: null },
     ]);
+  });
+
+  test('follow the startup decision in a worker opened after the setting changed', async () => {
+    const opened: { env?: Record<string, string> }[] = [];
+    vi.stubGlobal(
+      'Worker',
+      class {
+        constructor(_url: string, options: { env?: Record<string, string> }) {
+          opened.push(options);
+          throw new Error('not started');
+        }
+      }
+    );
+    async function openLane(startedWithSpace: boolean) {
+      vi.resetModules();
+      const extensions = await import('../../../../src/storage/schema/extensions');
+      if (startedWithSpace) extensions.registerSchemaExtension({ id: 'space', tables: () => {} });
+      const { DbGateway } = await import('../../../../src/storage/db-gateway/db-gateway');
+      process.env.HYPERNEO_SPACE = startedWithSpace ? 'off' : 'on';
+      const op = { name: 'space.list.read', mode: 'read' as const, run: () => null };
+      await expect(new DbGateway(dbPath, null).run(op, null)).rejects.toThrow('not started');
+    }
+    await openLane(true);
+    await openLane(false);
+    expect(opened.map(({ env }) => env?.HYPERNEO_SPACE)).toEqual(['on', 'off']);
   });
 
   test('never share a name with a daemon operation', () => {

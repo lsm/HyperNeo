@@ -19,6 +19,10 @@ export function registerSchemaExtension(extension: SchemaExtension): void {
   schemaExtensions.set(extension.id, extension);
 }
 
+export function hasSchemaExtension(id: string): boolean {
+  return schemaExtensions.has(id);
+}
+
 export function createExtensionTables(db: BunDatabase): void {
   for (const extension of schemaExtensions.values()) extension.tables(db);
 }
