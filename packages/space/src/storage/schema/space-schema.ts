@@ -1,14 +1,6 @@
 import { spaceSlotSkillVetoes, spaceWorkspaceSources } from '../space-storage-hooks.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import type { SchemaExtension } from '../../../../daemon/src/storage/schema/extensions.ts';
-import { runMigration170 } from './m170-backfill-missing-preset-agents.ts';
-import { runMigration172 } from './m172-backfill-orphaned-preset-agents.ts';
-import { runMigration184 } from './m184-backfill-reviewer-bash-tools.ts';
-import { runMigration196 } from './m196-scope-reviewer-bash-patterns.ts';
-import { runMigration206 } from './m206-restamp-reviewer-depth-tiers.ts';
-import { runMigration207 } from './m207-restamp-reviewer-review-modes.ts';
-import { runMigration208 } from './m208-restamp-reviewer-gate-artifact-fields.ts';
-import { runMigration216 } from './m216-restamp-reviewer-base-advance-policy.ts';
 import { runMigration228 } from './m228-migrate-workflow-agent-template-refs.ts';
 import { runMigration229 } from './m229-restamp-reviewer-typename-bot-filter.ts';
 import { runMigration230 } from './m230-restamp-reviewer-check-seeding-contract.ts';
@@ -347,14 +339,6 @@ export const SPACE_SCHEMA: SchemaExtension = {
   sessionSkillVetoes: spaceSlotSkillVetoes,
   workspaceSources: spaceWorkspaceSources,
   migrations: {
-    migration_170: runMigration170,
-    migration_172: runMigration172,
-    migration_184: runMigration184,
-    migration_196: runMigration196,
-    migration_206: runMigration206,
-    migration_207: runMigration207,
-    migration_208: runMigration208,
-    migration_216: runMigration216,
     migration_228: runMigration228,
     migration_229: runMigration229,
     migration_230: runMigration230,

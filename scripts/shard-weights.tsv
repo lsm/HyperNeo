@@ -596,9 +596,7 @@
 61	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-166-artifact-shapes.test.ts
 919	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-168_test.ts
 9	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-169-subtype-norm-generated-column.test.ts
-1229	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-170-backfill-missing-preset-agents.test.ts
 6217	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-171_test.ts
-1232	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-172_test.ts
 9	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-173-drop-redundant-indexes.test.ts
 1194	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-174-space-status-index.test.ts
 1014	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-176_test.ts
@@ -608,9 +606,7 @@
 7	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-181_test.ts
 33	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-182_test.ts
 6	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-183_test.ts
-310	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-184-backfill-reviewer-bash-tools.test.ts
 4564	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-195_test.ts
-262	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-196-scope-reviewer-bash-patterns.test.ts
 180	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-197-ordered-send-status-index.test.ts
 10740	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-198-session-counters.test.ts
 252	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-199-drop-unused-indexes.test.ts
@@ -620,14 +616,10 @@
 32	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-203_test.ts
 23	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-204_test.ts
 16	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-205_test.ts
-301	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-206-restamp-reviewer-depth-tiers.test.ts
-253	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-207-restamp-reviewer-review-modes.test.ts
-166	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-208-restamp-reviewer-gate-artifact-fields.test.ts
 2007	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-21_test.ts
 635	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-210-drop-task-session-index.test.ts
 163	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-212-stable-message-rowids.test.ts
 368	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-214-backfill-session-agent-provenance.test.ts
-306	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-216-restamp-reviewer-base-advance-policy.test.ts
 1114	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-217-space-workspaces.test.ts
 709	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-218-space-goals-workspace-path.test.ts
 297	packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-219-space-tasks-workspace-path.test.ts
