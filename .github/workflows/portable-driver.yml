@@ -9,8 +9,8 @@ on:
       - 'packages/desktop/windows-driver-bundle.json'
       - 'packages/desktop/tests/portable-driver.sh'
       - 'packages/desktop/tests/portable-control.*'
-      - 'packages/desktop/src-tauri/src/desktop_control.rs'
-      - 'packages/desktop/src-tauri/src/desktop_windows.rs'
+      - 'packages/desktop/src-tauri/Cargo.lock'
+      - 'packages/desktop/src-tauri/src/**'
       - 'packages/daemon/src/lib/desktop/host-transport.ts'
 
 concurrency:
