@@ -33,16 +33,25 @@ writeFileSync(
 
 const codexThread = crypto.randomUUID();
 mkdirSync(join(home, '.codex'), { recursive: true });
+const codexRollout = join(run, 'rollout.jsonl');
+writeFileSync(
+  codexRollout,
+  `${JSON.stringify({
+    type: 'event_msg',
+    timestamp: new Date().toISOString(),
+    payload: { type: 'task_complete', turn_id: 'done', last_agent_message: 'Done' },
+  })}\n`
+);
 const codexState = new Database(join(home, '.codex/state_5.sqlite'));
 codexState.exec(`
   CREATE TABLE projects(id TEXT, name TEXT, updated_at_ms INTEGER);
   CREATE TABLE project_roots(project_id TEXT, path TEXT);
   CREATE TABLE threads(id TEXT PRIMARY KEY, name TEXT, title TEXT, first_user_message TEXT,
-    cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER);
+    cwd TEXT, source TEXT, archived INTEGER, updated_at_ms INTEGER, rollout_path TEXT);
 `);
 codexState
-  .prepare("INSERT INTO threads VALUES (?, 'Codex worker', '', '', ?, 'vscode', 0, ?)")
-  .run(codexThread, project, Date.now());
+  .prepare("INSERT INTO threads VALUES (?, 'Codex worker', '', '', ?, 'vscode', 0, ?, ?)")
+  .run(codexThread, project, Date.now(), codexRollout);
 codexState.close();
 const ownAddress = Object.values(networkInterfaces())
   .flatMap((all) => all ?? [])

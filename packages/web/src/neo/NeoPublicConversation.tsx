@@ -413,7 +413,7 @@ function NoticeRow({
                 href={link}
                 onClick={(event) => {
                   if (handoffNativeSessionLink(link)) event.preventDefault();
-                  noteOtherMachine(link, notice.ref.daemon);
+                  void noteOtherMachine(link, notice.ref);
                 }}
                 class="flex min-h-9 items-center gap-1.5 justify-self-end rounded-md px-3 text-accent hover:bg-fill-soft"
                 aria-label={t('chat.openNamed', { name: notice.title })}

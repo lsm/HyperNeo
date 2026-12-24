@@ -9,7 +9,7 @@ import {
   openInClaudeDesktop,
   opensInClaudeDesktop,
 } from './open-claude-session.ts';
-import { isNativeSessionLink, neoSessionKind, viewedMachine } from './work-driver.ts';
+import { isNativeSessionLink, neoSessionKind, otherMachine } from './work-driver.ts';
 
 const FOLLOW_TIMEOUT_MS = 60_000;
 type SessionRef = Pick<NeoQuestionSource, 'adapter' | 'daemon' | 'id'>;
@@ -166,7 +166,7 @@ export function NeoPublicationSession({
               if (followed.link.startsWith('/session/')) onOpen(followed.link, followed.label);
               else {
                 setReady({ link: followed.link, label: followed.label });
-                const machine = daemon ?? viewedMachine();
+                const machine = source && otherMachine(source);
                 if (machine && isNativeSessionLink(followed.link))
                   setRefusal(t('session.onOtherMachine', { name: machine }));
               }

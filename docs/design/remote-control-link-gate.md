@@ -22,7 +22,7 @@ Otherwise Remote Control is off, and Open turns it on:
 - a session Claude Desktop runs: the full check through the helper;
 - a session in a terminal or another program: HyperNeo cannot reach it and says so.
 
-Open answers within 45 seconds. If Remote Control is still turning on then, it says so and the next Open joins the same request. A viewer on the session's own computer never comes here: `neo.session.link` marks the session `sameMachine` and the app opens it directly.
+Open answers within 45 seconds. If Remote Control is still turning on then, it says so and the next Open joins the same request. A viewer on the session's own computer never comes here: `neo.session.link` marks the session `sameMachine` and the app opens it directly. A public IPv4 address never counts as the same computer, because a whole network can share it.
 
 Known limit, accepted for speed: if the bridge breaks without Remote Control being turned off, for example because another device took it over, the registration still says on and Open can lead to a dead link. The full check would instead ask Claude Desktop to turn Remote Control on again.
 

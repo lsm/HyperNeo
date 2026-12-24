@@ -16,5 +16,8 @@ On the same computer each of two clicks must hand over `claude://claude.ai/epita
 Elsewhere a stopped or working session must open its own Remote Control page, without ending the turn,
 and a terminal session must say why it cannot instead of staying on Connecting. No click may take 20 seconds.
 
+A Codex session has only a local link. Opened under the computer's network name, the page must not call
+the computer it runs on another one, and must name it to a viewer elsewhere.
+
 The stand-in proves HyperNeo's side only. Check the real CLI with [a worker turn](claude-worker-turn-live.md) and
 [the background start](claude-open-background-start.md), and a real phone separately.

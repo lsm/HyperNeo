@@ -598,7 +598,7 @@ const TodoRow = memo(function TodoRow({
                 label={t('todo.openTitle', { title: todo.title })}
                 onOpen={() => {
                   onOpen(todo.link!, todo.worker?.label ?? todo.title);
-                  noteOtherMachine(todo.link!, todo.worker?.daemon);
+                  void noteOtherMachine(todo.link!, todo.worker);
                 }}
               />
             ))}
@@ -832,7 +832,7 @@ export function QuestionBox({
                   })}
                   onClick={() => {
                     onOpen(question.sourceSession!.link!, question.sourceSession!.label);
-                    noteOtherMachine(question.sourceSession!.link!, question.sourceSession!.daemon);
+                    void noteOtherMachine(question.sourceSession!.link!, question.sourceSession);
                   }}
                 >
                   <NeoSessionMark
@@ -1471,7 +1471,7 @@ export function NeoAskTodos({
               })}
               onOpen={() => {
                 onOpen(focusedFallback.link!, focusedFallback.label);
-                noteOtherMachine(focusedFallback.link!, focusedFallback.daemon);
+                void noteOtherMachine(focusedFallback.link!, focusedFallback);
               }}
             />
           )}

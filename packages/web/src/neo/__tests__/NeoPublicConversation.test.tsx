@@ -191,6 +191,7 @@ describe('publication session Open', () => {
       label: 'Named worker',
       provider: adapter,
       link,
+      sameMachine: true,
     }));
     const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request,
