@@ -142,25 +142,43 @@ describe('session schedule firing', () => {
     ]);
     expect(deliveries).toEqual([]);
   });
-  test('a schedule whose source no longer exists ends, also after losing its job', async () => {
-    const row = scheduler.create({
-      target: { adapter: 'hyperneo', id: 'worker' },
-      sourceKind: 'removed_source',
-      sourceId: 'worker',
-      note: 'Check the rollout',
-      cadence: { kind: 'every', everyMs: 60000 },
-      createdBySession: null,
-    });
-    jobs.deleteJob(row.pendingJobId!);
-    expect(scheduler.recover(now)).toBe(1);
-    expect(await fire(row.id)).toMatchObject({
-      status: 'done',
-      pendingJobId: null,
-      lastOutcome: 'source_gone',
-    });
-    expect(deliveries).toEqual([]);
-    expect(scheduler.recover(now)).toBe(0);
-  });
+  test.each(['done', 'running', 'needs_you', 'stopped', 'archived'])(
+    'a schedule whose source no longer exists ends and hands its note to Neo while its target is %s',
+    async (targetStatus) => {
+      const row = scheduler.create({
+        target: { adapter: 'hyperneo', id: 'worker' },
+        sourceKind: 'removed_source',
+        sourceId: 'worker',
+        note: 'Check the rollout',
+        cadence: { kind: 'every', everyMs: 60000 },
+        createdBySession: null,
+      });
+      jobs.deleteJob(row.pendingJobId!);
+      expect(scheduler.recover(now)).toBe(1);
+      const due = scheduler.repo.get(row.id)!;
+      now = due.nextRunAt!;
+      const told: string[][] = [];
+      const run = createSessionScheduleFire({
+        ...deps(),
+        status: async () => targetStatus,
+        tellNeo: async (...args) => {
+          told.push(args);
+          return true;
+        },
+      });
+      expect(await run(jobs.getJob(due.pendingJobId!)!)).toEqual({ outcome: 'source_gone' });
+      expect(scheduler.repo.get(row.id)).toMatchObject({
+        status: 'done',
+        pendingJobId: null,
+        lastOutcome: 'source_gone',
+      });
+      expect(told).toEqual([
+        [`schedule-ended:${row.id}`, expect.stringContaining('Check the rollout')],
+      ]);
+      expect(deliveries).toEqual([]);
+      expect(scheduler.recover(now)).toBe(0);
+    }
+  );
   test.each(['has no conversation yet', 'cannot be reached'])(
     'a schedule stays due and tries again while Neo %s',
     async (why) => {
