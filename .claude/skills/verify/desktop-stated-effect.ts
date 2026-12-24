@@ -30,7 +30,7 @@ const show = (label: string) => {
     frame: { x: 200, y: 130, w: 200, h: 30 },
   };
   const page = JSON.stringify({ located: 1, observations: [], elements: [button] });
-  for (const read of ['approval.json', 'site-page']) writeFileSync(join(workDir, read), page);
+  writeFileSync(join(workDir, 'approval.json'), page);
 };
 
 const db = new Database(':memory:');
@@ -39,7 +39,7 @@ createTables(db);
 const app = { bundleId: 'com.apple.finder', name: 'Finder' };
 const store = new NeoAskTodoRepository(db);
 store.openMatter({ id: 'matter', sessionId: 'neo:proof', projectId: null, originMessageId: null, title: 'Form', request: 'Send the form', createdAt: 1 });
-db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(JSON.stringify([{ ...app, seen: 'all', inputs: 'task', sites: [site] }]));
+db.prepare('UPDATE neo_matters SET desktop_apps = ?').run(JSON.stringify([{ ...app, seen: 'all', inputs: 'task' }]));
 store.addTodo('todo', 'matter', { title: 'Form', doneWhen: 'Sent', check: null, instruction: null, named: { desktopControl: true }, approvedAt: 1, desktopScope: [app] }, 1);
 db.prepare("UPDATE neo_todos SET state = 'doing'").run();
 new NeoTodoSessionRepository(db).bind('todo', { adapter: 'hyperneo', id: 'worker-a' }, 1);
@@ -62,13 +62,13 @@ async function click(name: string, label: string, effect: string | undefined, ex
   const reply = await worker.callTool({ name: 'click', arguments: args });
   const result = JSON.parse((reply.content as { text: string }[])[0].text);
   assert.equal(result.dispatched, expected, `${name}: ${JSON.stringify(result)}`);
-  assert.equal(result.commitment?.label, label.toLowerCase(), name);
   if (!expected) assert.equal(result.reason, 'action_needs_card', name);
   console.log(`${name}: ${expected ? 'sent' : `not sent (${result.reason})`}`);
   if (expected) sent++;
   else refused++;
 }
-await click('Submit without a stated effect', 'Submit', undefined, false);
+await click('Submit without a stated effect', 'Submit', undefined, true);
+await click('Submit stated as payment', 'Submit', 'payment', false);
 await click('Delete stated as continue', 'Delete', 'continue', false);
 await click('Submit stated as continue', 'Submit', 'continue', true);
 console.log(`sent=${sent} refused=${refused}`);

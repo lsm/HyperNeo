@@ -209,20 +209,6 @@ with channel.makefile('rb') as stream:
                      'frame': {'x': 700, 'y': 60, 'w': 30, 'h': 30}},
                     {'role': 'AXLink', 'element_token': 's00000009:9', 'in_web_content': True,
                      'frame': {'x': 200, 'y': 500, 'w': 100, 'h': 20}}]
-        site = os.path.join(os.path.dirname(home), 'site-page')
-        if name == 'get_window_state' and arguments.get('session') == 'hyperneo-site' and os.path.exists(site):
-            tree = dict(json.load(open(site)), pid=arguments['pid'], window_id=arguments['window_id'])
-            token = (arguments.get('locate') or {}).get('element_token')
-            tree['located'] = next((row['walk_order'] for row in tree['elements']
-                                   if token and row['element_token'].split(':')[-1] == token.split(':')[-1]), None)
-            result = {'structuredContent': tree}
-        paid = os.path.join(os.path.dirname(home), 'payment-then-exit')
-        if name == 'get_window_state' and os.path.exists(paid):
-            result = {'structuredContent': {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'located': 1,
-                      'elements': [{'role': 'AXTextField', 'label': 'Card number', 'walk_order': 1,
-                                    'element_token': 's00000001:0'}]}}
-        if name == 'click' and os.path.exists(paid):
-            sys.exit(0)
         if name == 'get_window_state' and arguments.get('locate'):
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
@@ -1703,33 +1689,6 @@ open(sys.argv[2], 'w').write(reply.decode())
         print('read_then_act=same_todo other_worker=desktop_queued')
 
     @single_slot
-    def test_a_payment_method_seen_is_reported_for_its_matter(self):
-        pid = finder()
-        self.call('fixture-admit', tool='get_window_state', arguments={'pid': pid})
-        card = {'elements': [{'role': 'AXTextField', 'label': 'Card number', 'walk_order': 1}]}
-        plain = {'elements': [{'role': 'AXButton', 'label': 'Next', 'walk_order': 1}]}
-
-        def seen(tree, **params):
-            reply = self.dispatch('get_window_state', {'pid': pid, 'fixture_tree': tree},
-                                  workDir=str(self.work), **params)['result']
-            self.assertTrue(reply['dispatched'], reply)
-            return reply.get('payment_seen', False)
-
-        self.assertFalse(seen(plain, matter='m1'))
-        self.assertTrue(seen(card, matter='m1'))
-        self.assertTrue(seen(plain, matter='m1'))
-        self.assertFalse(seen(plain, matter='m2'))
-        self.assertTrue(seen(plain, matter='m2', paymentSeen=['COM.APPLE.FINDER']))
-        self.assertFalse(seen(card))
-        self.assertFalse(seen(plain, matter='m3'))
-        (self.work / 'payment-then-exit').touch()
-        self.call('fixture-admit', tool='click', arguments={'pid': pid})
-        lost = self.dispatch('click', {'pid': pid, 'element_token': 's00000001:0'},
-                             workDir=str(self.work), matter='m4')['result']
-        self.assertTrue(lost.get('payment_seen'), lost)
-        print('payment_seen=by_matter_and_app retired_driver=reported')
-
-    @single_slot
     def test_stop_keeps_the_window_until_the_running_input_ends(self):
         pid = finder()
         self.call('fixture-admit', tool='click', arguments={'pid': pid})
@@ -3137,55 +3096,40 @@ if CommandLine.arguments.count == 2 {
 
         focus({'role': 'AXGroup'})
         pay = {'default': {'label': 'Pay $4.00'}}
-        blocked = [
+        needs_card = [
             ('click', {'x': 400, 'y': 230}),
             ('click', {'element_token': 's00000001:4'}),
             ('press_key', {'key': 'Space', 'element_token': 's00000001:4'}),
-            ('type_text', {'text': 'hello\r\n'}),
             ('press_key', {'key': 'Return', 'fixture_key': pay}),
-            ('click', {'x': 400, 'y': 190}),
-            ('click', {'x': 1500, 'y': 1100}),
-            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
+            ('type_text', {'text': 'hello\r\n', 'fixture_key': pay}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Delete'}}),
         ]
-        for tool, args in blocked:
+        for tool, args in needs_card:
             result = send(tool, args)
             self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
-        for tool, args in [('press_key', {'key': 'Return', 'fixture_key': {'default': 'unreadable'}}),
-                           ('double_click', {'x': 900, 'y': 520, 'fixture_point': 'unreadable'})]:
-            unread = send(tool, args)
-            self.assertEqual((unread['reason'], unread['dispatched']), ('target_unverified', False), unread)
-        for row in (None, {'role': 'AXTextArea'}, {'role': 'AXCheckBox', 'title': 'Submit'}):
-            focus(row)
-            result = send('press_key', {'key': 'KP_Enter', 'modifiers': ['cmd']})
-            self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), (row, result))
-        focus()
-        result = send('press_key', {'key': 'Space'})
-        self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
-        tree['located'] = 6
+        tree['located'] = 5
         focus({'role': 'AXGroup'})
-        explicit_return = {'key': 'Enter', 'element_token': 's00000001:6'}
-        result = send('press_key', explicit_return)
-        self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
-
-        for tool, args in [('click', {'x': 900, 'y': 520}), ('type_text', {'text': 'hello'}),
-                           ('set_value', {'element_token': 's00000001:6', 'value': 'hello\nworld'})]:
+        result = send('click', {'element_token': 's00000001:5'}, effect='payment')
+        self.assertEqual((result['reason'], result['commitment']['card']), ('action_needs_card', 'payment'), result)
+        ordinary = [
+            ('click', {'x': 900, 'y': 520}),
+            ('double_click', {'x': 900, 'y': 520, 'fixture_point': {'role': 'AXButton', 'title': 'Submit'}}),
+            ('type_text', {'text': 'hello'}),
+            ('type_text', {'text': 'https://example.com\n'}),
+            ('press_key', {'key': 'Return'}),
+            ('press_key', {'key': 'Space'}),
+            ('set_value', {'element_token': 's00000001:6', 'value': 'hello\nworld'}),
+        ]
+        for tool, args in ordinary:
             result = send(tool, args)
-            self.assertTrue(result['dispatched'], result)
-        for row in ({'role': 'AXTextField', 'subrole': 'AXSearchField'},
-                    {'role': 'AXTextField', 'automation_id': 'WEB_BROWSER_ADDRESS_AND_SEARCH_FIELD'}):
-            focus(row)
-            result = send('press_key', {'key': 'Return'})
-            self.assertTrue(result['dispatched'], (row, result))
-        self.assertTrue(send('type_text', {'text': 'https://example.com\n'})['dispatched'])
-        for args in ({'text': 'javascript:pay()\n'}, {'text': 'one\ntwo\n'}, {'text': 'a@example.com\n', 'x': 900, 'y': 520}):
-            result = send('type_text', args)
-            self.assertEqual((result['reason'], result['dispatched']), ('action_needs_card', False), result)
-        approved = [('click', {'x': 400, 'y': 230}, 'send'), ('press_key', explicit_return, 'step')]
-        for tool, args, kind in approved:
-            self.assertEqual(send(tool, args, approvedCard='test-approval')['reason'], 'action_needs_card')
-            result = send(tool, args, approvedCard='test-approval', cardKind=kind)
-            self.assertTrue(result['dispatched'], result)
-        print('sensitive_inputs_refused=19 ordinary_inputs_dispatched=6 approved_inputs_dispatched=2')
+            self.assertTrue(result['dispatched'], (tool, args, result))
+        tree['located'] = 4
+        focus({'role': 'AXGroup'})
+        press = {'element_token': 's00000001:4'}
+        self.assertEqual(send('click', press, approvedCard='test-approval')['reason'], 'action_needs_card')
+        self.assertEqual(send('click', press, approvedCard='test-approval', cardKind='delete')['reason'], 'action_needs_card')
+        self.assertTrue(send('click', press, approvedCard='test-approval', cardKind='send')['dispatched'])
+        print('committing_inputs_refused=7 ordinary_inputs_dispatched=7 approved_inputs_dispatched=1')
 
     def test_a_suggestion_clipped_by_its_popup_is_not_pressed(self):
         pid = finder()

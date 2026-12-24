@@ -7,7 +7,6 @@ use tokio::{
     time::{timeout, timeout_at, Instant},
 };
 use std::{
-    collections::BTreeMap,
     path::{Path, PathBuf},
     process::Child,
     sync::{Arc, Mutex},
@@ -35,7 +34,9 @@ pub(super) struct Request {
     pub(super) instance: Option<Value>,
     pub(super) call_id: Option<String>,
     pub(super) approved_card: Option<String>,
-    pub(super) step_plan: Option<Value>,
+    /// Sent with a step card an older daemon still holds; the host no longer uses it.
+    #[serde(rename = "stepPlan")]
+    pub(super) _step_plan: Option<Value>,
     pub(super) card_compare: Option<CardCompare>,
     pub(super) dispatch_by_ms: Option<u64>,
     /// What the approved clipboard card showed; sent by the daemon, never by the worker.
@@ -48,16 +49,11 @@ pub(super) struct Request {
     pub(super) todos: Option<Vec<String>>,
     /// Todos the daemon ended since it last confirmed them.
     pub(super) ended: Option<Vec<String>>,
-    /// The call's matter, and the apps the daemon recorded a payment method for in it.
-    pub(super) matter: Option<String>,
-    pub(super) payment_seen: Option<Vec<String>>,
     /// What an approved payment card showed; the input is sent only while the page still shows it.
     pub(super) payment_facts: Option<Value>,
     /// The effect the worker stated for its input, and the kind of card a human approved.
     pub(super) effect: Option<commitment::Effect>,
     pub(super) card_kind: Option<commitment::Card>,
-    /// Whole task: the sites each browser may act on, by bundle id; sent by the daemon, never by the worker.
-    pub(super) task_grant: Option<BTreeMap<String, Vec<String>>>,
 }
 
 impl Request {
@@ -68,16 +64,6 @@ impl Request {
         let id = app.as_str().ok_or("app_not_in_todo_scope")?;
         self.apps.iter().flatten().any(|name| name.eq_ignore_ascii_case(id))
             .then_some(()).ok_or("app_not_in_todo_scope")
-    }
-
-    pub(super) fn sites(&self, app: &Value) -> Option<commitment::Sites> {
-        let id = app.as_str()?;
-        let (_, sites) = self.task_grant.as_ref()?.iter()
-            .find(|(name, _)| name.eq_ignore_ascii_case(id))?;
-        let paid = self.payment_facts.as_ref()
-            .filter(|_| self.card_kind == Some(commitment::Card::Payment))
-            .and_then(|facts| commitment::https_origin(facts["address"].as_str()?));
-        Some(commitment::Sites { listed: sites.clone(), paid })
     }
 }
 

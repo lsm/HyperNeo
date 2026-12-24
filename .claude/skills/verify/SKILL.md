@@ -28,8 +28,6 @@ For the usage table on model ranking, check [the usage table result](journeys/us
 
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
 
-For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
-
 For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
 
 For a desktop todo the human asked for directly, check [no approval card](journeys/desktop-direct-instruction.md).
@@ -58,12 +56,8 @@ click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 For an approved step, delete or account card whose page changes elsewhere, [check the
 shared comparison](journeys/desktop-approved-card.md).
-For a payment method seen during a desktop matter, check [the matter's
-record](journeys/desktop-payment-seen.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
-For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
-For Return in a browser's address field, check [the address bar](journeys/desktop-address-return.md).
 For input that carries a window revision, check [a fresh revision](journeys/desktop-fresh-revision.md).
 For a window state returned with an input's reply, check [the next input](journeys/desktop-reply-window-state.md).
 For an ordinary press under Whole task, check [the stated effect](journeys/desktop-stated-effect.md).

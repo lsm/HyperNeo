@@ -1,6 +1,6 @@
 use super::super::{
     channel::Channel,
-    commitment::{self, Input, Mode},
+    commitment::{self, Input},
 };
 use super::{platform, Request};
 use serde_json::{json, Value};
@@ -370,9 +370,6 @@ impl Desktop {
                     views.push((scope, tree.clone()));
                 }
             }
-            if driver.payment_shown {
-                reply["payment_seen"] = json!(true);
-            }
             reply["decision"] = json!("allowed");
             reply["reason"] = Value::Null;
             reply["structuredContent"] = body["structuredContent"].take();
@@ -427,7 +424,7 @@ fn checked_input(req: &Request, tool: &str, args: &Value, before: &Value, now: &
     {
         return Err("target_unverified");
     }
-    if commitment::gate(&Input::Press(field), req.effect, Mode::Step, true, Some(now)).is_some() {
+    if commitment::gate(&Input::Press(field), req.effect, Some(now)).is_some() {
         return Err("action_needs_card");
     }
     let mut input = json!({
