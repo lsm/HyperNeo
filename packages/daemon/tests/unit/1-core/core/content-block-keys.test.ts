@@ -1,11 +1,23 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  appendFileSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { dirname, join } from 'node:path';
 import {
   rewriteProviderOnlyBlocks,
   stripDisallowedBlockKeys,
 } from '../../../../src/lib/content-block-keys';
-import { rewriteSessionFileForProviderSwitch } from '../../../../src/lib/sdk-session-file-manager';
+import {
+  rewriteSessionFileForProviderSwitch,
+  validateAndRepairSDKSession,
+} from '../../../../src/lib/sdk-session-file-manager';
+import type { Database } from '../../../../src/storage/database';
 
 const toolUse = {
   type: 'tool_use',
@@ -93,7 +105,7 @@ describe('rewriteSessionFileForProviderSwitch', () => {
     else process.env.TEST_SDK_SESSION_DIR = previous;
   });
 
-  test('a provider switch leaves tool_use history the new provider accepts', () => {
+  test('a provider switch leaves tool_use history the new provider accepts', async () => {
     writeFileSync(
       file,
       `${JSON.stringify({
@@ -111,13 +123,14 @@ describe('rewriteSessionFileForProviderSwitch', () => {
     );
 
     expect(
-      rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm').stripped
+      (await rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm'))
+        .stripped
     ).toBe(true);
     const saved = JSON.parse(readFileSync(file, 'utf-8').trim());
     expect(saved.message.content).toEqual([{ type: 'text', text: 'Listing.' }, toolUse]);
   });
 
-  test('an MCP result in a user transcript entry is replayed as text', () => {
+  test('an MCP result in a user transcript entry is replayed as text', async () => {
     const text = { type: 'text', text: 'Here is the result.' };
     const entry = {
       type: 'user',
@@ -130,7 +143,7 @@ describe('rewriteSessionFileForProviderSwitch', () => {
     };
     writeFileSync(file, `${JSON.stringify(entry)}\n`);
 
-    rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'glm', 'anthropic');
+    await rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'glm', 'anthropic');
 
     expect(JSON.parse(readFileSync(file, 'utf-8'))).toEqual({
       ...entry,
@@ -143,7 +156,7 @@ describe('rewriteSessionFileForProviderSwitch', () => {
 
   test.each(['constructor', 'toString'])(
     'an unknown %s block stays as written while its tool_use sibling is cleaned',
-    (type) => {
+    async (type) => {
       writeFileSync(
         file,
         `${JSON.stringify({
@@ -161,10 +174,79 @@ describe('rewriteSessionFileForProviderSwitch', () => {
       );
 
       expect(
-        rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm').stripped
+        (await rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm'))
+          .stripped
       ).toBe(true);
       const saved = JSON.parse(readFileSync(file, 'utf-8').trim());
       expect(saved.message.content).toEqual([{ type, note: 'kept' }, toolUse]);
     }
   );
+
+  const line = (n: number, content: unknown) =>
+    `${JSON.stringify({ type: 'assistant', uuid: `a${n}`, message: { role: 'assistant', content } })}\n`;
+  const long = (n: number) => line(n, [{ type: 'text', text: 'x'.repeat(1_000_000) }]);
+  const dirty = line(20, [{ type: 'thinking', thinking: 'old', signature: 's' }, toolUse]);
+  const history = `${Array.from({ length: 20 }, (_, n) => long(n)).join('')}${dirty}${long(21)}`;
+  const cleaned = history.replace(dirty, line(20, [toolUse]));
+
+  test('other work runs while a long transcript is rewritten', async () => {
+    writeFileSync(file, history);
+    let turns = 0;
+    let done = false;
+    const tick = () => {
+      turns++;
+      if (!done) setImmediate(tick);
+    };
+    setImmediate(tick);
+    const result = await rewriteSessionFileForProviderSwitch(
+      workspace,
+      sdkSessionId,
+      'anthropic',
+      'glm'
+    );
+    done = true;
+    expect(result).toMatchObject({ stripped: true, thinkingBlocksRemoved: 1 });
+    expect(readFileSync(file, 'utf-8') === cleaned).toBe(true);
+    expect(readFileSync(result.backupPath!, 'utf-8') === history).toBe(true);
+    expect(readdirSync(dirname(file)).sort()).toEqual([`${sdkSessionId}.jsonl`, 'backups']);
+    expect(turns).toBeGreaterThan(2);
+  });
+
+  test('a query that starts during the rewrite waits for the cleaned transcript', async () => {
+    writeFileSync(file, history);
+    const rewrite = rewriteSessionFileForProviderSwitch(
+      workspace,
+      sdkSessionId,
+      'anthropic',
+      'glm'
+    );
+    expect(readFileSync(file, 'utf-8') === history).toBe(true);
+    const db = {} as Database;
+    expect(await validateAndRepairSDKSession(workspace, sdkSessionId, 'session', db)).toEqual({
+      valid: true,
+    });
+    expect(readFileSync(file, 'utf-8') === cleaned).toBe(true);
+    await rewrite;
+  });
+
+  test('a line written during the rewrite is kept', async () => {
+    writeFileSync(file, history);
+    const rewrite = rewriteSessionFileForProviderSwitch(
+      workspace,
+      sdkSessionId,
+      'anthropic',
+      'glm'
+    );
+    appendFileSync(file, dirty);
+    await rewrite;
+    expect(readFileSync(file, 'utf-8') === cleaned + line(20, [toolUse])).toBe(true);
+  });
+
+  test('a transcript with nothing to clean stays the same file', async () => {
+    writeFileSync(file, long(1));
+    expect(
+      await rewriteSessionFileForProviderSwitch(workspace, sdkSessionId, 'anthropic', 'glm')
+    ).toEqual({ stripped: false, thinkingBlocksRemoved: 0, backupPath: null });
+    expect(readdirSync(dirname(file))).toEqual([`${sdkSessionId}.jsonl`]);
+  });
 });
