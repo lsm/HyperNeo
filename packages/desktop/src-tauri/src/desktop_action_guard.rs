@@ -157,45 +157,44 @@ fn address_frame(bundle: &Value, args: &Value, field: &Value) -> Option<[f64; 4]
 }
 
 /// The text fields in a window's own toolbars. A page can draw a toolbar too, so only plain groups
-/// lead to one: a web area, a sheet or a popover is never entered.
+/// lead to one: a web area, a sheet or a popover is never entered. `None` when a group did not answer.
 #[cfg(any(test, target_os = "macos"))]
-fn toolbar_fields<N>(window: N, role: impl Fn(&N) -> Option<String>, children: impl Fn(&N) -> Vec<N>) -> Vec<N> {
+fn toolbar_fields<N>(window: N, role: impl Fn(&N) -> Option<String>, children: impl Fn(&N) -> Option<Vec<N>>) -> Option<Vec<N>> {
     let mut fields = Vec::new();
-    let mut open: Vec<_> = children(&window).into_iter().map(|node| (node, false)).collect();
+    let mut open: Vec<_> = children(&window)?.into_iter().map(|node| (node, false)).collect();
     for _ in 0..400 {
         let Some((node, toolbar)) = open.pop() else { break };
         match role(&node).as_deref() {
             Some("AXTextField" | "AXComboBox") if toolbar => fields.push(node),
             Some(group @ ("AXGroup" | "AXToolbar")) => {
                 let toolbar = toolbar || group == "AXToolbar";
-                open.extend(children(&node).into_iter().map(|node| (node, toolbar)));
+                open.extend(children(&node)?.into_iter().map(|node| (node, toolbar)));
             }
             _ => {}
         }
     }
-    fields
+    Some(fields)
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn address_field(app: ax::AXUIElementRef, pid: i32, window: u32, frame: [f64; 4]) -> bool {
-    let Some(window) = window_element(app, pid, Some(window)) else {
-        return false;
+unsafe fn address_field(app: ax::AXUIElementRef, pid: i32, window: u32, frame: [f64; 4]) -> Option<bool> {
+    let window = window_element(app, pid, Some(window))?;
+    let children = |(node, _): &(ax::AXUIElementRef, CFType)| match ax::copy_children_checked(*node) {
+        Ok(found) => Some(found.into_iter().map(|el| (el, take(el))).collect()),
+        Err(ax::kAXErrorCannotComplete) => None,
+        Err(_) => Some(Vec::new()),
     };
-    let children = |(node, _): &(ax::AXUIElementRef, CFType)| {
-        ax::copy_children(*node).into_iter().map(|el| (el, take(el))).collect()
-    };
-    toolbar_fields(window, |(node, _)| ax::copy_string_attr(*node, "AXRole"), children)
-        .iter()
-        .any(|(node, _)| {
-            ax::copy_string_attr(*node, "AXSubrole").as_deref() != Some("AXSecureTextField")
-                && ax::element_screen_rect(*node)
-                    .is_some_and(|rect| rect.iter().zip(frame).all(|(a, b)| (a - b).abs() < 1.0))
-        })
+    let fields = toolbar_fields(window, |(node, _)| ax::copy_string_attr(*node, "AXRole"), children)?;
+    Some(fields.iter().any(|(node, _)| {
+        ax::copy_string_attr(*node, "AXSubrole").as_deref() != Some("AXSecureTextField")
+            && ax::element_screen_rect(*node)
+                .is_some_and(|rect| rect.iter().zip(frame).all(|(a, b)| (a - b).abs() < 1.0))
+    }))
 }
 
 /// What macOS itself reports for an input: the default button Return may press, the element under
 /// a point, and whether the field with this frame is a browser's address field. `None` when the
-/// app, the default button or the element under the point could not be read.
+/// app, the default button, the browser's toolbar or the element under the point could not be read.
 #[cfg(target_os = "macos")]
 fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, field: Option<[f64; 4]>) -> Option<Value> {
     #[cfg(test)]
@@ -218,7 +217,10 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
             })
         };
         let default = if returns { default_button(app, pid, window)? } else { Value::Null };
-        let address = field.zip(window).is_some_and(|(frame, id)| address_field(app, pid, id, frame));
+        let address = match field.zip(window) {
+            Some((frame, id)) => address_field(app, pid, id, frame)?,
+            None => false,
+        };
         let found = screen_point(args, window, frame)
             .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y));
         let mut hit = Value::Null;
@@ -864,11 +866,12 @@ mod peer_tests {
 
     #[test]
     fn only_a_field_in_the_windows_own_toolbar_is_the_address_field() {
-        let found = |window: Value| {
+        let read = |window: Value| {
             let role = |node: &Value| node[0].as_str().map(str::to_owned);
-            let children = |node: &Value| node[1].as_array().cloned().unwrap_or_default();
-            toolbar_fields(window, role, children).len()
+            let children = |node: &Value| (node[1] != "busy").then(|| node[1].as_array().cloned().unwrap_or_default());
+            toolbar_fields(window, role, children).map(|fields| fields.len())
         };
+        let found = |window: Value| read(window).unwrap();
         let toolbar = |field: &str| json!(["AXToolbar", [["AXButton"], ["AXGroup", [[field]]]]]);
         assert_eq!(found(json!(["AXWindow", [["AXGroup", [["AXGroup", [toolbar("AXTextField")]]]]]])), 1);
         assert_eq!(found(json!(["AXWindow", [["AXGroup", [["AXToolbar", [["AXTabGroup"]]], toolbar("AXComboBox")]]]])), 1);
@@ -877,6 +880,8 @@ mod peer_tests {
         }
         assert_eq!(found(json!(["AXWindow", [["AXGroup", [["AXTextField"]]]]])), 0);
         assert_eq!(found(json!(["AXWindow", [["AXToolbar", [["AXWebArea", [["AXTextField"]]]]]]])), 0);
+        assert_eq!(read(json!(["AXWindow", "busy"])), None);
+        assert_eq!(read(json!(["AXWindow", [["AXGroup", [["AXToolbar", "busy"]]]]])), None);
     }
 
     #[test]

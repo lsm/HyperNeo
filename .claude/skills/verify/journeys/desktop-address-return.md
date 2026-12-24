@@ -23,7 +23,3 @@ without a scheme and an address typed with a line break each load their page. A
 `javascript:` address typed with a line break, Return in the page's own field and
 page text with a line break each end in `action_needs_card`, and the page's form
 is never submitted.
-
-On `dev` from before this change, Chrome refuses Return on the field and the
-address typed with a line break, Firefox refuses every address, and Safari refuses
-the address typed with a line break.

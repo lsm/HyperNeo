@@ -42,6 +42,7 @@ PREFS = '''user_pref("browser.aboutwelcome.enabled", false);
 user_pref("browser.preonboarding.enabled", false);
 user_pref("termsofuse.bypassNotification", true);
 user_pref("browser.shell.checkDefaultBrowser", false);
+user_pref("accessibility.force_disabled", -1);
 '''
 
 
@@ -91,8 +92,13 @@ class AddressReturn(drivers.WorkerDrivers):
 
         def send(tool, args):
             self.call('fixture-admit', tool=tool, arguments=args)
-            reply = self.dispatch(tool, args, apps=[APP], workDir=str(self.work), effect='continue')
-            self.assertTrue(reply['ok'], reply)
+            # A browser that has just started can be slow to answer; nothing is pressed then.
+            for _ in range(5):
+                reply = self.dispatch(tool, args, apps=[APP], workDir=str(self.work), effect='continue')
+                self.assertTrue(reply['ok'], reply)
+                if reply['result']['reason'] != 'target_unverified':
+                    break
+                time.sleep(1)
             return reply['result']
 
         shown = soon(lambda: [w for w in send('list_windows', {'pid': pid})['structuredContent']['windows']
@@ -101,17 +107,26 @@ class AddressReturn(drivers.WorkerDrivers):
 
         def field(in_page):
             read = send('get_window_state', {**window, 'tree_format': 'elements', 'include_screenshot': False})
-            return next((row for row in read['structuredContent']['elements']
+            return next((row for row in (read.get('structuredContent') or {}).get('elements', [])
                          if row['role'] in ('AXTextField', 'AXComboBox')
                          and bool(row.get('in_web_content')) == in_page), None)
 
         def token(in_page=False):
             return {**window, 'element_token': soon(lambda: field(in_page))['element_token']}
 
+        def select():
+            # Typing into Safari's field replaces the address, and its first Cmd+L can open a notice.
+            if BROWSER == 'safari':
+                return
+            self.assertTrue(send('press_key', {**window, 'key': 'l', 'modifiers': ['cmd']})['dispatched'])
+            soon(lambda: (field(False) or {}).get('focused'))
+
         outcomes = []
 
         def opens(case, path, result):
             sent = result['dispatched'] and result['reason'] is None
+            if not sent:
+                print(case, result.get('commitment'), result.get('structuredContent'))
             if sent:
                 soon(lambda: path in Page.seen)
             outcomes.append((case, 'opened' if sent else result['reason']))
@@ -120,20 +135,23 @@ class AddressReturn(drivers.WorkerDrivers):
             outcomes.append((case, result['reason'] if not result['dispatched'] else 'sent'))
 
         def fill(text):
-            self.assertTrue(send('set_value', {**token(), 'value': text})['dispatched'])
+            select()
+            target = token() if BROWSER == 'safari' else window
+            self.assertTrue(send('type_text', {**target, 'text': text})['dispatched'])
 
         soon(lambda: field(True))
         fill(f'{site}/token')
         opens('Return on the field', '/token', send('press_key', {**token(), 'key': 'Return'}))
         fill(f'{site}/focused')
-        send('press_key', {**window, 'key': 'l', 'modifiers': ['cmd']})
         opens('Return in the focused field', '/focused', send('press_key', {**window, 'key': 'Return'}))
         fill(f'127.0.0.1:{server.server_port}/bare')
         opens('Return on an address without a scheme', '/bare', send('press_key', {**token(), 'key': 'Return'}))
-        fill('')
+        select()
+        # The host brings a window forward only when nobody has typed for a few seconds.
+        time.sleep(6)
         opens('an address that ends in a line break', '/typed',
               send('type_text', {**token(), 'text': f'{site}/typed\n'}))
-        fill('')
+        select()
         asks('a script that ends in a line break', send('type_text', {**token(), 'text': "javascript:fetch('/script')\n"}))
         asks('Return on a page field', send('press_key', {**token(True), 'key': 'Return'}))
         asks('page text that ends in a line break', send('type_text', {**token(True), 'text': 'Ada\n'}))
