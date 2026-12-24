@@ -1,5 +1,7 @@
 # Desktop, goal and schedule changes on the activity stream
 
+The goal parts below no longer apply: a goal is now a matter, so its changes arrive with `neo.changed`.
+
 Status: proposed.
 
 The [work activity stream](work-activity-stream.md) already tells paired clients
