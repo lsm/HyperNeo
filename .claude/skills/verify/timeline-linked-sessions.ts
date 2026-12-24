@@ -126,9 +126,10 @@ try {
   const median = (values: number[]) => [...values].sort((a, b) => a - b)[Math.floor(rounds / 2)];
   console.log(JSON.stringify({ readers, linked, mainThreadCpuMs: cpu, elapsedMs: elapsed }));
   assert.ok(
-    median(cpu) < 300,
+    median(cpu) < 40,
     `${readers} timeline reads used ${median(cpu)} ms of the main thread`
   );
+  assert.ok(median(elapsed) < 60, `${readers} timeline reads took ${median(elapsed)} ms`);
 } finally {
   await transport.close();
   await app.cleanup();
