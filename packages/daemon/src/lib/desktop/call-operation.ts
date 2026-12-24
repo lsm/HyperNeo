@@ -13,7 +13,7 @@ import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts'
 import { DesktopCallInput as Input } from './call-input.ts';
 import { noteDesktopTodoSent } from './end-todos.ts';
 import { observesClipboard } from './clipboard-evidence.ts';
-import { DesktopDispatchReply, isFormRead } from './host-dispatch.ts';
+import { DesktopDispatchReply } from './host-dispatch.ts';
 import {
   desktopAllowed,
   desktopAllowedRow,
@@ -43,7 +43,6 @@ const refuse = (reason: string) => ({
 type Binding = { todo: string; worker: string; workDir: string; apps: string[] };
 type Facts = {
   todo: DesktopTodoRow | null;
-  form?: Readonly<{ worker: string; todo: string }>;
   worker: string;
   workDir: string | null;
   finished?: boolean;
@@ -56,9 +55,6 @@ export function decideDesktopCall(facts: Facts) {
   if (!facts.todo && facts.consentOutdated) return refuse('desktop_consent_outdated');
   if (!facts.todo && facts.finished) return refuse('todo_not_active');
   if (!facts.todo || !facts.workDir) return refuse('desktop_not_enabled');
-  const form = facts.form;
-  if (form && (form.worker !== facts.worker || form.todo !== facts.todo.id))
-    return refuse('todo_not_active');
   return {
     value: {
       todo: facts.todo.id,
@@ -103,7 +99,7 @@ export function createDesktopCallOperation(
       'rows'
     )
     .pipe(
-      (worker: string, allRows: DesktopTodoRow[], caller: OperationCaller): Facts => {
+      (worker: string, allRows: DesktopTodoRow[]): Facts => {
         const rows = allRows.filter((row) => row.worker === worker);
         const session = options.getSession(worker);
         const todo = desktopAllowed(rows, worker);
@@ -112,7 +108,6 @@ export function createDesktopCallOperation(
         const eligible = doing.length ? doing : rows.filter((row) => row.open);
         return {
           todo,
-          form: caller.desktopTurn?.form,
           ambiguous: !doing.length && active.filter(desktopAllowedRow).length > 1,
           consentOutdated: eligible.some(
             (row) => desktopConsent(row) === 'desktop_consent_outdated'
@@ -122,7 +117,7 @@ export function createDesktopCallOperation(
           workDir: session?.worktree?.worktreePath ?? session?.workspacePath ?? null,
         };
       },
-      ['outcome', 'rows', 'caller'],
+      ['outcome', 'rows'],
       'facts'
     )
     .pipe(decideDesktopCall, 'facts', 'result:outcome')
@@ -155,17 +150,7 @@ export function createDesktopCallOperation(
                 gateway.call(neoMatterInputWrites, 'markMatterPaymentSeen', matter, bundles)
             ),
             tool: input.tool,
-            arguments:
-              isFormRead(caller) && input.tool === 'get_window_state'
-                ? {
-                    ...input.args,
-                    tree_format: process.platform === 'win32' ? 'both' : 'elements',
-                    include_screenshot: false,
-                  }
-                : input.tool === 'get_window_state' &&
-                    caller.desktopTurn?.matchesForm(binding.todo, input.args)
-                  ? { ...input.args, tree_format: 'both' }
-                  : input.args,
+            arguments: input.args,
             effect: input.effect,
             turn: caller.desktopTurn ?? undefined,
           },
@@ -179,42 +164,7 @@ export function createDesktopCallOperation(
       'reply'
     )
     .pipe(
-      async (
-        reply: z.infer<typeof DesktopDispatchReply>,
-        input: z.infer<typeof Input>,
-        caller: OperationCaller,
-        binding: Binding
-      ) => {
-        const turn = caller.desktopTurn;
-        if (
-          input.tool === 'get_window_state' &&
-          !isFormRead(caller) &&
-          turn?.matchesForm(binding.todo, input.args)
-        ) {
-          const { worker, todo } = binding;
-          const live = async () => {
-            const row = desktopAllowed(await gateway.run(desktopTodosRead, { worker }), worker);
-            return row?.id === todo && desktopApps(row).some((id) => id === reply.bundle_id);
-          };
-          const hints = (await live())
-            ? await turn.formHints(options.dataDir ?? getDataDir(), caller, reply)
-            : undefined;
-          const state = z
-            .looseObject({ elements: z.unknown().optional() })
-            .safeParse(reply.structuredContent).data;
-          if (state) {
-            delete state.elements;
-            reply = { ...reply, structuredContent: state };
-          }
-          if (hints?.length && (await live()) && !turn.stopped)
-            reply = {
-              ...reply,
-              content: [
-                ...(reply.content ?? []),
-                { type: 'text', text: `Empty fields in this revision: ${hints.join(', ')}` },
-              ],
-            };
-        }
+      (reply: z.infer<typeof DesktopDispatchReply>, input: z.infer<typeof Input>) => {
         const ok = reply.decision === 'allowed' && reply.reason === null;
         if (
           ok &&
@@ -234,7 +184,7 @@ export function createDesktopCallOperation(
           };
         return { ...reply, ok };
       },
-      ['reply', 'input', 'caller', 'outcome'],
+      ['reply', 'input'],
       'outcome'
     )
     .endAsync('outcome');

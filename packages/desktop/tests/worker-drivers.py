@@ -45,8 +45,6 @@ with channel.makefile('rb') as stream:
         result = {'ready': True, 'pid': os.getpid(), 'metadata': {
             'driver_version': '0.84.1', 'contract_version': '0.9.0'},
             'name': request.get('name'), 'arguments': request.get('arguments')}
-        if entry == 'sprint_v1' and request.get('arguments') == {'windows': []}:
-            result = {'kind': 'plan', 'view': {'targets': []}}
         if name is not None and request.get('arguments', {}).get('fixture_error'):
             result = {'isError': True, 'content': [{'type': 'text', 'text': 'Call get_window_state first'}],
                       'structuredContent': {'code': 'no_screenshot'}}
@@ -711,24 +709,6 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assert_stop_waits_for(pid, hold)
         self.assertEqual(self.call('fixture-slots')['result']['count'], 0)
         print('start_validation_failed=1 live_child_kept=1 stop_confirmed=1')
-
-    def test_form_planning_only_uses_an_existing_private_channel(self):
-        args = {'windows': []}
-        self.assertFalse(self.call('planForm', arguments=args)['ok'])
-        self.assertFalse((self.root / 'desktop/workers').exists())
-        pid = self.start()['pid']
-        self.assertFalse(self.call('planForm', 'worker-b', arguments=args)['ok'])
-        self.assertFalse(self.call('planForm', tool='click', arguments=args)['ok'])
-        self.assertFalse(self.call('planForm', arguments=[])['ok'])
-        self.assertFalse(self.call('planForm', arguments={})['ok'])
-        reply = self.call('planForm', arguments=args)
-        self.assertEqual(reply['result'], {'kind': 'plan', 'view': {'targets': []}})
-        self.assertEqual(self.call('status')['result']['pid'], pid)
-        (log,) = self.work.glob('log-d-*')
-        self.assertEqual(log.read_text().splitlines(), ['initialize', 'sprint_v1', 'sprint_v1'])
-        (self.lifecycle() / 'stopped').touch()
-        self.assertFalse(self.call('planForm', arguments=args)['ok'])
-        self.assertEqual(len(log.read_text().splitlines()), 3)
 
     def test_two_workers_get_two_drivers_and_two_channels(self):
         first, second = self.start(), self.start('worker-b')

@@ -1093,12 +1093,7 @@ export class QueryRunner {
         provider = providerRegistry.get(resolvedProviderId) ?? provider;
       }
 
-      const nextDesktopTurn = () =>
-        DesktopTurn.forSession(session.id, session.config.toolProfile, {
-          provider: resolvedProviderId,
-          model: modelId,
-        });
-      let desktopTurn = nextDesktopTurn();
+      let desktopTurn = new DesktopTurn();
       let compactionSettings = {
         autoCompactPercent: undefined as number | undefined,
         hardLimitTokens: undefined as number | undefined,
@@ -1706,7 +1701,7 @@ export class QueryRunner {
               questionInputs.endTurn();
               humanInputs.endTurn();
               desktopTurn.stopped = true;
-              desktopTurn = nextDesktopTurn();
+              desktopTurn = new DesktopTurn();
             }
             await this.handleSDKMessage(message, queryGeneration);
           } catch (error) {

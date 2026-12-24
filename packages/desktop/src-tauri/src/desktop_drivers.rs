@@ -1005,8 +1005,6 @@ impl Drivers {
                     ))
                 }
             }
-        } else if request.action == "planForm" {
-            slot.try_lock().map_err(|_| "desktop_busy")?
         } else {
             slot.lock().await
         };
@@ -1701,42 +1699,6 @@ impl Drivers {
                         }
                     }
                     self.retire(&worker_id, &mut worker).await?;
-                }
-                "planForm" => {
-                    if request.tool.is_some() || request.call_id.is_some() {
-                        return Err("Invalid planning request".into());
-                    }
-                    let args = request.arguments.as_ref().filter(|v| v.is_object())
-                        .ok_or("Missing planning arguments")?;
-                    if self.closing.load(std::sync::atomic::Ordering::SeqCst)
-                        || self.unconfirmed.lock().unwrap().contains(&worker_id)
-                    {
-                        return Err("Desktop worker unavailable".into());
-                    }
-                    let active = worker.as_mut().ok_or("Desktop worker unavailable")?;
-                    record::directory(&self.records, &worker_id, false)?;
-                    record::ensure_enabled(&directory)?;
-                    record::verify(&directory, active.channel.pid)?;
-                    if !active.channel.running() {
-                        return Err("Desktop worker unavailable".into());
-                    }
-                    let by = deadline.min(Instant::now() + Duration::from_secs(2));
-                    let reply = timeout_at(
-                        by,
-                        active.channel.request("sprint_v1", Some(args.clone())),
-                    ).await;
-                    let value = match reply {
-                        Ok(result) => result?,
-                        Err(_) => {
-                            self.retire(&worker_id, &mut worker).await?;
-                            return Err("Desktop planner timed out".into());
-                        }
-                    };
-                    record::ensure_enabled(&directory)?;
-                    if !matches!(value["kind"].as_str(), Some("plan" | "propose" | "readback_ok")) {
-                        return Err("Invalid desktop planner response".into());
-                    }
-                    return Ok(Some(value));
                 }
                 "status" => {}
                 _ => return Err("Unknown Desktop control action".into()),
