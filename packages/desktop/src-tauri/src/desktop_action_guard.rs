@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode, Reach},
+    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -661,7 +661,7 @@ pub(super) async fn commitment(
 
 /// Whole task: refuse a click, drag, key or typed text that fills in or submits a page on a site
 /// that is not listed. The target is the located token, the control under each point, or else the
-/// focused element; a read that fails leaves the origin unknown.
+/// focused element; a read that fails leaves the origin unknown. A focus only moves the caret.
 pub(super) async fn site(
     channel: &mut Channel,
     tool: &str,
@@ -673,14 +673,10 @@ pub(super) async fn site(
     if !matches!(tool, "click" | "double_click" | "right_click" | "drag" | "press_key" | "type_text" | "set_value") {
         return Ok(());
     }
-    if moves(tool, args) {
+    if moves(tool, args) || (tool == "click" && args["action"] == "focus") {
         return Ok(());
     }
-    let reach = match tool {
-        "click" if args["action"] == "focus" => Reach::Focus,
-        "click" | "double_click" | "right_click" => Reach::Press,
-        _ => Reach::Fill,
-    };
+    let press = matches!(tool, "click" | "double_click" | "right_click");
     let token = args["element_token"].is_string();
     let mut lookup = aim::read(args);
     lookup["session"] = json!("hyperneo-site");
@@ -700,7 +696,7 @@ pub(super) async fn site(
             None => click_target(tree, &point),
         }
     };
-    let keyed = !token && reach == Reach::Fill && tool != "drag";
+    let keyed = !token && !press && tool != "drag";
     let targets = if token {
         vec![rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])]
     } else if tool == "drag" {
@@ -710,17 +706,7 @@ pub(super) async fn site(
     } else {
         vec![rows.iter().find(|row| row["focused"] == true)]
     };
-    let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
-    let window = args["window_id"].as_u64().and_then(|id| u32::try_from(id).ok());
-    let page = match pid.zip(window).filter(|_| reach == Reach::Focus) {
-        Some((pid, window)) => timeout_at(by, tokio::task::spawn_blocking(move || document(pid, window)))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten(),
-        None => None,
-    };
-    if site_allowed(tree, &targets, page.as_deref(), sites, reach) {
+    if site_allowed(tree, &targets, sites, press) {
         return Ok(());
     }
     Err(if keyed && targets == [None] { FOCUS } else { SITE })

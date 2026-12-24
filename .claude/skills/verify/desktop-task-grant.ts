@@ -69,6 +69,8 @@ await act('a button on the listed site', 'click', { element_token: 's00000001:1'
 await act('an ordinary button on another site', 'click', { element_token: 's00000001:2' }, taskGrant, true);
 await act('a submit on another site', 'click', { element_token: 's00000001:4' }, taskGrant, false);
 await act('a focus in the payment frame', 'click', { x: 500, y: 720, action: 'focus' }, taskGrant, true);
+const elsewhere = { 'com.apple.finder': ['https://elsewhere.example'] };
+await act('a focus on an unlisted page', 'click', { x: 500, y: 720, action: 'focus' }, elsewhere, true);
 await act('typing in the payment frame', 'type_text', { text: 'hello' }, taskGrant, false);
 await act('an arrow key in the payment frame', 'press_key', { key: 'down' }, taskGrant, true);
 await act('another site, step by step', 'click', { element_token: 's00000001:4' }, undefined, true);
