@@ -150,6 +150,8 @@ with channel.makefile('rb') as stream:
                 tree['screenshot_scale'] = 1
             if change == 'partial':
                 tree['truncated'] = True
+            if arguments.get('since') and os.path.exists(os.path.join(os.path.dirname(home), 'view-unchanged')):
+                tree['since_status'] = 'no_change'
             result = {'structuredContent': tree}
         if name == 'get_window_state' and arguments.get('fixture_tree'):
             result = {'structuredContent': arguments['fixture_tree']}
@@ -3029,6 +3031,36 @@ if CommandLine.arguments.count == 2 {
         aim_reads = [read for read in calls('get_window_state') if read.get('session') == 'hyperneo-aim']
         self.assertEqual(len(aim_reads), 2, aim_reads)
         print('near_miss=pressed_by_token approved_click=unchanged far_click=unchanged aim_reads=2')
+
+    def test_an_input_is_sent_when_only_another_view_moved_the_revision(self):
+        pid = finder()
+        window = owned_window(pid)
+        target = {'pid': pid, 'window_id': window}
+        for tool in ('scroll', 'get_window_state'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+        (self.work / 'click-revision').write_text('')
+
+        def scroll(read=None):
+            read = read or self.dispatch('get_window_state', dict(target, max_elements=300),
+                                         workDir=str(self.work))['result']['structuredContent']
+            return read, self.dispatch('scroll', dict(target, direction='down', ui_tree_revision=read['ui_tree_revision']),
+                                       workDir=str(self.work))['result']
+
+        self.assertEqual(scroll()[1]['reason'], 'stale_revision')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        (self.work / 'view-unchanged').write_text('')
+        read, reply = scroll()
+        self.assertTrue(reply['dispatched'], reply)
+        log = next(self.work.glob('log-*')).read_text().splitlines()
+        check, sent = [json.loads(line.split(' ', 2)[2]) for line in log if line.startswith('call ')][-2:]
+        self.assertEqual((check['session'], check['since'], check['max_elements']),
+                         ('hyperneo-revision-check', read['snapshot_id'], 300))
+        self.assertGreater(sent['ui_tree_revision'], read['ui_tree_revision'])
+        again = scroll(read)[1]
+        self.assertTrue(again['dispatched'], again)
+        (self.work / 'view-unchanged').unlink()
+        self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
+        print('changed_view=refused unchanged_view=sent same_read_again=sent')
 
     def test_a_click_presses_only_the_control_that_was_judged(self):
         pid = finder()
