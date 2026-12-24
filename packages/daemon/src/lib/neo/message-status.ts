@@ -5,7 +5,7 @@ import type {
 } from '@hyperneo/shared/types/neo-conversation-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import { parseProcessingState } from '../session/space-session-reads.ts';
+import { parseProcessingState } from '../session/session-reads.ts';
 import { frontSessionId } from './front-mode.ts';
 import { neoDerivedId } from './derived-id.ts';
 import { readRefusedNeoInput } from '../../storage/repositories/neo-front-refusal-worker.ts';

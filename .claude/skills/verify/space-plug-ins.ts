@@ -142,6 +142,8 @@ try {
     const audit = await invoke<{ total: number }>('space.audit.list', { spaceId: space.id });
     assert.equal(typeof audit.total, 'number', JSON.stringify(audit));
     evidence.auditEntries = audit.total;
+    const listed = await invoke<{ ok: boolean; sessions: unknown[] }>('session.list', { spaceId: space.id });
+    assert.equal(listed.ok, true, JSON.stringify(listed));
     const { scope } = await hub.request<{ scope: { id: string } }>('evolution.scope.create', { params: { spaceId: space.id, name: 'Friction', kind: 'mission', objective: 'Notice failing tools' } });
     db.prepare('UPDATE space_tasks SET evolution_scope_id = ?, task_agent_session_id = ? WHERE id = ?').run(scope.id, sessionId, task.id);
   } else {
@@ -152,6 +154,8 @@ try {
     }
     evidence.liveQueryRefusals = refused;
     await refusal('agentMemory.list', { spaceId: 'none' });
+    assert.match(await refusal('operation.invoke', { name: 'session.list', input: { spaceId: 'none' } }), /Unknown operation/);
+    assert.equal((await hub.request<{ sessions: unknown[] }>('session.list')).sessions.length, 1);
   }
   assert.equal((await subscribe('sessions.list', [0])).length, 1);
   if (on) await until('a finished memory consolidation run', () => consolidation('completed') === 1 && consolidation('pending') === 1);

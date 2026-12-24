@@ -13,6 +13,7 @@ import { registerExternalEventOperations } from './external-events.ts';
 import { registerGoalOperations } from './goals.ts';
 import { registerMessagingOperations } from './messaging.ts';
 import { registerScheduleOperations } from './schedule.ts';
+import { registerSpaceSessionOperations } from './session.ts';
 import type { SpaceFamilyContext } from './space-context.ts';
 import { registerSpaceOperations } from './spaces.ts';
 import { registerWorkflowOperations } from './workflows.ts';
@@ -50,6 +51,7 @@ export function collectSpaceFamilyOperations(context: SpaceFamilyContext): Opera
     ...registerGoalOperations(context),
     ...registerMessagingOperations(context),
     ...registerScheduleOperations(context),
+    ...registerSpaceSessionOperations(context),
     ...registerSpaceOperations(context),
     ...registerWorkflowOperations(context),
   ];

@@ -334,8 +334,8 @@
   "packages/daemon/src/lib/session/session-lifecycle.ts": {
     "io": 2
   },
-  "packages/daemon/src/lib/session/space-session-reads.ts": {
-    "db": 6
+  "packages/daemon/src/lib/session/session-reads.ts": {
+    "db": 2
   },
   "packages/daemon/src/lib/short-id-allocator.ts": {
     "db": 4
@@ -725,6 +725,9 @@
   },
   "packages/space/src/schedule/schedule-service.ts": {
     "db": 6
+  },
+  "packages/space/src/session/space-session-reads.ts": {
+    "db": 4
   },
   "packages/space/src/storage/agent-memory-repository.ts": {
     "db": 54

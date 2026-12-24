@@ -14,8 +14,10 @@ done
 Both `space-plug-ins.json` files must show `pass: true`.
 
 - On: all eight Space live queries answer, unknown tasks and Spaces are refused,
-  `space.task.created` reaches the client with its attempt flag, agent memory and the
-  audit list answer, memory consolidation has run once, and the repeated failure leaves
-  one `friction` entry and a second prompt telling the model to stop retrying.
-- Off: every Space live query is an `Unknown query name`, no consolidation job exists,
-  and the same failing session keeps its messages with only the human's prompt.
+  `space.task.created` reaches the client with its attempt flag, agent memory, the audit
+  list and the `session.list` operation answer, memory consolidation has run once, and the
+  repeated failure leaves one `friction` entry and a second prompt telling the model to
+  stop retrying.
+- Off: every Space live query is an `Unknown query name`, the `session.list` operation is
+  unknown while the web app's `session.list` request still answers, no consolidation job
+  exists, and the same failing session keeps its messages with only the human's prompt.
