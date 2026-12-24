@@ -124,6 +124,7 @@ function boundedReply(type: 1 | 4, body: string): Reply | undefined {
 async function encodeReply(response: Response, id: string, route: Route) {
   const contentType = response.headers.get('content-type') ?? undefined;
   const envelope = { id, status: response.status, contentType };
+  const tooLarge: Reply = { type: 1, body: JSON.stringify({ id, status: 413 }) };
   if (route === 'pending' && response.ok) {
     const { requests } = (await response.json()) as { requests: { requestId: string }[] };
     let page: Reply | undefined;
@@ -137,14 +138,9 @@ async function encodeReply(response: Response, id: string, route: Route) {
     return page;
   }
   const body = response.body ? Buffer.from(await response.arrayBuffer()) : undefined;
-  if (route === 'image' && body && body.length > MAX_IMAGE_BYTES) return;
-  return boundedReply(
-    route === 'image' ? 4 : 1,
-    JSON.stringify({
-      ...envelope,
-      body: body?.toString('base64'),
-    })
-  );
+  if (route === 'image' && body && body.length > MAX_IMAGE_BYTES) return tooLarge;
+  const encoded = JSON.stringify({ ...envelope, body: body?.toString('base64') });
+  return boundedReply(route === 'image' ? 4 : 1, encoded) ?? tooLarge;
 }
 
 export function createRelayHttp(
@@ -165,8 +161,8 @@ export function createRelayHttp(
     .pipe(decodeRequest, 'scope', 'result:request')
     .pipe(handle, 'request', 'response')
     .pipe(
-      (response: Response | undefined, { id, route }: Decoded) =>
-        response ? encodeReply(response, id, route) : undefined,
+      (response: Response | null | undefined, { id, route }: Decoded) =>
+        encodeReply(response ?? new Response(null, { status: 404 }), id, route),
       ['response', 'request'],
       'reply'
     )

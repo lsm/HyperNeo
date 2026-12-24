@@ -75,8 +75,14 @@ export function startRelayEndpoint(options: RelayEndpointOptions) {
   let failures = 0;
   let renewing = Promise.resolve();
 
+  function report(next: RelayEndpointStatus) {
+    if (next.state !== status.state)
+      log.info(`Relay is ${next.state}`, 'lastError' in next ? next.lastError : '');
+    status = next;
+  }
+
   function stop(final: RelayEndpointStatus = status) {
-    status = final;
+    report(final);
     lifetime.abort();
     clearTimeout(timer);
     routes?.close();
@@ -128,10 +134,10 @@ export function startRelayEndpoint(options: RelayEndpointOptions) {
     if (lifetime.signal.aborted) return;
     if ('value' in renewal) {
       failures = 0;
-      status = { state: 'connected' };
+      report({ state: 'connected' });
     } else {
       if (renewal.reason.state === 'offline') return stop(renewal.reason);
-      if (!routes) status = renewal.reason;
+      if (!routes) report(renewal.reason);
     }
     if (status.state === 'signed-out') return;
     const delay = 'value' in renewal ? RENEW_MS : Math.min(60_000, 1000 * 2 ** failures++);
