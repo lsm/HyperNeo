@@ -3,7 +3,7 @@ import { createNodeSpawn } from './node-backend.ts';
 import type { SpawnFn } from './types.ts';
 import { createWorkerSpawn } from './worker-backend.ts';
 
-export type { SpawnFn, SpawnProcess } from './types.ts';
+export type { SpawnFn, SpawnInput, SpawnProcess } from './types.ts';
 
 declare const Bun: unknown | undefined;
 

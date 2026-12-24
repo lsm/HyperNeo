@@ -48,6 +48,8 @@ import { type GlobalSettings } from '@hyperneo/shared';
 import { z } from 'zod';
 import { isLocalUser } from '../operations/caller.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import { viewerSharesMachine } from '../pairing/viewer-machine.ts';
+import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { defineOperation } from '../operations/registry.ts';
 import { hashString32 } from '../runtime-hash.ts';
 import type { NeoService } from './service.ts';
@@ -436,6 +438,13 @@ export function admitNeoFrontModel({ enabled }: FrontInput, hasModel: boolean) {
     : { value: enabled };
 }
 
+async function markSameMachine(source: SessionSource, caller: OperationCaller) {
+  const daemonUrl = remoteDaemons.list().find(({ daemonId }) => daemonId === source?.daemon)?.url;
+  if (!source || (source.daemon && !daemonUrl)) return source;
+  const same = await viewerSharesMachine(caller.device?.address, daemonUrl);
+  return same ? { ...source, sameMachine: true as const } : source;
+}
+
 export function neoSessionLinkResult(source: SessionSource) {
   return source ?? { ok: false as const, reason: 'session_unavailable' };
 }
@@ -549,6 +558,7 @@ export const linkNeoSession = (superpipe({})('neo.session.link') as PipelineAPI)
     ['service', 'input'],
     'source'
   )
+  .pipe(markSameMachine, ['source', 'caller'], 'source')
   .pipe(neoSessionLinkResult, 'source', 'admission')
   .endAsync('admission') as NeoRunner<LinkInput, SessionSource>;
 

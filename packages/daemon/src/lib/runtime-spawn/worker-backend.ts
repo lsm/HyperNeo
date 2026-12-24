@@ -9,6 +9,7 @@ export type SpawnRequest = {
   options?: SpawnOptions;
   stopped?: Int32Array;
   cancel?: Output;
+  input?: string | null;
   signal?: SpawnSignal;
 };
 export type SpawnReply = {
@@ -103,6 +104,10 @@ export function createWorkerSpawn(): SpawnFn {
     return {
       get pid() {
         return pid;
+      },
+      stdin: options.stdin && {
+        write: (text) => send({ input: text }),
+        end: () => send({ input: null }),
       },
       stdout,
       stderr,

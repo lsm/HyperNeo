@@ -596,10 +596,8 @@ export const en = {
   'link.openFailed': 'Could not open the link. You can copy it and open it in your browser.',
   'session.loadFailed': 'This chat didn’t open.',
   'session.followReady': 'Remote Control is on. Tap Open again.',
-  'session.claudeAppOpened':
-    'Opened in Claude Desktop. Not there? Tap Open again to use Remote Control.',
   'session.claudeAppMissing':
-    'Claude Desktop did not open here. Tap Open again to use Remote Control.',
+    'Claude Desktop did not come to the front. Open it on this computer, then tap Open again.',
   'session.claudeAppUnopened':
     'Claude Desktop did not open here. Tap Open again to open claude.ai.',
   'session.remoteControlOff': 'Open · Remote Control off',

@@ -1,5 +1,9 @@
-import { workerEngine } from '@hyperneo/shared/types/worker-identity';
+import type { NeoQuestionSource } from '@hyperneo/shared/types/neo-ask';
+import { workerEngine, type WorkerIdentity } from '@hyperneo/shared/types/worker-identity';
+import superpipe, { type PipelineAPI } from 'superpipe';
+import { connectionManager } from '../lib/connection-manager.ts';
 import { t } from '../lib/i18n/index.ts';
+import { invokeOperation } from '../lib/operations.ts';
 import { openNativeSessionLink } from '../lib/runtime-capabilities.ts';
 import { toast } from '../lib/toast.ts';
 
@@ -19,10 +23,39 @@ export function handoffNativeSessionLink(link: string): boolean {
   return true;
 }
 
-export function noteOtherMachine(link: string, daemon: string | null | undefined): void {
-  if (daemon && isNativeSessionLink(link))
-    toast.info(t('session.onOtherMachine', { name: daemon }));
+export function otherMachine(source: Pick<NeoQuestionSource, 'daemon' | 'sameMachine'>) {
+  return source.sameMachine ? null : (source.daemon ?? window.location.hostname);
 }
+
+type Session = Pick<WorkerIdentity, 'adapter' | 'id' | 'daemon'>;
+
+export const noteOtherMachine = (superpipe({})('neo.session.other-machine') as PipelineAPI)
+  .input(['link', 'session'])
+  .pipe(
+    (link: string, session: Session | null | undefined) =>
+      session && isNativeSessionLink(link) ? { value: session } : { reason: undefined },
+    ['link', 'session'],
+    'result:session'
+  )
+  .pipe(
+    (session: Session) =>
+      connectionManager
+        .getHub()
+        .then((hub) =>
+          invokeOperation<NeoQuestionSource | { ok: false }>(hub, 'neo.session.link', { session })
+        )
+        .catch(() => null),
+    'session',
+    'source'
+  )
+  .pipe(
+    (session: Session, source: NeoQuestionSource | { ok: false } | null) => {
+      const name = source && 'link' in source ? otherMachine(source) : session.daemon;
+      if (name) toast.info(t('session.onOtherMachine', { name }));
+    },
+    ['session', 'source']
+  )
+  .endAsync() as (link: string, session: Session | null | undefined) => Promise<void>;
 
 export function neoSessionLink(
   link: string | null | undefined,

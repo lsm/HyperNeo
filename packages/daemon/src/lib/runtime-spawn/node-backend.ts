@@ -37,9 +37,11 @@ export function createNodeSpawn(): SpawnFn {
     const child = spawn(args[0], args.slice(1), {
       cwd: options?.cwd,
       env: options?.env,
-      stdio: ['ignore', options?.stdout ?? 'pipe', options?.stderr ?? 'pipe'],
+      stdio: [options?.stdin ?? 'ignore', options?.stdout ?? 'pipe', options?.stderr ?? 'pipe'],
       detached: options?.detached ?? false,
     });
+
+    child.stdin?.on('error', () => {});
 
     let exitCode: number | null = null;
     let settled = false;
@@ -60,6 +62,7 @@ export function createNodeSpawn(): SpawnFn {
 
     return {
       pid: child.pid,
+      stdin: child.stdin,
       stdout: toWebStream(child.stdout),
       stderr: toWebStream(child.stderr),
       exited,

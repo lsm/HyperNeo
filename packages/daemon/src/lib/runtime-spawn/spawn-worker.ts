@@ -12,6 +12,15 @@ type Running = {
 };
 const running = new Map<number, Running>();
 
+function feed(id: number, text: string | null) {
+  const input = running.get(id)?.child.stdin;
+  try {
+    if (text === null) input?.end();
+    else input?.write(text);
+    void Promise.resolve(input?.flush?.()).catch(() => {});
+  } catch {}
+}
+
 async function forward(id: number, name: 'stdout' | 'stderr', { child, readers }: Running) {
   const reader = child[name]?.getReader();
   if (!reader) return;
@@ -46,6 +55,7 @@ async function start({ id, args, options, stopped }: SpawnRequest & { args: stri
 
 port.onmessage = ({ data }) => {
   if (data.args) void start({ ...data, args: data.args });
+  else if (data.input !== undefined) feed(data.id, data.input);
   else if (data.cancel)
     running
       .get(data.id)

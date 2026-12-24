@@ -17,6 +17,7 @@ import { join } from 'node:path';
 import { vi } from 'vitest';
 import { configureWorkerSandbox } from '../../../../src/lib/drivers/worker-sandbox';
 import { workerWorkLocationsBrief } from '../../../../src/lib/work-locations';
+import { turnInput } from '../../../helpers/claude-turn-input';
 import { createNodeSpawn } from '../../../../src/lib/runtime-spawn/node-backend';
 import { listProcesses } from '../../../../src/lib/process-watchdog';
 import {
@@ -157,16 +158,18 @@ describe('claude-desktop start', () => {
             })
           );
         }
-        if (args[1] === '-p' && !code && !options.silent)
+        const recordTurn = (content: string) =>
           appendFileSync(
             join(transcripts, 'u1.jsonl'),
             `${JSON.stringify({
               type: 'user',
               uuid: 'u-open',
               timestamp: '2026-10-18T20:00:00.000Z',
-              message: { content: args.at(-1) },
+              message: { content },
             })}\n`
           );
+        const records = args[1] === '-p' && !code && !options.silent;
+        if (records && spawnOptions?.stdin !== 'pipe') recordTurn(args.at(-1)!);
         if (args[1] === '-p' && options.bootstrapIdentity)
           appendFileSync(
             join(transcripts, 'u1.jsonl'),
@@ -190,6 +193,7 @@ describe('claude-desktop start', () => {
               .join('')
           );
         return {
+          stdin: turnInput((message) => records && recordTurn(message)),
           stdout: null,
           stderr: new Response(code ? 'no auth' : '').body,
           exited:

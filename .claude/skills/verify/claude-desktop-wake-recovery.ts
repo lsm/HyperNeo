@@ -140,11 +140,9 @@ try {
   };
   runAs(target, 9900, 'claude-desktop');
   writeFileSync(join(evidence, 'fault'), 'wake-recovery');
-  const opened = await rpc<Result<unknown>>('neo.session.follow');
-  assert(!opened.ok && opened.detail.includes('without a verified link'), JSON.stringify(opened));
-  const switch1 = await rpc<Result<{ state: string; url: string }>>('work.remoteControl');
-  assert(switch1.ok && switch1.value.state === 'on', JSON.stringify(switch1));
-  assert.equal(switch1.value.url, 'https://claude.ai/code/session_SyntheticNativeB1');
+  const opened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
+  assert.equal(opened.remoteControl, 'on', JSON.stringify(opened));
+  assert.equal(opened.link, 'https://claude.ai/code/session_SyntheticNativeB1');
   const after = await rpc<Result<WorkDetail>>('work.status');
   assert(after.ok && after.value.remoteControl === 'on' && !after.value.remoteLink, JSON.stringify(after));
 
@@ -166,10 +164,10 @@ try {
     ...ref,
     id: `local_${headless}`,
   });
-  assert(!refused.ok && refused.detail.includes('running a turn outside Claude Desktop'));
+  assert(!refused.ok && refused.detail.includes('running in a terminal or another program'));
   app.db.updateGlobalSettings({ language: 'zh-Hans' });
   const outside = await rpc<Result<unknown>>('neo.session.follow', { ...ref, id: `local_${headless}` });
-  assert(!outside.ok && outside.detail.includes('本轮结束'), JSON.stringify(outside));
+  assert(!outside.ok && outside.detail.includes('终端'), JSON.stringify(outside));
   app.db.updateGlobalSettings({ language: 'en' });
   const helperRecord = JSON.parse(
     readFileSync(join(scope, `local_${refusing}.json`), 'utf8')
@@ -231,11 +229,9 @@ try {
   const afterQuit = await rpc<Result<WorkDetail>>('work.status');
   assert(afterQuit.ok && afterQuit.value.remoteControl === 'on');
   assert.equal(afterQuit.value.remoteLink, undefined);
-  const reopened = await rpc<Result<unknown>>('neo.session.follow');
-  assert(!reopened.ok && reopened.detail.includes('without a verified link'), JSON.stringify(reopened));
-  const switch2 = await rpc<Result<{ state: string; url: string }>>('work.remoteControl');
-  assert(switch2.ok && switch2.value.state === 'on', JSON.stringify(switch2));
-  assert.equal(switch2.value.url, 'https://claude.ai/code/session_SyntheticNativeB2');
+  const reopened = await rpc<{ remoteControl: string; link: string | null }>('neo.session.follow');
+  assert.equal(reopened.remoteControl, 'on', JSON.stringify(reopened));
+  assert.equal(reopened.link, 'https://claude.ai/code/session_SyntheticNativeB2');
   const afterDisconnect = readEvents().slice(eventsBeforeQuitRequest).filter(({ target: id }) => id === target);
   assert.deepEqual(afterDisconnect.map(({ kind }) => kind), ['rc-read', 'rc-request', 'rc-read']);
   assert.deepEqual(record(target).bridgeSessionIds, ['session_SyntheticNativeB1', 'session_SyntheticNativeB2']);
@@ -352,7 +348,7 @@ try {
     blocked.detail.includes('archive_session approval'), JSON.stringify(blocked));
   const followBlocked = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', pendingRef);
   assert.equal(followBlocked.ok, false);
-  assert.match(followBlocked.detail, /without a verified link/);
+  assert.match(followBlocked.detail, /archive_session approval/);
   archiveOnDisk();
   const unrestored = await rpc<{ ok: boolean; detail: string }>('neo.session.follow', archiveRef);
   assert.equal(unrestored.ok, false);
@@ -407,22 +403,8 @@ try {
   const busyRecovery = await rpc<{ remoteControl: string; remoteControlDetail: string; link: string | null }>(
     'neo.session.link', busyRef
   );
-  assert.equal(busyRecovery.remoteControl, 'connecting', JSON.stringify(busyRecovery));
-  assert.match(busyRecovery.remoteControlDetail, /running a turn outside Claude Desktop/);
-  const retried = new Promise<void>((resolve, reject) => {
-    const receive = (event: MessageEvent) => {
-      const frame = JSON.parse(String(event.data));
-      if (frame.method !== 'neo.session.link.changed' || frame.data?.id !== busyRef.id) return;
-      clearTimeout(timer);
-      socket.removeEventListener('message', receive);
-      resolve();
-    };
-    const timer = setTimeout(() => {
-      socket.removeEventListener('message', receive);
-      reject(new Error('The linked worker did not retry after the outside turn'));
-    }, 75_000);
-    socket.addEventListener('message', receive);
-  });
+  assert.equal(busyRecovery.remoteControl, 'refused', JSON.stringify(busyRecovery));
+  assert.match(busyRecovery.remoteControlDetail, /running in a terminal or another program/);
   setSession(busyWhileWaiting, { pid: process.pid });
   writeFileSync(join(home, '.claude/sessions', process.pid + '.json'), JSON.stringify({
     ...JSON.parse(desktopRegistration), pid: process.pid, bridgeSessionId: 'session_SyntheticRetry',
@@ -430,12 +412,13 @@ try {
       encoding: 'utf8', env: { LC_ALL: 'C', TZ: 'UTC' },
     }).trim(),
   }));
-  await retried;
+  const reopenedBusy = await rpc<{ link: string | null }>('neo.session.follow', busyRef);
+  assert.equal(reopenedBusy.link, 'https://claude.ai/code/session_SyntheticRetry');
   const retriedStatus = await rpc<Result<WorkDetail>>('work.status', busyRef);
   assert(retriedStatus.ok && retriedStatus.value.remoteControl === 'on', JSON.stringify(retriedStatus));
   const busyEnables = readEvents().filter(({ kind, target }) => kind === 'rc-request' && target === busyWhileWaiting).length;
   assert.equal(busyEnables, 0);
-  console.log(JSON.stringify({ replayBlocker: 'outside-turn', linkRetry: 'on', busyEnables }));
+  console.log(JSON.stringify({ replayBlocker: 'outside-turn', linkAfterOpen: 'on', busyEnables }));
   console.log('Archive-only approval probes: 0. A worker archived while waiting published its new refusal reason.');
   console.log('Blocked notices: 1. Queued enable requests during approval: 0. Native enables after idle: 1. Link change event and work.status confirm Remote Control on.');
 
