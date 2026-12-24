@@ -1,5 +1,6 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { tmpdir } from 'node:os';
+import { subscribeToStructuredLogs } from '@hyperneo/shared/logger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decideRenewal, startRelayEndpoint } from '../../../../src/lib/relay/relay-endpoint.ts';
 
@@ -132,6 +133,23 @@ describe('startRelayEndpoint', () => {
     await vi.advanceTimersByTimeAsync(1);
     expect(endpoint.status()).toEqual({ state: 'connected' });
     endpoint.stop();
+  });
+
+  it('records each state change once, whatever the console log level', async () => {
+    const events: unknown[] = [];
+    const unsubscribe = subscribeToStructuredLogs(({ level, module, message, metadata }) => {
+      if (module?.endsWith('relay-endpoint'))
+        events.push([level, message, metadata.lastError ?? null]);
+    });
+    relay.replies = [new Error('core_unreachable'), new Error('core_unreachable'), issued('01')];
+    const endpoint = startRelayEndpoint(options());
+    await vi.advanceTimersByTimeAsync(3000);
+    endpoint.stop();
+    unsubscribe();
+    expect(events).toEqual([
+      ['warn', 'Relay is retrying', 'Relay is unreachable.'],
+      ['info', 'Relay is connected', null],
+    ]);
   });
 
   it('keeps its routes when a later renewal fails and tries again', async () => {
