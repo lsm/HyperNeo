@@ -74,11 +74,8 @@ const childCode = `
 const fs = require('node:fs');
 const p = ${JSON.stringify(workspace)};
 const outside = ${JSON.stringify(outside)};
-let swaps = 1;
-fs.renameSync(p + '/racing', p + '/parked');
-fs.renameSync(p + '/parked', p + '/racing');
+let swaps = 0;
 fs.writeFileSync(p + '/ready', 'ready');
-await Bun.sleep(3000);
 while (!fs.existsSync(p + '/stop')) {
   fs.renameSync(p + '/racing', p + '/parked');
   fs.symlinkSync(outside, p + '/racing');
@@ -100,7 +97,9 @@ try {
     assert(count < 500, 'race process failed to start');
     await Bun.sleep(10);
   }
-  for (let attempt = 0; attempt < 1000; attempt++) {
+  const deadline = Date.now() + 20_000;
+  for (let attempt = 0; attempt < 1000 || successes === 0 || refusals === 0; attempt++) {
+    assert(Date.now() < deadline, `race saw ${successes} opens and ${refusals} refusals before the time limit`);
     const result = await withArtifactDescriptor(workspace, ['racing', 'report.bin'], read);
     if (result.accepted) { assert(result.value.equals(bytes)); successes++; }
     else { assert.equal(result.reason, 'unsafe_path'); refusals++; }
