@@ -82,7 +82,6 @@ const proofs = [
   ['human-confirmed-todos', 'verify'],
   ['lane-b-message-count-reader'],
   ['lane-b-session-export-reader'],
-  ['lane-b-session-schedule-create'],
   ['workflow-node-config-contract', 'verify'],
   ['workflow-existing-run-pin', 'verify'],
   ['workflow-snapshot-writer', 'verify'],

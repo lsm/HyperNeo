@@ -209,20 +209,6 @@ try {
     assert.equal(asks.getTodo(todo.id)?.blockedBy, 'waiting');
     const refused = await neo('neo.todo.continue', { todoId: todo.id, message: 'Use Staging.' });
     assert.match(JSON.stringify(refused), /needs_you/);
-    const reminder = await rpc<{ ok: boolean; schedule: { id: string; pendingJobId: string } }>(
-      'schedule.session.create', {
-        target: ref, note: 'Check the release', cadence: { kind: 'once', at: Date.now() + 1000 },
-      },
-    );
-    assert(reminder.ok && reminder.schedule.pendingJobId, JSON.stringify(reminder));
-    await waitJob(reminder.schedule.pendingJobId);
-    const reminderRuns = await rpc<{ ok: boolean; runs: { outcome: string; messageId: string | null }[] }>(
-      'schedule.session.runs', { scheduleId: reminder.schedule.id },
-    );
-    assert(reminderRuns.ok);
-    assert.equal(reminderRuns.runs.length, 1);
-    assert.equal(reminderRuns.runs[0].outcome, 'skipped_needs_you');
-    assert.equal(reminderRuns.runs[0].messageId, null);
     await refresh();
     assert.equal(asks.listQuestions('question-ask').filter((card) => card.state === 'open').length, 1);
     assert.equal(wakes().length, 1);
@@ -281,7 +267,7 @@ try {
     const finished = await status();
     assert(finished.ok && finished.value.turnEnds?.some((turn) => turn.message === 'Release prepared.'));
     writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify({
-      ...evidence, wakes: wakes(), publicCard, refused, reminderRuns, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
+      ...evidence, wakes: wakes(), publicCard, refused, answered, retired, approval, withoutAnchor, approvalRelay, approvalCard, settled, retiredApproval, journalForm, journalChoice, journalSettled, finished,
     }, null, 2));
   } else if (mode === 'todo-release' && peer) {
     const folder = join(run, 'workspace');

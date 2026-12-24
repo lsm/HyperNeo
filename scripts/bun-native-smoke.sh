@@ -59,7 +59,6 @@ bash "$PROOFS/proof-run.sh" "$EVIDENCE/ask-settlement-activation" "$PROOFS/ask-s
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/human-confirmed-todos" "$PROOFS/human-confirmed-todos.ts" verify
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-message-count-reader" "$PROOFS/lane-b-message-count-reader.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-session-export-reader" "$PROOFS/lane-b-session-export-reader.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-session-schedule-create" "$PROOFS/lane-b-session-schedule-create.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/workflow-node-config-contract" "$PROOFS/workflow-node-config-contract.ts" verify
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/workflow-existing-run-pin" "$PROOFS/workflow-existing-run-pin.ts" verify
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/workflow-snapshot-writer" "$PROOFS/workflow-snapshot-writer.ts" verify

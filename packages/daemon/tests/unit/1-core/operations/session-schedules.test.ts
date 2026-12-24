@@ -1,4 +1,3 @@
-import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { createSessionScheduleOperations } from '../../../../src/lib/scheduler/operations';
 import { SessionScheduler } from '../../../../src/lib/scheduler/session-schedules';
@@ -39,7 +38,7 @@ describe('session schedules', () => {
 
   const call = async (name: string, input: unknown, caller = neo) => {
     const outcome = await invokeOperation(
-      createOperationRegistry(createSessionScheduleOperations(scheduler, scheduleAdapters)),
+      createOperationRegistry(createSessionScheduleOperations(scheduler)),
       name,
       input,
       caller
@@ -52,6 +51,20 @@ describe('session schedules', () => {
       runAt: job.runAt,
     }));
 
+  const earlier = (
+    note: string,
+    destination: { adapter: string; id: string } = target,
+    creator = 'neo:root'
+  ) =>
+    scheduler.create({
+      target: destination,
+      sourceKind: 'reminder',
+      sourceId: crypto.randomUUID(),
+      note,
+      cadence: hourly,
+      createdBySession: creator,
+    });
+
   const createReminder = 'schedule.reminder.create';
   const once = (ms = 60000) => ({ kind: 'once' as const, at: Date.now() + ms });
   const reminder = (patch: Record<string, unknown> = {}) => ({
@@ -60,21 +73,6 @@ describe('session schedules', () => {
     note: '  Check the report\rKeep details here  ',
     cadence: once(),
     ...patch,
-  });
-
-  test('creating refuses a target nothing can send to, here or on another machine', async () => {
-    for (const refused of [
-      { adapter: 'neo', id: 'root' },
-      { adapter: 'codex-desktop', id: 'thread', daemon: 'other' },
-    ])
-      expect(
-        await call('schedule.session.create', {
-          target: refused,
-          cadence: hourly,
-          note: 'Release check',
-        })
-      ).toEqual({ ok: false, reason: expect.stringContaining('cannot receive messages') });
-    expect(pending()).toEqual([]);
   });
 
   test('only the local human can create a scheduled Todo, and a retry opens one Matter', async () => {
@@ -206,14 +204,9 @@ describe('session schedules', () => {
 
   test('target views distinguish adapters and include reminders from other creators', async () => {
     const external = { adapter: 'codex-desktop', id: target.id };
-    const other = { ...neo, sessionId: 'neo:other' };
-    for (const [destination, caller, note] of [
-      [target, neo, 'Local'],
-      [external, neo, 'Delegated'],
-      [external, other, 'Second creator'],
-    ] as const) {
-      await call('schedule.session.create', { target: destination, cadence: hourly, note }, caller);
-    }
+    earlier('Local');
+    earlier('Delegated', external);
+    earlier('Second creator', external, 'neo:other');
 
     expect(await call('schedule.session.list', { target }, human)).toMatchObject({
       ok: true,
@@ -228,46 +221,18 @@ describe('session schedules', () => {
         expect.objectContaining({ sourceLabel: 'Delegated', createdBySession: neo.sessionId }),
         expect.objectContaining({
           sourceLabel: 'Second creator',
-          createdBySession: other.sessionId,
+          createdBySession: 'neo:other',
         }),
       ])
     );
-  });
-
-  test('Neo schedules an hourly reminder for a session, and one wake is queued for the next hour', async () => {
-    const before = Date.now();
-    const created = (await call('schedule.session.create', {
-      target,
-      cadence: hourly,
-      note: 'Check the release checklist.',
-    })) as { ok: true; schedule: { id: string; status: string; nextRunAt: number } };
-    expect(created).toMatchObject({
-      ok: true,
-      schedule: { status: 'active', note: 'Check the release checklist.', target },
-    });
-    expect(created.schedule.nextRunAt).toBeGreaterThanOrEqual(before + 3_600_000);
-    expect(pending()).toEqual([
-      { scheduleId: created.schedule.id, runAt: created.schedule.nextRunAt },
-    ]);
-    expect(await call('schedule.session.list', { target })).toMatchObject({
-      ok: true,
-      schedules: [{ id: created.schedule.id }],
-    });
-    expect(
-      await call('schedule.session.list', { target: { adapter: 'hyperneo', id: 'other' } })
-    ).toEqual({ ok: true, schedules: [] });
   });
 
   test('owner scope includes delegated reminders without changing target-only reads', async () => {
     reserveNeoConversation(db, 'root', 1);
     const root = { adapter: 'hyperneo', id: 'neo:root' };
     const input = { scope: 'owner', target: root };
-    await call('schedule.session.create', { target, cadence: hourly, note: 'Delegated' });
-    await call(
-      'schedule.session.create',
-      { target: root, cadence: hourly, note: 'Incoming' },
-      { ...neo, sessionId: 'neo:other' }
-    );
+    earlier('Delegated');
+    earlier('Incoming', root, 'neo:other');
     for (const caller of [human, neo]) {
       expect(await call('schedule.session.list', input, caller)).toMatchObject({
         ok: true,
@@ -309,12 +274,8 @@ describe('session schedules', () => {
     db.exec("INSERT INTO neo_session_bindings(session_id, kind) VALUES ('neo:root', 'neo')");
     const list = (id: string) =>
       call('schedule.session.list', { scope: 'owner', target: { adapter: 'hyperneo', id } }, human);
-    await call('schedule.session.create', { target, cadence: hourly, note: 'Original' });
-    await call(
-      'schedule.session.create',
-      { target, cadence: hourly, note: 'Replacement' },
-      { ...neo, sessionId: 'neo:next' }
-    );
+    earlier('Original');
+    earlier('Replacement', target, 'neo:next');
     expect(await list('neo:root')).toMatchObject({
       ok: true,
       schedules: [{ sourceLabel: 'Original' }],
@@ -439,7 +400,7 @@ describe('session schedules', () => {
   });
 
   test('labels use reminder text and leave an unavailable source unlabeled', async () => {
-    await call('schedule.session.create', { target, cadence: hourly, note: 'Check the release.' });
+    earlier('Check the release.');
     scheduler.create({
       target,
       sourceKind: 'removed-pack',
@@ -457,40 +418,19 @@ describe('session schedules', () => {
     });
   });
 
-  test('a cadence under a minute or a cron with no next run is refused', async () => {
-    expect(
-      await call('schedule.session.create', {
-        target,
-        cadence: { kind: 'every', everyMs: 1000 },
-        note: 'x',
-      })
-    ).toMatchObject({ ok: false, reason: expect.stringMatching(/^invalid_cadence/) });
-    expect(
-      await call('schedule.session.create', {
-        target,
-        cadence: { kind: 'cron', cron: 'not cron' },
-        note: 'x',
-      })
-    ).toMatchObject({ ok: false, reason: expect.stringMatching(/^invalid_cadence/) });
-    expect(pending()).toEqual([]);
-  });
-
   test('only Neo or the local user manages schedules', async () => {
-    expect(
-      await call('schedule.session.create', { target, cadence: hourly, note: 'x' }, worker)
-    ).toEqual({ ok: false, reason: 'This action belongs to Neo or the user.' });
-    expect(
-      await call('schedule.session.create', { target, cadence: hourly, note: 'x' }, human)
-    ).toMatchObject({ ok: true });
+    reserveNeoConversation(db, 'root', 1);
+    const input = { scheduleId: earlier('x').id };
+    expect(await call('schedule.session.pause', input, worker)).toEqual({
+      ok: false,
+      reason: 'This action belongs to Neo or the user.',
+    });
+    expect(await call('schedule.session.pause', input, human)).toMatchObject({ ok: true });
   });
 
   test('reminder controls reject a different conversation before checking status or changing jobs', async () => {
     reserveNeoConversation(db, 'root', 1);
-    const { schedule } = (await call('schedule.session.create', {
-      target,
-      cadence: hourly,
-      note: 'Delegated',
-    })) as { schedule: { id: string } };
+    const schedule = earlier('Delegated');
     const input = { scheduleId: schedule.id };
     const missing = { ok: false, reason: 'not_found: no such schedule.' };
     const refused = async () => {
@@ -518,11 +458,7 @@ describe('session schedules', () => {
 
   test('even a matching creator cannot change reminders outside the current conversation', async () => {
     reserveNeoConversation(db, 'other', 1);
-    const { schedule } = (await call('schedule.session.create', {
-      target,
-      cadence: hourly,
-      note: 'Previous conversation',
-    })) as { schedule: { id: string } };
+    const schedule = earlier('Previous conversation');
     const before = pending();
     for (const caller of [neo, human]) {
       for (const action of ['pause', 'resume', 'delete']) {
@@ -720,11 +656,7 @@ describe('session schedules', () => {
 
   test('pause drops the queued wake, resume queues one from now, delete removes both', async () => {
     reserveNeoConversation(db, 'root', 1);
-    const { schedule } = (await call('schedule.session.create', {
-      target,
-      cadence: hourly,
-      note: 'x',
-    })) as { schedule: { id: string } };
+    const schedule = earlier('x');
     const scheduleId = schedule.id;
     expect(await call('schedule.session.pause', { scheduleId })).toMatchObject({
       schedule: { status: 'paused', pendingJobId: null },

@@ -39,10 +39,7 @@ function nextRunAfter(
     (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
   const { cadence, sourceKind } = schedule;
-  const anchor =
-    sourceKind === 'reminder' || isOwnerPlan(sourceKind)
-      ? (latestIntervalAt(schedule, now) ?? now)
-      : now;
+  const anchor = isOwnerPlan(sourceKind) ? (latestIntervalAt(schedule, now) ?? now) : now;
   const from =
     isOwnerPlan(sourceKind) && schedule.nextRunAt !== null
       ? Math.max(anchor, schedule.nextRunAt)

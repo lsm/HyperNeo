@@ -1,4 +1,3 @@
-import { scheduleAdapters } from '../../helpers/schedule-adapters';
 import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { reserveNeoConversation } from '../../../../src/storage/repositories/neo-conversation-reservation';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
@@ -73,7 +72,7 @@ describe('schedule.session.runs', () => {
     unfiredOnly?: true
   ) => {
     const outcome = await invokeOperation(
-      createOperationRegistry(createSessionScheduleOperations(scheduler, scheduleAdapters)),
+      createOperationRegistry(createSessionScheduleOperations(scheduler)),
       'schedule.session.runs',
       { scheduleId, limit, unfiredOnly },
       caller
@@ -132,7 +131,7 @@ describe('schedule.session.runs', () => {
     const reminder = (sourceId: string) =>
       scheduler.create({
         target: { adapter: 'hyperneo', id: 'recipient' },
-        sourceKind: 'reminder',
+        sourceKind: 'goal',
         sourceId,
         note: 'Check the report',
         cadence: { kind: 'every', everyMs: 60000 },
@@ -176,7 +175,7 @@ describe('schedule.session.runs', () => {
     const at = now + 60_000;
     const { id } = scheduler.create({
       target: { adapter: 'hyperneo', id: 'recipient' },
-      sourceKind: 'reminder',
+      sourceKind: 'goal',
       sourceId: 'once',
       note: 'Check the report',
       cadence: { kind: 'once', at },

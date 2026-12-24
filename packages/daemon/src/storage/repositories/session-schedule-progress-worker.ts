@@ -11,11 +11,6 @@ import { type SessionSchedule, SessionScheduleRepository } from './session-sched
 class SessionScheduleProgress {
   constructor(private readonly db: Database) {}
 
-  facts(id: string) {
-    const row = new SessionScheduleRepository(this.db).getBySource('reminder', id);
-    return row ? { summary: row.note ?? '' } : null;
-  }
-
   list(target?: SessionSchedule['target']): SessionSchedule[] {
     return new SessionScheduleRepository(this.db)
       .list(target)
@@ -84,6 +79,5 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  ['facts', 'list', 'listOwned', 'currentReminders', 'dispatchCurrent', 'access', 'runs'],
-  ['facts']
+  ['list', 'listOwned', 'currentReminders', 'dispatchCurrent', 'access', 'runs']
 );

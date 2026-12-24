@@ -7,7 +7,6 @@ import type { WorkAdapter, WorkStatus } from '../../../packages/daemon/src/lib/d
 import { DaemonExtensions } from '../../../packages/daemon/src/lib/extensions/contract.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import type { OperationRegistry } from '../../../packages/daemon/src/lib/operations/registry.ts';
-import { SessionScheduler } from '../../../packages/daemon/src/lib/scheduler/session-schedules.ts';
 import {
   JobQueueProcessor,
   type JobHandler,
@@ -35,12 +34,6 @@ JobQueueProcessor.prototype.register = function (queue, handler, options) {
   jobs.set(queue, handler);
   if (queue === 'neo.work.driver.refresh') driverProcessor = this;
   return register.call(this, queue, handler, options);
-};
-const readFacts = SessionScheduler.prototype.facts;
-let reminderReads = 0;
-SessionScheduler.prototype.facts = function (schedule) {
-  if (schedule.sourceKind === 'reminder') reminderReads++;
-  return readFacts.call(this, schedule);
 };
 const ref = { adapter: 'codex-desktop', id: 'synthetic-thread' };
 const submitted: string[] = [];
@@ -341,22 +334,6 @@ try {
   steps.archivedTargetGone = true;
   steps.neoMessages = 0;
   archived = false;
-  status = 'running';
-  const reminder = await call<{ ok: boolean; schedule: SessionSchedule }>(
-    'schedule.session.create',
-    {
-      target: ref,
-      cadence: { kind: 'every', everyMs: 60_000 },
-      note: 'Check the release checklist.',
-    }
-  );
-  assert(reminder.ok);
-  await fire(reminder.schedule, 'skipped_busy');
-  assert.equal(reminderReads, 0, 'a busy reminder should skip source reads');
-  status = 'done';
-  await fire(await active(), 'skipped_delivery_unconfirmed');
-  assert.equal(reminderReads, 1, 'an idle reminder should read its source');
-  steps.reminderFactsReads = { busy: 0, idle: reminderReads };
 
   const runNeoJob = async (queue: string, result: Record<string, boolean>) => {
     const handler = jobs.get(queue);
@@ -477,7 +454,6 @@ try {
 } finally {
   Date.now = clock;
   JobQueueProcessor.prototype.register = register;
-  SessionScheduler.prototype.facts = readFacts;
   DaemonExtensions.prototype.adapters = extensions;
   await transport?.close();
   await app?.cleanup();

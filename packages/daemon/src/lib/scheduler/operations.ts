@@ -1,5 +1,4 @@
 import { reminderTitle } from './scheduled-task.ts';
-import { generateUUID } from '@hyperneo/shared';
 import type { SessionScheduleListResult } from '@hyperneo/shared/types/session-schedule';
 import superpipe, { type PipelineAPI, type SuperPipeFactory } from 'superpipe';
 import { z } from 'zod';
@@ -12,16 +11,10 @@ import type {
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { WorkRefSchema } from '../drivers/types.ts';
-import type { WorkAdaptersResultSchema } from '../drivers/work-operations.ts';
-import { invokeOperation } from '../operations/invoke.ts';
 import { isLocalUser } from '../operations/caller.ts';
-import {
-  defineOperation,
-  type OperationCaller,
-  type OperationRegistryProvider,
-} from '../operations/registry.ts';
+import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { MIN_EVERY_MS } from './session-schedule-cadence.ts';
-import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
+import type { SessionScheduler } from './session-schedules.ts';
 
 type Rejection = { ok: false; reason: string };
 type Gate<T> = { value: T } | { reason: Rejection };
@@ -30,22 +23,6 @@ const BUSY = { ok: false as const, reason: 'busy: the schedule is firing; try ag
 
 const fail = (reason: string): { reason: Rejection } => ({ reason: { ok: false, reason } });
 
-export const SessionScheduleCadenceSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('every'), everyMs: z.number().int().positive() }),
-  z.object({
-    kind: z.literal('cron'),
-    cron: z.string().min(1),
-    timezone: z.string().default('UTC'),
-  }),
-]);
-const Create = z.object({
-  target: WorkRefSchema,
-  cadence: z.discriminatedUnion('kind', [
-    ...SessionScheduleCadenceSchema.options,
-    z.object({ kind: z.literal('once'), at: z.number().int().describe('Epoch milliseconds') }),
-  ]),
-  note: z.string().trim().min(1).max(2000),
-});
 const CreateReminder = z
   .object({
     owner: z
@@ -54,7 +31,7 @@ const CreateReminder = z
       .meta({ examples: ['neo:example'] }),
     requestId: z.string().uuid(),
     task: z.literal(true).optional(),
-    note: Create.shape.note,
+    note: z.string().trim().min(1).max(2000),
     cadence: z.discriminatedUnion('kind', [
       z.object({ kind: z.literal('every'), everyMs: z.number().int().min(MIN_EVERY_MS) }),
       z.object({
@@ -157,27 +134,7 @@ export function requireScheduleStatus(
     : fail(`wrong_status: the schedule is ${schedule.status}, not ${status}.`);
 }
 
-type AdapterList = z.infer<typeof WorkAdaptersResultSchema>;
-
-function requireReceivingAdapter<T extends { target: SessionSchedule['target'] }>(
-  input: T,
-  listed: AdapterList
-): Gate<T> {
-  if (!listed.ok) return fail(`${listed.reason}: ${listed.detail}`);
-  const receiving = listed.value.flatMap(({ id, capabilities }) =>
-    capabilities.includes('send') ? [id] : []
-  );
-  return receiving.includes(input.target.adapter)
-    ? { value: input }
-    : fail(
-        `unknown_adapter: ${input.target.adapter} cannot receive messages ${input.target.daemon ? `on ${input.target.daemon}` : 'here'}. Adapters that can: ${receiving.join(', ')}.`
-      );
-}
-
-export function createSessionScheduleOperations(
-  scheduler: SessionScheduler,
-  operations: OperationRegistryProvider
-) {
+export function createSessionScheduleOperations(scheduler: SessionScheduler) {
   const byId = (pipeline: ReturnType<SuperPipeFactory>, status: SessionSchedule['status'] | null) =>
     (pipeline as PipelineAPI)
       .input(['input', 'caller'])
@@ -209,49 +166,6 @@ export function createSessionScheduleOperations(
       (reminder: z.infer<typeof CreateReminder>) =>
         gatewayFor(scheduler.db).call(sessionScheduleCreateWrites, 'direct', reminder),
       'outcome',
-      'outcome'
-    )
-    .endAsync('outcome');
-
-  const create = (superpipe({})('schedule.session.create') as PipelineAPI)
-    .input(['input', 'caller'])
-    .pipe(admitScheduleCaller, 'caller', 'result:outcome')
-    .pipe(
-      (input: z.infer<typeof Create>) => {
-        const cadence = requireValidCadence(input.cadence);
-        return 'reason' in cadence ? fail(cadence.reason) : { value: input };
-      },
-      'input',
-      'result:outcome'
-    )
-    .pipe(
-      async ({ target: { daemon } }: z.infer<typeof Create>) => {
-        const listed = await invokeOperation(
-          operations(),
-          'work.adapters',
-          daemon ? { daemon } : {},
-          { source: 'internal', role: 'neo' }
-        );
-        if (listed.kind !== 'completed') throw new Error(listed.message);
-        return listed.value as AdapterList;
-      },
-      'outcome',
-      'listed'
-    )
-    .pipe(requireReceivingAdapter, ['outcome', 'listed'], 'result:outcome')
-    .pipe(
-      async (input: z.infer<typeof Create>, caller: OperationCaller) => ({
-        ok: true as const,
-        schedule: await scheduler.createAsync({
-          target: input.target,
-          sourceKind: 'reminder',
-          sourceId: generateUUID(),
-          note: input.note,
-          cadence: input.cadence,
-          createdBySession: caller.sessionId ?? null,
-        }),
-      }),
-      ['outcome', 'caller'],
       'outcome'
     )
     .endAsync('outcome');
@@ -298,7 +212,8 @@ export function createSessionScheduleOperations(
         schedules: rows.map((schedule) => ({
           ...schedule,
           sourceLabel:
-            ['direct_reminder', 'scheduled_task'].includes(schedule.sourceKind) && schedule.note
+            ['reminder', 'direct_reminder', 'scheduled_task'].includes(schedule.sourceKind) &&
+            schedule.note
               ? reminderTitle(schedule.note)
               : (scheduler.source(schedule.sourceKind)?.label?.(schedule.sourceId, schedule.note) ??
                 null),
@@ -457,16 +372,6 @@ export function createSessionScheduleOperations(
       policy: policy('mutate'),
       execute: async (input, caller) =>
         (createReminder as Run)(input, caller) as z.infer<typeof SavedReminder>,
-    }),
-    defineOperation({
-      name: 'schedule.session.create',
-      description:
-        'Create a reminder schedule. Cadence every (everyMs, at least one minute), cron (cron, timezone) or once (at, a future epoch-ms time). every and cron deliver at each due time and skip that time while the target is busy. once waits while the target is busy, delivers, then the schedule is done. A schedule whose target is archived or gone ends, and Neo gets its note. An uncertain external send is never resent: it is checked by its receipt, or without one the schedule ends with delivery unconfirmed. The target is a work ref from work.find. Neo or the user only.',
-      inputSchema: Create,
-      resultSchema: ScheduleResult,
-      policy: policy('mutate'),
-      execute: async (input, caller) =>
-        (create as Run)(input, caller) as z.infer<typeof ScheduleResult>,
     }),
     defineOperation({
       name: 'schedule.session.list',

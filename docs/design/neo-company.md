@@ -299,7 +299,7 @@ rows for the goal's repos, and answered questions.
 
 1. Load the active row matching `pending_job_id` and record the due time.
 2. A busy, queued or needs-you recipient skips that time and keeps the configured
-   cadence. An archived or missing recipient ends the schedule, and Neo gets its note.
+   cadence. An archived or missing recipient ends the schedule.
 3. Read the source facts; a missing source completes the schedule.
 4. Otherwise deliver at every due time and re-enqueue using the configured cadence.
 
@@ -308,10 +308,11 @@ Delivery reuses `NeoService.sendToRef`'s routing: direct for local HyperNeo sess
 
 ### Operations
 
-`schedule.session.create | list | pause | resume | delete`, roles `neo` and the local
-human; `list` is filtered by `target` so a session page can show its schedules.
-Sources create schedules through the service, not the operation (goals create one per
-goal). Startup recovery re-enqueues active rows whose `pending_job_id` job is gone.
+`schedule.session.list | pause | resume | delete`, roles `neo` and the local human;
+`list` is filtered by `target` so a session page can show its schedules. People and Neo
+create reminders and scheduled tasks with `schedule.reminder.create`; a schedule never
+messages a conversation the caller picks. Internal sources create theirs through the
+service. A due schedule whose source no longer exists ends, and Neo gets its note. Startup recovery re-enqueues active rows whose `pending_job_id` job is gone.
 
 ### What the session page shows
 
