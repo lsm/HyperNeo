@@ -4,11 +4,11 @@ import { REVIEWER_SYSTEM_CONTRACT } from '../../../../helpers/system-contracts.t
 import {
   PRE_CHECK_SEEDING_REVIEWER_CONTRACT_SHA256,
   runMigration230,
-} from '../../../../../src/storage/schema/m230-restamp-reviewer-check-seeding-contract.ts';
+} from '../../../../../../space/src/storage/schema/m230-restamp-reviewer-check-seeding-contract.ts';
 import {
   STALE_PRE_TYPENAME_REVIEWER_DESCRIPTION,
   STALE_PRE_TYPENAME_REVIEWER_TOOLS,
-} from '../../../../../src/storage/schema/m229-restamp-reviewer-typename-bot-filter.ts';
+} from '../../../../../../space/src/storage/schema/m229-restamp-reviewer-typename-bot-filter.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import { RETIRED_PRE_TYPENAME_REVIEWER_CONTRACT } from './fixtures/retired-pre-typename-reviewer-contract.ts';
 import { RETIRED_PRE_CHECK_SEEDING_REVIEWER_CONTRACT } from './fixtures/retired-pre-check-seeding-reviewer-contract.ts';

@@ -4,7 +4,7 @@ import {
   computeDefinitionVersion,
   verifyDefinitionVersion,
 } from '../../../../../src/lib/workflows/definition-version.ts';
-import { runMigration239 } from '../../../../../src/storage/schema/m239-rename-worker-coder-template-key.ts';
+import { runMigration239 } from '../../../../../../space/src/storage/schema/m239-rename-worker-coder-template-key.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat.ts';
 import {
   createSpaceAgentSchema,

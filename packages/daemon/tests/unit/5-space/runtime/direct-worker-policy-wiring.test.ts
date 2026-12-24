@@ -6,11 +6,11 @@ import { resolveSpaceMcpSessionPolicy } from '../../../../../space/src/session-r
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../../space/src/tasks/direct-task-worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 

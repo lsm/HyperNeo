@@ -2,13 +2,9 @@ import { publishSQLiteWorkerLogs } from '../sqlite-worker-observability.ts';
 import { Database } from '../sqlite-compat.ts';
 import { ChangeRecorder, type DbOp } from './db-op.ts';
 import { DB_OPS } from './db-ops.ts';
-import { loadSpaceDbOps } from '../../lib/space-module-loader.ts';
+import { loadSpaceStorage } from '../../lib/space-module-loader.ts';
 import { isSpaceEnabled, registerSchemaExtension } from '../schema/extensions.ts';
-import { SPACE_SCHEMA } from '../schema/space-schema.ts';
 import type { DbGatewayReply, DbGatewayRequest } from './db-gateway.ts';
-
-const spaceEnabled = isSpaceEnabled();
-if (spaceEnabled) registerSchemaExtension(SPACE_SCHEMA);
 
 const worker = globalThis as unknown as {
   onmessage: (event: { data: DbGatewayRequest }) => void;
@@ -61,5 +57,9 @@ worker.onmessage = ({ data }) => {
   }
 };
 
-if (spaceEnabled) spaceOps = await loadSpaceDbOps();
+if (isSpaceEnabled()) {
+  const { ops, schema } = await loadSpaceStorage();
+  registerSchemaExtension(schema);
+  spaceOps = ops;
+}
 worker.postMessage({ ready: true });

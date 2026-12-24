@@ -1,5 +1,8 @@
 import { describe, test, expect } from 'bun:test';
-import { MAX_NETWORK_RETRIES, retryWithBackoff } from '../../../../src/lib/utils/retry-utils.ts';
+import {
+  MAX_NETWORK_RETRIES,
+  retryWithBackoff,
+} from '../../../../../space/src/utils/retry-utils.ts';
 
 function makeFlaky(failCount: number, result = 'ok'): () => Promise<string> {
   let calls = 0;

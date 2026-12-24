@@ -31,9 +31,9 @@ import type {
   JobQueueRepository,
 } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
-import type { GoalAutomationCursorRepository } from '../../../daemon/src/storage/repositories/goal-automation-cursor-repository.ts';
+import type { GoalAutomationCursorRepository } from '../storage/goal-automation-cursor-repository.ts';
 import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { EvolutionEpisodeService } from '../evolution/episode-service.ts';
 import { readAutomationPolicyForScope } from '../goals/automation-policy.ts';
 import {

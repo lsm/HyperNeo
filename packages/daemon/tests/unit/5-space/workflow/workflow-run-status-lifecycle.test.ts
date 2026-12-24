@@ -4,9 +4,9 @@ import {
   assertValidTransition,
   canTransition,
   VALID_TRANSITIONS,
-} from '../../../../src/lib/workflows/run-status-machine.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+} from '../../../../../space/src/workflows/run-status-machine.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

@@ -12,14 +12,14 @@ import type {
   UpdateSpaceGoalParams,
 } from '@hyperneo/shared';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { SpaceGoalEventRepository } from '../storage/space-goal-event-repository.ts';
 import type { SpaceGoalOutcomeNotificationRepository } from '../storage/space-goal-outcome-notification-repository.ts';
 import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import type { SpaceAgentGoalScopeRepository } from '../storage/space-agent-goal-scope-repository.ts';
-import type { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
-import type { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
+import type { SpaceAgentRepository } from '../storage/space-agent-repository.ts';
+import type { ScheduleService } from '../schedule/schedule-service.ts';
 import type { GoalAutomationService } from './automation-service.ts';
 import { updateScheduledCheckIn } from './check-in-schedule.ts';
 import type { ClaimAdmissionDenyReason } from './claim-admission-gates.ts';

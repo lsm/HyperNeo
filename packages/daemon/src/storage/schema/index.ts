@@ -115,8 +115,6 @@ export { runMigration148 } from './migrations.ts';
 // knip-ignore-next-line
 export { runMigration166 } from './migrations.ts';
 // knip-ignore-next-line
-export { runMigration170 } from './migrations.ts';
-// knip-ignore-next-line
 export { runMigration174 } from './migrations.ts';
 // knip-ignore-next-line
 

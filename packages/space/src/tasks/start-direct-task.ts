@@ -13,21 +13,21 @@ import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
 } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
 import { prepareSpaceTaskStatusUpdate } from './status-preparation.ts';
 import {
   isValidTaskTransition,
   assertValidTaskTransition,
   assertQueuedTaskRetryTransition,
-} from '../../../daemon/src/lib/tasks/transitions.ts';
+} from './transitions.ts';
 import { buildCustomAgentTaskMessage } from '../agents/custom-agent.ts';
 import {
   directTaskWorkspace,
   ensureDirectTaskWorktree,
   readDirectTaskWorktreePath,
 } from './direct-task-workspace.ts';
-import { SpaceWorktreeManager } from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
+import { SpaceWorktreeManager } from '../workspaces/worktree-manager.ts';
 import {
   readPreparation,
   prepareDormantSession,

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration277 } from '../../../../../src/storage/schema/m277-archive-orphaned-agent-sessions.ts';
+import { runMigration277 } from '../../../../../../space/src/storage/schema/m277-archive-orphaned-agent-sessions.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 const GONE = '11111111-2222-4333-8444-555555555555';

@@ -7,14 +7,14 @@ import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
-import { ScheduleService } from '../../../../src/lib/schedule/schedule-service.ts';
+import { ScheduleService } from '../../../../../space/src/schedule/schedule-service.ts';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository.ts';
 import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

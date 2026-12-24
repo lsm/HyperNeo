@@ -2,8 +2,8 @@ import { describe, expect, it } from 'bun:test';
 import type { Session } from '@hyperneo/shared';
 import { createSpaceSessionPort } from '../../../../../space/src/runtime/space-session-port.ts';
 import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
 import type { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const task = { id: 'task-1' };

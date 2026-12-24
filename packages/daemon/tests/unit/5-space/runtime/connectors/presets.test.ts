@@ -4,8 +4,8 @@ import {
   createCodexApprovalValidator,
   createPrMergedValidator,
   createReviewPostedValidator,
-} from '../../../../../src/lib/github/connectors/presets.ts';
-import type { HookExecutorContext } from '../../../../../src/lib/hooks/hook-executor';
+} from '../../../../../../space/src/github/connectors/presets.ts';
+import type { HookExecutorContext } from '../../../../../../space/src/hooks/hook-executor';
 import { runGhJson } from '../../../../../src/lib/github/gh-lookup-helpers.ts';
 import type { SpawnFn, SpawnProcess } from '../../../../../src/lib/runtime-spawn';
 import { MAX_BUFFER_BYTES } from '../../../../../src/lib/utils/script-utils';

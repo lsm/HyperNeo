@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';
 import { runMigration111, runMigrations } from '../../../../../src/storage/schema';
 import { runMigration505 } from '../../../../../src/storage/schema/m505-github-session-scope.ts';
-import { createSpaceGitHubTables } from '../../../../../src/storage/schema/space-github.ts';
+import { createSpaceGitHubTables } from '../../../../../../space/src/storage/schema/space-github.ts';
 import { createGitHubSessionTables } from '../../../../../src/storage/schema/github-session-schema.ts';
 import { upsertGitHubWatchedRepo } from '../../../../../src/storage/repositories/github-watched-upsert-persist.ts';
 

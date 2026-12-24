@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../../src/storage/sqlite-compat';
 import { SpaceGoalRepository } from '../../../../../../space/src/storage/space-goal-repository';
-import { SpaceRepository } from '../../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../../space/src/storage/space-repository';
 import { createTables, runMigrations } from '../../../../../src/storage/schema/index.ts';
 import { runMigration218 } from '../../../../../src/storage/schema/m218-space-goals-workspace-path.ts';
 

@@ -1,5 +1,5 @@
 import { LH_SPACE_MANAGER_INSTRUCTIONS } from '@hyperneo/prompts';
-import type { SpaceLongHorizonAgentTemplate } from '@hyperneo/shared';
+import type { SpaceAgentTemplate, SpaceLongHorizonAgentTemplate } from '@hyperneo/shared';
 import {
   DESKTOP_WORKER_PROMPT,
   DESKTOP_WORKER_TEMPLATE_KEY,
@@ -108,4 +108,31 @@ export function getLongHorizonAgentTemplate(
   key: string
 ): SpaceLongHorizonAgentTemplate | undefined {
   return getLongHorizonAgentTemplates().find((template) => template.key === key);
+}
+
+export function getBuiltInSpaceAgentTemplates(): SpaceAgentTemplate[] {
+  return getLongHorizonAgentTemplates().map((template) => {
+    const presetTools = template.toolPermissions.tools;
+    return {
+      key: template.key,
+      handle: template.handle,
+      displayName: template.displayName,
+      description: template.description,
+      instructions: template.instructions,
+      suggestedAutonomyLevel: template.suggestedAutonomyLevel,
+      suggestedEventSubscriptions: template.suggestedEventSubscriptions,
+      reminderDefaults: template.reminderDefaults,
+      model: template.model ?? null,
+      provider: null,
+      modelPool: null,
+      thinkingLevel: template.thinkingLevel ?? null,
+      settingSources: null,
+      tools: Array.isArray(presetTools)
+        ? presetTools.filter((tool): tool is string => typeof tool === 'string')
+        : null,
+      labels: template.labels ?? [],
+      createdAt: 0,
+      updatedAt: 0,
+    };
+  });
 }

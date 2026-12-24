@@ -1,8 +1,8 @@
 import type { Session } from '@hyperneo/shared';
 import type { SpaceSessionPort } from '../../../daemon/src/lib/agent/space-session-port.ts';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { createDirectQueryStartGuard } from '../tasks/direct-query-start-guard.ts';
 import { resolveSpaceMcpSessionPolicy } from '../session-resolution/space-mcp-session-policy.ts';

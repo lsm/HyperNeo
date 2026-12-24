@@ -4,8 +4,6 @@ import {
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
 } from '@hyperneo/prompts';
-import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
-import type { SpaceLongHorizonAgentRepository } from '../../storage/repositories/space-long-horizon-agent-repository.ts';
 
 export const SUB_SESSION_FEATURES = {
   rewind: false,
@@ -117,30 +115,6 @@ const PRESET_AGENTS: PresetDefinition[] = [
 ];
 
 export type PresetAgentTemplate = PresetDefinition;
-
-export interface RetireRemovedPresetAgentsDeps {
-  agentRepo: Pick<SpaceLongHorizonAgentRepository, 'listBySpaceId' | 'delete'>;
-  hasLinkedState: (agentId: string) => boolean;
-  referencedAgentIds: ReadonlySet<string>;
-  isPristineRetiredRow: (agent: SpaceLongHorizonAgent) => boolean;
-}
-
-export function retireRemovedPresetAgents(
-  spaceId: string,
-  deps: RetireRemovedPresetAgentsDeps
-): string[] {
-  const retired: string[] = [];
-  for (const agent of deps.agentRepo.listBySpaceId(spaceId)) {
-    if (!deps.isPristineRetiredRow(agent)) continue;
-    if (deps.referencedAgentIds.has(agent.id)) continue;
-    if (deps.hasLinkedState(agent.id)) continue;
-    try {
-      deps.agentRepo.delete(agent.id);
-      retired.push(agent.displayName);
-    } catch {}
-  }
-  return retired;
-}
 
 export function getPresetAgentTemplates(): PresetAgentTemplate[] {
   return PRESET_AGENTS.map((preset) => ({

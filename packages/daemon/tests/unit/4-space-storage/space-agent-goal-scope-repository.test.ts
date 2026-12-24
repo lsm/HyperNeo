@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { SpaceAgentGoalScopeRepository } from '../../../../space/src/storage/space-agent-goal-scope-repository';
-import { SpaceAgentRepository } from '../../../src/storage/repositories/space-agent-repository';
+import { SpaceAgentRepository } from '../../../../space/src/storage/space-agent-repository';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../helpers/space-test-db';
 

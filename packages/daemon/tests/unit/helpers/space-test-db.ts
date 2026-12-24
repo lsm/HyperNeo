@@ -2,24 +2,24 @@ import { createEvolutionTables } from '../../../src/storage/schema/evolution';
 import { SDK_MESSAGE_COLUMN_TYPES } from '../../../src/storage/sdk-message-columns';
 import { createSdkMessageFilterIndexes } from '../../../src/storage/schema/sdk-message-filter-indexes';
 import { createLongHorizonAgentTables } from '../../../src/storage/schema/long-horizon-agents';
-import { runMigration248 } from '../../../src/storage/schema/m248-direct-task-execution';
-import { runMigration250 } from '../../../src/storage/schema/m250-direct-stop-requests';
-import { runMigration251 } from '../../../src/storage/schema/m251-direct-session-provenance';
-import { runMigration252 } from '../../../src/storage/schema/m252-direct-kickoff-intents';
-import { runMigration253 } from '../../../src/storage/schema/m253-direct-kickoff-dispatches';
-import { runMigration254 } from '../../../src/storage/schema/m254-direct-stop-verification';
-import { runMigration255 } from '../../../src/storage/schema/m255-task-lifecycle-generation';
-import { runMigration256 } from '../../../src/storage/schema/m256-direct-finalization';
-import { runMigration257 } from '../../../src/storage/schema/m257-direct-outcome-job';
-import { runMigration258 } from '../../../src/storage/schema/m258-direct-process-ownership';
-import { runMigration260 } from '../../../src/storage/schema/m260-direct-start-requests';
+import { runMigration248 } from '../../../../space/src/storage/schema/m248-direct-task-execution';
+import { runMigration250 } from '../../../../space/src/storage/schema/m250-direct-stop-requests';
+import { runMigration251 } from '../../../../space/src/storage/schema/m251-direct-session-provenance';
+import { runMigration252 } from '../../../../space/src/storage/schema/m252-direct-kickoff-intents';
+import { runMigration253 } from '../../../../space/src/storage/schema/m253-direct-kickoff-dispatches';
+import { runMigration254 } from '../../../../space/src/storage/schema/m254-direct-stop-verification';
+import { runMigration255 } from '../../../../space/src/storage/schema/m255-task-lifecycle-generation';
+import { runMigration256 } from '../../../../space/src/storage/schema/m256-direct-finalization';
+import { runMigration257 } from '../../../../space/src/storage/schema/m257-direct-outcome-job';
+import { runMigration258 } from '../../../../space/src/storage/schema/m258-direct-process-ownership';
+import { runMigration260 } from '../../../../space/src/storage/schema/m260-direct-start-requests';
 import { createSessionIncarnationTable } from '../../../src/storage/schema/m290-session-incarnations';
 import { createSessionCounters } from '../../../src/storage/schema/session-counters';
-import { createSpaceSessionEventSubscriptionTables } from '../../../src/storage/schema/space-session-event-subscriptions';
+import { createSpaceSessionEventSubscriptionTables } from '../../../../space/src/storage/schema/space-session-event-subscriptions';
 import {
   createSpaceGitHubIndexes,
   createSpaceGitHubTables,
-} from '../../../src/storage/schema/space-github';
+} from '../../../../space/src/storage/schema/space-github';
 import { createTaskMessageRows } from '../../../src/storage/schema/task-message-rows';
 import { runMigration419 } from '../../../src/storage/schema/m419-task-message-body-triggers';
 import { createWorkflowEventSubscriptionTables } from '../../../src/storage/schema/workflow-event-subscriptions';

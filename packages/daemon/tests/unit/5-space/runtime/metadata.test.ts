@@ -6,15 +6,15 @@ import type { NodeExecution, Session, SpaceTask } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
 import {
   createSpaceTaskMetadataEditor,

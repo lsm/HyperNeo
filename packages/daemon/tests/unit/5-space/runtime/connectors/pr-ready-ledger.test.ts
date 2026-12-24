@@ -4,9 +4,9 @@ import type { WorkflowHook } from '@hyperneo/shared';
 import {
   HookExecutor,
   type HookExecutorContext,
-} from '../../../../../src/lib/hooks/hook-executor.ts';
-import { registerBuiltInValidator } from '../../../../../src/lib/hooks/built-in-validator-registry.ts';
-import { createPrReadyValidator } from '../../../../../src/lib/workflows/built-in-validators/pr-ready-validator.ts';
+} from '../../../../../../space/src/hooks/hook-executor.ts';
+import { registerBuiltInValidator } from '../../../../../../space/src/hooks/built-in-validator-registry.ts';
+import { createPrReadyValidator } from '../../../../../../space/src/workflows/built-in-validators/pr-ready-validator.ts';
 import { createCodingConnectorPrReader } from '../../../../../src/lib/neo/packs/coding/connector-pr-reader.ts';
 import { createCodingPackTables } from '../../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';

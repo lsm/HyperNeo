@@ -3,8 +3,8 @@ import { readFileSync } from 'node:fs';
 import type { DaemonAppContext } from '../../../packages/daemon/src/app.ts';
 import { NeoConversationAskRepository } from '../../../packages/daemon/src/storage/repositories/neo-conversation-ask-repository.ts';
 import { SDKMessageRepository } from '../../../packages/daemon/src/storage/repositories/sdk-message-repository.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../packages/daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../packages/space/src/storage/space-task-repository.ts';
 import type { SDKMessage } from '../../../packages/shared/src/sdk/sdk.d.ts';
 
 export async function seedChatErrorCases(app: DaemonAppContext, run: string, worker: string) {

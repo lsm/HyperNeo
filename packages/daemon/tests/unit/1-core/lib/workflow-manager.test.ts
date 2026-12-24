@@ -2,20 +2,20 @@ import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import type { EventInterest } from '@hyperneo/shared';
 import { MAX_NODE_HANDOFF_TRANSITIONS } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
 import { runMigration225 } from '../../../../src/storage/schema/m225-space-agent-templates';
 import { runMigration226 } from '../../../../src/storage/schema/m226-space-agent-templates-version';
 import { runMigration227 } from '../../../../src/storage/schema/m227-space-agent-template-version-seq';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../src/storage/schema/m246-template-version-seq-space-key';
-import { runMigration281 } from '../../../../src/storage/schema/m281-space-agent-template-hides';
-import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
-import type { SpaceAgentLookup } from '../../../../src/lib/workflows/workflow-manager';
+import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
+import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
+import { runMigration281 } from '../../../../../space/src/storage/schema/m281-space-agent-template-hides';
+import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
+import type { SpaceAgentLookup } from '../../../../../space/src/workflows/workflow-manager';
 import { createSpaceAgentSchema, insertSpace } from '../../helpers/space-agent-schema';
 import { SpaceWorkflowDefinitionVersionRepository } from '../../../../src/storage/repositories/space-workflow-definition-version-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import {
   computeDefinitionVersion,
   stableVersionTimestamp,

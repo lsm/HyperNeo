@@ -1,6 +1,6 @@
 import type { Session } from '@hyperneo/shared';
 import type { Database } from '../../../src/storage/sqlite-compat';
-import { SpaceLongHorizonAgentRepository } from '../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../space/src/storage/space-long-horizon-agent-repository';
 
 export function agentOwnedMetadata(
   db: Database,

@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import { runMigrations } from '../../../../../src/storage/schema/index.ts';
-import { runMigration240 } from '../../../../../src/storage/schema/m240-space-manager-handle.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
+import { runMigration240 } from '../../../../../../space/src/storage/schema/m240-space-manager-handle.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat.ts';
 
 function makeDb(): BunDatabase {

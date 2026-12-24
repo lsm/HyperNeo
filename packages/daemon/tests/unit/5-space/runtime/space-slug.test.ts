@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { runMigration63 } from '../../../../src/storage/schema/migrations';
 import { slugify } from '../../../../src/lib/agents/slug';
 

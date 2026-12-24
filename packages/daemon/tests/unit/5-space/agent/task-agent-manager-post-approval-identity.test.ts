@@ -3,7 +3,7 @@ import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import type { TaskAgentManagerConfig } from '../../../../../space/src/runtime/task-agent-manager';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { createTables } from '../../../../src/storage/schema';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { fillSdkMessageFixtureColumns } from '../../helpers/sdk-message-fixture-columns';

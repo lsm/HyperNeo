@@ -3,7 +3,7 @@ import { MessageHub } from '@hyperneo/shared';
 import type { Session } from '@hyperneo/shared';
 import type { Database } from '../../../../src/storage/database.ts';
 import { AgentSession } from '../../../../src/lib/agent/agent-session.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
 import {
   createTestDb,
   createTestInternalEventBus,

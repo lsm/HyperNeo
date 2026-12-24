@@ -1,5 +1,5 @@
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
-import type { SpaceLongHorizonAgentRepository } from '../../../src/storage/repositories/space-long-horizon-agent-repository';
+import type { SpaceLongHorizonAgentRepository } from '../../../../space/src/storage/space-long-horizon-agent-repository';
 
 export function seedLongHorizonAgent(
   repo: SpaceLongHorizonAgentRepository,

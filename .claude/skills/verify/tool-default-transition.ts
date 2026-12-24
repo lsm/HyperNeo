@@ -44,7 +44,7 @@ try {
   const original:SessionToolSelection={version:1,choices:{[`mcp:${server.id}`]:{selected:false,aliases:['frozen-default']},[`skill:${skill.id}`]:{selected:false}}};
   raw.prepare("UPDATE global_settings SET settings=json_set(settings,'$.toolSelectionDefaults',json(?)) WHERE id=1").run(JSON.stringify(original));
   assert.equal(await app.db.casSessionRuntimeSettings(app.db.captureSessionRuntimeSettings(sessionId)!,{toolSelection:original}),'won');
-  const {SpaceRepository}=await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
+  const {SpaceRepository}=await import('../../../packages/space/src/storage/space-repository.ts');
   const spaces=new SpaceRepository(raw);
   const fixtures=['veto','inherit'].map(name=>spaces.createSpace({slug:name,name,workspacePath:join(run,name)}));
   for(const space of fixtures)raw.prepare('UPDATE spaces SET config=?,stopped=1 WHERE id=?').run(JSON.stringify({toolSelectionDefaults:original}),space.id);

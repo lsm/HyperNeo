@@ -13,8 +13,8 @@ import { createDiscoveryOperations } from '../../../../src/lib/operations/discov
 import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-adapter';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import type { Database } from '../../../../src/storage/database';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import {
   createTestDb,

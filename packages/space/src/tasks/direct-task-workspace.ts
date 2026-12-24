@@ -1,10 +1,10 @@
 import type { Space, SpaceTask } from '@hyperneo/shared';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { SpaceWorktreeRepository } from '../../../daemon/src/storage/repositories/space-worktree-repository.ts';
+import { SpaceWorktreeRepository } from '../storage/space-worktree-repository.ts';
 import {
   type SpaceWorktreeManager,
   WorkspaceNotGitRepositoryError,
-} from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
+} from '../workspaces/worktree-manager.ts';
 import type { DirectPreparation } from './prepare-direct-session.ts';
 import { resolveTaskWorkspace } from './spawn-slot-resolution.ts';
 

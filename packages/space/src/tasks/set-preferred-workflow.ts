@@ -11,7 +11,7 @@ import {
 } from '../../../daemon/src/lib/operations/registry.ts';
 import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
 import { type SpaceTaskManager, StaleTaskGuardError } from './task-manager.ts';
-import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
 import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import { admitSpaceTaskMutation, resolveSpaceTaskOwner } from './metadata.ts';
 

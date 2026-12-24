@@ -16,8 +16,8 @@ import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
 } from '../../../../../space/src/storage/space-agent-inactivity-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { DaemonExtensions } from '../../../../src/lib/extensions/contract.ts';
 
 const THRESHOLD_MS = 60_000;

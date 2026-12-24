@@ -32,7 +32,7 @@ try {
   const { skill: note } = await hub.request<{ skill: { id: string } }>('skill.create', { params: { name: 'initial-default-note', displayName: 'Fixture note', description: 'Synthetic', sourceType: 'builtin', config: { type: 'builtin', commandName: 'initial-default-note' }, enabled: false } });
   const selection = (selected = true): SessionToolSelection => ({ version: 1, choices: { [`mcp:${server.id}`]: { selected, aliases: ['initial-default-wrapper'] }, [`skill:${note.id}`]: { selected, aliases: [] } } });
   const raw = app.db.getDatabase();
-  const { SpaceRepository } = await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
+  const { SpaceRepository } = await import('../../../packages/space/src/storage/space-repository.ts');
   const spaces = new SpaceRepository(raw);
   const first = spaces.createSpace({ slug: 'initial-first', name: 'First', workspacePath: join(run, 'first') });
   const second = spaces.createSpace({ slug: 'initial-second', name: 'Second', workspacePath: join(run, 'second') });

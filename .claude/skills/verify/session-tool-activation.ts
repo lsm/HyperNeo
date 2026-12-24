@@ -114,8 +114,8 @@ try {
     let panelPath = `/session/${sessionId}`;
     if (taskPanel) {
       await app.jobProcessor.stop();
-      const { SpaceRepository } = await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
-      const { SpaceTaskRepository } = await import('../../../packages/daemon/src/storage/repositories/space-task-repository.ts');
+      const { SpaceRepository } = await import('../../../packages/space/src/storage/space-repository.ts');
+      const { SpaceTaskRepository } = await import('../../../packages/space/src/storage/space-task-repository.ts');
       const db = app.db.getDatabase();
       const space = new SpaceRepository(db).createSpace({name:'Synthetic activation Space',slug:'synthetic-activation',workspacePath:join(run,'workspace')});
       const task = new SpaceTaskRepository(db).createTask({spaceId:space.id,title:'Synthetic tool activation task',status:'in_progress'});

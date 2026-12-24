@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Database } from '../packages/daemon/src/storage/sqlite-compat.ts';
 import { createLocalSocket } from '../packages/daemon/src/lib/pairing/local-credential.ts';
-import { SPACE_SCHEMA } from '../packages/daemon/src/storage/schema/space-schema.ts';
+import { SPACE_SCHEMA } from '../packages/space/src/storage/schema/space-schema.ts';
 import { MessageHub, WebSocketClientTransport } from '../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv[2] ?? '');

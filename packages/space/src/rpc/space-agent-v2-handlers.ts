@@ -1,8 +1,8 @@
 import type { MessageHub, SessionMetadata, SpaceAgent, SpaceAgentTemplate } from '@hyperneo/shared';
-import type { SpaceAgentRepository } from '../../../daemon/src/storage/repositories/space-agent-repository.ts';
-import type { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
+import type { SpaceAgentRepository } from '../storage/space-agent-repository.ts';
+import type { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,
@@ -11,7 +11,7 @@ import {
   validateAgentModel,
   validateAgentModelPool,
   validateSpaceAgentTools,
-} from '../../../daemon/src/lib/agents/validation.ts';
+} from '../agents/validation.ts';
 import {
   type BindableSession,
   buildCreateSpaceAgentPipeline,
@@ -22,7 +22,7 @@ import {
   buildUpdateSpaceAgentPipeline,
   type UpdateSpaceAgentInput,
 } from '../agents/update-agent-pipeline.ts';
-import { resolveEffectiveSpaceAgentTemplate } from '../../../daemon/src/lib/agents/template-manager.ts';
+import { resolveEffectiveSpaceAgentTemplate } from '../agents/template-manager.ts';
 import type { WorktreeCommitStatus, WorktreeMetadata } from '@hyperneo/shared';
 import {
   isCloneChoice,

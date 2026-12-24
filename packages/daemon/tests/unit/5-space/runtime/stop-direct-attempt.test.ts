@@ -6,8 +6,8 @@ import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import {
   bringDirectSessionDown,

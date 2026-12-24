@@ -1,5 +1,5 @@
 import type { MessageHub } from '@hyperneo/shared';
-import type { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
+import type { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
 import {
   prepareAgentReminderCreateInput,
   type AgentReminderCreateInput,

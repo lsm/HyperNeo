@@ -5,7 +5,7 @@ import { spawn } from 'node:child_process';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { ToolContinuationRecoveryRepository } from '../../../packages/daemon/src/storage/repositories/tool-continuation-recovery-repository.ts';
+import { ToolContinuationRecoveryRepository } from '../../../packages/space/src/storage/tool-continuation-recovery-repository.ts';
 
 const [mode, portText, runText, scope = 'full-tick'] = process.argv.slice(2);
 const port = Number(portText);

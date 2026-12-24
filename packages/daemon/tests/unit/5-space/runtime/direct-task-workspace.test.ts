@@ -5,7 +5,7 @@ import {
   ensureDirectTaskWorktree,
 } from '../../../../../space/src/tasks/direct-task-workspace';
 import type { DirectPreparation } from '../../../../../space/src/tasks/prepare-direct-session';
-import { WorkspaceNotGitRepositoryError } from '../../../../src/lib/workspaces/worktree-manager';
+import { WorkspaceNotGitRepositoryError } from '../../../../../space/src/workspaces/worktree-manager';
 
 const task = { id: 'task-1', spaceId: 'space-1', title: 'Task', taskNumber: 7 } as SpaceTask;
 const preparation = {

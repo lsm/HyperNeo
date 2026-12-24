@@ -5,21 +5,21 @@ import {
   setupSpaceWorkflowHandlers,
   checkBuiltInWorkflowDriftOnStartup,
 } from '../../../../../space/src/rpc/space-workflow-handlers';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
 import type { SpaceWorkflowSummary } from '@hyperneo/shared';
 import {
   WorkflowValidationError,
   WorkflowDeletionBlockedError,
-} from '../../../../src/lib/workflows/workflow-manager';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceWorkflowRepository as RealSpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowManager as RealSpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
+} from '../../../../../space/src/workflows/workflow-manager';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceWorkflowRepository as RealSpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowManager as RealSpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { getPresetAgentTemplates } from '../../../../src/lib/agents/seed-agents';
 import { restampBuiltInWorkflowsOnStartup } from '../../../../../space/src/rpc/space-workflow-handlers';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,

@@ -1,5 +1,5 @@
 import { isAbsolute } from 'node:path';
-import type { SpaceWorkspaceRecord } from '../../../daemon/src/storage/repositories/space-workspace-repository.ts';
+import type { SpaceWorkspaceRecord } from '../storage/space-workspace-repository.ts';
 
 export function admitWorkspaceLabel(
   label: string | undefined,

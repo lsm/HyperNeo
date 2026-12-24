@@ -4,10 +4,10 @@ import {
   stampActiveAttempts,
 } from '../../../../src/lib/tasks/direct-attempt-flag';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { fixtureChanges } from '../../helpers/run-db-op';
 

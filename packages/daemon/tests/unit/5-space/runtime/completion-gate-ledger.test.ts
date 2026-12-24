@@ -193,8 +193,8 @@ test('fresh MERGED with a nullable commit settles, but each retry observes upstr
 });
 
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 
 test('completion reserves the writer before reading task state', async () => {

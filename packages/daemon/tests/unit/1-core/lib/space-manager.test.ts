@@ -7,8 +7,8 @@ import type { Session, Space } from '@hyperneo/shared';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { WorkspaceRemovalBlockedError } from '../../../../../space/src/workspaces/workspace-manager';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceWorkspaceRepository } from '../../../../src/storage/repositories/space-workspace-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceWorkspaceRepository } from '../../../../../space/src/storage/space-workspace-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

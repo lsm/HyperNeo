@@ -13,7 +13,7 @@ import {
   type HookActionOutcome,
 } from '../../../../../space/src/hooks/hook-engine';
 import { workflowHookAddressing } from '../../../../../space/src/workflows/hook-matching';
-import { HookExecutor } from '../../../../src/lib/hooks/hook-executor';
+import { HookExecutor } from '../../../../../space/src/hooks/hook-executor';
 import type {
   WorkflowHook,
   WorkflowHookResult,
@@ -21,7 +21,7 @@ import type {
   WorkflowRunStatus,
 } from '@hyperneo/shared';
 import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
-import type { WorkflowHookStateRepository } from '../../../../src/storage/repositories/workflow-hook-state-repository';
+import type { WorkflowHookStateRepository } from '../../../../../space/src/storage/workflow-hook-state-repository';
 
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
 import type { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';

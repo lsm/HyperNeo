@@ -1,5 +1,5 @@
 import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-database.ts';
-import { SpaceAgentRepository } from '../../daemon/src/storage/repositories/space-agent-repository.ts';
+import { SpaceAgentRepository } from './storage/space-agent-repository.ts';
 import { SpaceAgentSubscriptionRepository } from './storage/space-agent-subscription-repository.ts';
 import { SpaceSessionEventSubscriptionRepository } from './storage/space-session-event-subscription-repository.ts';
 import { SpaceWorkflowEventSubscriptionRepository } from './storage/space-workflow-event-subscription-repository.ts';

@@ -9,9 +9,9 @@ import { runMigration225 } from '../../../../../src/storage/schema/m225-space-ag
 import { runMigration226 } from '../../../../../src/storage/schema/m226-space-agent-templates-version.ts';
 import { runMigration227 } from '../../../../../src/storage/schema/m227-space-agent-template-version-seq.ts';
 import { runMigration238 } from '../../../../../src/storage/schema/m238-space-agent-template-labels.ts';
-import { runMigration243 } from '../../../../../src/storage/schema/m243-space-agent-template-space-key.ts';
-import { runMigration246 } from '../../../../../src/storage/schema/m246-template-version-seq-space-key.ts';
-import { SpaceAgentTemplateRepository } from '../../../../../src/storage/repositories/space-agent-template-repository.ts';
+import { runMigration243 } from '../../../../../../space/src/storage/schema/m243-space-agent-template-space-key.ts';
+import { runMigration246 } from '../../../../../../space/src/storage/schema/m246-template-version-seq-space-key.ts';
+import { SpaceAgentTemplateRepository } from '../../../../../../space/src/storage/space-agent-template-repository.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import {
   createSpaceAgentSchema,

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { MessageHub, SpaceLongHorizonAgentEventSubscription } from '@hyperneo/shared';
 import { setupSpaceAgentSubscriptionHandlers } from '../../../../../space/src/rpc/space-agent-subscription-handlers';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
 import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';

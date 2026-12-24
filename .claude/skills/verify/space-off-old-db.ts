@@ -5,7 +5,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
-import { SPACE_SCHEMA } from '../../../packages/daemon/src/storage/schema/space-schema.ts';
+import { SPACE_SCHEMA } from '../../../packages/space/src/storage/schema/space-schema.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 
 const run = resolve(process.argv.at(-1) ?? '');
@@ -112,7 +112,7 @@ const offLog = await daemon(null, async (hub, port) => {
     if (!reply.includes('Unknown operation')) reachable.push(name);
   }
   evidence.operationsReachable = reachable;
-  assert.deepEqual(reachable.filter((name) => !name.startsWith('schedule.session.')), []);
+  assert.deepEqual(reachable.filter((name) => !/^schedule\.(session|reminder)\./.test(name)), []);
   const directRpc = await hub.request('space.create', { name: 'No', workspacePath: join(run, 'workspace') }).then(() => false, (error) => String(error));
   assert(directRpc, 'space.create must have no handler');
   evidence.spaceCreateRefused = directRpc;

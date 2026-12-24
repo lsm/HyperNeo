@@ -8,14 +8,14 @@ import {
 } from '../../../../../space/src/tasks/scoped-task-reads';
 import { resolveSessionCallerScope } from '../../../../../space/src/session-resolution/space-caller-scope';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import { listTaskCores } from '../../../../src/storage/tasks/list-tasks';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { fixtureChanges } from '../../helpers/run-db-op';
 

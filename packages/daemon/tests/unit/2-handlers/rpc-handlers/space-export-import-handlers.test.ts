@@ -15,18 +15,18 @@ import {
   createSpaceAgentLookup,
   type SpaceAgentLookup,
   SpaceWorkflowManager,
-} from '../../../../src/lib/workflows/workflow-manager';
+} from '../../../../../space/src/workflows/workflow-manager';
 import { slugifyWithinLimit } from '../../../../src/lib/agents/slug';
-import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
+import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { createLongHorizonAgentTables } from '../../../../src/storage/schema/long-horizon-agents';
 import { runMigration225 } from '../../../../src/storage/schema/m225-space-agent-templates';
 import { runMigration226 } from '../../../../src/storage/schema/m226-space-agent-templates-version';
 import { runMigration227 } from '../../../../src/storage/schema/m227-space-agent-template-version-seq';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../src/storage/schema/m246-template-version-seq-space-key';
+import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
+import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { seedWorkerMirror } from '../../helpers/seed-worker-mirror';
 import { seedLongHorizonAgent } from '../../helpers/seed-long-horizon-agent';

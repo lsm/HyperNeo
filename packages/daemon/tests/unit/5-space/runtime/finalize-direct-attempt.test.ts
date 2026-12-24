@@ -3,8 +3,8 @@ import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import type { ReactiveDatabase } from '../../../../src/storage/reactive-database';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
 import {
   createDirectTaskFinalizer,

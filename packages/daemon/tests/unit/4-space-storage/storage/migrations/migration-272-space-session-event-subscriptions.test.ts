@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration272 } from '../../../../../src/storage/schema/m272-space-session-event-subscriptions.ts';
+import { runMigration272 } from '../../../../../../space/src/storage/schema/m272-space-session-event-subscriptions.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 function columns(db: BunDatabase): string[] {

@@ -7,10 +7,10 @@ import {
   SpaceWorkflowManager,
   WorkflowDeletionBlockedError,
   WorkflowValidationError,
-} from '../../../../src/lib/workflows/workflow-manager.ts';
+} from '../../../../../space/src/workflows/workflow-manager.ts';
 import { getProviderRegistry } from '../../../../src/lib/providers/registry';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { seedWorkerMirror } from '../../helpers/seed-worker-mirror';

@@ -4,8 +4,8 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type {
   TransitionStandaloneTaskInput,
   transitionStandaloneTask,
-} from '../../../daemon/src/storage/tasks/transition-task.ts';
-import { STANDALONE_TASK_STATUSES } from '../../../daemon/src/lib/tasks/standalone-lifecycle.ts';
+} from '../storage/transition-task.ts';
+import { STANDALONE_TASK_STATUSES } from './standalone-lifecycle.ts';
 import {
   defineOperation,
   type OperationCaller,

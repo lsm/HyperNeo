@@ -5,8 +5,8 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
-import { SpaceAgentRepository } from '../../../packages/daemon/src/storage/repositories/space-agent-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
+import { SpaceAgentRepository } from '../../../packages/space/src/storage/space-agent-repository.ts';
 import type { SpaceLongHorizonAgentReminder } from '../../../packages/shared/src/types/space.ts';
 
 const [mode, directory] = process.argv.slice(2), run = resolve(directory);

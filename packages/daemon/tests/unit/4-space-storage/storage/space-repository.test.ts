@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 

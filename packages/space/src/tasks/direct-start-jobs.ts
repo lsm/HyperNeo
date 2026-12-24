@@ -1,7 +1,7 @@
 import type { JobQueueProcessor } from '../../../daemon/src/storage/job-queue-processor.ts';
 import { isTerminalTaskStatus } from './status-preparation.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
 import {
   createDirectAttemptStopper,
   type DirectAttemptStopDependencies,

@@ -11,11 +11,11 @@ import { clearModelsCache, setModelsCache } from '../../../../src/lib/model-serv
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
 import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { SpaceGoalService } from '../../../../../space/src/goals/service';
 import { CodingArtifactProfile } from '../../../../../space/src/workflows/coding-artifact-profile';
 import type { WorkflowArtifactProfile } from '../../../../../space/src/workflows/artifact-profile';

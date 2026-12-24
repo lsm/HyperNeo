@@ -22,17 +22,17 @@ import {
 } from '../../../../../space/src/goals/automation-service';
 import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-service';
 import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
-import { GoalAutomationCursorRepository } from '../../../../src/storage/repositories/goal-automation-cursor-repository';
+import { GoalAutomationCursorRepository } from '../../../../../space/src/storage/goal-automation-cursor-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository';
 import { validateGoalAutomationSelfNagPolicy } from '../../../../../space/src/evolution/evolution-policy-validation';
 import { syncGoalAutomationSelfNagScheduleForScope } from '../../../../../space/src/goals/automation-schedule-sync';
 import { mergeEvolutionPolicy } from '../../../../../space/src/evolution/scope-service';
-import { ScheduleService } from '../../../../src/lib/schedule/schedule-service';
+import { ScheduleService } from '../../../../../space/src/schedule/schedule-service';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 function createAutomationJob(payload: Job['payload'], id = 'job-automation'): Job {

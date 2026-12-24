@@ -2,9 +2,9 @@ import type { CreateMetricSnapshotParams, EvidenceRef, EvolutionScope } from '@h
 import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type { EvolutionTraceEvidenceService } from './trace-evidence-service.ts';
 import type { TraceEvidenceDiagnostic } from './trace-evidence-types.ts';

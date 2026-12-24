@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { CreateSpaceLongHorizonAgentReminderParams } from '@hyperneo/shared';
-import { SpaceAgentReminderRepository } from '../../../src/storage/repositories/space-agent-reminder-repository';
-import { SpaceAgentRepository } from '../../../src/storage/repositories/space-agent-repository';
+import { SpaceAgentReminderRepository } from '../../../../space/src/storage/space-agent-reminder-repository';
+import { SpaceAgentRepository } from '../../../../space/src/storage/space-agent-repository';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../helpers/space-test-db';
 

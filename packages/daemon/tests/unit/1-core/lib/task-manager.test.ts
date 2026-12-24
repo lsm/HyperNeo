@@ -7,8 +7,8 @@ import {
   VALID_SPACE_TASK_TRANSITIONS,
 } from '../../../../../space/src/tasks/task-manager';
 import { settleTaskDependents } from '../../../../../space/src/tasks/settle-dependents';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceWorktreeRepository } from '../../../../src/storage/repositories/space-worktree-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceWorktreeRepository } from '../../../../../space/src/storage/space-worktree-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { bindSpaceTaskLane, DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 

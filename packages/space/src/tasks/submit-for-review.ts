@@ -1,7 +1,7 @@
 import type { Session, SpaceTask, SpaceTaskStatus } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
 import {
   DirectTaskExecutionRepository,
@@ -14,10 +14,7 @@ import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-m
 import { requireDirectTaskWorkerIdentity } from './direct-task-worker-identity.ts';
 import { isActiveSessionInSpace, type SpaceTaskMetadataDependencies } from './metadata.ts';
 import type { SpaceTaskManager } from './task-manager.ts';
-import {
-  taskRejectionKind,
-  type TaskRejectionKind,
-} from '../../../daemon/src/lib/tasks/transitions.ts';
+import { taskRejectionKind, type TaskRejectionKind } from './transitions.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import {
   readDirectFinalizationRequest,

@@ -1,7 +1,7 @@
 import type { Session, SpaceTask } from '@hyperneo/shared';
 import type { RunDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { editStandaloneTaskWithDependencies } from '../../../daemon/src/storage/tasks/set-task-dependencies.ts';
+import { editStandaloneTaskWithDependencies } from '../storage/set-task-dependencies.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import { createTaskMetadataEditor, type TaskMetadataOwner } from './metadata-editor.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';

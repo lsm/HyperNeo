@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
 import { ExternalEventValidationError } from '../../../../src/lib/external-events/event-validation';
 import type { ExternalEvent } from '../../../../src/lib/external-events/types';
-import { externalEventSweeps } from '../../../../src/storage/repositories/space-external-event-sweep-repository';
+import { externalEventSweeps } from '../../../../../space/src/storage/space-external-event-sweep-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 let db: Database;

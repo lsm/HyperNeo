@@ -4,15 +4,15 @@ import type { NodeExecution } from '@hyperneo/shared';
 import {
   runTemplateResolves,
   runTemplateSnapshotRecord,
-} from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+} from '../workflows/run-template-snapshot.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import {
   isReservedWorkflowAgentName,
   type SpaceWorkflowManager,
-} from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+} from '../workflows/workflow-manager.ts';
 import { TERMINAL_NODE_EXECUTION_STATUSES } from '../workflows/node-execution-manager.ts';
 import type {
   InternalEventBus,

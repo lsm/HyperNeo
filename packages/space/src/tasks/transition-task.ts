@@ -13,7 +13,7 @@ import {
   type TaskTransitionExpectation,
 } from './task-manager.ts';
 import { decideSpaceTaskTransition } from './transition-decision.ts';
-import { awaitsWorkerHandoff } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { awaitsWorkerHandoff } from './transitions.ts';
 import { createTransitionTaskOperation } from './transition-operation.ts';
 import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
 import { admitManagedSubmission, admitSubmission } from './submit-for-review.ts';

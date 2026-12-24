@@ -1,11 +1,11 @@
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import type { SpaceWorkspaceRepository } from '../../../daemon/src/storage/repositories/space-workspace-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
+import type { SpaceWorkspaceRepository } from '../storage/space-workspace-repository.ts';
 import type {
   WorkspaceRegistryClaim,
   WorkspaceRegistrySnapshot,
   WorkspaceValidationIo,
   WorkspaceValidationRejection,
-} from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
+} from './validation-pipeline.ts';
 
 export type WorkspaceRegistryReader = Pick<SpaceRepository, 'getSpace' | 'listSpaces'>;
 

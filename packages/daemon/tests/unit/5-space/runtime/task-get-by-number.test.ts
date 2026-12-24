@@ -1,12 +1,12 @@
 import { beforeEach, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 import { createDatabaseOperationCatalog } from '../../../../src/lib/operations/database-catalog';
 import { createTaskCatalogOperations } from '../../../../../space/src/tasks/catalog-operations.ts';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import { readTaskCore } from '../../../../../space/src/storage/task-reader';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
 import { fixtureChanges } from '../../helpers/run-db-op';

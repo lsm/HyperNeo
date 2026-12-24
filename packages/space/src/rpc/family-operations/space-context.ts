@@ -8,31 +8,31 @@ import type {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
 } from '../../storage/space-agent-inactivity-repository.ts';
-import type { SpaceAgentReminderRepository } from '../../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import type { SpaceAgentRepository } from '../../../../daemon/src/storage/repositories/space-agent-repository.ts';
+import type { SpaceAgentReminderRepository } from '../../storage/space-agent-reminder-repository.ts';
+import type { SpaceAgentRepository } from '../../storage/space-agent-repository.ts';
 import type { SpaceAgentSubscriptionRepository } from '../../storage/space-agent-subscription-repository.ts';
 import type { SpaceSessionEventSubscriptionRepository } from '../../storage/space-session-event-subscription-repository.ts';
-import type { SpaceAgentTemplateRepository } from '../../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
+import type { SpaceAgentTemplateRepository } from '../../storage/space-agent-template-repository.ts';
 import type { SpaceGoalEventRepository } from '../../storage/space-goal-event-repository.ts';
 import type { SpaceGoalRepository } from '../../storage/space-goal-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceTaskRepository } from '../../../../daemon/src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRepository } from '../../../../daemon/src/storage/repositories/space-workflow-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import type { TaskScheduleRepository } from '../../../../daemon/src/storage/repositories/task-schedule-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository } from '../../storage/space-task-repository.ts';
+import type { SpaceWorkflowRepository } from '../../storage/space-workflow-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../../storage/space-workflow-run-repository.ts';
+import type { TaskScheduleRepository } from '../../storage/task-schedule-repository.ts';
 import type { WorkflowRunArtifactRepository } from '../../storage/workflow-run-artifact-repository.ts';
-import type { SpaceAgentTemplateManager } from '../../../../daemon/src/lib/agents/template-manager.ts';
+import type { SpaceAgentTemplateManager } from '../../agents/template-manager.ts';
 import type { EvolutionEpisodeService } from '../../evolution/episode-service.ts';
 import type { EvolutionScopeService } from '../../evolution/scope-service.ts';
 import type { GoalAutomationService } from '../../goals/automation-service.ts';
 import type { SpaceGoalService } from '../../goals/service.ts';
 import type { ReplyRoutingRegistry } from '../../messaging/reply-routing-registry.ts';
-import type { ScheduleService } from '../../../../daemon/src/lib/schedule/schedule-service.ts';
+import type { ScheduleService } from '../../schedule/schedule-service.ts';
 import type { SpaceRuntimeService } from '../../runtime/space-runtime-service.ts';
 import type { TaskAgentManager } from '../../runtime/task-agent-manager.ts';
 import type { SpaceTaskManager } from '../../tasks/task-manager.ts';
 import type { CodingArtifactProfile } from '../../workflows/coding-artifact-profile.ts';
-import type { SpaceWorkflowManager } from '../../../../daemon/src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../../workflows/workflow-manager.ts';
 import type { SpaceManager } from '../../managers/space-manager.ts';
 import type { FamilyOperationContext } from '../../../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
 

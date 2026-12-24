@@ -8,7 +8,7 @@ import {
   toRunTemplateSnapshot,
   withRunTemplateSnapshots,
   workflowReferencesTemplates,
-} from '../../../../src/lib/workflows/run-template-snapshot.ts';
+} from '../../../../../space/src/workflows/run-template-snapshot.ts';
 
 function template(overrides: Partial<SpaceAgentTemplate> = {}): SpaceAgentTemplate {
   return {

@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import type { SpaceDaemonModule } from '../../../space/src/daemon-module.ts';
 import type { DbOp } from '../storage/db-gateway/db-op.ts';
+import type { SchemaExtension } from '../storage/schema/extensions.ts';
 
 const SPACE_SOURCE_PATH = ['..', '..', '..', 'space', 'src'].join('/');
 
@@ -19,9 +20,15 @@ export async function loadSpaceDaemonModule(): Promise<SpaceDaemonModule> {
   return loaded.spaceDaemonModule;
 }
 
-export async function loadSpaceDbOps(): Promise<ReadonlyMap<string, DbOp<never, unknown>>> {
-  const loaded = await loadSpaceSource<{
+export async function loadSpaceStorage(): Promise<{
+  ops: ReadonlyMap<string, DbOp<never, unknown>>;
+  schema: SchemaExtension;
+}> {
+  const { SPACE_DB_OPS } = await loadSpaceSource<{
     SPACE_DB_OPS: ReadonlyMap<string, DbOp<never, unknown>>;
   }>('storage/db-ops.ts');
-  return loaded.SPACE_DB_OPS;
+  const { SPACE_SCHEMA } = await loadSpaceSource<{ SPACE_SCHEMA: SchemaExtension }>(
+    'storage/schema/space-schema.ts'
+  );
+  return { ops: SPACE_DB_OPS, schema: SPACE_SCHEMA };
 }

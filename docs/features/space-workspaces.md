@@ -13,7 +13,7 @@ backfill).
 Migrations 218 and 219 add nullable `workspace_path` columns to `space_goals` and
 `space_tasks` — the per-goal and per-task pins described below.
 
-`SpaceWorkspaceRepository` (`packages/daemon/src/storage/repositories/space-workspace-repository.ts`)
+`SpaceWorkspaceRepository` (`packages/space/src/storage/space-workspace-repository.ts`)
 is a thin data-access layer over that table:
 
 - `create` / `createUnclaimed` / `getById` / `listBySpace` (primary first, then oldest) /
@@ -60,7 +60,7 @@ Consequences of that contract:
 ## Registration validation
 
 `validateWorkspaceRegistration`
-(`packages/daemon/src/lib/workspaces/validation-pipeline.ts`) is one direct
+(`packages/space/src/workspaces/validation-pipeline.ts`) is one direct
 superpipe pipeline (ADR 0004) of pure validation gates. It takes the candidate (`spaceId`,
 raw path), an IO adapter (default `nodeWorkspaceValidationIo`), and a registry snapshot, and
 returns a typed verdict instead of throwing. Gates run in order; the first failure wins:
@@ -164,7 +164,7 @@ path is collapsed back to `NULL` at write time, so the column only ever stores a
   both block the change. Because tasks get their own worktree at spawn, in practice the pin
   is fixed once a task has started.
 - **At spawn**, one task works in exactly one repo: `createTaskWorktree`
-  (`packages/daemon/src/lib/workspaces/worktree-manager.ts`, itself one direct
+  (`packages/space/src/workspaces/worktree-manager.ts`, itself one direct
   superpipe pipeline) receives the repo root explicitly — `resolveTaskWorkspace(space, task)`
   — creates one worktree per task under
   `~/.hyperneo/projects/<repo>-<hash8>/worktrees/<slug>` with branch `space/<slug>`, and

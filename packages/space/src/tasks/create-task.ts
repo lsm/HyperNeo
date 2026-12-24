@@ -2,7 +2,7 @@ import type { Session, Space, SpaceTask } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RunDbOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { createStandaloneTask } from '../../../daemon/src/storage/tasks/create-task.ts';
+import { createStandaloneTask } from '../storage/create-task.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import {

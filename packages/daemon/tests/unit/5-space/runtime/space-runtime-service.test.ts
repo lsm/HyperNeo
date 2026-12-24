@@ -41,8 +41,8 @@ import {
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import { SpaceManager as SpaceMgr } from '../../../../../space/src/managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
-import { SpaceWorkflowManager as WorkflowMgr } from '../../../../src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
+import { SpaceWorkflowManager as WorkflowMgr } from '../../../../../space/src/workflows/workflow-manager.ts';
 import type { SpaceRuntimeServiceConfig } from '../../../../../space/src/runtime/space-runtime-service.ts';
 import { createAgentSubscriptionOperations } from '../../../../../space/src/external-events/agent-subscription-operations.ts';
 import { isOperationAdmitted } from '../../../../src/lib/operations/invoke.ts';
@@ -54,12 +54,12 @@ import type { NodeExecutionRepository } from '../../../../../space/src/storage/n
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
 import type { SpaceGoalOutcomeNotificationRepository } from '../../../../../space/src/storage/space-goal-outcome-notification-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceTaskRepository as SpaceTaskRepo } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
-import { SpaceWorkflowRunRepository as SpaceWorkflowRunRepo } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceTaskRepository as SpaceTaskRepo } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
+import { SpaceWorkflowRunRepository as SpaceWorkflowRunRepo } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { z } from 'zod';
 import {
   createOperationRegistry,

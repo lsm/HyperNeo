@@ -1,9 +1,9 @@
 import { describe, expect, it, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
-import type { CreateTaskScheduleParams } from '../../../../src/storage/repositories/task-schedule-repository';
+import type { CreateTaskScheduleParams } from '../../../../../space/src/storage/task-schedule-repository';
 
 function makeCronParams(
   overrides: Partial<CreateTaskScheduleParams> = {}

@@ -1,16 +1,16 @@
 import { afterEach, beforeAll, describe, expect, test } from 'bun:test';
-import type { BuiltInValidatorFn } from '../../../../src/lib/hooks/hook-executor';
-import type { HookExecutorContext } from '../../../../src/lib/hooks/hook-executor';
+import type { BuiltInValidatorFn } from '../../../../../space/src/hooks/hook-executor';
+import type { HookExecutorContext } from '../../../../../space/src/hooks/hook-executor';
 import {
   clearBuiltInValidatorRegistry,
   getBuiltInValidator,
   getRegisteredBuiltInValidatorIds,
   isRegisteredBuiltInValidator,
   registerBuiltInValidator,
-} from '../../../../src/lib/hooks/built-in-validator-registry';
-import '../../../../src/lib/workflows/built-in-validators';
-import { registerProductionBuiltInValidators } from '../../../../src/lib/workflows/built-in-validators';
-import { createPrMergedValidator } from '../../../../src/lib/github/connectors/presets.ts';
+} from '../../../../../space/src/hooks/built-in-validator-registry';
+import '../../../../../space/src/workflows/built-in-validators';
+import { registerProductionBuiltInValidators } from '../../../../../space/src/workflows/built-in-validators';
+import { createPrMergedValidator } from '../../../../../space/src/github/connectors/presets.ts';
 import type { SpawnFn, SpawnProcess } from '../../../../src/lib/runtime-spawn';
 
 const PR_URL = 'https://github.com/acme/corp/pull/42';

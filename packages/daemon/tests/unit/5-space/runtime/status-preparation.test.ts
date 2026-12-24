@@ -4,7 +4,7 @@ import {
   prepareSpaceTaskStatusUpdate,
   isTerminalTaskStatus,
 } from '../../../../../space/src/tasks/status-preparation';
-import { VALID_TASK_TRANSITIONS } from '../../../../src/lib/tasks/transitions';
+import { VALID_TASK_TRANSITIONS } from '../../../../../space/src/tasks/transitions';
 
 function task(status: SpaceTaskStatus, extra: Partial<SpaceTask> = {}): SpaceTask {
   return Object.freeze({ id: 'task', spaceId: 'space', status, ...extra }) as SpaceTask;

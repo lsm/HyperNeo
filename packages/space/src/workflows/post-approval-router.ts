@@ -6,10 +6,7 @@ import type {
   SpaceWorkflow,
   UpdateSpaceTaskParams,
 } from '@hyperneo/shared';
-import type {
-  SpaceTaskRepository,
-  WriteSpaceTask,
-} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceTaskRepository, WriteSpaceTask } from '../storage/space-task-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { isSpawnSupersededError, isTransientSpawnError } from './node-execution-validation.ts';
 import {
@@ -22,7 +19,7 @@ import {
   admitPostApprovalKickoff,
   type PostApprovalTemplateContext,
 } from './post-approval-template.ts';
-import { POST_APPROVAL_TASK_AGENT_TARGET } from '../../../daemon/src/lib/workflows/post-approval-validator.ts';
+import { POST_APPROVAL_TASK_AGENT_TARGET } from './post-approval-validator.ts';
 
 export {
   clearedPendingCompletion,

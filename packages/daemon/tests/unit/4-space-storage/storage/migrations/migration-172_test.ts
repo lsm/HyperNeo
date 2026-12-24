@@ -4,9 +4,9 @@ import { join } from 'node:path';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import { createLegacySpaceAgentTables } from '../../../helpers/space-agent-schema.ts';
 import { runMigrations } from '../../../../../src/storage/schema/index.ts';
-import { runMigration172 } from '../../../../../src/storage/schema/migrations.ts';
+import { runMigration172 } from '../../../../../../space/src/storage/schema/m172-backfill-orphaned-preset-agents.ts';
 import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
-import { computeAgentTemplateHash } from '../../../../../src/lib/agents/template-hash.ts';
+import { computeAgentTemplateHash } from '../../../../../../space/src/agents/template-hash.ts';
 
 interface AgentRow {
   id: string;

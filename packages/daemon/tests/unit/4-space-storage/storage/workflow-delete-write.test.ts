@@ -2,13 +2,13 @@ import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import type { TableChange } from '../../../../src/storage/db-gateway/db-op.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import {
   SpaceWorkflowManager,
   WorkflowDeletionBlockedError,
-} from '../../../../src/lib/workflows/workflow-manager.ts';
+} from '../../../../../space/src/workflows/workflow-manager.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 
 describe('asynchronous workflow deletion', () => {

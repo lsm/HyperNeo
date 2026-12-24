@@ -1,9 +1,10 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, test } from 'bun:test';
 import { copyFileSync, mkdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { computeAgentTemplateHash } from '../../../../../src/lib/agents/template-hash.ts';
+import { computeAgentTemplateHash } from '../../../../../../space/src/agents/template-hash.ts';
 import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
-import { runMigration170, runMigrations } from '../../../../../src/storage/schema/index.ts';
+import { runMigrations } from '../../../../../src/storage/schema/index.ts';
+import { runMigration170 } from '../../../../../../space/src/storage/schema/m170-backfill-missing-preset-agents.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 import { createLegacySpaceAgentTables } from '../../../helpers/space-agent-schema.ts';
 

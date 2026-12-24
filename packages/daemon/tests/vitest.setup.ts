@@ -7,7 +7,7 @@ import { configureLogger, LogLevel } from '@hyperneo/shared';
 import { resetProviderRegistry } from '../src/lib/providers/registry';
 import { afterAll, vi } from 'vitest';
 import { registerSchemaExtension } from '../src/storage/schema/extensions';
-import { SPACE_SCHEMA } from '../src/storage/schema/space-schema';
+import { SPACE_SCHEMA } from '../../space/src/storage/schema/space-schema';
 
 process.env.HYPERNEO_SPACE ??= 'on';
 process.env.HYPERNEO_TEST_OWN_PROCESSES = '1';

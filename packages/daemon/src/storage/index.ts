@@ -69,7 +69,6 @@ import {
   AgentMemoryRepository,
 } from './repositories/agent-memory-repository.ts';
 import { EvolutionRepository } from './repositories/evolution-repository.ts';
-import { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 import { ProviderRepository } from './repositories/provider-repository.ts';
 import type { ReactiveDatabase } from './reactive-database.ts';
 
@@ -90,11 +89,7 @@ export { SkillRepository } from './repositories/skill-repository.ts';
 export { WorkspaceHistoryRepository } from './repositories/workspace-history-repository.ts';
 export { AgentMemoryRepository } from './repositories/agent-memory-repository.ts';
 export { EvolutionRepository } from './repositories/evolution-repository.ts';
-export { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 export { ProviderRepository } from './repositories/provider-repository.ts';
-export { WorkflowHookStateRepository } from './repositories/workflow-hook-state-repository.ts';
-export type { WorkflowHookStatePatch } from './repositories/workflow-hook-state-repository.ts';
-export type { GoalAutomationCursor } from './repositories/goal-automation-cursor-repository.ts';
 export type {
   AgentMemoryEntry,
   AgentMemorySearchResult,
@@ -132,7 +127,6 @@ export class Database {
   private appReader: SDKStatusReader | null = null;
   private dbGateway: DbGateway | null = null;
   private evolutionRepo!: EvolutionRepository;
-  private goalAutomationCursorRepo!: GoalAutomationCursorRepository;
   private providerRepo!: ProviderRepository;
   private shortIdAllocator!: ShortIdAllocator;
   private reactiveDb?: ReactiveDatabase;
@@ -187,7 +181,6 @@ export class Database {
     this.workspaceHistoryRepo = new WorkspaceHistoryRepository(db);
     this.agentMemoryRepo = new AgentMemoryRepository(db, reactiveDb, this.embedder);
     this.evolutionRepo = new EvolutionRepository(db);
-    this.goalAutomationCursorRepo = new GoalAutomationCursorRepository(db);
     this.providerRepo = new ProviderRepository(db, reactiveDb);
     this.agentMemoryRepo.backfillPendingEmbeddings();
     await this.flushMessageSearchIndex();
@@ -838,10 +831,6 @@ export class Database {
 
   get evolution(): EvolutionRepository {
     return this.evolutionRepo;
-  }
-
-  get goalAutomationCursors(): GoalAutomationCursorRepository {
-    return this.goalAutomationCursorRepo;
   }
 
   get providers(): ProviderRepository {

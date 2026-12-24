@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration312 } from '../../../../src/storage/schema/m312-drop-artifact-cache';
+import { runMigration312 } from '../../../../../space/src/storage/schema/m312-drop-artifact-cache';
 import { runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
 

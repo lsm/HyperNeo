@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { MessageHub, SpaceAgentTemplate } from '@hyperneo/shared';
 import { setupSpaceAgentTemplateHandlers } from '../../../../../space/src/rpc/space-agent-template-handlers';
-import { SpaceAgentTemplateManager } from '../../../../src/lib/agents/template-manager';
+import { SpaceAgentTemplateManager } from '../../../../../space/src/agents/template-manager';
 import { RESERVED_SPACE_AGENT_HANDLES } from '../../../../src/lib/agents/slug';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
-import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
+import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
 import { runMigration226 } from '../../../../src/storage/schema/m226-space-agent-templates-version';
 import { runMigration227 } from '../../../../src/storage/schema/m227-space-agent-template-version-seq';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../src/storage/schema/m246-template-version-seq-space-key';
+import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
+import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { createSpaceAgentTemplatesTable } from '../../../../src/storage/schema/space-agent-templates';
 import { Database } from '../../../../src/storage/sqlite-compat';
 

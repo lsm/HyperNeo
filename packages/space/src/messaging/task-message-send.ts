@@ -9,7 +9,7 @@ import type {
   EnsureSessionOutcome,
   SessionTarget,
 } from '../../../daemon/src/lib/session-resolution/target.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import type { TaskWorkerMessageInjector } from '../tasks/task-message-delivery.ts';
 import { resolveOutboundSender, type OutboundSender } from './outbound-sender-identity.ts';
 import { deliverToAgent, deliverToWorker } from './task-message-send-delivery.ts';
