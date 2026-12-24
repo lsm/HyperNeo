@@ -14,6 +14,7 @@ export const CLAUDE_TURN_INPUT = [
 
 const TurnOutput = z.union([
   z.object({ type: z.literal('result') }),
+  z.object({ type: z.literal('assistant'), parent_tool_use_id: z.string().nullish() }),
   z.object({
     type: z.literal('system'),
     subtype: z.literal('background_tasks_changed'),
@@ -29,7 +30,8 @@ type RemoteControlSwitch = (name: string) => Promise<{ error?: string }>;
 const running = new Map<string, RemoteControlSwitch>();
 
 function readTurnOutput(line: string) {
-  if (!/"(result|control_response|background_tasks_changed)"/.test(line)) return undefined;
+  if (!/"(assistant|result|control_response|background_tasks_changed)"/.test(line))
+    return undefined;
   try {
     return TurnOutput.safeParse(JSON.parse(line)).data;
   } catch {
@@ -116,7 +118,8 @@ export function driveClaudeTurn(
       answer(request_id, { error });
     }
     if (output?.type === 'system') waiting = output.tasks.length > 0;
-    ended ||= output?.type === 'result';
+    if (output?.type === 'result') ended = true;
+    if (output?.type === 'assistant' && !output.parent_tool_use_id) ended = false;
     settle();
   };
   running.set(cliSessionId, switchOn);
