@@ -87,7 +87,7 @@ async function agent(name: string, input: unknown) {
 }
 
 test('Google account listing does not show a Microsoft connection', async () => {
-  expect(await agent('google.accounts', {})).toEqual({ connections: [] });
+  expect(await agent('google.accounts', {})).toMatchObject({ connections: [] });
 });
 
 test('Gmail search with a Microsoft connection ID is refused without any request', async () => {
@@ -123,6 +123,7 @@ test('Google disconnect with a Microsoft connection ID leaves a waiting read of 
       authorizeUrl: 'https://accounts.google.com/synthetic',
       result: consent.promise,
       cancel: () => true,
+      redeem: async () => null,
     };
   });
   const connecting = local('connections.google.connect', { clientId: 'synthetic-google-client' });

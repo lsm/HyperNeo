@@ -463,12 +463,11 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
           });
         }
       );
-      const config = await gatewayFor(this.db).run(gitHubWatchPollingWrite, {
+      await gatewayFor(this.db).run(gitHubWatchPollingWrite, {
         spaceId: watchedRepo.spaceId,
         pollingEnabled: watchedRepo.pollingEnabled,
         wasPolling: existingForValidation?.pollingEnabled ?? false,
       });
-      await context.config.setSpaceConfig(watchedRepo.spaceId, this.sourceId, config);
       if (watchedRepo.pollingEnabled) {
         if (this.getPollIntervalMs() > 0) {
           await this.enablePollingCapability(context);
@@ -506,7 +505,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         owner: params.owner,
         repo: params.repo,
       });
-      await this.persistSpaceConfig(context, watchedRepo.spaceId);
       context.onSourceConfigChanged({
         source: this.sourceId,
         spaceId: watchedRepo.spaceId,
@@ -527,7 +525,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         throw new Error('spaceId, owner and repo are required');
       }
       const watchedRepo = await this.checkWebhook(params.spaceId, params.owner, params.repo);
-      await this.persistSpaceConfig(context, watchedRepo.spaceId);
       return { watchedRepo: this.sanitizeWatchedRepo(watchedRepo) };
     });
 
@@ -556,7 +553,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         }
         return this.repo.removeWatchedRepo(spaceId, owner, repo);
       });
-      await this.persistSpaceConfig(context, params.spaceId);
       await this.disablePollingCapabilityIfUnused(context);
       await this.stopIdlePollingOnReader();
       context.onSourceConfigChanged({
@@ -572,7 +568,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
       await assertRpcConfigEnabled(context, this.sourceId);
       const params = data as { spaceId?: string };
       if (!params.spaceId) throw new Error('spaceId is required');
-      return await context.config.getSpaceConfig(params.spaceId, this.sourceId);
+      return this.sourceConfig(params.spaceId);
     });
 
     hub.onRequest('space.github.pollOnce', async (data) => {
@@ -713,8 +709,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         if (!context) return null;
         return {
           getGlobalConfig: () => context.config.getGlobalConfig(this.sourceId),
-          getSpaceConfig: (spaceId: string) =>
-            context.config.getSpaceConfig(spaceId, this.sourceId),
+          isSpaceEnabled: (spaceId: string) => this.repo.isSpaceEnabled(spaceId),
           publishEvent: async (spaceId: string, event) => {
             if (tokenLoginSnapshot === undefined) {
               tokenLoginSnapshot = await this.loginSnapshot();
@@ -854,11 +849,8 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
   ): Promise<number> {
     if (!this.context) return 0;
     if (!(await this.isPollingGloballyEnabled())) return 0;
-    const sessionConfig = await this.context.config.getSpaceConfig(
-      SESSION_EVENT_SCOPE,
-      this.sourceId
-    );
-    if (sessionConfig?.enabled !== false) await this.options.replaySessionTerminals?.();
+    if (this.repo.isSpaceEnabled(SESSION_EVENT_SCOPE))
+      await this.options.replaySessionTerminals?.();
     if (Date.now() < this.rateLimitedUntil) {
       log.warn('GitHub polling cycle skipped — rate limited until', {
         resetAt: new Date(this.rateLimitedUntil).toISOString(),
@@ -872,8 +864,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     const cycle = crypto.randomUUID();
     for (const [index, repo] of repos.entries()) {
       if (Date.now() < this.rateLimitedUntil) break;
-      const spaceConfig = await this.context.config.getSpaceConfig(repo.spaceId, this.sourceId);
-      if (spaceConfig && !spaceConfig.enabled) continue;
+      if (!this.repo.isSpaceEnabled(repo.spaceId)) continue;
       count += await this.pollWatchedRepo(repo, fetchImpl, repos.length - index, cycle);
     }
     return count;
@@ -899,8 +890,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
       });
       return 0;
     }
-    const spaceConfig = await this.context.config.getSpaceConfig(spaceId, this.sourceId);
-    if (spaceConfig && !spaceConfig.enabled) return 0;
+    if (!this.repo.isSpaceEnabled(spaceId)) return 0;
     if (spaceId === SESSION_EVENT_SCOPE) await this.options.replaySessionTerminals?.();
     let count = 0;
     const repos = this.repo
@@ -938,8 +928,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     const eligible: GitHubWatchedRepo[] = [];
     for (const repo of repos) {
       if (referenced && this.reapUnreferencedSessionRepo(repo, referenced)) continue;
-      const config = await this.context!.config.getSpaceConfig(repo.spaceId, this.sourceId);
-      if (config?.enabled !== false) eligible.push(repo);
+      if (this.repo.isSpaceEnabled(repo.spaceId)) eligible.push(repo);
     }
     try {
       return await poll();
@@ -1810,10 +1799,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     context: ExternalEventExtensionContext,
     tokenLoginSnapshot?: string
   ): Promise<boolean> {
-    const spaceConfig = await context.config.getSpaceConfig(spaceId, this.sourceId);
-    const filterCurrentUser =
-      (spaceConfig?.settings as { filterCurrentUser?: boolean } | undefined)?.filterCurrentUser !==
-      false;
+    const filterCurrentUser = this.repo.getFilterCurrentUser(spaceId);
     const tokenStatus = this.cachedTokenStatus();
     if (filterCurrentUser && !tokenStatus) this.triggerSelfEchoLoginRefresh();
     const tokenLogin = tokenLoginSnapshot ?? this.knownTokenLogin();
@@ -1837,21 +1823,17 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return true;
   }
 
-  private async persistSpaceConfig(
-    context: ExternalEventExtensionContext,
-    spaceId: string
-  ): Promise<void> {
-    const repos = this.repo.listWatchedRepos(spaceId);
-    await context.config.setSpaceConfig(spaceId, this.sourceId, {
+  private sourceConfig(spaceId: string) {
+    return {
       spaceId,
       source: this.sourceId,
       enabled: this.repo.isSpaceEnabled(spaceId),
       settings: {
         pollingIntent: this.repo.getPollingIntent(spaceId),
         filterCurrentUser: this.repo.getFilterCurrentUser(spaceId),
-        watchedRepos: repos.map(projectGitHubWatchedRepo),
+        watchedRepos: this.repo.listWatchedRepos(spaceId).map(projectGitHubWatchedRepo),
       },
-    });
+    };
   }
 
   private sanitizeWatchedRepo(repo: GitHubWatchedRepo): Omit<GitHubWatchedRepo, 'webhookSecret'> & {

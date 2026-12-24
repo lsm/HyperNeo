@@ -6,24 +6,24 @@ turn; refuse external HTTP/gh. Never touch the live daemon, port8399, credential
 deployment.
 
 Start real app, stop processors, finish real SDK body copying. Seed synthetic
-Spaces, normal/disabled/webhook-secret rows through watchRepo, distinct source
-and saved-config creation times and an unrelated Space with polling but false
-intent. Confirm listConfig baseline. Cache and freshly prepare each target SQL
-and prove all six main guards throw before measuring; reset counter. Commit red
-unit missing-command and native unknown-write-op failures after baseline passes.
+Spaces, normal/disabled/webhook-secret rows through watchRepo, a distinct source
+creation time and an unrelated Space with polling but false
+intent. Cache and freshly prepare each target SQL
+and prove all four main guards throw before measuring; reset counter. Commit red
+unit missing-command and native unknown-write-op failures.
 
 Call registered direct DbOp with only serializable spaceId/enabled. The existing
 native writer owns one IMMEDIATE transaction; command creates no repositories,
 resources or transaction. Enabling skips webhook-enabled rows with a secret;
 disabling includes all watched rows. Preserve existing flags, error/default,
 cursor cleanup, disabled-row and last poll/webhook semantics. Capture one clock
-after per-row UPSERTs for intent and saved snapshot, preserving creation times.
-Assert exact sanitized receipt through real listConfig, no secret/cursor leaks,
+after per-row UPSERTs for intent, preserving the creation time.
+Assert exact sanitized settings through real listConfig, no secret/cursor leaks,
 source/filter preservation and no constructor backfill on unrelated Spaces.
 
-Snapshot rejection rolls back flags/cursors/intent/config. A cursor-write trigger
-must undo the earlier flag write; malformed cursor and orphan/invalid Space also
-leave no partial state. Only explicit synthetic cursor seeding temporarily pauses
+Intent rejection rolls back flags/cursors/intent. A cursor-write trigger
+must undo the earlier flag write; a malformed cursor and an invalid Space
+id also leave no partial state. Only explicit synthetic cursor seeding temporarily pauses
 the main-write guard; command and public-reader phases always keep it armed.
 Hold another WAL writer: command stays pending while old public config and health
 remain responsive, then acknowledge only after complete commit. Save queue wait,
@@ -40,7 +40,7 @@ excluded206, known390. Pin all six hashes/interfaces, including direct UPSERT
 receipt/rollback without initialization; #9418 now tracks the sixth module.
 Stage-level Space validation and webhook eligibility tables must fail before the
 repair. One named synchronous direct superpipe pipeline exposes validation,
-read, selection, row effects, post-loop clock, intent, snapshot and receipt;
+read, selection, row effects, post-loop clock, and intent;
 named dependencies, no ctx object. Transaction stays in the gateway. Preserve
 all existing scenario/native proofs. Existing native/inline transaction and
 receipt framework is pinned infrastructure. Full public/shared-barrel/runtime

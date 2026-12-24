@@ -24,6 +24,15 @@ import {
   selectLoginStatus,
 } from './lifecycle.ts';
 
+const loginId = z.string().min(1).max(200);
+const completeInput = z.union([
+  z
+    .object({ loginId, code: z.string().min(1).max(4096), state: z.string().min(1).max(200) })
+    .strict(),
+  z.object({ loginId, cancelled: z.literal(true) }).strict(),
+]);
+type CompleteInput = z.infer<typeof completeInput>;
+
 const policy = { safetyClass: 'human_only' as const, caller: 'local_user' as const };
 
 export type GoogleConnectionDependencies = {
@@ -78,8 +87,11 @@ export function getConnectionService(
         startLogin:
           provider === 'microsoft'
             ? (client) => startMicrosoftLogin(client, { fetchImpl: configured.fetchImpl })
-            : (configured.startLogin ??
-              ((client) => startGoogleLogin(client, { fetchImpl: configured.fetchImpl }))),
+            : (client, callbackPort) =>
+                (configured.startLogin ?? startGoogleLogin)(client, {
+                  fetchImpl: configured.fetchImpl,
+                  callbackPort,
+                }),
         fetchImpl: configured.fetchImpl,
         now: configured.now,
         apiTimeoutMs: configured.apiTimeoutMs,
@@ -105,6 +117,10 @@ export function createGoogleConnectionOperations(
     .pipe(async (_input: { loginId?: string }) => (await service()).statusFacts(), 'input', 'facts')
     .pipe(selectLoginStatus, ['facts', 'input'], 'result')
     .endAsync('result') as (input: { loginId?: string }) => Promise<ReturnType<Service['status']>>;
+  const complete = (superpipe({})('connections.google.complete') as PipelineAPI)
+    .input('input')
+    .pipe(async (input: CompleteInput) => (await service()).complete(input), 'input', 'result')
+    .endAsync('result') as (input: CompleteInput) => ReturnType<Service['complete']>;
   const disconnect = (superpipe({})('connections.google.disconnect') as PipelineAPI)
     .input('input')
     .pipe(
@@ -123,9 +139,18 @@ export function createGoogleConnectionOperations(
       name: 'connections.google.login',
       description: 'Read the status of this instance’s current Google consent attempt.',
       policy,
-      inputSchema: z.object({ loginId: z.string().min(1).max(200).optional() }).strict(),
+      inputSchema: z.object({ loginId: loginId.optional() }).strict(),
       resultSchema: googleConnectionAttempt,
       execute: login,
+    }),
+    defineOperation({
+      name: 'connections.google.complete',
+      description:
+        'Finish a Google login whose callback reached the phone: pass the code and state it received, or cancelled when the person closed the sign-in. The daemon exchanges the code; never returns credentials.',
+      policy,
+      inputSchema: completeInput,
+      resultSchema: googleConnectionAttempt,
+      execute: complete,
     }),
     defineOperation({
       name: 'connections.google.disconnect',

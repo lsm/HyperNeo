@@ -10,10 +10,7 @@ import {
 } from '../../../../src/lib/external-events/github/github-event-extension';
 import type { ExternalEvent } from '../../../../src/lib/external-events';
 import { ExternalEventStore } from '../../../../../space/src/external-events/external-event-store';
-import type {
-  ExternalEventExtensionConfigStore,
-  SpaceExternalEventSourceConfig,
-} from '../../../../src/lib/external-events/types';
+import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/types';
 
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
@@ -40,14 +37,7 @@ class HealthConfigStore implements ExternalEventExtensionConfigStore {
       settings: {},
     };
   }
-  async getSpaceConfig(spaceId: string, source: string): Promise<SpaceExternalEventSourceConfig> {
-    return { spaceId, source, enabled: true, settings: {} };
-  }
-  async listEnabledSpaces(): Promise<SpaceExternalEventSourceConfig[]> {
-    return [];
-  }
   async setGlobalConfig(): Promise<void> {}
-  async setSpaceConfig(): Promise<void> {}
 }
 
 class RpcDisabledConfigStore implements ExternalEventExtensionConfigStore {
@@ -59,14 +49,7 @@ class RpcDisabledConfigStore implements ExternalEventExtensionConfigStore {
       settings: {},
     };
   }
-  async getSpaceConfig(spaceId: string, source: string): Promise<SpaceExternalEventSourceConfig> {
-    return { spaceId, source, enabled: true, settings: {} };
-  }
-  async listEnabledSpaces(): Promise<SpaceExternalEventSourceConfig[]> {
-    return [];
-  }
   async setGlobalConfig(): Promise<void> {}
-  async setSpaceConfig(): Promise<void> {}
 }
 
 class WebhooksDisabledConfigStore implements ExternalEventExtensionConfigStore {
@@ -78,14 +61,7 @@ class WebhooksDisabledConfigStore implements ExternalEventExtensionConfigStore {
       settings: {},
     };
   }
-  async getSpaceConfig(spaceId: string, source: string): Promise<SpaceExternalEventSourceConfig> {
-    return { spaceId, source, enabled: true, settings: {} };
-  }
-  async listEnabledSpaces(): Promise<SpaceExternalEventSourceConfig[]> {
-    return [];
-  }
   async setGlobalConfig(): Promise<void> {}
-  async setSpaceConfig(): Promise<void> {}
 }
 
 class MemoryCredentialStore {
@@ -1002,14 +978,7 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
           settings: {},
         };
       },
-      async getSpaceConfig(spaceId: string, source: string) {
-        return { spaceId, source, enabled: true, settings: {} };
-      },
-      async listEnabledSpaces() {
-        return [];
-      },
       async setGlobalConfig() {},
-      async setSpaceConfig() {},
     };
 
     const clientHub = await setupHub(extension, rotatingConfig);
@@ -1071,14 +1040,7 @@ describe('GitHubEventExtension health snapshot (space.github.health)', () => {
           settings: {},
         };
       },
-      async getSpaceConfig(spaceId: string, source: string) {
-        return { spaceId, source, enabled: true, settings: {} };
-      },
-      async listEnabledSpaces() {
-        return [];
-      },
       async setGlobalConfig() {},
-      async setSpaceConfig() {},
     };
     const extension = new GitHubEventExtension(db, undefined, {
       credentialStore,

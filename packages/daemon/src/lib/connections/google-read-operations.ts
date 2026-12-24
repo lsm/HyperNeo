@@ -5,6 +5,7 @@ import {
   isAgentSessionCaller,
   type OperationCaller,
 } from '../operations/registry.ts';
+import { GOOGLE_CONNECT_LINK } from '@hyperneo/shared/types/operation-names/google';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { googleConnectionReads } from '../../storage/repositories/google-connections-worker.ts';
@@ -116,6 +117,7 @@ export function createGoogleReadOperations(db: () => Database, service: () => Pr
           scopes,
           health,
         })),
+        connectLink: GOOGLE_CONNECT_LINK,
       }),
       'rows',
       'result'
@@ -171,13 +173,14 @@ export function createGoogleReadOperations(db: () => Database, service: () => Pr
     defineOperation({
       name: 'google.accounts',
       description:
-        'List this instance’s Google account ids, scopes and health for eligible sessions; no credentials.',
+        'List this instance’s Google account ids, scopes and health for eligible sessions; no credentials. To let the human sign in to another account or reconnect one, send them connectLink as a Markdown link: it opens Google sign-in on their own device.',
       policy,
       inputSchema: z.object({}).strict(),
       resultSchema: z.union([
         failure,
         z.object({
           connections: z.array(connectionStatus.omit({ accountId: true, provider: true })),
+          connectLink: z.string(),
         }),
       ]),
       execute: (_input, caller) => accounts(caller),

@@ -10,11 +10,11 @@ The public `space.github.setPollingEnabled` RPC must fail on the baseline with
 `Target GitHub SQL reached main`. After activation, require no target writes on
 main, one atomic worker commit and public listConfig readback with preserved
 flags, webhook-secret skip, cursor semantics, source/filter fields and times.
-Snapshot/cursor errors roll back all writes. A held writer keeps acknowledgement
+Intent/cursor errors roll back all writes. A held writer keeps acknowledgement
 and notification pending while old public config and health remain responsive.
 Admission rejection and an actual lost committed acknowledgement must never
-replay or rebuild a saved snapshot. Notification failure keeps its known commit;
-reordered receipts never overwrite a newer saved config. Auth, parameter and
+replay. Notification failure keeps its known commit;
+reordered receipts never overwrite a newer saved intent. Auth, parameter and
 interval gates precede admission. Capability callback usage is now reader-backed under #9649, with its own
 ordered capability-effect proof. The polling RPC timer caller is reader-backed under #9651. Watch/unwatch timer callers have separate journeys and scope audits under
 #9655/#9653. Remaining reader, mutation and lifecycle ownership still block #8714;
@@ -51,11 +51,3 @@ before classifying a failure as existing. On the resumed base, that audit fails
 at `google-calendar-operations.ts:114` on both baseline and fixed source; no
 TypeScript 6 pass is claimed. The required repository quality check uses
 TypeScript 7 and passes independently.
-
-
-The later watch polling slice exports readPollingSnapshot from the shared writer
-module. The full-file pin is now
-35ea83f321ef4b0d1dc211a079fd10422dc6407b557e8f40f369b600cb99a75a.
-Restoring the single export keyword must reproduce the prior full-file hash.
-A query-only interface test reads its mapped snapshot. The watch command returns that shared snapshot to its injected config store
-after the polling-intent command commits.

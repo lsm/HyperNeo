@@ -40,6 +40,7 @@ import mdgithubSecuritySystemPrompt from './github/security-system-prompt.md' wi
 import mdNeoSystemPackCheck from './neo/system/pack-check.md' with { type: 'text' };
 import mdNeoSystemHumanWork from './neo/system/human-work.md' with { type: 'text' };
 import mdNeoSystemMemory from './neo/system/memory.md' with { type: 'text' };
+import mdNeoSystemGoogleSignIn from './neo/system/google-sign-in.md' with { type: 'text' };
 import mdNeoSystemPairedDaemon from './neo/system/paired-daemon.md' with { type: 'text' };
 import mdNeoSystemDriverHealth from './neo/system/driver-health.md' with { type: 'text' };
 import mdDriversWorkerProvenanceExactId from './drivers/worker-provenance-exact-id.md' with {
@@ -435,6 +436,7 @@ const registry: Record<string, string> = {
   'neo/system/pack-check.md': mdNeoSystemPackCheck,
   'neo/system/human-work.md': mdNeoSystemHumanWork,
   'neo/system/memory.md': mdNeoSystemMemory,
+  'neo/system/google-sign-in.md': mdNeoSystemGoogleSignIn,
   'neo/system/paired-daemon.md': mdNeoSystemPairedDaemon,
   'neo/system/driver-health.md': mdNeoSystemDriverHealth,
   'drivers/worker-provenance-exact-id.md': mdDriversWorkerProvenanceExactId,
@@ -609,6 +611,7 @@ export const {
   NEO_PACK_CHECK,
   NEO_HUMAN_WORK,
   NEO_MEMORY,
+  NEO_GOOGLE_SIGN_IN,
   NEO_PAIRED_DAEMON,
   NEO_DRIVER_HEALTH,
   WORKER_PROVENANCE_EXACT_ID,

@@ -49,7 +49,7 @@ describe('GitHub polling RPC writer wiring', () => {
   let client: MessageHub, left: InProcessTransport, right: InProcessTransport;
   let failNotify = false;
   let intervalMs = 60_000;
-  const notices: { kind: string; intent: unknown; saved: unknown }[] = [];
+  const notices: { kind: string; intent: unknown }[] = [];
   beforeEach(async () => {
     db = new Database(':memory:');
     db.exec('PRAGMA foreign_keys=ON');
@@ -89,12 +89,6 @@ describe('GitHub polling RPC writer wiring', () => {
     });
     extension.repo.setPollingIntent(spaceId, false);
     extension.repo.setFilterCurrentUser(spaceId, false);
-    await store.setSpaceConfig(spaceId, 'github', {
-      spaceId,
-      source: 'github',
-      enabled: false,
-      settings: { baseline: true },
-    });
     notices.length = 0;
     failNotify = false;
     const context = {
@@ -106,19 +100,13 @@ describe('GitHub polling RPC writer wiring', () => {
       config: store,
       onSourceConfigChanged(change: { kind: string }) {
         const source = db
-            .prepare<{ polling_intent: number }>(
-              'SELECT polling_intent FROM space_github_source_settings WHERE space_id=?'
-            )
-            .get(spaceId),
-          saved = db
-            .prepare<{ settings_json: string }>(
-              'SELECT settings_json FROM space_external_event_source_configs WHERE space_id=? AND source=?'
-            )
-            .get(spaceId, 'github');
+          .prepare<{ polling_intent: number }>(
+            'SELECT polling_intent FROM space_github_source_settings WHERE space_id=?'
+          )
+          .get(spaceId);
         notices.push({
           kind: change.kind,
           intent: source?.polling_intent,
-          saved: saved ? JSON.parse(saved.settings_json).pollingIntent : undefined,
         });
         if (failNotify) throw new Error('synthetic notification failure');
       },
@@ -145,10 +133,10 @@ describe('GitHub polling RPC writer wiring', () => {
       spaceId,
       enabled,
     });
+  const listed = () => client.request('space.github.listConfig', { spaceId });
   const state = () => ({
     source: db.prepare('SELECT * FROM space_github_source_settings ORDER BY space_id').all(),
     watched: db.prepare('SELECT * FROM space_github_watched_repos ORDER BY id').all(),
-    config: db.prepare('SELECT * FROM space_external_event_source_configs ORDER BY space_id').all(),
   });
   test('the polling writer is registered as a write operation', () => {
     expect(DB_OPS.get(opName)?.mode).toBe('write');
@@ -156,13 +144,13 @@ describe('GitHub polling RPC writer wiring', () => {
   test('ordinary reply and notification follow a consistent committed polling snapshot', async () => {
     const watched = state().watched;
     expect(await request(true)).toEqual({ spaceId, pollingEnabled: true });
-    expect(await store.getSpaceConfig(spaceId, 'github')).toMatchObject({
+    expect(await listed()).toMatchObject({
       enabled: false,
       settings: { filterCurrentUser: false, pollingIntent: true },
     });
-    expect(notices).toEqual([{ kind: 'watched_repo_changed', intent: 1, saved: true }]);
+    expect(notices).toEqual([{ kind: 'watched_repo_changed', intent: 1 }]);
     expect(await request(false)).toEqual({ spaceId, pollingEnabled: false });
-    expect(notices.at(-1)).toEqual({ kind: 'watched_repo_changed', intent: 0, saved: false });
+    expect(notices.at(-1)).toEqual({ kind: 'watched_repo_changed', intent: 0 });
     expect(state().watched).toHaveLength(watched.length);
     expect(extension.repo.listWatchedRepos(spaceId).every((row) => !row.pollingEnabled)).toBe(true);
     expect(gateway.calls).toBe(2);
@@ -184,7 +172,7 @@ describe('GitHub polling RPC writer wiring', () => {
       gateway.release?.();
       await pending.catch(() => {});
     }
-    expect(notices).toEqual([{ kind: 'watched_repo_changed', intent: 1, saved: true }]);
+    expect(notices).toEqual([{ kind: 'watched_repo_changed', intent: 1 }]);
   });
   test('admission rejection has no fallback, notification or replay', async () => {
     const before = state();
@@ -194,19 +182,19 @@ describe('GitHub polling RPC writer wiring', () => {
     expect(notices).toEqual([]);
     expect(gateway.calls).toBe(1);
   });
-  test('snapshot failure rolls back flags and intent before notification', async () => {
+  test('intent failure rolls back flags before notification', async () => {
     const before = state();
     db.exec(
-      "CREATE TRIGGER reject_filter_snapshot AFTER UPDATE ON space_external_event_source_configs BEGIN SELECT RAISE(ABORT,'synthetic snapshot rejected');END"
+      "CREATE TRIGGER reject_intent AFTER UPDATE ON space_github_source_settings BEGIN SELECT RAISE(ABORT,'synthetic intent rejected');END"
     );
-    await expect(request(true)).rejects.toThrow('synthetic snapshot rejected');
+    await expect(request(true)).rejects.toThrow('synthetic intent rejected');
     expect(state()).toEqual(before);
     expect(notices).toEqual([]);
   });
   test('lost committed reply leaves a consistent snapshot without notification or replay', async () => {
     gateway.loseNext = true;
     await expect(request(true)).rejects.toThrow('outcome unknown');
-    expect(await store.getSpaceConfig(spaceId, 'github')).toMatchObject({
+    expect(await listed()).toMatchObject({
       enabled: false,
       settings: { filterCurrentUser: false, pollingIntent: true },
     });
@@ -218,11 +206,11 @@ describe('GitHub polling RPC writer wiring', () => {
   test('known post-commit notification failure does not roll back or replay', async () => {
     failNotify = true;
     await expect(request(true)).rejects.toThrow('synthetic notification failure');
-    expect(await store.getSpaceConfig(spaceId, 'github')).toMatchObject({
+    expect(await listed()).toMatchObject({
       enabled: false,
       settings: { filterCurrentUser: false, pollingIntent: true },
     });
-    expect(notices).toEqual([{ kind: 'watched_repo_changed', intent: 1, saved: true }]);
+    expect(notices).toEqual([{ kind: 'watched_repo_changed', intent: 1 }]);
     expect(gateway.calls).toBe(1);
   });
   test('older receipt after a newer polling commit only notifies and never overwrites it', async () => {
@@ -232,12 +220,12 @@ describe('GitHub polling RPC writer wiring', () => {
     };
     expect(await request(true)).toEqual({ spaceId, pollingEnabled: true });
     expect(extension.repo.getPollingIntent(spaceId)).toBe(false);
-    expect(await store.getSpaceConfig(spaceId, 'github')).toMatchObject({
+    expect(await listed()).toMatchObject({
       settings: { filterCurrentUser: false, pollingIntent: false },
     });
     expect(notices).toEqual([
-      { kind: 'watched_repo_changed', intent: 0, saved: false },
-      { kind: 'watched_repo_changed', intent: 0, saved: false },
+      { kind: 'watched_repo_changed', intent: 0 },
+      { kind: 'watched_repo_changed', intent: 0 },
     ]);
     expect(gateway.calls).toBe(2);
   });

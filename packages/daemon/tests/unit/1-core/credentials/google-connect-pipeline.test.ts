@@ -24,6 +24,7 @@ function fixture() {
     authorizeUrl: 'https://example.test/consent',
     result: new Promise<never>(() => {}),
     cancel: cancelLogin,
+    redeem: async () => null,
   }));
   const vault = {
     read: readVault,
@@ -69,13 +70,14 @@ test('Google connect uses saved client details and tracks the pending login', as
   const f = fixture();
   const result = await f.connect({ connectionId: account.id });
   expect(f.readVault).toHaveBeenCalledWith(account);
-  expect(f.startLogin).toHaveBeenCalledWith({ clientId: 'saved-client' });
+  expect(f.startLogin).toHaveBeenCalledWith({ clientId: 'saved-client' }, undefined);
   expect(result).toMatchObject({ state: 'pending', authorizeUrl: 'https://example.test/consent' });
   expect(f.service.status(result.loginId).state).toBe('pending');
 });
 
 test('Google connect refuses missing client details without starting consent', async () => {
   const f = fixture();
+  f.read.mockResolvedValueOnce([]);
   expect(await f.connect({})).toEqual({
     state: 'failed',
     reason: 'client_not_configured',
@@ -94,6 +96,7 @@ test('Google connect serializes concurrent attempts', async () => {
       authorizeUrl: 'https://example.test/consent',
       result: new Promise<never>(() => {}),
       cancel: f.cancelLogin,
+      redeem: async () => null,
     };
   });
   const first = f.connect({ clientId: 'first' });
@@ -104,7 +107,11 @@ test('Google connect serializes concurrent attempts', async () => {
   expect((await first).state).toBe('pending');
   expect((await second).state).toBe('pending');
   expect(f.read).toHaveBeenCalledTimes(2);
-  expect(f.startLogin).toHaveBeenNthCalledWith(2, { clientId: 'second', clientSecret: undefined });
+  expect(f.startLogin).toHaveBeenNthCalledWith(
+    2,
+    { clientId: 'second', clientSecret: undefined },
+    undefined
+  );
   expect(f.cancelLogin).toHaveBeenCalledOnce();
 });
 
@@ -124,7 +131,11 @@ test('Google connect releases the queue after an infrastructure failure', async 
   release.resolve();
   await first;
   expect((await second).state).toBe('pending');
-  expect(f.startLogin).toHaveBeenNthCalledWith(2, { clientId: 'second', clientSecret: undefined });
+  expect(f.startLogin).toHaveBeenNthCalledWith(
+    2,
+    { clientId: 'second', clientSecret: undefined },
+    undefined
+  );
 });
 
 test('Google connect cancels a login that starts after shutdown', async () => {
@@ -138,6 +149,7 @@ test('Google connect cancels a login that starts after shutdown', async () => {
       authorizeUrl: 'https://example.test/consent',
       result: new Promise<never>(() => {}),
       cancel: f.cancelLogin,
+      redeem: async () => null,
     };
   });
   const pending = f.connect({ clientId: 'client' });

@@ -37,6 +37,7 @@ import type { Config } from './config.ts';
 import type { WebSocketData } from './types/websocket.ts';
 import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/index.ts';
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
+import { answerInstanceProbe } from './lib/pairing/daemon-reach.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
 import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
@@ -1436,7 +1437,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       now: Date.now,
     });
     const guardAgent = createAgentReadGuard(() => db.gateway);
-    const guardRequest = async (req: Request) => guardOrigin(req) ?? (await guardAgent(req));
+    const guardRequest = async (req: Request) =>
+      guardOrigin(req) ?? answerInstanceProbe(req) ?? (await guardAgent(req));
     const attachments = createAttachmentUpload(
       stagedAttachmentDirectory(config.dbPath),
       authenticateUpgrade

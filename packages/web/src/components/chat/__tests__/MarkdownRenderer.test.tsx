@@ -2125,3 +2125,12 @@ describe('MarkdownRenderer', () => {
     });
   });
 });
+
+it('opens connector settings from the Google sign-in link Neo sends', async () => {
+  const { container } = render(
+    <MarkdownRenderer content="[Sign in to Google](hyperneo://connect/google)" />
+  );
+  await waitFor(() =>
+    expect(container.querySelector('a')?.getAttribute('href')).toBe('/settings?tab=connectors')
+  );
+});

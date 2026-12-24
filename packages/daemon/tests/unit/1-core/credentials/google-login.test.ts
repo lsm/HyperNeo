@@ -59,10 +59,10 @@ const fakeFetch = (async (url: string | URL, init?: RequestInit) => {
   });
 }) as typeof fetch;
 
-async function begin(timeoutMs = 30000) {
+async function begin(timeoutMs = 30000, callbackPort?: number) {
   const session = await startGoogleLogin(
     { clientId: 'synthetic-client' },
-    { fetchImpl: fakeFetch, timeoutMs }
+    { fetchImpl: fakeFetch, timeoutMs, callbackPort }
   );
   sessions.push(session);
   const url = new URL(session.authorizeUrl);
@@ -150,3 +150,32 @@ test.each([{ nonce: 'wrong' }, { email_verified: false }, { azp: 'wrong-client' 
     expect(await session.result).toEqual({ ok: false, reason: 'login_failed' });
   }
 );
+
+test('Google always asks which account to use', async () => {
+  const { url } = await begin();
+  expect(url.searchParams.get('prompt')).toBe('select_account consent');
+});
+
+test('a phone callback port is redeemed once without a listener on the daemon', async () => {
+  const { session, url, callback: redirect } = await begin(30000, 45678);
+  expect(redirect.href).toBe('http://127.0.0.1:45678/oauth/google/callback');
+  expect(url.href).not.toContain('code_verifier');
+  await expect(fetch(callback(redirect, url.searchParams.get('state')!))).rejects.toThrow();
+  expect(await session.redeem({ code: 'synthetic-code', state: 'wrong' })).toBeNull();
+  expect(calls).toBe(0);
+  const answer = { code: 'synthetic-code', state: url.searchParams.get('state')! };
+  const replies = await Promise.all([session.redeem(answer), session.redeem(answer)]);
+  for (const reply of replies)
+    expect(reply).toMatchObject({ ok: true, accountId: 'synthetic-subject' });
+  expect((await session.result).ok).toBe(true);
+  expect(calls).toBe(1);
+});
+
+test('a sign-in that ends during the exchange reports why it ended', async () => {
+  const { session, url } = await begin(30000, 45678);
+  const answer = { code: 'synthetic-code', state: url.searchParams.get('state')! };
+  const redeeming = session.redeem(answer);
+  session.cancel();
+  expect(await redeeming).toEqual({ ok: false, reason: 'cancelled' });
+  expect(await session.redeem(answer)).toEqual({ ok: false, reason: 'cancelled' });
+});

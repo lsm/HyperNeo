@@ -245,7 +245,8 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
           if (invitations.get(credential) === inviting) connect(opened, credential, pair);
         });
       },
-      onFailed() {
+      onFailed(code, cause) {
+        log.warn(`Relay pairing failed: ${code}`, cause ?? '');
         endInvitation(credential);
         void db
           .run(dropRelayPair, credential)
