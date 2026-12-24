@@ -5,14 +5,7 @@ import {
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
-import {
-  constants,
-  existsSync,
-  readFileSync,
-  realpathSync,
-  renameSync,
-  writeFileSync,
-} from 'node:fs';
+import { constants, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
   access,
@@ -23,6 +16,7 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   stat,
   unlink,
   type FileHandle,
@@ -113,14 +107,18 @@ export async function recoverSDKSessionFile(
   return source && (await copyTranscript(source, target)) ? 'recovered' : null;
 }
 
-export function removeToolResultFromSessionFile(
+export async function removeToolResultFromSessionFile(
   workspacePath: string,
   sdkSessionId: string | null,
   messageUuid: string
-): boolean {
+): Promise<boolean> {
+  if (!sdkSessionId) return false;
+  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  return editTranscript(sessionFile, () => removeToolResult(sessionFile, messageUuid));
+}
+
+function removeToolResult(sessionFile: string, messageUuid: string): boolean {
   try {
-    if (!sdkSessionId) return false;
-    const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
     if (!existsSync(sessionFile)) return false;
 
     const content = readFileSync(sessionFile, 'utf-8');
@@ -228,8 +226,12 @@ function isFiniteTokenCount(value: unknown): value is number {
 export function sanitizeAssistantUsageInSDKSessionFile(
   workspacePath: string,
   sdkSessionId: string
-): SDKSessionUsageSanitizationResult {
+): Promise<SDKSessionUsageSanitizationResult> {
   const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  return editTranscript(sessionFile, () => sanitizeAssistantUsage(sessionFile));
+}
+
+function sanitizeAssistantUsage(sessionFile: string): SDKSessionUsageSanitizationResult {
   const result: SDKSessionUsageSanitizationResult = {
     success: true,
     filePath: sessionFile,
@@ -314,7 +316,21 @@ interface ValidatedSessionFile {
 const validatedSessionFiles = new Map<string, ValidatedSessionFile>();
 
 const sessionFileRewrites = new Map<string, number>();
-const providerSwitchRewrites = new Map<string, Promise<ProviderSwitchHistoryResult>>();
+const transcriptEdits = new Map<string, Promise<void>>();
+
+function editTranscript<T>(path: string, edit: () => T | Promise<T>): Promise<T> {
+  const run = (transcriptEdits.get(path) ?? Promise.resolve()).then(edit);
+  const settled = run
+    .then(
+      () => {},
+      () => {}
+    )
+    .finally(() => {
+      if (transcriptEdits.get(path) === settled) transcriptEdits.delete(path);
+    });
+  transcriptEdits.set(path, settled);
+  return run;
+}
 
 function rewriteSessionFile(path: string, content: string): void {
   writeFileSync(path, content, 'utf-8');
@@ -358,7 +374,11 @@ export async function validateSDKSessionFile(
 }
 
 async function validateTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
-  await providerSwitchRewrites.get(sessionFile);
+  await transcriptEdits.get(sessionFile);
+  return scanTranscript(sessionFile);
+}
+
+async function scanTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
   const result: SDKSessionValidationResult = { valid: true, orphanedToolResults: [], errors: [] };
   const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   let rewritten = false;
@@ -512,7 +532,20 @@ function survivingParentUuid(
   return undefined;
 }
 
-export async function repairSDKSessionFile(
+export function repairSDKSessionFile(
+  workspacePath: string,
+  sdkSessionId: string,
+  kaiSessionId: string,
+  db: Database
+): Promise<SDKSessionRepairResult> {
+  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  return editTranscript(sessionFile, () =>
+    repairTranscript(sessionFile, workspacePath, sdkSessionId, kaiSessionId, db)
+  );
+}
+
+async function repairTranscript(
+  sessionFile: string,
   workspacePath: string,
   sdkSessionId: string,
   kaiSessionId: string,
@@ -526,9 +559,9 @@ export async function repairSDKSessionFile(
   };
 
   try {
-    const validation = await validateSDKSessionFile(workspacePath, sdkSessionId);
+    const validation = await scanTranscript(sessionFile);
 
-    if (validation.valid) {
+    if (!validation || validation.valid) {
       result.success = true;
       return result;
     }
@@ -536,8 +569,6 @@ export async function repairSDKSessionFile(
     if (validation.errors.length > 0) {
       result.errors.push(...validation.errors);
     }
-
-    const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
 
     const content = readFileSync(sessionFile, 'utf-8');
     const lines = content.split('\n').filter((line) => line.trim());
@@ -744,10 +775,11 @@ export async function deleteSDKSessions(
   let deleted = 0;
   for (const id of sdkSessionIds) {
     const filePath = getSDKSessionFilePath(workspacePath, id);
-    await providerSwitchRewrites.get(filePath);
-    if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
-    validatedSessionFiles.delete(filePath);
-    sessionFileRewrites.delete(filePath);
+    await editTranscript(filePath, async () => {
+      if (await ifSessionFound(() => deleteSession(id, { dir: workspacePath }))) deleted++;
+      validatedSessionFiles.delete(filePath);
+      sessionFileRewrites.delete(filePath);
+    });
   }
   return deleted;
 }
@@ -860,7 +892,6 @@ async function rewriteTranscriptLines(
   sessionFile: string,
   cleaner: HistoryCleaner
 ): Promise<{ backupPath: string | null } | null> {
-  const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   const temporary = `${sessionFile}.${generateUUID()}.tmp`;
   const source = await open(sessionFile, 'r');
   let output = null as FileHandle | null;
@@ -883,13 +914,10 @@ async function rewriteTranscriptLines(
       for (const piece of lines.pieces) offset += piece.length;
     }
   };
-  cleaner.removed.thinkingBlocks = 0;
-  let edited = false;
   try {
     await copyLines();
-    edited = (sessionFileRewrites.get(sessionFile) ?? 0) !== generation;
-    if (output && !edited) {
-      renameSync(temporary, sessionFile);
+    if (output) {
+      await rename(temporary, sessionFile);
       invalidateTranscript(sessionFile);
       await copyLines();
       await delay(LATE_WRITE_GRACE_MS);
@@ -900,7 +928,6 @@ async function rewriteTranscriptLines(
     await output?.close();
     await unlink(temporary).catch(() => {});
   }
-  if (edited) return rewriteTranscriptLines(sessionFile, cleaner);
   return output && { backupPath };
 }
 
@@ -912,9 +939,7 @@ export function rewriteSessionFileForProviderSwitch(
 ): Promise<ProviderSwitchHistoryResult> {
   const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
   if (previousProvider === targetProvider) return Promise.resolve(historyUnchanged());
-  const earlier = providerSwitchRewrites.get(sessionFile);
-  const run = (async () => {
-    await earlier;
+  return editTranscript(sessionFile, async () => {
     if (!(await accessible(sessionFile))) return historyUnchanged();
     try {
       return await cleanTranscript(sessionFile, previousProvider, targetProvider);
@@ -922,11 +947,7 @@ export function rewriteSessionFileForProviderSwitch(
       logger.warn(`Could not clean ${sessionFile} for ${targetProvider}: ${error}`);
       return historyUnchanged();
     }
-  })().finally(() => {
-    if (providerSwitchRewrites.get(sessionFile) === run) providerSwitchRewrites.delete(sessionFile);
   });
-  providerSwitchRewrites.set(sessionFile, run);
-  return run;
 }
 
 function historyCleaner(previousProvider: string, targetProvider: string): HistoryCleaner {
@@ -989,7 +1010,12 @@ type TranscriptCut = { truncated: boolean; linesRemoved: number; canResume?: boo
 const truncateTranscript = (superpipe({})('truncate-session-file-at-message') as PipelineAPI)
   .input(['workspace', 'id', 'checkpoint'])
   .pipe(transcriptPath, ['workspace', 'id'], 'filePath')
-  .pipe(trimCheckpoint, ['filePath', 'checkpoint'], 'cut')
+  .pipe(
+    (filePath: string, checkpoint: { messageUuid: string; resumeUuid?: string }) =>
+      editTranscript(filePath, () => trimCheckpoint(filePath, checkpoint)),
+    ['filePath', 'checkpoint'],
+    'cut'
+  )
   .endAsync('cut') as (
   workspace: string,
   id: string,
@@ -1014,7 +1040,6 @@ async function trimCheckpoint(
   filePath: string,
   { messageUuid, resumeUuid }: { messageUuid: string; resumeUuid?: string }
 ): Promise<TranscriptCut> {
-  await providerSwitchRewrites.get(filePath);
   const handle = await open(filePath, 'r+');
   try {
     const before = await handle.stat();
