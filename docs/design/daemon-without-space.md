@@ -1,7 +1,7 @@
 # A daemon that does not depend on Space
 
 Status: proposal. No code changes here.
-Builds on #14659 (read at `ecc954ea8f`, still open), which moves the Space-only code that could move with the same behaviour.
+Builds on #14659 (merged as squash `2db797232d`), which moves the Space-only code that could move with the same behaviour.
 
 ## Goal
 
@@ -19,7 +19,7 @@ It moves about 7,400 lines: agent memory, the database query tool, evolution sto
 
 About 1,500 lines outside the schema folder stay, plus the old migrations inside it. They stay because the daemon and Space share something there, so each needs a decision. This document makes those decisions.
 
-If #14659 changes before it merges, anything it leaves behind becomes one more plain move. The decisions below stay the same.
+#14659 merged unchanged from the reviewed head, so what it leaves behind is exactly what is listed above; each item gets a decision below.
 
 ## What needs a design
 
