@@ -1,3 +1,4 @@
+import { access } from 'node:fs/promises';
 import { spawnInWorker } from './runtime-spawn/index.ts';
 import { collectWithMaxBuffer } from './utils/script-utils.ts';
 
@@ -46,3 +47,8 @@ export async function readGit(
 export const gitReader = (folder: string, options?: GitOptions): GitReader => ({
   raw: (args) => readGit(folder, args, options),
 });
+
+export const requireRepositoryFolder = (folder: string) =>
+  access(folder).catch(() => {
+    throw new Error(`The repository folder ${folder} does not exist or cannot be read.`);
+  });
