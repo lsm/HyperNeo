@@ -8,10 +8,7 @@ import type {
   CreateWorkflowRunParams,
   WorkflowRunFailureReason,
 } from '@hyperneo/shared';
-import {
-  computeDefinitionVersion,
-  verifyDefinitionVersion,
-} from '../../../daemon/src/lib/workflows/definition-version.ts';
+import { computeDefinitionVersion, verifyDefinitionVersion } from '../workflows/definition-hash.ts';
 import { workflowWithCanonicalThinking } from '../workflows/definition-version.ts';
 import {
   withRunTemplateSnapshots,
@@ -23,7 +20,7 @@ import {
   isRunSnapshotMigrationSkip,
   type RunSnapshotMigrationPlan,
 } from '../workflows/plan-run-snapshot-migration.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from './space-workflow-definition-version-repository.ts';
 import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts';
 import { workflowRunPinWrites } from './workflow-run-pin-write.ts';
 import type { SQLiteValue } from '../../../daemon/src/storage/types.ts';

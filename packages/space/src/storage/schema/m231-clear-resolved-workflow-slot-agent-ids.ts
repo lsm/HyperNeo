@@ -1,10 +1,10 @@
 import { asRecord } from '../../../../daemon/src/lib/record.ts';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from '../space-workflow-definition-version-repository.ts';
 import {
   computeDefinitionVersion,
   verifyDefinitionVersion,
-} from '../../../../daemon/src/lib/workflows/definition-version.ts';
+} from '../../workflows/definition-hash.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
 import { getLongHorizonAgentTemplates } from '../../agents/long-horizon-templates.ts';
 import { ensureTemplateForAgentRef } from './m228-migrate-workflow-agent-template-refs.ts';

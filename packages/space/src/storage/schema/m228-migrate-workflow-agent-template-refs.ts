@@ -5,8 +5,8 @@ import type {
 } from '@hyperneo/shared';
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import { SpaceWorkflowRepository } from '../space-workflow-repository.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
-import { computeDefinitionVersion } from '../../../../daemon/src/lib/workflows/definition-version.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from '../space-workflow-definition-version-repository.ts';
+import { computeDefinitionVersion } from '../../workflows/definition-hash.ts';
 import {
   migratedAgentTemplateKey,
   synthesizeAgentTemplate,

@@ -17,7 +17,7 @@ import { runMigration246 } from './m246-template-version-seq-space-key.ts';
 import { runMigration247 } from './m247-pending-completion-generation.ts';
 import { runMigration249 } from './m249-resolve-template-sentinel-rows.ts';
 import { runMigration261 } from './m261-task-list-updated-indexes.ts';
-import { runMigration265 } from '../../../../daemon/src/storage/schema/m265-workflow-run-blocked-retries.ts';
+import { runMigration265 } from './m265-workflow-run-blocked-retries.ts';
 import { runMigration267 } from './m267-restamp-contracts-task-approve.ts';
 import { runMigration268 } from './m268-rename-agent-forge-scopes.ts';
 import { runMigration269 } from './m269-restamp-goal-task-trigger.ts';
@@ -33,6 +33,7 @@ import { runMigration312 } from './m312-drop-artifact-cache.ts';
 import { runMigration406 } from './m406-goal-owner-session.ts';
 import { runMigration420 } from '../../../../daemon/src/storage/schema/m420-neo-ask-goal.ts';
 import { runSpaceMigration444 } from '../../../../daemon/src/storage/schema/m444-neo-goals.ts';
+import { runSpaceMigration566 } from './m566-space-thinking-levels.ts';
 import { migrateStandaloneTaskOwnership } from '../ownership-migration.ts';
 import { runMigration272 } from './m272-space-session-event-subscriptions.ts';
 import { runMigration281 } from './m281-space-agent-template-hides.ts';
@@ -391,5 +392,6 @@ export const SPACE_SCHEMA: SchemaExtension = {
     migration_406: runMigration406,
     space_migration_420: runMigration420,
     space_migration_444: runSpaceMigration444,
+    space_migration_566: runSpaceMigration566,
   },
 };

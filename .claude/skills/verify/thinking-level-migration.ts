@@ -212,7 +212,7 @@ try {
       db.prepare('INSERT INTO neo_todo_sessions (todo_id, target, actual_effort) VALUES (?,?,?)')
         .run(id, JSON.stringify(config), 'think32k');
     }
-    db.exec("DELETE FROM migration_markers WHERE key = 'migration_566'");
+    db.exec("DELETE FROM migration_markers WHERE key IN ('migration_566', 'space_migration_566')");
     db.exec('CREATE TABLE neo_goals (planner TEXT, sink TEXT)');
   })();
   await stop();

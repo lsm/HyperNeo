@@ -5,7 +5,7 @@ import {
   migrateSessionToolSelections,
   type ToolSelectionCatalog,
 } from '../../../../src/storage/repositories/session-tool-selection-migration.ts';
-import { computeDefinitionVersion } from '../../../../src/lib/workflows/definition-version.ts';
+import { computeDefinitionVersion } from '../../../../../space/src/workflows/definition-hash.ts';
 
 let db: Database;
 let catalog: ToolSelectionCatalog;

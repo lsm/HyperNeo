@@ -10,7 +10,7 @@ import { SpaceRepository } from '../../../../../space/src/storage/space-reposito
 import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
-import { computeDefinitionVersion } from '../../../../src/lib/workflows/definition-version';
+import { computeDefinitionVersion } from '../../../../../space/src/workflows/definition-hash';
 import type { SpaceAgentTemplate, SpaceWorkflow } from '@hyperneo/shared';
 
 describe('SpaceWorkflowRunRepository', () => {

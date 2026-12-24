@@ -6,7 +6,7 @@ import { SpaceRepository } from '../../../../../space/src/storage/space-reposito
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
 import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { workflowRunPinWrites } from '../../../../../space/src/storage/workflow-run-pin-write.ts';
-import { computeDefinitionVersion } from '../../../../src/lib/workflows/definition-version.ts';
+import { computeDefinitionVersion } from '../../../../../space/src/workflows/definition-hash.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 
 describe('workflow snapshot persistence', () => {

@@ -1,7 +1,7 @@
 import { defineRepositoryOp } from '../../../daemon/src/storage/db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from './space-workflow-definition-version-repository.ts';
 
 type WorkflowRunPin = {
   runId: string;
