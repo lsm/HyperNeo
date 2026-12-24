@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+import { neoStartPlace } from '../../../../src/lib/neo/start-place';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks';
@@ -110,7 +112,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       fire: createSessionScheduleFire({
         scheduler,
         operations: () => registry,
-        workspaceRoot: '/test',
         status: async () => 'running',
         deliver: async () => {
           throw new Error('Unexpected owner wake');
@@ -161,6 +162,37 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     ]);
     expect(publications()).toHaveLength(0);
     expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+  });
+
+  test('starts the worker in the shared home, not in the folder of the Neo session', async () => {
+    db.prepare(
+      `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata)
+       VALUES (?, 'Neo', '/synthetic/Workers/Neo', ?, ?, 'active', '{}', '{}')`
+    ).run(owner, new Date(now).toISOString(), new Date(now).toISOString());
+    const { job, schedule } = create('scheduled_task');
+    const { fire, sessions } = scheduledFire();
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    const todoId = scheduledTodoId(schedule.id, at);
+    const target = sessions.get(todoId);
+    if (target?.verb !== 'start') throw new Error('Expected a start target');
+    const startPlace = neoStartPlace({
+      db,
+      machine: hostname(),
+      workspaceRoot: '/synthetic/home',
+      policy: () => 'shared-home',
+    });
+    expect(
+      await startPlace(
+        {
+          adapter: 'hyperneo',
+          title: 'Scan',
+          message: schedule.note!,
+          todoId,
+          place: target.place,
+        },
+        { source: 'internal', role: 'neo', sessionId: owner }
+      )
+    ).toMatchObject({ value: { place: { folder: '/synthetic/home' }, inPlace: true } });
   });
 
   test('reranks the same blocked Todo on retry when a route becomes available', async () => {

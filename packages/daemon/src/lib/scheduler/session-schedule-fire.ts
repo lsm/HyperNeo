@@ -1,4 +1,3 @@
-import { hostname } from 'node:os';
 import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationRegistryProvider } from '../operations/registry.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -16,7 +15,6 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
   operations?: OperationRegistryProvider;
-  workspaceRoot?: string;
   notified?(conversationId: string): void;
   tellNeo?(key: string, text: string): Promise<boolean>;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
@@ -110,15 +108,10 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
               : { reason: { outcome: 'superseded' } };
           try {
             if (!deps.operations) throw new Error('Todo admission is unavailable');
-            const folder = ready.folder || deps.workspaceRoot?.trim();
             const result = await invokeOperation(
               deps.operations(),
               'neo.todo.add',
-              planScheduledTodo(
-                schedule.id,
-                ready.note,
-                folder ? { machine: hostname(), folder, name: folder } : undefined
-              ),
+              planScheduledTodo(schedule.id, ready.note),
               { source: 'internal', role: 'neo', sessionId: ready.owner, scheduledTodo: claim }
             );
             if (result.kind !== 'completed') throw new Error(result.message);

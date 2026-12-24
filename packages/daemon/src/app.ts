@@ -1823,7 +1823,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
         operations: () => sessionManager.getOperationRegistry(),
-        workspaceRoot: config.workspaceRoot,
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });
         },
