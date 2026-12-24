@@ -47,8 +47,18 @@ test('migration 606 drops session goals and keeps matters, proposals and Space g
       INSERT INTO space_goals (id, space_id, title, created_at, updated_at)
         VALUES ('space-goal', 'space', 'Space goal', 1, 1);`);
 
+    const goalKeys = () =>
+      db
+        .prepare(
+          `SELECT "table" FROM pragma_foreign_key_list('neo_matters') WHERE "from" = 'goal_id'`
+        )
+        .all();
+    expect(goalKeys()).toEqual([{ table: 'neo_goals' }]);
+
     runMigration606(db);
     createTables(db);
+
+    expect(goalKeys()).toEqual([]);
 
     const names = db.prepare('SELECT name FROM sqlite_master').all() as { name: string }[];
     expect(names.filter(({ name }) => TABLES.includes(name))).toEqual([]);
