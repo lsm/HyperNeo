@@ -208,7 +208,7 @@ describe('rewriteSessionFileForProviderSwitch', () => {
     expect(result).toMatchObject({ stripped: true, thinkingBlocksRemoved: 1 });
     expect(readFileSync(file, 'utf-8') === cleaned).toBe(true);
     expect(readFileSync(result.backupPath!, 'utf-8') === history).toBe(true);
-    expect(readdirSync(dirname(file)).sort()).toEqual([`${sdkSessionId}.jsonl`, 'backups']);
+    expect(readdirSync(dirname(file)).sort()).toEqual(['backups', `${sdkSessionId}.jsonl`]);
     expect(turns).toBeGreaterThan(2);
   });
 

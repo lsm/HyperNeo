@@ -5,17 +5,7 @@ import {
   unarchiveSession,
 } from '@anthropic-ai/claude-agent-sdk';
 import { generateUUID } from '@hyperneo/shared';
-import {
-  constants,
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  unlinkSync,
-  writeFileSync,
-} from 'node:fs';
+import { constants, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import {
   access,
@@ -26,8 +16,10 @@ import {
   readdir,
   readFile,
   realpath,
+  rename,
   stat,
   unlink,
+  type FileHandle,
 } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -299,7 +291,7 @@ export function sanitizeAssistantUsageInSDKSessionFile(
   return result;
 }
 
-const VALIDATE_CHUNK_BYTES = 8 * 1024 * 1024;
+const TRANSCRIPT_CHUNK_BYTES = 8 * 1024 * 1024;
 const VALIDATED_SESSION_FILES_MAX = 64;
 
 interface ValidatedSessionFile {
@@ -315,6 +307,7 @@ interface ValidatedSessionFile {
 const validatedSessionFiles = new Map<string, ValidatedSessionFile>();
 
 const sessionFileRewrites = new Map<string, number>();
+const providerSwitchRewrites = new Map<string, Promise<ProviderSwitchHistoryResult>>();
 
 function rewriteSessionFile(path: string, content: string): void {
   writeFileSync(path, content, 'utf-8');
@@ -358,6 +351,7 @@ export async function validateSDKSessionFile(
 }
 
 async function validateTranscript(sessionFile: string): Promise<SDKSessionValidationResult | null> {
+  await providerSwitchRewrites.get(sessionFile);
   const result: SDKSessionValidationResult = { valid: true, orphanedToolResults: [], errors: [] };
   const generation = sessionFileRewrites.get(sessionFile) ?? 0;
   let rewritten = false;
@@ -398,7 +392,7 @@ async function validateTranscript(sessionFile: string): Promise<SDKSessionValida
               toolUseIds: new Set(),
               pending: [],
             };
-      let buffer = Buffer.alloc(Math.min(VALIDATE_CHUNK_BYTES, Math.max(1, size - state.offset)));
+      let buffer = Buffer.alloc(Math.min(TRANSCRIPT_CHUNK_BYTES, Math.max(1, size - state.offset)));
       let partial = '';
       while (state.offset < size) {
         const { bytesRead } = await handle.read(buffer, 0, buffer.length, state.offset);
@@ -450,21 +444,21 @@ async function validateTranscript(sessionFile: string): Promise<SDKSessionValida
 
 const BACKUPS_PER_SESSION = 2;
 
-function backupSDKSessionFile(sessionFilePath: string): string | null {
+async function backupSDKSessionFile(sessionFilePath: string): Promise<string | null> {
   try {
     const backupDir = join(dirname(sessionFilePath), 'backups');
-    mkdirSync(backupDir, { recursive: true });
+    await mkdir(backupDir, { recursive: true });
 
     const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
     const fileName = sessionFilePath.split('/').pop() || 'session.jsonl';
     const backupPath = join(backupDir, `${fileName}.backup.${timestamp}`);
 
-    copyFileSync(sessionFilePath, backupPath);
-    const ownBackups = readdirSync(backupDir)
+    await copyFile(sessionFilePath, backupPath, constants.COPYFILE_FICLONE);
+    const ownBackups = (await readdir(backupDir))
       .filter((name) => name.startsWith(`${fileName}.backup.`))
       .sort();
     for (const surplus of ownBackups.slice(0, -BACKUPS_PER_SESSION)) {
-      unlinkSync(join(backupDir, surplus));
+      await unlink(join(backupDir, surplus));
     }
     return backupPath;
   } catch {
@@ -630,7 +624,7 @@ export async function repairSDKSessionFile(
       return result;
     }
 
-    result.backupPath = backupSDKSessionFile(sessionFile);
+    result.backupPath = await backupSDKSessionFile(sessionFile);
     if (!result.backupPath) {
       result.errors.push('Failed to create backup - aborting repair');
       return result;
@@ -791,71 +785,149 @@ interface ProviderSwitchHistoryResult {
   backupPath: string | null;
 }
 
+interface HistoryCleaner {
+  cleanLine: (line: string) => string;
+  removed: { thinkingBlocks: number };
+}
+
+const historyUnchanged = (): ProviderSwitchHistoryResult => ({
+  stripped: false,
+  thinkingBlocksRemoved: 0,
+  backupPath: null,
+});
+
+async function* transcriptChunks(source: FileHandle): AsyncGenerator<Buffer> {
+  let rest = Buffer.alloc(0);
+  while (true) {
+    const chunk = Buffer.allocUnsafe(TRANSCRIPT_CHUNK_BYTES);
+    const { bytesRead } = await source.read(chunk, 0, chunk.length, null);
+    const pending = Buffer.concat([rest, chunk.subarray(0, bytesRead)]);
+    const end = bytesRead ? pending.lastIndexOf(0x0a) + 1 : pending.length;
+    if (end) yield pending.subarray(0, end);
+    if (!bytesRead) return;
+    rest = pending.subarray(end);
+  }
+}
+
+async function rewriteTranscriptLines(
+  sessionFile: string,
+  { cleanLine }: HistoryCleaner
+): Promise<{ backupPath: string | null } | null> {
+  const generation = sessionFileRewrites.get(sessionFile) ?? 0;
+  const temporary = `${sessionFile}.${generateUUID()}.tmp`;
+  const source = await open(sessionFile, 'r');
+  let output: FileHandle | null = null;
+  let backupPath: string | null = null;
+  let offset = 0;
+  try {
+    for await (const chunk of transcriptChunks(source)) {
+      const text = chunk.toString('utf8');
+      const rewritten = text.split('\n').map(cleanLine).join('\n');
+      if (!output && rewritten !== text) {
+        backupPath = await backupSDKSessionFile(sessionFile);
+        await copyFile(
+          sessionFile,
+          temporary,
+          constants.COPYFILE_EXCL | constants.COPYFILE_FICLONE
+        );
+        output = await open(temporary, 'a');
+        await output.truncate(offset);
+      }
+      await output?.appendFile(rewritten);
+      offset += chunk.length;
+    }
+    if (!output) return null;
+    if ((sessionFileRewrites.get(sessionFile) ?? 0) !== generation)
+      throw new Error('the transcript was replaced meanwhile');
+    await rename(temporary, sessionFile);
+    invalidateTranscript(sessionFile);
+    return { backupPath };
+  } finally {
+    await source.close();
+    await output?.close();
+    await unlink(temporary).catch(() => {});
+  }
+}
+
 export function rewriteSessionFileForProviderSwitch(
   workspacePath: string,
   sdkSessionId: string,
   previousProvider: string,
   targetProvider: string
-): ProviderSwitchHistoryResult {
-  const result: ProviderSwitchHistoryResult = {
-    stripped: false,
-    thinkingBlocksRemoved: 0,
-    backupPath: null,
-  };
-
-  if (previousProvider === targetProvider) return result;
-
-  try {
-    const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
-
-    if (!existsSync(sessionFile)) {
-      return result;
+): Promise<ProviderSwitchHistoryResult> {
+  const sessionFile = getSDKSessionFilePath(workspacePath, sdkSessionId);
+  if (previousProvider === targetProvider || !existsSync(sessionFile))
+    return Promise.resolve(historyUnchanged());
+  const earlier = providerSwitchRewrites.get(sessionFile);
+  const run = (async () => {
+    await earlier;
+    try {
+      return await cleanTranscript(sessionFile, previousProvider, targetProvider);
+    } catch (error) {
+      logger.warn(`Could not clean ${sessionFile} for ${targetProvider}: ${error}`);
+      return historyUnchanged();
     }
-
-    const content = readFileSync(sessionFile, 'utf-8');
-    const lines = content.split('\n').filter((line) => line.trim());
-
-    let modified = false;
-    const updatedLines = lines.map((line) => {
-      try {
-        const message = JSON.parse(line) as SDKFileMessage;
-
-        if (
-          (message.type === 'assistant' || message.type === 'user') &&
-          Array.isArray(message.message?.content)
-        ) {
-          const original = message.message.content;
-          const filtered = prepareProviderSwitchContent(
-            original,
-            message.type,
-            previousProvider,
-            targetProvider
-          );
-
-          if (
-            filtered.length < original.length ||
-            filtered.some((block, index) => block !== original[index])
-          ) {
-            result.thinkingBlocksRemoved += original.length - filtered.length;
-            message.message.content = filtered;
-            modified = true;
-            return JSON.stringify(message);
-          }
-        }
-      } catch {}
-      return line;
-    });
-
-    if (modified) {
-      result.backupPath = backupSDKSessionFile(sessionFile);
-
-      rewriteSessionFile(sessionFile, `${updatedLines.join('\n')}\n`);
-      result.stripped = true;
-    }
-  } catch {}
-
-  return result;
+  })().finally(() => {
+    if (providerSwitchRewrites.get(sessionFile) === run) providerSwitchRewrites.delete(sessionFile);
+  });
+  providerSwitchRewrites.set(sessionFile, run);
+  return run;
 }
+
+function historyCleaner(previousProvider: string, targetProvider: string): HistoryCleaner {
+  const removed = { thinkingBlocks: 0 };
+  const cleanLine = (line: string) => {
+    if (!line.trim()) return line;
+    try {
+      const message = JSON.parse(line) as SDKFileMessage;
+      const original = message.message?.content;
+      if (
+        !message.message ||
+        !Array.isArray(original) ||
+        (message.type !== 'assistant' && message.type !== 'user')
+      )
+        return line;
+      const filtered = prepareProviderSwitchContent(
+        original,
+        message.type,
+        previousProvider,
+        targetProvider
+      );
+      if (
+        filtered.length === original.length &&
+        filtered.every((block, index) => block === original[index])
+      )
+        return line;
+      removed.thinkingBlocks += original.length - filtered.length;
+      message.message.content = filtered;
+      return JSON.stringify(message);
+    } catch {
+      return line;
+    }
+  };
+  return { cleanLine, removed };
+}
+
+const cleanTranscript = (superpipe({})('provider-switch-history') as PipelineAPI)
+  .input(['sessionFile', 'previousProvider', 'targetProvider'])
+  .pipe(historyCleaner, ['previousProvider', 'targetProvider'], 'cleaner')
+  .pipe(rewriteTranscriptLines, ['sessionFile', 'cleaner'], 'rewritten')
+  .pipe(
+    (
+      rewritten: { backupPath: string | null } | null,
+      { removed }: HistoryCleaner
+    ): ProviderSwitchHistoryResult =>
+      rewritten
+        ? { stripped: true, thinkingBlocksRemoved: removed.thinkingBlocks, ...rewritten }
+        : historyUnchanged(),
+    ['rewritten', 'cleaner'],
+    'history'
+  )
+  .endAsync('history') as (
+  sessionFile: string,
+  previousProvider: string,
+  targetProvider: string
+) => Promise<ProviderSwitchHistoryResult>;
 
 type TranscriptCut = { truncated: boolean; linesRemoved: number; canResume?: boolean };
 
