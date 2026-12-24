@@ -58,7 +58,7 @@ import {
 } from './todo-status.ts';
 import { neoTopicColor } from './topic-color.ts';
 import { neoTopicLabel } from './topic-label.ts';
-import { neoSessionKind } from './work-driver.ts';
+import { neoSessionKind, noteOtherMachine } from './work-driver.ts';
 import { type WorkerActivity, workerActivityLabel } from './worker-activity.ts';
 import { NeoPublicationSession } from './NeoPublicationSession.tsx';
 import { archiveChat } from './archive-chat.ts';
@@ -583,13 +583,25 @@ const TodoRow = memo(function TodoRow({
               cancelText={t('artifact.cancel')}
             />
           )}
-          {todo.link && todo.state !== 'removed' && onOpen && (
-            <NeoSessionOpen
-              kind={neoSessionKind(todo.worker?.adapter, todo.link)}
-              label={t('todo.openTitle', { title: todo.title })}
-              onOpen={() => onOpen(todo.link!, todo.worker?.label ?? todo.title)}
-            />
-          )}
+          {todo.link &&
+            todo.state !== 'removed' &&
+            onOpen &&
+            (todo.worker?.adapter === 'claude-desktop' ? (
+              <NeoPublicationSession
+                session={todo.worker}
+                label={t('todo.openTitle', { title: todo.title })}
+                onOpen={onOpen}
+              />
+            ) : (
+              <NeoSessionOpen
+                kind={neoSessionKind(todo.worker?.adapter, todo.link)}
+                label={t('todo.openTitle', { title: todo.title })}
+                onOpen={() => {
+                  onOpen(todo.link!, todo.worker?.label ?? todo.title);
+                  noteOtherMachine(todo.link!, todo.worker?.daemon);
+                }}
+              />
+            ))}
           {menu.length > 0 && (
             <Dropdown
               position="right"
@@ -818,9 +830,10 @@ export function QuestionBox({
                   aria-label={t('question.openSessionTitle', {
                     name: question.sourceSession.name ?? question.sourceSession.id,
                   })}
-                  onClick={() =>
-                    onOpen(question.sourceSession!.link!, question.sourceSession!.label)
-                  }
+                  onClick={() => {
+                    onOpen(question.sourceSession!.link!, question.sourceSession!.label);
+                    noteOtherMachine(question.sourceSession!.link!, question.sourceSession!.daemon);
+                  }}
                 >
                   <NeoSessionMark
                     kind={neoSessionKind(
@@ -1456,7 +1469,10 @@ export function NeoAskTodos({
               label={t('question.openSessionTitle', {
                 name: focusedFallback.name ?? focusedFallback.id,
               })}
-              onOpen={() => onOpen(focusedFallback.link!, focusedFallback.label)}
+              onOpen={() => {
+                onOpen(focusedFallback.link!, focusedFallback.label);
+                noteOtherMachine(focusedFallback.link!, focusedFallback.daemon);
+              }}
             />
           )}
         </div>

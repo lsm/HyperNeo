@@ -58,6 +58,8 @@ const publicationBundle = await Bun.build({
     name: 'publication-preact',
     setup(builder) {
       builder.onResolve({ filter: /^preact(?:\/.*)?$/ }, ({ path }) => ({ path: webRequire.resolve(path) }));
+      builder.onResolve({ filter: /\?(?:url|raw|worker&url)$/ }, ({ path }) => ({ path, namespace: 'asset' }));
+      builder.onLoad({ filter: /.*/, namespace: 'asset' }, () => ({ contents: 'export default "";', loader: 'js' }));
     },
   }],
 });
@@ -208,8 +210,15 @@ try {
     cardOpeners[card] = await openers.count();
     assert.equal(cardOpeners[card], count, `Open buttons for the ${card} worker fixture`);
     if (card === 'same') {
+      const popupEvent = context.waitForEvent('page');
       await openers.first().click();
-      assert.equal(await matter.locator('body').getAttribute('data-opened'), 'claude://claude.ai/epitaxy/synthetic-worker');
+      const popup = await popupEvent;
+      await matter.waitForFunction(() => typeof Reflect.get(window, 'releaseFollow') === 'function');
+      await matter.evaluate((link) => Reflect.get(window, 'releaseFollow')({ remoteControl: 'on', link }), bridge);
+      await popup.getByText('Confirmed Desktop bridge').waitFor();
+      assert.equal(popup.url(), bridge);
+      assert.equal(await matter.locator('body').getAttribute('data-opened'), null);
+      await popup.close();
     }
   }
   const evidence = {

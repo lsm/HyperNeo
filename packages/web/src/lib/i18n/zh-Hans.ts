@@ -586,6 +586,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'session.remoteControlRefused':
     'Claude Desktop 拒绝为此会话开启远程控制。请在 Claude Desktop 中开启。',
   'session.openExternalFailed': '无法打开会话链接。',
+  'session.onOtherMachine': '这个会话在 {name} 上。这里打不开的话，请到那台机器上打开。',
   'session.loadEarlierFailed': '没能加载更早的消息，再试一次',
   'composer.stop': '停止',
   'session.message': '在这个会话里发消息',

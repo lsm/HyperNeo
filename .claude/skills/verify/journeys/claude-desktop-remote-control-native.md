@@ -113,6 +113,7 @@ records the results in `open.json`. The same journey mounts the production
 publication control with synthetic operation replies. The first click checks
 and opens a confirmed link. A second click with a retained stale source still
 checks, closes the reserved tab on `connecting`, and never follows the stale URL.
-The matter card has one opener when its todo already opens the focused worker.
+The matter card has one opener when its todo already opens the focused worker,
+and clicking it checks Remote Control and opens the confirmed link.
 A todo for the same session ID on a different daemon keeps both openers. A todo
 without a link still leaves the focused worker's checked opener available.
