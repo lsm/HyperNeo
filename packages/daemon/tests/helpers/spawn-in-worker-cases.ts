@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { discoverCredentials } from '../../src/lib/credential-discovery.ts';
 import { spawnInWorker } from '../../src/lib/runtime-spawn/index.ts';
 
 const text = (stream: ReadableStream<Uint8Array> | null) => new Response(stream).text();
@@ -30,6 +34,21 @@ const later = spawnInWorker(['sh', '-c', 'echo "$SPAWN_WORKER_TEST"; pwd'], {
   stdout: 'pipe',
 });
 
+const login = mkdtempSync(join(tmpdir(), 'copied-login-'));
+writeFileSync(
+  join(login, '.credentials.json'),
+  JSON.stringify({ claudeAiOauth: { accessToken: 'copied-login' } })
+);
+for (const name of ['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'])
+  delete process.env[name];
+discoverCredentials(login, { platformName: 'linux' });
+rmSync(login, { recursive: true });
+const readToken = () =>
+  text(spawnInWorker(['sh', '-c', 'echo "[$CLAUDE_CODE_OAUTH_TOKEN]"'], { stdout: 'pipe' }).stdout);
+const copiedLogin = { daemon: process.env.CLAUDE_CODE_OAUTH_TOKEN, child: await readToken() };
+process.env.CLAUDE_CODE_OAUTH_TOKEN = 'set-by-the-user';
+const ownToken = await readToken();
+
 const missing = spawnInWorker(['hyperneo-definitely-missing-binary'], { stdout: 'pipe' });
 const missingOutput = await text(missing.stdout);
 
@@ -53,6 +72,8 @@ console.log(
     both: { stdout, stderr, code, exitCode: both.exitCode, hasPid: (both.pid ?? 0) > 0 },
     largeOutputInOrder: lines.length === 200_000 && lines.every((line, n) => line === `${n + 1}`),
     environmentAndFolder: await text(later.stdout),
+    copiedLogin,
+    ownToken,
     missing: {
       output: missingOutput,
       reason: await missing.exited.catch((error: Error) => error.message),

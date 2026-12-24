@@ -119,6 +119,8 @@ describe('spawnInWorker', () => {
       both: { stdout: 'out\n', stderr: 'err\n', code: 3, exitCode: 3, hasPid: true },
       largeOutputInOrder: true,
       environmentAndFolder: 'set-later\n/\n',
+      copiedLogin: { daemon: 'copied-login', child: '[]\n' },
+      ownToken: '[set-by-the-user]\n',
       killed: { output: null, failed: true },
       cancelledOutputEndsProgram: 0,
       startsOnCaller: 0,
