@@ -1029,6 +1029,43 @@ describe('removeTaskWorktree', () => {
   });
 });
 
+describe('overlapping changes', () => {
+  test('two managers creating the same worktree at once share one', async () => {
+    const taskId = seedTask(db, spaceId, 'task-twice', 11);
+    const [first, second] = await Promise.all([
+      manager.createTaskWorktree(spaceId, taskId, 'Twice', 11),
+      new SpaceWorktreeManager(db).createTaskWorktree(spaceId, taskId, 'Twice', 11),
+    ]);
+    expect(second).toEqual(first);
+    expect(await manager.listWorktrees(spaceId)).toHaveLength(1);
+  });
+
+  test('tasks with the same name in two spaces get their own worktrees', async () => {
+    const otherId = `${spaceId}-other`;
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO spaces (id, workspace_path, name, slug, status, created_at, updated_at)
+       VALUES (?, ?, 'Other', ?, 'active', ?, ?)`
+    ).run(otherId, `${repoDir}/.`, otherId, now, now);
+    const [first, second] = await Promise.all([
+      manager.createTaskWorktree(spaceId, seedTask(db, spaceId, 'same-a', 12), 'Same', 12),
+      manager.createTaskWorktree(otherId, seedTask(db, otherId, 'same-b', 12), 'Same', 12),
+    ]);
+    expect(second.path).not.toBe(first.path);
+    expect(existsSync(first.path) && existsSync(second.path)).toBe(true);
+  });
+
+  test('removing a worktree that is still being created leaves nothing behind', async () => {
+    const taskId = seedTask(db, spaceId, 'task-archived-early', 13);
+    const creating = manager.createTaskWorktree(spaceId, taskId, 'Archived early', 13);
+    const removing = manager.removeTaskWorktree(spaceId, taskId);
+    const { path } = await creating;
+    await removing;
+    expect(existsSync(path)).toBe(false);
+    expect(await manager.getTaskWorktreePath(spaceId, taskId)).toBeNull();
+  });
+});
+
 describe('getTaskWorktreePath', () => {
   test('returns the path for an existing task worktree', async () => {
     const taskId = seedTask(db, spaceId, 'task-path-01', 5);
