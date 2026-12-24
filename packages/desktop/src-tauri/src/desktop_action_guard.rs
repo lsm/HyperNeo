@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{arrow_browses, gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode, Sites},
+    commitment::{addressed, arrow_browses, gate, label, opens, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode, Sites},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -114,79 +114,90 @@ unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
     Some(row)
 }
 
-/// The window's default button, `null` when it has none, or `None` when that could not be read.
 #[cfg(target_os = "macos")]
-unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
+unsafe fn window_element(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<(ax::AXUIElementRef, CFType)> {
     let windows = match window {
         Some(id) => ax::copy_ax_windows_including_or_error(app, pid, id).0,
         None => ax::copy_element_attr(app, "AXFocusedWindow").into_iter().collect(),
     };
     let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
-    let (el, _) = owned
-        .iter()
-        .find(|(el, _)| window.is_none_or(|id| ax::ax_get_window_id(*el) == Some(id)))?;
-    let Some(button) = ax::copy_element_attr(*el, "AXDefaultButton") else {
-        return ax::attr_is_absent(*el, "AXDefaultButton").then_some(Value::Null);
+    owned
+        .into_iter()
+        .find(|(el, _)| window.is_none_or(|id| ax::ax_get_window_id(*el) == Some(id)))
+}
+
+/// The window's default button, `null` when it has none, or `None` when that could not be read.
+#[cfg(target_os = "macos")]
+unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
+    let (el, _owned) = window_element(app, pid, window)?;
+    let Some(button) = ax::copy_element_attr(el, "AXDefaultButton") else {
+        return ax::attr_is_absent(el, "AXDefaultButton").then_some(Value::Null);
     };
     let _owned = take(button);
     named(button)
 }
 
-fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
-    key == Some(Key::Return)
-        && bundle == "com.google.Chrome"
-        && args["window_id"]
-            .as_u64()
-            .is_some_and(|id| id > 0 && id <= u32::MAX as u64)
-        && args["element_token"].is_null()
-        && (args["modifiers"].is_null() || args["modifiers"].as_array().is_some_and(Vec::is_empty))
+/// Browsers whose address field carries no name of its own in a window read, unlike Safari's.
+const BROWSERS: [&str; 2] = ["com.google.Chrome", "org.mozilla.firefox"];
+
+/// Where a browser's address field would be: the frame of the native field that gets this Return.
+/// A point is clicked first, which can move the focus, so it proves nothing about the field.
+fn address_frame(bundle: &Value, args: &Value, field: &Value) -> Option<[f64; 4]> {
+    let plain = args["modifiers"].is_null() || args["modifiers"].as_array().is_some_and(Vec::is_empty);
+    if !BROWSERS.iter().any(|browser| bundle == browser)
+        || !plain
+        || !args["x"].is_null()
+        || !args["y"].is_null()
+        || field["in_web_content"] == true
+    {
+        return None;
+    }
+    let side = |key: &str| field["frame"][key].as_f64();
+    Some([side("x")?, side("y")?, side("w")?, side("h")?])
 }
 
+/// The text fields in a window's own toolbars. A page can draw a toolbar too, so only plain groups
+/// lead to one: a web area, a sheet or a popover is never entered.
 #[cfg(any(test, target_os = "macos"))]
-fn chrome_address(
-    parents: impl Iterator<Item = impl AsRef<str>>,
-    value: impl FnOnce() -> Option<String>,
-) -> bool {
-    // Web content can also expose a toolbar. Prove the entire path to the
-    // window before reading the field, without relying on a localized label.
-    let mut toolbar = false;
-    for role in parents.take(16) {
-        match role.as_ref() {
-            "AXGroup" => {}
-            "AXToolbar" => toolbar = true,
-            "AXWindow" if toolbar => {
-                return value().is_some_and(|text| {
-                    text.split_once("://").is_some_and(|(scheme, rest)| {
-                        matches!(scheme, "https" | "http")
-                            && !rest.is_empty()
-                            && !rest.starts_with(['/', '?', '#'])
-                            && !rest.contains(char::is_whitespace)
-                    })
-                });
+fn toolbar_fields<N>(window: N, role: impl Fn(&N) -> Option<String>, children: impl Fn(&N) -> Vec<N>) -> Vec<N> {
+    let mut fields = Vec::new();
+    let mut open: Vec<_> = children(&window).into_iter().map(|node| (node, false)).collect();
+    for _ in 0..400 {
+        let Some((node, toolbar)) = open.pop() else { break };
+        match role(&node).as_deref() {
+            Some("AXTextField" | "AXComboBox") if toolbar => fields.push(node),
+            Some(group @ ("AXGroup" | "AXToolbar")) => {
+                let toolbar = toolbar || group == "AXToolbar";
+                open.extend(children(&node).into_iter().map(|node| (node, toolbar)));
             }
-            _ => return false,
+            _ => {}
         }
     }
-    false
+    fields
 }
 
 #[cfg(target_os = "macos")]
-unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
-    let focus = node;
-    let mut owned = Vec::new();
-    let parents = std::iter::from_fn(|| {
-        node = ax::copy_element_attr(node, "AXParent")?;
-        owned.push(take(node));
-        ax::copy_string_attr(node, "AXRole")
-    });
-    chrome_address(parents, || ax::copy_string_attr(focus, "AXValue"))
+unsafe fn address_field(app: ax::AXUIElementRef, pid: i32, window: u32, frame: [f64; 4]) -> bool {
+    let Some(window) = window_element(app, pid, Some(window)) else {
+        return false;
+    };
+    let children = |(node, _): &(ax::AXUIElementRef, CFType)| {
+        ax::copy_children(*node).into_iter().map(|el| (el, take(el))).collect()
+    };
+    toolbar_fields(window, |(node, _)| ax::copy_string_attr(*node, "AXRole"), children)
+        .iter()
+        .any(|(node, _)| {
+            ax::copy_string_attr(*node, "AXSubrole").as_deref() != Some("AXSecureTextField")
+                && ax::element_screen_rect(*node)
+                    .is_some_and(|rect| rect.iter().zip(frame).all(|(a, b)| (a - b).abs() < 1.0))
+        })
 }
 
 /// What macOS itself reports for an input: the default button Return may press, the element under
-/// a point, and whether Chrome's address field has focus. `None` when the app, the default button
-/// or the element under the point could not be read.
+/// a point, and whether the field with this frame is a browser's address field. `None` when the
+/// app, the default button or the element under the point could not be read.
 #[cfg(target_os = "macos")]
-fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Option<Value> {
+fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, field: Option<[f64; 4]>) -> Option<Value> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
         let default = &args["fixture_key"]["default"];
@@ -207,14 +218,7 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
             })
         };
         let default = if returns { default_button(app, pid, window)? } else { Value::Null };
-        let focus = navigation.then(|| ax::copy_element_attr(app, "AXFocusedUIElement")).flatten();
-        let address = focus.is_some_and(|focus| {
-            let _owned = take(focus);
-            ours(focus)
-                && ax::copy_string_attr(focus, "AXRole").as_deref() == Some("AXTextField")
-                && ax::copy_string_attr(focus, "AXSubrole").as_deref() != Some("AXSecureTextField")
-                && omnibox(focus)
-        });
+        let address = field.zip(window).is_some_and(|(frame, id)| address_field(app, pid, id, frame));
         let found = screen_point(args, window, frame)
             .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y));
         let mut hit = Value::Null;
@@ -607,7 +611,7 @@ pub(super) async fn commitment(
     let Some(tree) = tree else {
         channel.payment_shown = true;
         let card = gate(&Input::Press(&none), effect, mode, true, None);
-        return Ok(Some(Judged { card, label: String::new(), read: false, default: false, aim: None }));
+        return Ok(Some(Judged { card, label: String::new(), read: false, default: false, aim: None, opens: false }));
     };
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
@@ -640,14 +644,21 @@ pub(super) async fn commitment(
     let mut system = json!({});
     if let Some(pid) = pid.filter(|_| returns || (pointed && pressed.is_none())) {
         let args = args.clone();
-        let navigation = chrome_return(bundle, &args, key);
-        let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns, navigation));
+        let field = found.filter(|_| returns).and_then(|field| address_frame(bundle, &args, field));
+        let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns, field));
         system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().ok_or("target_unverified")?;
     }
     let mut target = found.cloned().unwrap_or(json!({}));
-    if system["address"] == true {
+    let value = target["value"].as_str().unwrap_or("").to_owned();
+    if system["address"] == true && opens(&value) {
         target["automation_id"] = json!(super::commitment::ADDRESS);
     }
+    let line = text.and_then(|text| text.strip_suffix("\r\n").or_else(|| text.strip_suffix(LINE_BREAKS)));
+    let opens = args["x"].is_null()
+        && args["y"].is_null()
+        && addressed(&target)
+        && opens(&value)
+        && line.is_some_and(|line| !line.trim().is_empty() && opens(line));
     let judge = |input: &Input| gate(input, effect, mode, seen, Some(&tree));
     let default = Some(&system["default"]).filter(|row| row.is_object());
     let hit = Some(&system["hit"]).filter(|row| row.is_object());
@@ -656,13 +667,13 @@ pub(super) async fn commitment(
         (_, true) => Input::Return { field: &target, default },
         _ => Input::Press(&target),
     };
-    let unresolved = found.is_none() && system["address"] != true && ((pointed && hit.is_none()) || ((returns || key.is_some()) && !token));
+    let unresolved = found.is_none() && ((pointed && hit.is_none()) || ((returns || key.is_some()) && !token));
     let paid = seen || payment_method_shown(&tree);
     let card = judge(&input)
         .max(hit.and_then(|row| judge(&Input::Press(row))))
         .max(unresolved.then_some(if paid { Card::Unclear } else { Card::Step }));
     let default = default.is_some_and(|row| judge(&Input::Press(row)).is_some());
-    Ok(Some(Judged { card, label: label(&target), read: true, default, aim }))
+    Ok(Some(Judged { card, label: label(&target), read: true, default, aim, opens }))
 }
 
 /// Whole task: refuse a click, drag, key or typed text that fills in or submits a page on a site
@@ -804,10 +815,12 @@ pub(super) async fn preflight(
     args: &Value,
     by: Instant,
     grant: Option<&Grant>,
+    opens: bool,
 ) -> Result<bool, &'static str> {
     let key = activation_key(tool, args);
     let pointer = matches!(tool, "click" | "double_click" | "right_click");
     if tool == "type_text"
+        && !opens
         && args["text"]
             .as_str()
             .is_some_and(|text| text.contains(LINE_BREAKS))
@@ -850,34 +863,20 @@ mod peer_tests {
     use super::*;
 
     #[test]
-    fn chrome_return_requires_a_native_toolbar_and_a_web_address() {
-        let native = ["AXGroup", "AXToolbar", "AXGroup", "AXWindow"];
-        let url = "https://example.com/path?q=test";
-        let accepts = |parents: &[&str], value: &str| {
-            chrome_address(parents.iter().copied(), || Some(value.to_owned()))
+    fn only_a_field_in_the_windows_own_toolbar_is_the_address_field() {
+        let found = |window: Value| {
+            let role = |node: &Value| node[0].as_str().map(str::to_owned);
+            let children = |node: &Value| node[1].as_array().cloned().unwrap_or_default();
+            toolbar_fields(window, role, children).len()
         };
-        assert!(accepts(&native, url));
-        assert!(accepts(&native, "http://example.com"));
-        for value in [
-            "",
-            "send a message",
-            "javascript:void(0)",
-            "file:///tmp",
-            "https://",
-        ] {
-            assert!(!accepts(&native, value));
+        let toolbar = |field: &str| json!(["AXToolbar", [["AXButton"], ["AXGroup", [[field]]]]]);
+        assert_eq!(found(json!(["AXWindow", [["AXGroup", [["AXGroup", [toolbar("AXTextField")]]]]]])), 1);
+        assert_eq!(found(json!(["AXWindow", [["AXGroup", [["AXToolbar", [["AXTabGroup"]]], toolbar("AXComboBox")]]]])), 1);
+        for around in ["AXWebArea", "AXScrollArea", "AXSheet", "AXPopover", "AXWindow"] {
+            assert_eq!(found(json!(["AXWindow", [["AXGroup", [[around, [toolbar("AXTextField")]]]]]])), 0, "{around}");
         }
-        for parents in [
-            &["AXToolbar", "AXWebArea", "AXWindow"][..],
-            &["AXToolbar", "AXSheet", "AXWindow"],
-            &["AXToolbar", "AXPopover", "AXWindow"],
-            &["AXGroup", "AXWindow"],
-            &["AXToolbar"],
-        ] {
-            assert!(!chrome_address(parents.iter().copied(), || panic!(
-                "read outside toolbar"
-            )));
-        }
+        assert_eq!(found(json!(["AXWindow", [["AXGroup", [["AXTextField"]]]]])), 0);
+        assert_eq!(found(json!(["AXWindow", [["AXToolbar", [["AXWebArea", [["AXTextField"]]]]]]])), 0);
     }
 
     #[test]
@@ -923,21 +922,25 @@ mod peer_tests {
     }
 
     #[test]
-    fn only_plain_return_on_the_focused_chrome_field_is_navigation() {
-        let accepts = |bundle: &Value, args: &Value| {
-            chrome_return(bundle, args, activation_key("press_key", args))
-        };
-        let chrome = json!("com.google.Chrome");
-        let args = json!({"key":"Return","window_id":42});
-        assert!(accepts(&chrome, &args));
-        assert!(!accepts(&json!("other.app"), &args));
-        for args in [
-            json!({"key":"Return"}),
-            json!({"key":"Space","window_id":42}),
-            json!({"key":"Return","window_id":42,"modifiers":["cmd"]}),
-            json!({"key":"Return","window_id":42,"element_token":"s00000001:4"}),
-        ] {
-            assert!(!accepts(&chrome, &args));
+    fn a_plain_return_in_a_browsers_own_field_asks_for_the_address_field() {
+        let field = json!({"role": "AXTextField", "frame": {"x": 158, "y": 51, "w": 972, "h": 24}});
+        let asks = |app: &str, args: Value, field: &Value| address_frame(&json!(app), &args, field);
+        for app in ["com.google.Chrome", "org.mozilla.firefox"] {
+            for args in [
+                json!({"key": "Return"}),
+                json!({"key": "Return", "element_token": "s00000001:4", "modifiers": []}),
+                json!({"text": "example.com\n", "element_token": "s00000001:4"}),
+            ] {
+                assert_eq!(asks(app, args, &field), Some([158., 51., 972., 24.]));
+            }
         }
+        let chrome = "com.google.Chrome";
+        assert_eq!(asks("other.app", json!({"key": "Return"}), &field), None);
+        assert_eq!(asks(chrome, json!({"key": "Return", "modifiers": ["cmd"]}), &field), None);
+        assert_eq!(asks(chrome, json!({"key": "Return", "x": 400, "y": 300}), &field), None);
+        assert_eq!(asks(chrome, json!({"key": "Return"}), &json!({})), None);
+        let mut page = field.clone();
+        page["in_web_content"] = json!(true);
+        assert_eq!(asks(chrome, json!({"key": "Return"}), &page), None);
     }
 }

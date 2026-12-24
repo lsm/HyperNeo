@@ -1325,7 +1325,7 @@ impl Drivers {
                     let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
                     let sites = request.sites(&bundle);
                     let sites = sites.as_ref();
-                    let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
+                    let (mut step_needed, mut default_needs_card, mut aim, mut opens) = (false, false, None, false);
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
@@ -1333,6 +1333,7 @@ impl Drivers {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
                                 default_needs_card = judged.default;
+                                opens = judged.opens;
                                 match commitment::admit(&judged, request.card_kind) {
                                     Ok(step) => (step_needed, aim) = (step, judged.aim),
                                     Err(reason) => {
@@ -1368,7 +1369,7 @@ impl Drivers {
                         });
                         let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope && !default_needs_card);
                         match action_guard::preflight(
-                            &mut active.channel, tool, args, deadline.min(Instant::now() + limit), grant,
+                            &mut active.channel, tool, args, deadline.min(Instant::now() + limit), grant, opens,
                         ).await {
                             Ok(granted) => used_step = granted,
                             Err(reason) => {
@@ -1525,6 +1526,7 @@ impl Drivers {
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
                                 let judged = action_guard::commitment(&mut active.channel, &bundle, tool, arguments, effect, mode, seen, frame, false, by).await?;
+                                let opens = judged.as_ref().is_some_and(|judged| judged.opens);
                                 if let Some(judged) = judged {
                                     let step = commitment::admit(&judged, request.card_kind)?;
                                     if (step && !used_step) || (used_step && judged.default) {
@@ -1547,7 +1549,7 @@ impl Drivers {
                                 }
                                 let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
                                 let granted = action_guard::preflight(
-                                    &mut active.channel, tool, arguments, by, grant,
+                                    &mut active.channel, tool, arguments, by, grant, opens,
                                 ).await?;
                                 if used_step && !granted {
                                     return Err("action_needs_card");
@@ -2324,7 +2326,7 @@ for index, line in enumerate(sys.stdin):
         let views = BTreeMap::new();
         let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
         assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, by).await, Err("stale_revision"));
-        assert_eq!(action_guard::preflight(&mut worker, "type_text", &json!({"text":"send\n"}), by, None).await, Err("action_needs_card"));
+        assert_eq!(action_guard::preflight(&mut worker, "type_text", &json!({"text":"send\n"}), by, None, false).await, Err("action_needs_card"));
         worker.close().await.unwrap();
         assert!(!worker.running());
     }

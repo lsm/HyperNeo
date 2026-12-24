@@ -197,10 +197,24 @@ fn contact(label: &str) -> bool {
     })
 }
 
+/// The browser's own address field, by the name Safari gives it.
+pub(super) fn addressed(row: &Value) -> bool {
+    row["automation_id"] == ADDRESS && row["in_web_content"] != true
+}
+
+/// Text that Return in an address field only opens or searches for. Any other scheme may do more:
+/// `javascript:` runs in the page and can press its buttons.
+pub(super) fn opens(text: &str) -> bool {
+    let text = text.trim_start();
+    !text.contains(char::is_control)
+        && text.split_once(':').is_none_or(|(head, _)| {
+            ["http", "https", "about", "localhost"].iter().any(|name| head.eq_ignore_ascii_case(name))
+                || head.contains(['.', '/', '?', ' '])
+        })
+}
+
 fn text_entry(row: &Value) -> bool {
-    has(row, FIELDS)
-        && row["subrole"] != "AXSearchField"
-        && !(row["automation_id"] == ADDRESS && row["in_web_content"] != true)
+    has(row, FIELDS) && row["subrole"] != "AXSearchField" && !addressed(row)
 }
 
 fn rows(read: &Value) -> Vec<&Value> {
@@ -438,6 +452,8 @@ pub(super) struct Judged {
     pub default: bool,
     /// How the host sends a click at a point, chosen from the read that was judged.
     pub aim: Option<super::aim::Aim>,
+    /// The typed text ends in a line break that only opens it in the browser's address field.
+    pub opens: bool,
 }
 
 /// Whether a judged input may go: `Ok(true)` when only a step grant can still cover it. An
@@ -833,6 +849,18 @@ mod tests {
     }
 
     #[test]
+    fn an_address_field_opens_addresses_and_searches_but_runs_no_script() {
+        for text in ["", "https://example.com/a?b=c:d", "HTTP://127.0.0.1:80/", "example.com", "127.0.0.1:8080/start",
+            "localhost:3000", "example.com/?next=a:b", "opening hours: museum", "about:blank"] {
+            assert!(opens(text), "{text}");
+        }
+        for text in ["javascript:pay()", " JavaScript:1", "java\tscript:pay()", "data:text/html,x", ":pay()",
+            "file:///tmp", "a\nb"] {
+            assert!(!opens(text), "{text}");
+        }
+    }
+
+    #[test]
     fn return_in_a_text_field_asks_by_mode_and_judges_the_default_button() {
         let text = field("Name");
         let search = json!({"role":"AXTextField","subrole":"AXSearchField","in_web_content":true});
@@ -1135,7 +1163,7 @@ mod tests {
 
     #[test]
     fn an_input_goes_only_when_its_card_covers_what_the_gate_names() {
-        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read, default: false, aim: None };
+        let judged = |card: Option<Card>, read: bool| Judged { card, label: String::new(), read, default: false, aim: None, opens: false };
         let card = "action_needs_card";
         assert_eq!(admit(&judged(None, true), None), Ok(false));
         assert_eq!(admit(&judged(Some(Card::Step), true), None), Ok(true));

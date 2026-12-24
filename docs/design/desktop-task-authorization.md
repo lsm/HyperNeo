@@ -121,7 +121,8 @@ kind.
 4. **A payment method has appeared.** Then a button with confirm, submit, book, complete, final,
    reserve, checkout or subscribe in its label, any button on a payment page except a page helper,
    Return in a text field, and typing a one-time code on a payment page need an `unclear` card,
-   in both modes, because the worker stated `continue`. Return in a search field does not. Choosing a saved card
+   in both modes, because the worker stated `continue`. Return in a search field does not, and
+   neither does Return in the browser's own address field when it opens an address or a search. Choosing a saved card
    or filling a field is not a button press, and neither are the browser's own controls.
 5. **Anything else** needs no card in Whole task. In Step by step, before a payment method has
    appeared, a button with one of rule 4's words in its label, such as a bare "Confirm", "Submit"
