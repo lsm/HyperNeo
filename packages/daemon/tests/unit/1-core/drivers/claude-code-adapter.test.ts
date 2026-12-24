@@ -14,8 +14,8 @@ import { join } from 'node:path';
 import {
   buildClaudeCodeGroups,
   createClaudeCodeAdapter,
-  shareInFlight,
 } from '../../../../src/lib/drivers/claude-code-adapter';
+import { shareInFlight } from '../../../../src/lib/drivers/share-in-flight';
 import { buildClaudeDesktopGroups } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import type { WorkChatMatch } from '../../../../src/storage/work-chat-search';
 
@@ -79,6 +79,35 @@ describe('buildClaudeCodeGroups', () => {
         'laptop'
       )
     ).toEqual([]);
+  });
+
+  test('lists a folder once at its newest session that no other app owns', () => {
+    const groups = buildClaudeCodeGroups(
+      [],
+      new Set(['desk-1']),
+      { includeClosed: false, limit: 20 },
+      'laptop',
+      [
+        { sessionId: 'desk-1', folder: '/work/heron', at: 40 },
+        { sessionId: 'cli-1', folder: '/work/heron', at: 10 },
+        { sessionId: 'cli-2', folder: '/work/heron', at: 30 },
+        { sessionId: 'desk-1', folder: '/work/desktop-only', at: 50 },
+        { sessionId: 'cli-3', folder: '/tmp/heron', at: 60, temp: true },
+        { sessionId: 'cli-4', folder: '/work/crane', at: 20 },
+        { sessionId: 'own-1', folder: '/work/owned', at: 70 },
+      ],
+      new Set(['own-1'])
+    );
+    expect(
+      groups.map(({ place, lastActivityAt, workspaces }) => [
+        place.folder,
+        lastActivityAt,
+        workspaces?.length,
+      ])
+    ).toEqual([
+      ['/work/heron', 30, 1],
+      ['/work/crane', 20, 1],
+    ]);
   });
 });
 

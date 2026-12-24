@@ -2,6 +2,7 @@ import { readClaudeSenderMode } from './claude-receiver-mode.ts';
 import { requireClaudeCliOwner } from './claude-session-owner.ts';
 import { reject } from './work-operations.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
+import { shareInFlight } from './share-in-flight.ts';
 import { claudeCliWorkStatus, readClaudeCliStatus } from './claude-cli-status.ts';
 import type { ClaudeDesktopRecord, ClaudeLiveSession } from './claude-desktop-adapter.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -65,6 +66,7 @@ interface ClaudeFolder {
   sessionId: string;
   folder: string;
   at: number;
+  temp?: boolean;
 }
 
 type FolderCache = Map<string, { at: number; record: ClaudeFolder | null }>;
@@ -77,7 +79,9 @@ async function readClaudeFolder(
     const folder =
       claudeTranscriptCwd(await readFeedPrefix(path, CWD_PREFIX_BYTES)) ||
       claudeTranscriptCwd(await readFeedPrefix(path));
-    return folder ? { sessionId: basename(path, '.jsonl'), folder, at } : null;
+    return folder
+      ? { sessionId: basename(path, '.jsonl'), folder, at, temp: isTempCwd(folder) }
+      : null;
   } catch {
     return undefined;
   }
@@ -105,16 +109,6 @@ export async function readClaudeCodeFolders(
   });
 }
 
-export function shareInFlight<T>(run: () => Promise<T>): () => Promise<T> {
-  let running: Promise<T> | null = null;
-  return () => {
-    running ??= run().finally(() => {
-      running = null;
-    });
-    return running;
-  };
-}
-
 function sessionTitle(chat: WorkChatMatch): string {
   const text = (chat.snippets.find((snippet) => snippet.role === 'user') ?? chat.snippets[0])?.text;
   const flat = (text ?? '').replace(/\s+/g, ' ').trim();
@@ -131,14 +125,18 @@ export function buildClaudeCodeGroups(
   folders: readonly ClaudeFolder[] = [],
   owned: ReadonlySet<string> = new Set()
 ): PlaceGroup[] {
-  const bySession = new Map(folders.map((record) => [record.sessionId, record]));
-  const excluded = new Set([
-    ...desktop,
-    ...owned,
-    ...folders.filter((record) => isTempCwd(record.folder)).map((record) => record.sessionId),
-  ]);
+  const bySession = new Map(
+    chats.length ? folders.map((record) => [record.sessionId, record]) : []
+  );
+  const elsewhere = (id: string) => desktop.has(id) || owned.has(id);
   const work: WorkSummary[] = chats
-    .filter((chat) => chat.kind === 'claude' && chat.sessionId && !excluded.has(chat.sessionId))
+    .filter(
+      (chat) =>
+        chat.kind === 'claude' &&
+        chat.sessionId &&
+        !elsewhere(chat.sessionId) &&
+        !bySession.get(chat.sessionId)?.temp
+    )
     .filter((chat) => !query.folder || bySession.get(chat.sessionId ?? '')?.folder === query.folder)
     .slice(0, SESSIONS_PER_PLACE)
     .map((chat) =>
@@ -165,10 +163,15 @@ export function buildClaudeCodeGroups(
     adapters: ['claude-code'],
     work: [item],
   }));
+  const text = query.text?.toLowerCase();
+  const newest = new Map<string, ClaudeFolder>();
   for (const record of folders) {
-    if (excluded.has(record.sessionId) || (query.folder && record.folder !== query.folder))
-      continue;
-    if (query.text && !record.folder.toLowerCase().includes(query.text.toLowerCase())) continue;
+    if (record.temp || (query.folder && record.folder !== query.folder)) continue;
+    if ((newest.get(record.folder)?.at ?? -1) >= record.at || elsewhere(record.sessionId)) continue;
+    newest.set(record.folder, record);
+  }
+  for (const record of newest.values()) {
+    if (text && !record.folder.toLowerCase().includes(text)) continue;
     groups.push({
       place: { machine, folder: record.folder, name: basename(record.folder) },
       lastActivityAt: record.at,

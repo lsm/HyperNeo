@@ -68,6 +68,7 @@ import { REMOTE_CONTROL_ON } from './types.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { reject } from './work-operations.ts';
+import { shareInFlight } from './share-in-flight.ts';
 import {
   boundExchange,
   exchangeEntry,
@@ -495,10 +496,10 @@ export function buildClaudeDesktopGroups(
 export function loadClaudeDesktopRecords(
   deps: ClaudeDesktopAdapterDeps,
   cache: ClaudeRecordCache,
-  query?: FindQuery
+  strict?: boolean
 ): Promise<ClaudeDesktopRecord[]> {
   return runLagPhase('scanner:claude_desktop', () =>
-    readClaudeDesktopRecords(deps.sessionsDir, cache, query?.strict)
+    readClaudeDesktopRecords(deps.sessionsDir, cache, strict)
   );
 }
 
@@ -590,17 +591,19 @@ export function sharedLiveSessions(spawn: SpawnFn): LiveSessionReaders {
   return shared;
 }
 
+type LoadRecords = (query: FindQuery) => Promise<ClaudeDesktopRecord[]>;
+
 const runClaudeDesktopFind = (superpipe({})('claude-desktop-find-work') as PipelineAPI)
-  .input(['query', 'deps', 'cache', 'chats'])
+  .input(['query', 'deps', 'load', 'chats'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
-  .pipe(loadClaudeDesktopRecords, ['deps', 'cache', 'query'], 'records')
+  .pipe((load: LoadRecords, query: FindQuery) => load(query), ['load', 'query'], 'records')
   .pipe(loadLiveClaudeSessions, ['deps', 'records'], 'liveSessions')
   .pipe(matchClaudeSessions, 'chats', 'matched')
   .pipe(buildClaudeDesktopGroups, ['records', 'liveSessions', 'query', 'deps', 'matched'], 'groups')
   .endAsync('groups') as (
   query: FindQuery,
   deps: ClaudeDesktopAdapterDeps,
-  cache: ClaudeRecordCache,
+  load: LoadRecords,
   chats: readonly WorkChatMatch[]
 ) => Promise<PlaceGroup[]>;
 
@@ -2229,6 +2232,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
     ...deps,
     liveSessions: deps.liveSessionsListed ?? deps.liveSessions,
   };
+  const listed = shareInFlight(() => loadClaudeDesktopRecords(reused, cache));
   return {
     id: 'claude-desktop',
     identity: { fixedProvider: 'anthropic', configurable: false },
@@ -2294,7 +2298,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
       runClaudeDesktopFind(
         query,
         reused,
-        cache,
+        ({ strict }) => (strict ? loadClaudeDesktopRecords(reused, cache, strict) : listed()),
         query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : []
       ),
     sessions: async () => {
