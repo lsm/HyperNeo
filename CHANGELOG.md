@@ -4,6 +4,32 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.76.0] - 2026-12-24
+
+### Remote access
+- Phones pair, connect and get reply notices over Relay v1, and the public relay is the default, so no address or client ID has to be set (#14514, #14519).
+- `hyperneo remote login` registers the computer as part of signing in (#14535).
+- A phone keeps its Relay session when one request has no answer (#14540).
+- A phone that asks a computer without Relay for access is told so (#14529).
+- Relay connection changes are kept in the production log (#14547).
+
+### Goals
+- A matter can hold a result to reach and keeps working toward it, one step at a time. Each step is chosen in its own fresh Neo session, with the results of the earlier steps (#14516, #14524, #14538, #14555).
+- The Goals tab lists these matters, and a goal with a stuck step shows in the Inbox (#14526, #14557, #14561).
+- The previous goal system is removed (#14536, #14545, #14549).
+
+### Scheduled
+- Reminders and scheduled tasks are created in one step. To change one, end it and create a new one (#14528).
+- A worker can make its own todo wait for a set time (#14553).
+- Schedules that message a conversation and worker self-wake schedules are removed; `hyperneo wake` is gone (#14559, #14568).
+- Reminders are delivered at every due time, and schedules whose target is gone now end (#14532, #14542).
+
+### Neo, desktop and fixes
+- Neo says a short line before working when you are listening (#14548).
+- A worker's stated effect reaches the desktop host, and control labels stay out of the desktop call audit (#14571, #14570).
+- A worker's own changes no longer make its revision look stale (#14576).
+- Log evidence writes no longer freeze task creation (#14522).
+
 ## [0.75.0] - 2026-12-23
 
 ### Desktop
