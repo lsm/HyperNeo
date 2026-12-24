@@ -14,9 +14,6 @@ import type { UpgradeIdentity } from '../pairing/upgrade-auth.ts';
 const DOOR_OPERATIONS = new Set([
   'message.send',
   'neo.question.get',
-  'schedule.self.create',
-  'schedule.self.list',
-  'schedule.self.delete',
   'system.build',
   'system.codex.setup',
   'system.restart.reserve',

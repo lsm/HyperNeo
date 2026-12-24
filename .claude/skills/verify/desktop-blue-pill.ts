@@ -55,7 +55,7 @@ const originalTaskTokens = earlyGate ? 30_000 : mode === 'notice' ? 141_000 : 15
 const probe = 'BLUE_PILL_PROBE_ABOVE_GATE';
 const compactTrigger = 'BLUE_PILL_COMPACTION_TRIGGER';
 const afterCompact = 'BLUE_PILL_PROBE_AFTER_COMPACTION';
-const listSchedules = 'mcp__desktop__schedule_self_list';
+const listWindows = 'mcp__desktop__list_windows';
 const thresholdResults: string[] = [];
 const followUp = 'BLUE_PILL_QUEUED_FOLLOW_UP';
 const dispatchCommitted = Promise.withResolvers<void>();
@@ -109,10 +109,10 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
         } else if (gatedMissing && content.includes('The dispatched brief could not be identified')) {
           toolResult = content;
           await finishOldTurn.promise;
-          plan = { tool: listSchedules, input: {} };
+          plan = { tool: listWindows, input: {} };
         }
       } else if (last.includes(notice) || last.includes(probe) || last.includes(followUp) || last.includes(compactTrigger) || last.includes(afterCompact)) {
-        plan = { tool: listSchedules, input: {} };
+        plan = { tool: listWindows, input: {} };
         if (compactGate && last.includes(compactTrigger)) inputTokens = 190_000;
       } else if (last.includes(task) && !last.includes(heading)) {
         await dispatchCommitted.promise;
@@ -145,7 +145,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
   ].join(''), { headers: { 'content-type': 'text/event-stream' } });
 } });
 
-const host = createServer((socket) => socket.end('{"ok":false,"error":"desktop_busy"}\n'));
+const host = createServer((socket) => socket.end('{"ok":false,"error":"Desktop worker is stopped"}\n'));
 function connectDaemon() {
   assert(![8399, 8499].includes(app.server.port));
   const hub = new MessageHub({ defaultSessionId: 'global' });
@@ -257,8 +257,8 @@ try {
       await until('the delayed notice in the SDK model request', () =>
         modelLog.find(({ last }) => last.includes(notice))
       );
-      const allowed = await until('allowed schedule list after notice', () => thresholdResults[0]);
-      assert.match(allowed, /schedules/);
+      const allowed = await until('allowed tool call after notice', () => thresholdResults[0]);
+      assert(!allowed.includes(denial) && /desktop|worker/i.test(allowed), allowed);
     } else {
       evidence.gateUsage = await until('reported gate-level usage', () =>
         sample(({ totalUsed, totalCapacity, sdkAutoCompactThreshold }) =>
@@ -289,8 +289,8 @@ try {
       sessionId: worker.id, content: afterCompact, deliveryMode: 'defer',
     });
     assert(next.messageId);
-    const allowed = await until('schedule tool after SDK compaction', () => postCompactionResult);
-    assert.match(allowed, /schedules/);
+    const allowed = await until('allowed tool after SDK compaction', () => postCompactionResult);
+    assert(!allowed.includes(denial) && /desktop|worker/i.test(allowed), allowed);
     assert.equal(app.db.getSession(worker.id)?.sdkSessionId, oldSdkId);
     console.log('desktop-blue-pill PASS mode=compact-gate compact=1 allowed=1 same_sdk=1');
   } else {
@@ -352,10 +352,10 @@ try {
       assert.equal(app.db.getSession(worker.id)?.metadata.pendingHandoff, undefined);
       assert(!modelLog.some(({ last }) => last.includes(heading)));
       if (gatedMissing) {
-        const allowed = await until('schedule tool after refused handoff', () => thresholdResults[2]);
-        assert.match(allowed, /schedules/);
-        const allowedOnFollowUp = await until('schedule tool on follow-up', () => thresholdResults[3]);
-        assert.match(allowedOnFollowUp, /schedules/);
+        const allowed = await until('allowed tool after refused handoff', () => thresholdResults[2]);
+        assert(!allowed.includes(denial) && /desktop|worker/i.test(allowed), allowed);
+        const allowedOnFollowUp = await until('allowed tool on follow-up', () => thresholdResults[3]);
+        assert(!allowedOnFollowUp.includes(denial) && /desktop|worker/i.test(allowedOnFollowUp), allowedOnFollowUp);
       }
       console.log(`desktop-blue-pill PASS mode=${mode} refusal=1 resume=0 same_sdk=1`);
     } else {
@@ -380,8 +380,8 @@ try {
       const queued = await until('queued work delivered after resume', () => modelLog.find(({ last }) => last.includes(followUp)));
       assert(modelLog.indexOf(queued) > modelLog.indexOf(resumed));
       if (thresholdMode) {
-        const allowedAgain = await until('allowed schedule list in the fresh context', () => thresholdResults[2]);
-        assert.match(allowedAgain, /schedules/);
+        const allowedAgain = await until('allowed tool call in the fresh context', () => thresholdResults[2]);
+        assert(!allowedAgain.includes(denial) && /desktop|worker/i.test(allowedAgain), allowedAgain);
         const notices = modelLog.filter(({ last }) => last.includes(notice)).length;
         assert.equal(notices, mode === 'notice' ? 1 : 0);
         assert(!compacted.has(worker.id), 'desktop worker compacted during the threshold journey');

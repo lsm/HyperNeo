@@ -78,7 +78,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const endUndelivered = async (job: Job, schedule: SessionSchedule) => {
     const told =
       !deps.tellNeo ||
-      !['reminder', 'self_wake'].includes(schedule.sourceKind) ||
+      schedule.sourceKind !== 'reminder' ||
       (await deps
         .tellNeo(`schedule-ended:${schedule.id}`, undeliveredNotice(schedule))
         .catch(() => false));

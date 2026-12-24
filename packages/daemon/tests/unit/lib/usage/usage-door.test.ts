@@ -18,11 +18,7 @@ test('message.send still cannot name a different sender', () => {
   expect((plan as { value: { input: object } }).value.input).not.toHaveProperty('from');
 });
 
-test('a Codex worker reaches its own self-wake operations through the door', () => {
-  for (const name of ['schedule.self.create', 'schedule.self.list', 'schedule.self.delete'])
-    expect(
-      planSessionDoorCall({ sender: 'codex-desktop:thread-1', name, input: {} })
-    ).toMatchObject({ value: { name, caller: { sessionId: 'codex-desktop:thread-1' } } });
+test('a Codex worker cannot schedule messages through the door', () => {
   expect(
     planSessionDoorCall({ sender: 'codex-desktop:thread-1', name: 'schedule.session.create' })
   ).toMatchObject({ reason: expect.stringMatching(/^not_allowed/) });

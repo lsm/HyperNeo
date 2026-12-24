@@ -74,15 +74,7 @@ export class SessionScheduler {
     this.registerSource({
       kind: 'reminder',
       label: (_id, note) => note,
-      facts: (id) =>
-        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'reminder', id),
-    });
-    this.registerSource({
-      kind: 'self_wake',
-      label: (_id, note) => note,
-      dailyRunLimit: () => 1500,
-      facts: (id) =>
-        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'self_wake', id),
+      facts: (id) => gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', id),
     });
     this.registerSource({
       kind: 'wait_probe',

@@ -147,7 +147,7 @@ describe('createSessionScheduleOperations', () => {
       ['reminder', local, null, { ownerSessionId: local.id }],
       ['reminder', { ...local, daemon: 'remote' }, null, {}],
       ['reminder', local, 'worker', {}],
-      ['self_wake', local, local.id, {}],
+      ['memory_review', local, local.id, {}],
     ] as const) {
       const { id } = scheduler.create({
         sourceKind,

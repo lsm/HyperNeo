@@ -111,40 +111,37 @@ describe('session schedule firing', () => {
       expect(deliveries).toHaveLength(2);
     }
   );
-  test.each(['reminder', 'self_wake'])(
-    'a %s whose conversation is archived ends once and hands its note to Neo',
-    async (sourceKind) => {
-      const row = scheduler.create({
-        target: { adapter: 'codex-desktop', id: 'thread' },
-        sourceKind,
-        sourceId: 'archived',
-        note: 'Check the rollout',
-        cadence: { kind: 'once', at: now + 60000 },
-        createdBySession: null,
-      });
-      now = row.nextRunAt!;
-      const told: string[][] = [];
-      const run = createSessionScheduleFire({
-        ...deps(),
-        status: async () => 'archived',
-        tellNeo: async (...args) => {
-          told.push(args);
-          return true;
-        },
-      });
-      expect(await run(jobs.getJob(row.pendingJobId!)!)).toEqual({ outcome: 'target_gone' });
-      expect(scheduler.repo.get(row.id)).toMatchObject({
-        status: 'done',
-        pendingJobId: null,
-        nextRunAt: null,
-        lastOutcome: 'target_gone',
-      });
-      expect(told).toEqual([
-        [`schedule-ended:${row.id}`, expect.stringContaining('Check the rollout')],
-      ]);
-      expect(deliveries).toEqual([]);
-    }
-  );
+  test('a reminder whose conversation is archived ends once and hands its note to Neo', async () => {
+    const row = scheduler.create({
+      target: { adapter: 'codex-desktop', id: 'thread' },
+      sourceKind: 'reminder',
+      sourceId: 'archived',
+      note: 'Check the rollout',
+      cadence: { kind: 'once', at: now + 60000 },
+      createdBySession: null,
+    });
+    now = row.nextRunAt!;
+    const told: string[][] = [];
+    const run = createSessionScheduleFire({
+      ...deps(),
+      status: async () => 'archived',
+      tellNeo: async (...args) => {
+        told.push(args);
+        return true;
+      },
+    });
+    expect(await run(jobs.getJob(row.pendingJobId!)!)).toEqual({ outcome: 'target_gone' });
+    expect(scheduler.repo.get(row.id)).toMatchObject({
+      status: 'done',
+      pendingJobId: null,
+      nextRunAt: null,
+      lastOutcome: 'target_gone',
+    });
+    expect(told).toEqual([
+      [`schedule-ended:${row.id}`, expect.stringContaining('Check the rollout')],
+    ]);
+    expect(deliveries).toEqual([]);
+  });
   test.each(['has no conversation yet', 'cannot be reached'])(
     'a schedule stays due and tries again while Neo %s',
     async (why) => {
@@ -154,7 +151,7 @@ describe('session schedule firing', () => {
       };
       const row = scheduler.create({
         target: { adapter: 'codex-desktop', id: 'thread' },
-        sourceKind: 'self_wake',
+        sourceKind: 'reminder',
         sourceId: 'archived',
         note: 'Check the rollout',
         cadence: { kind: 'once', at: now + 60000 },

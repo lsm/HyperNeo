@@ -248,11 +248,11 @@ export class SessionScheduleRepository {
     return row ? toSchedule(row) : null;
   }
 
-  list(target?: WorkRef, mode?: 'self_wake' | { owner: string }): SessionSchedule[] {
+  list(target?: WorkRef, by?: { owner: string }): SessionSchedule[] {
     const filters: string[] = [];
     const params: string[] = [];
-    if (typeof mode === 'object') {
-      if (!/^neo:[^:\s]+$/.test(mode.owner)) return [];
+    if (by) {
+      if (!/^neo:[^:\s]+$/.test(by.owner)) return [];
       filters.push(`source_kind IN ('reminder', 'direct_reminder','scheduled_task') AND (
         created_by_session = ? OR (
           created_by_session IS NULL
@@ -261,9 +261,8 @@ export class SessionScheduleRepository {
           AND json_extract(target, '$.id') = ?
         )
       )`);
-      params.push(mode.owner, mode.owner);
+      params.push(by.owner, by.owner);
     }
-    if (mode === 'self_wake') filters.push("source_kind = 'self_wake'");
     if (target) {
       params.push(target.adapter, target.id);
       filters.push("json_extract(target, '$.adapter') = ? AND json_extract(target, '$.id') = ?");
@@ -273,9 +272,7 @@ export class SessionScheduleRepository {
       .prepare(`SELECT * FROM session_schedules${where} ORDER BY created_at`)
       .all(...params) as Row[];
     const schedules = rows.map(toSchedule);
-    return typeof mode === 'object'
-      ? schedules.filter((row) => reminderOwner(row) === mode.owner)
-      : schedules;
+    return by ? schedules.filter((row) => reminderOwner(row) === by.owner) : schedules;
   }
 
   listActiveWithoutJob(): SessionSchedule[] {
