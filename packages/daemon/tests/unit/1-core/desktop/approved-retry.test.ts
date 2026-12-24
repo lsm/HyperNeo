@@ -100,7 +100,6 @@ const scope = {
   dataDir: '/data',
   humanPays: false,
   recordAudit: async () => {},
-  recordPaymentSeen: async () => {},
 };
 const refused = (reason: string): Reply => ({ decision: 'refused', reason, dispatched: false });
 const notInFront: Reply = {

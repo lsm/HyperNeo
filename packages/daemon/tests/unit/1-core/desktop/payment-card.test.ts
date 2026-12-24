@@ -108,7 +108,6 @@ const scope = {
   dataDir: '/data',
   humanPays: false,
   recordAudit: async () => {},
-  recordPaymentSeen: async () => {},
 };
 const action = (payment?: typeof stated) =>
   ({ kind: 'payment', app, summary: 'Pay the invoice', call, payment }) as NeoQuestionAction;

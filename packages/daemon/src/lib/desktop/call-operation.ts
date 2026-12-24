@@ -8,7 +8,6 @@ import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput as Input } from './call-input.ts';
 import { noteDesktopTodoSent } from './end-todos.ts';
@@ -19,7 +18,6 @@ import {
   desktopAllowedRow,
   desktopApps,
   desktopConsent,
-  desktopPayment,
   desktopRowTaskGrant,
   desktopTodosRead,
   liveDesktopTodos,
@@ -149,11 +147,6 @@ export function createDesktopCallOperation(
             onQueued: options.onQueued,
             todos: liveDesktopTodos(liveRows, options.getSession),
             taskGrant: desktopRowTaskGrant(rows.find((row) => row.id === binding.todo)),
-            payment: desktopPayment(
-              rows.find((row) => row.id === binding.todo),
-              ({ matter, bundles }) =>
-                gateway.call(neoMatterInputWrites, 'markMatterPaymentSeen', matter, bundles)
-            ),
             tool: input.tool,
             arguments:
               isFormRead(caller) && input.tool === 'get_window_state'

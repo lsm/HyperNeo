@@ -8571,10 +8571,6 @@
               "ok": {
                 "type": "boolean"
               },
-              "payment_seen": {
-                "const": true,
-                "type": "boolean"
-              },
               "reason": {
                 "type": [
                   "string",

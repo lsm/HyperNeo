@@ -15,7 +15,7 @@ const workDir = join(dataDir, 'work');
 const app = 'com.apple.finder';
 const apps = JSON.stringify([{ bundleId: app, seen: 'all' }]);
 const todo = { id: 'todo', worker: 'worker-a', title: 'Fixture', named: null, apps, askApps: apps, active: 1 };
-const scope = { dataDir, workDir, todo, liveTodos: [todo.id], humanPays: false, recordAudit: async () => {}, recordPaymentSeen: async () => {} };
+const scope = { dataDir, workDir, todo, liveTodos: [todo.id], humanPays: false, recordAudit: async () => {} };
 const plan = { site: 'https://example.org', steps: [{ tool: 'click', label: 'Confirm', page: 'Fixture', leadsTo: 'Done' }] };
 writeFileSync(join(dataDir, 'runtime.json'), JSON.stringify({ pid: process.pid, startedAt: Date.now() }));
 const button = { role: 'AXButton', label: 'Confirm', walk_order: 1, element_token: 's00000001:0', frame: { x: 110, y: 70, w: 80, h: 30 } };

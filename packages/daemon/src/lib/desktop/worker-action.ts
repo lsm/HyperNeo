@@ -22,20 +22,10 @@ import {
   dialogButton,
   sameActionCard,
 } from './approval-snapshot.ts';
-import {
-  dispatchAuditedDesktopCall,
-  type DesktopQueued,
-  type PaymentSeenWrite,
-} from './call-audit.ts';
+import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
-import {
-  desktopApps,
-  desktopConsent,
-  desktopPayment,
-  desktopRowTaskGrant,
-  type DesktopTodoRow,
-} from './opt-in.ts';
+import { desktopApps, desktopConsent, desktopRowTaskGrant, type DesktopTodoRow } from './opt-in.ts';
 
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
@@ -244,12 +234,11 @@ export type WorkerActionScope = {
   humanPays: boolean;
   onQueued?: DesktopQueued;
   recordAudit: (entry: CreateMcpAuditLogParams) => Promise<void>;
-  recordPaymentSeen: (write: PaymentSeenWrite) => Promise<unknown>;
 };
 
 function planActionRead(
   action: NeoQuestionAction,
-  { todo, workDir, liveTodos, humanPays, recordPaymentSeen }: WorkerActionScope,
+  { todo, workDir, liveTodos, humanPays }: WorkerActionScope,
   session: string,
   stored?: NeoQuestionAction['snapshot']
 ) {
@@ -269,7 +258,6 @@ function planActionRead(
     apps: [app],
     todo: todo.id,
     todos: liveTodos,
-    payment: desktopPayment(todo, recordPaymentSeen),
     taskGrant: desktopRowTaskGrant(todo),
   };
   if (action.kind === 'clipboard')
