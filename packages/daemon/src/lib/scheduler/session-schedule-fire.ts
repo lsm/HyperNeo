@@ -76,9 +76,13 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     return { reason: { outcome: saved ? outcome : 'superseded' } };
   };
   const endUndelivered = async (job: Job, schedule: SessionSchedule) => {
-    if (schedule.sourceKind === 'reminder' || schedule.sourceKind === 'self_wake')
-      await deps.tellNeo?.(`schedule-ended:${schedule.id}`, undeliveredNotice(schedule));
-    return skipRun(job, schedule, 'target_gone');
+    const told =
+      !deps.tellNeo ||
+      !['reminder', 'self_wake'].includes(schedule.sourceKind) ||
+      (await deps
+        .tellNeo(`schedule-ended:${schedule.id}`, undeliveredNotice(schedule))
+        .catch(() => false));
+    return skipRun(job, schedule, told ? 'target_gone' : 'skipped_busy');
   };
   return (superpipe({})('sessionSchedule.fire') as PipelineAPI)
     .input(['job'])

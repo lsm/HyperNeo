@@ -62,7 +62,7 @@ try {
   assert(root, 'Neo did not open');
   const at = now + 600_000;
   const refused = await call('schedule.session.create', { target: { adapter: 'neo', id: 'root' }, cadence: { kind: 'once', at }, note: 'Release check' });
-  assert.deepEqual([refused.ok, /No adapter named neo here/.test(refused.reason)], [false, true], JSON.stringify(refused));
+  assert.deepEqual([refused.ok, /neo cannot receive messages here/.test(refused.reason)], [false, true], JSON.stringify(refused));
   assert.equal((db.prepare('SELECT count(*) AS n FROM session_schedules WHERE note = ?').get('Release check') as { n: number }).n, 0);
   const created = await call('schedule.session.create', { target: { adapter: 'codex-desktop', id: 'synthetic-thread' }, cadence: { kind: 'once', at }, note: 'Check the rollout numbers' });
   assert(created.ok, JSON.stringify(created));

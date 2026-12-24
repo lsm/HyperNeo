@@ -12,10 +12,15 @@ import type {
 } from '../../storage/repositories/session-schedule-repository.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
-import { WorkRefSchema, type WorkAdapter } from '../drivers/types.ts';
-import { pickRoute } from '../drivers/work-operations.ts';
+import { WorkRefSchema } from '../drivers/types.ts';
+import type { WorkAdaptersResultSchema } from '../drivers/work-operations.ts';
+import { invokeOperation } from '../operations/invoke.ts';
 import { isLocalUser } from '../operations/caller.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+  type OperationRegistryProvider,
+} from '../operations/registry.ts';
 import { MIN_EVERY_MS } from './session-schedule-cadence.ts';
 import { requireValidCadence, type SessionScheduler } from './session-schedules.ts';
 
@@ -188,9 +193,26 @@ export function requireScheduleStatus(
     : fail(`wrong_status: the schedule is ${schedule.status}, not ${status}.`);
 }
 
+type AdapterList = z.infer<typeof WorkAdaptersResultSchema>;
+
+function requireReceivingAdapter<T extends { target: SessionSchedule['target'] }>(
+  input: T,
+  listed: AdapterList
+): Gate<T> {
+  if (!listed.ok) return fail(`${listed.reason}: ${listed.detail}`);
+  const receiving = listed.value.flatMap(({ id, capabilities }) =>
+    capabilities.includes('send') ? [id] : []
+  );
+  return receiving.includes(input.target.adapter)
+    ? { value: input }
+    : fail(
+        `unknown_adapter: ${input.target.adapter} cannot receive messages ${input.target.daemon ? `on ${input.target.daemon}` : 'here'}. Adapters that can: ${receiving.join(', ')}.`
+      );
+}
+
 export function createSessionScheduleOperations(
   scheduler: SessionScheduler,
-  adapters: () => readonly WorkAdapter[]
+  operations: OperationRegistryProvider
 ) {
   const byId = (pipeline: ReturnType<SuperPipeFactory>, status: SessionSchedule['status'] | null) =>
     (pipeline as PipelineAPI)
@@ -239,15 +261,20 @@ export function createSessionScheduleOperations(
       'result:outcome'
     )
     .pipe(
-      (input: z.infer<typeof Create>) => {
-        const route = pickRoute('send', input.target, adapters());
-        return 'reason' in route
-          ? fail(`${route.reason.reason}: ${route.reason.detail}`)
-          : { value: input };
+      async ({ target: { daemon } }: z.infer<typeof Create>) => {
+        const listed = await invokeOperation(
+          operations(),
+          'work.adapters',
+          daemon ? { daemon } : {},
+          { source: 'internal', role: 'neo' }
+        );
+        if (listed.kind !== 'completed') throw new Error(listed.message);
+        return listed.value as AdapterList;
       },
       'outcome',
-      'result:outcome'
+      'listed'
     )
+    .pipe(requireReceivingAdapter, ['outcome', 'listed'], 'result:outcome')
     .pipe(
       async (input: z.infer<typeof Create>, caller: OperationCaller) => ({
         ok: true as const,

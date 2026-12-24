@@ -62,16 +62,18 @@ describe('session schedules', () => {
     ...patch,
   });
 
-  test('creating refuses a target whose adapter does not exist', async () => {
-    const input = {
-      target: { adapter: 'neo', id: 'root' },
-      cadence: hourly,
-      note: 'Release check',
-    };
-    expect(await call('schedule.session.create', input)).toEqual({
-      ok: false,
-      reason: expect.stringContaining('No adapter named neo here'),
-    });
+  test('creating refuses a target nothing can send to, here or on another machine', async () => {
+    for (const refused of [
+      { adapter: 'neo', id: 'root' },
+      { adapter: 'codex-desktop', id: 'thread', daemon: 'other' },
+    ])
+      expect(
+        await call('schedule.session.create', {
+          target: refused,
+          cadence: hourly,
+          note: 'Release check',
+        })
+      ).toEqual({ ok: false, reason: expect.stringContaining('cannot receive messages') });
     expect(pending()).toEqual([]);
   });
 
