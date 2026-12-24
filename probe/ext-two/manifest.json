@@ -1,0 +1,4 @@
+{"manifest_version":3,"name":"Other extension","version":"1.0","browser_specific_settings":{"gecko":{"id":"other@example.org"}},
+"content_scripts":[{"matches":["http://127.0.0.1/*"],"js":["c.js"],"all_frames":false}],
+"host_permissions":["http://127.0.0.1/*"],
+"web_accessible_resources":[{"resources":["p.html"],"matches":["<all_urls>"]}]}

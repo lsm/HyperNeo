@@ -1,0 +1,1 @@
+const f=document.createElement('iframe');f.src=(globalThis.browser??chrome).runtime.getURL('p.html');f.style.cssText='position:fixed;top:10px;right:20px;width:320px;height:90px;border:1px solid';document.documentElement.append(f);
