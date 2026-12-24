@@ -3,7 +3,7 @@ import { claudeTurnSwitch, driveClaudeTurn } from '../../../../src/lib/drivers/c
 
 const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
 
-function turn(keepOpenIdleMs?: number) {
+function turn(keepOpenIdleMs?: number, switchAnswerMs?: number) {
   const id = crypto.randomUUID();
   const exited = Promise.withResolvers<number>();
   const output = new TransformStream<Uint8Array, Uint8Array>();
@@ -23,7 +23,8 @@ function turn(keepOpenIdleMs?: number) {
       stdout: output.readable,
       exited: exited.promise,
     },
-    keepOpenIdleMs
+    keepOpenIdleMs,
+    switchAnswerMs
   ).then(() => {
     seen.finished = true;
   });
@@ -35,15 +36,32 @@ function turn(keepOpenIdleMs?: number) {
 }
 
 test('sends the message as input and lets Claude exit once the turn ends', async () => {
-  const { id, written, seen, print } = turn();
+  const { id, written, seen, print, exit } = turn();
   expect(written).toEqual([
     { type: 'user', message: { role: 'user', content: 'Fix the parser' } } as never,
   ]);
   await print('{"type":"assistant"}\n{"type":"res');
   expect(seen).toEqual({ closed: false, finished: false });
   await print('ult"}\n');
-  expect(seen).toEqual({ closed: true, finished: true });
+  expect(seen).toEqual({ closed: true, finished: false });
   expect(claudeTurnSwitch(id)).toBeUndefined();
+  exit(0);
+  await settle();
+  expect(seen.finished).toBe(true);
+});
+
+test('stays reachable while a background command runs after the turn', async () => {
+  const { id, seen, print } = turn();
+  const tasks = (...running: object[]) =>
+    print(
+      `${JSON.stringify({ type: 'system', subtype: 'background_tasks_changed', tasks: running })}\n`
+    );
+  await tasks({ task_id: 'b1' });
+  await print('{"type":"result"}\n');
+  expect(seen).toEqual({ closed: false, finished: false });
+  expect(claudeTurnSwitch(id)).toBeDefined();
+  await tasks();
+  expect(seen.closed).toBe(true);
 });
 
 test('keeps a session opened elsewhere reachable for a while after its turn ends', async () => {
@@ -69,4 +87,16 @@ test('answers a waiting switch when Claude exits', async () => {
   expect(await switched).toEqual({ error: 'The Claude turn ended.' });
   expect(seen.closed).toBe(true);
   expect(claudeTurnSwitch(id)).toBeUndefined();
+});
+
+test('a switch Claude never answers fails and lets a later Open ask again', async () => {
+  const { id, written, seen, print } = turn(undefined, 20);
+  expect(await claudeTurnSwitch(id)!('Parser')).toEqual({
+    error: 'Claude did not answer in time.',
+  });
+  const again = claudeTurnSwitch(id)!('Parser');
+  const { request_id } = written[2];
+  await print(`${JSON.stringify({ type: 'control_response', response: { request_id } })}\n`);
+  expect(await again).toEqual({});
+  expect(seen.closed).toBe(false);
 });

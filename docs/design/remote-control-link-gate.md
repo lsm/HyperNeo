@@ -17,7 +17,7 @@ The full check needs a helper turn and takes several seconds. A running Claude p
 
 Otherwise Remote Control is off, and Open turns it on:
 
-- a worker turn HyperNeo started: a `remote_control` request on that turn's own input, while the turn keeps running;
+- a worker turn HyperNeo started: a `remote_control` request on that turn's own input, while the turn or its background commands keep running;
 - a session nothing runs: a background start with `--remote-control`;
 - a session Claude Desktop runs: the full check through the helper;
 - a session in a terminal or another program: HyperNeo cannot reach it and says so.

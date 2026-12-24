@@ -2,6 +2,7 @@ import type { SpawnProcess } from '../runtime-spawn/index.ts';
 import { z } from 'zod';
 
 const KEEP_OPEN_IDLE_MS = 30 * 60_000;
+const SWITCH_ANSWER_MS = 20_000;
 
 export const CLAUDE_TURN_INPUT = [
   '--input-format',
@@ -14,6 +15,11 @@ export const CLAUDE_TURN_INPUT = [
 const TurnOutput = z.union([
   z.object({ type: z.literal('result') }),
   z.object({
+    type: z.literal('system'),
+    subtype: z.literal('background_tasks_changed'),
+    tasks: z.array(z.unknown()),
+  }),
+  z.object({
     type: z.literal('control_response'),
     response: z.object({ request_id: z.string(), error: z.string().optional() }),
   }),
@@ -23,7 +29,7 @@ type RemoteControlSwitch = (name: string) => Promise<{ error?: string }>;
 const running = new Map<string, RemoteControlSwitch>();
 
 function readTurnOutput(line: string) {
-  if (!line.includes('"result"') && !line.includes('"control_response"')) return undefined;
+  if (!/"(result|control_response|background_tasks_changed)"/.test(line)) return undefined;
   try {
     return TurnOutput.safeParse(JSON.parse(line)).data;
   } catch {
@@ -49,7 +55,8 @@ export function driveClaudeTurn(
   cliSessionId: string,
   message: string,
   { stdin, stdout, exited }: Pick<SpawnProcess, 'stdin' | 'stdout' | 'exited'>,
-  keepOpenIdleMs = KEEP_OPEN_IDLE_MS
+  keepOpenIdleMs = KEEP_OPEN_IDLE_MS,
+  switchAnswerMs = SWITCH_ANSWER_MS
 ): Promise<void> {
   const { promise: finished, resolve: finish } = Promise.withResolvers<void>();
   const asked = new Map<string, (answer: { error?: string }) => void>();
@@ -58,45 +65,59 @@ export function driveClaudeTurn(
     stdin?.write(`${JSON.stringify(entry)}\n`);
     stdin?.flush?.();
   };
+  const answer = (request_id: string, reply: { error?: string }) => {
+    asked.get(request_id)?.(reply);
+    asked.delete(request_id);
+    settle();
+  };
   const switchOn: RemoteControlSwitch = (name) =>
     new Promise((resolve) => {
       const request_id = crypto.randomUUID();
-      asked.set(request_id, resolve);
+      const late = setTimeout(
+        () => answer(request_id, { error: 'Claude did not answer in time.' }),
+        switchAnswerMs
+      );
+      asked.set(request_id, (reply) => {
+        clearTimeout(late);
+        resolve(reply);
+      });
       say({
         type: 'control_request',
         request_id,
         request: { subtype: 'remote_control', enabled: true, name },
       });
     });
+  let remote = false;
+  let ended = false;
+  let waiting = false;
   const release = () => {
     if (running.get(cliSessionId) === switchOn) running.delete(cliSessionId);
     stdin?.end();
   };
+  const settle = () => {
+    clearTimeout(idle);
+    if (!ended || waiting || asked.size) return;
+    if (!remote) return release();
+    finish();
+    idle = setTimeout(release, keepOpenIdleMs);
+    idle.unref?.();
+  };
   const end = () => {
+    for (const request_id of asked.keys()) answer(request_id, { error: 'The Claude turn ended.' });
     clearTimeout(idle);
     release();
-    for (const answer of asked.values()) answer({ error: 'The Claude turn ended.' });
     finish();
   };
-  let remote = false;
-  let ended = false;
   const take = (line: string) => {
     const output = readTurnOutput(line);
     if (output?.type === 'control_response') {
       const { request_id, error } = output.response;
-      remote ||= asked.has(request_id) && !error;
-      asked.get(request_id)?.({ error });
-      asked.delete(request_id);
+      remote ||= !error;
+      answer(request_id, { error });
     }
-    if (output?.type === 'result') {
-      ended = true;
-      finish();
-    }
-    if (!ended) return;
-    clearTimeout(idle);
-    if (!remote && !asked.size) return release();
-    idle = setTimeout(release, keepOpenIdleMs);
-    idle.unref?.();
+    if (output?.type === 'system') waiting = output.tasks.length > 0;
+    ended ||= output?.type === 'result';
+    settle();
   };
   running.set(cliSessionId, switchOn);
   say({ type: 'user', message: { role: 'user', content: message } });
