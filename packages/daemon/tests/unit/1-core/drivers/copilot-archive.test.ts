@@ -52,7 +52,7 @@ function setup(flag = '', desktop?: WorkAdapter) {
   const discovery = { id: 'copilot-cli', capabilities: ['find'] as const, find: () => [] };
   let adapter = createCopilotAdapter(discovery, deps);
   runs.push({ run, close: () => adapter.close() });
-  const calls = (): { method: string }[] =>
+  const calls = (): { method: string; pid: number }[] =>
     readFileSync(join(run, 'calls.jsonl'), 'utf8')
       .trim()
       .split('\n')
@@ -104,6 +104,18 @@ async function settled(f: ReturnType<typeof setup>, work: WorkStarted) {
     await new Promise((done) => setTimeout(done, 5));
   }
   throw new Error('no terminal evidence');
+}
+
+async function exited(pid: number) {
+  for (let poll = 0; poll < 2000; poll++) {
+    try {
+      process.kill(pid, 0);
+    } catch {
+      return;
+    }
+    await new Promise((done) => setTimeout(done, 5));
+  }
+  throw new Error('worker still running');
 }
 
 describe('Copilot owned archive', () => {
@@ -407,8 +419,9 @@ describe('Copilot owned archive', () => {
   test('the work session sync finds a dead owned worker and writes its row stopped', async () => {
     const f = setup();
     const work = await f.start('hold');
-    await f.adapter.queue!(work.ref, 'crash', context);
-    await new Promise((done) => setTimeout(done, 50));
+    const { pid } = f.calls().at(-1)!;
+    process.kill(pid, 'SIGKILL');
+    await exited(pid);
     expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('running');
     await f.adapter.sessions!();
     expect(f.rows.filter((row) => row.id === work.ref.id).at(-1)?.status).toBe('stopped');
