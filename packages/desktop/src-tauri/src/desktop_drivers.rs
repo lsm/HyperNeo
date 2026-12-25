@@ -1323,13 +1323,16 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
+                    let seen = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
+                        .and_then(|id| active.views.get(&id)).map(|(_, read)| read.clone()).unwrap_or_default();
                     let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
                     let aims = request.approved_card.is_none();
                     let mut aim = None;
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
-                        match action_guard::commitment(&mut active.channel, tool, args, effect, frame, aims, by).await {
+                        let args = action_guard::sourced(args, &seen);
+                        match action_guard::commitment(&mut active.channel, tool, &args, effect, frame, aims, by).await {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
                                 match commitment::admit(&judged, request.card_kind) {
@@ -1360,10 +1363,11 @@ impl Drivers {
                     }
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
+                        let args = action_guard::sourced(args, &seen);
                         let checked = if self.listed(tool) {
-                            action_guard::no_secure_field(&mut active.channel, args, by).await
+                            action_guard::no_secure_field(&mut active.channel, &args, &seen, &rows, by).await
                         } else if request.approved_card.is_none() {
-                            action_guard::in_view(&mut active.channel, tool, args, by).await
+                            action_guard::in_view(&mut active.channel, tool, &args, by).await
                         } else {
                             Ok(())
                         };
@@ -1508,7 +1512,7 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, arguments, effect, frame, false, by).await? {
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if request.approved_card.is_some()
@@ -1520,7 +1524,7 @@ impl Drivers {
                                     action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_none() {
-                                    action_guard::in_view(&mut active.channel, tool, arguments, by).await?;
+                                    action_guard::in_view(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), by).await?;
                                 }
                                 Ok(())
                             }.await;
