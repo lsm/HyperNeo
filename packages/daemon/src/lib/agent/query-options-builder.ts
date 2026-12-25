@@ -574,7 +574,9 @@ export class QueryOptionsBuilder {
       ? buildHostAuthoredPrompt(DESKTOP_WORKER_PROMPT)
       : this.buildSystemPrompt(await this.ctx.getSpaceBriefing?.());
     const disallowedTools = this.getDisallowedTools();
-    const allowedTools = desktop ? DESKTOP_WORKER_TOOLS : this.getAllowedTools();
+    const allowedTools = desktop
+      ? [...DESKTOP_WORKER_TOOLS, `mcp__${DESKTOP_MCP_SERVER_NAME}`]
+      : this.getAllowedTools();
     const neo = neoRuntimeBinding(this.ctx.db, session.id);
     const readAccess = neo
       ? await neoReadAccess(session.id, this.getCwd(), this.ctx.getGithubToken?.bind(this.ctx))

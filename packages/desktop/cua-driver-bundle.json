@@ -10,6 +10,7 @@
         "Resources/locked-use/uninstall.sh": "../locked-use/uninstall.sh",
         "Resources/locked-use/policy.sh": "../locked-use/policy.sh",
         "Resources/locked-use/policy.jxa": "../locked-use/policy.jxa",
+        "Resources/cua-driver-tools.json": "binaries/cua-driver-tools.json",
         "Resources/cua-driver-LICENSE": "binaries/cua-driver-LICENSE",
         "Resources/cua-driver-THIRD_PARTY_NOTICES.md": "binaries/cua-driver-THIRD_PARTY_NOTICES.md",
         "embedded.provisionprofile": "embedded.provisionprofile"

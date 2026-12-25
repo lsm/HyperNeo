@@ -43,11 +43,14 @@ tar -xzf "$staging/driver.tgz" -C "$staging" \
     "$archive/cua-driver" "$archive/LICENSE" "$archive/NOTICE" "$archive/THIRD_PARTY_NOTICES.md"
 source_dir="$staging/$archive"
 verify_driver "$source_dir/cua-driver"
+tar -xzf "$staging/driver.tgz" -C "$staging" "$archive/tools.json" 2>/dev/null \
+    || echo '[]' > "$source_dir/tools.json"
 
 printf '\n\n' >> "$source_dir/THIRD_PARTY_NOTICES.md"
 cat "$source_dir/NOTICE" >> "$source_dir/THIRD_PARTY_NOTICES.md"
 
 mkdir -p "$binaries"
 install -m 755 "$source_dir/cua-driver" "$binaries/cua-driver"
+install -m 644 "$source_dir/tools.json" "$binaries/cua-driver-tools.json"
 install -m 644 "$source_dir/LICENSE" "$binaries/cua-driver-LICENSE"
 install -m 644 "$source_dir/THIRD_PARTY_NOTICES.md" "$binaries/cua-driver-THIRD_PARTY_NOTICES.md"

@@ -159,10 +159,26 @@ impl Worker {
         self.frames.get(&(session.to_owned(), window)).copied()
     }
 }
+/// The input tools the bundled driver adds to the host's own, as its package lists them.
+fn driver_tools(binary: &Path) -> Vec<Value> {
+    let Some(contents) = binary.parent().and_then(Path::parent) else {
+        return Vec::new();
+    };
+    let path = contents.join("Resources/cua-driver-tools.json");
+    match std::fs::read(&path).map(|bytes| serde_json::from_slice(&bytes)) {
+        Ok(Ok(tools)) => tools,
+        Ok(Err(error)) => {
+            log::warn!("Invalid driver tool list: {error}");
+            Vec::new()
+        }
+        Err(_) => Vec::new(),
+    }
+}
 struct Drivers {
     workers: Mutex<BTreeMap<String, Arc<Mutex<Option<Worker>>>>>,
     calls: StdMutex<CallSignals>,
     binary: PathBuf,
+    tools: Vec<Value>,
     verification_path: String,
     records: PathBuf,
     machine: File,
@@ -388,6 +404,7 @@ impl Control {
         let drivers = Arc::new(Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
+            tools: driver_tools(&binary),
             binary: binary.clone(),
             verification_path,
             descriptor: base.join("runtime.json"),
@@ -543,6 +560,7 @@ impl Drivers {
                 "driverVersion": channel::DRIVER_VERSION,
                 "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
                 "features": HOST_FEATURES,
+                "driverTools": self.tools,
             }));
         }
         if request.action == "endTodos" {
@@ -666,7 +684,7 @@ impl Drivers {
         ) {
             let tool = request.tool.as_deref().unwrap_or_default();
             let arguments = request.arguments.unwrap_or(Value::Null);
-            let mut result = target::resolve(tool, &arguments, request.instance.as_ref());
+            let mut result = self.resolve(tool, &arguments, request.instance.as_ref());
             let value = &result["value"];
             let tuple =
                 [&value["bundle_id"], &value["requirement"], &value["class"]].map(Value::as_str);
@@ -891,7 +909,7 @@ impl Drivers {
                     false,
                 ));
             }
-            let resolved = target::resolve(tool, &arguments, request.instance.as_ref());
+            let resolved = self.resolve(tool, &arguments, request.instance.as_ref());
             observed = resolved["value"].clone();
             bundle = observed["bundle_id"].clone();
             class = resolved["value"]["class"].clone();
@@ -1116,7 +1134,7 @@ impl Drivers {
                             false,
                         )));
                     }
-                    let current = target::resolve(
+                    let current = self.resolve(
                         request.tool.as_deref().unwrap_or_default(),
                         request.arguments.as_ref().unwrap_or(&Value::Null),
                         observed.get("instance"),
@@ -1340,9 +1358,16 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
+                    if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, args, by).await {
+                        let checked = if self.listed(tool) {
+                            action_guard::no_secure_field(&mut active.channel, args, by).await
+                        } else if request.approved_card.is_none() {
+                            action_guard::in_view(&mut active.channel, tool, args, by).await
+                        } else {
+                            Ok(())
+                        };
+                        if let Err(reason) = checked {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                 || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1979,6 +2004,16 @@ impl Drivers {
         }
     }
 
+    /// Whether only the bundled driver lists the tool.
+    fn listed(&self, tool: &str) -> bool {
+        target::class(tool).is_none() && self.tools.iter().any(|entry| entry["name"] == tool)
+    }
+
+    /// A listed tool needs the same target as setting a value.
+    fn resolve(&self, tool: &str, arguments: &Value, instance: Option<&Value>) -> Value {
+        target::resolve(if self.listed(tool) { "set_value" } else { tool }, arguments, instance)
+    }
+
     async fn start_driver(
         &self,
         worker_id: &str,
@@ -2220,6 +2255,7 @@ for index, line in enumerate(sys.stdin):
         let drivers = Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
+            tools: Vec::new(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
@@ -2273,6 +2309,7 @@ for index, line in enumerate(sys.stdin):
         Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
+            tools: Vec::new(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
@@ -2610,6 +2647,7 @@ for index, line in enumerate(sys.stdin):
         let drivers = Arc::new(Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
+            tools: Vec::new(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),

@@ -8,7 +8,8 @@ import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
-import { DesktopCallInput as Input } from './call-input.ts';
+import { readDesktopAppBuild } from './app-build.ts';
+import { DESKTOP_TOOL_NAMES, DesktopCallInput as Input } from './call-input.ts';
 import { noteDesktopTodoSent } from './end-todos.ts';
 import { observesClipboard } from './clipboard-evidence.ts';
 import { DesktopDispatchReply } from './host-dispatch.ts';
@@ -118,6 +119,17 @@ export function createDesktopCallOperation(
       'facts'
     )
     .pipe(decideDesktopCall, 'facts', 'result:outcome')
+    .pipe(
+      async ({ tool }: z.infer<typeof Input>, binding: Binding) => {
+        if (DESKTOP_TOOL_NAMES.has(tool)) return { value: binding };
+        const build = await readDesktopAppBuild(options.dataDir ?? getDataDir());
+        return build?.driverTools?.some(({ name }) => name === tool)
+          ? { value: binding }
+          : refuse('tool_not_allowed');
+      },
+      ['input', 'outcome'],
+      'result:outcome'
+    )
     .pipe(
       (binding: Binding) => {
         noteDesktopTodoSent(binding.todo);
