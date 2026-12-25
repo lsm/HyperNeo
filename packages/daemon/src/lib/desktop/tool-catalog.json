@@ -198,7 +198,7 @@
   },
   {
     "name": "press_key",
-    "description": "Check focus and effect. Send shifted symbols as base key plus shift (US * is shift+8). Unknown keys return driver_error. Keys to a password field are refused; click the form button to submit. Credential, clipboard and launch shortcuts are refused. Returns clipboard metadata only.",
+    "description": "Check focus and effect. Send shifted symbols as base key plus shift (US * is shift+8). Unknown keys return driver_error. Password fields are refused; submit with the button. Credential, clipboard and launch shortcuts are refused. Returns clipboard metadata only.",
     "inputSchema": {
       "type": "object",
       "properties": {
