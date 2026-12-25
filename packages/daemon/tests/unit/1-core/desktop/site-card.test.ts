@@ -197,6 +197,71 @@ describe('stageNeoWorkerQuestion', () => {
       reason: 'report_assignment: choose a current todo assigned to this worker.',
     });
   });
+
+  const snapshot = {
+    window: 'Items',
+    target: { role: 'AXButton', label: 'YES', at: [0, 0, 60, 20], scroll_path: [] },
+    rows: [],
+  };
+  const press = (label: string) => ({
+    ...report,
+    site: undefined,
+    title: `Press ${label}`,
+    action: {
+      kind: 'delete',
+      app: 'com.google.Chrome',
+      summary: `Press ${label}`,
+      call: {
+        tool: 'click',
+        args: { pid: 42, window_id: 7, element_token: 's00000005:9', ui_tree_revision: 5 },
+      },
+    },
+  });
+  const plain = { ...report, site: undefined, title: 'Was YES approved?', options: ['Yes', 'No'] };
+
+  test.each([
+    ['an action', press('YES'), { action: { summary: 'Press YES' } }],
+    ['a site', report, { site }],
+  ])('keeps %s waiting for its card when a plain question follows', async (_, ask, kept) => {
+    const { store, sessions } = setup();
+    const told: string[] = [];
+    const stage = (raw: unknown) =>
+      stageNeoWorkerQuestion(
+        store,
+        sessions,
+        ref,
+        raw,
+        'en',
+        async () => ({ snapshot }),
+        (_todo, question) => told.push(question.title)
+      );
+    expect(await stage(ask)).toEqual({ ok: true });
+    expect(await stage(plain)).toEqual({
+      ok: false,
+      reason: expect.stringMatching(/^approval_waiting:/),
+    });
+    expect(sessions.readNudge('todo')?.workerQuestion).toMatchObject(kept);
+    expect(told).toEqual([ask.title]);
+  });
+
+  test('lets a newer action replace the one waiting for its card', async () => {
+    const { store, sessions } = setup();
+    for (const label of ['DELETE', 'YES'])
+      expect(
+        await stageNeoWorkerQuestion(
+          store,
+          sessions,
+          ref,
+          press(label),
+          'en',
+          async () => ({ snapshot }),
+          noStage
+        )
+      ).toEqual({ ok: true });
+    expect(sessions.readNudge('todo')?.workerQuestion).toMatchObject({
+      action: { summary: 'Press YES' },
+    });
+  });
 });
 
 describe('neo.question.answer on a site card', () => {

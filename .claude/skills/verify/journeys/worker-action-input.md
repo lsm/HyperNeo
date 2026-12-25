@@ -33,3 +33,11 @@ Window data and proposed call arguments stay out of the audit log.
 Keep `observed.json`, `cleanup.json` and the wrapper exit status.
 The synthetic host proves the daemon protocol and app scope. The real Desktop
 host, card rendering and approved dispatch have separate verification.
+
+## A question sent after the request
+
+Add `--question-after`. The worker asks to press YES, then sends a plain question
+before Neo relays the request. Expect `approval_waiting` for the question, an
+accepted report without options, a card that carries the click, and one click
+after Approve. Once the card is open, a later question is accepted. On `dev` from
+before this change the card has no click, and Approve sends nothing.

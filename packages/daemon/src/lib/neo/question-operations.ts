@@ -224,6 +224,9 @@ export const expectedReportLanguage = (configured: LanguageSetting | undefined) 
       : 'en'
     : configured;
 
+const APPROVAL_WAITING =
+  'approval_waiting: your approval request still waits for its card, and this question would replace it. End the turn and wait, or report again without question and options.';
+
 export async function stageNeoWorkerQuestion(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,
@@ -285,6 +288,9 @@ export async function stageNeoWorkerQuestion(
   return store.inTransaction(() => {
     const todo = assignedTodo();
     if (!todo) return unassigned;
+    const waiting = sessions.readNudge(todoId)?.workerQuestion;
+    if ((waiting?.action || waiting?.site) && !question.action && !question.site)
+      return { ok: false, reason: APPROVAL_WAITING };
     const dispatchId = sessions.inputs.list(todoId).at(-1)?.id ?? '';
     const recorded = store.updateTodo(todo, { report: question.report }, now);
     const reportId = neoDerivedId(
