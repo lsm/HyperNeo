@@ -4,6 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import tls from 'node:tls';
+import { subscribeToStructuredLogs } from '@hyperneo/shared/logger';
 import { joinInviter, RelaySession, type NewPair, type RelayRoutes } from 'hyperneo-relay';
 import type { UpgradeIdentity } from '../src/lib/pairing/upgrade-auth.ts';
 import { createUpgradeAuthenticator } from '../src/lib/pairing/upgrade-auth.ts';
@@ -106,6 +107,12 @@ const http = createRelayHttp(
 );
 const sockets = { opened: 0, closed: 0 };
 let push = (_body: string) => {};
+const daemonSockets: WebSocket[] = [];
+let network = 'first';
+const marks: { message: unknown; metadata: Record<string, unknown> }[] = [];
+subscribeToStructuredLogs(({ module, message, metadata }) => {
+  if (module === 'hyperneo:daemon:relay-phone' && metadata) marks.push({ message, metadata });
+});
 function start(failReads = 0) {
   const gateway = new Proxy(db, {
     get(target, key) {
@@ -119,6 +126,12 @@ function start(failReads = 0) {
   });
   return startRelayPairs<UpgradeIdentity>({
     ...relay,
+    open(url: string) {
+      const socket = relay.open(url);
+      daemonSockets.push(socket);
+      return socket;
+    },
+    network: () => network,
     db: gateway,
     directory: join(run, 'data'),
     signingKey: daemon.signing,
@@ -142,7 +155,10 @@ function start(failReads = 0) {
           push = (body) => void socket.send(body);
         },
         close: () => void sockets.closed++,
-        message: (socket, body) => void socket.send(body),
+        async message(socket, body) {
+          if (body.includes('"slow"')) await delay(500);
+          socket.send(body);
+        },
       },
     },
   });
@@ -311,8 +327,35 @@ await echo(5 * 1024 * 1024);
 assert.deepEqual(sockets, { opened: 1, closed: 0 });
 process.stdout.write('Device granted over the relay: 1. Echoed messages: 20 bytes and 5 MiB.\n');
 
+for (const method of ['slow', 'quick']) tell(3, { method });
+for (const method of ['slow', 'quick'])
+  assert.equal(JSON.parse((await take()).body).method, method);
+const waited = marks.find(
+  ({ metadata }) => metadata.method === 'quick' && metadata.behind === 'slow'
+);
+assert(waited, JSON.stringify(marks));
+assert(Number(waited.metadata.waitMs) >= 300, JSON.stringify(waited));
+process.stdout.write(`Queued hub message: ${JSON.stringify(waited.metadata)}\n`);
+
+async function outage(change: boolean) {
+  await delay(1_500, undefined, { signal });
+  for (const socket of daemonSockets.splice(0)) socket.close();
+  const cut = Date.now();
+  await delay(100);
+  if (change) network = `${network} moved`;
+  await echo(20);
+  return Date.now() - cut;
+}
+const unnoticed = await outage(false);
+const noticed = await outage(true);
+process.stdout.write(
+  `Daemon node sockets closed, next echo: ${unnoticed} ms, with a network change ${noticed} ms.\n`
+);
+assert(unnoticed >= 4_000 && noticed < 3_000);
+
 const before = streams;
 pairs.stop();
+assert(marks.some(({ message }) => message === 'Relay hub message waits'));
 assert.deepEqual(sockets, { opened: 1, closed: 1 });
 pairs = start(1);
 await reach(pairs, 'retrying');

@@ -1,6 +1,6 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { RuntimeSocket, RuntimeWebSocketHandler } from '../runtime-server/types.ts';
-import { Logger } from '../logger.ts';
+import { emitStructuredLogEvent, Logger } from '../logger.ts';
 import { decideTunnelHeader, encodeTunnelMessage, TunnelReader } from './tunnel-frames.ts';
 
 const log = new Logger('relay-phone');
@@ -49,6 +49,23 @@ const openSession = (superpipe({})('relay.session.open') as PipelineAPI)
   register: (data: T) => Promise<void>
 ) => Promise<unknown>;
 const budget = 92 * 1024 * 1024 - 65_535 - 72;
+function methodOf(body: string): string | undefined {
+  try {
+    const { method } = JSON.parse(body);
+    return typeof method === 'string' ? method : undefined;
+  } catch {
+    return undefined;
+  }
+}
+function mark(message: string, metadata: Record<string, unknown>) {
+  emitStructuredLogEvent({
+    level: 'info',
+    source: 'logger',
+    module: 'hyperneo:daemon:relay-phone',
+    args: [message],
+    metadata,
+  });
+}
 type Peer = { bytes: number; canWrite(): boolean; flush(): boolean; close(): void };
 export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
   const peers = new Set<Peer>();
@@ -71,7 +88,9 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
   return {
     attach(id: string, flow: RelayFlow) {
       const output: Buffer[] = [];
-      const input: Buffer[] = [];
+      const input: { frame: Buffer; at: number }[] = [];
+      let previous = { method: undefined as string | undefined, ms: 0, end: 0 };
+      const waits = { messages: 0, waited: 0, totalMs: 0, maxMs: 0 };
       let offset = 0;
       let refused = false;
       let socket: RuntimeSocket<T> | undefined;
@@ -177,17 +196,36 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
       const reader = new TunnelReader(
         (type, bytes) => decideTunnelHeader(phase(), 'toDaemon', type, bytes),
         account,
-        async (type, body, bytes) => {
+        async (type, body, bytes, more) => {
           clearTimeout(partial);
           partial = undefined;
+          const start = performance.now();
+          if (type === 3) markWait(Math.round(previous.end - input[0].at), body);
           await dispatch(type, body);
+          const end = performance.now();
+          const queued = more || input.length > 1;
+          const method = !queued ? undefined : type === 3 ? methodOf(body) : `http ${type}`;
+          previous = { method, ms: Math.round(end - start), end };
           account(-bytes);
         }
       );
+      function markWait(waitMs: number, body: string) {
+        waits.messages++;
+        if (waitMs <= 0) return;
+        waits.waited++;
+        waits.totalMs += waitMs;
+        waits.maxMs = Math.max(waits.maxMs, waitMs);
+        mark('Relay hub message waited', {
+          waitMs,
+          method: methodOf(body),
+          behind: previous.method,
+          behindMs: previous.ms,
+        });
+      }
       async function consume() {
         try {
           while (peers.has(peer) && !refused && input.length) {
-            const frame = input[0];
+            const { frame } = input[0];
             await reader.read(frame);
             input.shift();
             account(-frame.length);
@@ -202,7 +240,7 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
       return {
         receive(frame: Buffer) {
           if (refused || !account(frame.length)) return;
-          input.push(frame);
+          input.push({ frame, at: performance.now() });
           if (input.length === 1) void consume();
         },
         close() {
@@ -210,6 +248,7 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
           waiting.delete(peer);
           retained -= peer.bytes;
           input.length = output.length = 0;
+          if (waits.messages) mark('Relay hub message waits', waits);
           clearTimeout(partial);
           clearTimeout(stalled);
           if (socket) void options.handlers.close?.(socket);

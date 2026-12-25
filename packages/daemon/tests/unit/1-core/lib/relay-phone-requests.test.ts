@@ -1,3 +1,4 @@
+import { subscribeToStructuredLogs } from '@hyperneo/shared/logger';
 import { expect, it, vi } from 'vitest';
 import {
   createRelayTunnel,
@@ -64,4 +65,46 @@ it('keeps the phone session when an image is too large for Relay', async () => {
     id: 'ask',
     status: 413,
   });
+});
+
+it.each([
+  ['its own chunk', false],
+  ['the same chunk', true],
+])('records how long a hub message waited, arriving in %s', async (_name, together) => {
+  const marks: unknown[] = [];
+  const unsubscribe = subscribeToStructuredLogs(({ module, metadata }) => {
+    if (module === 'hyperneo:daemon:relay-phone') marks.push(metadata);
+  });
+  const slow = Promise.withResolvers<void>();
+  const handled: string[] = [];
+  const phone = createRelayTunnel<object>({
+    authenticate: async () => ({ value: {} }),
+    handlers: {
+      async message(_socket, body) {
+        if (body.includes('slow')) await slow.promise;
+        handled.push(body);
+      },
+    },
+    http: async () => undefined,
+  }).attach('peer', {
+    current: async () => pin,
+    canWrite: () => true,
+    send: async () => {},
+    close: () => {},
+  });
+  phone.receive(encodeTunnelMessage(2, '"credential"'));
+  await new Promise((resolve) => setTimeout(resolve, 0));
+  const messages = ['slow', 'quick'].map((method) =>
+    encodeTunnelMessage(3, JSON.stringify({ method }))
+  );
+  for (const chunk of together ? [Buffer.concat(messages)] : messages) phone.receive(chunk);
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  slow.resolve();
+  await vi.waitFor(() => expect(handled).toHaveLength(2));
+  phone.close();
+  unsubscribe();
+  expect(marks).toEqual([
+    expect.objectContaining({ method: 'quick', behind: 'slow', waitMs: expect.any(Number) }),
+    expect.objectContaining({ messages: 2, waited: 1 }),
+  ]);
 });
