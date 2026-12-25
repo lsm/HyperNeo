@@ -502,6 +502,8 @@ function claudeCodeAdapters(
       projectsDir: join(homedir(), '.claude', 'projects'),
       liveSessions: sharedLiveSessions(spawnInWorker).fresh,
       liveSessionsListed: sharedLiveSessions(spawnInWorker).listed,
+      runningLink: (session) =>
+        readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnInWorker),
       ownedSessions,
       machine: hostname(),
       spawn: spawnInWorker,

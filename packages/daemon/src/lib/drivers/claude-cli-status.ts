@@ -8,7 +8,7 @@ import {
   type ClaudeTranscriptState,
 } from './claude-desktop-adapter.ts';
 import { withClaudeIdentity } from './claude-runtime-identity.ts';
-import { requireClaudeCliOwner } from './claude-session-owner.ts';
+import { requireClaudeCliOwner, type ClaudeSessionIdentity } from './claude-session-owner.ts';
 import { claudeNativePrompt, claudePromptUnconfirmed } from './claude-turn-question.ts';
 import type { Rejected, Result, WorkDelivery, WorkDetail, WorkRef, WorkStatus } from './types.ts';
 import { reject } from './work-operations.ts';
@@ -21,6 +21,7 @@ interface ClaudeCliStatusDeps {
   liveSessions(): Promise<readonly ClaudeLiveSession[]>;
   folder(sessionId: string): Promise<string | null>;
   usageLimited?: DriverLimitRecorder;
+  runningLink?: (session: ClaudeSessionIdentity) => Promise<string | undefined>;
 }
 
 type LiveWork = { session: ClaudeLiveSession; status: WorkStatus };
@@ -53,6 +54,10 @@ export function requireClaudeCliStatus(
     : { reason: reject('unreachable', `Unknown Claude CLI status: ${session.status}.`) };
 }
 
+async function readCliLink({ session }: LiveWork, deps: ClaudeCliStatusDeps) {
+  return (await deps.runningLink?.(session).catch(() => undefined)) ?? null;
+}
+
 async function readCliSource(
   ref: WorkRef,
   since: number | undefined,
@@ -72,6 +77,7 @@ function describeCliWork(
   ref: WorkRef,
   live: LiveWork,
   source: Source,
+  remoteLink: string | null,
   deps: ClaudeCliStatusDeps
 ): Result<WorkDetail> {
   const { transcript, evidence, folder } = source;
@@ -90,6 +96,7 @@ function describeCliWork(
       title: live.session.name || 'Claude Code session',
       place: { machine: deps.machine, name: 'Claude Code', ...(folder ? { folder } : {}) },
       status: question ? 'needs_you' : live.status,
+      ...(remoteLink ? { remoteLink } : {}),
       ...(waitingFor ? { waitingFor } : {}),
       ...(question ? { turnQuestion: question } : {}),
       lastActivityAt: transcript?.lastAt ?? 0,
@@ -115,7 +122,8 @@ export const readClaudeCliStatus = (superpipe({})('read-claude-cli-status') as P
     ['source', 'deps'],
     'limitRecorded'
   )
-  .pipe(describeCliWork, ['ref', 'live', 'source', 'deps'], 'outcome')
+  .pipe(readCliLink, ['live', 'deps'], 'remoteLink')
+  .pipe(describeCliWork, ['ref', 'live', 'source', 'remoteLink', 'deps'], 'outcome')
   .endAsync('outcome') as (
   ref: WorkRef,
   since: number | undefined,

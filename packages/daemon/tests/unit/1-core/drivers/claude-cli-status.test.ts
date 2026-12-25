@@ -113,6 +113,14 @@ describe('live Claude CLI status evidence', () => {
     expect(result.value.exchange).toHaveLength(2);
   });
 
+  test('carries the Remote Control link of the running process', async () => {
+    const url = 'https://claude.ai/code/session_fixture';
+    deps.runningLink = async ({ sessionId: asked }) => (asked === sessionId ? url : undefined);
+    expect(await readClaudeCliStatus(ref, undefined, receipt, deps)).toMatchObject({
+      value: { remoteLink: url },
+    });
+  });
+
   test.each([
     { ...receipt, executionId: randomUUID() },
     { ...receipt, inputId: randomUUID() },
