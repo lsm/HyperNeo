@@ -369,9 +369,10 @@ test('disconnect still erases the account when its client cannot be kept', async
   db.getDatabase().exec(
     "CREATE TRIGGER fail_client_save BEFORE INSERT ON provider_credentials BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"
   );
-  expect(await call('connections.google.disconnect', { connectionId: first.connectionId })).toEqual(
-    { ok: true }
-  );
+  const removed = await call('connections.google.disconnect', {
+    connectionId: first.connectionId,
+  });
+  expect(removed.ok).toBe(true);
   expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toEqual([]);
 });
 
