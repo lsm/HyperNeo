@@ -241,6 +241,7 @@ export interface NeoQuestionActionSnapshot {
     fields: string[];
     values: string[];
     section: string[];
+    alone?: boolean;
   };
   target: Pick<NeoQuestionActionRow, 'role' | 'label'> & { at: number[]; scroll_path: number[] };
   rows: NeoQuestionActionRow[];

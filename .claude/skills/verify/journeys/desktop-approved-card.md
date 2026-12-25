@@ -18,7 +18,10 @@ before the press: expect the input sent. A field value changes before the press:
 expect it sent for the step card only. The text beside the button differs at
 either time: expect no input.
 
-Expect exit zero, `sent=7 refused=8` and `driver_clicks=7`.
+The same fifteen approvals then run on a page with a second button of the same
+role and label beside other text. Expect the same results.
+
+Expect exit zero, `sent=14 refused=16` and `driver_clicks=14`.
 
 Run the same proof on `dev` from before this change: it fails on the first
 case with `context_changed`, and the host refuses the second with

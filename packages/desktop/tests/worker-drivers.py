@@ -126,6 +126,13 @@ with channel.makefile('rb') as stream:
                         {'role': 'AXStaticText', 'walk_order': 2, 'depth': 2,
                          'value': 'Wed 09:00' if change == 'section' else 'Tue 10:00'},
                         {'role': 'AXGroup', 'walk_order': 3, 'depth': 1}]}
+            twin = os.path.join(os.path.dirname(home), 'twin-button')
+            if os.path.exists(twin):
+                tree['elements'].append(dict(button, walk_order=6, element_index=2, element_token=f's{revision:08x}:2',
+                                             frame=dict(button['frame'], y=400)))
+                tree['observations'] += [{'role': 'AXGroup', 'walk_order': 5, 'depth': 1},
+                                         {'role': 'AXStaticText', 'walk_order': 7, 'depth': 2,
+                                          'value': open(twin).read() or 'Thu 11:00'}]
             if os.path.exists(os.path.join(os.path.dirname(home), 'payment-page')):
                 moved = os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved'))
                 tree['observations'] += [
@@ -2414,6 +2421,20 @@ open(sys.argv[2], 'w').write(reply.decode())
                     self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
         log = next(self.work.glob('log-*')).read_text()
         self.assertEqual((log.count('call click '), sent), (7, 7))
+        for beside, change in (('', 'context'), ('', 'section'), ('', 'replaced'), ('', ''),
+                               ('Tue 10:00', 'context'), ('Tue 10:00', '')):
+            with self.subTest(twin=beside or 'other text', change=change):
+                (self.work / 'twin-button').write_text(beside)
+                (self.work / 'click-revision').write_text(change)
+                read = self.dispatch('get_window_state', dict(window, session=session, max_elements=600,
+                                     tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+                args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'],
+                            element_token=read['elements'][0]['element_token'])
+                result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card',
+                                       cardKind='delete', cardCompare='values')['result']
+                sent = change == '' or (change == 'context' and not beside)
+                self.assertEqual((result['reason'], result['dispatched']),
+                                 (None, True) if sent else ('stale_revision', False))
 
     def test_an_approved_payment_is_sent_only_while_the_page_shows_its_facts(self):
         pid = finder()
