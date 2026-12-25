@@ -1151,6 +1151,20 @@ describe('claude-desktop adapter against the app session records', () => {
     });
   });
 
+  test('status checks human input in a transcript that moved to another project folder', async () => {
+    const moved = join(dir, 'projects', '-focus-dolmen--claude-worktrees-w2');
+    mkdirSync(moved, { recursive: true });
+    const input = (at: string, origin: object) =>
+      `${JSON.stringify({ type: 'user', timestamp: at, origin, message: { role: 'user', content: 'hello' } })}\n`;
+    const path = join(moved, 'cli-a1.jsonl');
+    const status = () =>
+      adapter().status!({ adapter: 'claude-desktop', id: 'local_a1' }, Date.parse('2026-10-18'));
+    writeFileSync(path, input('2026-10-17T00:00:00.000Z', { kind: 'human' }));
+    expect(await status()).toMatchObject({ ok: true, value: { humanInputSince: false } });
+    appendFileSync(path, input('2026-10-19T00:00:00.000Z', { kind: 'human' }));
+    expect(await status()).toMatchObject({ ok: true, value: { humanInputSince: true } });
+  });
+
   test('status finds a session in any account by its id, and only inside the records folder', async () => {
     mkdirSync(join(dir, 'acct-z/scope-9'), { recursive: true });
     const saved = (title: string) => JSON.stringify(record('z9', { cwd: '/focus/zinc', title }));

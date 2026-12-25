@@ -108,11 +108,12 @@ async function seedOwner(app: Awaited<ReturnType<typeof start>>) {
     const scratch = join(workerWorkLocations(checkout).scratch, 'probe');
     mkdirSync(scratch, {recursive:true});
     await app.db.createSession({ ...session, id:'probe', workspacePath:scratch });
-    for (const id of ['dirty', 'named', 'shared', 'reuse', 'chatted']) {
+    for (const id of ['dirty', 'named', 'shared', 'reuse', 'chatted', 'left']) {
       await app.db.createSession({ ...session, id, workspacePath: id === 'dirty' ? checkout : run });
       recordWorkerStarted(raw, ref(id), {
         startedBy: root, machine: 'owner', harness: 'hyperneo',
         ...(id === 'dirty' && { checkout }),
+        ...(id === 'left' && { released: true }),
       });
     }
   }
@@ -604,6 +605,8 @@ if (process.argv.includes('--owner')) {
       bindings.recordReleased('dirty', { kept: 'remote_worker' });
       bindings.recordReleaseKept('chatted', { kept: 'kept_for_reuse' });
       bindings.bind(add('live').id, paired('shared'), Date.now());
+      const failed = add('failed');
+      bindings.recordPrepared('failed', paired('left'));
       const sweep = () => releaseNeoTodoWorkers(bindings,
         (actor, name, input) => invokeOperation(registry, name, input, actor),
         (message, error) => console.log(message, error));
@@ -620,6 +623,10 @@ if (process.argv.includes('--owner')) {
       for (const id of ['dirty', 'named', 'shared', 'reuse', 'unowned', 'chatted'])
         assert.equal(await getStatus(id), 'active', id);
       assert.equal(await getStatus('probe'), 'archived');
+      assert.equal(await getStatus('left'), 'active');
+      todos.updateTodo(failed, { state: 'done', finishedAt: Date.now() }, Date.now());
+      await sweep();
+      assert.equal(await getStatus('left'), 'archived');
       const request = { ref: ref('chatted'), todoId: 'chatted', sent: false, shared: false, humanNamed: false, finishedAt: 1, lastUse: 1, reuse: null };
       await assert.rejects(() => local!.rpc('operation.invoke', { name: 'work.release', input: request }),
         /requires a paired daemon/);
@@ -631,7 +638,7 @@ if (process.argv.includes('--owner')) {
       await sweep();
       assert.equal(await getStatus('dirty'), 'archived');
       assert.equal(fact('dirty', 'released')?.value?.archived, true);
-      evidence.release = { archived: 1, kept: 5, dirtyRetried: true, scratchProbeArchived: true };
+      evidence.release = { archived: 1, kept: 5, dirtyRetried: true, leftByRefusedStart: 'archived', scratchProbeArchived: true };
       console.log('PASS: host archived a scratch probe and one worker after cleanup, five protected sessions active.');
     } else {
       const desktop = await call<Result<WorkArchived | WorkUnarchived>>(

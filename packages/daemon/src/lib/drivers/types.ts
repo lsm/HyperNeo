@@ -360,6 +360,7 @@ export type Rejected = {
   notSent?: true;
   uncertainDesktopInputId?: string;
   clientMessageId?: string;
+  prepared?: WorkStarted;
 };
 export type Result<T> = { ok: true; value: T; records?: string[] } | Rejected;
 

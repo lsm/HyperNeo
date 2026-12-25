@@ -1049,6 +1049,17 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
                 AND (w.archived_at IS NULL OR EXISTS (SELECT 1 FROM pack_facts f
                   WHERE f.todo_id = w.todo_id AND f.pack = 'core'
                     AND f.key = 'release_pending:' || json_array(w.adapter, w.id)))
+              UNION ALL
+              SELECT left_open.todo_id, '{"verb":"start"}', left_open.value_json,
+                substr(left_open.key, length('prepared:')), 1, NULL
+              FROM neo_todos t JOIN pack_facts left_open ON left_open.todo_id = t.id
+                AND left_open.pack = 'core' AND left_open.key GLOB 'prepared:*'
+              WHERE t.state IN ('done', 'removed')
+                AND NOT EXISTS (SELECT 1 FROM neo_todo_sessions s
+                  WHERE s.todo_id = t.id
+                    AND json_extract(s.ref, '$.adapter') = json_extract(left_open.value_json, '$.adapter')
+                    AND json_extract(s.ref, '$.id') = json_extract(left_open.value_json, '$.id')
+                    AND json_extract(s.ref, '$.daemon') = json_extract(left_open.value_json, '$.daemon'))
             )
             SELECT s.todo_id AS todoId, s.target, s.ref, s.releaseScope, s.owned, s.archivedAt,
               COALESCE(t.finished_at, t.started_at, t.created_at) AS lastUse,
@@ -1151,6 +1162,11 @@ export class NeoTodoSessionRepository extends NeoDriverSessionRows {
 
   recordReleased(todoId: string, released: unknown, scope: string | null = null): void {
     this.writeCoreFact(todoId, `released${scope ?? ''}`, released);
+  }
+
+  recordPrepared(todoId: string, ref: WorkRef): void {
+    const { adapter, id, daemon } = ref;
+    this.writeCoreFact(todoId, `prepared:${JSON.stringify([adapter, id, daemon])}`, ref);
   }
 
   recordProbe(ref: WorkRef, todoId: string): void {
@@ -1379,6 +1395,7 @@ export const neoTodoSessionWrites = defineRepositoryOp(
     'unclaimWorker',
     'bindStarted',
     'recordReleased',
+    'recordPrepared',
     'recordProbe',
     'recordWorkerReuse',
     'recordReleaseKept',

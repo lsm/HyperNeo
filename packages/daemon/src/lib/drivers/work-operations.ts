@@ -67,6 +67,7 @@ import {
   workResultSchema,
   type Rejected,
   type Result,
+  type WorkStarted,
   type WorkSummary,
   type WorkAdapter,
   type StartRequest,
@@ -220,9 +221,11 @@ export interface WorkVerbDeps {
       model?: string;
       effort?: string;
       preparation?: unknown;
+      released?: boolean;
       role?: string;
     }
   ) => void | Promise<void>;
+  recordPrepared?: (todoId: string, ref: WorkRef) => Promise<void>;
   reportUncertain?: (report: WorkSendUncertainty) => Promise<void>;
   preparePlanCheck?: (input: StartInput, caller: OperationCaller) => Promise<Gate<StartInput>>;
   startPlace?: (
@@ -370,7 +373,13 @@ export const StartWorkResultSchema = z.discriminatedUnion('ok', [
   startResult.options[0].extend({
     pendingReuse: z.object({ turnId: z.string().optional() }).optional(),
   }),
-  startResult.options[1].extend({ waitingFor: z.string().optional() }),
+  startResult.options[1].extend({
+    waitingFor: z.string().optional(),
+    prepared: z
+      .object({ ref: WorkRefSchema })
+      .optional()
+      .describe('The session a refused start left behind; it is archived with its todo.'),
+  }),
 ]);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
 export const WorkStatusResultSchema = workResultSchema(WorkDetailSchema);
@@ -933,6 +942,58 @@ function admitStartWorkspace(
   return { value: route };
 }
 
+function startedFacts(
+  started: WorkStarted,
+  { ok }: Result<WorkStarted>,
+  { identity }: Route<'start'>,
+  input: StartInput,
+  startedBy: string,
+  owned: boolean
+) {
+  const chosen = identity?.configurable === false ? input : undefined;
+  return {
+    startedBy,
+    todoId: input.todoId,
+    machine: started.execution?.machine ?? started.place.machine,
+    folder: started.execution?.directory ?? started.place.folder,
+    checkout: started.checkout,
+    harness: started.ref.adapter,
+    provider: (chosen && (chosen.provider ?? identity?.fixedProvider)) ?? started.provider,
+    model: chosen?.model ?? started.model,
+    effort: chosen?.effort ?? started.effort,
+    preparation: input.preparation,
+    ...(ok ? owned && { role: input.role ?? 'do' } : { released: true }),
+  };
+}
+
+const recordStart = (superpipe({})('work.start.record') as PipelineAPI)
+  .input(['result', 'route', 'input', 'from', 'owned', 'record'])
+  .pipe(
+    (result: Result<WorkStarted>, record: WorkVerbDeps['recordStarted']) => {
+      const started = result.ok ? result.value : result.prepared;
+      return started && record ? { value: started } : { reason: undefined };
+    },
+    ['result', 'record'],
+    'result:started'
+  )
+  .pipe(startedFacts, ['started', 'result', 'route', 'input', 'from', 'owned'], 'facts')
+  .pipe(
+    (
+      { ref, execution }: WorkStarted,
+      facts: ReturnType<typeof startedFacts>,
+      record: NonNullable<WorkVerbDeps['recordStarted']>
+    ) => record(ref, execution?.directory, facts),
+    ['started', 'facts', 'record']
+  )
+  .endAsync() as (
+  result: Result<WorkStarted>,
+  route: Route<'start'>,
+  input: StartInput,
+  from: string,
+  owned: boolean,
+  record: WorkVerbDeps['recordStarted']
+) => Promise<void>;
+
 export async function startWork(
   route: Route<'start'>,
   input: StartInput,
@@ -955,28 +1016,8 @@ export async function startWork(
           }
         : input;
     const result = await route.local(request, { from, caller });
-    if (result.ok)
-      await deps.recordStarted?.(result.value.ref, result.value.execution?.directory, {
-        startedBy: from,
-        todoId: input.todoId,
-        machine: result.value.execution?.machine ?? result.value.place.machine,
-        folder: result.value.execution?.directory ?? result.value.place.folder,
-        checkout: result.value.checkout,
-        harness: result.value.ref.adapter,
-        ...(route.identity?.configurable === false
-          ? {
-              provider: input.provider ?? route.identity.fixedProvider ?? result.value.provider,
-              model: input.model ?? result.value.model,
-              effort: input.effort ?? result.value.effort,
-            }
-          : {
-              provider: result.value.provider,
-              model: result.value.model,
-              effort: result.value.effort,
-            }),
-        preparation: input.preparation,
-        ...(ownedTodoId(input, caller, deps) ? { role: input.role ?? 'do' } : {}),
-      });
+    const owned = !!ownedTodoId(input, caller, deps);
+    await recordStart(result, route, input, from, owned, deps.recordStarted);
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;
@@ -1054,8 +1095,14 @@ export async function startWork(
     result = closedTodoRefusal(todoId, caller, deps) ?? (await start());
   }
   if (result.ok) return { ...result, value: stampWork(result.value, route.daemon) };
+  const { prepared, ...refused } = result;
+  if (prepared) {
+    const ref = { ...prepared.ref, daemon: route.daemon };
+    if (todoId) await deps.recordPrepared?.(todoId, ref);
+    return { ...refused, prepared: { ref } };
+  }
   return annotateUnreachable(
-    result,
+    refused,
     'The work may still have started there; check work.find before starting it again.'
   );
 }

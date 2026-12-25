@@ -124,6 +124,7 @@ describe('live Claude CLI status evidence', () => {
 
   test('missing history remains unavailable without inventing an activity timestamp', async () => {
     deps.folder = async () => null;
+    await rm(join(dir, '-focus-repo', `${sessionId}.jsonl`));
     expect(await readClaudeCliStatus(ref, undefined, receipt, deps)).toMatchObject({
       value: {
         status: 'running',
