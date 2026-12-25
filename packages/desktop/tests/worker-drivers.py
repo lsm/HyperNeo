@@ -1823,7 +1823,11 @@ open(sys.argv[2], 'w').write(reply.decode())
         script = self.bin / 'osascript'
         script.write_text('#!/bin/sh\ntouch "$(dirname "$0")/../unexpected-child"\nexit 1\n')
         script.chmod(0o700)
-        reply = self.dispatch('open_tab', {}, workDir=str(self.work))['result']
+        refused = self.dispatch('open_tab', {'url': 'file:///etc/hosts'}, workDir=str(self.work))['result']
+        self.assertEqual((refused['reason'], refused['dispatched']), ('invalid_url', False), refused)
+        self.assertEqual(self.chrome_events(), [])
+        page = 'https://example.com/?q=parking'
+        reply = self.dispatch('open_tab', {'url': page}, workDir=str(self.work))['result']
         self.assertIsNone(reply['reason'], reply)
         self.assertEqual(reply['structuredContent']['window_id'], window)
         records = self.lifecycle() / 'opened.json'
@@ -1842,6 +1846,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.chrome_events(), [
             [self.process.pid, pid, 'crel', record['token']],
             [self.process.pid, pid, 'getd', 'ID  '],
+            [self.process.pid, pid, 'setd', 'URL ', page],
             [self.process.pid, pid, 'clos', record['token'], '123'],
         ])
         print('created=1 recent_dispatch=kept ended_closed=1')

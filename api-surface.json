@@ -7783,7 +7783,13 @@
                 "properties": {
                   "args": {
                     "additionalProperties": false,
-                    "properties": {},
+                    "properties": {
+                      "url": {
+                        "description": "A web address, such as a search page with the query in it.",
+                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s]+$",
+                        "type": "string"
+                      }
+                    },
                     "type": "object"
                   },
                   "effect": {
@@ -7799,7 +7805,7 @@
                   },
                   "tool": {
                     "const": "open_tab",
-                    "description": "Open a managed Chrome window. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
+                    "description": "Open a managed Chrome window, at url if given. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
                     "type": "string"
                   }
                 },
@@ -22193,7 +22199,13 @@
                                 "properties": {
                                   "args": {
                                     "additionalProperties": false,
-                                    "properties": {},
+                                    "properties": {
+                                      "url": {
+                                        "description": "A web address, such as a search page with the query in it.",
+                                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s]+$",
+                                        "type": "string"
+                                      }
+                                    },
                                     "type": "object"
                                   },
                                   "effect": {
@@ -22209,7 +22221,7 @@
                                   },
                                   "tool": {
                                     "const": "open_tab",
-                                    "description": "Open a managed Chrome window. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
+                                    "description": "Open a managed Chrome window, at url if given. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
                                     "type": "string"
                                   }
                                 },
