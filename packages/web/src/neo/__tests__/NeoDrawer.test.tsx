@@ -41,6 +41,14 @@ const drawer = (connection: 'connected' | 'disconnected' = 'connected') =>
   );
 
 describe('NeoDrawer', () => {
+  it('links to Devices in settings, in the same window', () => {
+    invoke.mockResolvedValue({ ok: true, pending: [] });
+    drawer();
+    const link = screen.getByRole('link', { name: 'Devices & all settings' });
+    expect(link.getAttribute('href')).toBe('/settings?tab=devices');
+    expect(link.getAttribute('target')).toBeNull();
+  });
+
   it('offers a phone setup entry and explains when this address cannot reach a phone', () => {
     invoke.mockResolvedValue({ ok: true, pending: [] });
     drawer();

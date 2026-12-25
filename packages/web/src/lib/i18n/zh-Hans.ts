@@ -53,6 +53,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'connections.offlineAccess': '保持连接',
   'drawer.title': '设置',
   'drawer.close': '关闭设置',
+  'drawer.allSettings': '设备与全部设置',
   'drawer.troubleshoot': '连接故障排查',
   'drawer.phone.add': '添加手机',
   'drawer.phone.https': '请通过 HTTPS 地址打开 HyperNeo 以添加手机。',

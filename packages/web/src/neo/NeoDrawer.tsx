@@ -8,6 +8,7 @@ import type { RefObject } from 'preact';
 import { setupFocusTrap } from '../components/ui/Modal.tsx';
 import { connectionManager } from '../lib/connection-manager.ts';
 import { invokeOperation } from '../lib/operations.ts';
+import { createSettingsPath } from '../lib/router.ts';
 import { setTheme, themeSetting, type ThemeSetting } from '../lib/theme.ts';
 import type { LanguageSetting } from '@hyperneo/shared/types/settings';
 import { updateGlobalSettings } from '../lib/api-helpers.ts';
@@ -139,6 +140,11 @@ export function NeoDrawer({
             {t('drawer.phone.add')}
           </button>
           {phoneOpen && <PhoneJoin />}
+        </div>
+        <div class="neo-drawer-section px-2 pb-3">
+          <a href={createSettingsPath('devices')} class="neo-drawer-action inline-block">
+            {t('drawer.allSettings')}
+          </a>
         </div>
         <section aria-label={t('drawer.language')} class="neo-drawer-section">
           <label class="neo-drawer-row">

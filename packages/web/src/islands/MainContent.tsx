@@ -139,6 +139,9 @@ export default function MainContent() {
                 </span>
                 {settingsPageLabel(settingsSection)}
               </h2>
+              <a href="/" class="ml-auto flex-none text-sm font-medium text-accent hover:underline">
+                Back to Neo
+              </a>
             </div>
           </div>
           <div class="settings-theme scrollbar-dark min-h-0 flex-1 overflow-y-auto px-4 pt-5 pb-10 sm:px-8 sm:pt-7">
