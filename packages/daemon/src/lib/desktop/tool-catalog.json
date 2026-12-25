@@ -102,7 +102,7 @@
       "properties": {
         "url": {
           "type": "string",
-          "pattern": "^https?://[^\\s]+$",
+          "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://[^\\s]+$",
           "description": "A web address, such as a search page with the query in it."
         }
       },
