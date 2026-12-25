@@ -336,7 +336,18 @@ fn card_view(tree: &Value, target: &Value, compare: CardCompare) -> Option<Value
     }))
 }
 
-/// The same control, found again by the driver, still shows what the card showed.
+/// Whether another control in this read shows the same name beside the same text.
+fn has_twin(tree: &Value, target: &Value, view: &Value, compare: CardCompare) -> bool {
+    tree["elements"].as_array().into_iter().flatten().any(|row| {
+        row["role"] == target["role"]
+            && row["label"] == target["label"]
+            && row["frame"] != target["frame"]
+            && card_view(tree, row, compare).as_ref() == Some(view)
+    })
+}
+
+/// The same control, found again by the driver, still shows what the card showed. A page can
+/// reuse a control for another row, so beside a twin the page text must not have changed either.
 fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompare) -> bool {
     let rows = current["elements"].as_array();
     let Some(located) = rows.into_iter().flatten().find(|row| {
@@ -350,6 +361,8 @@ fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompa
             .all(|key| located["frame"][*key].as_f64().is_some_and(|size| size > 0.0))
         && card_view(before, target, compare).is_some_and(|view| {
             card_view(current, located, compare).is_some_and(|fresh| fresh == view)
+                && (!has_twin(before, target, &view, compare)
+                    || before["observations"] == current["observations"])
         })
 }
 

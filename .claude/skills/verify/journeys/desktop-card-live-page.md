@@ -15,9 +15,10 @@ Ask for approval of the second row's button. Expect the card open after five
 sweep reads. Approve it: expect one click with the token and revision of the last
 read, on the second row, and the outcome recorded as done.
 
-Ask again and remove that row. Expect the card retired and no input.
+Ask again and remove that row. Expect the card retired and no input. Expect the
+same when the row left behind reads exactly like the removed one.
 
-The run must end with both `PASS live page` lines. On `dev` from before this
+The run must end with all three `PASS live page` lines. On `dev` from before this
 change the first card is retired on its first read.
 
 For the host's own check before the click, run

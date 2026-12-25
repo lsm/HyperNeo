@@ -57,7 +57,7 @@ const windowIdentity = { pid: args.pid, window_id: args.window_id };
 const row = { role: 'AXTextField', label: 'Message', value: draft };
 const snapshot = {
   window: windowTitle,
-  view: { origin: 'https://mail.example', path: '/inbox', fields: [''], values: [draft], section: [] },
+  view: { origin: 'https://mail.example', path: '/inbox', fields: [''], values: [draft], section: [], alone: true },
   target: { role: row.role, label: row.label, at: [0, 0, 60, 20], scroll_path: [] },
   rows: [{ role: 'AXStaticText', label: recipient }, row],
 };
@@ -717,9 +717,10 @@ try {
     const closed = (await rpc('neo.question.get', { questionId: expiring })).question;
     assert.equal(closed.retiredReason, 'approval expired after 10 minutes, the worker will ask again');
     console.log('PASS unchanged page: card open until ten minutes, then retired as expired');
-    for (const removed of [false, true]) {
-      liveRows = plates;
-      const garage = addFixtureTodo(`garage-${removed}`);
+    for (const [removed, page] of [[false, plates], [true, plates], [true, [plates[0], plates[1], plates[1]]]] as const) {
+      const twin = page[1] === page[2];
+      liveRows = [...page];
+      const garage = addFixtureTodo(`garage-${removed}-${twin}`);
       assert.equal((await report(click, 'en', garage.id)).kind, 'accepted');
       const asked = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
         { kind: 'relay', todoId: garage.id, text: 'Review action', options: [] },
@@ -730,7 +731,7 @@ try {
       const from = liveSecond;
       reads = 0;
       beforeReadReply = () => { reads++; };
-      if (removed) liveRows = plates.toSpliced(1, 1);
+      if (removed) liveRows = page.toSpliced(1, 1);
       await sweeps(removed ? Number.POSITIVE_INFINITY : 5, shut);
       beforeReadReply = undefined;
       const swept = store.getQuestion(cardId);
@@ -746,7 +747,7 @@ try {
         const done = entry.questions.find((item: { id: string }) => item.id === cardId);
         assert.deepEqual(done.action.outcome, { done: 'Desktop host confirmed the action.' });
       }
-      console.log(removed ? 'PASS live page: card retired when its row is gone'
+      console.log(removed ? `PASS live page: card retired when its row is gone${twin ? ' and one with the same text stays' : ''}`
         : `PASS live page: card open after ${reads} reads with ${reads} revisions, then one click on its own row`);
     }
     liveRows = undefined;

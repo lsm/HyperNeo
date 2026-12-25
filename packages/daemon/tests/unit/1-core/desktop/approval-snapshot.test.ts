@@ -47,7 +47,7 @@ describe('approvalSnapshot', () => {
   test('keeps the dialog and its button when a long page was read completely', () => {
     expect(approvalSnapshot(dialogWindow, call).value?.snapshot).toEqual({
       window: 'Synthetic page',
-      view: { origin: null, path: null, fields: [], values: [], section: [] },
+      view: { origin: null, path: null, fields: [], values: [], section: [], alone: true },
       target: { role: 'AXButton', label: 'Confirm', at: [200, 200, 80, 20], scroll_path: [0] },
       rows: [{ role: 'AXStaticText', label: 'Dialog text' }],
     });
@@ -437,6 +437,7 @@ describe('approvalSnapshot', () => {
       fields: ['Email'],
       values: ['ada@example.com', '0'],
       section: ['Tue 3 Feb, 10:00', 'Example Clinic, Main Street'],
+      alone: true,
     });
   });
 
@@ -574,6 +575,29 @@ describe('approvalSnapshot', () => {
     const stored = card(garage({ plates }))!;
     expect(read(garage({ plates, revision: 9 }), stored).value?.token).toBe('s9:6');
     expect(read(garage({ plates: ['ABC 1001', 'ABC 1001'] }), stored)).toEqual({
+      reason: 'target_unverified',
+    });
+  });
+
+  test.each([
+    ['its twin stays among other rows', ['ABC 1001', 'ABC 1003']],
+    ['its twin is the only row left', ['ABC 1001']],
+  ])('does not take the surviving twin when a row with the same text goes: %s', (_name, left) => {
+    const stored = card(garage({ plates: ['ABC 1001', 'ABC 1001', 'ABC 1003'] }))!;
+    expect(stored.view?.alone).toBe(false);
+    expect(read(garage({ plates: left, revision: 7 }), stored)).toEqual({
+      reason: 'target_unverified',
+    });
+  });
+
+  test('does not take a single surviving button for one that had a twin', () => {
+    const two = garage({ plates: ['ABC 1001', 'ABC 1001'] });
+    const rowsOnly = (page: ReturnType<typeof garage>) => ({
+      ...page,
+      elements: page.elements.slice(0, page.elements.length / 2),
+    });
+    const stored = card(rowsOnly(two))!;
+    expect(read(rowsOnly(garage({ plates: ['ABC 1001'] })), stored)).toEqual({
       reason: 'target_unverified',
     });
   });

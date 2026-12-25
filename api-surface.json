@@ -32047,6 +32047,9 @@
                                       "view": {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "alone": {
+                                            "type": "boolean"
+                                          },
                                           "fields": {
                                             "items": {
                                               "type": "string"
@@ -36590,6 +36593,9 @@
                                     "view": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "alone": {
+                                          "type": "boolean"
+                                        },
                                         "fields": {
                                           "items": {
                                             "type": "string"
@@ -42474,6 +42480,9 @@
                                 "view": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "alone": {
+                                      "type": "boolean"
+                                    },
                                     "fields": {
                                       "items": {
                                         "type": "string"
@@ -44009,6 +44018,9 @@
                                       "view": {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "alone": {
+                                            "type": "boolean"
+                                          },
                                           "fields": {
                                             "items": {
                                               "type": "string"
@@ -49461,6 +49473,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -50697,6 +50712,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -52718,6 +52736,9 @@
                               "view": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "alone": {
+                                    "type": "boolean"
+                                  },
                                   "fields": {
                                     "items": {
                                       "type": "string"
@@ -54764,6 +54785,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -56000,6 +56024,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -57446,6 +57473,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -58682,6 +58712,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -62065,6 +62098,9 @@
                                 "view": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "alone": {
+                                      "type": "boolean"
+                                    },
                                     "fields": {
                                       "items": {
                                         "type": "string"
@@ -63600,6 +63636,9 @@
                                       "view": {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "alone": {
+                                            "type": "boolean"
+                                          },
                                           "fields": {
                                             "items": {
                                               "type": "string"
