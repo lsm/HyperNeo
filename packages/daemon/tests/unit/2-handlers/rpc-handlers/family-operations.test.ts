@@ -16,6 +16,7 @@ function fakeContext(): SpaceFamilyContext {
       jobProcessor: { register: () => {} },
       internalEventBus: { subscribe: () => () => {} },
       reactiveDb: { on: () => {} },
+      extensions: { sessions: {} },
     },
     externalEventStore: {},
     spaceGoalService: {},
