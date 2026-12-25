@@ -37,7 +37,7 @@ const startDaemon = () => createDaemonApp({
 });
 let app = await startDaemon();
 const mode = process.argv.at(-2);
-assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset', 'notice', 'gate', 'early-gate', 'gated-missing', 'compact-gate', 'room', 'stall'].includes(mode));
+assert(mode && ['turn-end', 'restart-before', 'restart-after', 'missing', 'interrupt', 'reset', 'notice', 'gate', 'early-gate', 'gated-missing', 'compact-gate', 'room', 'stall', 'stall-undelivered'].includes(mode));
 
 const model = 'blue-pill-proof';
 const task = 'Inspect the support queue window for the red badge.';
@@ -51,7 +51,8 @@ const compactGate = mode === 'compact-gate';
 const missingBrief = mode === 'missing' || gatedMissing;
 const thresholdMode = mode === 'notice' || mode === 'gate' || earlyGate || gatedMissing || compactGate;
 const room = mode === 'room';
-const stall = mode === 'stall';
+const undelivered = mode === 'stall-undelivered';
+const stall = mode === 'stall' || undelivered;
 const contextWindow = earlyGate ? 80_000 : 200_000;
 const originalTaskTokens = earlyGate ? 30_000 : mode === 'gate' || gatedMissing || compactGate ? 155_000 : room ? 20 : 141_000;
 const roomLeft = 'This context still has room';
@@ -73,6 +74,8 @@ let toolResult = '';
 let callId = 0;
 let summaries = 0;
 let roomAsks = 0;
+let savedHandoffs = 0;
+let archiveNeo = () => {};
 let postCompactionToolId: string | undefined;
 let postCompactionResult: string | undefined;
 
@@ -125,6 +128,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, idleTimeout: 0, async f
       }
     } else if (result) {
       toolResult = JSON.stringify(result.content);
+      if (undelivered && toolResult.includes('Saved. End your turn now') && ++savedHandoffs === 3) archiveNeo();
       if (!room && !stall) await finishOldTurn.promise;
     } else if (last.includes(notice) || (room && last.includes(task) && ++roomAsks <= 3)) {
       plan = { tool: 'mcp__desktop__blue_pill', input: { note } };
@@ -200,6 +204,7 @@ try {
   const modelConfig = { model, provider: `custom:${model}` as const };
   sql.prepare("INSERT INTO sessions (id,title,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?, 'Synthetic Neo', ?, ?, ?, 'active', ?, '{}')").run(root, run, now, now, JSON.stringify(modelConfig));
   new NeoRepository(sql).reserveBinding({ sessionId: root, kind: 'neo', projectId: null });
+  archiveNeo = () => { sql.prepare("UPDATE sessions SET status = 'archived' WHERE id = ?").run(root); };
   const registry = app.sessionManager.getOperationRegistry();
   const neo = createOperationMcpHandler(registry, () => ({ sessionId: root, role: 'neo' }));
   const fromNeo = async (name: string, input: Record<string, unknown>) =>
@@ -308,6 +313,11 @@ try {
     assert.equal(app.db.getSession(worker.id)?.sdkSessionId, oldSdkId);
     assert.equal(app.db.getSession(worker.id)?.metadata.pendingHandoff, undefined);
     console.log('desktop-blue-pill PASS mode=room refusal=1 resume=0 same_sdk=1');
+  } else if (undelivered) {
+    await until('unreported stop', () => toolResult.includes('Neo could not be told'), 90_000);
+    await until('idle worker', () => session()?.getProcessingState().status === 'idle');
+    assert.equal(app.db.getSDKMessageRepo().getUserMessages(worker.id).filter(({ content }) => content.includes(heading)).length, 3);
+    console.log('desktop-blue-pill PASS mode=stall-undelivered handoffs=3 refusal=1 reported=0 idle=1');
   } else if (stall) {
     await until('stopped handoff loop', () => toolResult.includes(stalled), 90_000);
     await until('idle worker', () => session()?.getProcessingState().status === 'idle');

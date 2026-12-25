@@ -37,8 +37,14 @@ const ROOM_LEFT =
   'This context still has room, so do not hand off. If you are waiting for something, end your turn now; a new message will wake you.';
 const STALLED =
   'Handoffs are repeating with no new message and no desktop action. Do not hand off again. End your turn now and wait for a new message.';
+const UNREPORTED =
+  'Neo could not be told. Send `report` with kind blocked saying handoffs are repeating, then end your turn.';
 const STALL_REPORT =
-  'The desktop worker kept handing off to fresh contexts with no new message and no desktop action. HyperNeo stopped it; it stays idle until it gets a message.';
+  'The desktop worker kept handing off to fresh contexts with no new message and no action beyond looking. HyperNeo stopped it; it stays idle until it gets a message.';
+const Delivered = z.object({
+  kind: z.literal('completed'),
+  value: z.object({ kind: z.enum(['accepted', 'recorded']) }),
+});
 
 export function gateContextNearlyFull(live: AgentSession): Result<AgentSession, Outcome> {
   const budget = live.desktopContextBudget;
@@ -60,8 +66,9 @@ export function createContextHandoffOperation(
       sessionId: live.getSessionData().id,
     });
     if (!stall) return { value: live };
-    if (stall.target)
-      await invokeOperation(
+    const sent =
+      stall.target &&
+      (await invokeOperation(
         operations(),
         'message.send',
         {
@@ -71,8 +78,9 @@ export function createContextHandoffOperation(
           idempotencyKey: `handoff-stall:${stall.key}`,
         },
         caller
-      );
-    return { reason: { accepted: false, reason: STALLED } };
+      ));
+    const unreported = stall.target && !Delivered.safeParse(sent).success;
+    return { reason: { accepted: false, reason: unreported ? UNREPORTED : STALLED } };
   };
   const forbidden = {
     reason: { accepted: false, reason: 'Only a started desktop worker can hand off.' } as const,

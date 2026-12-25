@@ -9,8 +9,8 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 ```
 
 Run again with `missing`, `interrupt`, `reset`, `restart-before`, `restart-after`,
-`notice`, `gate`, `early-gate`, `gated-missing`, `compact-gate`, `room`, and
-`stall`. The helper
+`notice`, `gate`, `early-gate`, `gated-missing`, `compact-gate`, `room`,
+`stall`, and `stall-undelivered`. The helper
 drives the real desktop worker SDK and operation against a scripted model on a
 free loopback port. It approves a synthetic ask,
 dispatches its todo and holds a deferred message while the model hands off. No
@@ -52,6 +52,8 @@ from the notice turn.
 - `stall` keeps every fresh conversation above 70% with no new message and no
   desktop action. The fourth handoff is refused, the worker goes idle and Neo
   gets one blocked report.
+- `stall-undelivered` archives Neo before the report. The refusal tells the
+  worker to report the stall itself.
 
 Each run prints its mode and counts. `desktop-blue-pill.json` records the
 model requests and tool result. The helper stops the mock and daemon. The
