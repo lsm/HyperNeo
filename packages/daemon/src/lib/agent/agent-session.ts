@@ -74,6 +74,7 @@ import {
 import { createDatabaseOperationCatalog } from '../operations/database-catalog.ts';
 import { operationsCapabilityContribution } from '../operations/door-briefing.ts';
 import { createOperationMcpServer } from '../operations/mcp-server.ts';
+import { readDesktopAppBuild } from '../desktop/app-build.ts';
 import { desktopTodosRead, selectTodoWorkerReportTarget } from '../desktop/opt-in.ts';
 import { formatHandoff, supportsDesktopHandoff } from '../desktop/context-handoff.ts';
 import {
@@ -487,6 +488,9 @@ export class AgentSession
         const provider = getProviderRegistry().get(this.providerId());
         return provider instanceof CustomEndpointProvider && provider.collapseDesktopObservations;
       },
+      descriptionRole === 'desktop'
+        ? (await readDesktopAppBuild(getDataDir()))?.driverTools
+        : undefined,
     ];
   }
 

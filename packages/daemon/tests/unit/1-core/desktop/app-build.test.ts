@@ -69,6 +69,14 @@ test('readDesktopAppBuild reads the features the app lists', async () => {
   });
 });
 
+test('readDesktopAppBuild reads the tools the bundled driver adds', async () => {
+  const driverTools = [
+    { name: 'listed_input', description: 'Adds.', inputSchema: { type: 'object', properties: {} } },
+  ];
+  await app({ ok: true, result: { version: '0.79.0', commit: DAEMON, driverTools } });
+  expect((await readDesktopAppBuild(root))?.driverTools).toEqual(driverTools);
+});
+
 test('readDesktopAppBuild reads no features from an app that lists none', async () => {
   await app({ ok: true, result: { version: '0.67.0', commit: OLDER } });
   expect((await readDesktopAppBuild(root))?.features).toEqual([]);

@@ -17,4 +17,16 @@ const arm = (tool: { name: string; description: string; inputSchema: unknown }) 
     })
     .strict();
 const [first, ...rest] = catalog.map(arm);
-export const DesktopCallInput = z.discriminatedUnion('tool', [first, ...rest]);
+export const DESKTOP_TOOL_NAMES = new Set(catalog.map(({ name }) => name));
+const DriverCall = z.strictObject({
+  tool: z
+    .string()
+    .refine((name) => !DESKTOP_TOOL_NAMES.has(name), { abort: true })
+    .describe('A tool the installed desktop driver adds.'),
+  args: z.record(z.string(), z.unknown()),
+  effect: DesktopEffect.optional(),
+});
+export const DesktopCallInput = z.union([
+  z.discriminatedUnion('tool', [first, ...rest]),
+  DriverCall,
+]);

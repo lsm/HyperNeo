@@ -1,6 +1,13 @@
 import { z } from 'zod';
 import { ask } from './target-broker.ts';
 
+const DriverTool = z.object({
+  name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  description: z.string(),
+  inputSchema: z.looseObject({ type: z.literal('object') }),
+});
+export type DesktopDriverTool = z.infer<typeof DriverTool>;
+
 const Reply = z.object({
   ok: z.literal(true),
   result: z.object({
@@ -8,6 +15,7 @@ const Reply = z.object({
     commit: z.string().regex(/^[0-9a-f]{40}$/),
     driverVersion: z.string().optional(),
     features: z.array(z.string()).default([]),
+    driverTools: z.array(DriverTool).optional(),
   }),
 });
 export type DesktopAppBuild = {
@@ -15,6 +23,7 @@ export type DesktopAppBuild = {
   commit: string | null;
   driverVersion?: string;
   features: string[];
+  driverTools?: DesktopDriverTool[];
 };
 
 const parse = (line: string) => {

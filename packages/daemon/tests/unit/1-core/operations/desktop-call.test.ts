@@ -9,6 +9,7 @@ import {
   createDesktopCallOperation,
   decideDesktopCall,
 } from '../../../../src/lib/desktop/call-operation.ts';
+import type { DesktopDriverTool } from '../../../../src/lib/desktop/app-build.ts';
 import { dispatchAuditedDesktopCall } from '../../../../src/lib/desktop/call-audit.ts';
 import { closeEndedDesktopTabs } from '../../../../src/lib/desktop/close-ended.ts';
 import { desktopTodoEnds } from '../../../../src/lib/desktop/end-todos.ts';
@@ -33,6 +34,11 @@ import { planSessionDoorCall } from '../../../../src/lib/messaging/session-door.
 import { z } from 'zod';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
+const LISTED: DesktopDriverTool = {
+  name: 'listed_input',
+  description: 'Adds.',
+  inputSchema: { type: 'object', properties: { pid: { type: 'integer' } }, required: ['pid'] },
+};
 let db: Database;
 let root: string;
 let server: Server;
@@ -90,7 +96,7 @@ beforeEach(async () => {
       const request = JSON.parse(line);
       if (request.action === 'build') {
         if (features === null) return;
-        const result = { version: '1', commit: '0'.repeat(40), features };
+        const result = { version: '1', commit: '0'.repeat(40), features, driverTools: [LISTED] };
         socket.end(JSON.stringify({ ok: true, result }) + '\n');
         return;
       }
@@ -191,9 +197,11 @@ describe('desktop worker messages', () => {
   };
   const openWorker = (
     reply: Record<string, unknown> = {},
-    role: 'desktop' | 'worker' = 'desktop'
+    role: 'desktop' | 'worker' = 'desktop',
+    driverTools?: DesktopDriverTool[]
   ) => {
     const sent: Record<string, unknown>[] = [];
+    const calls: Record<string, unknown>[] = [];
     const outcome = {
       ok: false,
       decision: 'refused',
@@ -229,15 +237,20 @@ describe('desktop worker messages', () => {
           inputSchema: z.looseObject({}),
           resultSchema: z.looseObject({}),
           policy: { safetyClass: 'mutate', roles: ['direct_task_worker'] },
-          execute: async () => outcome,
+          execute: async (input) => {
+            calls.push(input);
+            return outcome;
+          },
         }),
       ]),
       () => ({ sessionId: 'worker', role: 'direct_task_worker' }),
       undefined,
       role,
-      () => ({ to: 'neo:owner', todoId: 'todo' })
+      () => ({ to: 'neo:owner', todoId: 'todo' }),
+      undefined,
+      driverTools
     );
-    return { sent, tools, schemas, outcome };
+    return { calls, sent, tools, schemas, outcome };
   };
 
   test('both tools take only text and lists of text', () => {
@@ -249,6 +262,15 @@ describe('desktop worker messages', () => {
       for (const { type, items } of Object.values(properties))
         expect(type === 'string' || (type === 'array' && items?.type === 'string')).toBe(true);
     }
+  });
+
+  test('a worker gets the tools the bundled driver adds', async () => {
+    const { calls, tools, schemas } = openWorker({}, 'desktop', [LISTED]);
+    expect(z.object(schemas.get('listed_input')!).safeParse({ pid: 'x' }).success).toBe(false);
+    await tools.get('listed_input')!({ pid: 1, effect: 'continue' });
+    expect(calls).toEqual([{ tool: 'listed_input', args: { pid: 1 }, effect: 'continue' }]);
+    expect(openWorker().tools.has('listed_input')).toBe(false);
+    expect(openWorker({}, 'worker', [LISTED]).tools.has('listed_input')).toBe(false);
   });
 
   test('ask_permission asks once for the call that was just refused', async () => {
@@ -418,6 +440,20 @@ test('desktop results include a timestamp and elapsed milliseconds even when ref
     expect(ms).toBeGreaterThanOrEqual(0);
   }
   expect(requests).toHaveLength(1);
+});
+
+test('desktop.call passes a tool the driver adds to the host and still checks its own', async () => {
+  const args = { pid: 1, rows: [{ element_token: 's00000001:2', value: 'a' }] };
+  await call(caller, { tool: 'listed_input', args });
+  expect(requests.at(-1)).toMatchObject({ tool: 'listed_input', arguments: args });
+  const sent = requests.length;
+  expect(await call(caller, { tool: 'click', args: { pid: 'x' } })).toMatchObject({
+    kind: 'failed',
+    code: 'invalid_input',
+    message: expect.stringContaining('window_id'),
+  });
+  expect(requests).toHaveLength(sent);
+  expect(audit().at(-1)!.params_summary).not.toContain('s00000001:2');
 });
 
 test('desktop.call drops the screenshot and accessibility text containing a token', async () => {
@@ -841,8 +877,11 @@ test('missing workspace and unlisted tools cannot reach resolve or a grant dialo
     value: { reason: 'desktop_not_enabled' },
   });
   workspace = root;
+  expect(await call(caller, { tool: 'kill_app', args: {} })).toMatchObject({
+    kind: 'completed',
+    value: { reason: 'tool_not_allowed', dispatched: false },
+  });
   for (const args of [
-    { tool: 'kill_app', args: {} },
     { tool: 'click', args: { pid: 'not-a-pid' } },
     { tool: 'press_key', args: { pid: 123, key: 'Return' } },
     { tool: 'type_text', args: {} },
