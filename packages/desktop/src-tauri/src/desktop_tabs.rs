@@ -150,8 +150,17 @@ pub(super) fn token() -> String {
 #[path = "desktop_chrome.rs"]
 mod chrome;
 
-pub(super) fn open(pid: i32, name: &str) -> Event {
-    chrome::send(pid, name, None)
+/// A web address a new window may open: no scripts, files or browser pages.
+pub(super) fn web_address(url: &str) -> bool {
+    let rest = url
+        .split_once("://")
+        .filter(|(scheme, _)| ["http", "https"].iter().any(|s| scheme.eq_ignore_ascii_case(s)));
+    rest.is_some_and(|(_, rest)| !rest.is_empty())
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
+}
+
+pub(super) fn open(pid: i32, name: &str, url: Option<&str>) -> Event {
+    chrome::send(pid, name, None, url)
 }
 
 pub(super) enum Seen {
@@ -169,7 +178,7 @@ pub(super) fn present(record: &Opened) -> Seen {
 }
 
 pub(super) fn close(record: &Opened) -> Event {
-    chrome::send(record.pid, &record.token, Some(record.tab.clone()))
+    chrome::send(record.pid, &record.token, Some(record.tab.clone()), None)
 }
 
 pub(super) fn process_exists(pid: i32) -> bool {
@@ -353,6 +362,24 @@ mod tests {
             b"/Other.app/Contents/MacOS/Google Chrome",
             || Some(Policy::Regular)
         ));
+    }
+
+    #[test]
+    fn a_new_window_opens_only_web_addresses() {
+        for url in ["https://example.com/a?b=c", "HTTP://localhost:80/"] {
+            assert!(web_address(url), "{url}");
+        }
+        for url in [
+            "",
+            "https://",
+            "example.com",
+            "javascript://example.com/%0aalert(1)",
+            "file:///etc/hosts",
+            "chrome://settings",
+            "https://example.com/a b",
+        ] {
+            assert!(!web_address(url), "{url}");
+        }
     }
 
     #[test]

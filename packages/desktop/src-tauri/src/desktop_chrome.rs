@@ -187,7 +187,7 @@ pub(super) fn missing(record: &super::Opened) -> bool {
 }
 
 // Chrome.sdef defines cwin (window), GNam (given name), CrTb (tab) and ID (tab ID).
-fn run(pid: i32, name: &str, tab: Option<Value>) -> Result<String, Event> {
+fn run(pid: i32, name: &str, tab: Option<Value>, url: Option<&str>) -> Result<String, Event> {
     let deadline = Instant::now() + Duration::from_secs(15);
     let target = Desc::descriptorWithProcessIdentifier(pid);
     let command = |id| {
@@ -235,13 +235,23 @@ fn run(pid: i32, name: &str, tab: Option<Value>) -> Result<String, Event> {
         .and_then(|value| value.stringValue())
         .filter(|s| !s.is_empty())
         .ok_or(Event::Failed)?;
+    if let Some(url) = url {
+        let set = command(b"setd");
+        let address = object(b"prop", &first, b"prop", &kind(b"URL "))?;
+        set.setParamDescriptor_forKeyword(&address, code(b"----"));
+        set.setParamDescriptor_forKeyword(&text(url), code(b"data"));
+        // The window exists either way and must be recorded, so the worker checks the page itself.
+        if let Err(event) = deliver(&set, deadline) {
+            log::warn!("Chrome did not take the address: {event:?}");
+        }
+    }
     Ok(value.to_string())
 }
 
-pub(super) fn send(pid: i32, name: &str, tab: Option<Value>) -> Event {
+pub(super) fn send(pid: i32, name: &str, tab: Option<Value>, url: Option<&str>) -> Event {
     // Shutdown awaits the worker slot. Keep the event and its bookkeeping in the
     // same poll so cancellation cannot drop that slot while Chrome is replying.
-    tokio::task::block_in_place(|| autoreleasepool(|_| run(pid, name, tab)))
+    tokio::task::block_in_place(|| autoreleasepool(|_| run(pid, name, tab, url)))
         .map_or_else(|e| e, Event::Done)
 }
 
@@ -285,8 +295,14 @@ mod fixture {
 
     #[test]
     fn a_missing_tab_id_never_becomes_a_close_request() {
-        assert_eq!(run(4242, "hn-00ff", Some(Value::Null)), Err(Event::Failed));
-        assert_eq!(run(4242, "hn-00ff", Some(json!(""))), Err(Event::Failed));
+        assert_eq!(
+            run(4242, "hn-00ff", Some(Value::Null), None),
+            Err(Event::Failed)
+        );
+        assert_eq!(
+            run(4242, "hn-00ff", Some(json!("")), None),
+            Err(Event::Failed)
+        );
     }
 
     pub(super) fn reply(event: &Desc) -> Option<Result<Item, Event>> {
@@ -351,6 +367,18 @@ mod fixture {
                     code(b"----"),
                 );
                 return Some(Ok(reply));
+            }
+            b"setd" => {
+                let field = event.paramDescriptorForKeyword(code(b"----"))?;
+                let id = field.descriptorForKeyword(code(b"seld"))?.typeCodeValue();
+                let value = event.paramDescriptorForKeyword(code(b"data"))?;
+                json!([
+                    sender,
+                    pid,
+                    "setd",
+                    String::from_utf8(id.to_be_bytes().to_vec()).ok()?,
+                    value.stringValue()?.to_string()
+                ])
             }
             b"clos" => {
                 let tabs = event.paramDescriptorForKeyword(code(b"----"))?;
