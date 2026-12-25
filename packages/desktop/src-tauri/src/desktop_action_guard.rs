@@ -20,6 +20,10 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const HIDDEN: &str = "target_not_visible";
+/// How many nodes, and for how long, the one read that checks several tokens may walk. A cut read
+/// proves nothing about secure fields, and the driver cuts a read after one second unless told.
+const WHOLE_WINDOW: u64 = 10_000;
+const WHOLE_WINDOW_MS: u64 = 3_000;
 const PAYMENT_CHANGED: &str = "payment_changed";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -602,24 +606,40 @@ pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, by:
     if aim::visible(&body, &element) { Ok(()) } else { Err(HIDDEN) }
 }
 
-/// A fresh read of the window, and the row in it of the element a token names.
-async fn located(channel: &mut Channel, args: &Value, token: &Value, by: Instant) -> Result<(Value, Value), &'static str> {
+/// The arguments a window check reads with. The driver finds a token only in the session that read
+/// it, so a call that names none is checked in the session of the window's last read.
+pub(super) fn sourced(args: &Value, read: &Value) -> Value {
+    let mut args = args.clone();
+    if !args["session"].is_string() && read["session"].is_string() {
+        args["session"] = read["session"].clone();
+    }
+    args
+}
+
+/// A read of the window that also asks for the row of the element a token names.
+fn lookup(args: &Value, token: &Value) -> Value {
     let mut lookup = aim::read(args);
     if args["session"] == aim::SESSION {
         lookup["session"] = json!("hyperneo-action-guard");
     }
     lookup["locate"] = json!({"element_token": token, "session": args["session"]});
     lookup["include_screenshot"] = json!(false);
-    let body = read(channel, lookup, by).await?;
+    lookup
+}
+
+fn located_row(body: &Value) -> Option<&Value> {
     let current = &body["structuredContent"];
-    let order = current["located"].as_u64().ok_or("target_unverified")?;
-    let element = current["elements"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let order = current["located"].as_u64()?;
+    current["elements"]
+        .as_array()?
+        .iter()
         .find(|row| row["walk_order"].as_u64() == Some(order))
-        .cloned()
-        .ok_or("target_unverified")?;
+}
+
+/// A fresh read of the window, and the row in it of the element a token names.
+async fn located(channel: &mut Channel, args: &Value, token: &Value, by: Instant) -> Result<(Value, Value), &'static str> {
+    let body = read(channel, lookup(args, token), by).await?;
+    let element = located_row(&body).cloned().ok_or("target_unverified")?;
     Ok((body, element))
 }
 
@@ -640,13 +660,32 @@ fn tokens<'a>(args: &'a Value, found: &mut Vec<&'a Value>) {
     }
 }
 
-fn secure(element: &Value) -> bool {
-    ["role", "subrole"].iter().any(|key| element[*key] == "AXSecureTextField")
+fn secure(row: &Value) -> bool {
+    ["role", "subrole"].iter().any(|key| row[*key] == "AXSecureTextField")
+}
+
+/// Whether one read answers for every token: it shows the whole window with no secure field and
+/// found the first token's element, and each token is from the snapshot of the window the worker
+/// was last shown and names a row the read has.
+fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
+    let tree = &body["structuredContent"];
+    let rows = || tree["elements"].as_array().into_iter().flatten();
+    body["isError"] != true
+        && tree["pid"] == args["pid"]
+        && tree["window_id"] == args["window_id"]
+        && tree["located"].is_u64()
+        && complete(tree)
+        && !rows().any(secure)
+        && tokens.iter().all(|token| {
+            token.as_str().and_then(|token| token.split_once(':')).is_some_and(|(snapshot, index)| {
+                *shown == snapshot && index.parse::<u64>().is_ok_and(|index| rows().any(|row| row["element_index"] == index))
+            })
+        })
 }
 
 /// Refuse an input when any element it names is a secure field or is not in the window. Text or a
 /// key that names none goes to the focused control, which a read must show is not one.
-pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, by: Instant) -> Result<(), &'static str> {
+pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
@@ -665,9 +704,20 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
             _ => Ok(()),
         };
     }
-    for token in found {
-        let (_, element) = located(channel, args, token, by).await?;
-        if secure(&element) {
+    // One token needs only its own look-up.
+    let several = found.len() > 1;
+    for (index, token) in found.iter().enumerate() {
+        let whole = several && index == 0;
+        let mut lookup = lookup(args, token);
+        if whole {
+            lookup["max_elements"] = json!(WHOLE_WINDOW);
+            lookup["timeout_ms"] = json!(WHOLE_WINDOW_MS);
+        }
+        let body = read(channel, lookup, by).await?;
+        if whole && clear(&body, args, shown, &found) {
+            return Ok(());
+        }
+        if secure(located_row(&body).ok_or("target_unverified")?) {
             return Err("secure_field");
         }
     }

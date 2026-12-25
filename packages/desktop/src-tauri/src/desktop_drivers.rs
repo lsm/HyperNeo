@@ -1330,13 +1330,16 @@ impl Drivers {
                     if let Some(arguments) = arguments.as_mut().filter(|_| delivery::chosen(tool)) {
                         arguments["delivery_mode"] = json!("background");
                     }
+                    let seen = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
+                        .and_then(|id| active.views.get(&id)).map(|(_, read)| read.clone()).unwrap_or_default();
                     let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
                     let aims = request.approved_card.is_none();
                     let mut aim = None;
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
-                        match action_guard::commitment(&mut active.channel, tool, args, effect, frame, aims, by).await {
+                        let args = action_guard::sourced(args, &seen);
+                        match action_guard::commitment(&mut active.channel, tool, &args, effect, frame, aims, by).await {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
                                 match commitment::admit(&judged, request.card_kind) {
@@ -1362,7 +1365,8 @@ impl Drivers {
                     // This read can move the window's revision, so it comes before the revision is settled.
                     if let Some(args) = arguments.as_ref().filter(|_| secured) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, args, by).await {
+                        let args = action_guard::sourced(args, &seen);
+                        if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, &args, &rows, by).await {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                 || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1377,7 +1381,8 @@ impl Drivers {
                     }
                     if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, args, by).await {
+                        let args = action_guard::sourced(args, &seen);
+                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, by).await {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                 || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1518,11 +1523,11 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, arguments, effect, frame, false, by).await? {
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
                                 if matches!(tool, "type_text" | "press_key") {
-                                    action_guard::no_secure_field(&mut active.channel, tool, arguments, by).await?;
+                                    action_guard::no_secure_field(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), &rows, by).await?;
                                 }
                                 if request.approved_card.is_some()
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
@@ -1533,7 +1538,7 @@ impl Drivers {
                                     action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
                                 if request.approved_card.is_none() {
-                                    action_guard::in_view(&mut active.channel, tool, arguments, by).await?;
+                                    action_guard::in_view(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), by).await?;
                                 }
                                 Ok(())
                             }.await;
