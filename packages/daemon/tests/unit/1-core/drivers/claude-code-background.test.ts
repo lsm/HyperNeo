@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { readClaudeCliStatus } from '../../../../src/lib/drivers/claude-cli-status';
 import { createClaudeCodeAdapter } from '../../../../src/lib/drivers/claude-code-adapter';
+import { readDriverSettlement } from '../../../../src/lib/neo/driver-work';
 import type { SpawnFn } from '../../../../src/lib/runtime-spawn/types';
 
 const SESSION = 'ea644d62-5fc4-4cd2-a449-601ab634fd49';
@@ -101,6 +103,55 @@ describe('Claude Code background sessions', () => {
         ],
         cwd: folder,
       });
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
+  test('the started worker settles with its final reply', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'claude-bg-'));
+    try {
+      const adapter = adapterFor(fakeClaude().spawn);
+      const started = await adapter.start!(
+        { place: { machine: 'laptop', name: 'repo', folder }, title: 'x', message: 'Look.' },
+        context
+      );
+      if (!started.ok) throw new Error(started.detail);
+      mkdirSync(join(folder, '-repo'));
+      writeFileSync(
+        join(folder, '-repo', `${SESSION}.jsonl`),
+        [
+          { type: 'user', uuid: 'first', message: { content: 'Look.' } },
+          {
+            type: 'assistant',
+            uuid: 'reply',
+            message: { content: [{ type: 'text', text: 'Found it.' }], stop_reason: 'end_turn' },
+          },
+          { type: 'user', uuid: 'later', message: { content: 'Thanks.' } },
+        ]
+          .map((entry) => JSON.stringify({ ...entry, timestamp: '2026-10-16T21:00:00.000Z' }))
+          .join('\n')
+      );
+      const receipt = started.value.receipt;
+      const status = await readClaudeCliStatus(started.value.ref, 0, receipt, {
+        machine: 'laptop',
+        projectsDir: folder,
+        liveSessions: async () => [
+          { sessionId: SESSION, pid: 1, owner: 'cli' as const, name: 'x', status: 'idle' },
+        ],
+        folder: async () => '/repo',
+      });
+      expect(
+        readDriverSettlement(
+          { updatedAt: 0 },
+          { kind: 'completed', value: status },
+          Date.now(),
+          null,
+          false,
+          null,
+          receipt
+        )
+      ).toEqual({ status: 'reported', report: 'Agent: Found it.' });
     } finally {
       rmSync(folder, { recursive: true, force: true });
     }
