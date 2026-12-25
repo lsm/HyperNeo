@@ -35,28 +35,31 @@ const cases = [
 
 let sent = 0;
 let refused = 0;
-for (const kind of ['step', 'account', 'delete'] as const) {
-  for (const [name, card, change, stepSends, valueSends] of cases) {
-    writeFileSync(join(workDir, 'click-revision'), '');
-    const args = { pid: Number(pid), window_id: Number(windowId), ui_tree_revision: 1, element_token: 's00000001:0' };
-    const action = {
-      kind,
-      app,
-      summary: 'Confirm fixture',
-      call: { tool: 'click', args },
-      ...(kind === 'step' && { plan }),
-    } as NeoQuestionAction;
-    const initial = await readWorkerActionSnapshot(action, scope);
-    assert(typeof initial !== 'string' && 'token' in initial, JSON.stringify(initial));
-    const snapshot = card ? card(initial.snapshot) : initial.snapshot;
-    writeFileSync(join(workDir, 'click-revision'), change);
-    const approved = await prepareWorkerAction({ ...action, snapshot }, 'card', Date.now() + 600000, async () => scope);
-    const result = approved.perform ? await approved.perform() : { dispatched: false, reason: approved.refused };
-    const expected = kind === 'step' ? stepSends : valueSends;
-    assert.equal(result.dispatched, expected, `${kind}: ${name}: ${JSON.stringify(result)}`);
-    console.log(`${kind}: ${name}: ${expected ? 'sent' : `not sent (${result.reason})`}`);
-    if (expected) sent++;
-    else refused++;
+for (const twins of [false, true]) {
+  if (twins) writeFileSync(join(workDir, 'twin-button'), '');
+  for (const kind of ['step', 'account', 'delete'] as const) {
+    for (const [name, card, change, stepSends, valueSends] of cases) {
+      writeFileSync(join(workDir, 'click-revision'), '');
+      const args = { pid: Number(pid), window_id: Number(windowId), ui_tree_revision: 1, element_token: 's00000001:0' };
+      const action = {
+        kind,
+        app,
+        summary: 'Confirm fixture',
+        call: { tool: 'click', args },
+        ...(kind === 'step' && { plan }),
+      } as NeoQuestionAction;
+      const initial = await readWorkerActionSnapshot(action, scope);
+      assert(typeof initial !== 'string' && 'token' in initial, JSON.stringify(initial));
+      const snapshot = card ? card(initial.snapshot) : initial.snapshot;
+      writeFileSync(join(workDir, 'click-revision'), change);
+      const approved = await prepareWorkerAction({ ...action, snapshot }, 'card', Date.now() + 600000, async () => scope);
+      const result = approved.perform ? await approved.perform() : { dispatched: false, reason: approved.refused };
+      const expected = kind === 'step' ? stepSends : valueSends;
+      assert.equal(result.dispatched, expected, `${kind}: ${name}: ${JSON.stringify(result)}`);
+      console.log(`${twins ? 'two buttons, ' : ''}${kind}: ${name}: ${expected ? 'sent' : `not sent (${result.reason})`}`);
+      if (expected) sent++;
+      else refused++;
+    }
   }
 }
 console.log(`sent=${sent} refused=${refused}`);

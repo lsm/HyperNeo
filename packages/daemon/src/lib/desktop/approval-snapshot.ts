@@ -96,19 +96,36 @@ function pointTarget(call: Call, window: Window, elements: Element[]) {
   return smallest && (!next || area(smallest) < area(next)) ? smallest : undefined;
 }
 
-function matchTarget(
-  stored: Snapshot['target'],
-  window: Window,
-  elements: Element[],
-  byLabel: boolean
-) {
+const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+function matchTarget(stored: Snapshot, window: Window, elements: Element[], byLabel: boolean) {
+  const { role, label, at } = stored.target;
+  const placed = (element: Element) => same(frameAt(element, window), at);
   const matches = elements.filter(
-    (element) =>
-      element.role === stored.role &&
-      element.label === stored.label &&
-      (byLabel || frameAt(element, window).every((part, index) => part === stored.at[index]))
+    (element) => element.role === role && element.label === label && (byLabel || placed(element))
   );
-  return matches.length === 1 ? matches[0] : byLabel && matches.length ? null : undefined;
+  if (matches.length < 2) return matches[0];
+  const beside = matches.filter((element) =>
+    same(cardView(window, element).section, stored.view?.section)
+  );
+  const places = new Set(beside.map((element) => frameAt(element, window).join()));
+  if (places.size < 2) return beside[0] ?? null;
+  return (
+    beside.find((element) => placed(element) && same(contextRows(window, element), stored.rows)) ??
+    null
+  );
+}
+
+function contextRows(window: Window, target: Element) {
+  return [...window.elements, ...window.observations]
+    .sort((left, right) => left.walk_order - right.walk_order)
+    .filter(
+      ({ role, scroll_path }) =>
+        FIELDS.has(role) ||
+        (role === 'AXStaticText' &&
+          scroll_path.every((id, index) => id === target.scroll_path[index]))
+    )
+    .map(({ role, label, value }) => ({ role, label, value }));
 }
 
 const CHOICES = new Set(['AXRadioButton', 'AXCheckBox', 'AXPopUpButton', 'AXMenuButton']);
@@ -156,7 +173,6 @@ export const CARD_VIEW_KINDS = new Set<NeoQuestionAction['kind']>([
 ]);
 
 export function sameActionCard(kind: NeoQuestionAction['kind'], stored: Snapshot, fresh: Snapshot) {
-  const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
   const { view } = stored;
   if (!view || !fresh.view) return false;
   return (
@@ -319,22 +335,14 @@ export function approvalSnapshot(
   const tokenCall = typeof call.args.element_token === 'string';
   const point = tokenCall ? undefined : pointTarget(call, window, elements);
   const target = stored
-    ? matchTarget(stored.target, window, elements, byLabel)
+    ? matchTarget(stored, window, elements, byLabel)
     : tokenCall
       ? elements.find((row) => row.walk_order === window.located)
       : point;
   if (target === null) return { reason: 'target_unverified' };
   if (!target || (!tokenCall && !byLabel && target !== point))
     return { reason: stored ? 'target_changed' : 'target_unverified' };
-  const rows = [...window.elements, ...window.observations]
-    .sort((left, right) => left.walk_order - right.walk_order)
-    .filter(
-      ({ role, scroll_path }) =>
-        FIELDS.has(role) ||
-        (role === 'AXStaticText' &&
-          scroll_path.every((id, index) => id === target.scroll_path[index]))
-    )
-    .map(({ role, label, value }) => ({ role, label, value }));
+  const rows = contextRows(window, target);
   const item = confirm && deleteItem(window, target, confirm);
   if (
     stored &&
@@ -360,11 +368,7 @@ export function approvalSnapshot(
     },
     rows,
   };
-  if (
-    stored &&
-    !byLabel &&
-    (stored.window !== snapshot.window || JSON.stringify(stored.rows) !== JSON.stringify(rows))
-  )
+  if (stored && !byLabel && (stored.window !== snapshot.window || !same(stored.rows, rows)))
     return { reason: 'context_changed' };
   return {
     value: { snapshot, item, token: target.element_token, revision: window.ui_tree_revision },

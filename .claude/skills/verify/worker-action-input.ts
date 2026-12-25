@@ -78,6 +78,7 @@ let beforeEffectReply: (() => { reason: string; dispatched: boolean } | void) | 
 let legacy = false;
 let driverVersion: string | undefined;
 function snapshotReply(locate: boolean) {
+  if (liveRows) return vehiclesReply(liveRows, locate);
   if (legacy) return {
     ...windowIdentity, window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
     snapshot_id: 's00000005', tree_markdown: '- [1] AXButton "SAVE"',
@@ -98,12 +99,34 @@ function snapshotReply(locate: boolean) {
     located: locate ? 2 : undefined,
     truncated,
     truncation_reason: truncated ? 'node_budget' : undefined,
-    elements: [targetRow, ...(duplicateTarget ? [{ ...targetRow, walk_order: 4, element_token: 's00000006:4' }] : [])],
+    elements: [targetRow, ...(duplicateTarget ? [{ ...targetRow, walk_order: 4, element_token: 's00000006:4', frame: { ...targetRow.frame, y: 240 } }] : [])],
     observations: [
       { role: 'AXStaticText', walk_order: 0, label: currentRecipient },
       { role: 'AXStaticText', walk_order: 1, label: 'Earlier transcript message', scroll_path: [1] },
       ...(!locate ? [{ role: 'AXStaticText', walk_order: 2, label: 'New transcript message', scroll_path: [1] }] : []),
     ],
+  };
+}
+const plates = ['ABC 1001', 'ABC 1002', 'ABC 1003'];
+let liveRows: string[] | undefined;
+let liveSecond = 0;
+function vehiclesReply(shown: string[], locate: boolean) {
+  liveSecond++;
+  const rows: Record<string, unknown>[] = [];
+  const add = (role: string, depth: number, more: object = {}) => rows.push({ role, depth, walk_order: rows.length, ...more });
+  const remove = (index: number) => add('AXButton', 4, {
+    label: 'DELETE', element_token: `s${String(liveSecond).padStart(8, '0')}:${rows.length}`,
+    frame: { x: 900, y: 300 + index * 50, w: 64, h: 35 }, web_origin: 'https://garage.example', web_path: '/vehicles',
+  });
+  add('AXStaticText', 1, { value: `Session ends in ${600 - liveSecond}` });
+  add('AXTable', 1);
+  shown.forEach((plate, index) => { add('AXRow', 2); add('AXStaticText', 4, { value: plate }); remove(index); });
+  add('AXColumn', 2);
+  shown.forEach((_plate, index) => { add('AXCell', 3); remove(index); });
+  return {
+    ...windowIdentity, window_title: 'Vehicles', window_bounds: { x: 0, y: 0 }, screenshot_scale: 1,
+    ui_tree_revision: liveSecond, located: locate ? 7 : undefined,
+    elements: rows.filter(row => row.element_token), observations: rows.filter(row => !row.element_token),
   };
 }
 let dialogHost: ((read: (typeof requests)[number], socket: import('node:net').Socket) => void) | undefined;
@@ -691,6 +714,39 @@ try {
     const closed = (await rpc('neo.question.get', { questionId: expiring })).question;
     assert.equal(closed.retiredReason, 'approval expired after 10 minutes, the worker will ask again');
     console.log('PASS unchanged page: card open until ten minutes, then retired as expired');
+    for (const removed of [false, true]) {
+      liveRows = plates;
+      const garage = addFixtureTodo(`garage-${removed}`);
+      assert.equal((await report(click, 'en', garage.id)).kind, 'accepted');
+      const asked = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+        { kind: 'relay', todoId: garage.id, text: 'Review action', options: [] },
+        { source: 'mcp', sessionId: neo, role: 'neo' });
+      assert(asked.kind === 'completed');
+      const cardId = (asked.value as { question: { id: string } }).question.id;
+      const shut = () => store.getQuestion(cardId)?.state !== 'open';
+      const from = liveSecond;
+      reads = 0;
+      beforeReadReply = () => { reads++; };
+      if (removed) liveRows = plates.toSpliced(1, 1);
+      await sweeps(removed ? Number.POSITIVE_INFINITY : 5, shut);
+      beforeReadReply = undefined;
+      const swept = store.getQuestion(cardId);
+      assert.equal(swept?.state, removed ? 'retired' : 'open', swept?.retiredReason);
+      if (!removed) {
+        await rpc('neo.question.answer', { questionId: cardId, answer: ['Approve'] });
+        const [pressed, ...more] = requests.filter(read => read.approvedCard === cardId);
+        assert.equal(more.length, 0);
+        const input = pressed.arguments as { element_token: string; ui_tree_revision: number };
+        assert(input.ui_tree_revision > from + 5);
+        assert.equal(input.element_token, `s${String(input.ui_tree_revision).padStart(8, '0')}:7`);
+        const { entry } = await rpc('neo.matter.read', { questionId: cardId });
+        const done = entry.questions.find((item: { id: string }) => item.id === cardId);
+        assert.deepEqual(done.action.outcome, { done: 'Desktop host confirmed the action.' });
+      }
+      console.log(removed ? 'PASS live page: card retired when its row is gone'
+        : `PASS live page: card open after ${reads} reads with ${reads} revisions, then one click on its own row`);
+    }
+    liveRows = undefined;
   }
   const deleteWeb = process.argv.includes('--delete-web');
   if (deleteWeb || process.argv.includes('--delete-dialog')) {

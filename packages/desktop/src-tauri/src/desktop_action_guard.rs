@@ -336,27 +336,18 @@ fn card_view(tree: &Value, target: &Value, compare: CardCompare) -> Option<Value
     }))
 }
 
-/// The located control must be the only one with the target's role and label, on the same view.
+/// The same control, found again by the driver, still shows what the card showed.
 fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompare) -> bool {
-    let Some(rows) = current["elements"].as_array() else {
+    let rows = current["elements"].as_array();
+    let Some(located) = rows.into_iter().flatten().find(|row| {
+        current["located"].is_u64() && row["walk_order"] == current["located"]
+    }) else {
         return false;
     };
-    let twins: Vec<_> = rows
-        .iter()
-        .filter(|row| {
-            row["role"] == target["role"]
-                && row["label"] == target["label"]
-                && row["element_token"].is_string()
-                && ["w", "h"]
-                    .iter()
-                    .all(|key| row["frame"][*key].as_f64().is_some_and(|size| size > 0.0))
-        })
-        .collect();
-    let [located] = twins[..] else {
-        return false;
-    };
-    current["located"].is_u64()
-        && located["walk_order"] == current["located"]
+    located["element_token"].is_string()
+        && ["w", "h"]
+            .iter()
+            .all(|key| located["frame"][*key].as_f64().is_some_and(|size| size > 0.0))
         && card_view(before, target, compare).is_some_and(|view| {
             card_view(current, located, compare).is_some_and(|fresh| fresh == view)
         })
