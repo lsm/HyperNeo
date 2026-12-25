@@ -4,6 +4,26 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-24
+
+### Desktop
+- One yes to use the desktop covers the whole task. A worker asks again only right before a payment, a message, a delete or an account change; opening pages, typing addresses and ordinary clicks no longer ask (#14705).
+- A press is refused, not guessed, when the window could not be read (#14705).
+
+### Sessions
+- A worker session opens from any device, also while its background command runs (#14663).
+- Changing provider on a long transcript no longer freezes the daemon (#14677).
+
+### Speed
+- On macOS the daemon's main thread gets priority over builds (#14690).
+- Connecting over Relay takes up to four fewer round trips (#14688).
+
+### Fixes
+- GitHub webhooks reach the daemon through the web UI servers (#14698).
+
+### Storage
+- Migrations 13–227 are deleted; every supported database is already past them (#14682).
+
 ## [0.77.0] - 2026-12-24
 
 ### Remote access
