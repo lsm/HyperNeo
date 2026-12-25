@@ -7824,11 +7824,6 @@
                     ],
                     "type": "string"
                   },
-                  "copy_step": {
-                    "description": "Copy step ID; reuse it on retry.",
-                    "pattern": "^[a-z0-9_-]{1,40}$",
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -8162,11 +8157,6 @@
               "args": {
                 "additionalProperties": false,
                 "properties": {
-                  "copy_step": {
-                    "description": "Copy step ID; reuse it on retry.",
-                    "pattern": "^[a-z0-9_-]{1,40}$",
-                    "type": "string"
-                  },
                   "element_token": {
                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                     "type": "string"
@@ -8519,9 +8509,6 @@
                   }
                 ],
                 "default": "unverifiable"
-              },
-              "clipboard_changed": {
-                "type": "boolean"
               },
               "commitment": {
                 "additionalProperties": false,
@@ -21576,15 +21563,6 @@
             ],
             "type": "object"
           },
-          "copySteps": {
-            "items": {
-              "pattern": "^[a-z0-9_-]{1,40}$",
-              "type": "string"
-            },
-            "maxItems": 20,
-            "minItems": 1,
-            "type": "array"
-          },
           "deliveryMode": {
             "enum": [
               "immediate",
@@ -22220,11 +22198,6 @@
                                     ],
                                     "type": "string"
                                   },
-                                  "copy_step": {
-                                    "description": "Copy step ID; reuse it on retry.",
-                                    "pattern": "^[a-z0-9_-]{1,40}$",
-                                    "type": "string"
-                                  },
                                   "element_token": {
                                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                                     "type": "string"
@@ -22558,11 +22531,6 @@
                               "args": {
                                 "additionalProperties": false,
                                 "properties": {
-                                  "copy_step": {
-                                    "description": "Copy step ID; reuse it on retry.",
-                                    "pattern": "^[a-z0-9_-]{1,40}$",
-                                    "type": "string"
-                                  },
                                   "element_token": {
                                     "pattern": "^s[0-9a-f]{8}:[0-9]+$",
                                     "type": "string"

@@ -95,10 +95,6 @@ import {
 } from '../repositories/desktop-context-handoff-worker.ts';
 import { desktopTodosRead } from '../../lib/desktop/opt-in.ts';
 import { desktopCallAuditWrite } from '../../lib/desktop/call-audit.ts';
-import {
-  desktopClipboardReads,
-  desktopClipboardWrites,
-} from '../repositories/desktop-clipboard-worker.ts';
 import { readWorkInput } from '../work-input.ts';
 import { codingProjectBackfill } from '../../lib/neo/packs/coding/project-cleanup.ts';
 import { codingMergeReads, codingMergeWrites } from '../../lib/neo/packs/coding/merge-facts-db.ts';
@@ -391,8 +387,6 @@ export const DB_OPS: ReadonlyMap<string, DbOp<never, unknown>> = new Map(
     desktopContextHandoffReads,
     desktopContextHandoffWrites,
     desktopCallAuditWrite,
-    desktopClipboardReads,
-    desktopClipboardWrites,
     neoTodoMutationReads,
     neoTodoMutations,
     neoTodoRunnerWrites,

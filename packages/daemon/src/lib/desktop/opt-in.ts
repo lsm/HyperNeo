@@ -96,10 +96,6 @@ export function desktopAllowed(rows: readonly DesktopTodoRow[], worker: string) 
   return candidates.length === 1 && desktopAllowedRow(candidates[0]) ? candidates[0] : null;
 }
 
-export function todoWorkerReportRow(db: Pick<Database, 'prepare'>, worker: string) {
-  return selectTodoWorkerReportRow(readDesktopTodos(db, worker));
-}
-
 function selectTodoWorkerReportRow(rows: DesktopTodoRow[]) {
   const active = rows.filter((row) => row.active);
   const doing = active.filter((row) => row.doing);

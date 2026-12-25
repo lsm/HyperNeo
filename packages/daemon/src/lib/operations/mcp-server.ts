@@ -97,7 +97,7 @@ type WorkerAsk = { kind: string; app: string; call: { tool: string; args: object
 
 function refusedAsk(
   tool: string,
-  { copy_step: _step, repeatable: _repeat, ...args }: Record<string, unknown>,
+  { repeatable: _repeat, ...args }: Record<string, unknown>,
   effect: unknown,
   outcome: unknown
 ): WorkerAsk | undefined {

@@ -20,11 +20,6 @@ import { createMailboxEntry, toMailboxMessage } from '../mailbox/entry.ts';
 import { WORKER_REPORT_KINDS } from '@hyperneo/shared/types/worker-report';
 import { WorkerActionSchema } from '../desktop/worker-action.ts';
 import { DesktopSiteRequest } from '../desktop/app-scope.ts';
-import {
-  CopySteps,
-  requireVerifiedCopy,
-  type ClipboardEvidenceRead,
-} from '../desktop/clipboard-evidence.ts';
 import { handoffPromptToMailbox, type MailboxHandoffOutcome } from '../mailbox/handoff.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { AgentReferenceSchema } from './agent-reference-schema.ts';
@@ -97,7 +92,6 @@ export const SendMessageInputSchema = z
     to: z.union([MessageSessionIdSchema, AgentReferenceSchema]).optional(),
     text: z.string().min(1).optional(),
     kind: z.enum(WORKER_REPORT_KINDS).optional(),
-    copySteps: CopySteps.optional(),
     check: PlanCheckReportSchema.optional(),
     steps: PlanBreakdownSteps.optional(),
     harder: z
@@ -130,10 +124,7 @@ export const SendMessageInputSchema = z
   .superRefine((input, ctx) => {
     if (input.question && !['question', 'blocked'].includes(input.kind ?? ''))
       ctx.addIssue({ code: 'custom', message: 'question requires kind question or blocked' });
-    if (
-      input.harder &&
-      (input.kind !== 'done' || input.check || input.steps || input.remaining || input.copySteps)
-    )
+    if (input.harder && (input.kind !== 'done' || input.check || input.steps || input.remaining))
       ctx.addIssue({
         code: 'custom',
         message: 'harder needs a standalone progress report with kind done',
@@ -145,8 +136,6 @@ export const SendMessageInputSchema = z
         code: 'custom',
         message: 'steps requires kind done without check or remaining',
       });
-    if (input.copySteps && input.kind !== 'done')
-      ctx.addIssue({ code: 'custom', message: 'copySteps requires kind done' });
     const simple = input.to !== undefined || input.text !== undefined || input.files !== undefined;
     const valid = simple
       ? input.to !== undefined &&
@@ -394,26 +383,6 @@ function admitOperationMessage(
     : { value: input };
 }
 
-function readCopyEvidence(input: SendInput, origin: string, read: ClipboardEvidenceRead) {
-  const worker = input.kind === 'done' ? sessionSender(origin) : undefined;
-  return worker ? read(worker, input.sessionId) : { attempts: [] };
-}
-
-function requireCopyEvidence(
-  input: SendInput,
-  evidence: Awaited<ReturnType<ClipboardEvidenceRead>>
-) {
-  if (input.kind !== 'done') return { value: input };
-  const reason = requireVerifiedCopy(
-    evidence,
-    input.copySteps ?? [],
-    plainText(input.message.message.content)
-  );
-  return reason
-    ? { reason: { kind: 'rejected' as const, reason: `clipboard_unchanged: ${reason}` } }
-    : { value: input };
-}
-
 export function selectMessageOrigin(caller: OperationCaller): string {
   if (caller.sessionId) return renderAddress({ kind: 'session', sessionId: caller.sessionId });
   return caller.source === 'rpc' ? 'chat' : 'system';
@@ -599,7 +568,6 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
     'sent',
     'report',
     'inNeoProject',
-    'readClipboardEvidence',
     'isNeo',
   ])
   .pipe(admitOperationMessage, ['input', 'caller'], 'result:receipt')
@@ -607,8 +575,6 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   .pipe(retryIdentity, ['input', 'origin'], 'retry')
   .pipe(replaySend, ['receipt', 'retry', 'jobQueue'], 'result:receipt')
   .pipe(resolveMessageTarget, ['receipt', 'resolveAgent'], 'result:receipt')
-  .pipe(readCopyEvidence, ['receipt', 'origin', 'readClipboardEvidence'], 'clipboardEvidence')
-  .pipe(requireCopyEvidence, ['receipt', 'clipboardEvidence'], 'result:receipt')
   .pipe(forwardRemoteMessage, ['receipt', 'origin', 'forwardRemote'], 'result:receipt')
   .pipe(requireTargetSession, ['receipt', 'sessionStatus'], 'result:receipt')
   .pipe(requireNeoProjectTarget, ['receipt', 'caller', 'inNeoProject'], 'result:receipt')
@@ -652,7 +618,6 @@ const runSendMessage = (superpipe({})('message.send') as PipelineAPI)
   sent: SessionSentObserver,
   report: SessionReportHandler,
   inNeoProject: (sessionId: string) => boolean | Promise<boolean>,
-  readClipboardEvidence: ClipboardEvidenceRead,
   isNeo: (sessionId: string) => boolean
 ) => Promise<SendResult>;
 
@@ -665,8 +630,7 @@ export function createSendMessageOperation(
   sent: SessionSentObserver = () => {},
   isNeo: (sessionId: string) => boolean = () => false,
   report: SessionReportHandler = async () => null,
-  inNeoProject: (sessionId: string) => boolean | Promise<boolean> = () => true,
-  readClipboardEvidence: ClipboardEvidenceRead = () => ({ attempts: [] })
+  inNeoProject: (sessionId: string) => boolean | Promise<boolean> = () => true
 ) {
   const ordinaryLimit = createSessionSendLimiter();
   const limit: SessionSendLimiter = {
@@ -703,7 +667,6 @@ export function createSendMessageOperation(
         sent,
         report,
         inNeoProject,
-        readClipboardEvidence,
         isNeo
       ),
   });

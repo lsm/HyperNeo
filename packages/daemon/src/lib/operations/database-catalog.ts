@@ -35,7 +35,6 @@ import { planNeoSessionMessage } from '../neo/session-messages.ts';
 import { listSessionMessages } from '../session/session-reads.ts';
 import { createMessageStatusOperation } from '../messaging/message-status.ts';
 import { messageStatusRead } from '../../storage/repositories/message-status-read.ts';
-import { desktopClipboardReads } from '../../storage/repositories/desktop-clipboard-worker.ts';
 
 type DefaultOperations = (db: Database) => readonly OperationDefinition[];
 
@@ -72,8 +71,6 @@ export function createDatabaseOperationCatalog(
     jobQueue,
     {
       sessionStatus: (sessionId) => readSessionField(db, 'status', sessionId),
-      clipboardEvidence: (worker, recipient) =>
-        db.gateway.call(desktopClipboardReads, 'evidence', worker, recipient),
       isNeo: (sessionId) =>
         new NeoRepository(db.getDatabase()).getBindingBySession(sessionId)?.kind === 'neo',
       inNeoProject: async (sessionId) =>

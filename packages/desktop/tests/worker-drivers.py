@@ -312,6 +312,11 @@ def same_user_add(account, value):
     return security.SecItemAdd(cf.CFDictionaryCreate(None, keys, values, len(pairs), *callbacks), None)
 
 
+def proves_copy(result):
+    seen = result['clipboard']
+    return seen != 'unverifiable' and seen['changed'] and bool(seen.get('was_empty')) and bool(seen['byte_length'])
+
+
 def finder():
     return int(subprocess.check_output(['/usr/bin/pgrep', '-x', 'Finder']).split()[0])
 
@@ -2677,7 +2682,7 @@ if CommandLine.arguments.count == 2 {
         def run(tool, **arguments):
             return self.dispatch(tool, {'pid': pid, **arguments}, workDir=str(self.work))['result']
 
-        copied = run('click', element_token='s00000001:2', copy_step='copy-mixed',
+        copied = run('click', element_token='s00000001:2',
                      fixture_timeline=str(self.root / 'timeline'),
                      fixture_copy=[str(writer), self.pasteboard])
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
@@ -2825,15 +2830,15 @@ if CommandLine.arguments.count == 2 {
 
         before = status()
         self.assertEqual(before, {'change_count': before['change_count'], 'byte_length': None, 'type': None})
-        press = {'pid': pid, 'element_token': 's00000001:2', 'copy_step': 'copy-value',
+        press = {'pid': pid, 'element_token': 's00000001:2',
                  'fixture_timeline': str(self.root / 'timeline')}
         result = self.dispatch('click', press, workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertIs(proves_copy(result), False, result)
         self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
         result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
                               fixture_effect='suspected_noop', fixture_away=True, repeatable=True),
                               workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), True, result)
+        self.assertIs(proves_copy(result), True, result)
         after = status()
         self.assertGreater(after['change_count'], before['change_count'])
         self.assertEqual(after, {'change_count': after['change_count'], 'byte_length': 10, 'type': 'text'})
@@ -2874,7 +2879,6 @@ if CommandLine.arguments.count == 2 {
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
         self.assertEqual([args['delivery_mode'] for args in calls], ['background', 'background'])
-        self.assertTrue(all('copy_step' not in args for args in calls))
 
         window = owned_window(pid)
         self.dispatch('get_window_state', {'pid': pid, 'window_id': window, 'fixture_frame': True},
@@ -2885,7 +2889,7 @@ if CommandLine.arguments.count == 2 {
         copy_on_list = self.work / 'copy-on-list'
         copy_on_list.write_text(json.dumps([str(writer), self.pasteboard]))
         result = self.dispatch('click', {
-            'pid': pid, 'window_id': window, 'x': 400, 'y': 300, 'copy_step': 'copy-value',
+            'pid': pid, 'window_id': window, 'x': 400, 'y': 300,
             'fixture_timeline': str(self.root / 'timeline'), 'fixture_away': True,
             'fixture_result': {'structuredContent': {
                 'effect': 'refused', 'escalation': {'target': 'foreground'}}},
@@ -2893,13 +2897,13 @@ if CommandLine.arguments.count == 2 {
         self.assertFalse(copy_on_list.exists())
         self.assertGreater(status()['change_count'], after['change_count'])
         self.assertEqual(result['decision'], 'allowed', result)
-        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertIs(proves_copy(result), False, result)
 
         clear(fixture_away=True)
         result = self.dispatch('click', dict(press, fixture_copy=[str(writer), self.pasteboard],
                               fixture_copy_mode='foreground', fixture_effect='refused',
                               fixture_away=True, repeatable=True), workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), True, result)
+        self.assertIs(proves_copy(result), True, result)
         calls = [json.loads(line[len('call click '):])
                  for line in (home.parent / f'log-{home.name}').read_text().splitlines()
                  if line.startswith('call click ')]
@@ -2912,20 +2916,20 @@ if CommandLine.arguments.count == 2 {
         pixel_route = {'structuredContent': {'effect': 'unverifiable', 'escalation': {'target': 'px'}}}
         for overrides in ({'fixture_away': False}, {'repeatable': False}, {'fixture_result': pixel_route}):
             result = self.dispatch('click', dict(chromium_copy, **overrides), workDir=str(self.work))['result']
-            self.assertIs(result.get('clipboard_changed'), False, (overrides, result))
+            self.assertIs(proves_copy(result), False, (overrides, result))
             self.assertEqual(status()['change_count'], unchanged)
         result = self.dispatch('click', chromium_copy, workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertIs(proves_copy(result), False, result)
         self.assertEqual(status()['change_count'], unchanged)
 
         clear(fixture_away=True)
         result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_mode='background'),
                                workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), True, result)
+        self.assertIs(proves_copy(result), True, result)
         unchanged = status()['change_count']
         result = self.dispatch('click', dict(chromium_copy, fixture_away=True, fixture_copy_bundle='com.apple.Safari'),
                                workDir=str(self.work))['result']
-        self.assertIs(result.get('clipboard_changed'), False, result)
+        self.assertIs(proves_copy(result), False, result)
         self.assertEqual(status()['change_count'], unchanged)
 
         attempts = [json.loads(line[len('call click '):])['delivery_mode']
@@ -2936,9 +2940,7 @@ if CommandLine.arguments.count == 2 {
         print('chromium_copy=no_retry present=clipboard_unchanged '
               'nonrepeatable=no_retry pixel_route=no_retry background_copy=no_retry safari=no_retry')
 
-        unlabeled_copy = dict(chromium_copy)
-        del unlabeled_copy['copy_step']
-        result = self.dispatch('click', unlabeled_copy, workDir=str(self.work))['result']
+        result = self.dispatch('click', chromium_copy, workDir=str(self.work))['result']
         self.assertEqual(result.get('clipboard'), {
             'changed': False, 'type': None, 'byte_length': None}, result)
         self.assertEqual(status()['change_count'], unchanged)
@@ -2947,10 +2949,10 @@ if CommandLine.arguments.count == 2 {
         for tool, args in [('click', {'element_token': 's00000001:2'}),
                            ('press_key', {'key': 'Return'})]:
             action = {'pid': pid, **args, 'fixture_timeline': str(self.root / 'timeline')}
-            overwrite = self.dispatch(tool, dict(action, copy_step='copy-value',
+            overwrite = self.dispatch(tool, dict(action,
                                                    fixture_copy=[str(writer), self.pasteboard]),
                                       workDir=str(self.work))['result']
-            self.assertIs(overwrite.get('clipboard_changed'), False, overwrite)
+            self.assertIs(proves_copy(overwrite), False, overwrite)
             self.assertEqual(overwrite.get('clipboard'), {
                 'changed': True, 'was_empty': False, 'type': 'text', 'byte_length': 10}, overwrite)
             clear(fixture_away=True)

@@ -183,13 +183,9 @@ export const WorkerActionSchema = z.discriminatedUnion('kind', [
     payment: PaymentStated.optional(),
     confirm: DeleteDialog.optional(),
     call: DesktopCallInput.refine(
-      (call) =>
-        !call.tool.startsWith('clipboard_') &&
-        call.args.repeatable !== true &&
-        call.args.copy_step === undefined,
+      (call) => !call.tool.startsWith('clipboard_') && call.args.repeatable !== true,
       {
-        message:
-          'An action that needs approval cannot request repeat or copy tracking or use a clipboard tool.',
+        message: 'An action that needs approval cannot request repeat or use a clipboard tool.',
       }
     ),
   }).refine(({ confirm, kind, plan, payment, call: { tool, args } }) => {

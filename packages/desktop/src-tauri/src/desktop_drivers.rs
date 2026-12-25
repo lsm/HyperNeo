@@ -1298,11 +1298,6 @@ impl Drivers {
                     if let Some(fields) = arguments.as_mut().and_then(Value::as_object_mut) {
                         fields.remove("repeatable");
                     }
-                    let copy_step = arguments
-                        .as_mut()
-                        .and_then(Value::as_object_mut)
-                        .and_then(|fields| fields.remove("copy_step"))
-                        .is_some_and(|value| value.is_string());
                     if let Some(arguments) = arguments.as_mut().filter(|_| class == "launch") {
                         arguments["bundle_id"] = bundle.clone();
                     }
@@ -1642,9 +1637,6 @@ impl Drivers {
                         }
                         if let Some(count) = clipboard.as_object_mut().and_then(|v| v.remove("count")).and_then(|v| v.as_i64()) {
                             self.clipboard_counts.lock().unwrap().insert(worker_id.clone(), count as isize);
-                        }
-                        if copy_step {
-                            reply["clipboard_changed"] = json!(clipboard::proves_copy(&clipboard));
                         }
                         reply["clipboard"] = clipboard;
                     }

@@ -82,33 +82,6 @@ describe('simple message.send worker handoff', () => {
     }
   );
 
-  test('a done report requires the latest attempt for each copy step to verify a change', async () => {
-    const attempts = [
-      { step: 'copy-link', changed: 0 },
-      { step: 'copy-link', changed: 1 },
-    ];
-    const catalog = createDaemonOperationCatalog(mailbox.jobQueue, {
-      sessionStatus: () => 'active',
-      clipboardEvidence: (worker, recipient) => ({
-        attempts: worker === sender && recipient === 'neo:root' ? attempts : [],
-      }),
-    });
-    const done = { to: 'neo:root', kind: 'done', text: 'Copy complete.' };
-
-    expect(await send(done, catalog)).toMatchObject({
-      kind: 'completed',
-      value: { kind: 'rejected', reason: expect.stringContaining('clipboard_unchanged') },
-    });
-    attempts.unshift({ step: 'copy-link', changed: 1 });
-    expect(await send({ ...done, copySteps: ['copy-link', 'other-link'] }, catalog)).toMatchObject({
-      kind: 'completed',
-      value: { kind: 'rejected', reason: expect.stringContaining('other-link') },
-    });
-    expect(mailbox.rows()).toEqual([]);
-    await accepted({ ...done, copySteps: ['copy-link'] }, catalog);
-    expect(mailbox.rows()).toHaveLength(1);
-  });
-
   test.each(['blocked', 'question'])(
     'a remote %s report retains its structured kind',
     async (kind) => {
