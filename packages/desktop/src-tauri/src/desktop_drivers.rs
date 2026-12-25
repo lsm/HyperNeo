@@ -1360,7 +1360,7 @@ impl Drivers {
                     }
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
-                        let checked = if self.listed(tool) {
+                        let checked = if tool == "set_value" || self.listed(tool) {
                             action_guard::no_secure_field(&mut active.channel, args, by).await
                         } else if request.approved_card.is_none() {
                             action_guard::in_view(&mut active.channel, tool, args, by).await
