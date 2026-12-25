@@ -1859,14 +1859,13 @@ export function createNeoQuestionOperations(
           if (!question.action) await deliverAnswers(question.id);
           return { ok: true, question: current };
         };
-        if (question.action?.call.tool !== 'click') return finish();
         const delivery = finish();
         let timer: ReturnType<typeof setTimeout> | undefined;
         const background = new Promise<QuestionReceipt & { accepted: true; jobId: string }>(
           (resolve) => {
             timer = setTimeout(() => {
               delivery.catch((error) =>
-                new Logger('Neo').warn('Desktop answer delivery failed', error)
+                new Logger('Neo').warn('Card answer delivery failed', error)
               );
               resolve({
                 ok: true,
