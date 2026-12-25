@@ -77,32 +77,33 @@ test('readDesktopAppBuild reads the tools the bundled driver adds', async () => 
   expect((await readDesktopAppBuild(root))?.driverTools).toEqual(driverTools);
 });
 
-test('readDesktopAppBuild leaves out a listed tool it cannot offer and keeps the rest', async () => {
-  const tool = (name: string, properties: object = {}) => ({
+test('readDesktopAppBuild drops driver tools it cannot offer and keeps the rest of the build', async () => {
+  const tool = (name: string, inputSchema: unknown = { type: 'object', properties: {} }) => ({
     name,
     description: 'Adds.',
-    inputSchema: { type: 'object', properties },
+    inputSchema,
   });
-  const good = tool('listed_input');
   const driverTools = [
-    good,
-    { name: 'no_schema' },
-    tool('Bad Name'),
-    tool('odd_schema', { a: { type: 'nope' } }),
+    tool('listed_input'),
+    tool('listed_input'),
     tool('click'),
     tool('report'),
-    tool('ask_permission'),
     tool('blue_pill'),
-    good,
+    tool('Bad Name'),
+    tool('no_object', { type: 'string' }),
+    tool('bad_schema', { type: 'object', properties: { a: { $ref: '#/missing' } } }),
+    tool('no_fields', { type: 'object', allOf: [{ type: 'object', properties: {} }] }),
+    null,
   ];
-  const features = ['effect'];
-  await app({ ok: true, result: { version: '0.79.0', commit: DAEMON, features, driverTools } });
-  expect(await readDesktopAppBuild(root)).toEqual({
-    version: '0.79.0',
-    commit: DAEMON,
-    features,
-    driverTools: [good],
-  });
+  const result = { version: '0.79.0', commit: DAEMON, features: ['endTodos'] };
+  await app({ ok: true, result: { ...result, driverTools } });
+  expect(await readDesktopAppBuild(root)).toEqual({ ...result, driverTools: [driverTools[0]] });
+});
+
+test('readDesktopAppBuild ignores a driver tool list that is not a list', async () => {
+  const result = { version: '0.79.0', commit: DAEMON, features: ['endTodos'] };
+  await app({ ok: true, result: { ...result, driverTools: {} } });
+  expect(await readDesktopAppBuild(root)).toMatchObject(result);
 });
 
 test('readDesktopAppBuild reads no features from an app that lists none', async () => {
