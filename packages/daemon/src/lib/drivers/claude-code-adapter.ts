@@ -4,7 +4,11 @@ import { reject } from './work-operations.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { shareInFlight } from './share-in-flight.ts';
 import { claudeCliWorkStatus, readClaudeCliStatus } from './claude-cli-status.ts';
-import type { ClaudeDesktopRecord, ClaudeLiveSession } from './claude-desktop-adapter.ts';
+import type {
+  ClaudeDesktopAdapterDeps,
+  ClaudeDesktopRecord,
+  ClaudeLiveSession,
+} from './claude-desktop-adapter.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { basename } from 'node:path';
 import type { SDKSessionInfo } from '@anthropic-ai/claude-agent-sdk';
@@ -40,6 +44,7 @@ const HEAD_READS_AT_ONCE = 32;
 export interface ClaudeCodeAdapterDeps {
   projectsDir?: string;
   usageLimited?: DriverLimitRecorder;
+  runningLink?: ClaudeDesktopAdapterDeps['runningLink'];
   sendInbox?: (
     sessionId: string,
     text: string,
@@ -466,6 +471,7 @@ export function createClaudeCodeAdapter(deps: ClaudeCodeAdapterDeps): WorkAdapte
           projectsDir: projectsDir ?? '',
           liveSessions: statusReader,
           usageLimited: deps.usageLimited,
+          runningLink: deps.runningLink,
           folder: async (id) =>
             (await scan()).find((record) => record.sessionId === id)?.folder ?? null,
         });
