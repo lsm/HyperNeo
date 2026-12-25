@@ -10,11 +10,12 @@ TMPDIR="$SCRATCH" VERIFY_PROOF_PREFIX=r- bash .claude/skills/verify/proof-run.sh
 ```
 
 The paired phone registers a synthetic APNs token with the relay core. Publish
-replies through Neo's operation right after the phone connects, once it has been
-online for a heartbeat, and after it closes its session. The first and last must
-wait at the core for the phone to collect. The middle one must reach the phone's
-open session and leave nothing at the core. Decrypt the last notice with the
-phone's paired key and check the conversation ID. The local core has no APNs
+replies through Neo's operation right after the phone connects and after it
+closes its session. The first must reach the phone's open session and leave
+nothing at the core. The second must wait at the core for the phone to collect.
+Decrypt that notice with the
+phone's paired key and check the conversation ID and the reply text, without
+Markdown. The envelope must not contain that text in clear. The local core has no APNs
 sender, so the phone collects the notices itself.
 
 For the release gate, follow the iOS relay reply push journey with a locked

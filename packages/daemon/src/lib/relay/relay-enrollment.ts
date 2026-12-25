@@ -352,8 +352,8 @@ function createRelayEnrollment(db: Database, directory: string) {
     registerAccount: (token: string, signal: AbortSignal) =>
       registerRelayEndpoint({ origin, directory, token, signal }),
     connectAccount,
-    async sendReply(conversationId: string) {
-      await (await opened())?.sendReply(conversationId);
+    async sendReply(reply: Parameters<ReturnType<typeof createRelayReplySender>>[0]) {
+      await (await opened())?.sendReply(reply);
     },
     start<T>(handlers: RelayTunnelHandlers<T>) {
       launch = async () => {

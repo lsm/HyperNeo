@@ -676,7 +676,7 @@ export class NeoService {
         void hub.event('neo.changed', {});
       } catch {}
       if (publication?.replyTo?.length) {
-        void relayEnrollmentFor(this.db)?.sendReply(publication.conversationId);
+        void relayEnrollmentFor(this.db)?.sendReply(publication);
       }
     };
     this.noteWorking = async () => {
