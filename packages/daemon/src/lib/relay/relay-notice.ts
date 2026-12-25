@@ -6,6 +6,8 @@ import {
   randomBytes,
   type KeyObject,
 } from 'node:crypto';
+import { markdownPlainText } from '@hyperneo/shared/types/markdown-plain-text';
+import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { DbGateway } from '../../storage/db-gateway/db-gateway.ts';
 import { readRelayNoticeRecipients } from '../../storage/repositories/relay-qr-repository.ts';
@@ -16,6 +18,8 @@ const log = new Logger('relay-notice');
 const x25519PublicPrefix = Buffer.from('302a300506032b656e032100', 'hex');
 type Delivery = { status: number; body: Buffer };
 const keyInfo = Buffer.from('hyperneo/relay-v0/notification\0');
+const noticeTextLimit = 200;
+type Reply = Pick<NeoPublication, 'conversationId' | 'shortText' | 'fullText'>;
 
 export function createRelayReplySender(
   db: DbGateway,
@@ -25,14 +29,17 @@ export function createRelayReplySender(
   send: (credential: string, sealed: Buffer) => Promise<Delivery | undefined> | undefined
 ) {
   const run = (superpipe({})('relay.notification.reply') as PipelineAPI)
-    .input('conversationId')
-    .pipe(() => db.run(readRelayNoticeRecipients, host), 'conversationId', 'recipients')
+    .input('reply')
+    .pipe(() => db.run(readRelayNoticeRecipients, host), 'reply', 'recipients')
     .pipe(
       async (
-        conversationId: string,
+        { conversationId, shortText, fullText }: Reply,
         recipients: ReturnType<typeof readRelayNoticeRecipients.run>
       ) => {
-        const notice = Buffer.from(JSON.stringify({ kind: 'neo.reply', conversationId }));
+        const text = [...markdownPlainText(shortText ?? fullText)]
+          .slice(0, noticeTextLimit)
+          .join('');
+        const notice = Buffer.from(JSON.stringify({ kind: 'neo.reply', conversationId, text }));
         const deliveries = recipients.map(async ({ credential, peerId, peerKey }) => {
           const peer = Buffer.from(peerId, 'hex');
           const pair = Buffer.concat([Buffer.from(credential, 'hex'), endpoint, peer]);
@@ -57,13 +64,13 @@ export function createRelayReplySender(
           if (delivery.status === 'rejected')
             log.warn('Could not deliver relay notification', delivery.reason);
       },
-      ['conversationId', 'recipients'],
+      ['reply', 'recipients'],
       'sent'
     )
-    .endAsync('sent') as (conversationId: string) => Promise<void>;
+    .endAsync('sent') as (reply: Reply) => Promise<void>;
 
-  return (conversationId: string) =>
-    run(conversationId).catch((error: unknown) =>
+  return (reply: Reply) =>
+    run(reply).catch((error: unknown) =>
       log.warn('Could not read relay notification recipients', error)
     );
 }

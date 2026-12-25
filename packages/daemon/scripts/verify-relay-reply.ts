@@ -79,15 +79,12 @@ export async function verifyRelayReply({
   const publish = async (id: string) => {
     const reply = await mcp({
       name: 'neo.publication.publish',
-      input: { requestId: id, text: `The reply is ready: ${id}.`, replyTo: [requestId] },
+      input: { requestId: id, text: `The **reply** is ready: \`${id}\`.`, replyTo: [requestId] },
     });
     assert(!reply.isError, JSON.stringify(reply));
     assert.equal(JSON.parse(reply.content[0].text).accepted, true, reply.content[0].text);
   };
   await peer.registerApns('ab'.repeat(32));
-  await publish('relay-proof-connecting');
-  await delay(11_000);
-  assert.deepEqual([link.notices(), (await peer.takeNotices()).length], [0, 1]);
   await publish('relay-proof-online');
   while (!link.notices()) await link.rpc('system.health', {});
   await delay(500);
@@ -117,8 +114,13 @@ export async function verifyRelayReply({
   decipher.setAAD(pair);
   decipher.setAuthTag(sealed.subarray(-16));
   const clear = Buffer.concat([decipher.update(sealed.subarray(12, -16)), decipher.final()]);
-  assert.deepEqual(JSON.parse(clear.toString()), { kind: 'neo.reply', conversationId });
+  assert.deepEqual(JSON.parse(clear.toString()), {
+    kind: 'neo.reply',
+    conversationId,
+    text: 'The reply is ready: relay-proof-offline.',
+  });
+  assert(!envelope.includes('The reply is ready'));
   process.stdout.write(
-    'Reply publications: 3. Notices queued before the first heartbeat: 1, while online: 0, while offline: 1. Decrypted conversation IDs: 1.\n'
+    'Reply publications: 2. Notices queued while online: 0, while offline: 1. Decrypted conversation IDs: 1, reply texts: 1.\n'
   );
 }

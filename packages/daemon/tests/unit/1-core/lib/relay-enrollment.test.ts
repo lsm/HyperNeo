@@ -249,14 +249,18 @@ describe('relayEnrollmentFor', () => {
   it('reports a broken endpoint file without failing replies', async () => {
     await writeFile(join(data, 'relay-endpoint.json'), 'broken');
     const enrollment = relayEnrollmentFor((await createStore()).db)!;
-    await expect(enrollment.sendReply('conversation')).resolves.toBeUndefined();
+    await expect(
+      enrollment.sendReply({ conversationId: 'conversation', fullText: 'Done.' })
+    ).resolves.toBeUndefined();
     await vi.waitFor(async () =>
       expect(await enrollment.status()).toEqual({
         state: 'offline',
         lastError: 'Could not start the Relay connection.',
       })
     );
-    await expect(enrollment.sendReply('conversation')).resolves.toBeUndefined();
+    await expect(
+      enrollment.sendReply({ conversationId: 'conversation', fullText: 'Done.' })
+    ).resolves.toBeUndefined();
   });
 
   it('converges on one durable endpoint when initial key writes race', async () => {
