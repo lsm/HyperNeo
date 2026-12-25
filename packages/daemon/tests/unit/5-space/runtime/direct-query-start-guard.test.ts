@@ -175,7 +175,7 @@ test('AgentSession forwards the captured guard', async () => {
   const target = {
     session: live,
     db: {
-      spaceSessions: {
+      sessionHooks: {
         queryStartGuard: (getSession: () => Session) => createDirectQueryStartGuard(db, getSession),
       },
     },

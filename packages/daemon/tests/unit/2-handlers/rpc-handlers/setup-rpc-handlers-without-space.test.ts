@@ -125,7 +125,7 @@ describe('setupRPCHandlers without a Space factory', () => {
 
   it('returns no Space services', () => {
     expect(setup.space).toBeUndefined();
-    expect(db.spaceSessions).toBeUndefined();
+    expect(db.sessionHooks).toEqual({});
   });
 
   it('searches the file index it is given', async () => {

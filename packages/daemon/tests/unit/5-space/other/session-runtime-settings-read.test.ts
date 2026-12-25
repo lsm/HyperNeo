@@ -264,11 +264,15 @@ describe('registerSessionOperations wiring', () => {
     const extensions = new DaemonExtensions({} as never, {} as never);
     extensions.register({
       id: 'space',
-      allowsSessionSettings: (caller, target, access) =>
-        allowsSpaceSessionSettings(caller, target, access, {
-          getSession: (id) => sessions.get(id) ?? null,
-          sessionSpaceId,
-        }),
+      sessions: {
+        sessionSpaceId,
+        liveSession: (id) => live.get(id),
+        allowsSessionSettings: (caller, target, access) =>
+          allowsSpaceSessionSettings(caller, target, access, {
+            getSession: (id) => sessions.get(id) ?? null,
+            sessionSpaceId,
+          }),
+      },
     });
     const context = {
       deps: {

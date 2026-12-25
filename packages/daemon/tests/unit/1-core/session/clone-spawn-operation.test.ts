@@ -1,11 +1,10 @@
 import { mockMailboxAdmission } from '../../../helpers/mock-mailbox-admission';
 import { describe, expect, mock, test } from 'bun:test';
-import type { Session, Space } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 import {
   createSpawnSessionCloneOperation,
   type SpawnSessionCloneDependencies,
 } from '../../../../src/lib/session/clone-operations';
-import type { OperationCallerRole } from '../../../../src/lib/operations/registry';
 import type { CreateSessionParams } from '../../../../src/lib/session/session-lifecycle';
 import type { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
 
@@ -35,12 +34,10 @@ function makeSession(overrides: Partial<Session> = {}): Session {
 
 interface Harness {
   sessions: Map<string, Session>;
-  space: Space | null;
-  role: OperationCallerRole;
+  refusal: string | null;
   isGit: boolean;
   created: CreateSessionParams[];
-  memberships: string[];
-  attached: string[];
+  copied: string[];
   enqueued: unknown[];
   deps: SpawnSessionCloneDependencies;
 }
@@ -48,30 +45,24 @@ interface Harness {
 function makeHarness(overrides: Partial<Harness> = {}): Harness {
   const h: Harness = {
     sessions: new Map([['parent', makeSession()]]),
-    space: { id: 'space-1', status: 'active', paused: false, stopped: false } as Space,
-    role: 'universal_read',
+    refusal: null,
     isGit: true,
     created: [],
-    memberships: [],
-    attached: [],
+    copied: [],
     enqueued: [],
     deps: {} as SpawnSessionCloneDependencies,
     ...overrides,
   };
   h.deps = {
     getSession: (id) => h.sessions.get(id) ?? null,
-    getSpace: async () => h.space,
-    resolveRole: () => h.role,
+    copyRefusal: async () => h.refusal,
     isGitRepo: async () => h.isGit,
     createSession: async (params) => {
       h.created.push(params);
       return 'child';
     },
-    addSpaceSession: async (_spaceId, sessionId) => {
-      h.memberships.push(sessionId);
-    },
-    attachSpaceTools: async (sessionId) => {
-      h.attached.push(sessionId);
+    copied: async (_parent, sessionId) => {
+      h.copied.push(sessionId);
     },
     jobQueue: mockMailboxAdmission({
       enqueueUniquePending: mock((job: unknown) => {
@@ -102,8 +93,6 @@ describe('session.clone.spawn', () => {
       title: 'Parent · 分身',
       config: { model: 'claude-sonnet-5', thinkingLevel: 'low', systemPrompt: 'be kind' },
     });
-    expect(h.memberships).toEqual([]);
-    expect(h.attached).toEqual([]);
     expect(h.enqueued).toEqual([]);
   });
 
@@ -162,21 +151,18 @@ describe('session.clone.spawn', () => {
     expect(h.created).toEqual([]);
   });
 
-  test('a Space parent must resolve to the agent role', async () => {
-    const h = makeHarness({ role: 'workflow_worker' });
-    h.sessions.set('parent', makeSession({ context: { spaceId: 'space-1' } }));
-    expect(await run(h, {})).toMatchObject({ reason: 'parent_unavailable' });
+  test('an extension refusal stops the clone', async () => {
+    const h = makeHarness({ refusal: 'Space is not active: space-1' });
+    expect(await run(h, {})).toEqual({
+      accepted: false,
+      reason: 'parent_unavailable',
+      message: 'Space is not active: space-1',
+    });
+    expect(h.created).toEqual([]);
   });
 
-  test('a paused Space refuses clones', async () => {
-    const h = makeHarness({ role: 'long_term_agent' });
-    h.space = { ...h.space, paused: true } as Space;
-    h.sessions.set('parent', makeSession({ context: { spaceId: 'space-1' } }));
-    expect(await run(h, {})).toMatchObject({ reason: 'parent_unavailable' });
-  });
-
-  test('a Space agent clone joins the Space, gets its tools, then its brief', async () => {
-    const h = makeHarness({ role: 'long_term_agent' });
+  test('a Space parent clone is handed to the extension, then gets its brief', async () => {
+    const h = makeHarness();
     const provenance = { source: 'long_horizon_agent', hash: 'agent-1', agentId: 'agent-1' };
     h.sessions.set(
       'parent',
@@ -188,8 +174,7 @@ describe('session.clone.spawn', () => {
     const result = await run(h, { brief: 'Investigate the flaky test.' });
     expect(result).toEqual({ accepted: true, sessionId: 'child' });
     expect(h.created[0]).toMatchObject({ spaceId: 'space-1', promptProvenance: provenance });
-    expect(h.memberships).toEqual(['child']);
-    expect(h.attached).toEqual(['child']);
+    expect(h.copied).toEqual(['child']);
     expect(h.enqueued).toHaveLength(1);
     const job = h.enqueued[0] as { payload: Record<string, unknown> };
     expect(job.payload).toMatchObject({

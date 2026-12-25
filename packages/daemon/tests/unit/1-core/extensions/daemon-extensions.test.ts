@@ -89,6 +89,30 @@ describe('DaemonExtensions.stop timing', () => {
   });
 });
 
+describe('DaemonExtensions.sessions', () => {
+  it('has no hooks without an extension', () => {
+    expect(new DaemonExtensions(db, hub).sessions).toEqual({});
+  });
+
+  it('serves hooks registered early and lists that extension once, in its last place', () => {
+    const extensions = new DaemonExtensions(db, hub);
+    const held = extensions.sessions;
+    const policy = () => ({ role: 'r', owner: 'o', isWorkflowWorker: false });
+    const sessionSpaceId = () => 'space-1';
+    extensions.register({ id: 'space', sessions: { policy } });
+    extensions.register({ id: 'neo' });
+    extensions.register({ id: 'space', sessions: { sessionSpaceId } });
+    extensions.register({ id: 'space', webRoutes: [{ path: '/s', label: 'S' }] });
+    expect(held).toEqual({ policy, sessionSpaceId });
+    expect(extensions.manifest()).toEqual({
+      extensions: [
+        { id: 'neo', webRoutes: [] },
+        { id: 'space', webRoutes: [{ path: '/s', label: 'S' }] },
+      ],
+    });
+  });
+});
+
 describe('DaemonExtensions.adapters', () => {
   it('builds each extension adapter once with the host search and reuses it', () => {
     const searchChats = async () => [];

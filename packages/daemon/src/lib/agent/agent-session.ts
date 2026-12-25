@@ -327,7 +327,6 @@ import {
 import { SlashCommandManager, type SlashCommandManagerContext } from './slash-command-manager.ts';
 import {
   advanceTaskNotificationRequeryEpisode,
-  buildTaskNotificationRequeryEscalationEvent,
   TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE,
   TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS,
   type TaskNotificationRequeryDecision,
@@ -714,57 +713,11 @@ export class AgentSession
       this.taskNotificationRequeryEpisode.escalation !== 'none';
     this.taskNotificationRequeryEpisodeToken = this.taskNotificationRequeryEpisode?.episode ?? 0;
 
-    const isThisRunRequeryEpisodeEvent = (data: { spaceId: string; runId: string }) => {
-      if (data.spaceId !== this.session.context?.spaceId) return false;
-      const boundRunId = this.db.spaceSessions?.workflowRunIdForSession(this.session.id);
-      return boundRunId !== undefined && data.runId === boundRunId;
-    };
-    const isThisTaskRequeryEpisodeEvent = (taskId: string | undefined) => {
-      const sessionTaskId = this.session.context?.taskId;
-      if (!sessionTaskId || !taskId) return false;
-      return taskId === sessionTaskId;
-    };
     this.deliveryErrorSubs.push(
-      this.internalEventBus.subscribe(
-        'space.workflowRun.retry',
-        (data) => {
-          if (!isThisTaskRequeryEpisodeEvent(data.taskId)) return;
-          this.closeTaskNotificationRequeryEpisode();
-        },
-        { subscriberName: 'AgentSession.requeryEpisodeRunRetry' }
-      )
-    );
-    this.deliveryErrorSubs.push(
-      this.internalEventBus.subscribe(
-        'space.workflowRun.completed',
-        (data) => {
-          if (!isThisRunRequeryEpisodeEvent(data)) return;
-          this.closeTaskNotificationRequeryEpisode();
-        },
-        { subscriberName: 'AgentSession.requeryEpisodeRunCompleted' }
-      )
-    );
-    this.deliveryErrorSubs.push(
-      this.internalEventBus.subscribe(
-        'space.task.updated',
-        (data) => {
-          if (!isThisTaskRequeryEpisodeEvent(data.taskId)) return;
-          const status = data.task?.status;
-          if (status !== 'done' && status !== 'cancelled' && status !== 'stopped') return;
-          this.closeTaskNotificationRequeryEpisode();
-        },
-        { subscriberName: 'AgentSession.requeryEpisodeTaskTransition' }
-      )
-    );
-    this.deliveryErrorSubs.push(
-      this.internalEventBus.subscribe(
-        'space.workflowRun.reopened',
-        (data) => {
-          if (!isThisRunRequeryEpisodeEvent(data)) return;
-          this.closeTaskNotificationRequeryEpisode();
-        },
-        { subscriberName: 'AgentSession.requeryEpisodeRunReopened' }
-      )
+      ...(this.db.sessionHooks?.watchWork?.(
+        () => this.session,
+        () => this.closeTaskNotificationRequeryEpisode()
+      ) ?? [])
     );
     this.deliveryErrorSubs.push(
       this.internalEventBus.subscribe(
@@ -1203,7 +1156,7 @@ export class AgentSession
         `Session ${this.session.id} is ${this.session.status}; refusing to start the query`
       );
     }
-    const startGuard = this.db.spaceSessions?.queryStartGuard(() => this.session);
+    const startGuard = this.db.sessionHooks?.queryStartGuard?.(() => this.session);
     const rawProviderId = this.session.config.provider as string | undefined;
     const normalizedProviderId = rawProviderId?.trim() || undefined;
     if (rawProviderId !== normalizedProviderId) {
@@ -3130,62 +3083,18 @@ export class AgentSession
       await this.taskNotificationRequeryEpisodeWrites;
     }
     const attempts = episode.attempts;
-    const event = buildTaskNotificationRequeryEscalationEvent({
-      sessionId: this.session.id,
-      spaceId: this.session.context?.spaceId,
-      taskId: this.session.context?.taskId,
-      workflowRunId: this.db.spaceSessions?.workflowRunIdForSession(this.session.id),
+    const handled = await this.db.sessionHooks?.escalateStalledRequery?.(this.session, {
       attempts,
       episode: episode.episode,
-      timestamp: new Date().toISOString(),
     });
-    if (!event) {
+    if (!handled) {
       this.logger.warn(
         `task-notification requery budget exhausted after ${attempts} attempt(s) for session ` +
-          `${this.session.id}; needs attention: no space context resolved, surfacing a ` +
-          'recoverable session error'
+          `${this.session.id}; nothing took the escalation, surfacing a recoverable session error`
       );
       await this.surfaceTaskNotificationRequeryExhaustionError(attempts, episodeToken);
-      this.finishTaskNotificationRequeryEscalation(episode);
-      return;
     }
-    this.logger.warn(
-      `task-notification requery budget exhausted after ${attempts} attempt(s); needs attention: ` +
-        `session=${this.session.id} run=${event.runId} task=${event.taskId}`
-    );
-    let payload: (typeof event & import('../internal-event-bus.ts').InternalEventPayload) | null =
-      null;
-    try {
-      payload = {
-        ...event,
-        handledBySpaceService: false,
-      } as typeof event & import('../internal-event-bus.ts').InternalEventPayload;
-      await this.internalEventBus.publish('space.workflowRun.needsAttention', payload);
-      if (!payload.handledBySpaceService) {
-        this.logger.warn(
-          `task-notification requery: needs-attention escalation had no handler for space ` +
-            `${event.spaceId}; surfacing a recoverable session error instead`
-        );
-        await this.surfaceTaskNotificationRequeryExhaustionError(attempts, episodeToken);
-      }
-      this.finishTaskNotificationRequeryEscalation(episode);
-    } catch (error) {
-      if (payload?.handledBySpaceService) {
-        this.logger.warn(
-          `task-notification requery: needs-attention escalation was delivered to space ` +
-            `${event.spaceId} despite a partial publish failure: ` +
-            `${error instanceof Error ? error.message : String(error)}`
-        );
-        this.finishTaskNotificationRequeryEscalation(episode);
-        return;
-      }
-      this.logger.warn(
-        `task-notification requery: failed to publish needs-attention escalation: ` +
-          `${error instanceof Error ? error.message : String(error)}`
-      );
-      await this.surfaceTaskNotificationRequeryExhaustionError(attempts, episodeToken);
-      this.finishTaskNotificationRequeryEscalation(episode);
-    }
+    this.finishTaskNotificationRequeryEscalation(episode);
   }
 
   private finishTaskNotificationRequeryEscalation(episode: TaskNotificationRequeryEpisode): void {

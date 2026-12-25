@@ -9,20 +9,7 @@ import type { SessionScheduler } from '../../scheduler/session-schedules.ts';
 import type { NeoPack } from '../../neo/pack-contract.ts';
 import type { DriverCheck, WorkAdapter, WorkRef } from '../../drivers/types.ts';
 import type { DaemonAdapterHost } from '../../extensions/contract.ts';
-import type { Session, Space } from '@hyperneo/shared';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
-import type { AgentSession } from '../../agent/agent-session.ts';
-import type { OperationCallerRole } from '../../operations/registry.ts';
-
-export interface SessionSpacePort {
-  sessionSpaceId(session: Session): string | undefined;
-  resolveRole(session: Session): OperationCallerRole;
-  getSpace(spaceId: string): Promise<Space | null>;
-  addSession(spaceId: string, sessionId: string): Promise<unknown>;
-  attachTools(sessionId: string): Promise<void>;
-  liveSession(sessionId: string): AgentSession | undefined;
-  isRuntimeSettingsPreparing(sessionId: string): boolean;
-}
 
 export interface FamilyOperationContext {
   readonly neoAttention?: (event: NeoAttentionEvent) => Promise<NeoAttentionOutcome>;
@@ -47,5 +34,4 @@ export interface FamilyOperationContext {
     prepareExecution?: WorkExecutionPreparation;
   }[];
   readonly deps: RPCHandlerDependencies;
-  readonly sessionSpace?: SessionSpacePort;
 }

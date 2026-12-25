@@ -49,7 +49,7 @@ import {
 } from './repositories/sdk-message-repository.ts';
 import type { SdkMessageWriteMethod } from './repositories/sdk-message-writes.ts';
 import { globalSettingsRevision, SettingsRepository } from './repositories/settings-repository.ts';
-import type { SpaceSessionPort } from '../lib/agent/space-session-port.ts';
+import type { SessionHooks } from '../lib/extensions/contract.ts';
 import { JobQueueRepository } from './repositories/job-queue-repository.ts';
 import { AppMcpServerRepository } from './repositories/app-mcp-server-repository.ts';
 import { McpEnablementRepository } from './repositories/mcp-enablement-repository.ts';
@@ -103,7 +103,7 @@ export class Database {
   private sdkMessageRepo!: SDKMessageRepository;
   private settingsRepo!: SettingsRepository;
   private globalSettingsCache?: { version: number; settings: GlobalSettings };
-  spaceSessions?: SpaceSessionPort;
+  sessionHooks?: SessionHooks;
   private jobQueueRepo!: JobQueueRepository;
   private appMcpServerRepo!: AppMcpServerRepository;
   private mcpEnablementRepo!: McpEnablementRepository;

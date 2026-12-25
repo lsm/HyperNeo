@@ -4,7 +4,6 @@ import type { SDKMessage } from '@hyperneo/shared/sdk';
 import { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
   advanceTaskNotificationRequeryEpisode,
-  buildTaskNotificationRequeryEscalationEvent,
   isTopLevelHollowTaskNotificationResult,
   TASK_NOTIFICATION_REQUERY_CONTINUE_MESSAGE,
   TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS,
@@ -18,6 +17,10 @@ import type {
 import type { Database } from '../../../../src/storage/database';
 import { bindGateway, type DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { Database as SqliteDatabase } from '../../../../src/storage/sqlite-compat';
+import {
+  buildTaskNotificationRequeryEscalationEvent,
+  createSpaceSessionWorkHooks,
+} from '../../../../../space/src/runtime/session-work-hooks';
 
 function openRequeryEpisode(
   attempts: number,
@@ -361,32 +364,31 @@ describe('AgentSession task-notification requery (incident replay)', () => {
         cancelForSessionWithMessages: () => [],
         cancelDelivery: () => {},
       })),
-      spaceSessions: {
-        queryStartGuard: () => undefined,
-        workflowRunIdForSession: (sessionId: string) => boundRunIds.get(sessionId),
-      },
     } as unknown as Database;
+
+    const bus = {
+      publish: publishSpy,
+      publishAsync: publishSpy,
+      subscribe: mock(
+        (
+          event: string,
+          handler: (data: Record<string, unknown>) => void,
+          _: { subscriberName: string }
+        ) => {
+          const list = eventSubscribers.get(event) ?? [];
+          list.push(handler);
+          eventSubscribers.set(event, list);
+          return () => {};
+        }
+      ),
+    } as unknown as InternalEventBus<DaemonInternalEventMap>;
+    db.sessionHooks = createSpaceSessionWorkHooks(bus, (sessionId) => boundRunIds.get(sessionId));
 
     return new AgentSession(
       session,
       db,
       { event: mock(() => {}) } as unknown as MessageHub,
-      {
-        publish: publishSpy,
-        publishAsync: publishSpy,
-        subscribe: mock(
-          (
-            event: string,
-            handler: (data: Record<string, unknown>) => void,
-            _: { subscriberName: string }
-          ) => {
-            const list = eventSubscribers.get(event) ?? [];
-            list.push(handler);
-            eventSubscribers.set(event, list);
-            return () => {};
-          }
-        ),
-      } as unknown as InternalEventBus<DaemonInternalEventMap>,
+      bus,
       mock(async () => 'test-api-key')
     );
   }

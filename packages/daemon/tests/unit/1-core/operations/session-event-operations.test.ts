@@ -16,6 +16,7 @@ import {
   type OperationRegistry,
 } from '../../../../src/lib/operations/registry.ts';
 import type { FamilyOperationContext } from '../../../../src/lib/rpc-handlers/family-operations/context.ts';
+import type { SessionHooks } from '../../../../src/lib/extensions/contract';
 import { registerSessionEventOperations } from '../../../../src/lib/rpc-handlers/family-operations/external-events.ts';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository.ts';
 import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository.ts';
@@ -42,10 +43,10 @@ describe('session event operations without Space', () => {
     source: 'mcp',
   };
 
-  const context = (sessionSpace?: FamilyOperationContext['sessionSpace']) =>
+  const context = (sessions: SessionHooks = {}) =>
     ({
-      sessionSpace,
       deps: {
+        extensions: { sessions },
         db,
         jobQueue: db.getJobQueueRepo(),
         watchSessionRepo: async (owner: string, repo: string) => {
@@ -53,7 +54,7 @@ describe('session event operations without Space', () => {
           return null;
         },
       },
-    }) as unknown as Pick<FamilyOperationContext, 'deps' | 'sessionSpace'>;
+    }) as unknown as Pick<FamilyOperationContext, 'deps'>;
 
   async function run(name: string, input: unknown, as: OperationCaller = caller) {
     const outcome = await invokeOperation(registry, name, input, as);
@@ -85,7 +86,7 @@ describe('session event operations without Space', () => {
 
   test('registers all five operations when Space is absent, and none when Space owns them', () => {
     expect(registry.entries.map((entry) => entry.name).sort()).toEqual([...NAMES].sort());
-    const withSpace = context({} as FamilyOperationContext['sessionSpace']);
+    const withSpace = context({ ownsSessionEvents: true });
     expect(registerSessionEventOperations(withSpace)).toEqual([]);
   });
 

@@ -9,9 +9,9 @@ import { SessionEventSubscriptionRepository } from '../../../storage/repositorie
 import type { FamilyOperationContext } from './context.ts';
 
 export function registerSessionEventOperations(
-  context: Pick<FamilyOperationContext, 'deps' | 'sessionSpace'>
+  context: Pick<FamilyOperationContext, 'deps'>
 ): OperationDefinition[] {
-  if (context.sessionSpace) return [];
+  if (context.deps.extensions.sessions.ownsSessionEvents) return [];
   const { db, watchSessionRepo } = context.deps;
   const raw = db.getDatabase();
   const gateway = gatewayFor(raw);

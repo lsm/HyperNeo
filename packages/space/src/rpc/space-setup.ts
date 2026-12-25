@@ -128,9 +128,10 @@ import type { ExternalEventService } from '../../../daemon/src/lib/external-even
 import type { ExternalEventStore } from '../external-events/external-event-store.ts';
 import type { ExternalEventDeliveryState } from '../../../daemon/src/lib/external-events/types.ts';
 import type { SpaceRpcHost } from '../../../daemon/src/lib/rpc-handlers/space-rpc.ts';
-import { createSpaceSessionPort } from '../runtime/space-session-port.ts';
+import { createSpaceSessionRunHooks } from '../runtime/session-run-hooks.ts';
+import { createSpaceSessionRemoval } from '../session-resolution/session-removal.ts';
 import type { FamilyOperationContext } from '../../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
-import { collectSpaceFamilyOperations, createSessionSpacePort } from './family-operations/space.ts';
+import { collectSpaceFamilyOperations, createSpaceScopeHooks } from './family-operations/space.ts';
 import { setupSpaceMcpHandlers } from './space-mcp-handlers.ts';
 import { archiveAgentSessions } from './space-agent-v2-handlers.ts';
 import type { SessionTarget } from '../../../daemon/src/lib/session-resolution/target.ts';
@@ -911,8 +912,7 @@ async function setupSpaceServices(
 
   const cloneLifecycle = createCloneLifecycleEffects(
     deps.sessionManager,
-    deps.spaceManager,
-    deps.internalEventBus,
+    { removed: createSpaceSessionRemoval(deps.spaceManager, deps.internalEventBus) },
     (id) => deps.db.getSession(id)
   );
   const stampProvenance = async (
@@ -1470,12 +1470,16 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
   const services = await setupSpaceServices(deps, {
     spaceOperationRegistryProvider: () => registryProvider(),
   });
-  deps.db.spaceSessions = createSpaceSessionPort(
-    deps.db.getDatabase(),
-    services.spaceTaskRepo,
-    services.nodeExecutionRepo,
-    services.longHorizonAgentRepo
-  );
+  deps.extensions.register({
+    id: 'space',
+    sessions: createSpaceSessionRunHooks(
+      deps.db.getDatabase(),
+      services.spaceTaskRepo,
+      services.nodeExecutionRepo,
+      services.longHorizonAgentRepo,
+      deps.internalEventBus
+    ),
+  });
   const agents = setupSpaceTaskAgents(deps, services, host);
   const { taskAgentManager, directTaskExecutionRepo, directTaskWorkerResolver } = agents;
   const family = {
@@ -1520,10 +1524,9 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
         ? archiveAgentSessions(services.spaceAgentV2Deps, agent.sessionId)
         : Promise.resolve({ ok: true as const }),
   };
-  const sessionSpace = createSessionSpacePort(family);
+  deps.extensions.register({ id: 'space', sessions: createSpaceScopeHooks(family) });
   return {
     services: {
-      sessionSpace,
       agentMemoryRepo: services.agentMemoryRepo,
       spaceRuntimeService: services.spaceRuntimeService,
       taskAgentManager,
@@ -1533,8 +1536,6 @@ export async function createSpaceRpc(deps: SpaceRpcDependencies, host: SpaceRpcH
       spaceAgentInactivityWatchdog: services.spaceAgentInactivityWatchdog,
       cancelInactivityWatchdog: services.cancelInactivityWatchdog,
     },
-    sessionSpace,
-    membership: deps.spaceManager,
     ensureSession: (target: SessionTarget) => ensureSession(target, agents.sessionResolutionDeps()),
     resolveClones: services.resolveClones,
     primaryAgentFor: (sessionId: string) => {

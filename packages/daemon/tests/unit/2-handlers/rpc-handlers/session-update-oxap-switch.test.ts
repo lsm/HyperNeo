@@ -2,7 +2,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MessageHub, SessionConfig } from '@hyperneo/shared';
 import type { InternalEventBus } from '../../../../src/lib/internal-event-bus';
 import type { SessionManager } from '../../../../src/lib/session-manager';
-import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { setupSessionHandlers } from '../../../../src/lib/rpc-handlers/session-handlers';
 
 vi.mock('@hyperneo/shared/types/oxap-harnesses', async (importOriginal) =>
@@ -51,7 +50,7 @@ describe('raw session.update provider switches', () => {
       publishAsync: () => {},
       subscribe: () => () => {},
     } as unknown as InternalEventBus<never>;
-    setupSessionHandlers(hub, sessionManager, events as never, {} as SpaceManager);
+    setupSessionHandlers(hub, sessionManager, events as never, {});
   });
 
   const update = (config: Record<string, unknown>) =>

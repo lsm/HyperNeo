@@ -7,14 +7,15 @@ import type { SpaceFamilyContext } from './space-context.ts';
 const log = new Logger('session-operations');
 
 export function registerSpaceSessionOperations(context: SpaceFamilyContext): OperationDefinition[] {
-  const { deps, sessionSpace } = context;
+  const { deps } = context;
+  const hooks = deps.extensions.sessions;
   return createSessionOperations({
     getDatabase: () => deps.db.getDatabase(),
     getLiveSession: (sessionId) =>
-      sessionSpace?.liveSession(sessionId) ?? deps.sessionManager.getCachedSession(sessionId),
+      hooks.liveSession?.(sessionId) ?? deps.sessionManager.getCachedSession(sessionId),
     getSession: (sessionId) => deps.db.getSession(sessionId),
     updateSession: (sessionId, updates) => deps.db.updateSession(sessionId, updates),
-    sessionSpaceId: (session) => sessionSpace?.sessionSpaceId(session),
+    sessionSpaceId: (session) => hooks.sessionSpaceId?.(session),
     audit: (entry) => {
       try {
         new McpAuditLogRepository(deps.db.getDatabase()).createEntry({

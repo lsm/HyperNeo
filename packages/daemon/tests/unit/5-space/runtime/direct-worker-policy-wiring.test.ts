@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { SpaceRuntimeService } from '../../../../../space/src/runtime/space-runtime-service';
-import { createSpaceSessionPort } from '../../../../../space/src/runtime/space-session-port';
+import { createSpaceSessionRunHooks } from '../../../../../space/src/runtime/session-run-hooks';
 import { resolveSpaceMcpSessionPolicy } from '../../../../../space/src/session-resolution/space-mcp-session-policy';
 import { createDatabaseDirectTaskWorkerResolver } from '../../../../../space/src/tasks/direct-task-worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
@@ -13,6 +13,10 @@ import { NodeExecutionRepository } from '../../../../../space/src/storage/node-e
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
+import {
+  InternalEventBus,
+  type DaemonInternalEventMap,
+} from '../../../../src/lib/internal-event-bus';
 
 let db: Database;
 let sessions: SessionRepository;
@@ -43,11 +47,12 @@ afterEach(() => db.close());
 
 function sessionDb() {
   return {
-    spaceSessions: createSpaceSessionPort(
+    sessionHooks: createSpaceSessionRunHooks(
       db,
       tasks,
       new NodeExecutionRepository(db),
-      new SpaceLongHorizonAgentRepository(db)
+      new SpaceLongHorizonAgentRepository(db),
+      new InternalEventBus<DaemonInternalEventMap>()
     ),
   };
 }

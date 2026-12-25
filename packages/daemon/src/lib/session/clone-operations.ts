@@ -1,17 +1,13 @@
 import { requireThinking, storedThinking } from '../thinking-level-write.ts';
 import { ThinkingLevelSchema } from '../operations/thinking-level-schema.ts';
 import { fillPrompt, SESSION_CLONE_BRIEF } from '@hyperneo/prompts';
-import { type Session, type Space } from '@hyperneo/shared';
+import { type Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import { renderAddress } from '../mailbox/address.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
-import {
-  defineOperation,
-  type OperationCaller,
-  type OperationCallerRole,
-} from '../operations/registry.ts';
+import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import {
   codexSessionRefusal,
   OxapSessionAdmissionError,
@@ -19,7 +15,6 @@ import {
 } from '../agent/session-engine.ts';
 import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { stripRejectedSessionConfig } from './create-session-config.ts';
-import { admitSpaceStage } from './admit-space-stage.ts';
 import type { CreateSessionParams } from './session-lifecycle.ts';
 
 const SpawnInputSchema = z
@@ -59,12 +54,10 @@ const SpawnResultSchema = z.union([
 
 export interface SpawnSessionCloneDependencies {
   readonly getSession: (sessionId: string) => Session | null;
-  readonly getSpace: (spaceId: string) => Promise<Space | null>;
-  readonly resolveRole: (session: Session) => OperationCallerRole;
+  readonly copyRefusal: (parent: Session) => Promise<string | null>;
   readonly isGitRepo: (workspacePath: string) => Promise<boolean>;
   readonly createSession: (params: CreateSessionParams) => Promise<string>;
-  readonly addSpaceSession: (spaceId: string, sessionId: string) => Promise<unknown>;
-  readonly attachSpaceTools: (sessionId: string) => Promise<void>;
+  readonly copied: (parent: Session, sessionId: string) => Promise<void>;
   readonly jobQueue: JobQueueRepository;
 }
 
@@ -112,20 +105,12 @@ export function loadParent(
   return { value: parent };
 }
 
-export async function admitSpaceParent(
+export async function admitCopy(
   parent: Session,
-  deps: Pick<SpawnSessionCloneDependencies, 'getSpace' | 'resolveRole'>
+  deps: Pick<SpawnSessionCloneDependencies, 'copyRefusal'>
 ): Promise<{ value: Session } | { reason: SpawnRejection }> {
-  const spaceId = parent.context?.spaceId;
-  if (!spaceId) return { value: parent };
-  if (deps.resolveRole(parent) !== 'long_term_agent') {
-    return { reason: reject('parent_unavailable', 'Only a Space agent session can be cloned') };
-  }
-  const space = admitSpaceStage(await deps.getSpace(spaceId));
-  if ('reason' in space) {
-    return { reason: reject('parent_unavailable', `Space is not active: ${spaceId}`) };
-  }
-  return { value: parent };
+  const refusal = await deps.copyRefusal(parent);
+  return refusal ? { reason: reject('parent_unavailable', refusal) } : { value: parent };
 }
 
 export function admitCloneThinking(
@@ -190,11 +175,7 @@ export async function createClone(
       return reject('harness_unsupported', error.message);
     throw error;
   }
-  const spaceId = parent.context?.spaceId;
-  if (spaceId) {
-    await deps.addSpaceSession(spaceId, sessionId);
-    await deps.attachSpaceTools(sessionId);
-  }
+  await deps.copied(parent, sessionId);
   if (input.brief) {
     const outcome = await handoffPromptToMailbox({
       to: renderAddress({ kind: 'session', sessionId }),
@@ -223,7 +204,7 @@ export function createSpawnSessionCloneOperation(deps: SpawnSessionCloneDependen
     .input(['input', 'caller'])
     .pipe(resolveParentId, ['input', 'caller'], 'result:outcome')
     .pipe(loadParent, ['outcome', 'deps'], 'result:outcome')
-    .pipe(admitSpaceParent, ['outcome', 'deps'], 'result:outcome')
+    .pipe(admitCopy, ['outcome', 'deps'], 'result:outcome')
     .pipe(admitCloneThinking, ['outcome', 'input'], 'result:outcome')
     .pipe(buildCloneParams, ['outcome', 'input', 'deps'], 'params')
     .pipe(createClone, ['outcome', 'params', 'input', 'deps'], 'outcome')

@@ -2,7 +2,6 @@ import { expect, mock, test } from 'bun:test';
 import type { MessageHub, Session } from '@hyperneo/shared';
 import { setupSessionHandlers } from '../../../../src/lib/rpc-handlers/session-handlers';
 import type { SessionManager } from '../../../../src/lib/session-manager';
-import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import {
   createTestDb,
   createTestInternalEventBus,
@@ -51,7 +50,7 @@ test.each([
       } as unknown as MessageHub,
       { listSessions: syncList, getDatabase: () => db } as unknown as SessionManager,
       bus,
-      {} as SpaceManager
+      {}
     );
     expect(await handlers.get('session.list')!(options)).toEqual({ sessions: expected });
     expect(syncList).not.toHaveBeenCalled();
@@ -81,7 +80,7 @@ test('session.list propagates a reader rejection without synchronous fallback', 
         getDatabase: () => ({ gateway: { call: read } }),
       } as unknown as SessionManager,
       bus,
-      {} as SpaceManager
+      {}
     );
     await expect(handlers.get('session.list')!({})).rejects.toThrow(
       'synthetic session-list reader failure'

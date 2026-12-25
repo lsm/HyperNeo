@@ -1,5 +1,9 @@
 import type { Session, SpaceTask } from '@hyperneo/shared';
-import type { SpaceSessionPort } from '../../../daemon/src/lib/agent/space-session-port.ts';
+import type { SessionHooks } from '../../../daemon/src/lib/extensions/contract.ts';
+import type {
+  DaemonInternalEventMap,
+  InternalEventBus,
+} from '../../../daemon/src/lib/internal-event-bus.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
 import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
@@ -8,6 +12,7 @@ import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { EvolutionRepository } from '../storage/evolution-repository.ts';
 import { createDirectQueryStartGuard } from '../tasks/direct-query-start-guard.ts';
 import { RepeatedToolErrorGuardrail } from './repeated-tool-error-guardrail.ts';
+import { createSpaceSessionWorkHooks } from './session-work-hooks.ts';
 import { resolveSpaceMcpSessionPolicy } from '../session-resolution/space-mcp-session-policy.ts';
 
 export function taskForSession(
@@ -20,18 +25,21 @@ export function taskForSession(
   return taskId ? taskRepo.getTask(taskId) : null;
 }
 
-export function createSpaceSessionPort(
+export function createSpaceSessionRunHooks(
   db: Database,
   taskRepo: SpaceTaskRepository,
   nodeExecutionRepo: NodeExecutionRepository,
-  longHorizonAgentRepo: SpaceLongHorizonAgentRepository
-): SpaceSessionPort {
+  longHorizonAgentRepo: SpaceLongHorizonAgentRepository,
+  internalEventBus: InternalEventBus<DaemonInternalEventMap>
+): SessionHooks {
   const evolutionRepo = new EvolutionRepository(db);
   return {
-    mcpPolicy: (session: Session) =>
+    policy: (session: Session) =>
       resolveSpaceMcpSessionPolicy(session, { nodeExecutionRepo, taskRepo, longHorizonAgentRepo }),
-    workflowRunIdForSession: (sessionId) =>
-      nodeExecutionRepo.getByAgentSessionId(sessionId)?.workflowRunId,
+    ...createSpaceSessionWorkHooks(
+      internalEventBus,
+      (sessionId) => nodeExecutionRepo.getByAgentSessionId(sessionId)?.workflowRunId
+    ),
     queryStartGuard: (getSession) => createDirectQueryStartGuard(db, getSession),
     toolErrorGuardrail: (getSession, routeRecoveryMessage) => {
       const logger = new Logger(`RepeatedToolErrorGuardrail ${getSession().id}`);

@@ -54,7 +54,7 @@ import {
   hasRuntimeWorkerOperations,
   isWorkflowSubSessionIdentity,
 } from '../session/sub-session-identity.ts';
-import type { Space } from '@hyperneo/shared';
+import type { SessionHooks } from '../extensions/contract.ts';
 import type { SessionManager } from '../session-manager.ts';
 import type { EnsureSessionOutcome, SessionTarget } from '../session-resolution/target.ts';
 import type { SessionToolPreferenceWriter } from '../tools/write-session-tool-preferences.ts';
@@ -110,10 +110,6 @@ export async function detectStrandedProviders(
   return stranded;
 }
 
-export interface SessionSpaceMembership {
-  removeSession(spaceId: string, sessionId: string): Promise<Space>;
-}
-
 export interface SessionHandlerDeps {
   writeToolPreferences?: SessionToolPreferenceWriter;
   ensureSession(target: SessionTarget): Promise<EnsureSessionOutcome>;
@@ -141,16 +137,11 @@ function agentPrimarySessionRefusal(
 
 export function createCloneLifecycleEffects(
   sessionManager: Pick<SessionManager, 'archiveSessionResources' | 'deleteSessionResources'>,
-  spaceManager: SessionSpaceMembership | undefined,
-  internalEventBus: Pick<InternalEventBus<DaemonInternalEventMap>, 'publish'>,
+  hooks: Pick<SessionHooks, 'removed'>,
   getSession: (sessionId: string) => Session | null
 ): Pick<CloneCascadeDependencies, 'archiveChild' | 'deleteChild'> {
   const evict = async (sessionId: string, spaceId: string | undefined) => {
-    if (!spaceId || !spaceManager) return;
-    try {
-      const space = await spaceManager.removeSession(spaceId, sessionId);
-      await internalEventBus.publish('space.updated', { sessionId: 'global', spaceId, space });
-    } catch {}
+    if (spaceId) await hooks.removed?.(sessionId, spaceId);
   };
   return {
     archiveChild: async (sessionId) => {
@@ -170,7 +161,7 @@ export function setupSessionHandlers(
   messageHub: MessageHub,
   sessionManager: SessionManager,
   internalEventBus: InternalEventBus<DaemonInternalEventMap>,
-  spaceManager?: SessionSpaceMembership,
+  hooks: Pick<SessionHooks, 'removed'> = {},
   _unused?: unknown,
   deps?: SessionHandlerDeps
 ): void {
@@ -489,18 +480,7 @@ export function setupSessionHandlers(
 
     await sessionManager.deleteSessionResources(targetSessionId, 'ui_session_delete');
 
-    if (spaceIdForDelete && spaceManager) {
-      try {
-        const updatedSpace = await spaceManager.removeSession(spaceIdForDelete, targetSessionId);
-        internalEventBus
-          .publish('space.updated', {
-            sessionId: 'global',
-            spaceId: spaceIdForDelete,
-            space: updatedSpace,
-          })
-          .catch(() => {});
-      } catch {}
-    }
+    if (spaceIdForDelete) await hooks.removed?.(targetSessionId, spaceIdForDelete);
 
     return { success: true };
   });
@@ -566,18 +546,7 @@ export function setupSessionHandlers(
       );
     }
 
-    if (spaceIdForArchive && spaceManager) {
-      try {
-        const updatedSpace = await spaceManager.removeSession(spaceIdForArchive, targetSessionId);
-        internalEventBus
-          .publish('space.updated', {
-            sessionId: 'global',
-            spaceId: spaceIdForArchive,
-            space: updatedSpace,
-          })
-          .catch(() => {});
-      } catch {}
-    }
+    if (spaceIdForArchive) await hooks.removed?.(targetSessionId, spaceIdForArchive);
 
     return {
       success: true,
