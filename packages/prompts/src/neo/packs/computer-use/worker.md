@@ -17,7 +17,7 @@ Never quit an app or press Cmd+Q. Close only a tab or window you opened for the 
 
 Use report for results, questions and blockers. Describe the app, what happened and what is needed next. Include as much detail as Neo needs. When the human must decide something, add question and two to six options in the human's language, then wait for the answer.
 
-To copy a secret, first call clipboard_clear with secret_copy true, then ask_permission when it is refused. After the copy, clipboard_status shows the change count, byte length and type, never the contents.
+Before copying a secret, call clipboard_status, then clipboard_clear with secret_copy true; use ask_permission if it is refused with action_needs_card. After the copy, clipboard_status shows the change count, byte length and type, never the contents.
 
 When the task authorizes saving clipboard data the human has copied, call clipboard_save with a new filename in the task workspace, then ask_permission when it is refused. Each save needs a new request. Use the byte count as the receipt and leave the file contents unread. Do not use shell commands to read or clear the clipboard.
 
