@@ -9,7 +9,8 @@ import type { NeoAsk, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoEvidencePathRefusal } from '../../lib/neo/core-todo-checks.ts';
 import { getDataDir } from '../../lib/data-dir.ts';
-import { neoTodoRepository } from '../../lib/neo/pack-contract.ts';
+import { neoTodoRepository, type NeoRoutingRefusal } from '../../lib/neo/pack-contract.ts';
+import { planNeoRoutingRefusal } from '../../lib/neo/todo-state.ts';
 import { neoTodoPolicies } from '../../lib/neo/packs/todo-policies.ts';
 import {
   neoTodoAfterRefusal,
@@ -34,7 +35,7 @@ import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
 type Input = ({ askId: string } | { placement: NeoTodoPlacementWrite }) & {
   saved?: string | null;
   scheduledTodo?: ScheduledTodoClaim;
-  routingRefusal?: string;
+  routingRefusal?: NeoRoutingRefusal;
   todoId: string;
   draft: ResolvedNeoTodoDraft;
   now: number;
@@ -191,10 +192,12 @@ const add = (superpipe({})('neo.todo.commit-add') as PipelineAPI)
         ? recordNeoTodoTarget(store, sessions, inserted, draft.target, input.now)
         : inserted;
       const todo = input.routingRefusal
-        ? (store.commitState(targeted.id, {}, input.now, {
-            state: 'failed',
-            reason: input.routingRefusal,
-          }).todo ?? targeted)
+        ? (store.commitState(
+            targeted.id,
+            planNeoRoutingRefusal(input.routingRefusal, input.now),
+            input.now,
+            { state: 'no_opinion' }
+          ).todo ?? targeted)
         : targeted;
       if (draft.target) changes.notifyChange('neo_todo_sessions');
       if (

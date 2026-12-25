@@ -113,6 +113,25 @@ describe('rankStart with the model judge', () => {
     });
   });
 
+  test('a judge out of usage names the instant to ask it again', async () => {
+    const NOW = Date.parse('2026-12-24T17:00:00Z');
+    const reason =
+      "model_judge_failed: anthropic/judge (setting): The model answered with an error: rate_limit: You've hit your 5-hour limit · resets 12:10pm (America/New_York)";
+    const routing = createModelRoutingPack({
+      database: () => db,
+      provider: () => provider,
+      models: () => [model('opus')],
+      judge: async () => {
+        throw new Error(reason);
+      },
+      now: () => NOW,
+    });
+    expect(await routing.rankStart!({ draft, target, scope: {} })).toEqual({
+      reason,
+      retryAt: Date.parse('2026-12-24T17:11:00Z'),
+    });
+  });
+
   test('an only rule keeps every effort pair of its model out of the judge list', async () => {
     db.prepare(
       `INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
