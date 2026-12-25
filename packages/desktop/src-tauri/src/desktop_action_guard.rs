@@ -682,15 +682,15 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
         })
 }
 
-/// Refuse an input when any element it names is a secure field or is not in the window. Text that
-/// names none goes to the focused control, which a read must show is not one.
+/// Refuse an input when any element it names is a secure field or is not in the window. Text or a
+/// key that names none goes to the focused control, which a read must show is not one.
 pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
         return Err("target_unverified");
     }
-    if tool == "type_text" && found.is_empty() {
+    if matches!(tool, "type_text" | "press_key") && found.is_empty() {
         let mut lookup = aim::read(args);
         lookup["session"] = json!("hyperneo-action-guard");
         lookup["include_screenshot"] = json!(false);

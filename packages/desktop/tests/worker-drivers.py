@@ -3231,6 +3231,44 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 4)
         print('secure_refused=4 unread_refused=2 sent=4 retried_into_secure=0')
 
+    def test_a_key_press_is_refused_for_a_secure_field(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='press_key', arguments=target)
+        (self.work / 'form.json').write_text(json.dumps({
+            's00000001:1': {'walk_order': 1, 'role': 'AXTextField', 'label': 'Name'},
+            's00000001:2': {'walk_order': 2, 'role': 'AXTextField', 'subrole': 'AXSecureTextField'}}))
+        secure = {'role': 'AXTextField', 'subrole': 'AXSecureTextField', 'focused': True}
+        ordinary = {'role': 'AXTextField', 'focused': True}
+
+        def send(key='a', row=None, **params):
+            args = dict(target, key=key, **({'element_token': f's00000001:{row}'} if row else {}))
+            reply = self.dispatch('press_key', args | params.pop('given', {}), workDir=str(self.work),
+                                  **params)['result']
+            return reply['reason'], reply['dispatched']
+
+        def focus(*rows, **tree):
+            (self.work / 'approval.json').write_text(json.dumps(dict(tree, elements=list(rows))))
+
+        named = [send(row=row) for row in (2, 9, 1)]
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(named, [('secure_field', False), ('target_unverified', False), (None, True)])
+        focus(secure)
+        self.assertEqual([send(), send('Tab'), send('BackSpace'), send(approvedCard='test-approval')],
+                         [('secure_field', False)] * 4)
+        focus({'role': 'AXTextField'}, truncated=True)
+        self.assertEqual(send(), ('target_unverified', False))
+        focus(ordinary)
+        self.assertEqual(send(), (None, True))
+
+        (self.work / 'moved.json').write_text(json.dumps({'elements': [secure]}))
+        send(given={'repeatable': True, 'fixture_effect': 'refused', 'fixture_away': True,
+                    'fixture_focus_moves': str(self.work / 'moved.json')})
+        sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
+                for line in log.read_text().splitlines() if line.startswith('call press_key ')]
+        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 3)
+        print('secure_refused=5 unread_refused=1 sent=3 retried_into_secure=0')
+
     def form_window(self, fields):
         pid = finder()
         target = {'pid': pid, 'window_id': owned_window(pid)}

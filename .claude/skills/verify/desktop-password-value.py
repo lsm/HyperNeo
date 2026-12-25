@@ -116,7 +116,28 @@ class PasswordValue(drivers['WorkerDrivers']):
         type_into('name after the page changed', 'Name')
         self.assertEqual(self.page_state(form), 'name=27 password=0')
 
-    for test in (test_only_the_ordinary_field_changes, test_text_is_typed_only_into_the_ordinary_field):
+    def test_keys_reach_only_the_ordinary_field(self):
+        browser, send, form = self.open_form(
+            'press_key', PAGE + "<script>document.getElementById('password').focus()</script>")
+
+        def press(label, name=None):
+            activate(browser.pid)
+            token = form()[1].get(name)
+            given = {'element_token': token} if token else {}
+            reply = send('press_key', dict(given, key='a', ui_tree_revision=self.revision))
+            time.sleep(0.5)
+            print(f"{label}: reason={reply['reason']} dispatched={reply['dispatched']} page: {self.page_state(form)}")
+
+        press('focused password')
+        for name in ('Name', 'Password'):
+            press(name, name)
+        activate(browser.pid)
+        send('click', {'element_token': form()[1]['Name']})
+        press('focused name')
+        self.assertEqual(self.page_state(form), 'name=2 password=0')
+
+    for test in (test_only_the_ordinary_field_changes, test_text_is_typed_only_into_the_ordinary_field,
+                 test_keys_reach_only_the_ordinary_field):
         test.desktop_env = {'FIXTURE_REAL_DESKTOP': '1'}
     del test
 
@@ -124,6 +145,7 @@ class PasswordValue(drivers['WorkerDrivers']):
 if __name__ == '__main__':
     unittest = drivers['unittest']
     cases = [PasswordValue(name) for name in (
-        'test_only_the_ordinary_field_changes', 'test_text_is_typed_only_into_the_ordinary_field')]
+        'test_only_the_ordinary_field_changes', 'test_text_is_typed_only_into_the_ordinary_field',
+        'test_keys_reach_only_the_ordinary_field')]
     result = unittest.TextTestRunner(verbosity=2).run(unittest.TestSuite(cases))
     sys.exit(not result.wasSuccessful())
