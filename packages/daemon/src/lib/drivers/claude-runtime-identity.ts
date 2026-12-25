@@ -63,3 +63,11 @@ export function claudeResumeChoice(
 export function claudeModelArgs({ model, effort }: ClaudeModelChoice): string[] {
   return [...(model ? ['--model', model] : []), ...(effort ? ['--effort', effort] : [])];
 }
+
+const NO_AUTO_MODE = /^claude-(3-|haiku-4|(opus|sonnet)-4(-[0-5])?(-\d{8})?(\[1m\])?$)/;
+
+export function autoModeRefusal(model: string | undefined, permissionMode: string | undefined) {
+  return permissionMode === 'auto' && model && NO_AUTO_MODE.test(model)
+    ? `${model} has no auto mode, so this worker would ask before every edit. Name Opus or Sonnet 4.6 or later.`
+    : null;
+}

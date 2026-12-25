@@ -6,7 +6,7 @@ import { z } from 'zod';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
 import { CLAUDE_START_INPUT, runToExit } from './claude-desktop-adapter.ts';
-import { claudeModelArgs } from './claude-runtime-identity.ts';
+import { autoModeRefusal, claudeModelArgs } from './claude-runtime-identity.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import type {
   ArchiveAdmission,
@@ -66,6 +66,8 @@ export async function readBackgroundSessions(
 }
 
 function selectFolder(request: StartRequest, deps: ClaudeBackgroundDeps): Gate<string> {
+  const refusal = autoModeRefusal(request.model, request.permissionMode);
+  if (refusal) return { reason: { ...reject('unsupported_model', refusal), notSent: true } };
   const selected = selectLocalStartFolder(
     request,
     { machine: deps.machine, homeDir: homedir(), folderExists: existsSync, makeFolder: mkdirSync },
