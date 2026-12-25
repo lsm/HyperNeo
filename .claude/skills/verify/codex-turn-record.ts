@@ -269,29 +269,16 @@ try {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));
 }
 
-const interrupted = new Database(dbPath);
-try {
-  interrupted.exec('PRAGMA busy_timeout = 10000');
-  const removed = interrupted
-    .prepare('DELETE FROM migration_markers WHERE key = ?')
-    .run('migration_577');
-  assert.equal(removed.changes, 1);
-} finally {
-  interrupted.close();
-}
-
 const restarted = await startDaemon();
 try {
   const db = restarted.db.getDatabase();
-  const marker = db.prepare('SELECT key FROM migration_markers WHERE key = ?').get('migration_577');
-  assert.deepEqual(marker, { key: 'migration_577' });
   const rows = new WorkTurnRepository(db).list(ref);
   assert.equal(rows.length, 10);
   assert.deepEqual(rows.slice(0, 7), evidence.recorded);
   assert.deepEqual(rows[7], evidence.afterAppend);
   assert.deepEqual(rows.slice(8), evidence.compaction);
-  evidence.migrationRetried = true;
-  console.log('PASS: restart restored the migration marker and preserved all 10 turns and their usage');
+  evidence.restartPreserved = true;
+  console.log('PASS: restart preserved all 10 turns and their usage');
 } finally {
   await restarted.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

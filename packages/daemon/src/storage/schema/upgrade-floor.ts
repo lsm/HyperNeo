@@ -1,6 +1,8 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../sqlite-compat.ts';
 
+export const BASELINE_MIGRATION = 607;
+
 type DatabaseVersion = { empty: boolean; version: number | null };
 type SupportedVersion = { supported: true };
 type UnsupportedVersion = { version: number | null };
@@ -26,7 +28,7 @@ function gateSupportedVersion({
   empty,
   version,
 }: DatabaseVersion): { value: SupportedVersion } | { reason: UnsupportedVersion } {
-  return empty || (version !== null && version >= 238)
+  return empty || (version !== null && version >= BASELINE_MIGRATION)
     ? { value: { supported: true } }
     : { reason: { version } };
 }
@@ -45,7 +47,7 @@ export function assertSupportedDatabaseVersion(db: Database): void {
       ? 'unknown (no numbered migration markers)'
       : String(admission.version);
   throw new Error(
-    `Database migration version ${description} is older than the supported v0.41.0 baseline ` +
-      '(migration 238). Upgrade this database through v0.41.0–v0.44.x first before starting this daemon.'
+    `Database migration version ${description} is older than the supported v0.77.0 baseline ` +
+      `(migration ${BASELINE_MIGRATION}). Start this database once with v0.77.0 before starting this daemon.`
   );
 }

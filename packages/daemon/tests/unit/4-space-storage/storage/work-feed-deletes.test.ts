@@ -1,8 +1,4 @@
 import { describe, expect, test } from 'bun:test';
-import {
-  createFeedTurnIndex,
-  createWorkFeedOffsetsTable,
-} from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import { dropWorkFeedPaths, purgeWorkFeedSessions } from '../../../../src/storage/work-feed';
@@ -11,13 +7,13 @@ import {
   seedWorkFeedDeleteCorpus,
   storedWorkFeedDigest,
 } from '../../../helpers/work-feed-delete-corpus';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 function setup() {
   const db = new Database(':memory:');
   db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT,
     session_id TEXT, timestamp INTEGER, UNIQUE (kind, source_id))`);
-  createWorkFeedOffsetsTable(db);
-  createFeedTurnIndex(db);
+  installBaseline(db, 'work_feed_offsets', 'idx_message_search_content_feed_turns');
   const insert = db.prepare(
     'INSERT INTO message_search_content (kind, source_id, session_id, timestamp) VALUES (?, ?, ?, 1)'
   );

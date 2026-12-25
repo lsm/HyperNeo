@@ -754,8 +754,15 @@ impl Drivers {
         };
         let mut request = request;
         let mut chrome = None;
+        let mut page = None;
         if request.action == "dispatch" && request.tool.as_deref() == Some("open_tab") {
+            page = request
+                .arguments
+                .as_ref()
+                .and_then(|args| args.get("url").cloned());
+            let web = |url: &Value| url.as_str().is_some_and(tabs::web_address);
             let reason = match tabs::chrome_pids()[..] {
+                _ if !page.as_ref().is_none_or(web) => Some("invalid_url"),
                 [pid] => {
                     chrome = Some(pid);
                     request.arguments = Some(json!({"pid": pid}));
@@ -1354,6 +1361,17 @@ impl Drivers {
                     let rows = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
                         .and_then(|id| active.shown.get(&id).cloned()).unwrap_or_default();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
+                    let secured = matches!(tool, "set_value" | "type_text") || self.listed(tool);
+                    // This read can move the window's revision, so it comes before the revision is settled.
+                    if let Some(args) = arguments.as_ref().filter(|_| secured) {
+                        let by = deadline.min(Instant::now() + limit);
+                        let args = action_guard::sourced(args, &seen);
+                        if let Err(reason) = action_guard::no_secure_field(&mut active.channel, tool, &args, &rows, by).await {
+                            acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                || self.retire(&worker_id, &mut worker).await.is_ok();
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
+                        }
+                    }
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                         let by = deadline.min(Instant::now() + limit);
                         if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, by).await {
@@ -1361,17 +1379,10 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if let Some(args) = arguments.as_ref() {
+                    if let Some(args) = arguments.as_ref().filter(|_| !secured && request.approved_card.is_none()) {
                         let by = deadline.min(Instant::now() + limit);
                         let args = action_guard::sourced(args, &seen);
-                        let checked = if self.listed(tool) {
-                            action_guard::no_secure_field(&mut active.channel, &args, &rows, by).await
-                        } else if request.approved_card.is_none() {
-                            action_guard::in_view(&mut active.channel, tool, &args, by).await
-                        } else {
-                            Ok(())
-                        };
-                        if let Err(reason) = checked {
+                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, &args, by).await {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                 || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1458,7 +1469,7 @@ impl Drivers {
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
-                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"])))
+                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"], page.as_ref().and_then(Value::as_str))))
                     } else {
                         timeout_at(
                             reply_by.min(Instant::now() + limit),
@@ -1514,6 +1525,9 @@ impl Drivers {
                             let guard = async {
                                 if let Some(judged) = action_guard::commitment(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), effect, frame, false, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
+                                }
+                                if tool == "type_text" {
+                                    action_guard::no_secure_field(&mut active.channel, tool, &action_guard::sourced(arguments, &seen), &rows, by).await?;
                                 }
                                 if request.approved_card.is_some()
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
@@ -1737,10 +1751,10 @@ impl Drivers {
     }
 
     /// Opens a named Chrome window by Apple Event and records its tab for closeEnded.
-    fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value) -> Value {
+    fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value, url: Option<&str>) -> Value {
         let todo = request.todo.as_deref().unwrap_or_default();
         let token = tabs::token();
-        let event = tabs::open(pid, &token);
+        let event = tabs::open(pid, &token, url);
         let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
             let code = if event == tabs::Event::Denied {
                 "automation_not_allowed"
@@ -1779,9 +1793,13 @@ impl Drivers {
             return failed("window_busy");
         }
         let window = target.window;
+        let next = match url {
+            Some(url) => format!("It was sent to {url}. Read it with get_window_state; if the page is not there, type the address."),
+            None => "Read it with get_window_state, then type the address.".into(),
+        };
         json!({"structuredContent": {"pid": pid, "window_id": window, "name": token},
             "content": [{"type": "text", "text": format!(
-                "Opened a Chrome window named {token}: pid {pid}, window_id {window}. Read it with get_window_state, then type the address.")}]})
+                "Opened a Chrome window named {token}: pid {pid}, window_id {window}. {next}")}]})
     }
 
     /// Records the todos the daemon ended and stops their calls; a todo listed live is no longer ended.

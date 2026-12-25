@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
-import { runMigration297 } from '../../../../src/storage/schema/m297-message-search-vectors';
-import { runMigration408 } from '../../../../src/storage/schema/m408-search-vector-model-index';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 describe('SDKMessageRepository.searchWorkChats by meaning, one search after another', () => {
   let db: Database;
@@ -17,8 +16,7 @@ describe('SDKMessageRepository.searchWorkChats by meaning, one search after anot
     db.exec('CREATE INDEX idx_message_search_content_kind ON message_search_content(kind, id)');
     db.exec(`CREATE VIRTUAL TABLE message_search_fts USING fts5(title, body,
       content='message_search_content', content_rowid='id', detail=column, tokenize='unicode61')`);
-    runMigration297(db);
-    runMigration408(db);
+    installBaseline(db, 'message_search_vectors', 'idx_message_search_vectors_model');
     vectorsRead = 0;
     vectorQueries = 0;
     const prepare = db.prepare.bind(db);

@@ -339,29 +339,33 @@ fn card_view(tree: &Value, target: &Value, compare: CardCompare) -> Option<Value
     }))
 }
 
-/// The located control must be the only one with the target's role and label, on the same view.
+/// Whether another control in this read shows the same name beside the same text.
+fn has_twin(tree: &Value, target: &Value, view: &Value, compare: CardCompare) -> bool {
+    tree["elements"].as_array().into_iter().flatten().any(|row| {
+        row["role"] == target["role"]
+            && row["label"] == target["label"]
+            && row["frame"] != target["frame"]
+            && card_view(tree, row, compare).as_ref() == Some(view)
+    })
+}
+
+/// The same control, found again by the driver, still shows what the card showed. A page can
+/// reuse a control for another row, so beside a twin the page text must not have changed either.
 fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompare) -> bool {
-    let Some(rows) = current["elements"].as_array() else {
+    let rows = current["elements"].as_array();
+    let Some(located) = rows.into_iter().flatten().find(|row| {
+        current["located"].is_u64() && row["walk_order"] == current["located"]
+    }) else {
         return false;
     };
-    let twins: Vec<_> = rows
-        .iter()
-        .filter(|row| {
-            row["role"] == target["role"]
-                && row["label"] == target["label"]
-                && row["element_token"].is_string()
-                && ["w", "h"]
-                    .iter()
-                    .all(|key| row["frame"][*key].as_f64().is_some_and(|size| size > 0.0))
-        })
-        .collect();
-    let [located] = twins[..] else {
-        return false;
-    };
-    current["located"].is_u64()
-        && located["walk_order"] == current["located"]
+    located["element_token"].is_string()
+        && ["w", "h"]
+            .iter()
+            .all(|key| located["frame"][*key].as_f64().is_some_and(|size| size > 0.0))
         && card_view(before, target, compare).is_some_and(|view| {
             card_view(current, located, compare).is_some_and(|fresh| fresh == view)
+                && (!has_twin(before, target, &view, compare)
+                    || before["observations"] == current["observations"])
         })
 }
 
@@ -677,20 +681,37 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
         })
 }
 
-/// Refuse an input when any element it names is a secure field or is not in the window.
-pub(super) async fn no_secure_field(channel: &mut Channel, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
+/// Refuse an input when any element it names is a secure field or is not in the window. Text that
+/// names none goes to the focused control, which a read must show is not one.
+pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
         return Err("target_unverified");
     }
+    if tool == "type_text" && found.is_empty() {
+        let mut lookup = aim::read(args);
+        lookup["session"] = json!("hyperneo-action-guard");
+        lookup["include_screenshot"] = json!(false);
+        let body = read(channel, lookup, by).await?;
+        let tree = &body["structuredContent"];
+        let focused = tree["elements"].as_array().into_iter().flatten().find(|row| row["focused"] == true);
+        return match focused {
+            Some(element) if secure(element) => Err("secure_field"),
+            None if !complete(tree) => Err("target_unverified"),
+            _ => Ok(()),
+        };
+    }
+    // One token needs only its own look-up.
+    let several = found.len() > 1;
     for (index, token) in found.iter().enumerate() {
+        let whole = several && index == 0;
         let mut lookup = lookup(args, token);
-        if index == 0 {
+        if whole {
             lookup["max_elements"] = json!(WHOLE_WINDOW);
         }
         let body = read(channel, lookup, by).await?;
-        if index == 0 && clear(&body, args, shown, &found) {
+        if whole && clear(&body, args, shown, &found) {
             return Ok(());
         }
         if secure(located_row(&body).ok_or("target_unverified")?) {

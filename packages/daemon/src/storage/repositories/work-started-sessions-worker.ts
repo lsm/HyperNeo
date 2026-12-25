@@ -87,6 +87,7 @@ export function recordWorkerStarted(
     model?: string;
     effort?: string;
     preparation?: unknown;
+    released?: boolean;
     role?: string;
   }
 ): void {
@@ -95,7 +96,7 @@ export function recordWorkerStarted(
     return;
   }
   db.transaction(() => {
-    recordStartedWork(db, ref, Date.now(), false, false, undefined, 'worker');
+    recordStartedWork(db, ref, Date.now(), false, facts.released, undefined, 'worker');
     db.prepare(`UPDATE work_started_sessions SET started_by = ?, todo_id = ?,
     matter_id = (SELECT matter_id FROM neo_todos WHERE id = ?), machine = ?,
     folder = CASE WHEN exclusive_workspace IS NULL THEN ? ELSE folder END, checkout = ?, harness = ?,

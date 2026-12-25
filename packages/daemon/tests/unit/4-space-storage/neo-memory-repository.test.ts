@@ -1,16 +1,14 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../src/storage/sqlite-compat.ts';
 import { gatewayFor } from '../../../src/storage/db-gateway/db-gateway.ts';
-import { runMigration542 } from '../../../src/storage/schema/m542-neo-memories.ts';
-import { runMigration543 } from '../../../src/storage/schema/m543-neo-memory-vectors.ts';
 import { NeoMemoryRepository } from '../../../src/storage/repositories/neo-memory-repository.ts';
+import { installBaseline } from '../helpers/baseline-schema';
 
 describe('NeoMemoryRepository', () => {
   let repo: NeoMemoryRepository;
   beforeEach(async () => {
     const db = new Database(':memory:');
-    runMigration542(db);
-    runMigration543(db);
+    installBaseline(db, 'neo_memories', 'neo_memories_fts');
     repo = new NeoMemoryRepository(gatewayFor(db));
     await repo.save({
       key: 'ci-runs-tests',
@@ -53,8 +51,7 @@ describe('NeoMemoryRepository', () => {
       return Float32Array.from([0, 1, 2, 3], (dim) => (dim === (hit < 0 ? 3 : hit) ? 1 : 0.1));
     };
     const db = new Database(':memory:');
-    runMigration542(db);
-    runMigration543(db);
+    installBaseline(db, 'neo_memories', 'neo_memories_fts');
     const vectors = new NeoMemoryRepository(gatewayFor(db), () => ({
       model: 'concepts',
       dimensions: 4,
@@ -119,8 +116,7 @@ describe('NeoMemoryRepository', () => {
 
   test('injection recalls a memory from its closest sentence among the first four', async () => {
     const db = new Database(':memory:');
-    runMigration542(db);
-    runMigration543(db);
+    installBaseline(db, 'neo_memories', 'neo_memories_fts');
     const vectors = new NeoMemoryRepository(gatewayFor(db), () => ({
       model: 'sentences',
       dimensions: 2,
@@ -144,8 +140,7 @@ describe('NeoMemoryRepository', () => {
 
   test('injection waits for a semantic hit past 300 ms', async () => {
     const db = new Database(':memory:');
-    runMigration542(db);
-    runMigration543(db);
+    installBaseline(db, 'neo_memories', 'neo_memories_fts');
     const vector = new Float32Array([1, 0]);
     const slow = new NeoMemoryRepository(gatewayFor(db), () => ({
       model: 'slow-start',
@@ -162,8 +157,7 @@ describe('NeoMemoryRepository', () => {
 
   test('injection search answers from keywords when the vector arm is slow', async () => {
     const db = new Database(':memory:');
-    runMigration542(db);
-    runMigration543(db);
+    installBaseline(db, 'neo_memories', 'neo_memories_fts');
     const slow = new NeoMemoryRepository(gatewayFor(db), () => ({
       model: 'stuck',
       dimensions: 4,

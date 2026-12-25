@@ -83,6 +83,8 @@ with channel.makefile('rb') as stream:
         returning = os.path.join(os.path.dirname(home), 'return-on-list')
         if escalated and arguments.get('fixture_ui_moves'):
             open(os.path.join(os.path.dirname(home), 'ui-moved'), 'w').close()
+        if escalated and arguments.get('fixture_focus_moves'):
+            os.replace(arguments['fixture_focus_moves'], os.path.join(os.path.dirname(home), 'approval.json'))
         if escalated and isinstance(arguments.get('fixture_away'), str) and not os.path.exists(returning):
             os.remove(arguments['fixture_away'])
         if escalated:
@@ -127,6 +129,13 @@ with channel.makefile('rb') as stream:
                         {'role': 'AXStaticText', 'walk_order': 2, 'depth': 2,
                          'value': 'Wed 09:00' if change == 'section' else 'Tue 10:00'},
                         {'role': 'AXGroup', 'walk_order': 3, 'depth': 1}]}
+            twin = os.path.join(os.path.dirname(home), 'twin-button')
+            if os.path.exists(twin):
+                tree['elements'].append(dict(button, walk_order=6, element_index=2, element_token=f's{revision:08x}:2',
+                                             frame=dict(button['frame'], y=400)))
+                tree['observations'] += [{'role': 'AXGroup', 'walk_order': 5, 'depth': 1},
+                                         {'role': 'AXStaticText', 'walk_order': 7, 'depth': 2,
+                                          'value': open(twin).read() or 'Thu 11:00'}]
             if os.path.exists(os.path.join(os.path.dirname(home), 'payment-page')):
                 moved = os.path.exists(os.path.join(os.path.dirname(home), 'ui-moved'))
                 tree['observations'] += [
@@ -160,7 +169,7 @@ with channel.makefile('rb') as stream:
                 'structuredContent': {'window_state': {'window_id': arguments['window_id'],
                     'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}',
                     'text': '~ [5] AXStaticText = "Runs in the foreground"'}}}
-        if name == 'click' and os.path.exists(scenario) and not escalated:
+        if name in ('click', 'type_text', 'set_value') and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
@@ -171,7 +180,7 @@ with channel.makefile('rb') as stream:
                 and os.path.exists(os.path.join(os.path.dirname(home), 'hold-aim'))):
             open(os.path.join(os.path.dirname(home), 'aim-reading'), 'w').close()
             time.sleep(0.5)
-        judged = arguments.get('session') == 'hyperneo-commitment'
+        judged = arguments.get('session') in ('hyperneo-commitment', 'hyperneo-action-guard')
         if (name == 'get_window_state' and not arguments.get('fixture_tree')
                 and (arguments.get('session') == 'hyperneo-aim' or judged and not os.path.exists(scenario))):
             result = {'structuredContent': {
@@ -215,9 +224,10 @@ with channel.makefile('rb') as stream:
             if 'located' not in structured:
                 structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
         form = os.path.join(os.path.dirname(home), 'form.json')
-        if name == 'get_window_state' and os.path.exists(form):
+        own = not str(arguments.get('session', '')).startswith('hyperneo-')
+        if name == 'get_window_state' and os.path.exists(form) and (own or arguments.get('locate')):
             # Like the real driver, a token is found only in the session that read it.
-            if not arguments.get('session', '').startswith('hyperneo-'):
+            if own:
                 reader = arguments.get('session')
             rows = json.load(open(form))
             locate = arguments.get('locate') or {}
@@ -1823,7 +1833,11 @@ open(sys.argv[2], 'w').write(reply.decode())
         script = self.bin / 'osascript'
         script.write_text('#!/bin/sh\ntouch "$(dirname "$0")/../unexpected-child"\nexit 1\n')
         script.chmod(0o700)
-        reply = self.dispatch('open_tab', {}, workDir=str(self.work))['result']
+        refused = self.dispatch('open_tab', {'url': 'file:///etc/hosts'}, workDir=str(self.work))['result']
+        self.assertEqual((refused['reason'], refused['dispatched']), ('invalid_url', False), refused)
+        self.assertEqual(self.chrome_events(), [])
+        page = 'https://example.com/?q=parking'
+        reply = self.dispatch('open_tab', {'url': page}, workDir=str(self.work))['result']
         self.assertIsNone(reply['reason'], reply)
         self.assertEqual(reply['structuredContent']['window_id'], window)
         records = self.lifecycle() / 'opened.json'
@@ -1842,6 +1856,7 @@ open(sys.argv[2], 'w').write(reply.decode())
         self.assertEqual(self.chrome_events(), [
             [self.process.pid, pid, 'crel', record['token']],
             [self.process.pid, pid, 'getd', 'ID  '],
+            [self.process.pid, pid, 'setd', 'URL ', page],
             [self.process.pid, pid, 'clos', record['token'], '123'],
         ])
         print('created=1 recent_dispatch=kept ended_closed=1')
@@ -2423,6 +2438,20 @@ open(sys.argv[2], 'w').write(reply.decode())
                     self.assertEqual((result['reason'], result['dispatched']), ('stale_revision', False))
         log = next(self.work.glob('log-*')).read_text()
         self.assertEqual((log.count('call click '), sent), (7, 7))
+        for beside, change in (('', 'context'), ('', 'section'), ('', 'replaced'), ('', ''),
+                               ('Tue 10:00', 'context'), ('Tue 10:00', '')):
+            with self.subTest(twin=beside or 'other text', change=change):
+                (self.work / 'twin-button').write_text(beside)
+                (self.work / 'click-revision').write_text(change)
+                read = self.dispatch('get_window_state', dict(window, session=session, max_elements=600,
+                                     tree_format='elements'), workDir=str(self.work))['result']['structuredContent']
+                args = dict(window, session=session, ui_tree_revision=read['ui_tree_revision'],
+                            element_token=read['elements'][0]['element_token'])
+                result = self.dispatch('click', args, workDir=str(self.work), approvedCard='card',
+                                       cardKind='delete', cardCompare='values')['result']
+                sent = change == '' or (change == 'context' and not beside)
+                self.assertEqual((result['reason'], result['dispatched']),
+                                 (None, True) if sent else ('stale_revision', False))
 
     def test_an_approved_payment_is_sent_only_while_the_page_shows_its_facts(self):
         pid = finder()
@@ -3035,6 +3064,26 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
         print('changed_view=refused unchanged_view=sent same_read_again=sent')
 
+    def test_text_is_sent_when_only_the_secure_field_read_moved_the_revision(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        for tool in ('type_text', 'set_value', 'get_window_state'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+        (self.work / 'click-revision').write_text('')
+        (self.work / 'view-unchanged').write_text('')
+        for tool, given, named in (('type_text', {'text': 'synthetic'}, True), ('type_text', {'text': 'synthetic'}, False),
+                                   ('set_value', {'value': 'synthetic'}, True)):
+            with self.subTest(tool=tool, named=named):
+                read = self.dispatch('get_window_state', dict(target, max_elements=300),
+                                     workDir=str(self.work))['result']['structuredContent']
+                if named:
+                    given = dict(given, element_token=read['elements'][1]['element_token'])
+                reply = self.dispatch(tool, dict(target, ui_tree_revision=read['ui_tree_revision'], **given),
+                                      workDir=str(self.work))['result']
+                self.assertEqual((reply['reason'], reply['structuredContent']['effect']), (None, 'confirmed'))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        print('text_inputs_sent_at_the_current_revision=3')
+
     def test_an_input_can_carry_the_window_state_the_last_input_returned(self):
         pid = finder()
         window = owned_window(pid)
@@ -3117,6 +3166,70 @@ if CommandLine.arguments.count == 2 {
         sent = [line for log in self.work.glob('log-*') for line in log.read_text().splitlines() if 'listed_input' in line]
         self.assertEqual(len(sent), 1, sent)
         print('secure_refused=3 missing_refused=3 sent=1')
+
+    def test_setting_a_value_is_refused_for_a_secure_or_missing_field(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='set_value', arguments=target)
+        (self.work / 'form.json').write_text(json.dumps({
+            's00000001:1': {'walk_order': 1, 'role': 'AXTextField', 'label': 'Name'},
+            's00000001:2': {'walk_order': 2, 'role': 'AXTextField', 'subrole': 'AXSecureTextField'},
+            's00000001:3': {'walk_order': 3, 'role': 'AXSecureTextField'}}))
+
+        def send(row, **params):
+            given = dict(target, element_token=f's00000001:{row}', value='synthetic')
+            return self.dispatch('set_value', given, workDir=str(self.work), **params)['result']
+
+        replies = [send(2), send(3), send(2, approvedCard='test-approval'), send(9), send(1)]
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual([(reply['reason'], reply['dispatched']) for reply in replies], [
+            ('secure_field', False), ('secure_field', False), ('secure_field', False),
+            ('target_unverified', False), (None, True)])
+        sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
+                for line in log.read_text().splitlines() if line.startswith('call set_value ')]
+        self.assertEqual([call['element_token'] for call in sent], ['s00000001:1'])
+        print('secure_refused=3 missing_refused=1 sent=1')
+
+    def test_typing_is_refused_for_a_secure_field(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='type_text', arguments=target)
+        (self.work / 'form.json').write_text(json.dumps({
+            's00000001:1': {'walk_order': 1, 'role': 'AXTextField', 'label': 'Name'},
+            's00000001:2': {'walk_order': 2, 'role': 'AXTextField', 'subrole': 'AXSecureTextField'}}))
+        secure = {'role': 'AXTextField', 'subrole': 'AXSecureTextField', 'focused': True}
+        ordinary = {'role': 'AXTextField', 'focused': True}
+
+        def send(given=None, **params):
+            args = dict(target, text='synthetic', **(given or {}))
+            reply = self.dispatch('type_text', args, workDir=str(self.work), **params)['result']
+            return reply['reason'], reply['dispatched']
+
+        def focus(*rows, **tree):
+            (self.work / 'approval.json').write_text(json.dumps(dict(tree, elements=list(rows))))
+
+        named = [send({'element_token': f's00000001:{row}'}) for row in (2, 9, 1)]
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(named, [('secure_field', False), ('target_unverified', False), (None, True)])
+        focus(secure)
+        self.assertEqual([send(), send(approvedCard='test-approval')], [('secure_field', False)] * 2)
+        focus({'role': 'AXSecureTextField', 'focused': True})
+        self.assertEqual(send(), ('secure_field', False))
+        focus({'role': 'AXTextField'}, truncated=True)
+        self.assertEqual(send(), ('target_unverified', False))
+        focus(ordinary, truncated=True)
+        self.assertEqual(send(), (None, True))
+        focus({'role': 'AXTextField'})
+        self.assertEqual(send(), (None, True))
+
+        (self.work / 'moved.json').write_text(json.dumps({'elements': [secure]}))
+        focus(ordinary)
+        send({'fixture_effect': 'refused', 'fixture_away': True,
+              'fixture_focus_moves': str(self.work / 'moved.json')})
+        sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
+                for line in log.read_text().splitlines() if line.startswith('call type_text ')]
+        self.assertEqual([call['delivery_mode'] for call in sent], ['background'] * 4)
+        print('secure_refused=4 unread_refused=2 sent=4 retried_into_secure=0')
 
     def form_window(self, fields):
         pid = finder()

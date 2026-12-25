@@ -1,0 +1,41 @@
+# Write beside a password field
+
+`set_value` must fill an ordinary field and refuse a password field with
+`secure_field` before anything reaches the driver. A token that is not in the
+window is refused with `target_unverified`.
+
+`type_text` follows the same rule, for a named field and for the focused one. Text
+with no token is also refused with `target_unverified` when the focused control
+cannot be found in a partial read.
+
+Use an unlocked Mac with Firefox, where the terminal has Accessibility access. The
+script opens a local form in its own Firefox with a temporary profile, writes a
+synthetic value to both fields, once with `set_value` and once with `type_text`, and
+quits it. That Firefox comes to the front for a few
+seconds, because the driver writes a web field only when it takes keyboard focus. The
+page puts the length of each field in
+its title, so the result comes from the page and not from the driver's reply.
+
+The driver is a development build of the version pinned in
+`packages/desktop/build-cua-driver.sh`: run `cargo build --locked -p cua-driver` in
+that source without `CUA_DRIVER_EMBEDDED_PARENT_REQUIREMENT`. The packaged driver
+accepts only the signed app as its parent.
+
+```sh
+cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.toml \
+    --bin desktop-driver-fixture -- --cfg test &&
+  python3 .claude/skills/verify/desktop-password-value.py \
+    "${CARGO_TARGET_DIR:-packages/desktop/tests/driver-host/target}/debug/desktop-driver-fixture" \
+    <path to the development cua-driver>
+```
+
+Expect exit zero. `set_value` ends at `page: name=9 password=0`; before its fix it
+ended at `name=9 password=9`. `type_text` starts with the password field focused and
+ends at `page: name=27 password=0`; before its fix the password field was written.
+Each `type_text` carries `ui_tree_revision`, so the last one also shows that the
+secure field read does not leave that revision stale.
+
+CI runs the same refusal with a fake driver, including an approved card and a
+missing field, in `packages/desktop/tests/worker-drivers.py`.
+
+Not covered: Safari and Chrome pages, and native apps.

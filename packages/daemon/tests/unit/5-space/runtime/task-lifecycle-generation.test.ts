@@ -7,7 +7,6 @@ import { join } from 'node:path';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
-import { runMigration255 } from '../../../../../space/src/storage/schema/m255-task-lifecycle-generation';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 let db: Database;
@@ -73,7 +72,6 @@ test('revision rolls back with state and is visible on another connection only a
     expect(tasks.getTask(taskId)?.status).toBe('open');
     tasks.updateTask(taskId, { status: 'in_progress' });
     expect(reader.getLifecycleGeneration(taskId)).toBe(1);
-    runMigration255(db);
     expect(reader.getLifecycleGeneration(taskId)).toBe(1);
   } finally {
     other.close();

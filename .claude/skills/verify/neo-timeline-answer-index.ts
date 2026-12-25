@@ -7,11 +7,9 @@ import { Worker } from 'node:worker_threads';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { subscribeToStructuredLogs } from '../../../packages/daemon/src/lib/logger.ts';
-import { isSqliteBusyError } from '../../../packages/daemon/src/storage/busy-retry.ts';
 import { readNeoRecentAnswerRows } from '../../../packages/daemon/src/storage/repositories/neo-answered-card-read.ts';
 import { NeoConversationReader } from '../../../packages/daemon/src/storage/repositories/neo-conversation-reader.ts';
 import { neoTimelinePageReads } from '../../../packages/daemon/src/storage/repositories/neo-timeline-page.ts';
-import { runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import {
   seedTimelineHistory,
@@ -101,9 +99,6 @@ try {
   await app.jobProcessor.stop();
   assert.notEqual(app.server.port, 8399);
   const db = app.db.getDatabase();
-  db.exec(`DROP INDEX ${index}; CREATE INDEX ${index} ON neo_questions(answered_at DESC, id DESC)
-    WHERE answered_by IS NOT NULL`);
-  db.run("DELETE FROM migration_markers WHERE key = 'migration_595'");
   db.transaction(() => {
     db.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
     seedTimelineHistory(db, size);
@@ -124,7 +119,6 @@ try {
   const root = `neo:${conversationId}`;
   const answers = readNeoRecentAnswerRows(db, root);
   assert.equal(answers.length, size === 10_000 ? 17 : 30);
-  const expected = await Promise.all(Object.values(inputs).map(read));
   const baseline = await read({ conversationId, limit: 100 });
   const earlier = await read({ conversationId, cursor: baseline.firstCursor! });
   assert.deepEqual(
@@ -188,142 +182,86 @@ try {
     return details;
   }
 
-  const beforePlan = plan(initial);
-  type Phase = 'before' | 'after';
-  const snapshotPlans: Partial<Record<Phase, string[]>> = {};
-  const snapshotSamples: Record<Phase, [number[], number[]]> = {
-    before: [[], []],
-    after: [[], []],
-  };
+  let snapshotAnswersPlan: string[] = [];
   const results = [];
-  let indexBuildMs = 0;
-  let writerLockMs = 0;
-  const lockProbe = new Database(dbPath);
-  const upgrade = new Database(dbPath);
+  const snapshot = new Database(dbPath, { readonly: true });
   try {
-    upgrade.exec('PRAGMA busy_timeout = 1000');
-    for (const phase of ['before', 'after'] as const) {
-      if (phase === 'after') {
-        upgrade.exec('BEGIN IMMEDIATE');
-        const start = performance.now();
+    const columns = snapshot.prepare(`PRAGMA index_info(${index})`).all() as { name: string }[];
+    assert.deepEqual(
+      columns.map(({ name }) => name),
+      ['answered_at', 'id', 'matter_id', 'session_id']
+    );
+    const readSnapshotAnswers = () => readNeoRecentAnswerRows(snapshot, root);
+    assert.deepEqual(readSnapshotAnswers(), answers);
+    snapshotAnswersPlan = snapshotPlan(snapshot);
+    for (const writing of [false, true]) {
+      for (const [direction, input] of Object.entries(inputs)) {
+        const writer = writing ? await startWriter() : undefined;
         try {
-          runMigrations(upgrade, () => {});
-          indexBuildMs = performance.now() - start;
-          assert.throws(
-            () => lockProbe.exec('BEGIN IMMEDIATE'),
-            (error) => isSqliteBusyError(error)
-          );
-          upgrade.exec('COMMIT');
-        } catch (error) {
-          if (upgrade.inTransaction) upgrade.exec('ROLLBACK');
-          throw error;
-        }
-        writerLockMs = performance.now() - start;
-        lockProbe.exec('BEGIN IMMEDIATE');
-        lockProbe.exec('ROLLBACK');
-        assert.deepEqual(await Promise.all(Object.values(inputs).map(read)), expected);
-      }
-      const snapshot = new Database(dbPath, { readonly: true });
-      try {
-        const columns = snapshot.prepare(`PRAGMA index_info(${index})`).all() as { name: string }[];
-        assert.deepEqual(
-          columns.map(({ name }) => name),
-          phase === 'before'
-            ? ['answered_at', 'id']
-            : ['answered_at', 'id', 'matter_id', 'session_id']
-        );
-        const readSnapshotAnswers = () => readNeoRecentAnswerRows(snapshot, root);
-        assert.deepEqual(readSnapshotAnswers(), answers);
-        snapshotPlans[phase] = snapshotPlan(snapshot);
-        for (const writing of [false, true]) {
-          for (const [direction, input] of Object.entries(inputs)) {
-            const writer = writing ? await startWriter() : undefined;
-            try {
-              for (let n = 0; n < warmups; n++) {
-                await read(input);
-                readSnapshotAnswers();
-              }
-              const offset = statements.length;
-              const previewOffset = previewReads;
-              const elapsed: number[] = [];
-              const snapshotElapsed: number[] = [];
-              let expectedPreviews = 0;
-              let snapshotReadsOverlappingWrites = 0;
-              for (let n = 0; n < samples; n++) {
-                const count = statements.length;
-                const start = performance.now();
-                const page = await read(input);
-                JSON.stringify(page);
-                elapsed.push(performance.now() - start);
-                assert.equal(
-                  statements.length - count,
-                  1,
-                  `${phase} ${direction} history SQL count`
-                );
-                expectedPreviews += page.rows.filter(
-                  (row) => row.kind === 'human' && row.ask.previewContext
-                ).length;
-                const snapshotStart = performance.now();
-                const writesBeforeSnapshot = writer?.writes ?? 0;
-                readSnapshotAnswers();
-                const writesAfterSnapshot = writer?.writes ?? 0;
-                snapshotElapsed.push(performance.now() - snapshotStart);
-                if (writesAfterSnapshot > writesBeforeSnapshot) snapshotReadsOverlappingWrites++;
-              }
-              assert(expectedPreviews > 0);
-              assert.equal(previewReads - previewOffset, expectedPreviews);
-              assert(!writer || writer.writes > 0);
-              if (writer && size === 100_000) {
-                assert(
-                  snapshotReadsOverlappingWrites > 0,
-                  `${phase} ${direction}: writes must overlap snapshot reads`
-                );
-              }
-              const result = {
-                phase,
-                direction,
-                writing,
-                writes: writer?.writes ?? 0,
-                busyWrites: writer?.busyWrites ?? 0,
-                snapshotReadsOverlappingWrites,
-                warmups,
-                samples,
-                historyStatements: statements.length - offset,
-                previewReads: expectedPreviews,
-                pageP95Ms: p95(elapsed),
-                sqlP95Ms: p95(statements.slice(offset)),
-                snapshotAnswersP95Ms: p95(snapshotElapsed),
-              };
-              snapshotSamples[phase][Number(writing)].push(...snapshotElapsed);
-              results.push(result);
-              console.log(JSON.stringify(result));
-            } finally {
-              await writer?.close();
-            }
+          for (let n = 0; n < warmups; n++) {
+            await read(input);
+            readSnapshotAnswers();
           }
+          const offset = statements.length;
+          const previewOffset = previewReads;
+          const elapsed: number[] = [];
+          const snapshotElapsed: number[] = [];
+          let expectedPreviews = 0;
+          let snapshotReadsOverlappingWrites = 0;
+          for (let n = 0; n < samples; n++) {
+            const count = statements.length;
+            const start = performance.now();
+            const page = await read(input);
+            JSON.stringify(page);
+            elapsed.push(performance.now() - start);
+            assert.equal(
+              statements.length - count,
+              1,
+              `${direction} history SQL count`
+            );
+            expectedPreviews += page.rows.filter(
+              (row) => row.kind === 'human' && row.ask.previewContext
+            ).length;
+            const snapshotStart = performance.now();
+            const writesBeforeSnapshot = writer?.writes ?? 0;
+            readSnapshotAnswers();
+            const writesAfterSnapshot = writer?.writes ?? 0;
+            snapshotElapsed.push(performance.now() - snapshotStart);
+            if (writesAfterSnapshot > writesBeforeSnapshot) snapshotReadsOverlappingWrites++;
+          }
+          assert(expectedPreviews > 0);
+          assert.equal(previewReads - previewOffset, expectedPreviews);
+          assert(!writer || writer.writes > 0);
+          if (writer && size === 100_000) {
+            assert(
+              snapshotReadsOverlappingWrites > 0,
+              `${direction}: writes must overlap snapshot reads`
+            );
+          }
+          const result = {
+            direction,
+            writing,
+            writes: writer?.writes ?? 0,
+            busyWrites: writer?.busyWrites ?? 0,
+            snapshotReadsOverlappingWrites,
+            warmups,
+            samples,
+            historyStatements: statements.length - offset,
+            previewReads: expectedPreviews,
+            pageP95Ms: p95(elapsed),
+            sqlP95Ms: p95(statements.slice(offset)),
+            snapshotAnswersP95Ms: p95(snapshotElapsed),
+          };
+          results.push(result);
+          console.log(JSON.stringify(result));
+        } finally {
+          await writer?.close();
         }
-      } finally {
-        snapshot.close();
       }
     }
   } finally {
-    upgrade.close();
-    lockProbe.close();
+    snapshot.close();
   }
-  const snapshotAnswersByWriter = [false, true].map((writing) => {
-    const before = snapshotSamples.before[Number(writing)];
-    const after = snapshotSamples.after[Number(writing)];
-    assert.equal(before.length, samples * Object.keys(inputs).length);
-    assert.equal(after.length, before.length);
-    const comparison = {
-      writing,
-      samples: before.length,
-      beforeP95Ms: p95(before),
-      afterP95Ms: p95(after),
-    };
-    console.log(JSON.stringify({ snapshotAnswerComparison: comparison }));
-    return comparison;
-  });
   mkdirSync(join(run, 'evidence'));
   writeFileSync(
     join(run, 'evidence/neo-timeline-answer-index.json'),
@@ -332,12 +270,8 @@ try {
         runner: { platform: process.platform, arch: process.arch, vcpus: availableParallelism() },
         rowsPerKind: size,
         budgetMs,
-        indexBuildMs,
-        writerLockMs,
-        beforePlan,
-        afterPlan: plan(initial),
-        snapshotPlans,
-        snapshotAnswersByWriter,
+        plan: plan(initial),
+        snapshotAnswersPlan,
         results,
       },
       null,
@@ -345,19 +279,9 @@ try {
     )
   );
   assert(
-    results
-      .filter(({ phase }) => phase === 'after')
-      .every(({ pageP95Ms }) => pageP95Ms <= budgetMs),
-    `At least one ${size}-row page p95 exceeds ${budgetMs} ms after the index migration`
+    results.every(({ pageP95Ms }) => pageP95Ms <= budgetMs),
+    `At least one ${size}-row page p95 exceeds ${budgetMs} ms`
   );
-  if (size === 100_000) {
-    for (const { writing, beforeP95Ms, afterP95Ms } of snapshotAnswersByWriter) {
-      assert(
-        afterP95Ms <= beforeP95Ms,
-        `Snapshot answer p95 regressed from ${beforeP95Ms.toFixed(2)} to ${afterP95Ms.toFixed(2)} ms (writer: ${writing})`
-      );
-    }
-  }
 } finally {
   unsubscribe();
   await app.cleanup();

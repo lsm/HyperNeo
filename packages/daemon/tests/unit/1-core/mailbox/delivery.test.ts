@@ -16,7 +16,6 @@ import { createUlid } from '../../../../src/lib/mailbox/ulid';
 import { DeadLetterImmediatelyError } from '../../../../src/storage/job-queue-processor';
 import type { Database } from '../../../../src/storage/database';
 import { createNeoTables } from '../../../../src/storage/schema/neo';
-import { runMigration279 } from '../../../../src/storage/schema/m279-neo-consultations';
 import type {
   Job,
   JobQueueRepository,
@@ -97,7 +96,6 @@ describe('createMailboxDeliveryHandler', () => {
 
   test('chat and session-message admission preserve input kinds', async () => {
     createNeoTables(mailbox.db);
-    runMigration279(mailbox.db);
     const handler = createMailboxDeliveryHandler({
       jobQueue: mailbox.jobQueue,
       db: mailbox.db,

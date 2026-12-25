@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -24,12 +23,7 @@ import type { Database } from '../../../../src/storage/database.ts';
 import { bindGateway, DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { Database as Sqlite } from '../../../../src/storage/sqlite-compat.ts';
 import { createTables } from '../../../../src/storage/schema/index.ts';
-import { runMigration340 } from '../../../../src/storage/schema/m340-neo-session-seen.ts';
-import { runMigration483 } from '../../../../src/storage/schema/m483-neo-session-seen-question.ts';
-import { runMigration573 } from '../../../../src/storage/schema/m573-neo-session-seen-wait.ts';
-import { runMigration279 } from '../../../../src/storage/schema/m279-neo-consultations.ts';
-import { runMigration314 } from '../../../../src/storage/schema/m314-neo-work-prs.ts';
-import { runMigration313 } from '../../../../src/storage/schema/m313-neo-asks.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root: NeoBinding = { sessionId: `neo:${conversationId}`, kind: 'neo', projectId: null };
@@ -57,13 +51,15 @@ describe('accepted public ask notification', () => {
     writer = new Sqlite(join(directory, 'fictional.db'));
     reader = new Sqlite(join(directory, 'fictional.db'));
     createTables(writer);
-    runMigration279(writer);
-    runMigration313(writer);
-    runMigration314(writer);
-    runMigration340(writer);
-    runMigration483(writer);
-    runMigration573(writer);
-    runMigration387(writer);
+    installBaseline(
+      writer,
+      'neo_matters',
+      'neo_session_seen',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts'
+    );
     sessions = new SessionRepository(writer);
     sdk = new SDKMessageRepository(writer as never);
     jobs = new JobQueueRepository(writer);

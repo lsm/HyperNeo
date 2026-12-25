@@ -3,7 +3,6 @@ import { createTestDb } from '../../../helpers/database.ts';
 import { NeoFrontInputRepository } from '../../../../src/storage/repositories/neo-front-input-worker.ts';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
-import { runMigration504 } from '../../../../src/storage/schema/m504-neo-front-input-owner-backfill.ts';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 let db: Awaited<ReturnType<typeof createTestDb>>;
@@ -118,16 +117,4 @@ test('a card reply on an input the front owns is accepted with its card', async 
     })
   ).toMatchObject({ accepted: true, created: true });
   expect(inputs.get(conversationId, id)?.owner).toBe('front');
-});
-
-test('after the upgrade an input answered by inferred owner keeps answering from either lane', async () => {
-  await db.updateGlobalSettings({ neo: { front: { enabled: true } } });
-  const id = crypto.randomUUID();
-  const publicationId = crypto.randomUUID();
-  expect(publish([id], publicationId)).toMatchObject({ accepted: true });
-  inputs.accept(conversationId, id, true);
-  runMigration504(db.getDatabase());
-  expect(inputs.get(conversationId, id)?.owner).toBe('neo');
-  expect(speak(front, [id])).toMatchObject({ accepted: true, created: true });
-  expect(publish([id], publicationId)).toMatchObject({ accepted: true, created: false });
 });

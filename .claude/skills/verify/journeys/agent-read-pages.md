@@ -74,15 +74,6 @@ token with 401. Inspect startup-race.json, both daemon cleanup receipts and
 race-cleanup.json. The pause changes only syscall scheduling at the publication
 boundary. Credential issuance, HTTP admission and CLI reading use production code.
 
-For an existing database whose work-session migrations through 480 are complete, run
-`agent-migration-upgrade.ts` with the shared wrapper. It builds a synthetic
-pre-agent device schema while retaining the work-session record and marker,
-then starts the actual daemon. Agent migration 481 must run separately. The real
-CLI must read the card, the existing human must still read it, and both human
-credential hashes and the work-session record must survive. Inspect
-agent-upgrade.json and upgrade-cleanup.json.
-
-
 Each data directory supplies one local agent credential bound to its runtime
 owner's origin. Parallel daemons use separate HYPERNEO_DATA_DIR values, and the
 reader uses the issuing daemon's data directory. A second daemon sharing an

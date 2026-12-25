@@ -22,6 +22,7 @@ export const DesktopApprovalSnapshot = z.strictObject({
       fields: z.array(z.string()),
       values: z.array(z.string()),
       section: z.array(z.string()),
+      alone: z.boolean().optional(),
     })
     .optional(),
   deleteItem: Row.pick({ role: true, label: true, value: true })
@@ -96,19 +97,49 @@ function pointTarget(call: Call, window: Window, elements: Element[]) {
   return smallest && (!next || area(smallest) < area(next)) ? smallest : undefined;
 }
 
-function matchTarget(
-  stored: Snapshot['target'],
+const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
+
+function lookalikes(
   window: Window,
   elements: Element[],
-  byLabel: boolean
+  { role, label }: Snapshot['target'],
+  section?: string[]
 ) {
-  const matches = elements.filter(
+  const found = elements.filter(
     (element) =>
-      element.role === stored.role &&
-      element.label === stored.label &&
-      (byLabel || frameAt(element, window).every((part, index) => part === stored.at[index]))
+      element.role === role &&
+      element.label === label &&
+      same(cardView(window, element).section, section)
   );
-  return matches.length === 1 ? matches[0] : byLabel && matches.length ? null : undefined;
+  return { found, places: new Set(found.map((row) => frameAt(row, window).join())).size };
+}
+
+function matchTarget(stored: Snapshot, window: Window, elements: Element[], byLabel: boolean) {
+  const { target, view } = stored;
+  const { role, label, at } = target;
+  const placed = (element: Element) => same(frameAt(element, window), at);
+  const matches = elements.filter(
+    (element) => element.role === role && element.label === label && (byLabel || placed(element))
+  );
+  if (!matches.length || (matches.length === 1 && (view?.alone || !byLabel))) return matches[0];
+  const { found, places } = lookalikes(window, elements, target, view?.section);
+  if (view?.alone && places < 2) return found[0] ?? null;
+  return (
+    found.find((element) => placed(element) && same(contextRows(window, element), stored.rows)) ??
+    null
+  );
+}
+
+function contextRows(window: Window, target: Element) {
+  return [...window.elements, ...window.observations]
+    .sort((left, right) => left.walk_order - right.walk_order)
+    .filter(
+      ({ role, scroll_path }) =>
+        FIELDS.has(role) ||
+        (role === 'AXStaticText' &&
+          scroll_path.every((id, index) => id === target.scroll_path[index]))
+    )
+    .map(({ role, label, value }) => ({ role, label, value }));
 }
 
 const CHOICES = new Set(['AXRadioButton', 'AXCheckBox', 'AXPopUpButton', 'AXMenuButton']);
@@ -156,7 +187,6 @@ export const CARD_VIEW_KINDS = new Set<NeoQuestionAction['kind']>([
 ]);
 
 export function sameActionCard(kind: NeoQuestionAction['kind'], stored: Snapshot, fresh: Snapshot) {
-  const same = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
   const { view } = stored;
   if (!view || !fresh.view) return false;
   return (
@@ -319,22 +349,14 @@ export function approvalSnapshot(
   const tokenCall = typeof call.args.element_token === 'string';
   const point = tokenCall ? undefined : pointTarget(call, window, elements);
   const target = stored
-    ? matchTarget(stored.target, window, elements, byLabel)
+    ? matchTarget(stored, window, elements, byLabel)
     : tokenCall
       ? elements.find((row) => row.walk_order === window.located)
       : point;
   if (target === null) return { reason: 'target_unverified' };
   if (!target || (!tokenCall && !byLabel && target !== point))
     return { reason: stored ? 'target_changed' : 'target_unverified' };
-  const rows = [...window.elements, ...window.observations]
-    .sort((left, right) => left.walk_order - right.walk_order)
-    .filter(
-      ({ role, scroll_path }) =>
-        FIELDS.has(role) ||
-        (role === 'AXStaticText' &&
-          scroll_path.every((id, index) => id === target.scroll_path[index]))
-    )
-    .map(({ role, label, value }) => ({ role, label, value }));
+  const rows = contextRows(window, target);
   const item = confirm && deleteItem(window, target, confirm);
   if (
     stored &&
@@ -346,25 +368,23 @@ export function approvalSnapshot(
       item.value !== stored.deleteItem.value)
   )
     return { reason: 'context_changed' };
+  const view = cardView(window, target);
+  const shown = {
+    role: target.role,
+    label: target.label,
+    at: frameAt(target, window),
+    scroll_path: target.scroll_path,
+  };
   const snapshot: Snapshot = {
     ...(item && {
       deleteItem: { role: item.role, label: item.label, value: item.value, dialogs: [] },
     }),
     window: window.window_title,
-    view: cardView(window, target),
-    target: {
-      role: target.role,
-      label: target.label,
-      at: frameAt(target, window),
-      scroll_path: target.scroll_path,
-    },
+    view: { ...view, alone: lookalikes(window, elements, shown, view.section).places < 2 },
+    target: shown,
     rows,
   };
-  if (
-    stored &&
-    !byLabel &&
-    (stored.window !== snapshot.window || JSON.stringify(stored.rows) !== JSON.stringify(rows))
-  )
+  if (stored && !byLabel && (stored.window !== snapshot.window || !same(stored.rows, rows)))
     return { reason: 'context_changed' };
   return {
     value: { snapshot, item, token: target.element_token, revision: window.ui_tree_revision },

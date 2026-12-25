@@ -25,7 +25,6 @@ const sqlUnits: Record<string, string[] | true> = {
   'storage/repositories/sdk-message-status-plan.ts': true,
   'storage/sdk-message-body-copy.ts': true,
   'storage/schema/migrations.ts': true,
-  'storage/schema/m395-neo-archive-holders.ts': ['runMigration395'],
   'storage/schema/m413-sdk-message-columns.ts': ['backfillSdkMessageColumnsChunk'],
   'lib/agent/message-delivery-outbox.ts': true,
 };

@@ -2,14 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createTables } from '../../../../src/storage/schema/index.ts';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { createFindWorkOperation } from '../../../../src/lib/drivers/find-operation.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
-import { runMigration313 } from '../../../../src/storage/schema/m313-neo-asks.ts';
 import { runMigration361 } from '../../../../src/storage/schema/m361-neo-project-avatars.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import {
@@ -27,6 +25,7 @@ import { mergePlaceGroups } from '../../../../src/lib/drivers/places.ts';
 import type { PlaceGroup } from '../../../../src/lib/drivers/types.ts';
 import { isTempCwd } from '../../../../src/lib/drivers/claude-feed.ts';
 import { createTestDb } from '../../../helpers/database.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const elsewhere = `not-${hostname()}`;
 
@@ -62,9 +61,16 @@ describe('mirrorNeoWorkspaceProjects', () => {
     db.exec('PRAGMA foreign_keys = ON');
     createTables(db);
     createNeoTables(db);
-    runMigration313(db);
+    installBaseline(db, 'neo_matters');
     runMigration361(db);
-    runMigration387(db);
+    installBaseline(
+      db,
+      'neo_matters',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts'
+    );
     repo = new NeoRepository(db);
   });
   afterEach(() => db.close());
@@ -79,9 +85,16 @@ describe('mirrorNeoWorkspaceProjects', () => {
       mirror.exec('PRAGMA busy_timeout = 0');
       createTables(mirror);
       createNeoTables(mirror);
-      runMigration313(mirror);
+      installBaseline(mirror, 'neo_matters');
       runMigration361(mirror);
-      runMigration387(mirror);
+      installBaseline(
+        mirror,
+        'neo_matters',
+        'neo_todos',
+        'neo_todo_sessions',
+        'neo_questions',
+        'pack_facts'
+      );
       const known = workspace('/synthetic', elsewhere, 'root:1', HYPERNEO);
       expect(mirrorNeoWorkspaceProjects(mirror, [known])).toBe(true);
       const aliases = () =>

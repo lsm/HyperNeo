@@ -896,7 +896,7 @@ export async function readClaudeTranscript(
   deps: Pick<ClaudeDesktopAdapterDeps, 'projectsDir'>,
   since?: number
 ): Promise<ClaudeTranscriptState | null> {
-  const path = claudeTranscriptPath(deps.projectsDir, record);
+  const path = await locateClaudeTranscript(deps.projectsDir, record);
   if (!path) return null;
   try {
     const { lines, truncated } = await readTailLines(path, TRANSCRIPT_TAIL_BYTES);
@@ -1256,7 +1256,7 @@ export async function readClaudeInputEvidence(
   receipt: ClaudeReceipt | undefined
 ): Promise<ClaudeInputEvidence | null> {
   if (!receipt) return null;
-  const path = claudeTranscriptPath(deps.projectsDir, record);
+  const path = await locateClaudeTranscript(deps.projectsDir, record);
   if (!path) return { receipt, state: 'unavailable' };
   try {
     const pending = /^desktop-pending:(\d+):([a-f0-9]{64})$/.exec(receipt.inputId);
@@ -1324,12 +1324,12 @@ export async function locateClaudeTranscript(
   record: ClaudeTranscriptLocation
 ): Promise<string | null> {
   const known = claudeTranscriptPath(projectsDir, record);
-  if (known || !record.cliSessionId) return known;
+  if (!record.cliSessionId || (await transcriptSize(known))) return known;
   for (const folder of await listDir(projectsDir)) {
     const candidate = join(projectsDir, folder, `${record.cliSessionId}.jsonl`);
     if (await transcriptSize(candidate)) return candidate;
   }
-  return null;
+  return known;
 }
 
 async function transcriptSize(path: string | null): Promise<number> {
@@ -1993,7 +1993,7 @@ export async function importClaudeDesktopSession(
   cliSessionId: string,
   cwd: string,
   deps: ClaudeDesktopAdapterDeps
-): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }>> {
+): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }> & { handedOff?: true }> {
   const launched = await launchInClaudeDesktop(cliSessionId, cwd, deps).then(
     (value) => ({ value }),
     settingsPolicyRefusal
@@ -2008,10 +2008,13 @@ export async function importClaudeDesktopSession(
     if (record) return { ok: true, value: { ...record, cliSessionId } };
     await deps.sleep(OPEN_POLL_MS);
   }
-  return reject(
-    'not_delivered',
-    `Desktop did not register local_${cliSessionId}; no task was dispatched.`
-  );
+  return {
+    ...reject(
+      'not_delivered',
+      `Desktop did not register local_${cliSessionId}; no task was dispatched.`
+    ),
+    handedOff: true,
+  };
 }
 
 function settingsPolicyRefusal(error: unknown): { reason: Rejected } {
@@ -2205,26 +2208,27 @@ export async function startClaudeSession(
     : prepareClaudeWorkEnvironment(cwd).then((write) => write())
   )
     .then(() => importClaudeDesktopSession(cliSessionId, cwd, deps))
-    .catch((error: unknown) =>
+    .catch((error: unknown): Rejected & { handedOff?: true } =>
       reject('not_delivered', `Could not open prepared worker: ${String(error)}`)
     );
-  if (!imported.ok)
+  const started = async (opened: ClaudeDesktopRecord): Promise<WorkStarted> => ({
+    ...toClaudeWork(opened, new Map(), deps.machine),
+    ...(startedTurnId ? { startedTurnId } : {}),
+    ...withClaudeIdentity(await readClaudeTranscript(location, deps)),
+    place: { machine: deps.machine, folder, name: request.place.name },
+    ...workExecutionLocation(opened.cwd, deps.machine),
+    ...(worktree || prepared ? { checkout: cwd } : {}),
+    status: 'queued',
+  });
+  if (!imported.ok) {
+    const { handedOff, ...refused } = imported;
     return {
-      ...imported,
-      detail: `${imported.detail} Prepared session ${sessionId} and its execution directory are retained at ${cwd} for handoff recovery.`,
+      ...refused,
+      detail: `${refused.detail} Prepared session ${sessionId} and its execution directory are retained at ${cwd} for handoff recovery.`,
+      ...(handedOff ? { prepared: await started(record) } : {}),
     };
-  return {
-    ok: true,
-    value: {
-      ...toClaudeWork(imported.value, new Map(), deps.machine),
-      ...(startedTurnId ? { startedTurnId } : {}),
-      ...withClaudeIdentity(await readClaudeTranscript(location, deps)),
-      place: { machine: deps.machine, folder, name: request.place.name },
-      ...workExecutionLocation(imported.value.cwd, deps.machine),
-      ...(worktree || prepared ? { checkout: cwd } : {}),
-      status: 'queued',
-    },
-  };
+  }
+  return { ok: true, value: await started(imported.value) };
 }
 
 const runClaudeDesktopStart = (superpipe({})('claude-desktop-start-work') as PipelineAPI)

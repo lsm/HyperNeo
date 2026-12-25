@@ -9,11 +9,9 @@ import { SpaceAgentTemplateManager } from '../../../../../space/src/agents/templ
 import { RESERVED_SPACE_AGENT_HANDLES } from '../../../../../space/src/agents/slug';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
 import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
-import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { createSpaceAgentTemplatesTable } from '../../../../../space/src/storage/schema/space-agent-templates';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 type RequestHandler = (data: unknown, context: unknown) => Promise<unknown>;
 
@@ -65,9 +63,7 @@ describe('spaceAgentTemplate RPC handlers', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     hubData = createMockMessageHub();
     setupSpaceAgentTemplateHandlers(hubData.hub, {
       spaceManager: createMockSpaceManager(),

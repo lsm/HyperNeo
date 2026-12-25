@@ -7783,7 +7783,13 @@
                 "properties": {
                   "args": {
                     "additionalProperties": false,
-                    "properties": {},
+                    "properties": {
+                      "url": {
+                        "description": "A web address, such as a search page with the query in it.",
+                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s]+$",
+                        "type": "string"
+                      }
+                    },
                     "type": "object"
                   },
                   "effect": {
@@ -7799,7 +7805,7 @@
                   },
                   "tool": {
                     "const": "open_tab",
-                    "description": "Open a managed Chrome window. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
+                    "description": "Open a managed Chrome window, at url if given. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
                     "type": "string"
                   }
                 },
@@ -22193,7 +22199,13 @@
                                 "properties": {
                                   "args": {
                                     "additionalProperties": false,
-                                    "properties": {},
+                                    "properties": {
+                                      "url": {
+                                        "description": "A web address, such as a search page with the query in it.",
+                                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s]+$",
+                                        "type": "string"
+                                      }
+                                    },
                                     "type": "object"
                                   },
                                   "effect": {
@@ -22209,7 +22221,7 @@
                                   },
                                   "tool": {
                                     "const": "open_tab",
-                                    "description": "Open a managed Chrome window. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
+                                    "description": "Open a managed Chrome window, at url if given. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
                                     "type": "string"
                                   }
                                 },
@@ -32119,6 +32131,9 @@
                                       "view": {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "alone": {
+                                            "type": "boolean"
+                                          },
                                           "fields": {
                                             "items": {
                                               "type": "string"
@@ -36662,6 +36677,9 @@
                                     "view": {
                                       "additionalProperties": false,
                                       "properties": {
+                                        "alone": {
+                                          "type": "boolean"
+                                        },
                                         "fields": {
                                           "items": {
                                             "type": "string"
@@ -42546,6 +42564,9 @@
                                 "view": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "alone": {
+                                      "type": "boolean"
+                                    },
                                     "fields": {
                                       "items": {
                                         "type": "string"
@@ -44081,6 +44102,9 @@
                                       "view": {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "alone": {
+                                            "type": "boolean"
+                                          },
                                           "fields": {
                                             "items": {
                                               "type": "string"
@@ -49533,6 +49557,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -50769,6 +50796,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -52790,6 +52820,9 @@
                               "view": {
                                 "additionalProperties": false,
                                 "properties": {
+                                  "alone": {
+                                    "type": "boolean"
+                                  },
                                   "fields": {
                                     "items": {
                                       "type": "string"
@@ -54836,6 +54869,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -56072,6 +56108,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -57518,6 +57557,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -58754,6 +58796,9 @@
                                   "view": {
                                     "additionalProperties": false,
                                     "properties": {
+                                      "alone": {
+                                        "type": "boolean"
+                                      },
                                       "fields": {
                                         "items": {
                                           "type": "string"
@@ -62137,6 +62182,9 @@
                                 "view": {
                                   "additionalProperties": false,
                                   "properties": {
+                                    "alone": {
+                                      "type": "boolean"
+                                    },
                                     "fields": {
                                       "items": {
                                         "type": "string"
@@ -63672,6 +63720,9 @@
                                       "view": {
                                         "additionalProperties": false,
                                         "properties": {
+                                          "alone": {
+                                            "type": "boolean"
+                                          },
                                           "fields": {
                                             "items": {
                                               "type": "string"
@@ -89178,6 +89229,38 @@
               "ok": {
                 "const": false,
                 "type": "boolean"
+              },
+              "prepared": {
+                "additionalProperties": false,
+                "description": "The session a refused start left behind; it is archived with its todo.",
+                "properties": {
+                  "ref": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "adapter": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "adapter",
+                      "id"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "ref"
+                ],
+                "type": "object"
               },
               "reason": {
                 "enum": [

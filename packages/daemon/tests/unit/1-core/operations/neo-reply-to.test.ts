@@ -23,56 +23,13 @@ import { gatewayFor } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
-import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { createNeoPublicationTable } from '../../../../src/storage/schema/m288-neo-publications.ts';
 import { runMigration289 } from '../../../../src/storage/schema/m289-neo-conversation-asks.ts';
-import { runMigration344 } from '../../../../src/storage/schema/m344-neo-ask-forwards.ts';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
-import { runMigration398 } from '../../../../src/storage/schema/m398-neo-todo-blocked.ts';
-import { runMigration420 } from '../../../../src/storage/schema/m420-neo-ask-goal.ts';
-import { runMigration427 } from '../../../../src/storage/schema/m427-neo-question-confirm.ts';
 import { runMigration428 } from '../../../../src/storage/schema/m428-pack-preference-proposals.ts';
 import { runMigration429 } from '../../../../src/storage/schema/m429-neo-rule-proposals.ts';
-import { runMigration433 } from '../../../../src/storage/schema/m433-neo-question-document.ts';
-import { runMigration434 } from '../../../../src/storage/schema/m434-neo-todo-artifacts.ts';
-import { runMigration442 } from '../../../../src/storage/schema/m442-neo-question-reply-to.ts';
-import { runMigration446 } from '../../../../src/storage/schema/m446-neo-question-todo.ts';
-import { runMigration450 } from '../../../../src/storage/schema/m450-neo-question-artifacts.ts';
-import { runMigration452 } from '../../../../src/storage/schema/m452-neo-question-source.ts';
-import { runMigration453 } from '../../../../src/storage/schema/m453-neo-ask-focused-session.ts';
-import { runMigration461 } from '../../../../src/storage/schema/m461-neo-card-search-fts.ts';
-import { runMigration463 } from '../../../../src/storage/schema/m463-neo-todo-priority.ts';
-import { runMigration464 } from '../../../../src/storage/schema/m464-neo-todo-dependencies.ts';
-import { runMigration466 } from '../../../../src/storage/schema/m466-neo-question-retire-when.ts';
-import { runMigration476 } from '../../../../src/storage/schema/m476-neo-todo-approved-at.ts';
-import { runMigration484 } from '../../../../src/storage/schema/m484-todo-approval-question.ts';
-import { runMigration486 } from '../../../../src/storage/schema/m486-neo-ask-topic.ts';
-import { runMigration495 } from '../../../../src/storage/schema/m495-neo-answer-provenance.ts';
-import { runMigration502 } from '../../../../src/storage/schema/m502-neo-question-todos.ts';
-import { runMigration507 } from '../../../../src/storage/schema/m507-neo-question-option-labels.ts';
-import { runMigration508 } from '../../../../src/storage/schema/m508-neo-removed-prerequisites.ts';
-import { runMigration510 } from '../../../../src/storage/schema/m510-neo-card-actions-applied.ts';
-import { runMigration512 } from '../../../../src/storage/schema/m512-neo-todo-produces-follow-up.ts';
-import { runMigration515 } from '../../../../src/storage/schema/m515-neo-question-held.ts';
-import { runMigration527 } from '../../../../src/storage/schema/m527-neo-question-option-details.ts';
-import { runMigration532 } from '../../../../src/storage/schema/m532-neo-question-desktop-app.ts';
-import { runMigration535 } from '../../../../src/storage/schema/m535-neo-ask-desktop-apps.ts';
-import { runMigration537 } from '../../../../src/storage/schema/m537-neo-todo-plan.ts';
-import { runMigration538 } from '../../../../src/storage/schema/m538-neo-todo-hold.ts';
-import { runMigration545 } from '../../../../src/storage/schema/m545-neo-todo-revision.ts';
-import { runMigration547 } from '../../../../src/storage/schema/m547-neo-todo-wait.ts';
-import { runMigration555 } from '../../../../src/storage/schema/m555-neo-question-archive.ts';
-import { runMigration557 } from '../../../../src/storage/schema/m557-neo-source-plan.ts';
-import { runMigration457 } from '../../../../src/storage/schema/m457-neo-question-answers.ts';
-import { runMigration564 } from '../../../../src/storage/schema/m564-standalone-questions.ts';
-import { runMigration565 } from '../../../../src/storage/schema/m565-neo-question-action.ts';
-import { runMigration570 } from '../../../../src/storage/schema/m570-neo-todo-delivery-scope.ts';
-import { runMigration571 } from '../../../../src/storage/schema/m571-neo-question-subject.ts';
-import { runMigration575 } from '../../../../src/storage/schema/m575-neo-todo-breakdown.ts';
-import { runMigration580 } from '../../../../src/storage/schema/m580-neo-matter-proposals.ts';
-import { runMigration605 } from '../../../../src/storage/schema/m605-matter-done-when.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const human: OperationCaller = { source: 'rpc', principal: 'local' };
 const root = 'neo:10000000-0000-4000-8000-000000000001';
@@ -86,60 +43,35 @@ describe('neo.message.send replyTo', () => {
   beforeEach(() => {
     mailbox = createMailboxTestDb();
     createNeoTables(mailbox.db);
-    runMigration283(mailbox.db);
     runMigration289(mailbox.db);
-    runMigration387(mailbox.db);
-    runMigration398(mailbox.db);
-    runMigration434(mailbox.db);
-    runMigration463(mailbox.db);
-    runMigration464(mailbox.db);
-    runMigration476(mailbox.db);
-    runMigration484(mailbox.db);
-    runMigration486(mailbox.db);
-    runMigration420(mailbox.db);
-    runMigration427(mailbox.db);
+    installBaseline(
+      mailbox.db,
+      'neo_matters',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts',
+      'space_goals'
+    );
     runMigration428(mailbox.db);
     runMigration429(mailbox.db);
-    runMigration433(mailbox.db);
-    runMigration442(mailbox.db);
-    runMigration446(mailbox.db);
-    runMigration450(mailbox.db);
-    runMigration452(mailbox.db);
-    runMigration453(mailbox.db);
-    runMigration457(mailbox.db);
-    runMigration466(mailbox.db);
-    runMigration495(mailbox.db);
-    runMigration502(mailbox.db);
-    runMigration507(mailbox.db);
-    runMigration508(mailbox.db);
-    runMigration510(mailbox.db);
-    runMigration512(mailbox.db);
-    runMigration515(mailbox.db);
-    runMigration527(mailbox.db);
-    runMigration532(mailbox.db);
-    runMigration535(mailbox.db);
-    runMigration537(mailbox.db);
-    runMigration538(mailbox.db);
-    runMigration545(mailbox.db);
-    runMigration547(mailbox.db);
-    runMigration555(mailbox.db);
-    runMigration557(mailbox.db);
+    installBaseline(mailbox.db, 'neo_questions', 'neo_matters', 'neo_todos');
     createNeoPublicationTable(mailbox.db);
-    runMigration344(mailbox.db);
-    runMigration461(mailbox.db);
-    runMigration564(mailbox.db);
-    runMigration565(mailbox.db);
-    runMigration570(mailbox.db);
-    runMigration571(mailbox.db);
-    mailbox.db.exec(`
-      ALTER TABLE neo_asks RENAME TO neo_matters;
-      ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
-      ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id;
-      ALTER TABLE neo_card_search_content RENAME COLUMN ask_id TO matter_id;
-    `);
-    runMigration575(mailbox.db);
-    runMigration580(mailbox.db);
-    runMigration605(mailbox.db);
+    installBaseline(
+      mailbox.db,
+      'neo_card_search_content',
+      'neo_card_search_fts',
+      'neo_matters',
+      'neo_todos',
+      'neo_questions'
+    );
+    installBaseline(
+      mailbox.db,
+      'neo_todos',
+      'neo_matter_proposals',
+      'neo_questions',
+      'neo_matters'
+    );
     prepareCodingTodoStorage(mailbox.db);
     for (const id of [root, holder])
       mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(id);

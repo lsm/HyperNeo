@@ -6,8 +6,7 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { readMessageFacts, readNeoMessageStatuses } from '../../../packages/daemon/src/lib/neo/message-status.ts';
 import { gatewayFor } from '../../../packages/daemon/src/storage/db-gateway/db-gateway.ts';
 import { neoTimelinePageReads } from '../../../packages/daemon/src/storage/repositories/neo-timeline-page.ts';
-import { runMigrations } from '../../../packages/daemon/src/storage/schema/index.ts';
-import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
+import type { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import {
   seedTimelineProjections,
   timelineConversationId as conversationId,
@@ -38,8 +37,6 @@ try {
   const size = 100_000;
   const numbers = `WITH RECURSIVE numbers(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM numbers WHERE n < ${size})`;
   const index = 'idx_neo_conversation_asks_retry_of';
-  db.exec(`DROP INDEX ${index}`);
-  db.run("DELETE FROM migration_markers WHERE key = 'migration_592'");
   db.transaction(() => {
     db.run(`${numbers} INSERT INTO neo_conversation_asks (conversation_id, request_id, payload_json, created_at)
       SELECT ?1, id, json_object('conversationId', ?1, 'requestId', id, 'retryOf', original,
@@ -53,27 +50,6 @@ try {
         '2029-01-01T00:00:00.000Z'
       FROM (SELECT printf('20000000-0000-4000-8000-%012d', n) AS id FROM numbers)`, conversationId, timelineId(7));
   }, 'immediate')();
-  const otherWriter = new Database(dbPath);
-  let indexBuildMs: number;
-  const started = performance.now();
-  try {
-    db.exec('BEGIN IMMEDIATE');
-    try {
-      const buildStarted = performance.now();
-      runMigrations(db, () => {});
-      indexBuildMs = performance.now() - buildStarted;
-      assert.throws(() => otherWriter.exec('BEGIN IMMEDIATE'), { code: 'SQLITE_BUSY' });
-      db.exec('COMMIT');
-    } catch (error) {
-      if (db.inTransaction) db.exec('ROLLBACK');
-      throw error;
-    }
-    otherWriter.exec('BEGIN IMMEDIATE');
-    otherWriter.exec('ROLLBACK');
-  } finally {
-    otherWriter.close();
-  }
-  const writerLockMs = performance.now() - started;
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM neo_conversation_asks').get() as { n: number }).n, size + 10);
 
   const gateway = gatewayFor(db);
@@ -126,10 +102,9 @@ try {
 
   mkdirSync(join(run, 'evidence'));
   writeFileSync(join(run, 'evidence/neo-timeline-projections.json'), JSON.stringify({
-    syntheticHistoryRowsPerKind: size, statements, plan, indexBuildMs, writerLockMs, head, old,
+    syntheticHistoryRowsPerKind: size, statements, plan, head, old,
   }, null, 2));
   console.log(`Verified ${asks.length + 1} delivery rows, 4 card excerpts, 1 external-page reply, and the retry lookup across ${size} historical asks and replies.`);
-  console.log(`Synthetic migration: ${indexBuildMs.toFixed(1)} ms build, ${writerLockMs.toFixed(1)} ms writer lock window.`);
 } finally {
   await app.cleanup();
 }

@@ -24,12 +24,7 @@ import { awaitFileCloneSettle } from './clone-settle.ts';
 import { runMessageSearchMerge } from '../lib/message-search-merge.ts';
 import { DatabaseLock } from './database-lock.ts';
 import type { SQLiteQueryObservabilityOptions } from './sqlite-query-observability.ts';
-import {
-  configureMessageSearchFts,
-  createTables,
-  reclaimPendingMigrationSpace,
-  runMigrations,
-} from './schema/index.ts';
+import { configureMessageSearchFts, createTables, runMigrations } from './schema/index.ts';
 import { Database as BunDatabase } from './sqlite-compat.ts';
 import { assertSupportedDatabaseVersion } from './schema/upgrade-floor.ts';
 import { backfillSdkMessageColumns } from './schema/m413-sdk-message-columns.ts';
@@ -125,14 +120,7 @@ export class DatabaseCore {
 
       this.db.exec('PRAGMA mmap_size = 34359738368');
 
-      const pendingSpaceReclaims = runMigrations(this.db, () => this.createBackup());
-      const reclaim = reclaimPendingMigrationSpace(this.db, pendingSpaceReclaims);
-      if (reclaim.kind === 'reclaimed') {
-        this.logger.info(
-          `[Database] Recorded ${reclaim.reclaimedMigrations} rewrite migration space reclaims` +
-            ` (${reclaim.freelistBefore} free pages left for reuse; vacuum skipped)`
-        );
-      }
+      runMigrations(this.db, () => this.createBackup());
 
       this.db.exec('PRAGMA cache_size = 2000');
 

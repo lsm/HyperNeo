@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import {
   createWorkVerbOperations,
   StartWorkInputSchema,
@@ -100,11 +100,13 @@ function setup(
       return { ok: true, value: { delivered: true, receipt: { executionId: 'e', inputId: 'i' } } };
     },
   };
+  const remote = { list: () => [{ daemonId: 'peer' }], invoke: async (): Promise<unknown> => ({}) };
   const registry = createOperationRegistry(
     createWorkVerbOperations({
       adapters: () => [adapter],
       startedIdentity: async (ref) => readStartedIdentity(db, ref),
-      remote: { list: () => [], invoke: async () => ({}) },
+      remote,
+      recordPrepared: async (todoId, ref) => sessions.recordPrepared(todoId, ref),
       daemonName: 'imac',
       recordStarted: (ref, _directory, facts) => recordWorkerStarted(db, ref, facts),
       freeWorkers: (id, todoId, sessionId) => readReusableWorkers(db, id, todoId, sessionId),
@@ -155,8 +157,9 @@ function setup(
     expect(result.ok).toBe(true);
     return result.value.ref.id;
   };
-  const finish = (id: string) => store.updateTodo(store.getTodo(id)!, { state: 'done' }, 3);
-  return { sessions, todo, finish, idle, sent, start, db, busy };
+  const finish = (id: string) =>
+    store.updateTodo(store.getTodo(id)!, { state: 'done', finishedAt: 3 }, 3);
+  return { sessions, todo, finish, idle, sent, start, db, busy, adapter, registry, remote };
 }
 
 describe('work.start reuses only sessions the daemon started', () => {
@@ -168,6 +171,117 @@ describe('work.start reuses only sessions the daemon started', () => {
 
     expect(await h.start('build')).toBe('fresh-1');
     expect(h.sent).toEqual([]);
+  });
+
+  test('a session prepared by a failed start is released with its todo and never reused', async () => {
+    const h = setup();
+    h.todo('build', 'todo');
+    const prepared = {
+      ref: { adapter: 'claude-desktop', id: 'orphan' },
+      title: 'repo',
+      place,
+      status: 'queued' as const,
+      lastActivityAt: 1,
+    };
+    spyOn(h.adapter, 'start').mockResolvedValueOnce({
+      ok: false,
+      reason: 'not_delivered',
+      detail: 'Desktop did not register it.',
+      prepared,
+    });
+    const failed = await invokeOperation(
+      h.registry,
+      'work.start',
+      {
+        adapter: 'claude-desktop',
+        place,
+        title: 'repo',
+        message: 'Build it.',
+        todoId: 'build',
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
+      },
+      { source: 'mcp', sessionId: 'neo', role: 'neo' }
+    );
+    expect(failed).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: 'not_delivered' },
+    });
+    expect(failed).toHaveProperty('value.prepared', { ref: prepared.ref });
+    h.idle.push('orphan');
+    expect(readReusableWorkers(h.db, 'claude-desktop').has('orphan')).toBe(false);
+
+    const worker = await h.start('build');
+    expect(worker).toBe('fresh-1');
+    expect(readTodoRoles(h.db, 'build').map(({ id }) => id)).toEqual([worker]);
+    h.sessions.bind('build', { adapter: 'claude-desktop', id: worker }, 1);
+    h.sessions.recordRef('build', { adapter: 'claude-desktop', id: worker });
+    expect(h.sessions.finishedWorkers(0)).toEqual([]);
+    h.finish('build');
+    expect(h.sessions.finishedWorkers(0).map(({ ref }) => ref.id)).toContain('orphan');
+  });
+
+  test('a session left by a refused start on a paired daemon is released with its todo', async () => {
+    const h = setup();
+    h.todo('build', 'todo');
+    const left = { adapter: 'claude-desktop', id: 'orphan', daemon: 'peer' };
+    spyOn(h.remote, 'invoke')
+      .mockResolvedValueOnce({
+        ok: true,
+        value: [
+          {
+            id: 'claude-desktop',
+            capabilities: ['start'],
+            identity: { fixedProvider: 'anthropic', configurable: false },
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: false,
+        reason: 'not_delivered',
+        detail: 'Desktop did not register it.',
+        prepared: { ref: { adapter: 'claude-desktop', id: 'orphan' } },
+      });
+    const failed = await invokeOperation(
+      h.registry,
+      'work.start',
+      {
+        adapter: 'claude-desktop',
+        place: { ...place, daemon: 'peer' },
+        title: 'repo',
+        message: 'Build it.',
+        todoId: 'build',
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
+      },
+      { source: 'mcp', sessionId: 'neo', role: 'neo' }
+    );
+    expect(failed).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: 'not_delivered', prepared: { ref: left } },
+    });
+    expect(readReusableWorkers(h.db, 'claude-desktop').has('orphan')).toBe(false);
+    expect(h.sessions.finishedWorkers(0)).toEqual([]);
+
+    h.finish('build');
+    const [row, ...others] = h.sessions.finishedWorkers(0);
+    expect(others).toEqual([]);
+    expect(row).toMatchObject({ todoId: 'build', ref: left, owned: true, shared: false });
+    h.sessions.recordReleased('build', { ok: true }, row!.releaseScope);
+    expect(h.sessions.finishedWorkers(0)).toEqual([]);
+  });
+
+  test('a paired session left by a refused start and bound later is released once', () => {
+    const h = setup();
+    h.todo('build', 'todo');
+    const left = { adapter: 'claude-desktop', id: 'orphan', daemon: 'peer' };
+    h.sessions.recordPrepared('build', left);
+    h.sessions.bind('build', left, 1);
+    h.sessions.recordRef('build', left);
+    h.finish('build');
+    expect(h.sessions.finishedWorkers(0).map(({ ref }) => ref)).toEqual([left]);
   });
 
   test('starts fresh when the free worker cannot compact', async () => {

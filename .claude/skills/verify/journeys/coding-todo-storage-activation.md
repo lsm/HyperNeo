@@ -7,13 +7,12 @@ bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/coding
 ```
 
 The previous Build journey is superseded: current runtime constructors uniformly
-use the pack adapter. The shared schema extension must prepare/backfill before
+use the pack adapter. The shared schema extension must prepare storage before
 any reader, including fresh gateway repositories. No reader performs preparation.
 
-Seed only synthetic legacy rows, never a copy of real data. The seed re-adds the
-legacy `neo_todos.repo` column and clears migration 492's marker. Boot the actual
-daemon over that isolated pre-cutover fixture. Migration 492 must copy those
-values into pack storage and drop the column before the first read; historical null rows with zero or several sibling repositories retain the
+Seed only synthetic rows, never a copy of real data, without the pack table. Boot
+the actual daemon over that fixture. It must create the pack storage before the
+first read; historical rows without a pack fact, with or without siblings, retain the
 ask fallback without invented pack records. Public MCP additions write only the
 pack fact; new drafts inherit one distinct sibling repository, never guess from
 multiple repositories, and an own place never inherits (unit matrix).

@@ -9,10 +9,6 @@ import { MAX_NODE_HANDOFF_TRANSITIONS } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
-import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
-import { runMigration281 } from '../../../../../space/src/storage/schema/m281-space-agent-template-hides';
 import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
 import type { SpaceAgentLookup } from '../../../../../space/src/workflows/workflow-manager';
 import { createSpaceAgentSchema, insertSpace } from '../../helpers/space-agent-schema';
@@ -24,6 +20,7 @@ import {
   CODER_ONLY_PROMPT,
   CODER_ONLY_WORKFLOW,
 } from '../../../../../space/src/workflows/built-in-workflows';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 describe('SpaceWorkflowManager', () => {
   let db: Database;
@@ -186,10 +183,7 @@ describe('SpaceWorkflowManager', () => {
       createSpaceAgentTemplatesTable(db);
       addSpaceAgentTemplateVersion(db);
       createSpaceAgentTemplateVersionSeq(db);
-      runMigration238(db);
-      runMigration243(db);
-      runMigration246(db);
-      runMigration281(db);
+      installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
       const templateRepo = new SpaceAgentTemplateRepository(db);
       templateRepo.hideBuiltInKey('space-1', 'worker.swe');
       const managerWithTemplates = new SpaceWorkflowManager(repo, null, templateRepo);
@@ -232,9 +226,7 @@ describe('SpaceWorkflowManager', () => {
       createSpaceAgentTemplatesTable(db);
       addSpaceAgentTemplateVersion(db);
       createSpaceAgentTemplateVersionSeq(db);
-      runMigration238(db);
-      runMigration243(db);
-      runMigration246(db);
+      installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
       const templateRepo = new SpaceAgentTemplateRepository(db);
       templateRepo.createOwned('space-1', {
         key: 'migrated.agent.agent-1',
@@ -264,9 +256,7 @@ describe('SpaceWorkflowManager', () => {
       createSpaceAgentTemplatesTable(db);
       addSpaceAgentTemplateVersion(db);
       createSpaceAgentTemplateVersionSeq(db);
-      runMigration238(db);
-      runMigration243(db);
-      runMigration246(db);
+      installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
       const managerWithTemplates = new SpaceWorkflowManager(
         repo,
         null,
@@ -293,9 +283,7 @@ describe('SpaceWorkflowManager', () => {
       createSpaceAgentTemplatesTable(db);
       addSpaceAgentTemplateVersion(db);
       createSpaceAgentTemplateVersionSeq(db);
-      runMigration238(db);
-      runMigration243(db);
-      runMigration246(db);
+      installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
       const lookup: SpaceAgentLookup = {
         getAgentById: (_spaceId, id) =>
           id === 'agent-1' ? { id: 'agent-1', name: 'Agent One' } : null,
@@ -327,9 +315,7 @@ describe('SpaceWorkflowManager', () => {
       createSpaceAgentTemplatesTable(db);
       addSpaceAgentTemplateVersion(db);
       createSpaceAgentTemplateVersionSeq(db);
-      runMigration238(db);
-      runMigration243(db);
-      runMigration246(db);
+      installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
       const lookup: SpaceAgentLookup = {
         getAgentById: () => null,
       };

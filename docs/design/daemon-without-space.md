@@ -61,6 +61,8 @@ The session hooks cover what sessions already ask Space: which role a session ha
 
 ### Old databases keep upgrading
 
+**Superseded:** the oldest supported database is now v0.77.0 (migration 607), and the numbered migrations up to 607 are deleted. An older database is refused before anything is written, with a message to start it once with v0.77.0. The rest of this section describes the earlier floor.
+
 #7209 made the daemon refuse any database older than migration 238 before it writes anything. That check reads only the highest marker, and 238 is out of order: every release that has it runs 13–227, then 238, then 228–237. So marker 238 proves that 13–227 are done, but not 228–237.
 
 An upgrade that stopped right after 238 is therefore accepted with 228–237 still waiting. With Space off, the Space ones among them (228–231 and 233) keep waiting until Space is turned on. They change stored data: 228 turns each workflow step's old agent link into an agent template. Deleting them would leave that data unconverted.

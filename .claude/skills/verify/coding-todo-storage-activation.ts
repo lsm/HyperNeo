@@ -24,14 +24,13 @@ for(const folder of ['workspace','bin','evidence','data'])mkdirSync(join(run,fol
 writeFileSync(join(run,'bin/gh'),'#!/bin/sh\nexit 1\n',{mode:0o700});
 const root='neo:10000000-0000-4000-8000-000000000052',path=join(run,'data/daemon.db');
 const seed=new Database(path);runMigrations(seed,()=>{});createTables(seed);
-seed.exec("ALTER TABLE neo_todos ADD COLUMN repo TEXT;DELETE FROM migration_markers WHERE key='migration_492'");
 const legacy:NeoTodoStorageBoundary={insert:(commit,[id,askId,draft,now])=>commit(id,askId,draft,now)};
 const old=new NeoAskTodoRepository(seed,undefined,undefined,undefined,undefined,legacy);
 const draft={title:'Historical',doneWhen:'Observed',check:null,named:null,instruction:null};
 for(const [id,peers] of [['historical-zero',0],['historical-many',4]] as const){
  old.openMatter({id,title:id,sourcePlan: null, request:'Keep historical association',sessionId:root,projectId:null,originMessageId:`neo-track:${id}`,createdAt:1});seed.prepare('UPDATE neo_matters SET repo=? WHERE id=?').run('github.com/synthetic/history',id);
  old.addTodo(id,id,draft,1);
- for(let n=0;n<peers;n++){old.addTodo(`${id}-${n}`,id,draft,1);seed.prepare('UPDATE neo_todos SET repo=? WHERE id=?').run(`github.com/synthetic/peer-${n}`,`${id}-${n}`);}
+ for(let n=0;n<peers;n++)old.addTodo(`${id}-${n}`,id,draft,1);
 }
 seed.exec('DROP TABLE pack_coding_todos');seed.close();
 const network=globalThis.fetch;globalThis.fetch=(()=>{throw new Error('External HTTP disabled');}) as typeof fetch;
@@ -60,11 +59,10 @@ async function phase(reopen:boolean){
   const cards=async()=>(await visible()).entry.todos.map(({id})=>({id,repo:recorded(id)})).sort((a,b)=>a.id.localeCompare(b.id));
   if(reopen){
    assert.deepEqual(await cards(),expected);
-   result.reopenAndRepeatBackfill=true;return;
+   result.reopenPreservesFacts=true;return;
   }
-  assert.equal((db.prepare('SELECT COUNT(*) AS n FROM pack_coding_todos').get() as {n:number}).n,4);
   assert(!(db.prepare('PRAGMA table_info(neo_todos)').all() as {name:string}[]).some(column=>column.name==='repo'));
-  result.backfillBeforeFirstRead=true;result.legacyTodoColumnDropped=true;
+  result.noTodoRepositoryColumn=true;
   await app.db.createSession({id:root,title:'Synthetic repository activation',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
   new NeoRepository(db).reserveBinding({sessionId:root,kind:'neo',projectId:null});
   store.openMatter({id:'work',title:'Multi-repository work',sourcePlan: null, request:'Keep canonical facts',sessionId:root,projectId:null,originMessageId:'neo-track:work',createdAt:2});

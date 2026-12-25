@@ -11,10 +11,8 @@ import type {
 } from '@hyperneo/shared';
 import { SpaceAgentTemplateRepository } from '../../../../space/src/storage/space-agent-template-repository';
 import { createSpaceAgentTemplatesTable } from '../../../../space/src/storage/schema/space-agent-templates';
-import { runMigration238 } from '../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../space/src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
+import { installBaseline } from '../helpers/baseline-schema';
 
 const MODEL_POOL: AgentModelPoolEntry[] = [
   { model: 'claude-opus-5', provider: 'anthropic', maxConcurrent: 2, weight: 3 },
@@ -51,9 +49,7 @@ describe('SpaceAgentTemplateRepository', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     repo = new SpaceAgentTemplateRepository(db);
   });
 
@@ -296,9 +292,7 @@ describe('SpaceAgentTemplateRepository — Space-scoped methods', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     repo = new SpaceAgentTemplateRepository(db);
   });
 

@@ -20,8 +20,7 @@ history, turn context, completion. In `work.turns`, the record with a model has
 complete usage under that model and no final context, because the compaction
 came after its last call. The record without a model leaves usage absent.
 
-The daemon then restarts with the usage column already present and its migration
-marker missing. Startup restores the marker and preserves all ten turns.
+The daemon then restarts and preserves all ten turns.
 
 Read SKILL.md's shared isolation setup. The helper owns a real test daemon, a fresh
 home and a synthetic Codex state database and log. No provider, model, GUI or port

@@ -9,20 +9,12 @@ import { createWorkVerbOperations } from '../../../../src/lib/drivers/work-opera
 import type { WorkAdapter } from '../../../../src/lib/drivers/types';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import {
-  createFeedTurnIndex,
-  createWorkFeedOffsetsTable,
-} from '../../../../src/storage/schema/m302-work-index-kinds';
-import { runMigration455 } from '../../../../src/storage/schema/m455-work-started-sessions';
-import { runMigration465 } from '../../../../src/storage/schema/m465-work-unusable';
-import { runMigration517 } from '../../../../src/storage/schema/m517-work-released';
-import { runMigration519 } from '../../../../src/storage/schema/m519-work-started-role';
-import { runMigration529 } from '../../../../src/storage/schema/m529-work-start-record';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   readStartedWork,
   recordWorkerStarted,
 } from '../../../../src/storage/repositories/work-started-sessions-worker';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const at = '2026-10-24T05:00:00.000Z';
 const place = { machine: 'imac', folder: '/Users/me/focus/heron', name: 'heron' };
@@ -43,13 +35,12 @@ beforeEach(() => {
   db.exec('CREATE TABLE neo_todo_sessions (todo_id TEXT PRIMARY KEY, target TEXT, ref TEXT)');
   db.exec('CREATE TABLE neo_todos (id TEXT, matter_id TEXT, state TEXT)');
   db.exec('CREATE TABLE neo_matters (id TEXT, status TEXT)');
-  createWorkFeedOffsetsTable(db);
-  createFeedTurnIndex(db);
-  runMigration455(db);
-  runMigration465(db);
-  runMigration517(db);
-  runMigration519(db);
-  runMigration529(db);
+  installBaseline(
+    db,
+    'work_feed_offsets',
+    'idx_message_search_content_feed_turns',
+    'work_started_sessions'
+  );
 });
 
 afterEach(() => {

@@ -3,18 +3,8 @@
 Use SKILL.md's resource check and disposable proof-run.sh wrapper. Run one job
 at a time; neither helper uses the live daemon, a real database or credentials.
 
-```sh
-bash .claude/skills/verify/proof-run.sh "$EVIDENCE" .claude/skills/verify/cjk-search-upgrade.ts
-```
-
-The helper seeds an actual isolated daemon, closes it, and changes only that synthetic
-database to the legacy unicode61/detail=column indexes with the m462 marker absent. Two
-fresh daemon processes then upgrade and restart it. Both neo.matter.search and message.search
-must find the old Chinese row with 构建版 and 构建. Compare content values, FTS integrity,
-schema and the unchanged applied marker across restart. Database row prototypes vary
-between Bun; the saved snapshots compare JSON values. The wrapper must exit zero and
-remove its synthetic data after owned resources close. Use neo-card-search-rpc.md for the
-additional file/memory, literal wildcard and title-only scope contracts.
+Use neo-card-search-rpc.md for the file/memory, literal wildcard and title-only
+scope contracts.
 
 For the changed web search box, build packages/web first under the shared
 resource check, then run:

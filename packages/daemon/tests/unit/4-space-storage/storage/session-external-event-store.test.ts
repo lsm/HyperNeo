@@ -12,8 +12,8 @@ import {
 } from '../../../../src/lib/external-events/session-external-event-store';
 import type { ExternalEvent } from '../../../../src/lib/external-events/types';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus';
-import { runMigration331 } from '../../../../src/storage/schema/m331-session-external-events';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 let store: SessionExternalEventStore;
 
@@ -35,7 +35,7 @@ function event(overrides: Partial<ExternalEvent> = {}): ExternalEvent {
 
 beforeEach(() => {
   const db = new Database(':memory:');
-  runMigration331(db);
+  installBaseline(db, 'session_external_events');
   store = new SessionExternalEventStore(db);
 });
 

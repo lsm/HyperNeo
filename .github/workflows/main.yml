@@ -567,7 +567,7 @@ jobs:
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
-      - name: Verify Neo answer scope after an interrupted upgrade
+      - name: Verify Neo answer scope
         if: matrix.shard == 'shared'
         run: |
           evidence="$RUNNER_TEMP/neo-timeline-answer-scope"
@@ -577,7 +577,7 @@ jobs:
           cat "$evidence/proof.log" "$evidence/run-status.json"
           exit "$status"
 
-      - name: Verify Neo reply state after an interrupted upgrade
+      - name: Verify Neo reply state
         if: matrix.shard == 'shared'
         run: |
           evidence="$RUNNER_TEMP/neo-timeline-ask-reply-state"

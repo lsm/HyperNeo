@@ -228,17 +228,3 @@ export function ensureTaskMessageRows(db: BunDatabase, taskId: string): void {
     `${INSERT_ROWS} WHERE sm.task_id = ?`.replaceAll('sm.sdk_message', sdkMessageBodyAt('sm.rowid'))
   ).run(taskId);
 }
-
-export function addTaskMessageArtifactKeys(db: BunDatabase): void {
-  const columns = db.prepare('PRAGMA table_info(task_message_rows)').all() as Array<{
-    name: string;
-  }>;
-  if (!columns.some((column) => column.name === 'artifact_keys'))
-    db.exec('ALTER TABLE task_message_rows ADD COLUMN artifact_keys TEXT');
-  db.exec('DROP TRIGGER IF EXISTS task_message_rows_ai');
-  db.exec('DROP TRIGGER IF EXISTS task_message_rows_au');
-  createTaskMessageRows(db);
-  db.exec(`UPDATE task_message_rows
-    SET artifact_keys = (SELECT ${ARTIFACT_KEYS} FROM sdk_messages sm WHERE sm.id = task_message_rows.id)
-    WHERE flags & ${F.mutatingTool}`);
-}

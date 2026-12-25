@@ -13,7 +13,6 @@ import {
   type DirectKickoffInput,
 } from '../../../../../space/src/tasks/direct-kickoff-intent';
 import { parseMailboxEntry } from '../../../../src/lib/mailbox/entry';
-import { runMigration252 } from '../../../../../space/src/storage/schema/m252-direct-kickoff-intents';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 let db: Database;
@@ -71,7 +70,6 @@ test('recordDirectKickoffAtomically persists one validated entry with stable ide
   expect(db.prepare('SELECT COUNT(*) AS count FROM direct_task_kickoff_intents').get()).toEqual({
     count: 1,
   });
-  runMigration252(db);
   expect(readDirectKickoffIntent(db, 'attempt')).toEqual(first.entry);
 });
 

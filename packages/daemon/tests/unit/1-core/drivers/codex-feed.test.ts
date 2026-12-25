@@ -13,12 +13,9 @@ import {
   listFeedFilesAsync,
   pruneWorkFeed,
 } from '../../../../src/lib/drivers/work-feed';
-import {
-  createFeedTurnIndex,
-  createWorkFeedOffsetsTable,
-} from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { readWorkFeedOffsets } from '../../../../src/storage/work-feed';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const meta = (id: string, source: unknown = 'vscode') =>
   JSON.stringify({
@@ -101,8 +98,7 @@ describe('feedCodexFiles', () => {
     db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT,
       message_id TEXT, session_id TEXT, task_id TEXT, space_id TEXT, task_number INTEGER,
       message_type TEXT, title TEXT, body TEXT, timestamp INTEGER, UNIQUE (kind, source_id))`);
-    createWorkFeedOffsetsTable(db);
-    createFeedTurnIndex(db);
+    installBaseline(db, 'work_feed_offsets', 'idx_message_search_content_feed_turns');
   });
   afterEach(() => {
     db.close();
