@@ -67,7 +67,10 @@ it('keeps the phone session when an image is too large for Relay', async () => {
   });
 });
 
-it('records how long a hub message waited behind the one before it', async () => {
+it.each([
+  ['its own chunk', false],
+  ['the same chunk', true],
+])('records how long a hub message waited, arriving in %s', async (_name, together) => {
   const marks: unknown[] = [];
   const unsubscribe = subscribeToStructuredLogs(({ module, metadata }) => {
     if (module === 'hyperneo:daemon:relay-phone') marks.push(metadata);
@@ -91,8 +94,10 @@ it('records how long a hub message waited behind the one before it', async () =>
   });
   phone.receive(encodeTunnelMessage(2, '"credential"'));
   await new Promise((resolve) => setTimeout(resolve, 0));
-  phone.receive(encodeTunnelMessage(3, '{"method":"slow"}'));
-  phone.receive(encodeTunnelMessage(3, '{"method":"quick"}'));
+  const messages = ['slow', 'quick'].map((method) =>
+    encodeTunnelMessage(3, JSON.stringify({ method }))
+  );
+  for (const chunk of together ? [Buffer.concat(messages)] : messages) phone.receive(chunk);
   await new Promise((resolve) => setTimeout(resolve, 20));
   slow.resolve();
   await vi.waitFor(() => expect(handled).toHaveLength(2));

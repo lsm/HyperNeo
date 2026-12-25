@@ -196,15 +196,15 @@ export function createRelayTunnel<T>(options: RelayTunnelHandlers<T>) {
       const reader = new TunnelReader(
         (type, bytes) => decideTunnelHeader(phase(), 'toDaemon', type, bytes),
         account,
-        async (type, body, bytes) => {
+        async (type, body, bytes, more) => {
           clearTimeout(partial);
           partial = undefined;
           const start = performance.now();
           if (type === 3) markWait(Math.round(previous.end - input[0].at), body);
           await dispatch(type, body);
           const end = performance.now();
-          const method =
-            input.length < 2 ? undefined : type === 3 ? methodOf(body) : `http ${type}`;
+          const queued = more || input.length > 1;
+          const method = !queued ? undefined : type === 3 ? methodOf(body) : `http ${type}`;
           previous = { method, ms: Math.round(end - start), end };
           account(-bytes);
         }

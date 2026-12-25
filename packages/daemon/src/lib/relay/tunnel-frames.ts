@@ -48,7 +48,8 @@ export class TunnelReader {
     private readonly dispatch: (
       type: TunnelType,
       body: string,
-      bytes: number
+      bytes: number,
+      more: boolean
     ) => void | Promise<void>
   ) {}
 
@@ -77,7 +78,7 @@ export class TunnelReader {
       const bytes = this.#body.length;
       const body = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(this.#body);
       this.#body = undefined;
-      await this.dispatch(this.#type, body, bytes);
+      await this.dispatch(this.#type, body, bytes, chunk.length > 0);
     }
   }
 }
