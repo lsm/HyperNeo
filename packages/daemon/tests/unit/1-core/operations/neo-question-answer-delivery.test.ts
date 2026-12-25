@@ -923,3 +923,52 @@ test.each([true, false])(
     }
   }
 );
+
+test('a saved answer is confirmed after five seconds while its delivery continues', async () => {
+  const f = await fixture();
+  vi.useFakeTimers();
+  try {
+    const steps: string[] = [];
+    let arrive = () => {};
+    const arrived = new Promise<void>((resolve) => {
+      arrive = resolve;
+    });
+    const operations = createNeoQuestionOperations(
+      f.store,
+      async () => {
+        steps.push('told');
+      },
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => {
+        await arrived;
+        steps.push('delivered');
+      }
+    );
+    const answer = operations.find((op) => op.name === 'neo.question.answer')!;
+    let receipt: unknown;
+    void answer
+      .execute(
+        { questionId: f.question.id, answer: ['Staging'] },
+        { source: 'rpc', principal: 'local' }
+      )
+      .then((result) => {
+        receipt = result;
+      });
+    await vi.advanceTimersByTimeAsync(4_900);
+    expect(receipt).toBeUndefined();
+    expect(f.store.getQuestion(f.question.id)?.answer).toEqual(['Staging']);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(receipt).toMatchObject({ ok: true, accepted: true, jobId: f.question.id });
+    expect(steps).toEqual(['told']);
+    arrive();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(steps).toEqual(['told', 'delivered']);
+  } finally {
+    vi.useRealTimers();
+    f.db.close();
+  }
+});
