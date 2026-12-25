@@ -57,6 +57,7 @@ const windowIdentity = { pid: args.pid, window_id: args.window_id };
 const row = { role: 'AXTextField', label: 'Message', value: draft };
 const snapshot = {
   window: windowTitle,
+  view: { origin: 'https://mail.example', path: '/inbox', fields: [''], values: [draft], section: [] },
   target: { role: row.role, label: row.label, at: [0, 0, 60, 20], scroll_path: [] },
   rows: [{ role: 'AXStaticText', label: recipient }, row],
 };
@@ -429,13 +430,15 @@ try {
     assert.equal(recordedEffect.length, 1);
     assert.equal(recordedEffect[0].callId, effects()[0].callId);
     const withdrawConsent = () => {
-      db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(JSON.stringify([{ ...appGrant(chrome), seen: 'active' }]), askId);
+      const seen = JSON.stringify([{ ...appGrant(chrome), seen: 'active' }]);
+      db.prepare('UPDATE neo_matters SET desktop_apps = ? WHERE id = ?').run(seen, askId);
+      db.prepare('UPDATE neo_todos SET desktop_apps = ? WHERE matter_id = ?').run(seen, askId);
     };
     const refusals = [
       ['recipient', 'context_changed', () => { currentRecipient = 'To: Different Recipient'; }],
       ['draft', 'context_changed', () => { currentDraft = 'Different message'; }],
       ['control', 'target_changed', () => { currentTarget = 'Different control'; }],
-      ['ambiguous', 'target_changed', () => { duplicateTarget = true; }],
+      ['ambiguous', 'context_changed', () => { duplicateTarget = true; }],
       ['partial', 'context_incomplete: node_budget', () => { truncated = true; }],
       ['older-driver', 'context_incomplete: unreadable walk_order', () => { olderDriver = true; }],
       ['bundle', 'app_not_in_todo_scope', () => { currentBundle = helper; }],
