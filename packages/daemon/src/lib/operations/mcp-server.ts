@@ -88,6 +88,11 @@ const RefusedCall = z.object({
   bundle_id: z.string(),
   commitment: z.object({ card: z.string().nullable() }).optional(),
 });
+const DesktopInvocation = z.looseObject({
+  tool: z.string(),
+  args: z.record(z.string(), z.unknown()),
+  effect: z.unknown().optional(),
+});
 type WorkerAsk = { kind: string; app: string; call: { tool: string; args: object } };
 
 function refusedAsk(
@@ -153,24 +158,15 @@ export function registerOperationMcpTools(
         }));
       }
     );
-  if (descriptionRole === 'desktop') {
-    let refused: WorkerAsk | undefined;
-    register(
-      'report',
-      'Send Neo a message about the assigned task: a result, question or blocker.',
-      DesktopReport.shape,
-      async (args) => {
-        const { kind, text, remaining, question, options } = DesktopReport.parse(args);
-        if (!question !== !options || (question && !asks(kind)))
-          return failure('Give question and options together, with kind question or blocked.');
-        return send((todoId) => ({
-          kind,
-          text,
-          ...(remaining ? { remaining: { todoId, items: remaining } } : {}),
-          ...(question ? { question: { todoId, title: question, options } } : {}),
-        }));
-      }
-    );
+  let refused: WorkerAsk | undefined;
+  const callDesktop = async (call: z.infer<typeof DesktopInvocation>) => {
+    const receipt = await invoke({ name: 'desktop.call', input: call });
+    const result = JSON.parse(receipt.content[0].text);
+    const ask = refusedAsk(call.tool, call.args, call.effect, result);
+    if (ask || (result?.dispatched && result.class !== 'observe')) refused = ask;
+    return receipt;
+  };
+  if (descriptionRole === 'desktop' || descriptionRole === 'worker')
     register(
       'ask_permission',
       'Ask the human to approve the input that was just refused with action_needs_card. HyperNeo runs that input once if they approve.',
@@ -198,6 +194,23 @@ export function registerOperationMcpTools(
         return receipt;
       }
     );
+  if (descriptionRole === 'desktop') {
+    register(
+      'report',
+      'Send Neo a message about the assigned task: a result, question or blocker.',
+      DesktopReport.shape,
+      async (args) => {
+        const { kind, text, remaining, question, options } = DesktopReport.parse(args);
+        if (!question !== !options || (question && !asks(kind)))
+          return failure('Give question and options together, with kind question or blocked.');
+        return send((todoId) => ({
+          kind,
+          text,
+          ...(remaining ? { remaining: { todoId, items: remaining } } : {}),
+          ...(question ? { question: { todoId, title: question, options } } : {}),
+        }));
+      }
+    );
     for (const { name, description, inputSchema } of desktopCatalog) {
       const schema = z.fromJSONSchema(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
@@ -208,12 +221,8 @@ export function registerOperationMcpTools(
         effect: DesktopEffect.optional(),
       };
       register(name, description, shape, async (input) => {
-        const { effect = 'continue', ...args } = input as Record<string, unknown>;
-        const receipt = await invoke({ name: 'desktop.call', input: { tool: name, args, effect } });
-        const outcome = JSON.parse(receipt.content[0].text);
-        const ask = refusedAsk(name, args, effect, outcome);
-        if (ask || (outcome?.dispatched && outcome.class !== 'observe')) refused = ask;
-        return receipt;
+        const { effect, ...args } = input as Record<string, unknown>;
+        return callDesktop({ tool: name, args, effect });
       });
     }
     const operations = resolveOperationRegistry(registry);
@@ -239,7 +248,13 @@ export function registerOperationMcpTools(
       ? `${discovery} ${NEO_PAIRED_DAEMON}`
       : `Invoke {name,input}. ${discovery} message.send acceptance means durable mailbox persistence, not an agent reply.`,
     OperationMcpInvocationSchema.shape,
-    invoke
+    descriptionRole === 'worker'
+      ? (args) => {
+          const call = OperationMcpInvocationSchema.parse(args);
+          const desktop = DesktopInvocation.safeParse(call.input).data;
+          return call.name === 'desktop.call' && desktop ? callDesktop(desktop) : invoke(call);
+        }
+      : invoke
   );
   if (descriptionRole === 'worker') {
     register(

@@ -196,7 +196,10 @@ describe('desktop worker messages', () => {
     element_token: 's00000001:2',
     ui_tree_revision: 3,
   };
-  const openWorker = (reply: Record<string, unknown> = {}) => {
+  const openWorker = (
+    reply: Record<string, unknown> = {},
+    role: 'desktop' | 'worker' = 'desktop'
+  ) => {
     const sent: Record<string, unknown>[] = [];
     const outcome = {
       ok: false,
@@ -238,7 +241,7 @@ describe('desktop worker messages', () => {
       ]),
       () => ({ sessionId: 'worker', role: 'direct_task_worker' }),
       undefined,
-      'desktop',
+      role,
       () => ({ to: 'neo:owner', todoId: 'todo' })
     );
     return { sent, tools, schemas, outcome };
@@ -282,6 +285,16 @@ describe('desktop worker messages', () => {
       },
     ]);
     expect(await ask()).toMatchObject({ isError: true });
+  });
+
+  test('a worker that calls the desktop through invoke asks the same way', async () => {
+    const { sent, tools } = openWorker({}, 'worker');
+    const input = { tool: 'click', args: target, effect: 'payment' };
+    await tools.get('invoke')!({ name: 'desktop.call', input });
+    expect(await tools.get('ask_permission')!({ summary: 'Pay' })).not.toHaveProperty('isError');
+    expect(sent[0]).toMatchObject({
+      question: { action: { kind: 'payment', call: { tool: 'click', args: target } } },
+    });
   });
 
   test('a later input that went through leaves nothing to approve', async () => {

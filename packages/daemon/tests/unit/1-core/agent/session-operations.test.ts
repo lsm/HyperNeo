@@ -146,6 +146,7 @@ describe('session operation MCP attachment', () => {
     await db.createSession(record);
     const session = await restore(record.id);
     expect(residentToolNames(await session.getOperationMcpServer()).sort()).toEqual([
+      'ask_permission',
       'invoke',
       'operations_describe',
       'operations_list',
