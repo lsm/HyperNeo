@@ -8,7 +8,6 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { NeoRepository } from '../../../packages/daemon/src/storage/repositories/neo-repository.ts';
-import { NeoAskTodoRepository } from '../../../packages/daemon/src/storage/repositories/neo-ask-todo-repository.ts';
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -35,9 +34,9 @@ else if (args[0] === '--bg') {
   mkdirSync(${JSON.stringify(transcripts)}, { recursive: true });
   const timestamp = new Date().toISOString();
   writeFileSync(${JSON.stringify(join(transcripts, `${session}.jsonl`))}, [
-    { type: 'user', uuid: 'first', timestamp, message: { content: args.at(-1) } },
-    { type: 'assistant', uuid: 'reply', timestamp, message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Synthetic final reply.' }] } },
-  ].map((row) => JSON.stringify(row) + '\\\\n').join(''));
+    { type: 'user', uuid: 'first', timestamp, cwd: process.cwd(), message: { content: args.at(-1) } },
+    { type: 'assistant', uuid: 'reply', timestamp, cwd: process.cwd(), message: { stop_reason: 'end_turn', content: [{ type: 'text', text: 'Synthetic final reply.' }] } },
+  ].map((row) => JSON.stringify(row) + '\\n').join(''));
   writeFileSync(started, '');
   console.log('backgrounded · ea644d62 · task');
 } else if (args[0] === 'agents') {
@@ -70,7 +69,7 @@ try {
   const input = crypto.randomUUID();
   await new Promise<void>((resolve, reject) => {
     ws!.onmessage = (event) => { const m = JSON.parse(String(event.data)); if (m.requestId === input) m.error ? reject(new Error(JSON.stringify(m.error))) : resolve(); };
-    ws!.send(JSON.stringify({ id: input, type: 'REQ', method: 'operation.invoke', data: { name: 'neo.message.send', input: { sessionId: root, requestId: input, content: 'Look into it' } }, sessionId: 'global', timestamp: new Date().toISOString(), version: '1.0.0' }));
+    ws!.send(JSON.stringify({ id: input, type: 'REQ', method: 'operation.invoke', data: { name: 'neo.message.send', input: { sessionId: root, requestId: input, content: `Look into it in ${workspace}` } }, sessionId: 'global', timestamp: new Date().toISOString(), version: '1.0.0' }));
   });
   const db = app.db.getDatabase();
   const rows = db.prepare('SELECT id FROM sdk_messages WHERE session_id=? AND sdk_uuid=?').all(root, input) as { id: string }[];
@@ -84,14 +83,17 @@ try {
   assert(!reply.isError, text);
   evidence.added = JSON.parse(text);
   const id = (evidence.added as { todo: { id: string } }).todo.id;
-  const store = new NeoAskTodoRepository(db);
-  for (let poll = 0; poll < 90 && store.getTodo(id)?.state !== 'done'; poll++) await Bun.sleep(1000);
-  const todo = store.getTodo(id);
-  evidence.todo = todo;
-  evidence.session = db.prepare('SELECT ref, sent_receipt, live_status FROM neo_todo_sessions WHERE todo_id=?').get(id);
-  assert.equal(todo?.state, 'done', JSON.stringify(evidence));
-  assert.match(todo.report ?? '', /Synthetic final reply\./);
-  console.log('PASS: a claude --bg worker that finished with a reply closes its worker_response todo');
+  const read = () =>
+    db.prepare('SELECT t.state, t.remaining_json, s.sent_receipt, s.live_status FROM neo_todos t JOIN neo_todo_sessions s ON s.todo_id=t.id WHERE t.id=?').get(id) as { state: string; remaining_json: string | null } | null;
+  for (let poll = 0; poll < 90 && !read()?.remaining_json; poll++) await Bun.sleep(1000);
+  const after = read();
+  evidence.after = after;
+  assert.equal(
+    after?.remaining_json && JSON.parse(after.remaining_json).asked?.doer,
+    `claude-code:${session}`,
+    JSON.stringify(evidence)
+  );
+  console.log('PASS: the daemon accepted the reply of a claude --bg worker and asked it what remains');
 } finally {
   ws?.close();
   await app.cleanup();
