@@ -38,7 +38,7 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
-[[ "$url" == "https://github.com/lsm/cua/releases/download/hyperneo-cua-driver-v0.84.1-6/sprint-0.1.12-cua-0.84.1-darwin-universal.tar.gz" ]]
+[[ "$url" == "https://github.com/lsm/cua/releases/download/hyperneo-cua-driver-v0.84.1-7/sprint-0.1.13-cua-0.84.1-darwin-universal.tar.gz" ]]
 printf 'invalid download' > "$output"
 CURL
 chmod +x "$fixture/build/curl"
