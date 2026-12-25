@@ -26,6 +26,14 @@ import {
 } from './worker-sandbox.ts';
 
 const WorkSettings = z.object({ env: z.record(z.string(), z.unknown()).optional() }).loose();
+const AllowRules = z
+  .object({
+    permissions: z
+      .object({ allow: z.array(z.string()).optional() })
+      .loose()
+      .optional(),
+  })
+  .loose();
 const Marker = z.object({ roots: z.array(z.string().refine(isAbsolute)).min(1) });
 
 type SettingsTracking = 'tracked' | 'untracked' | 'unverified';
@@ -293,6 +301,34 @@ async function readClaudeWorkSettings(directory: string) {
     gitCwd: directoryEntry ? dirname(path) : directory,
     existing: WorkSettings.parse(entry ? JSON.parse(await readFile(path, 'utf8')) : {}),
   };
+}
+
+export async function allowClaudeWorktreeEdits(repo: string, worktree: string) {
+  await mkdir(join(repo, '.claude'), { recursive: true });
+  const { path } = await readClaudeWorkSettings(repo);
+  await queueSettingsWrite(path, async () => {
+    const current = await readClaudeWorkSettings(repo);
+    if (current.path !== path) throw new Error('Claude settings target changed before writing');
+    if ((await settingsTracking(path, current.gitCwd)) !== 'untracked') return;
+    const { permissions = {} } = AllowRules.parse(current.existing);
+    const workers = join(repo, '.claude/worktrees/neo-');
+    const prefix = editRule(workers).slice(0, -1);
+    const listed = await Promise.all(
+      (permissions.allow ?? []).map(async (rule) => {
+        if (!rule.startsWith(prefix) || !rule.endsWith('/**)')) return rule;
+        return stat(`${workers}${rule.slice(prefix.length, -4)}`).then(
+          () => rule,
+          () => null
+        );
+      })
+    );
+    const kept = listed.filter((rule) => rule !== null);
+    await excludeWorkerConfig(repo, '/.claude/settings.local.json');
+    await writeAtomic(path, {
+      ...current.existing,
+      permissions: { ...permissions, allow: [...new Set([...kept, editRule(worktree, true)])] },
+    });
+  });
 }
 
 export async function prepareClaudeWorkEnvironment(directory: string) {

@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
   installClaudeNativeWrites,
+  allowClaudeWorktreeEdits,
   prepareClaudeWorkEnvironment,
   readClaudeWorkerSandbox,
 } from '../../../../src/lib/drivers/claude-native-writes.ts';
@@ -127,6 +128,27 @@ test('unsandboxed worker refresh clears a legacy evidence hint while preserving 
   expect(settings().env).not.toHaveProperty('HYPERNEO_EVIDENCE');
   expect(settings().env.CUSTOM_WORKER_VALUE).toBe('retain');
   expect(settings().customSetting).toBe(true);
+});
+
+test('a new worktree may be edited without approval and removed ones are forgotten', async () => {
+  const worktrees = join(root, '.claude/worktrees');
+  const [first, second] = ['neo-first', 'neo-second'].map((name) => join(worktrees, name));
+  mkdirSync(join(root, '.git/info'), { recursive: true });
+  mkdirSync(first, { recursive: true });
+  writeFileSync(
+    join(root, '.claude/settings.local.json'),
+    JSON.stringify({ permissions: { allow: ['Bash(ls)'], deny: ['Read(./secret)'] } })
+  );
+  await allowClaudeWorktreeEdits(root, first);
+  expect(settings().permissions.allow).toEqual(['Bash(ls)', `Edit(/${first}/**)`]);
+  rmSync(first, { recursive: true });
+  mkdirSync(second);
+  await allowClaudeWorktreeEdits(root, second);
+  expect(settings().permissions.allow).toEqual(['Bash(ls)', `Edit(/${second}/**)`]);
+  expect(settings().permissions.deny).toEqual(['Read(./secret)']);
+  expect(readFileSync(join(root, '.git/info/exclude'), 'utf8')).toContain(
+    '/.claude/settings.local.json'
+  );
 });
 
 test('an unreadable Git index preserves settings and blocks policy installation', async () => {
