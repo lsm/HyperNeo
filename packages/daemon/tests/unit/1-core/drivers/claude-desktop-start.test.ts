@@ -300,6 +300,10 @@ describe('claude-desktop start', () => {
     expect(await adapter({ desktop: 'never' }).start!(request, user)).toMatchObject({
       ok: false,
       reason: 'not_delivered',
+      prepared: {
+        ref: { adapter: 'claude-desktop', id: 'local_u1' },
+        execution: { directory: place.folder },
+      },
     });
     expect(spawned.every((args) => !args.includes(request.message))).toBe(true);
     expect(handoffs).toBe(1);

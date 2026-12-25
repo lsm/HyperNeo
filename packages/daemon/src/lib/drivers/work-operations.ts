@@ -67,6 +67,7 @@ import {
   workResultSchema,
   type Rejected,
   type Result,
+  type WorkStarted,
   type WorkSummary,
   type WorkAdapter,
   type StartRequest,
@@ -933,6 +934,31 @@ function admitStartWorkspace(
   return { value: route };
 }
 
+const recordStart = (superpipe({})('work.start.record') as PipelineAPI)
+  .input(['result', 'record', 'markUnusable'])
+  .pipe(
+    (result: Result<WorkStarted>) => {
+      const started = result.ok ? result.value : result.prepared;
+      return started ? { value: started } : { reason: undefined };
+    },
+    'result',
+    'result:started'
+  )
+  .pipe('record', ['started', 'result'])
+  .pipe(
+    (
+      started: WorkStarted,
+      result: Result<WorkStarted>,
+      markUnusable: WorkVerbDeps['markUnusable']
+    ) => (result.ok ? undefined : markUnusable?.(started.ref, result.reason)),
+    ['started', 'result', 'markUnusable']
+  )
+  .endAsync() as (
+  result: Result<WorkStarted>,
+  record: (started: WorkStarted, result: Result<WorkStarted>) => void | Promise<void>,
+  markUnusable: WorkVerbDeps['markUnusable']
+) => Promise<void>;
+
 export async function startWork(
   route: Route<'start'>,
   input: StartInput,
@@ -955,28 +981,32 @@ export async function startWork(
           }
         : input;
     const result = await route.local(request, { from, caller });
-    if (result.ok)
-      await deps.recordStarted?.(result.value.ref, result.value.execution?.directory, {
-        startedBy: from,
-        todoId: input.todoId,
-        machine: result.value.execution?.machine ?? result.value.place.machine,
-        folder: result.value.execution?.directory ?? result.value.place.folder,
-        checkout: result.value.checkout,
-        harness: result.value.ref.adapter,
-        ...(route.identity?.configurable === false
-          ? {
-              provider: input.provider ?? route.identity.fixedProvider ?? result.value.provider,
-              model: input.model ?? result.value.model,
-              effort: input.effort ?? result.value.effort,
-            }
-          : {
-              provider: result.value.provider,
-              model: result.value.model,
-              effort: result.value.effort,
-            }),
-        preparation: input.preparation,
-        ...(ownedTodoId(input, caller, deps) ? { role: input.role ?? 'do' } : {}),
-      });
+    await recordStart(
+      result,
+      (started, { ok }) =>
+        deps.recordStarted?.(started.ref, started.execution?.directory, {
+          startedBy: from,
+          todoId: input.todoId,
+          machine: started.execution?.machine ?? started.place.machine,
+          folder: started.execution?.directory ?? started.place.folder,
+          checkout: started.checkout,
+          harness: started.ref.adapter,
+          ...(route.identity?.configurable === false
+            ? {
+                provider: input.provider ?? route.identity.fixedProvider ?? started.provider,
+                model: input.model ?? started.model,
+                effort: input.effort ?? started.effort,
+              }
+            : {
+                provider: started.provider,
+                model: started.model,
+                effort: started.effort,
+              }),
+          preparation: input.preparation,
+          ...(ok && ownedTodoId(input, caller, deps) ? { role: input.role ?? 'do' } : {}),
+        }),
+      deps.markUnusable
+    );
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;

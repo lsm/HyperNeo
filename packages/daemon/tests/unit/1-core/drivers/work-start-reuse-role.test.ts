@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { describe, expect, spyOn, test } from 'bun:test';
 import {
   createWorkVerbOperations,
   StartWorkInputSchema,
@@ -11,6 +11,7 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
+  markWorkUnusable,
   readReusableWorkers,
   readTodoRoles,
   readWorkerPreparations,
@@ -120,6 +121,7 @@ function setup(
         shares,
         perRoundFields: ['head'],
       }),
+      markUnusable: (ref, reason) => markWorkUnusable(db, ref, reason),
       claimWorker: async (ref, todoId, role, model, effort, shareWith) =>
         sessions.claimWorker(ref, todoId ?? null, role, model, effort, shareWith),
       unclaimWorker: async (todoId, ref, role) => sessions.unclaimWorker(todoId, ref, role),
@@ -156,7 +158,7 @@ function setup(
     return result.value.ref.id;
   };
   const finish = (id: string) => store.updateTodo(store.getTodo(id)!, { state: 'done' }, 3);
-  return { sessions, todo, finish, idle, sent, start, db, busy };
+  return { sessions, todo, finish, idle, sent, start, db, busy, adapter, registry };
 }
 
 describe('work.start reuses only sessions the daemon started', () => {
@@ -168,6 +170,54 @@ describe('work.start reuses only sessions the daemon started', () => {
 
     expect(await h.start('build')).toBe('fresh-1');
     expect(h.sent).toEqual([]);
+  });
+
+  test('a session prepared by a failed start is released with its todo and never reused', async () => {
+    const h = setup();
+    h.todo('build', 'todo');
+    const prepared = {
+      ref: { adapter: 'claude-desktop', id: 'orphan' },
+      title: 'repo',
+      place,
+      status: 'queued' as const,
+      lastActivityAt: 1,
+    };
+    spyOn(h.adapter, 'start').mockResolvedValueOnce({
+      ok: false,
+      reason: 'not_delivered',
+      detail: 'Desktop did not register it.',
+      prepared,
+    });
+    const failed = await invokeOperation(
+      h.registry,
+      'work.start',
+      {
+        adapter: 'claude-desktop',
+        place,
+        title: 'repo',
+        message: 'Build it.',
+        todoId: 'build',
+        provider: 'anthropic',
+        model: 'claude-opus-5-5',
+        effort: 'medium',
+      },
+      { source: 'mcp', sessionId: 'neo', role: 'neo' }
+    );
+    expect(failed).toMatchObject({
+      kind: 'completed',
+      value: { ok: false, reason: 'not_delivered' },
+    });
+    expect((failed as { value: object }).value).not.toHaveProperty('prepared');
+    h.idle.push('orphan');
+
+    const worker = await h.start('build');
+    expect(worker).toBe('fresh-1');
+    expect(readTodoRoles(h.db, 'build').map(({ id }) => id)).toEqual([worker]);
+    h.sessions.bind('build', { adapter: 'claude-desktop', id: worker }, 1);
+    h.sessions.recordRef('build', { adapter: 'claude-desktop', id: worker });
+    expect(h.sessions.finishedWorkers(0)).toEqual([]);
+    h.finish('build');
+    expect(h.sessions.finishedWorkers(0).map(({ ref }) => ref.id)).toContain('orphan');
   });
 
   test('starts fresh when the free worker cannot compact', async () => {
