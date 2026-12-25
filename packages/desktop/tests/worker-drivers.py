@@ -3109,6 +3109,29 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(len(sent), 1, sent)
         print('secure_refused=3 missing_refused=3 sent=1')
 
+    def test_setting_a_value_is_refused_for_a_secure_or_missing_field(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='set_value', arguments=target)
+        (self.work / 'form.json').write_text(json.dumps({
+            's00000001:1': {'walk_order': 1, 'role': 'AXTextField', 'label': 'Name'},
+            's00000001:2': {'walk_order': 2, 'role': 'AXTextField', 'subrole': 'AXSecureTextField'},
+            's00000001:3': {'walk_order': 3, 'role': 'AXSecureTextField'}}))
+
+        def send(row, **params):
+            given = dict(target, element_token=f's00000001:{row}', value='synthetic')
+            return self.dispatch('set_value', given, workDir=str(self.work), **params)['result']
+
+        replies = [send(2), send(3), send(2, approvedCard='test-approval'), send(9), send(1)]
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual([(reply['reason'], reply['dispatched']) for reply in replies], [
+            ('secure_field', False), ('secure_field', False), ('secure_field', False),
+            ('target_unverified', False), (None, True)])
+        sent = [json.loads(line.split(' ', 2)[2]) for log in self.work.glob('log-*')
+                for line in log.read_text().splitlines() if line.startswith('call set_value ')]
+        self.assertEqual([call['element_token'] for call in sent], ['s00000001:1'])
+        print('secure_refused=3 missing_refused=1 sent=1')
+
     def test_a_click_presses_only_the_control_that_was_judged(self):
         pid = finder()
         window = owned_window(pid)
