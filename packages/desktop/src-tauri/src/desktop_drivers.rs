@@ -1358,7 +1358,7 @@ impl Drivers {
                     let rows = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
                         .and_then(|id| active.shown.get(&id).cloned()).unwrap_or_default();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
-                    let secured = matches!(tool, "set_value" | "type_text") || self.listed(tool);
+                    let secured = matches!(tool, "set_value" | "type_text" | "press_key") || self.listed(tool);
                     // This read can move the window's revision, so it comes before the revision is settled.
                     if let Some(args) = arguments.as_ref().filter(|_| secured) {
                         let by = deadline.min(Instant::now() + limit);
@@ -1375,7 +1375,7 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if let Some(args) = arguments.as_ref().filter(|_| !secured && request.approved_card.is_none()) {
+                    if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
                         let by = deadline.min(Instant::now() + limit);
                         if let Err(reason) = action_guard::in_view(&mut active.channel, tool, args, by).await {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
@@ -1521,7 +1521,7 @@ impl Drivers {
                                 if let Some(judged) = action_guard::commitment(&mut active.channel, tool, arguments, effect, frame, false, by).await? {
                                     commitment::admit(&judged, request.card_kind)?;
                                 }
-                                if tool == "type_text" {
+                                if matches!(tool, "type_text" | "press_key") {
                                     action_guard::no_secure_field(&mut active.channel, tool, arguments, by).await?;
                                 }
                                 if request.approved_card.is_some()
