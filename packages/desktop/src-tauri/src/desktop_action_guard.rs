@@ -20,9 +20,10 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const HIDDEN: &str = "target_not_visible";
-/// How many nodes the one read that checks a listed input may walk. A cut read proves nothing about
-/// secure fields, so it walks further than the other reads.
+/// How many nodes, and for how long, the one read that checks several tokens may walk. A cut read
+/// proves nothing about secure fields, and the driver cuts a read after one second unless told.
 const WHOLE_WINDOW: u64 = 10_000;
+const WHOLE_WINDOW_MS: u64 = 3_000;
 const PAYMENT_CHANGED: &str = "payment_changed";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -709,6 +710,7 @@ pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Va
         let mut lookup = lookup(args, token);
         if whole {
             lookup["max_elements"] = json!(WHOLE_WINDOW);
+            lookup["timeout_ms"] = json!(WHOLE_WINDOW_MS);
         }
         let body = read(channel, lookup, by).await?;
         if whole && clear(&body, args, shown, &found) {
