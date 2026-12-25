@@ -234,7 +234,8 @@ with channel.makefile('rb') as stream:
             found = rows.get(locate.get('element_token'), {}) if locate.get('session') == reader else {}
             structured = {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'snapshot_id': 's00000001',
                           'observations': [], 'truncated': os.path.exists(form + '.cut'),
-                          'elements': [dict(row, element_token=token) for token, row in rows.items()],
+                          'elements': [dict(row, element_token=token, element_index=int(token.partition(':')[2]))
+                                       for token, row in rows.items()],
                           'located': found.get('walk_order')}
             result = {'structuredContent': structured}
         if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
@@ -3300,6 +3301,9 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(reads_to_send(rows), (None, True, 1))
         unshown = rows[:1] + [{'element_token': 's00000002:1', 'value': 'a'}]
         self.assertEqual(reads_to_send(unshown), ('target_unverified', False, 2))
+        missing = {'element_token': 's00000001:999', 'value': 'a'}
+        self.assertEqual(reads_to_send([missing] + rows[:1]), ('target_unverified', False, 1))
+        self.assertEqual(reads_to_send(rows[:1] + [missing]), ('target_unverified', False, 2))
         (self.work / 'form.json.cut').touch()
         self.assertEqual(reads_to_send(rows), (None, True, 20))
         looks = [json.loads(line.split(' ', 2)[2])
@@ -3307,7 +3311,7 @@ if CommandLine.arguments.count == 2 {
                  if line.startswith('call get_window_state ') and 'locate' in line]
         self.assertEqual([(look['max_elements'], look.get('timeout_ms')) for look in looks[-20:]],
                          [(10000, 3000)] + [(600, None)] * 19)
-        print('shown_fields=1_read unshown=refused truncated_read=20_reads later_reads_capped=600')
+        print('shown_fields=1_read unshown=refused missing_row=refused truncated_read=20_reads later_reads_capped=600')
 
     def test_an_input_that_names_no_session_is_checked_in_the_session_that_read_the_window(self):
         send = self.form_window([{}, {'subrole': 'AXSecureTextField'}])
