@@ -1358,9 +1358,16 @@ impl Drivers {
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
+                    if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, args, by).await {
+                        let checked = if self.listed(tool) {
+                            action_guard::no_secure_field(&mut active.channel, args, by).await
+                        } else if request.approved_card.is_none() {
+                            action_guard::in_view(&mut active.channel, tool, args, by).await
+                        } else {
+                            Ok(())
+                        };
+                        if let Err(reason) = checked {
                             acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
                                 || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1997,10 +2004,14 @@ impl Drivers {
         }
     }
 
-    /// A tool only the bundled driver lists goes through the same checks as setting a value.
+    /// Whether only the bundled driver lists the tool.
+    fn listed(&self, tool: &str) -> bool {
+        target::class(tool).is_none() && self.tools.iter().any(|entry| entry["name"] == tool)
+    }
+
+    /// A listed tool needs the same target as setting a value.
     fn resolve(&self, tool: &str, arguments: &Value, instance: Option<&Value>) -> Value {
-        let listed = target::class(tool).is_none() && self.tools.iter().any(|entry| entry["name"] == tool);
-        target::resolve(if listed { "set_value" } else { tool }, arguments, instance)
+        target::resolve(if self.listed(tool) { "set_value" } else { tool }, arguments, instance)
     }
 
     async fn start_driver(

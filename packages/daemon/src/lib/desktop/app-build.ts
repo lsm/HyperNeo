@@ -1,12 +1,28 @@
 import { z } from 'zod';
 import { ask } from './target-broker.ts';
+import { DESKTOP_MCP_SERVER_NAME, DESKTOP_WORKER_TOOLS } from './worker-profile.ts';
 
+const convertible = (schema: object) => {
+  try {
+    return z.fromJSONSchema(schema as z.core.JSONSchema.JSONSchema) instanceof z.ZodObject;
+  } catch {
+    return false;
+  }
+};
 const DriverTool = z.object({
-  name: z.string().regex(/^[a-z][a-z0-9_]*$/),
+  name: z
+    .string()
+    .regex(/^[a-z][a-z0-9_]*$/)
+    .refine((name) => !DESKTOP_WORKER_TOOLS.includes(`mcp__${DESKTOP_MCP_SERVER_NAME}__${name}`)),
   description: z.string(),
-  inputSchema: z.looseObject({ type: z.literal('object') }),
+  inputSchema: z.looseObject({ type: z.literal('object') }).refine(convertible),
 });
 export type DesktopDriverTool = z.infer<typeof DriverTool>;
+
+const usable = (entries: unknown[]) => {
+  const tools = entries.flatMap((entry) => DriverTool.safeParse(entry).data ?? []);
+  return [...new Map(tools.map((tool) => [tool.name, tool])).values()];
+};
 
 const Reply = z.object({
   ok: z.literal(true),
@@ -15,7 +31,7 @@ const Reply = z.object({
     commit: z.string().regex(/^[0-9a-f]{40}$/),
     driverVersion: z.string().optional(),
     features: z.array(z.string()).default([]),
-    driverTools: z.array(DriverTool).optional(),
+    driverTools: z.array(z.unknown()).transform(usable).optional(),
   }),
 });
 export type DesktopAppBuild = {
