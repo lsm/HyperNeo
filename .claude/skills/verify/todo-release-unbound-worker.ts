@@ -22,7 +22,7 @@ try {
   assert.notEqual(app.server.port, 8399);
   const now = new Date().toISOString();
   const old = Date.now() - 30 * 24 * 60 * 60_000;
-  const workers = { unbound: crypto.randomUUID(), live: crypto.randomUUID() };
+  const workers = { unbound: crypto.randomUUID(), refused: crypto.randomUUID(), live: crypto.randomUUID() };
   for (const id of Object.values(workers)) await app.db.createSession({ id, title: 'Unbound release proof', workspacePath: run,
     createdAt: now, lastActiveAt: now, status: 'active', config: { model: 'claude-sonnet-4-5-20250929', maxTokens: 8192, temperature: 1 },
     metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
@@ -34,7 +34,7 @@ try {
     { title: `Finished ${key}`, doneWhen: 'Done', instruction: null, named: null, check: null }, old),
     { state: 'done', finishedAt: old }, old);
   for (const [key, id] of Object.entries(workers)) {
-    recordWorkerStarted(raw, { adapter: 'hyperneo', id }, { startedBy: 'neo', todoId: `todo-${key}`, machine: 'synthetic', harness: 'hyperneo' });
+    recordWorkerStarted(raw, { adapter: 'hyperneo', id }, { startedBy: 'neo', todoId: `todo-${key}`, machine: 'synthetic', harness: 'hyperneo', released: key === 'refused' });
     finished(key);
   }
   const live = todos.addTodo('todo-follow-up', ask.id, { title: 'Follow up', doneWhen: 'Done', instruction: null, named: null, check: null }, old);
@@ -45,11 +45,13 @@ try {
   raw.prepare("UPDATE job_queue SET run_at = ? WHERE queue = 'neo.work.driver.refresh' AND status = 'pending'").run(Date.now());
   const status = async (id: string) => (await app.db.getSession(id))?.status;
   const deadline = Date.now() + 60_000;
-  while ((await status(workers.unbound)) !== 'archived' && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
+  while (((await status(workers.unbound)) !== 'archived' || (await status(workers.refused)) !== 'archived') && Date.now() < deadline) await new Promise((done) => setTimeout(done, 500));
   evidence.unboundStatus = await status(workers.unbound);
+  evidence.refusedStatus = await status(workers.refused);
   evidence.liveStatus = await status(workers.live);
   evidence.releasedFacts = raw.prepare("SELECT todo_id FROM pack_facts WHERE pack = 'core' AND key LIKE 'released%' ORDER BY todo_id").all();
   assert.equal(evidence.unboundStatus, 'archived', 'a finished todo with no session binding still archives its worker');
+  assert.equal(evidence.refusedStatus, 'archived', 'a session left by a refused start is archived with its todo');
   assert.equal(evidence.liveStatus, 'active', 'a worker a live todo is bound to stays open');
   console.log('PASS: the daemon refresh archived the worker of a finished todo that has no session binding and kept the worker a live todo is bound to.');
 } finally {

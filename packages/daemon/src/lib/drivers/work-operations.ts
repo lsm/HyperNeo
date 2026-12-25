@@ -221,6 +221,7 @@ export interface WorkVerbDeps {
       model?: string;
       effort?: string;
       preparation?: unknown;
+      released?: boolean;
       role?: string;
     }
   ) => void | Promise<void>;
@@ -934,29 +935,56 @@ function admitStartWorkspace(
   return { value: route };
 }
 
+function startedFacts(
+  started: WorkStarted,
+  { ok }: Result<WorkStarted>,
+  { identity }: Route<'start'>,
+  input: StartInput,
+  startedBy: string,
+  owned: boolean
+) {
+  const chosen = identity?.configurable === false ? input : undefined;
+  return {
+    startedBy,
+    todoId: input.todoId,
+    machine: started.execution?.machine ?? started.place.machine,
+    folder: started.execution?.directory ?? started.place.folder,
+    checkout: started.checkout,
+    harness: started.ref.adapter,
+    provider: (chosen && (chosen.provider ?? identity?.fixedProvider)) ?? started.provider,
+    model: chosen?.model ?? started.model,
+    effort: chosen?.effort ?? started.effort,
+    preparation: input.preparation,
+    ...(ok ? owned && { role: input.role ?? 'do' } : { released: true }),
+  };
+}
+
 const recordStart = (superpipe({})('work.start.record') as PipelineAPI)
-  .input(['result', 'record', 'markUnusable'])
+  .input(['result', 'route', 'input', 'from', 'owned', 'record'])
   .pipe(
-    (result: Result<WorkStarted>) => {
+    (result: Result<WorkStarted>, record: WorkVerbDeps['recordStarted']) => {
       const started = result.ok ? result.value : result.prepared;
-      return started ? { value: started } : { reason: undefined };
+      return started && record ? { value: started } : { reason: undefined };
     },
-    'result',
+    ['result', 'record'],
     'result:started'
   )
-  .pipe('record', ['started', 'result'])
+  .pipe(startedFacts, ['started', 'result', 'route', 'input', 'from', 'owned'], 'facts')
   .pipe(
     (
-      started: WorkStarted,
-      result: Result<WorkStarted>,
-      markUnusable: WorkVerbDeps['markUnusable']
-    ) => (result.ok ? undefined : markUnusable?.(started.ref, result.reason)),
-    ['started', 'result', 'markUnusable']
+      { ref, execution }: WorkStarted,
+      facts: ReturnType<typeof startedFacts>,
+      record: NonNullable<WorkVerbDeps['recordStarted']>
+    ) => record(ref, execution?.directory, facts),
+    ['started', 'facts', 'record']
   )
   .endAsync() as (
   result: Result<WorkStarted>,
-  record: (started: WorkStarted, result: Result<WorkStarted>) => void | Promise<void>,
-  markUnusable: WorkVerbDeps['markUnusable']
+  route: Route<'start'>,
+  input: StartInput,
+  from: string,
+  owned: boolean,
+  record: WorkVerbDeps['recordStarted']
 ) => Promise<void>;
 
 export async function startWork(
@@ -981,32 +1009,8 @@ export async function startWork(
           }
         : input;
     const result = await route.local(request, { from, caller });
-    await recordStart(
-      result,
-      (started, { ok }) =>
-        deps.recordStarted?.(started.ref, started.execution?.directory, {
-          startedBy: from,
-          todoId: input.todoId,
-          machine: started.execution?.machine ?? started.place.machine,
-          folder: started.execution?.directory ?? started.place.folder,
-          checkout: started.checkout,
-          harness: started.ref.adapter,
-          ...(route.identity?.configurable === false
-            ? {
-                provider: input.provider ?? route.identity.fixedProvider ?? started.provider,
-                model: input.model ?? started.model,
-                effort: input.effort ?? started.effort,
-              }
-            : {
-                provider: started.provider,
-                model: started.model,
-                effort: started.effort,
-              }),
-          preparation: input.preparation,
-          ...(ok && ownedTodoId(input, caller, deps) ? { role: input.role ?? 'do' } : {}),
-        }),
-      deps.markUnusable
-    );
+    const owned = !!ownedTodoId(input, caller, deps);
+    await recordStart(result, route, input, from, owned, deps.recordStarted);
     return result;
   }
   const { daemon: _daemon, ...place } = input.place;

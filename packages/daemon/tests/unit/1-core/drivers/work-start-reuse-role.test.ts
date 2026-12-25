@@ -11,7 +11,6 @@ import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/n
 import { createTables, runMigrations } from '../../../../src/storage/schema/index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
-  markWorkUnusable,
   readReusableWorkers,
   readTodoRoles,
   readWorkerPreparations,
@@ -121,7 +120,6 @@ function setup(
         shares,
         perRoundFields: ['head'],
       }),
-      markUnusable: (ref, reason) => markWorkUnusable(db, ref, reason),
       claimWorker: async (ref, todoId, role, model, effort, shareWith) =>
         sessions.claimWorker(ref, todoId ?? null, role, model, effort, shareWith),
       unclaimWorker: async (todoId, ref, role) => sessions.unclaimWorker(todoId, ref, role),
@@ -209,6 +207,7 @@ describe('work.start reuses only sessions the daemon started', () => {
     });
     expect((failed as { value: object }).value).not.toHaveProperty('prepared');
     h.idle.push('orphan');
+    expect(readReusableWorkers(h.db, 'claude-desktop').has('orphan')).toBe(false);
 
     const worker = await h.start('build');
     expect(worker).toBe('fresh-1');
