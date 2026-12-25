@@ -113,6 +113,44 @@ describe('the one-day cards', () => {
     for (const due of planNeoStuckCards([entry], turns.cards([entry])).open)
       turns.escalate(due, 20);
   };
+  test.each([
+    { name: 'the one-day card', open: 'daemon' },
+    { name: "Neo's own card", open: 'neo' },
+  ])('$name for a worker waiting on the human opens its session', async ({ open: by }) => {
+    await db.createSession(createTestSession('worker'));
+    blockOnHuman(5);
+    if (by === 'daemon') {
+      const gateway = gatewayFor(db.getDatabase());
+      const turns = neoTurnEffects(
+        service.todos,
+        gateway.run.bind(gateway),
+        { posted: () => false, post: async () => true },
+        service.todoSessions,
+        (todoId) => service.waitingSource(todoId)
+      );
+      await turns.escalate({ ...stuck, reason: 'idle_worker' }, 20);
+    } else {
+      const result = await invokeOperation(
+        createOperationRegistry(createNeoOperations(service)),
+        'neo.question.ask',
+        {
+          askId: 'ask',
+          todoId: 'step',
+          kind: 'choice',
+          text: 'Sign in to the registry in the session',
+          options: ['Signed in, continue'],
+          retireWhen: { pack: 'core', kind: 'evidence', params: { path: '/never' } },
+        },
+        { source: 'mcp', role: 'neo', sessionId: ROOT }
+      );
+      expect(result).toMatchObject({ kind: 'completed', value: { ok: true } });
+    }
+
+    expect(cards(stuck)).toMatchObject([
+      { sourceSession: { adapter: 'hyperneo', id: 'worker', link: '/session/worker' } },
+    ]);
+  });
+
   const cards = (entry: NeoTurnEntry): NeoQuestion[] => {
     if (entry.reason !== 'message_unanswered') return service.todos.listQuestions('ask');
     const card = service.todos.getQuestion(MESSAGE_CARD);

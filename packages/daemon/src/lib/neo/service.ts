@@ -190,6 +190,7 @@ import {
 import { NEO_ATTENTION_KINDS } from './attention/decide.ts';
 import { createNeoAttentionSweep, neoStepOwners, readNeoSteps } from './attention/sweep.ts';
 import { neoTurnEffects } from './attention/turn-beat.ts';
+import { neoWorkerAwaitsHuman } from './worker-blocker.ts';
 import { createNeoAttentionClone } from './attention/clone.ts';
 import { createNeoGoalRounds } from './attention/goal-round.ts';
 import type { CreateSessionParams } from '../session/session-lifecycle.ts';
@@ -615,7 +616,8 @@ export class NeoService {
             return true;
           },
         },
-        this.todoSessions
+        this.todoSessions,
+        (todoId) => this.waitingSource(todoId)
       ),
       messages: (now) => this.waitingMessages(now),
       session: () => this.defaultSessionIdAsync(),
@@ -1059,6 +1061,13 @@ export class NeoService {
 
   async readQuestionSource(ref: WorkRef): Promise<NeoQuestionSource | null> {
     return (await this.resolveSessionSource(ref)).source;
+  }
+
+  waitingSource(todoId: string): Promise<NeoQuestionSource | null> | null {
+    const report = this.todos.getTodo(todoId)?.report;
+    const live = this.todoSessions.checkedWorkerStatus(todoId);
+    const ref = neoWorkerAwaitsHuman(report, live) ? this.todoSessions.readRef(todoId) : null;
+    return ref && this.readQuestionSource(ref);
   }
 
   presentPublications(items: NeoPublication[]) {

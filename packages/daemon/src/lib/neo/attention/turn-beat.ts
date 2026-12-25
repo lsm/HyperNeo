@@ -1,4 +1,4 @@
-import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestionSource, NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import type { RunDbOp } from '../../../storage/db-gateway/db-op.ts';
 import type { NeoAskTodoRepository } from '../../../storage/repositories/neo-ask-todo-repository.ts';
 import type { NeoTodoSessionRepository } from '../../../storage/repositories/neo-todo-session-repository.ts';
@@ -34,7 +34,7 @@ export type NeoTurnChat = {
 export type NeoTurnEffects = {
   told(): Promise<(NeoTurnTold & { toldAt: number })[]>;
   cards(list: readonly NeoTurnEntry[]): ReadonlyMap<string, NeoTurnCards>;
-  escalate(entry: NeoTurnEntry, now: number): void;
+  escalate(entry: NeoTurnEntry, now: number): void | Promise<void>;
   raise(entry: NeoTurnEntry, cardId: string): Promise<boolean>;
 };
 
@@ -114,7 +114,8 @@ export const neoTurnEffects = (
   store: NeoAskTodoRepository,
   run: RunDbOp,
   chat: NeoTurnChat,
-  sessions: TurnSessions
+  sessions: TurnSessions,
+  waitingSource: (todoId: string) => Promise<NeoQuestionSource | null> | null = () => null
 ): NeoTurnEffects => ({
   told: () => run(neoTurnTold, null),
   cards: (list) =>
@@ -156,14 +157,20 @@ export const neoTurnEffects = (
     }
     const { askId, kind, id } = turnCard(store, entry);
     if (!askId) return;
-    openDaemonCard(
-      store,
-      crypto.randomUUID(),
-      askId,
-      kind === NEO_TURN_OVERDUE
-        ? stepCard(entry, store.getTodo(id), sessions)
-        : neoOverdueCard(kind, id, entry),
-      now
-    );
+    const open = (sourceSession: NeoQuestionSource | null) => {
+      const draft =
+        kind === NEO_TURN_OVERDUE
+          ? stepCard(entry, store.getTodo(id), sessions)
+          : neoOverdueCard(kind, id, entry);
+      openDaemonCard(
+        store,
+        crypto.randomUUID(),
+        askId,
+        { ...draft, ...(sourceSession && { sourceSession }) },
+        now
+      );
+    };
+    const waiting = kind === NEO_TURN_OVERDUE ? waitingSource(id) : null;
+    return waiting ? waiting.then(open) : open(null);
   },
 });

@@ -7,7 +7,10 @@ import { sessionTitle } from './session-pane-web.mjs';
 const [port, daemonPort, run] = process.argv.slice(2);
 const { chromium } = createRequire(import.meta.url)(process.env.VERIFY_PLAYWRIGHT || 'playwright');
 const cards = JSON.parse(readFileSync(`${run}/cards.json`, 'utf8'));
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({
+  headless: true,
+  ...(process.env.VERIFY_BROWSER ? { executablePath: process.env.VERIFY_BROWSER } : {}),
+});
 try {
   const storageState = await pairMessageCopyBrowser(browser, {
     pairBase: `http://127.0.0.1:${daemonPort}`,

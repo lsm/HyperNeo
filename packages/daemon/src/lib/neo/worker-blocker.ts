@@ -36,6 +36,11 @@ export function parseNeoWorkerBlocker(
   return { kind: match?.[1] === 'needs_human' ? 'needs-human' : 'environment', reason };
 }
 
+export const neoWorkerAwaitsHuman = (report: string | null | undefined, live: string | null) => {
+  const blocker = parseNeoWorkerBlocker(report ?? '');
+  return live === 'needs_you' || blocker?.kind === 'needs-human' || blocker?.kind === 'environment';
+};
+
 function readWorkerBlockerFacts(
   store: NeoAskTodoRepository,
   sessions: NeoTodoSessionRepository,

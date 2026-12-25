@@ -1299,7 +1299,8 @@ export function createNeoQuestionOperations(
     isNeoButtonOnlyCard(question, store),
   readReply: (
     messageId: string
-  ) => NeoConversationAsk | null | Promise<NeoConversationAsk | null> = () => null
+  ) => NeoConversationAsk | null | Promise<NeoConversationAsk | null> = () => null,
+  waitingSource: (todoId: string) => Promise<NeoQuestionSource | null> | null = () => null
 ) {
   type AskInput = z.infer<typeof Ask> | z.infer<typeof RelayAsk>;
   const isRelay = (input: AskInput): input is z.infer<typeof RelayAsk> => input.kind === 'relay';
@@ -1526,6 +1527,10 @@ export function createNeoQuestionOperations(
         const current = owned ? requireNeoOpenAsk(store.getMatter(owned.id)) : { value: null };
         if ('reason' in current) return current;
         const todo = input.todoId ? store.getTodo(input.todoId) : null;
+        const waiting =
+          !input.sourceSession && !input.focused && todo && todo.askId === owned?.id
+            ? await waitingSource(todo.id)
+            : null;
         const installed = policies();
         const facts =
           input.kind === 'choice' && input.signoff && todo ? store.planFacts(todo) : undefined;
@@ -1534,7 +1539,7 @@ export function createNeoQuestionOperations(
           owned ? store.listQuestions(owned.id) : [],
           input,
           todo,
-          source ?? undefined,
+          source ?? waiting ?? undefined,
           installed,
           facts
         );
