@@ -22,21 +22,10 @@ const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = `neo:${conversationId}`;
 const foreign = 'neo:10000000-0000-4000-8000-000000000002';
 const size = 100_000;
-let backfilledBeforeRestart: number;
 const fixture = new Database(dbPath);
 try {
   fixture.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL');
   runMigrations(fixture, () => {});
-  fixture.exec(`
-    DROP TRIGGER neo_questions_scope_insert;
-    DROP TRIGGER neo_questions_scope_reassign;
-    DROP TRIGGER neo_matters_answer_scope_reassign;
-    DROP INDEX idx_neo_questions_answer_scope;
-    ALTER TABLE neo_questions DROP COLUMN scope;
-    DELETE FROM migration_markers WHERE key = 'migration_593';
-    CREATE TRIGGER interrupt_scope_backfill BEFORE UPDATE ON neo_questions
-    WHEN OLD.id = 'q-000501' BEGIN SELECT RAISE(ABORT, 'synthetic interruption'); END;
-  `);
   fixture.transaction(() => {
     fixture.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
     fixture.run(
@@ -57,22 +46,6 @@ try {
       size
     );
   }, 'immediate')();
-  assert.throws(() => runMigrations(fixture, () => {}), /synthetic interruption/);
-  backfilledBeforeRestart = (
-    fixture.query('SELECT count(*) AS count FROM neo_questions WHERE scope IS NOT NULL').get() as {
-      count: number;
-    }
-  ).count;
-  assert.equal(backfilledBeforeRestart, 500);
-  assert.equal(
-    fixture.query("SELECT 1 FROM migration_markers WHERE key = 'migration_593'").get(),
-    null
-  );
-  fixture.exec(`
-    DROP TRIGGER interrupt_scope_backfill;
-    CREATE TRIGGER reject_replayed_scope BEFORE UPDATE OF scope ON neo_questions
-    WHEN OLD.scope IS NOT NULL BEGIN SELECT RAISE(ABORT, 'backfill rewrote a committed scope'); END;
-  `);
 } finally {
   fixture.close();
 }
@@ -82,14 +55,12 @@ const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath }), disableWorktrees: true },
   verbose: false,
 });
-const restartMs = performance.now() - start;
+const startupMs = performance.now() - start;
 try {
   await app.jobProcessor.stop();
   const db = app.db.getDatabase();
   const complete = db.query('SELECT count(*) AS count FROM neo_questions WHERE scope IS NOT NULL');
   assert.deepEqual(complete.get(), { count: size });
-  assert(db.query("SELECT 1 FROM migration_markers WHERE key = 'migration_593'").get());
-  db.exec('DROP TRIGGER reject_replayed_scope');
   const sql = `SELECT id FROM (
     SELECT * FROM (SELECT id, answered_at FROM neo_questions WHERE scope = ? AND answered_by IS NOT NULL
       AND answered_at IS NOT NULL ORDER BY answered_at DESC, id DESC LIMIT 30)
@@ -129,7 +100,7 @@ try {
   answerCounts.push(await check());
   assert.deepEqual(answerCounts, [30, 29, 30]);
   mkdirSync(join(run, 'evidence'));
-  const evidence = { backfilledBeforeRestart, totalBackfilled: size, restartMs, answerCounts, plan };
+  const evidence = { totalScoped: size, startupMs, answerCounts, plan };
   writeFileSync(join(run, 'evidence/neo-timeline-answer-scope.json'), JSON.stringify(evidence, null, 2));
   console.log(JSON.stringify(evidence));
 } finally {

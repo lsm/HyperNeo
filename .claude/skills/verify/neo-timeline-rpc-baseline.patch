@@ -91,19 +91,3 @@ index 805b33e591..8a0b7f4f75 100644
        LEFT JOIN neo_front_inputs failed ON d.sendStatus = 'failed'
          AND failed.conversation_id = a.conversation_id AND failed.message_id = a.request_id
        LEFT JOIN neo_publications p ON k.kind = 'publication' AND p.sequence = k.stableId
-diff --git a/packages/daemon/src/storage/schema/migrations.ts b/packages/daemon/src/storage/schema/migrations.ts
-index 28489e46e3..c0c42e9f19 100644
---- a/packages/daemon/src/storage/schema/migrations.ts
-+++ b/packages/daemon/src/storage/schema/migrations.ts
-@@ -7,5 +7,2 @@ import { runMigration590 } from './m590-release-kept-index.ts';
- import { runMigration592 } from './m592-neo-ask-retry-index.ts';
--import { runMigration593 } from './m593-neo-answer-scope.ts';
--import { runMigration594 } from './m594-neo-ask-reply-state.ts';
--import { runMigration595 } from './m595-neo-recent-answers-cover.ts';
- import { runMigration596 } from './m596-relay-qr-joins.ts';
-@@ -1226,5 +1223,2 @@ export function runMigrations(
-   run(migrationMarkerKey(592), () => runMigration592(db));
--  run(migrationMarkerKey(593), () => runMigration593(db));
--  run(migrationMarkerKey(594), () => runMigration594(db));
--  run(migrationMarkerKey(595), () => runMigration595(db));
-   run(migrationMarkerKey(596), () => runMigration596(db));
