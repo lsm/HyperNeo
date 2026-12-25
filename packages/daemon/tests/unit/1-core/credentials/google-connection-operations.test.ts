@@ -338,15 +338,25 @@ test('a second account reuses the saved client and needs no client details', asy
   expect(second.connectionId).not.toBe(first.connectionId);
 });
 
-test('connect asks for client details once every saved account is disconnected', async () => {
+test('the client stays saved after every account is disconnected', async () => {
   const start = await call('connections.google.connect', client);
   attempts[0].resolve(success);
   const first = await settle(start.loginId);
   await call('connections.google.disconnect', { connectionId: first.connectionId });
-  expect(await call('connections.google.connect', {})).toMatchObject({
+  expect(await call('connections.google.connect', { callbackPort: 40123 })).toMatchObject({
+    state: 'pending',
+  });
+  expect(started[1]).toEqual({ client, callbackPort: 40123 });
+});
+
+test('a first sign-in asks for client details and takes them from the phone', async () => {
+  expect(await call('connections.google.connect', { callbackPort: 40123 })).toMatchObject({
     state: 'failed',
     reason: 'client_not_configured',
   });
+  expect(
+    await call('connections.google.connect', { ...client, callbackPort: 40123 })
+  ).toMatchObject({ state: 'pending' });
 });
 
 test('a phone hands its callback back and receives the stored connection', async () => {
