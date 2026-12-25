@@ -310,7 +310,7 @@ describe('Neo todo query plans at observed row counts', () => {
         open: uses('SEARCH neo_todos USING COVERING INDEX idx_neo_todos_state_times (state=?)'),
         named: uses('SCAN neo_todos USING INDEX idx_neo_todos_named_session'),
         everySession: uses('SCAN o'),
-      }).toEqual({ finished: 1, open: 1, named: 1, everySession: 0 });
+      }).toEqual({ finished: 2, open: 1, named: 1, everySession: 0 });
     } finally {
       db.close();
     }

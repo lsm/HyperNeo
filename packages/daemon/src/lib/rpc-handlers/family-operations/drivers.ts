@@ -1226,6 +1226,8 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
       directory?: string,
       facts?: Parameters<NonNullable<WorkVerbDeps['recordStarted']>>[2]
     ) => gatewayFor(db()).call(workStartedSessionWrites, 'recordStarted', ref, directory, facts),
+    recordPrepared: (todoId: string, ref: WorkRef) =>
+      new NeoTodoSessionRepository(db()).write('recordPrepared', todoId, ref),
     freeWorkers: async (adapter: string, todoId?: string, sessionId?: string) =>
       new Map(
         await gatewayFor(db()).call(

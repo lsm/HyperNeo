@@ -225,6 +225,7 @@ export interface WorkVerbDeps {
       role?: string;
     }
   ) => void | Promise<void>;
+  recordPrepared?: (todoId: string, ref: WorkRef) => Promise<void>;
   reportUncertain?: (report: WorkSendUncertainty) => Promise<void>;
   preparePlanCheck?: (input: StartInput, caller: OperationCaller) => Promise<Gate<StartInput>>;
   startPlace?: (
@@ -372,7 +373,13 @@ export const StartWorkResultSchema = z.discriminatedUnion('ok', [
   startResult.options[0].extend({
     pendingReuse: z.object({ turnId: z.string().optional() }).optional(),
   }),
-  startResult.options[1].extend({ waitingFor: z.string().optional() }),
+  startResult.options[1].extend({
+    waitingFor: z.string().optional(),
+    prepared: z
+      .object({ ref: WorkRefSchema })
+      .optional()
+      .describe('The session a refused start left behind; it is archived with its todo.'),
+  }),
 ]);
 export const SendWorkResultSchema = workResultSchema(WorkDeliverySchema);
 export const WorkStatusResultSchema = workResultSchema(WorkDetailSchema);
@@ -1088,8 +1095,14 @@ export async function startWork(
     result = closedTodoRefusal(todoId, caller, deps) ?? (await start());
   }
   if (result.ok) return { ...result, value: stampWork(result.value, route.daemon) };
+  const { prepared, ...refused } = result;
+  if (prepared) {
+    const ref = { ...prepared.ref, daemon: route.daemon };
+    if (todoId) await deps.recordPrepared?.(todoId, ref);
+    return { ...refused, prepared: { ref } };
+  }
   return annotateUnreachable(
-    result,
+    refused,
     'The work may still have started there; check work.find before starting it again.'
   );
 }

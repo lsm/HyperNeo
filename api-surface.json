@@ -89179,6 +89179,38 @@
                 "const": false,
                 "type": "boolean"
               },
+              "prepared": {
+                "additionalProperties": false,
+                "description": "The session a refused start left behind; it is archived with its todo.",
+                "properties": {
+                  "ref": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "adapter": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "daemon": {
+                        "minLength": 1,
+                        "type": "string"
+                      },
+                      "id": {
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "adapter",
+                      "id"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "ref"
+                ],
+                "type": "object"
+              },
               "reason": {
                 "enum": [
                   "unsupported_model",
