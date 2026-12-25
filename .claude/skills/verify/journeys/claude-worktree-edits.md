@@ -8,11 +8,14 @@ VERIFY_CLAUDE=/absolute/path/to/installed/claude TMPDIR=/private/tmp \
 ```
 
 The helper starts an isolated daemon and a loopback model that asks for a file
-write. `work.start` gives the worker a worktree. The installed `claude` then
-resumes it the way Desktop runs a worktree session: in the worktree, with project
-settings read from the main checkout, in the mode that asks before edits.
+write. `work.start` gives each worker a worktree in the default `auto` mode. The
+installed `claude` then resumes it in that worktree with the permission mode its
+transcript recorded.
 
-Check `observed.json`: the write inside the worktree happens with no denial, the
-write outside the repository is denied, and the settings file is not listed by Git.
+Check `observed.json`:
 
-Only the Desktop import and the flags Desktop passes are synthetic.
+- `current` stays in `auto` and writes its file with no denial.
+- `old` asks for Opus 4.5, which has no auto mode. `work.start` refuses it with
+  `unsupported_model` instead of starting a worker that asks before every edit.
+
+Only the Desktop import is synthetic.

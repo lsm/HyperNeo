@@ -12,13 +12,11 @@ import { releaseWorkerSandbox, workerSandboxOn } from './worker-sandbox.ts';
 import { createHash } from 'node:crypto';
 import { workerRoot } from '../data-dir.ts';
 import {
-  allowClaudeWorktreeEdits,
   ClaudeSettingsPolicyError,
   installClaudeNativeWrites,
   prepareClaudeWorkEnvironment,
   readClaudeWorkerSandbox,
 } from './claude-native-writes.ts';
-import { Logger } from '../logger.ts';
 import { collectDescendantPids, listProcesses } from '../process-watchdog.ts';
 import { readClaudeSenderMode, claudeReceiverClass } from './claude-receiver-mode.ts';
 import { recordOfAnotherLogin } from './claude-login.ts';
@@ -228,7 +226,6 @@ async function listDir(dir: string, strict = false, allowMissing = false): Promi
 
 export type { ClaudeDesktopRecord };
 export type ClaudeRecordCache = Map<string, { modifiedAt: number; records: ClaudeDesktopRecord[] }>;
-const log = new Logger('claude-desktop');
 const STARTED_KEY = 'started:';
 
 async function readRecord(
@@ -2206,10 +2203,6 @@ export async function startClaudeSession(
     permissionMode,
   };
   cache.set(`${STARTED_KEY}${sessionId}`, { modifiedAt: 0, records: [record] });
-  if (placement.kind === 'worktree')
-    await allowClaudeWorktreeEdits(placement.repo, cwd).catch((error: unknown) =>
-      log.warn(`${cwd} will ask before each edit:`, error)
-    );
   const imported = await (writeEnvironment
     ? writeEnvironment()
     : prepareClaudeWorkEnvironment(cwd).then((write) => write())

@@ -63,7 +63,8 @@ const id = process.argv.at(-1);
 const cwd = process.cwd();
 const transcript = join(${JSON.stringify(home)}, '.claude/projects', cwd.replace(/[/.]/g, '-'), id + '.jsonl');
 const model = readFileSync(transcript, 'utf8').trim().split('\\n').map(line => JSON.parse(line)).find(row => row.type === 'assistant').message.model;
-writeFileSync(join(${JSON.stringify(scope)}, 'local_' + id + '.json'), JSON.stringify({ sessionId: 'local_' + id, cliSessionId: id, cwd, originCwd: cwd.split('/.claude/worktrees/')[0], title: 'TEST edit worker', lastActivityAt: Date.now(), isArchived: false, permissionMode: 'default', model, fromCliTranscript: true }));
+const permissionMode = readFileSync(join(${JSON.stringify(home)}, '.claude/projects', cwd.replace(/[/.]/g, '-'), id + '.jsonl'), 'utf8').match(/"permissionMode":"(\\w+)"/)[1];
+writeFileSync(join(${JSON.stringify(scope)}, 'local_' + id + '.json'), JSON.stringify({ sessionId: 'local_' + id, cliSessionId: id, cwd, originCwd: cwd.split('/.claude/worktrees/')[0], title: 'TEST edit worker', lastActivityAt: Date.now(), isArchived: false, permissionMode, model, fromCliTranscript: true }));
 `);
 for (const name of ['gh', 'open', 'ps']) shim(name, '#!/bin/sh\nexit 1\n');
 
@@ -96,27 +97,25 @@ try {
   const now = new Date().toISOString();
   await app.db.createSession({ id: caller, title: caller, workspacePath: workspace, createdAt: now, lastActiveAt: now, status: 'active', config: { queryMode: 'manual' }, metadata: { messageCount: 0, totalTokens: 0, inputTokens: 0, outputTokens: 0, totalCost: 0, toolCallCount: 0 } });
   const from = `session:${caller}`;
-  const started = await rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from, place: { machine: hostname(), folder: workspace, name: 'Synthetic project' }, title: 'TEST edit worker', model: 'claude-sonnet-5-5', effort: 'low', message: 'FIRST_TASK' });
-  assert(started.ok, JSON.stringify(started));
-  const id = started.value.ref.id.slice('local_'.length);
-  const worktree = join(workspace, '.claude/worktrees', `neo-${id.slice(0, 8)}`);
-  assert(existsSync(worktree), 'The worker did not get a worktree');
-  const inside = join(worktree, 'inside.txt');
-  const outside = join(run, 'elsewhere', 'outside.txt');
-  const attempt = async (file: string) => {
-    const child = Bun.spawn(['claude', '-p', '--resume', id, '--project-config-root', workspace, '--permission-mode', 'default', '--output-format', 'json', '--', `TOUCH[${file}]`], { cwd: worktree, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
+  const start = (model: string) => rpc<Result<WorkStarted>>('work.start', { adapter: 'claude-desktop', from, place: { machine: hostname(), folder: workspace, name: 'Synthetic project' }, title: 'TEST edit worker', model, effort: 'low', message: 'FIRST_TASK' });
+  const worker = async (model: string) => {
+    const started = await start(model);
+    if (!started.ok) return { refused: started.reason, detail: started.detail };
+    const id = started.value.ref.id.slice('local_'.length);
+    const worktree = join(workspace, '.claude/worktrees', `neo-${id.slice(0, 8)}`);
+    assert(existsSync(worktree), 'The worker did not get a worktree');
+    const { permissionMode } = JSON.parse(readFileSync(join(scope, `local_${id}.json`), 'utf8')) as { permissionMode: string };
+    const file = join(worktree, 'inside.txt');
+    const child = Bun.spawn(['claude', '-p', '--resume', id, '--model', model, '--project-config-root', workspace, '--permission-mode', permissionMode, '--output-format', 'json', '--', `TOUCH[${file}]`], { cwd: worktree, stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' });
     const [out, error, code] = await Promise.all([new Response(child.stdout).text(), new Response(child.stderr).text(), child.exited]);
     assert.equal(code, 0, error || out);
-    const result = JSON.parse(out) as { permission_denials?: unknown[] };
-    return { written: existsSync(file), denials: result.permission_denials?.length };
+    return { permissionMode, written: existsSync(file), denials: (JSON.parse(out) as { permission_denials?: unknown[] }).permission_denials?.length };
   };
-  observed.insideWorktree = await attempt(inside);
-  observed.outsideWorktree = await attempt(outside);
-  observed.gitStatus = git('status', '--porcelain', '--untracked-files=all', '--', '.claude/settings.local.json').trim();
-  assert.deepEqual(observed.insideWorktree, { written: true, denials: 0 });
-  assert.deepEqual(observed.outsideWorktree, { written: false, denials: 1 });
-  assert.equal(observed.gitStatus, '');
-  console.log('PASS: the worker edits its own worktree without approval, still needs it outside, and the repository stays clean.');
+  observed.current = await worker('claude-sonnet-5-6');
+  observed.old = await worker('claude-opus-4-5');
+  assert.deepEqual(observed.current, { permissionMode: 'auto', written: true, denials: 0 });
+  assert.equal((observed.old as { refused?: string }).refused, 'unsupported_model', JSON.stringify(observed.old));
+  console.log('PASS: a current model edits its worktree without approval; a model that would ask for every edit is refused.');
 } finally {
   ws?.close();
   await app.cleanup();
