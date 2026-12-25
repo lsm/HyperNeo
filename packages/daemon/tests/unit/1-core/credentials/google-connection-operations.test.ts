@@ -89,6 +89,11 @@ async function call(name: string, input: unknown = {}) {
     ok?: boolean;
   };
 }
+const bundles = () =>
+  db
+    .getDatabase()
+    .prepare("SELECT * FROM provider_credentials WHERE provider_id NOT LIKE '%.client.%'")
+    .all();
 const status = (loginId: string) => call('connections.google.login', { loginId });
 async function settle(loginId: string) {
   await vi.waitFor(async () => {
@@ -214,9 +219,7 @@ test.each(['same', 'other'])(
       .prepare('SELECT status_json FROM google_connections WHERE id = ?')
       .get(first.connectionId) as { status_json: string };
     expect(JSON.parse(row.status_json).health).toBe('disconnected');
-    expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toHaveLength(
-      account === 'same' ? 0 : 1
-    );
+    expect(bundles()).toHaveLength(account === 'same' ? 0 : 1);
   }
 );
 
@@ -238,7 +241,7 @@ test('disconnect cancels a pending reconnect, disables the account and erases on
   }[];
   expect(rows).toHaveLength(1);
   expect(JSON.parse(rows[0].status_json).health).toBe('disconnected');
-  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toEqual([]);
+  expect(bundles()).toEqual([]);
 });
 
 test('a failed vault replacement cannot report a healthy or completed connection', async () => {
@@ -303,7 +306,7 @@ test('failed credential erasure is explicit while the connection remains disable
     status_json: string;
   };
   expect(JSON.parse(row.status_json).health).toBe('disconnected');
-  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toHaveLength(1);
+  expect(bundles()).toHaveLength(1);
   expect(
     await call('connections.google.disconnect', { connectionId: connected.connectionId })
   ).toEqual({ ok: true });
@@ -338,15 +341,48 @@ test('a second account reuses the saved client and needs no client details', asy
   expect(second.connectionId).not.toBe(first.connectionId);
 });
 
-test('connect asks for client details once every saved account is disconnected', async () => {
+test('the client stays saved after every account is disconnected', async () => {
   const start = await call('connections.google.connect', client);
   attempts[0].resolve(success);
   const first = await settle(start.loginId);
   await call('connections.google.disconnect', { connectionId: first.connectionId });
-  expect(await call('connections.google.connect', {})).toMatchObject({
+  expect(await call('connections.google.connect', { callbackPort: 40123 })).toMatchObject({
+    state: 'pending',
+  });
+  expect(started[1]).toEqual({ client, callbackPort: 40123 });
+});
+
+test('a first sign-in asks for client details and takes them from the phone', async () => {
+  expect(await call('connections.google.connect', { callbackPort: 40123 })).toMatchObject({
     state: 'failed',
     reason: 'client_not_configured',
   });
+  expect(
+    await call('connections.google.connect', { ...client, callbackPort: 40123 })
+  ).toMatchObject({ state: 'pending' });
+});
+
+test('disconnect still erases the account when its client cannot be kept', async () => {
+  const start = await call('connections.google.connect', client);
+  attempts[0].resolve(success);
+  const first = await settle(start.loginId);
+  db.getDatabase().exec(
+    "CREATE TRIGGER fail_client_save BEFORE INSERT ON provider_credentials BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"
+  );
+  const removed = await call('connections.google.disconnect', {
+    connectionId: first.connectionId,
+  });
+  expect(removed.ok).toBe(true);
+  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toEqual([]);
+});
+
+test('a second account takes its client from the connected one, with nothing saved apart', async () => {
+  const start = await call('connections.google.connect', client);
+  attempts[0].resolve(success);
+  await settle(start.loginId);
+  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toHaveLength(1);
+  expect((await call('connections.google.connect', {})).state).toBe('pending');
+  expect(started[1].client).toEqual(client);
 });
 
 test('a phone hands its callback back and receives the stored connection', async () => {

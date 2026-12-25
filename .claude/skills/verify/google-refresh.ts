@@ -5,6 +5,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createHttpWsServer } from '../../../packages/daemon/src/lib/runtime-server/index.ts';
 import { DatabaseCredentialStore } from '../../../packages/daemon/src/lib/credentials/credential-store.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 import { ConnectionVault } from '../../../packages/daemon/src/lib/connections/vault.ts';
 import type { ConnectionStatus } from '../../../packages/daemon/src/lib/connections/status.ts';
 import { artifactIdentityWrites } from '../../../packages/daemon/src/storage/repositories/artifact-file-identity-write.ts';
@@ -74,7 +75,8 @@ async function boot() {
   return app;
 }
 async function call<T>(app: App, name: string, input: unknown = {}): Promise<T> {
-  const ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  const credential = String(await readLocalCredential());
+  const ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, { headers: { authorization: `Bearer ${credential}` } } as never);
   try {
     await new Promise<void>((done, fail) => { ws.onopen = () => done(); ws.onerror = () => fail(new Error('WebSocket unavailable')); });
     return await new Promise<T>((done, fail) => {
@@ -167,7 +169,7 @@ try {
         if (phase === 'disconnect') {
           assert.deepEqual(await call(app, 'connections.google.disconnect', { connectionId: connection.id }), { ok: true });
           await active; assert.equal((await status(app)).health, 'disconnected');
-          assert.equal(app.db.getDatabase().prepare('SELECT * FROM provider_credentials').all().length, 0);
+          assert.equal(app.db.getDatabase().prepare("SELECT * FROM provider_credentials WHERE provider_id NOT LIKE '%.client.%'").all().length, 0);
           await advance(60000); assert.equal(calls, 1);
         } else {
           await app.cleanup(); await active; mode = 'normal'; app = await boot();

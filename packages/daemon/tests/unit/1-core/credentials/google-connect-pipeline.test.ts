@@ -19,6 +19,7 @@ function fixture() {
   const closed = new AbortController();
   const read = vi.fn(async () => [account]);
   const readVault = vi.fn(async () => ({ client: { clientId: 'saved-client' } }));
+  const readSavedClient = vi.fn(async (): Promise<{ clientId: string } | null> => null);
   const cancelLogin = vi.fn();
   const startLogin = vi.fn(async (_client: { clientId: string; clientSecret?: string }) => ({
     authorizeUrl: 'https://example.test/consent',
@@ -28,6 +29,7 @@ function fixture() {
   }));
   const vault = {
     read: readVault,
+    readGoogleClient: readSavedClient,
     storageStatus: () => ({ backend: 'database', keychainAvailable: false }),
   } as unknown as ConnectionVault;
   const service = createConnectionLifecycle({
@@ -43,7 +45,7 @@ function fixture() {
     googleConnectionAttempt.parse(
       await operation.execute(input, { source: 'rpc', principal: 'local' })
     );
-  return { service, connect, closed, read, readVault, startLogin, cancelLogin };
+  return { service, connect, closed, read, readVault, readSavedClient, startLogin, cancelLogin };
 }
 
 test('Google connect refuses a closed lifecycle before reading accounts', async () => {
@@ -73,6 +75,15 @@ test('Google connect uses saved client details and tracks the pending login', as
   expect(f.startLogin).toHaveBeenCalledWith({ clientId: 'saved-client' }, undefined);
   expect(result).toMatchObject({ state: 'pending', authorizeUrl: 'https://example.test/consent' });
   expect(f.service.status(result.loginId).state).toBe('pending');
+});
+
+test('Google connect uses the saved client when no account is connected', async () => {
+  const f = fixture();
+  f.read.mockResolvedValueOnce([]);
+  f.readSavedClient.mockResolvedValueOnce({ clientId: 'standalone-client' });
+  expect((await f.connect({})).state).toBe('pending');
+  expect(f.readSavedClient).toHaveBeenCalledOnce();
+  expect(f.startLogin).toHaveBeenCalledWith({ clientId: 'standalone-client' }, undefined);
 });
 
 test('Google connect refuses missing client details without starting consent', async () => {

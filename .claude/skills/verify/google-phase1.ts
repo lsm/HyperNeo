@@ -167,9 +167,9 @@ try {
   assert.equal((await am('gmail.search', { connectionId: first })).ok, true);
   await close(a); now += 3540000; prior = refreshes; a = await boot('a'); am = actor(a); assert.equal(refreshes, prior + 1);
   assert.equal((await am('google.accounts')).connections[0].id, first); assert.equal((await am('calendar.list', { connectionId: first, ...window })).ok, true);
-  assert.equal((await rpc(a, 'connections.google.disconnect', { connectionId: first })).ok, true); assert.equal(secrets.size, 1);
+  assert.equal((await rpc(a, 'connections.google.disconnect', { connectionId: first })).ok, true); assert.equal(secrets.size, 2);
   prior = requests.length; assert.equal((await am('gmail.search', { connectionId: first })).reason, 'disconnected'); assert.equal(requests.length, prior);
-  assert.equal((await bm('gmail.search', { connectionId: second })).ok, true); assert.equal(secrets.size, 1);
+  assert.equal((await bm('gmail.search', { connectionId: second })).ok, true); assert.equal(secrets.size, 2);
   assert.equal(forbidden, 0); assert.equal(writes, 2); assert.equal(grants.length, 2); assert.equal(refreshes, 3);
 } finally {
   try { for (const app of active) await app.cleanup(); active.clear(); } finally { fake.stop(true); closed = true; writeFileSync(join(run, 'evidence/google-phase1.json'), JSON.stringify({ runtime: process.versions, observations, requests, grants: grants.map(({ index, rotation }) => ({ index, rotation })), refreshes, starts, stops, writes, forbidden, remainingCredentialNamespaces: secrets.size, closed }, null, 2)); }

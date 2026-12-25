@@ -2,6 +2,7 @@ import type { CredentialStore } from '../credentials/credential-store.ts';
 import {
   connectionStatus,
   connectionTokens,
+  googleClient,
   mcpGrant,
   type ConnectionStatus,
   type ConnectionTokens,
@@ -32,6 +33,13 @@ export class ConnectionVault {
     ];
   }
 
+  private googleClientAddress(): [string, string] {
+    return [
+      `hyperneo.connection.${encodeURIComponent(this.daemonId)}.client.google`,
+      JSON.stringify(['google', 'main']),
+    ];
+  }
+
   private async load(address: [string, string]): Promise<unknown> {
     const stored = await this.store.get(...address);
     const status = this.storageStatus();
@@ -43,6 +51,17 @@ export class ConnectionVault {
   async read(connection: ConnectionStatus): Promise<ConnectionTokens | null> {
     const stored = await this.load(this.address(connection));
     return stored === null ? null : connectionTokens.parse(stored);
+  }
+
+  async readGoogleClient() {
+    const stored = await this.load(this.googleClientAddress());
+    return stored === null ? null : googleClient.parse(stored);
+  }
+
+  async keepGoogleClient(connection: ConnectionStatus): Promise<void> {
+    if (connection.provider !== 'google') return;
+    const client = (await this.read(connection))?.client;
+    if (client) await this.store.set(...this.googleClientAddress(), JSON.stringify(client));
   }
 
   async readMcp(serverId: string): Promise<McpGrant | null> {

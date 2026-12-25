@@ -9,6 +9,7 @@ import { DatabaseCredentialStore } from '../../../packages/daemon/src/lib/creden
 import { ConnectionVault } from '../../../packages/daemon/src/lib/connections/vault.ts';
 import { artifactIdentityWrites } from '../../../packages/daemon/src/storage/repositories/artifact-file-identity-write.ts';
 import { googleConnectionWrites } from '../../../packages/daemon/src/storage/repositories/google-connections-worker.ts';
+import { readLocalCredential } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -115,7 +116,8 @@ try {
   const pending = search();
   const deadline = Date.now() + 3000;
   while (requests.length === before) { assert(Date.now() < deadline); await new Promise((done) => setTimeout(done, 5)); }
-  const ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`);
+  const credential = String(await readLocalCredential());
+  const ws = new WebSocket(`ws://127.0.0.1:${app.server.port}/ws`, { headers: { authorization: `Bearer ${credential}` } } as never);
   try {
     await new Promise<void>((done, fail) => { ws.onopen = () => done(); ws.onerror = () => fail(new Error('isolated RPC unavailable')); });
     const reply = new Promise<{ ok: boolean }>((done, fail) => { const timeout = setTimeout(() => fail(new Error('disconnect timed out')), 5000); ws.onmessage = (event) => { const value = JSON.parse(String(event.data)); if (value.id !== 'disconnect' && value.requestId !== 'disconnect') return; clearTimeout(timeout); value.error ? fail(new Error(JSON.stringify(value.error))) : done(value.data); }; });
