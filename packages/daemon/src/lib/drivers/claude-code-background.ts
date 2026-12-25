@@ -5,7 +5,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { NEO_WORKER_PERMISSION_MODES } from '@hyperneo/shared/types/settings';
 import type { SpawnFn } from '../runtime-spawn/types.ts';
-import { runToExit } from './claude-desktop-adapter.ts';
+import { CLAUDE_START_INPUT, runToExit } from './claude-desktop-adapter.ts';
 import { claudeModelArgs } from './claude-runtime-identity.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import type {
@@ -131,6 +131,7 @@ const startClaudeBackground = (superpipe({})('claude-code-start') as PipelineAPI
         place: { machine: deps.machine, folder, name: basename(folder) },
         status: 'running',
         lastActivityAt: Date.now(),
+        receipt: { executionId: session.sessionId, inputId: CLAUDE_START_INPUT },
         ...(request.permissionMode ? { permissionMode: request.permissionMode } : {}),
       },
     }),

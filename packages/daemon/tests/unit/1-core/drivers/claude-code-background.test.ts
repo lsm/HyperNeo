@@ -129,7 +129,7 @@ describe('Claude Code background sessions', () => {
           },
           { type: 'user', uuid: 'later', message: { content: 'Thanks.' } },
         ]
-          .map((entry) => JSON.stringify(entry))
+          .map((entry) => JSON.stringify({ ...entry, timestamp: '2026-10-16T21:00:00.000Z' }))
           .join('\n')
       );
       const receipt = started.value.receipt;
@@ -139,12 +139,12 @@ describe('Claude Code background sessions', () => {
         liveSessions: async () => [
           { sessionId: SESSION, pid: 1, owner: 'cli' as const, name: 'x', status: 'idle' },
         ],
-        folder: async () => folder,
+        folder: async () => '/repo',
       });
       expect(
         readDriverSettlement(
           { updatedAt: 0 },
-          status as never,
+          { kind: 'completed', value: status },
           Date.now(),
           null,
           false,

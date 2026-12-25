@@ -1154,9 +1154,13 @@ export function claudePeerMessageId(entry: ClaudeTranscriptEntry): string | unde
   return origin?.kind === 'peer' && typeof origin.msg_id === 'string' ? origin.msg_id : undefined;
 }
 
+export const CLAUDE_START_INPUT = 'session-start';
+
 function claudeReceiptStart(lines: readonly string[], receipt: ClaudeReceipt): number {
   return lines.findIndex((line) => {
     const entry = parseClaudeEntry(line);
+    if (receipt.inputId === CLAUDE_START_INPUT)
+      return !!entry && !entry.isSidechain && claudeInputText(entry) !== null;
     return (
       entry?.uuid === receipt.inputId ||
       (!!entry && claudeInputText(entry) !== null && claudePeerMessageId(entry) === receipt.inputId)
@@ -1272,7 +1276,10 @@ export async function readClaudeInputEvidence(
       );
       return { ...evidence, receipt };
     }
-    const { lines } = await readTailLines(path, TRANSCRIPT_TAIL_BYTES);
+    const lines =
+      receipt.inputId === CLAUDE_START_INPUT
+        ? (await readFile(path, 'utf8')).split('\n')
+        : (await readTailLines(path, TRANSCRIPT_TAIL_BYTES)).lines;
     return claudeInputEvidence(lines, receipt, record.cliSessionId);
   } catch {
     return { receipt, state: 'unavailable' };
