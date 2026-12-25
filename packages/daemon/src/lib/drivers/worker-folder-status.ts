@@ -34,15 +34,18 @@ const exists = (path: string) =>
 export async function readWorkerFolder(checkout: string | null): Promise<WorkerFolder> {
   if (!checkout) return { state: 'not_owned' };
   if (!(await exists(checkout))) return { state: 'gone' };
-  const git = cleanupGit(checkout).env('LC_ALL', 'C');
+  const git = cleanupGit(checkout, { LC_ALL: 'C' });
   const own = await git
-    .revparse(['--path-format=absolute', '--git-dir'])
+    .raw(['rev-parse', '--path-format=absolute', '--git-dir'])
+    .then((path) => path.trim())
     .catch((error: unknown) => {
       if (String(error).includes('not a git repository')) return null;
       throw error;
     });
   if (own === null) return { state: 'not_git' };
-  const common = await git.revparse(['--path-format=absolute', '--git-common-dir']);
+  const common = (
+    await git.raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  ).trim();
   if (own === common && !(await exists(join(own, 'hyperneo-source-checkout'))))
     return { state: 'not_owned' };
 

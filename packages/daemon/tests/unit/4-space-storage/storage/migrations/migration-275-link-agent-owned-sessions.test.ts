@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration275 } from '../../../../../src/storage/schema/m275-link-agent-owned-sessions.ts';
+import { runMigration275 } from '../../../../../../space/src/storage/schema/m275-link-agent-owned-sessions.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 function makeDb(): BunDatabase {

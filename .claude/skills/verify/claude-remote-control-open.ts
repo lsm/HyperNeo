@@ -58,6 +58,8 @@ const publicationBundle = await Bun.build({
     name: 'publication-preact',
     setup(builder) {
       builder.onResolve({ filter: /^preact(?:\/.*)?$/ }, ({ path }) => ({ path: webRequire.resolve(path) }));
+      builder.onResolve({ filter: /\?(?:url|raw|worker&url)$/ }, ({ path }) => ({ path, namespace: 'asset' }));
+      builder.onLoad({ filter: /.*/, namespace: 'asset' }, () => ({ contents: 'export default "";', loader: 'js' }));
     },
   }],
 });
@@ -106,7 +108,7 @@ try {
     ignoreDefaultArgs: ['--disable-popup-blocking'],
     executablePath: process.env.VERIFY_BROWSER || undefined,
   });
-  const context = await browser.newContext();
+  const context = await browser.newContext({ hasTouch: true, isMobile: true });
   const page = await context.newPage();
   const origin = server.url.origin;
   await context.route('**/*', async (route) => {
@@ -168,7 +170,9 @@ try {
   await nativePage.getByText('on', { exact: true }).waitFor();
   assert.equal(context.pages().length, 2);
   const links = await nativePage.evaluate(() => Reflect.get(window, 'nativeLinks'));
-  assert.deepEqual(links, [{ command: 'plugin:session-links|open', input: { url: bridge } }]);
+  assert.deepEqual(links, [
+    { command: 'plugin:session-links|open', input: { url: bridge.replace('https:', 'claude:') } },
+  ]);
   const publication = await context.newPage();
   publication.on('pageerror', (error) => console.log(error.stack));
   publication.on('console', (message) => { if (message.type() === 'error') console.log(message.text()); });
@@ -208,8 +212,15 @@ try {
     cardOpeners[card] = await openers.count();
     assert.equal(cardOpeners[card], count, `Open buttons for the ${card} worker fixture`);
     if (card === 'same') {
+      const popupEvent = context.waitForEvent('page');
       await openers.first().click();
-      assert.equal(await matter.locator('body').getAttribute('data-opened'), 'claude://claude.ai/epitaxy/synthetic-worker');
+      const popup = await popupEvent;
+      await matter.waitForFunction(() => typeof Reflect.get(window, 'releaseFollow') === 'function');
+      await matter.evaluate((link) => Reflect.get(window, 'releaseFollow')({ remoteControl: 'on', link }), bridge);
+      await popup.getByText('Confirmed Desktop bridge').waitFor();
+      assert.equal(popup.url(), bridge);
+      assert.equal(await matter.locator('body').getAttribute('data-opened'), null);
+      await popup.close();
     }
   }
   const evidence = {

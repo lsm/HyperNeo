@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { spawnProcess } from '../../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../../runtime-spawn/index.ts';
 import type { SpawnOptions } from '../../../../runtime-spawn/types.ts';
 
 function quoted(value: string) {
@@ -28,7 +28,7 @@ export async function spawnHomeCommand(args: string[], options: SpawnOptions, di
       (entry): entry is [string, string] => entry[1] !== undefined
     )
   );
-  const versionProbe = spawnProcess(['git', '--version'], {
+  const versionProbe = spawnInWorker(['git', '--version'], {
     cwd: options.cwd,
     env,
     stdout: 'pipe',
@@ -48,7 +48,7 @@ export async function spawnHomeCommand(args: string[], options: SpawnOptions, di
         error: `Git 2.32 or newer is required to isolate home filters (found ${version.trim()}).`,
       },
     };
-  const probe = spawnProcess(['git', 'config', '--null', '--list', '--show-scope'], {
+  const probe = spawnInWorker(['git', 'config', '--null', '--list', '--show-scope'], {
     cwd: options.cwd,
     env,
     stdout: 'pipe',
@@ -95,7 +95,7 @@ export async function spawnHomeCommand(args: string[], options: SpawnOptions, di
       Buffer.from(command.map(([key, value]) => configurationEntry(key, value)).join(''), 'latin1'),
       { mode: 0o600 }
     );
-    const child = spawnProcess(args, {
+    const child = spawnInWorker(args, {
       ...options,
       env: {
         ...env,

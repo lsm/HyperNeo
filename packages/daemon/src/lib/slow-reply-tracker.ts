@@ -10,12 +10,20 @@ interface Observed {
   id?: string;
   requestId?: string;
   method?: string;
+  data?: unknown;
 }
 
 interface Pending {
   method: string;
   startedAt: number;
   reported: boolean;
+}
+
+export function requestName(message: Pick<Observed, 'method' | 'data'>): string {
+  const operation = (message.data as { name?: unknown } | null | undefined)?.name;
+  return message.method === 'operation.invoke' && typeof operation === 'string'
+    ? `operation.invoke:${operation}`
+    : (message.method ?? '');
 }
 
 export class SlowReplyTracker {
@@ -26,7 +34,7 @@ export class SlowReplyTracker {
   observe(message: Observed, direction: 'in' | 'out', at: number): SlowReply | undefined {
     if (direction === 'in' && message.type === 'REQ' && message.id) {
       this.pending.set(message.id, {
-        method: message.method ?? '',
+        method: requestName(message),
         startedAt: at,
         reported: false,
       });

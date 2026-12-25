@@ -113,11 +113,10 @@ import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import {
-  type DesktopInputs,
   NEO_DESKTOP_SITE,
   SITE_LISTED,
   withAddedSite,
-  withDesktopInputs,
+  forWholeTask,
 } from '../../lib/desktop/app-scope.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 
@@ -206,13 +205,13 @@ const TODO_COLUMNS: Record<keyof NeoTodoPatch, string> = {
   deliveryScope: 'delivery_scope',
 };
 
-const ASK_COLUMNS = `id, goal_id AS goalId, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
+const ASK_COLUMNS = `id, project_id AS projectId, parent_id AS parentId, session_id AS sessionId,
   origin_message_id AS originMessageId, title, topic, request, status, outcome, focused_session_json AS focusedSessionJson,
   desktop_apps AS desktopAppsJson, source_plan AS sourcePlan, done_when AS doneWhen, created_at AS createdAt, updated_at AS updatedAt, settled_at AS settledAt`;
 type MatterEditColumn = 'topic' | 'done_when';
 const ASK_SELECT = `SELECT ${ASK_COLUMNS} FROM neo_matters`;
 
-const ASK_ATTENTION = `SELECT id FROM neo_matters WHERE status = 'open'
+const ASK_ALWAYS_LISTED = `SELECT id FROM neo_matters WHERE status = 'open' OR done_when IS NOT NULL
   UNION SELECT matter_id FROM neo_todos WHERE state NOT IN ('done', 'removed')
   UNION SELECT matter_id FROM neo_questions WHERE state = 'open' AND matter_id IS NOT NULL`;
 
@@ -555,7 +554,7 @@ export class NeoMatterRepository {
         .map((question) => question.askId),
     ]);
     const last = matters
-      .filter((matter) => matter.status !== 'open' && !attention.has(matter.id))
+      .filter((matter) => matter.status !== 'open' && !matter.doneWhen && !attention.has(matter.id))
       .at(-1);
     const unlisted = this.countMatters(projectId) - matters.length;
     const root = conversation?.id ? `neo:${conversation.id}` : null;
@@ -750,12 +749,11 @@ export class NeoMatterRepository {
   ): NeoAsk {
     this.db
       .prepare(
-        `INSERT INTO neo_matters (id, goal_id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+        `INSERT INTO neo_matters (id, project_id, parent_id, session_id, origin_message_id, title, topic, request, created_at, updated_at, desktop_apps, source_plan)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       )
       .run(
         matter.id,
-        matter.goalId ?? null,
         matter.projectId,
         matter.parentId ?? null,
         matter.sessionId,
@@ -1035,7 +1033,7 @@ export class NeoMatterRepository {
     before?: { updatedAt: number; id: string }
   ): NeoAsk[] {
     const window = work
-      ? `id IN (WITH attention(id) AS MATERIALIZED (${ASK_ATTENTION})
+      ? `id IN (WITH attention(id) AS MATERIALIZED (${ASK_ALWAYS_LISTED})
           SELECT id FROM attention WHERE ?6 = 1
           UNION ALL SELECT id FROM (SELECT id FROM neo_matters
             WHERE (?1 = 0 OR project_id IS ?2) AND id NOT IN (SELECT id FROM attention)
@@ -2020,8 +2018,7 @@ export class NeoMatterRepository {
     now: number,
     provenance?: NeoAnswerProvenance,
     requireUnheld = false,
-    matterKey?: NeoMatterKey,
-    desktopInputs?: DesktopInputs
+    matterKey?: NeoMatterKey
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
@@ -2036,8 +2033,7 @@ export class NeoMatterRepository {
         provenance,
         [],
         requireUnheld,
-        matterKey,
-        desktopInputs
+        matterKey
       );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
@@ -2083,8 +2079,7 @@ export class NeoMatterRepository {
     provenance?: NeoAnswerProvenance,
     effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = [],
     requireUnheld = false,
-    matterKey: NeoMatterKey = () => null,
-    desktopInputs?: DesktopInputs
+    matterKey: NeoMatterKey = () => null
   ): NeoQuestion | null | string {
     if (question.action && actionCardExpired(question, now)) {
       this.retireActionCard(question, now);
@@ -2132,10 +2127,7 @@ export class NeoMatterRepository {
           const matter = this.openMatter({
             ...toOpen.value,
             ...(desktopApps && {
-              desktopApps: withDesktopInputs(
-                desktopApps,
-                by === 'button' ? desktopInputs : undefined
-              ),
+              desktopApps: forWholeTask(desktopApps),
             }),
             id: crypto.randomUUID(),
             createdAt: now,

@@ -14,6 +14,7 @@ type Created = {
   code: string;
   expiresAt: number;
   relay?: { core_url: string };
+  address?: string;
 };
 
 export type PairWatch =
@@ -127,9 +128,12 @@ export async function runPairQr(args: string[], deps: PairQrDeps): Promise<numbe
     deps.print(made.reason);
     return 1;
   }
+  const { address } = made;
+  if (origin && !address)
+    deps.print(`${origin} does not reach this daemon, so the QR leaves it out.`);
   const content = made.relay
-    ? JSON.stringify({ v: 1, c: made.code, ...(origin ? { a: origin } : {}), ...made.relay })
-    : origin && pairLink(made.code, origin);
+    ? JSON.stringify({ v: 1, c: made.code, ...(address ? { a: address } : {}), ...made.relay })
+    : address && pairLink(made.code, address);
   if (!content) {
     deps.print(
       'No relay or HTTPS Tailscale address is available. Run hyperneo pair to use a typed code.'

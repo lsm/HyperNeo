@@ -23,6 +23,10 @@ Synthetic PR results keep it waiting past the stall window and through the
 first merge. The last merge releases the wait and queues one continuation for
 the assigned worker. A waiting line without a PR URL leaves the todo doing.
 
+An exact `Blocked (waiting): <minutes> min: <what to check then>` line appears as
+a wait ending that many minutes later. Nothing is sent before then. Once the
+clock passes it, the assigned worker gets one continuation carrying the check.
+
 An answered card whose worker-delivery route is still pending must not create
 another human card after the hour. The focused runner regression rejects the
 send, observes one pending answer route, then refreshes twice: the answered card

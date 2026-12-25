@@ -10,12 +10,19 @@ Open on a question or publication calls `neo.session.follow`, which runs the `cl
 
 The full check needs a helper turn and takes several seconds. A running Claude process keeps its current bridge id in its registration file and clears it when Remote Control is turned off. The ensure returns that link when all of these hold:
 
-- the session is open, is not a HyperNeo helper, and the person has not turned Remote Control off;
-- exactly one live process runs the session, and Claude Desktop owns it;
+- the session is open and is not a HyperNeo helper;
+- exactly one live process runs the session;
 - the registration names that process and session, and its start time equals, to the second, the start time the OS reports for the process id;
 - the registration has a valid bridge id.
 
-Otherwise the ensure continues without it.
+Otherwise Remote Control is off, and Open turns it on:
+
+- a worker turn HyperNeo started: a `remote_control` request on that turn's own input, while the turn or its background commands keep running;
+- a session nothing runs: a background start with `--remote-control`;
+- a session Claude Desktop runs: the full check through the helper;
+- a session in a terminal or another program: HyperNeo cannot reach it and says so.
+
+Open answers within 45 seconds. If Remote Control is still turning on then, it says so and the next Open joins the same request. A viewer on the session's own computer never comes here: `neo.session.link` marks the session `sameMachine` and the app opens it directly. A public IPv4 address never counts as the same computer, because a whole network can share it.
 
 Known limit, accepted for speed: if the bridge breaks without Remote Control being turned off, for example because another device took it over, the registration still says on and Open can lead to a dead link. The full check would instead ask Claude Desktop to turn Remote Control on again.
 

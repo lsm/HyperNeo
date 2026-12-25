@@ -6,17 +6,18 @@ import {
 } from '../../../../../space/src/external-events/subscription-operations';
 import type { OperationCaller, OperationDefinition } from '../../../../src/lib/operations/registry';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { McpAuditLogReads } from '../../../../../space/src/audit/audit-log-reads';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
 import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceSessionEventSubscriptionRepository } from '../../../../../space/src/storage/space-session-event-subscription-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { runMigration329 } from '../../../../src/storage/schema/m329-session-event-subscriptions';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTestSession } from '../../../helpers/database';
@@ -590,7 +591,7 @@ describe('subscribe and unsubscribe take a subject', () => {
       { topicPattern: AGENT_TOPIC, subject: { type: 'agent', agentId: AGENT } },
       member(sessionId)
     );
-    expect(auditLogRepo.listBySession(sessionId)[0]!).toMatchObject({
+    expect(new McpAuditLogReads(db).listBySession(sessionId)[0]!).toMatchObject({
       toolName: 'event.external.subscribe',
       agentName: 'watcher',
       spaceId: SPACE,

@@ -27,9 +27,7 @@ import { desktopContextHandoffReads } from './storage/repositories/desktop-conte
 import { restartRecoveryReads } from './storage/repositories/sdk-message-repository.ts';
 import { createSessionScheduleFire } from './lib/scheduler/session-schedule-fire.ts';
 import { createScheduleDelivery } from './lib/scheduler/session-schedule-delivery.ts';
-import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import { startSessionDoor } from './lib/messaging/session-door.ts';
-import { stampActiveAttempt } from './lib/tasks/direct-attempt-flag.ts';
 import { homedir } from 'os';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -39,6 +37,7 @@ import type { Config } from './config.ts';
 import type { WebSocketData } from './types/websocket.ts';
 import { createHttpWsServer, type ServerHandle } from './lib/runtime-server/index.ts';
 import { releaseFailedStartup } from './lib/startup-cleanup.ts';
+import { answerInstanceProbe } from './lib/pairing/daemon-reach.ts';
 import { createPairRoute } from './lib/pairing/pair-route.ts';
 import { createSetupRoute, mintSetupToken, type SetupLink } from './lib/pairing/setup-token.ts';
 import { createSetupLinkOperation } from './lib/pairing/setup-link-operation.ts';
@@ -140,7 +139,6 @@ import { ExternalEventExtensionConfigStore } from './lib/external-events/extensi
 import {
   ExternalEventExtensionManager,
   isHttpExtension,
-  isRpcExtension,
 } from './lib/external-events/extension-manager.ts';
 import {
   GitHubEventExtension,
@@ -189,6 +187,7 @@ import {
   type EventLoopWatchdogHandle,
 } from './lib/event-loop-watchdog.ts';
 import { startDaemonLagDiagnostics } from './lib/event-loop-lag.ts';
+import { raiseMainThreadPriority } from './lib/main-thread-priority.ts';
 import { LagEventArchive, lagEventArchiveDirectory } from './lib/lag-event-archive.ts';
 import {
   describeEventLoopStallMarker,
@@ -196,13 +195,11 @@ import {
   eventLoopStallStackPath,
   readAndClearEventLoopStallMarker,
 } from './lib/event-loop-stall-marker.ts';
-import { WorkflowHookRuntimeService } from './lib/workflows/hook-runtime-service.ts';
-import { WorkflowHookStateRepository } from './storage/repositories/workflow-hook-state-repository.ts';
 import type { SpaceManager } from '../../space/src/managers/space-manager.ts';
 import { loadSpaceDaemonModule } from './lib/space-module-loader.ts';
 import type { SpaceRuntimeService } from '../../space/src/runtime/space-runtime-service.ts';
 import type { TaskAgentManager } from '../../space/src/runtime/task-agent-manager.ts';
-import type { SpaceWorktreeManager } from './lib/workspaces/worktree-manager.ts';
+import type { SpaceWorktreeManager } from '../../space/src/workspaces/worktree-manager.ts';
 import {
   cleanupJobsInBatches,
   JobQueueRepository,
@@ -210,15 +207,10 @@ import {
 } from './storage/repositories/job-queue-repository.ts';
 import { JobQueueProcessor, applyStaleReclaimJitter } from './storage/job-queue-processor.ts';
 import { createCleanupHandler } from './lib/job-handlers/cleanup.handler.ts';
-import {
-  createMemoryConsolidationHandler,
-  enqueueMemoryConsolidationIfMissing,
-} from './lib/job-handlers/memory-consolidation.handler.ts';
 import { enqueueMailboxExpireIfMissing } from './lib/job-handlers/mailbox-expire.handler.ts';
 import { createSkillValidateHandler } from './lib/job-handlers/skill-validate.handler.ts';
 import {
   JOB_QUEUE_CLEANUP,
-  MEMORY_CONSOLIDATION,
   MESSAGE_DELIVERY,
   SKILL_VALIDATE,
   SESSION_SCHEDULE_FIRE,
@@ -433,6 +425,7 @@ export interface DaemonAppContext {
   handlePair2: ((req: Request, remoteAddress: string | null) => Promise<Response>) | null;
   handleJoin: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleRelayEnroll: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
+  handleExtensionRoute: (req: Request) => Promise<Response> | null;
   handleAskMarkdown: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleMessageImage: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
   handleAttachmentUpload: (req: Request, remoteAddress: string | null) => Promise<Response | null>;
@@ -460,8 +453,6 @@ export interface DaemonAppContext {
   spaceRuntimeService?: SpaceRuntimeService;
   taskAgentManager?: TaskAgentManager;
   spaceWorktreeManager?: SpaceWorktreeManager;
-  workflowHookStateRepository: WorkflowHookStateRepository;
-  workflowHookRuntimeService: WorkflowHookRuntimeService;
   jobQueue: JobQueueRepository;
   jobProcessor: JobQueueProcessor;
   skillsManager: SkillsManager;
@@ -536,6 +527,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     options.onStructuredLogSinkReady?.(() => structuredLogSink?.flush() ?? Promise.resolve());
 
     delete process.env.CLAUDECODE;
+    await raiseMainThreadPriority();
 
     if (process.env.NODE_ENV !== 'test') {
       const stallMarkerPath = eventLoopStallMarkerPath(dirname(config.dbPath));
@@ -562,8 +554,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       }
     }
 
-    const spaceEnabled = isSpaceEnabled();
-    const spaceModule = spaceEnabled ? await loadSpaceDaemonModule() : null;
+    const spaceModule = isSpaceEnabled() ? await loadSpaceDaemonModule() : null;
     if (spaceModule) registerSchemaExtension(spaceModule.schema);
     const db = new Database(
       config.dbPath,
@@ -614,8 +605,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     const internalEventBus = createDaemonInternalEventBus();
     const jobQueue = new JobQueueRepository(db.getDatabase());
-    const workflowHookStateRepository = new WorkflowHookStateRepository(db.getDatabase());
-    const workflowHookRuntimeService = new WorkflowHookRuntimeService();
     const { jobQueueMaxConcurrent, messageDeliveryMaxConcurrent } =
       getDeliveryConfig().deliveryPolicy;
     const jobProcessor = new JobQueueProcessor(jobQueue, {
@@ -995,7 +984,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       internalEventBus,
       clientEventGateway,
       stateManager,
-      (task) => stampActiveAttempt(db.getDatabase(), task as TaskCore)
+      spaceModule?.createClientEvents(db.getDatabase())
     );
     clientEventBridge.start();
 
@@ -1147,8 +1136,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
     let attendPollingConcern = async (_event: NeoAttentionEvent): Promise<unknown> => undefined;
     const githubPollingEnabled = getGitHubPollingIntervalSeconds() > 0;
     await syncGitHubPollingCapability(extensionConfigStore, githubPollingEnabled);
-    extensionManager.register(
-      new GitHubEventExtension(db.getDatabase(), process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN, {
+    const githubEventExtension = new GitHubEventExtension(
+      db.getDatabase(),
+      process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
+      {
         collectPollPage: collectGitHubPollPage,
         spaceEvents: spaceExternalEvents?.store,
         replaySessionTerminals: replayRecordedTerminals,
@@ -1180,12 +1171,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             watched.owner,
             watched.repo
           ),
-      })
+      }
     );
+    extensionManager.register(githubEventExtension);
 
-    const githubEventExtension = extensionManager.getExtension('github') as
-      | GitHubEventExtension
-      | undefined;
     let lastGitHubPollingIntervalSeconds = getGitHubPollingIntervalSeconds();
     internalEventBus.subscribe(
       'settings.updated',
@@ -1198,7 +1187,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             extensionConfigStore,
             getGitHubPollingIntervalSeconds() > 0
           );
-          await githubEventExtension?.refreshPollingInterval();
+          await githubEventExtension.refreshPollingInterval();
         })();
         lastGitHubPollingIntervalSeconds = nextGitHubPollingIntervalSeconds;
       },
@@ -1228,9 +1217,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
       if (isHttpExtension(extension)) {
         extensionManager.registerRoutes(extension.routes, extensionContext);
-      }
-      if (isRpcExtension(extension) && globalConfig.capabilities.rpcConfig) {
-        extensionManager.registerRpcHandlers(extension.sourceId, messageHub, extensionContext);
       }
 
       await extensionManager.startExtension(extension.sourceId, extensionContext);
@@ -1273,8 +1259,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         ),
         extensions,
         deviceOf: (clientId) => transport.deviceOf(clientId),
-        watchSessionRepo: async (owner, repo) =>
-          (await githubEventExtension?.watchSessionRepo(owner, repo)) ?? null,
+        watchSessionRepo: (owner, repo) => githubEventExtension.watchSessionRepo(owner, repo),
         messageHub,
         sessionManager,
         authManager,
@@ -1292,6 +1277,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
         restartCutSessionIds: cutOffSessionIds,
         reactiveDb,
         liveQueries,
+        extensionLiveQueries: spaceModule?.liveQueries,
         skillsManager,
         mcpImportService,
         mcpOAuthOperations: mcpOAuth.operations,
@@ -1366,6 +1352,10 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           logError,
           sessionManager,
           taskAgentManager: space.taskAgentManager,
+          agentMemoryRepo: space.agentMemoryRepo,
+          sessionSpace: space.sessionSpace,
+          githubEventExtension,
+          externalEventExtensionContext: extensionContext,
         })
       );
 
@@ -1404,6 +1394,13 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
             allowedHosts: settingsManager.getGlobalSettings().allowedHosts ?? [],
           })
         : null;
+    const handleExtensionRoute = (req: Request) => {
+      const { pathname } = new URL(req.url);
+      const route = extensionManager
+        .getRegisteredRoutes()
+        .find((entry) => entry.path === pathname && entry.method === req.method);
+      return route ? route.handle(req) : null;
+    };
     const handlePair2 = readConfigFamily('flags').pairingV2
       ? createPair2Route({
           db: db.gateway,
@@ -1448,7 +1445,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       now: Date.now,
     });
     const guardAgent = createAgentReadGuard(() => db.gateway);
-    const guardRequest = async (req: Request) => guardOrigin(req) ?? (await guardAgent(req));
+    const guardRequest = async (req: Request) =>
+      guardOrigin(req) ?? answerInstanceProbe(req) ?? (await guardAgent(req));
     const attachments = createAttachmentUpload(
       stagedAttachmentDirectory(config.dbPath),
       authenticateUpgrade
@@ -1615,12 +1613,8 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           return rpcHandlers.handlePeerMessage(req);
         if (url.pathname === '/neo-peer/pair' && req.method === 'POST') return handlePeerPair(req);
 
-        const extensionRoute = extensionManager
-          .getRegisteredRoutes()
-          .find((route) => route.path === url.pathname && route.method === req.method);
-        if (extensionRoute) {
-          return extensionRoute.handle(req);
-        }
+        const delivered = handleExtensionRoute(req);
+        if (delivered) return delivered;
 
         if (url.pathname === '/hello' && req.method === 'GET') {
           return new Response('Hello World', {
@@ -1688,11 +1682,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       JOB_QUEUE_CLEANUP,
       createCleanupHandler(jobQueue, (params) => cleanupJobsInBatches(db.gateway, params))
     );
-    if (spaceEnabled)
-      jobProcessor.register(
-        MEMORY_CONSOLIDATION,
-        createMemoryConsolidationHandler(db.agentMemory, jobQueue)
-      );
     registerMailboxJobs({
       jobQueue,
       attendSessionAttention: rpcHandlers.attendSessionAttention,
@@ -1829,7 +1818,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       createSessionScheduleFire({
         scheduler: rpcHandlers.sessionScheduler,
         operations: () => sessionManager.getOperationRegistry(),
-        workspaceRoot: config.workspaceRoot,
         notified: (conversationId) => {
           messageHub.event('neo.publications.changed', { conversationId });
         },
@@ -1852,10 +1840,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
 
     if (await scheduleUniqueJob(jobQueue, JOB_QUEUE_CLEANUP, Date.now())) {
       logInfo('[Daemon] Enqueued initial job_queue.cleanup job');
-    }
-    if (spaceEnabled) {
-      await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
-      logInfo('[Daemon] Ensured initial memory_consolidation job');
     }
     await enqueueMailboxExpireIfMissing(jobQueue, Date.now());
     logInfo('[Daemon] Ensured initial mailbox.expire job');
@@ -2082,6 +2066,7 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       handlePair2,
       handleJoin,
       handleRelayEnroll,
+      handleExtensionRoute,
       handleAskMarkdown,
       handleMessageImage,
       handleAttachmentUpload: attachments.handle,
@@ -2106,8 +2091,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
       spaceRuntimeService: space?.spaceRuntimeService,
       taskAgentManager: space?.taskAgentManager,
       spaceWorktreeManager: space?.spaceWorktreeManager,
-      workflowHookStateRepository,
-      workflowHookRuntimeService,
       jobQueue,
       jobProcessor,
       skillsManager,

@@ -11,7 +11,7 @@ describe('migration 557: source plans and plan steps', () => {
       createTables(db);
       db.exec(`ALTER TABLE neo_matters RENAME TO neo_asks;
         ALTER TABLE neo_asks DROP COLUMN source_plan;
-        ALTER TABLE goal_steps DROP COLUMN plan;
+        CREATE TABLE goal_steps (id TEXT PRIMARY KEY);
         INSERT INTO neo_asks (id, session_id, title, request, created_at, updated_at)
         VALUES ('ask', 'session', 'Ask', 'Request', 1, 1);`);
       runMigration557(db);

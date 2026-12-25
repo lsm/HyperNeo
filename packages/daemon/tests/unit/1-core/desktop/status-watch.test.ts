@@ -25,8 +25,8 @@ beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), 'dsw-'));
   alive = true;
   db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const now = Date.now();
   db.prepare(
     `INSERT INTO neo_matters (id, session_id, title, request, status, desktop_apps, created_at, updated_at)

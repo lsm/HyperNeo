@@ -9,15 +9,15 @@ import {
   QueryOptionsBuilder,
   type QueryOptionsBuilderContext,
 } from '../../../../src/lib/agent/query-options-builder.ts';
-import { createCustomAgentInit } from '../../../../src/lib/agents/custom-agent.ts';
-import { buildCustomAgentTaskMessage } from '../../../../src/lib/agents/task-message.ts';
+import { createCustomAgentInit } from '../../../../../space/src/agents/custom-agent.ts';
+import { buildCustomAgentTaskMessage } from '../../../../../space/src/agents/task-message.ts';
 import { operationsCapabilityContribution } from '../../../../src/lib/operations/door-briefing.ts';
 import { createOperationRegistry } from '../../../../src/lib/operations/registry.ts';
-import { buildAgentSessionConfig } from '../../../../src/lib/session-resolution/agent-session-config.ts';
+import { buildAgentSessionConfig } from '../../../../../space/src/session-resolution/agent-session-config.ts';
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import type { SettingsManager } from '../../../../src/lib/settings-manager.ts';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
 import {
   SpaceRuntimeService,
   type SpaceRuntimeServiceConfig,
@@ -35,11 +35,11 @@ import {
   OPERATIONS_MCP_SERVER_NAME,
   reservedMcpRenameSource,
 } from '../../../../src/lib/mcp/built-in-servers.ts';
-import { AgentMemoryRepository } from '../../../../src/storage/repositories/agent-memory-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository.ts';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
-import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import { AgentMemoryRepository } from '../../../../../space/src/storage/agent-memory-repository.ts';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository.ts';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
+import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { createTestDb, createTestInternalEventBus } from '../../../helpers/database.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';

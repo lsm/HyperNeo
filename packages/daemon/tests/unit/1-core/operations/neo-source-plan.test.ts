@@ -27,8 +27,8 @@ type Result = { ok: true; todo: { id: string; askId: string } } | { ok: false; r
 
 function setup() {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const store = new NeoAskTodoRepository(db);
   const inputs = new Map<string, NeoConversationAsk>();
   const human = (words: string) => {

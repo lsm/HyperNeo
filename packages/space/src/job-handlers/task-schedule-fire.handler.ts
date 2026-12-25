@@ -1,17 +1,17 @@
-import type { TaskScheduleFirePayload } from '../../../daemon/src/lib/schedule/schedule-service.ts';
+import type { TaskScheduleFirePayload } from '../schedule/schedule-service.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { SpaceGoal, TaskSchedule } from '@hyperneo/shared';
-import { TASK_SCHEDULE_FIRE } from '../../../daemon/src/lib/job-queue-constants.ts';
+import { TASK_SCHEDULE_FIRE } from '../job-queue-constants.ts';
 import { readSelfNagScheduleScopeId } from '../goals/automation-schedule-sync.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { getNextRunAt } from '../../../daemon/src/lib/scheduler/cron-utils.ts';
-import type { TaskScheduleRepository } from '../../../daemon/src/storage/repositories/task-schedule-repository.ts';
+import type { TaskScheduleRepository } from '../storage/task-schedule-repository.ts';
 import type {
   JobQueueRepository,
   Job,
 } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { SpaceGoalService } from '../goals/service.ts';
 import type { GoalAutomationService } from '../goals/automation-service.ts';
 import type { SpaceGoalRepository } from '../storage/space-goal-repository.ts';

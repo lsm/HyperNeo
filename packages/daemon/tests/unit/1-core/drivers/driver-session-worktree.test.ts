@@ -561,16 +561,33 @@ describe('createDriverSession', () => {
         sdkToolsPreset: [],
         allowedTools: [
           'report',
+          'ask_permission',
           'blue_pill',
-          'schedule_self_create',
-          'schedule_self_list',
-          'schedule_self_delete',
           ...desktopCatalog.map(({ name }) => name),
         ].map((name) => `mcp__desktop__${name}`),
         disallowedTools: expect.arrayContaining(['Bash', 'Write']),
       },
     });
     expect(created[0].config?.systemPrompt).toBeUndefined();
+  });
+
+  test('refuses a worker template other than the desktop worker', async () => {
+    const { created, manager } = sessionManager(false);
+    await expect(
+      createDriverSession(
+        manager as never,
+        '/notes',
+        'task',
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        true,
+        undefined,
+        'worker.coder'
+      )
+    ).rejects.toThrow('Unknown worker template worker.coder.');
+    expect(created).toEqual([]);
   });
 
   test('starts work in a linked worktree in place', async () => {

@@ -1,15 +1,15 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import type { Session } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   createDirectTaskWorkerResolver,
   requireDirectTaskWorkerIdentity,
-} from '../../../../src/lib/tasks/direct-task-worker-identity';
-import { resolveSpaceMcpSessionPolicy } from '../../../../src/lib/session-resolution/space-mcp-session-policy';
+} from '../../../../../space/src/tasks/direct-task-worker-identity';
+import { resolveSpaceMcpSessionPolicy } from '../../../../../space/src/session-resolution/space-mcp-session-policy';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { vi } from 'vitest';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { createSpaceGitHubTables } from '../../../../src/storage/schema/space-github';
+import { createSpaceGitHubTables } from '../../../../../space/src/storage/schema/space-github';
 import { GitHubEventExtensionRepository } from '../../../../src/lib/external-events/github/github-repository';
 import {
   createWatchedTable,
@@ -30,13 +30,9 @@ import { upsertGitHubWatchedRepo } from '../../../../src/storage/repositories/gi
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
 import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
-import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/extension-config-store';
-import type { SpaceExternalEventSourceConfig } from '../../../../src/lib/external-events/types';
-import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';
 const name = 'github.space.polling.write';
 type Args = { spaceId: string; enabled: boolean };
-type Receipt = { config: SpaceExternalEventSourceConfig };
-async function operation(): Promise<DbOp<Args, Receipt>> {
+async function operation(): Promise<DbOp<Args, void>> {
   const file = new URL(
     '../../../../src/storage/repositories/github-polling-enabled-write.ts',
     import.meta.url
@@ -225,7 +221,7 @@ class FaultGateway extends DbGateway {
   }
 }
 describe('atomic GitHub polling writer construction', () => {
-  let db: Database, gateway: FaultGateway, store: ExternalEventExtensionConfigStore;
+  let db: Database, gateway: FaultGateway;
   const cursor = {
     lastSeenAt: 15,
     etags: { issues: 'synthetic-etag' },
@@ -265,14 +261,6 @@ describe('atomic GitHub polling writer construction', () => {
       webhook_secret: null,
     });
     insertWatchedRow(db, { id: 'synthetic-peer', space_id: 'synthetic-two' });
-    store = createExternalEventConfigStore(db);
-    await store.setSpaceConfig('synthetic-one', 'github', {
-      spaceId: 'synthetic-one',
-      source: 'github',
-      enabled: false,
-      settings: { baseline: true },
-    });
-    db.exec('UPDATE space_external_event_source_configs SET created_at=13,updated_at=14');
     gateway = new FaultGateway(':memory:', db);
   });
   afterEach(async () => {
@@ -290,27 +278,16 @@ describe('atomic GitHub polling writer construction', () => {
       string,
       unknown
     >[],
-    config: db
-      .prepare('SELECT * FROM space_external_event_source_configs ORDER BY space_id,source')
-      .all() as Record<string, unknown>[],
   });
   const sourceRow = () =>
     db.prepare("SELECT * FROM space_github_source_settings WHERE space_id='synthetic-one'").get();
-  test('registered command commits eligible flags, intent and exact sanitized config together', async () => {
+  test('registered command commits eligible flags and intent together', async () => {
     const op = await operation();
     expect(DB_OPS.get(name)).toBe(op);
     expect(op.mode).toBe('write');
     const before = state();
     vi.spyOn(Date, 'now').mockReturnValue(41);
-    const receipt = await persist();
-    expect(await store.getSpaceConfig('synthetic-one', 'github')).toEqual(receipt.config);
-    expect(receipt.config).toMatchObject({
-      enabled: false,
-      settings: { pollingIntent: true, filterCurrentUser: false },
-    });
-    expect(receipt.config.settings.watchedRepos).toHaveLength(3);
-    expect(JSON.stringify(receipt)).not.toContain('synthetic-webhook-only');
-    expect(JSON.stringify(receipt)).not.toContain('synthetic-etag');
+    expect(await persist()).toBeUndefined();
     expect(findGitHubWatchedRepoById(db, 'synthetic-one')).toMatchObject({
       enabled: true,
       pollingEnabled: true,
@@ -341,20 +318,13 @@ describe('atomic GitHub polling writer construction', () => {
       polling_intent: 1,
       filter_current_user: 0,
     });
-    expect(
-      db.prepare('SELECT created_at,updated_at FROM space_external_event_source_configs').get()
-    ).toEqual({ created_at: 13, updated_at: 41 });
     expect(state().source.filter((r) => r.space_id === 'synthetic-two')).toEqual(
       before.source.filter((r) => r.space_id === 'synthetic-two')
     );
     expect(state().watched.filter((r) => r.space_id === 'synthetic-two')).toEqual(
       before.watched.filter((r) => r.space_id === 'synthetic-two')
     );
-    const disabled = await persist(false);
-    expect(disabled.config).toMatchObject({
-      settings: { pollingIntent: false, filterCurrentUser: false },
-    });
-    expect(await store.getSpaceConfig('synthetic-one', 'github')).toEqual(disabled.config);
+    await persist(false);
     for (const row of listGitHubWatchedRepos(db, 'synthetic-one'))
       expect(row.pollingEnabled).toBe(false);
     expect(sourceRow()).toMatchObject({
@@ -368,14 +338,7 @@ describe('atomic GitHub polling writer construction', () => {
     await operation();
     const before = state();
     vi.spyOn(Date, 'now').mockReturnValue(71);
-    expect(await persist(true, 'synthetic-empty')).toEqual({
-      config: {
-        spaceId: 'synthetic-empty',
-        source: 'github',
-        enabled: true,
-        settings: { pollingIntent: true, filterCurrentUser: true, watchedRepos: [] },
-      },
-    });
+    await persist(true, 'synthetic-empty');
     expect(
       db
         .prepare("SELECT * FROM space_github_source_settings WHERE space_id='synthetic-empty'")
@@ -394,13 +357,13 @@ describe('atomic GitHub polling writer construction', () => {
     );
     expect(sourceRow()).toMatchObject({ enabled: 0, updated_at: 12, polling_intent: 0 });
   });
-  test('snapshot failure rolls back watched flags, cursor, intent and config', async () => {
+  test('intent failure rolls back watched flags and cursor', async () => {
     await operation();
     const before = state();
     db.exec(
-      "CREATE TRIGGER reject_snapshot AFTER UPDATE ON space_external_event_source_configs BEGIN SELECT RAISE(ABORT,'synthetic snapshot failure');END"
+      "CREATE TRIGGER reject_intent AFTER UPDATE ON space_github_source_settings BEGIN SELECT RAISE(ABORT,'synthetic intent failure');END"
     );
-    await expect(persist()).rejects.toThrow('synthetic snapshot failure');
+    await expect(persist()).rejects.toThrow('synthetic intent failure');
     expect(state()).toEqual(before);
   });
   test('cursor write failure rolls back the earlier watched update in the gateway transaction', async () => {
@@ -412,7 +375,7 @@ describe('atomic GitHub polling writer construction', () => {
     await expect(persist()).rejects.toThrow('synthetic cursor failure');
     expect(state()).toEqual(before);
   });
-  test('malformed cursor, orphan and invalid Space keys leave no partial writes', async () => {
+  test('malformed cursor and invalid Space keys leave no partial writes', async () => {
     await operation();
     db.prepare('UPDATE space_github_watched_repos SET poll_cursor=? WHERE id=?').run(
       '{broken',
@@ -421,7 +384,6 @@ describe('atomic GitHub polling writer construction', () => {
     const before = state();
     await expect(persist()).rejects.toThrow(SyntaxError);
     expect(state()).toEqual(before);
-    await expect(persist(true, 'synthetic-missing')).rejects.toThrow(/FOREIGN KEY/i);
     for (const key of ['', ' ', ' synthetic-one', 'synthetic-one '])
       await expect(persist(true, key)).rejects.toThrow(
         'Space id must be non-empty and must not include edge whitespace'
@@ -436,14 +398,10 @@ describe('atomic GitHub polling writer construction', () => {
     expect(state()).toEqual(before);
     expect(gateway.calls).toBe(1);
   });
-  test('lost committed acknowledgement leaves the complete snapshot visible without replay', async () => {
+  test('lost committed acknowledgement leaves the complete commit visible without replay', async () => {
     await operation();
     gateway.loseNext = true;
     await expect(persist()).rejects.toThrow('outcome unknown');
-    expect(await store.getSpaceConfig('synthetic-one', 'github')).toMatchObject({
-      enabled: false,
-      settings: { pollingIntent: true, filterCurrentUser: false },
-    });
     expect(findGitHubWatchedRepoById(db, 'synthetic-one')?.pollingEnabled).toBe(true);
     expect(sourceRow()).toMatchObject({ polling_intent: 1, enabled: 0, filter_current_user: 0 });
     await new Promise((done) => setTimeout(done, 30));

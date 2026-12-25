@@ -7,18 +7,19 @@ fn is_session_url(url: &Url) -> bool {
     if matches!(url.scheme(), "http" | "https") {
         return url.has_host();
     }
-    let prefix = match (url.scheme(), url.host_str()) {
-        ("claude", Some("claude.ai")) => "/epitaxy/",
-        ("codex", Some("threads")) | ("ghapp", Some("sessions")) => "/",
+    let prefixes: &[&str] = match (url.scheme(), url.host_str()) {
+        ("claude", Some("claude.ai")) => &["/epitaxy/", "/code/"],
+        ("codex", Some("threads")) | ("ghapp", Some("sessions")) => &["/"],
         _ => return false,
     };
     url.port().is_none()
         && url.query().is_none()
         && url.fragment().is_none()
-        && url
-            .path()
-            .strip_prefix(prefix)
-            .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        && prefixes.iter().any(|prefix| {
+            url.path()
+                .strip_prefix(prefix)
+                .is_some_and(|id| !id.is_empty() && !id.contains('/'))
+        })
 }
 
 #[tauri::command]
@@ -57,4 +58,19 @@ pub fn plugin<R: Runtime>() -> plugin::TauriPlugin<R> {
     plugin::Builder::new("session-links")
         .invoke_handler(tauri::generate_handler![open])
         .build()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{is_session_url, Url};
+
+    #[test]
+    fn opens_claude_sessions_by_local_and_remote_control_id() {
+        let allowed = |link| is_session_url(&Url::parse(link).unwrap());
+        assert!(allowed("claude://claude.ai/epitaxy/local_1"));
+        assert!(allowed("claude://claude.ai/code/session_1"));
+        assert!(!allowed("claude://claude.ai/code/session_1/extra"));
+        assert!(!allowed("claude://claude.ai/code/"));
+        assert!(!allowed("claude://claude.ai/settings/profile"));
+    }
 }

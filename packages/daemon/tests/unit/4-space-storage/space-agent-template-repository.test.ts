@@ -1,17 +1,19 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../helpers/space-agent-template-tables.ts';
 import type {
   AgentModelPoolEntry,
   CreateSpaceAgentTemplateParams,
   SpaceAgentAutonomyLevel,
   SpaceAgentTemplate,
 } from '@hyperneo/shared';
-import { SpaceAgentTemplateRepository } from '../../../src/storage/repositories/space-agent-template-repository';
-import { createSpaceAgentTemplatesTable } from '../../../src/storage/schema/space-agent-templates';
-import { runMigration226 } from '../../../src/storage/schema/m226-space-agent-templates-version';
-import { runMigration227 } from '../../../src/storage/schema/m227-space-agent-template-version-seq';
+import { SpaceAgentTemplateRepository } from '../../../../space/src/storage/space-agent-template-repository';
+import { createSpaceAgentTemplatesTable } from '../../../../space/src/storage/schema/space-agent-templates';
 import { runMigration238 } from '../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../src/storage/schema/m246-template-version-seq-space-key';
+import { runMigration243 } from '../../../../space/src/storage/schema/m243-space-agent-template-space-key';
+import { runMigration246 } from '../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 
 const MODEL_POOL: AgentModelPoolEntry[] = [
@@ -47,8 +49,8 @@ describe('SpaceAgentTemplateRepository', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);
@@ -292,8 +294,8 @@ describe('SpaceAgentTemplateRepository — Space-scoped methods', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);

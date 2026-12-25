@@ -6,16 +6,23 @@ import type { Session } from '@hyperneo/shared';
 import type { SimpleGit } from 'simple-git';
 
 const gitMocks = vi.hoisted(() => ({
-  raw: vi.fn(async () => ''),
-  revparse: vi.fn(async () => ''),
-  branch: vi.fn(async () => ({})),
+  raw: vi.fn(async (_args: string[]) => ''),
+  revparse: vi.fn(async (_args: string[]) => ''),
+  branch: vi.fn(async (_args: string[]) => ({})),
 }));
 const mockGitRaw = gitMocks.raw;
 const mockGitRevparse = gitMocks.revparse;
 const mockGitBranch = gitMocks.branch;
 
-vi.mock('simple-git', () => ({
-  simpleGit: () => gitMocks,
+vi.mock('../../../../src/lib/read-git', () => ({
+  requireRepositoryFolder: async () => {},
+  gitReader: () => ({
+    raw: (args: string[]) => {
+      if (args[0] === 'rev-parse') return gitMocks.revparse(args.slice(1));
+      if (args[0] === 'branch' && /^-[Dm]$/.test(args[1])) return gitMocks.branch(args.slice(1));
+      return gitMocks.raw(args);
+    },
+  }),
 }));
 
 const fsOsMocks = vi.hoisted(() => ({

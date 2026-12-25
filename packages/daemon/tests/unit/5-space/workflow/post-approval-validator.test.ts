@@ -5,7 +5,7 @@ import {
   POST_APPROVAL_TASK_AGENT_TARGET,
   validatePostApproval,
   validatePostApprovalRoutes,
-} from '../../../../src/lib/workflows/post-approval-validator.ts';
+} from '../../../../../space/src/workflows/post-approval-validator.ts';
 
 const node = (
   id: string,

@@ -5,27 +5,27 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { SpaceGoalRepository } from '../storage/space-goal-repository.ts';
 import {
   SpaceWorkspaceRepository,
   type SpaceWorkspaceRecord,
-} from '../../../daemon/src/storage/repositories/space-workspace-repository.ts';
+} from '../storage/space-workspace-repository.ts';
 import {
   buildRegistrySnapshot,
   SpaceWorkspaceManager,
   WorkspaceRegistrationError,
-} from '../../../daemon/src/lib/workspaces/workspace-manager.ts';
+} from '../workspaces/workspace-manager.ts';
 import {
   checkWorkspaceRegistryGates,
   nodeWorkspaceValidationIo,
   validateWorkspaceRegistration,
   type WorkspaceRegistrySnapshot,
   type WorkspaceValidationIo,
-} from '../../../daemon/src/lib/workspaces/validation-pipeline.ts';
+} from '../workspaces/validation-pipeline.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import { slugify, validateSlug } from '../../../daemon/src/lib/agents/slug.ts';
+import { slugify, validateSlug } from '../agents/slug.ts';
 import type { Space, CreateSpaceParams, UpdateSpaceParams } from '@hyperneo/shared';
 
 const execAsync = promisify(exec);

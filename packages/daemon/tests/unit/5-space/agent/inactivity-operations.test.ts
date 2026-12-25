@@ -1,14 +1,14 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
 } from '../../../../../space/src/storage/space-agent-inactivity-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import {
   createInactivityOperations,
   DEFAULT_INACTIVITY_THRESHOLD_MS,

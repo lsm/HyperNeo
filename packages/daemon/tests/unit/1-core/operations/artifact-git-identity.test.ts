@@ -71,8 +71,8 @@ describe('Git capture committed identity admission', () => {
     main = new Database(':memory:');
     worker = new Database(':memory:');
     runMigrations(main, () => {});
-    createTables(main);
     runMigrations(worker, () => {});
+    createTables(main);
     createTables(worker);
     gateway = new IdentityGateway(':memory:', worker);
     bindGateway(main, gateway);

@@ -1,6 +1,6 @@
 import type { CreateWorkflowRunParams, SpaceWorkflowRun } from '@hyperneo/shared';
-import type { SpaceWorkflowManager } from '../../../src/lib/workflows/workflow-manager.ts';
-import type { SpaceWorkflowRunRepository } from '../../../src/storage/repositories/space-workflow-run-repository.ts';
+import type { SpaceWorkflowManager } from '../../../../space/src/workflows/workflow-manager.ts';
+import type { SpaceWorkflowRunRepository } from '../../../../space/src/storage/space-workflow-run-repository.ts';
 
 export function createPinnedWorkflowRun(
   workflowRunRepo: SpaceWorkflowRunRepository,

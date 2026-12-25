@@ -3,7 +3,7 @@ import {
   buildAgentTemplateFingerprint,
   computeAgentTemplateHash,
   type AgentTemplateInput,
-} from '../../../../src/lib/agents/template-hash';
+} from '../../../../../space/src/agents/template-hash';
 
 function makeAgent(overrides: Partial<AgentTemplateInput> = {}): AgentTemplateInput {
   return {

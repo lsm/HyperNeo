@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 describe('public GitHub polling writer wiring', () => {
-  test('native worker atomically commits source and saved config without main target SQL or replay', () => {
+  test('native worker atomically commits watched flags and intent without main target SQL or replay', () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), 'github-polling-wiring-')));
     try {
       execFileSync(
@@ -40,14 +40,14 @@ describe('public GitHub polling writer wiring', () => {
         eligibleFlagsWebhookSkipAndCursorPreserved: true,
         publicMutationActivated: true,
         mainSqlAttempts: 0,
-        atomicReceiptVisibleThroughPublicRpc: true,
-        reorderedReceiptsNeverRebuildNewerSnapshot: true,
+        commitVisibleThroughPublicRpc: true,
+        reorderedReceiptsNeverOverwriteNewerIntent: true,
         knownNotificationFailureKeepsCommitWithoutReplay: true,
         authorizationPrecedesAdmission: true,
         intervalGatePrecedesAdmission: true,
-        creationAndPostLoopSharedTimesPreserved: true,
-        snapshotFailureRollsBackFlagsIntentAndConfig: true,
-        orphanAndInvalidIdLeaveNoPartialState: true,
+        creationTimePreserved: true,
+        intentFailureRollsBackFlags: true,
+        invalidIdLeavesNoPartialState: true,
         cursorWriteFailureRollsBackEarlierFlagWrite: true,
         otherSpaceAndConstructorBackfillUntouched: true,
         ackWaitsForAtomicCommit: true,

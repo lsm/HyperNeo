@@ -12,10 +12,8 @@ python3 packages/desktop/tests/worker-drivers.py \
 Expect exit zero and `todo_scope=refused no_dialog=1 no_driver=1`. The owner
 would approve the app, but the daemon did not include it in this todo.
 
-Then run [whole-task sites](desktop-task-grant.md) and
-[approved clicks](desktop-approved-click.md). Expect four and two driver
-clicks respectively, with four refusals in each run. A payment approval can
-add its own origin only. A changed page must invalidate the approved click.
+Then run [approved clicks](desktop-approved-click.md). A changed page must
+invalidate the approved click.
 
 On Windows or Linux, run `cargo check --locked --manifest-path packages/desktop/src-tauri/Cargo.toml --lib`
 with the desktop build prerequisites. The worker must compile without Apple

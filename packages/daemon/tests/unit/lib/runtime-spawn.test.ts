@@ -1,4 +1,7 @@
+import { execFile } from 'node:child_process';
 import { realpathSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { describe, expect, test } from 'bun:test';
 import { createNodeSpawn } from '../../../src/lib/runtime-spawn/node-backend';
 import { spawnProcess } from '../../../src/lib/runtime-spawn';
@@ -101,5 +104,48 @@ describe('runtime-spawn node backend specifics', () => {
     process.kill(-proc.pid!, 'SIGKILL');
     const exitCode = await proc.exited;
     expect(exitCode).not.toBe(0);
+  });
+});
+
+describe('spawnInWorker', () => {
+  test('behaves like a direct start without starting anything on the calling thread', async () => {
+    const cases = fileURLToPath(new URL('../../helpers/spawn-in-worker-cases.ts', import.meta.url));
+    const { stdout, stderr } = await promisify(execFile)('bun', [cases]);
+    const { missing, ...observed } = JSON.parse(stdout);
+    expect(stderr).toContain('direct-error\n');
+    expect(stderr).toContain('worker-error\n');
+    expect(observed).toEqual({
+      unsetErrorStreams: { direct: null, worker: null },
+      both: { stdout: 'out\n', stderr: 'err\n', code: 3, exitCode: 3, hasPid: true },
+      largeOutputInOrder: true,
+      environmentAndFolder: 'set-later\n/\n',
+      copiedLogin: { daemon: 'copied-login', child: '[]\n' },
+      ownToken: '[set-by-the-user]\n',
+      typedInput: 'first second',
+      killed: { output: null, failed: true },
+      cancelledOutputEndsProgram: 0,
+      startsOnCaller: 0,
+    });
+    expect(missing).toMatchObject({ output: '', exitCode: null });
+    expect(missing.reason).toContain('hyperneo-definitely-missing-binary');
+  });
+
+  test('stops running and waiting commands at once while another start is stuck', async () => {
+    const cases = fileURLToPath(
+      new URL('../../helpers/spawn-in-worker-stuck-cases.ts', import.meta.url)
+    );
+    const { stdout } = await promisify(execFile)('bun', [cases]);
+    expect(JSON.parse(stdout)).toEqual({
+      aliveBefore: 2,
+      whileStuck: {
+        codes: [137, 137, 143],
+        exitCodes: [137, 137, 143],
+        outputs: ['', '', ''],
+        atOnce: true,
+      },
+      stillAlive: 0,
+      codesAfter: [143, 0, 0],
+      ran: ['later', 'kept'],
+    });
   });
 });

@@ -17,6 +17,16 @@ export function neoAskEntryGroup(entry: Pick<NeoAskEntry, 'state'>): NeoAskGroup
       : 'running';
 }
 
+export const neoGoalNeedsNothing = (
+  entry: Pick<NeoAskEntry, 'ask' | 'state' | 'todos' | 'questions'>
+): boolean =>
+  !!entry.ask.doneWhen &&
+  neoAskEntryGroup(entry) !== 'attention' &&
+  !entry.questions.some((question) => question.state === 'open') &&
+  !entry.todos.some(
+    (todo) => todo.state === 'blocked' && todo.blockedBy !== 'held' && todo.blockedBy !== 'waiting'
+  );
+
 const newestOpenCardAt = (entry: Pick<NeoAskEntry, 'questions'>, held: boolean) =>
   Math.max(
     0,

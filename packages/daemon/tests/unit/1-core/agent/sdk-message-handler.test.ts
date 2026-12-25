@@ -29,6 +29,11 @@ import type { Database } from '../../../../src/storage/database';
 import { createNeoTables } from '../../../../src/storage/schema/neo';
 import { Database as Sqlite } from '../../../../src/storage/sqlite-compat';
 import type { DaemonHub } from '../../../helpers/daemon-hub';
+import type { SpaceTask } from '@hyperneo/shared';
+import {
+  RepeatedToolErrorGuardrail,
+  type RepeatedToolErrorGuardrailDeps,
+} from '../../../../../space/src/runtime/repeated-tool-error-guardrail';
 
 class TranslatingMockProvider implements Provider {
   readonly id = 'anthropic-codex';
@@ -4973,7 +4978,16 @@ describe('SDKMessageHandler', () => {
       mockContext.db = {
         ...mockDb,
         spaceSessions: {
-          taskForSession: () => ({ id: 'task-1', evolutionScopeId: 'scope-1' }),
+          toolErrorGuardrail: (
+            _getSession: () => Session,
+            routeRecoveryMessage: RepeatedToolErrorGuardrailDeps['routeRecoveryMessage']
+          ) =>
+            new RepeatedToolErrorGuardrail({
+              getTaskForSession: () =>
+                ({ id: 'task-1', evolutionScopeId: 'scope-1' }) as unknown as SpaceTask,
+              emitEvidence: () => undefined,
+              routeRecoveryMessage,
+            }),
         },
       } as unknown as Database;
     });

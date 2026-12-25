@@ -150,6 +150,7 @@ export function neoTodoRepository(
 
 export type NeoPackPreferenceLabel = { en: string; 'zh-Hans': string };
 
+export type NeoRoutingRefusal = { reason: string; retryAt?: number };
 type WorkerStartExclusions = { value: readonly WorkRef[] } | { reason: string };
 export type NeoWorkerTargetDecision =
   { value: NeoTodoTarget | null; note?: string } | { reason: string };
@@ -171,7 +172,8 @@ export interface NeoPackPreferenceDeclaration {
     | { kind: 'routes' }
     | { kind: 'modelTiers' }
     | { kind: 'lineRules' }
-    | { kind: 'holdRules' };
+    | { kind: 'holdRules' }
+    | { kind: 'effortPolicy' };
   default: unknown;
   ask: string;
   askWhen?: { key: string; equals: unknown };
@@ -273,6 +275,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
   operations?: readonly NeoPackOperation[];
   preferences?: Record<string, NeoPackPreferenceDeclaration>;
   workKinds?: readonly NeoWorkKind[];
+  shippedTodos?(): Promise<readonly string[]>;
   rankLines?(
     kind: string,
     candidates: readonly NeoLine[],
@@ -293,7 +296,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
         warning?: string;
         place?: Extract<NeoTodoTarget, { verb: 'start' }>['place'];
       }
-    | { reason: string }
+    | NeoRoutingRefusal
   >;
   routingFor?(input: {
     rankingId?: string;

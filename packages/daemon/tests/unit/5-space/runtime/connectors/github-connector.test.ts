@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { createGithubConnector } from '../../../../../src/lib/github/connectors/github-connector';
+import { createGithubConnector } from '../../../../../../space/src/github/connectors/github-connector';
 import type { SpawnFn, SpawnProcess } from '../../../../../src/lib/runtime-spawn';
 import type { ConnectorContext } from '../../../../../src/lib/github/connectors/connector';
 import { RATE_LIMIT_MIN_BACKOFF_MS } from '../../../../../src/lib/session/rate-limit-detector';

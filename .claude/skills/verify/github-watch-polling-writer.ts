@@ -1,3 +1,4 @@
+process.env.HYPERNEO_SPACE ??= 'on';
 import '../../../packages/daemon/tests/unit/helpers/register-space-schema.ts';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, statSync, writeFileSync } from 'node:fs';
@@ -31,7 +32,7 @@ const processors = new Set<JobQueueProcessor>();
 const writeName = 'github.watched.polling.write';
 let main: Database | undefined, measuring = false;
 let watchedMutationPosts = 0;
-let writes = 0, nativeWritePosts = 0, mainPollingSql = 0, loseWrite = false, loseSnapshot = false, losePollingReceipt = false, holdPollingWrite = false, refuseWrite = false;
+let writes = 0, nativeWritePosts = 0, mainPollingSql = 0, losePollingReceipt = false, holdPollingWrite = false, refuseWrite = false;
 const metrics: { operation: string; roundTripMs: number; requestBytes: number; replyBytes: number }[] = [];
 const evidence: Record<string, unknown> = { pass: false };
 let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
@@ -55,7 +56,7 @@ globalThis.Worker = function (url: string | URL, options?: WorkerOptions) {
 } as unknown as typeof Worker;
 Database.prototype.prepare = function (sql, ...rest) {
   const connection = this, statement = Reflect.apply(original.prepare, this, [sql, ...rest]);
-  if (!/space_github_watched_repos|space_github_source_settings|space_external_event_source_configs/.test(sql)) return statement;
+  if (!/space_github_watched_repos|space_github_source_settings/.test(sql)) return statement;
   return new Proxy(statement, { get(target, key) {
     const value = Reflect.get(target, key);
     if (!['get', 'run', 'all'].includes(String(key))) return typeof value === 'function' ? value.bind(target) : value;
@@ -66,13 +67,6 @@ Database.prototype.prepare = function (sql, ...rest) {
   } });
 };
 DbGateway.prototype.run = async function (op, input) {
-  if (op.name === 'extension.space.config.write') {
-    const at = performance.now();
-    const result = await original.run.call(this, op, input);
-    metrics.push({ operation: op.name, roundTripMs: performance.now() - at, requestBytes: Buffer.byteLength(JSON.stringify(input)), replyBytes: Buffer.byteLength(JSON.stringify({ result })) });
-    if (loseSnapshot) { loseSnapshot = false; throw new Error('synthetic snapshot outcome unknown'); }
-    return result;
-  }
   if (op.name !== writeName) return original.run.call(this, op, input);
   assert.equal(op.mode, 'write');
   writes++;
@@ -85,9 +79,8 @@ DbGateway.prototype.run = async function (op, input) {
   }
   const at = performance.now();
   const result = await original.run.call(this, op, input);
-  metrics.push({ operation: op.name, roundTripMs: performance.now() - at, requestBytes: Buffer.byteLength(JSON.stringify(input)), replyBytes: Buffer.byteLength(JSON.stringify(result)) });
+  metrics.push({ operation: op.name, roundTripMs: performance.now() - at, requestBytes: Buffer.byteLength(JSON.stringify(input)), replyBytes: Buffer.byteLength(JSON.stringify({ result })) });
   if (losePollingReceipt) { losePollingReceipt = false; throw new Error('synthetic polling outcome unknown'); }
-  if (loseWrite) { loseWrite = false; loseSnapshot = true; }
   return result;
 } as typeof DbGateway.prototype.run;
 ExternalEventExtensionManager.prototype.register = function (extension) {
@@ -122,8 +115,7 @@ try {
   const watch = (owner = 'mixed', pollingEnabled = false) => hub.request<{ watchedRepo: { id: string; pollingEnabled: boolean } }>(
     'space.github.watchRepo', { spaceId: space, owner, repo: 'REPO', pollingEnabled, webhookEnabled: false, webhookSecret: 'synthetic-rotated' });
   const read = (sql: string) => Reflect.apply(original.prepare, main!, [sql]).all() as Record<string, unknown>[];
-  const rows = () => ({ watched: read('SELECT * FROM space_github_watched_repos ORDER BY id'), settings: read('SELECT * FROM space_github_source_settings ORDER BY space_id'), snapshots: read('SELECT * FROM space_external_event_source_configs ORDER BY space_id') });
-  const snapshot = () => JSON.parse(String(rows().snapshots[0].settings_json));
+  const rows = () => ({ watched: read('SELECT * FROM space_github_watched_repos ORDER BY id'), settings: read('SELECT * FROM space_github_source_settings ORDER BY space_id') });
   const before = rows();
   let previous = performance.now();
   timer = setInterval(() => { const now = performance.now(); maxLag = Math.max(maxLag, now - previous - 5); previous = now; }, 5);
@@ -134,23 +126,14 @@ try {
   await assert.rejects(watch('mixed', true), /synthetic intent refusal/);
   assert.equal(rows().watched.find(row => row.id === 'synthetic-watch')!.webhook_secret, 'synthetic-rotated');
   assert.deepEqual(rows().settings, before.settings);
-  assert.equal(rows().snapshots.length, 0);
   evidence.intentFailureKeepsWatchedCommit = true;
   main.exec('DROP TRIGGER reject_watch_intent');
-  main.exec("CREATE TRIGGER reject_watch_snapshot BEFORE INSERT ON space_external_event_source_configs BEGIN SELECT RAISE(ABORT,'synthetic snapshot refusal'); END");
-  await assert.rejects(watch(), /synthetic snapshot refusal/);
-  assert.equal(rows().watched.find(row => row.id === 'synthetic-watch')!.polling_enabled, 0);
-  assert.equal(rows().settings[0].polling_intent, 1);
-  assert.equal(rows().snapshots.length, 0);
-  evidence.configStoreFailureKeepsKnownCommit = true;
-  main.exec('DROP TRIGGER reject_watch_snapshot');
   const first = await watch();
   assert.equal(first.watchedRepo.id, 'synthetic-watch');
   assert.equal(first.watchedRepo.pollingEnabled, false);
   assert.equal(rows().settings[0].polling_intent, 1);
-  assert.equal(snapshot().pollingIntent, true);
-  assert.equal(snapshot().filterCurrentUser, false);
-  assert(snapshot().watchedRepos.some((row: { owner: string; enabled: boolean; pollingEnabled: boolean }) => row.owner === 'Sibling' && !row.enabled && row.pollingEnabled));
+  const sibling = rows().watched.find(row => row.id === 'synthetic-sibling')!;
+  assert.deepEqual([sibling.enabled, sibling.polling_enabled], [0, 1]);
   evidence.configuredDisabledKeepsIntent = true;
   main.exec('CREATE TABLE synthetic_lock(value INTEGER); INSERT INTO synthetic_lock VALUES(0)');
   holdPollingWrite = true;
@@ -171,33 +154,20 @@ try {
   evidence.heldWriteRpcMs = performance.now() - at;
   assert.equal(reply.watchedRepo.id, 'synthetic-sibling');
   assert.equal(rows().settings[0].polling_intent, 0);
-  assert.equal(snapshot().pollingIntent, false);
   evidence.lastConfiguredRowClearsIntent = true;
   const beforePollingLoss = nativeWritePosts;
   losePollingReceipt = true;
   await assert.rejects(watch('mixed', true), /synthetic polling outcome unknown/);
   assert.equal(rows().settings[0].polling_intent, 1);
-  assert.equal(snapshot().pollingIntent, false);
   await new Promise(done => setTimeout(done, 60));
   assert.equal(nativeWritePosts, beforePollingLoss + 1);
-  evidence.unknownPollingCommitLeavesStoreUnapplied = true;
-  const beforeLoss = nativeWritePosts;
-  loseWrite = true;
-  await assert.rejects(watch('mixed', true), /synthetic snapshot outcome unknown/);
+  evidence.unknownCommitIsNotReplayed = true;
   const committed = rows();
-  assert.equal(committed.settings[0].polling_intent, 1);
-  assert.equal(snapshot().pollingIntent, true);
-  assert(snapshot().watchedRepos.some((row: { owner: string; pollingEnabled: boolean }) => row.owner === 'Mixed' && row.pollingEnabled));
-  await new Promise(done => setTimeout(done, 60));
-  assert.equal(nativeWritePosts, beforeLoss + 1);
-  assert.deepEqual(rows(), committed);
-  evidence.unknownCommitIncludesConfigWithoutReplay = true;
   refuseWrite = true;
   await assert.rejects(watch(), /synthetic config admission refused/);
   assert.deepEqual(rows().settings, committed.settings);
-  assert.deepEqual(rows().snapshots, committed.snapshots);
   assert.equal(rows().watched.find(row => row.id === 'synthetic-watch')!.polling_enabled, 0);
-  assert.equal(nativeWritePosts, beforeLoss + 1);
+  assert.equal(nativeWritePosts, beforePollingLoss + 1);
   evidence.admissionFailureKeepsWatchedCommit = true;
   assert.equal(mainPollingSql, 0);
   assert.equal(nativeWritePosts, writes - 1);

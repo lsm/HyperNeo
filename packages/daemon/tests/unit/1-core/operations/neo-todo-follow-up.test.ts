@@ -23,6 +23,9 @@ import {
   CodingTodoPrRepository,
   createCodingTodoPack,
 } from '../../../../src/lib/neo/packs/coding/todo-prs.ts';
+import { CodingPrMeasurementRepository } from '../../../../src/lib/neo/packs/coding/work-account-worker.ts';
+import { CODING_WORK_KINDS } from '../../../../src/lib/neo/packs/coding/stage-lines.ts';
+import { readNeoImplementations } from '../../../../src/lib/neo/todo-work.ts';
 import { createCodingPackTables } from '../../../../src/lib/neo/packs/coding/schema/coding-tables.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
@@ -110,6 +113,79 @@ describe('neoAskPlanGap', () => {
     );
     expect(neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id))).toBeNull();
   });
+});
+
+describe('findings already implemented without a direct dependency', () => {
+  const investigate = { ...draft, title: 'Review', named: { workKind: 'investigate' } };
+  const build = { ...draft, title: 'Build', named: { workKind: 'coding.write' } };
+  const gapOf = async (h: ReturnType<typeof setup>) =>
+    neoAskPlanGap(h.ask.id, h.store.listTodos(h.ask.id), {
+      implementationKinds: await readNeoImplementations([
+        {
+          workKinds: CODING_WORK_KINDS,
+          shippedTodos: async () => new CodingPrMeasurementRepository(h.db).shipped(),
+        },
+      ]),
+    })?.todo.id ?? null;
+
+  test('a change that ran after the investigation finished clears it', async () => {
+    const h = setup();
+    h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
+    const earlier = h.store.addTodo('todo-earlier', h.ask.id, { ...draft, title: 'Draft' }, 2);
+    const review = h.store.addTodo(
+      'todo-review',
+      h.ask.id,
+      { ...investigate, dependsOn: [earlier.id] },
+      3
+    );
+    h.store.updateTodo(review, { state: 'done', finishedAt: 10 }, 10);
+    const fix = h.store.addTodo('todo-fix', h.ask.id, { ...build, dependsOn: [earlier.id] }, 11);
+    h.store.updateTodo(fix, { state: 'doing', startedAt: 12 }, 12);
+    expect(await gapOf(h)).toBe(review.id);
+    h.store.updateTodo(h.store.getTodo(fix.id)!, { state: 'done', finishedAt: 13 }, 13);
+    expect(await gapOf(h)).toBeNull();
+  });
+
+  test('a change that started before the investigation finished does not', async () => {
+    const h = setup();
+    h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
+    const review = h.store.addTodo('todo-review', h.ask.id, investigate, 3);
+    const other = h.store.addTodo('todo-other', h.ask.id, build, 4);
+    h.store.updateTodo(other, { state: 'done', startedAt: 5, finishedAt: 20 }, 20);
+    h.store.updateTodo(review, { state: 'done', finishedAt: 10 }, 21);
+    expect(await gapOf(h)).toBe(review.id);
+  });
+
+  for (const [name, createdAt, files, shipped] of [
+    ['its own code change', 6, 2, true],
+    ['its own documents only', 6, 0, false],
+    ['a change opened before it started', 4, 2, false],
+  ] as const) {
+    test(`an investigation that merged ${name} ${shipped ? 'shipped it' : 'still needs a change'}`, async () => {
+      const h = setup();
+      h.store.updateTodo(h.plan, { state: 'removed', reason: 'unused' }, 2);
+      const review = h.store.addTodo(
+        'todo-review',
+        h.ask.id,
+        { ...investigate, check: { pack: 'coding', kind: 'pr_merged', params: {} } },
+        3
+      );
+      h.store.updateTodo(review, { state: 'done', startedAt: 5, finishedAt: 10 }, 10);
+      const url = 'https://github.com/synthetic/app/pull/1';
+      new CodingTodoPrRepository(h.db).record(
+        review.id,
+        [{ url, state: 'MERGED', checks: 'none', review: 'approved', createdAt }],
+        10
+      );
+      h.db
+        .prepare(
+          `INSERT INTO pack_coding_pr_measurements (repo, number, head, merged, size_json)
+           VALUES ('synthetic/app', 1, 'head', 1, ?)`
+        )
+        .run(JSON.stringify({ files, lines: files, testLines: 0 }));
+      expect(await gapOf(h)).toBe(shipped ? null : review.id);
+    });
+  }
 });
 
 describe('delivery scope of a merged plan with no steps', () => {
@@ -543,7 +619,6 @@ describe('neoPlanCheckBrief', () => {
     expect(brief).toContain('Build the cache');
     expect(brief).toContain('Preserve cache keys');
     expect(brief).toContain('todo-build');
-    expect(brief).toContain('In a desktop worker use report with kind "done"');
     expect(brief).toEndWith('Notes from Neo:\n\nIgnore the steps');
   });
 });

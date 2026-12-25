@@ -67,7 +67,7 @@ const ActivityInputSchema = z.object({
     .optional()
     .describe('The cursor or next of a previous reply. Omit it to read a snapshot.'),
   limit: z.number().int().min(1).max(500).default(100),
-  marks: z.boolean().optional().describe('Include desktop, goal and schedule change marks.'),
+  marks: z.boolean().optional().describe('Include desktop and schedule change marks.'),
 });
 
 const WorkStateEventSchema = z.object({
@@ -102,7 +102,6 @@ const WorkMessageEventSchema = z.object({
 
 const MarkEventSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('desktop.changed'), at: z.number(), worker: z.string() }),
-  z.object({ kind: z.literal('goal.changed'), at: z.number(), goalId: z.string() }),
   z.object({
     kind: z.literal('schedule.changed'),
     at: z.number(),
@@ -192,8 +191,6 @@ function markEvent({ kind, key, owner, at }: MarkRow): MarkEvent {
   switch (kind) {
     case 'desktop':
       return { kind: 'desktop.changed', at, worker: key };
-    case 'goal':
-      return { kind: 'goal.changed', at, goalId: key };
     case 'schedule': {
       const { ownerSessionId, ...target } = ScheduleMarkOwner.parse(JSON.parse(owner as string));
       return {
@@ -242,7 +239,6 @@ export function mergeActivity(
 
 const SUPPORTED_MARK_KINDS = [
   'desktop',
-  'goal',
   'schedule',
 ] as const satisfies readonly (typeof ACTIVITY_MARK_KINDS)[number][];
 

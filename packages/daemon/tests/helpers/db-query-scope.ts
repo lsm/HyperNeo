@@ -1,4 +1,4 @@
-import { type DbScopeType, getScopeConfig } from '../../src/lib/db-query/scope-config.ts';
+import { type DbScopeType, getScopeConfig } from '../../../space/src/db-query/scope-config.ts';
 
 export const EXCLUDED_TABLE_NAMES: string[] = [
   'pack_coding_todos',
@@ -51,12 +51,6 @@ export const EXCLUDED_TABLE_NAMES: string[] = [
   'pairing_requests',
   'relay_qr_joins',
   'relay_revocations',
-  'goal_journal',
-  'goal_events',
-  'goal_questions',
-  'goal_rounds',
-  'goal_steps',
-  'neo_goals',
   'neo_session_messages',
   'neo_todo_sessions',
   'neo_todo_roles',

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { runMigration444 } from '../../../../src/storage/schema/m444-neo-goals.ts';
-import { runMigration406 } from '../../../../src/storage/schema/m406-goal-owner-session.ts';
+import { runMigration406 } from '../../../../../space/src/storage/schema/m406-goal-owner-session.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
@@ -20,6 +20,10 @@ function legacy() {
     ALTER TABLE neo_questions DROP COLUMN scope;
     ALTER TABLE neo_matters RENAME TO neo_asks;
     PRAGMA foreign_keys=OFF;
+    ALTER TABLE neo_asks ADD COLUMN goal_id TEXT REFERENCES neo_goals(id) ON DELETE SET NULL;
+    CREATE INDEX idx_neo_matters_goal ON neo_asks(goal_id);
+    CREATE TABLE goal_journal (id TEXT PRIMARY KEY, goal_id TEXT NOT NULL REFERENCES neo_goals(id) ON DELETE CASCADE,
+      done TEXT NOT NULL, effect TEXT NOT NULL, worked TEXT NOT NULL, created_at INTEGER NOT NULL);
   `);
   runMigration406(db);
   for (const table of ['neo_asks', 'goal_journal']) {

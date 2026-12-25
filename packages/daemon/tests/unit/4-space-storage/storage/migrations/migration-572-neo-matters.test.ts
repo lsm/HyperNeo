@@ -7,8 +7,8 @@ describe('matter table migration', () => {
     const db = new Database(':memory:');
     try {
       db.exec('PRAGMA foreign_keys = ON');
-      createTables(db);
       runMigrations(db, () => {});
+      createTables(db);
       runMigrations(db, () => {});
       expect(
         db

@@ -1,4 +1,4 @@
-import type { Session, SpaceTask } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 
 export interface SpaceSessionPolicy {
   readonly role: string;
@@ -7,9 +7,20 @@ export interface SpaceSessionPolicy {
   readonly isWorkflowWorker: boolean;
 }
 
+export interface ToolErrorGuardrail {
+  recordToolUse(toolUseId: string, toolName: string): void;
+  observeToolResultErrors(
+    message: unknown,
+    observedQueryGeneration?: number | null
+  ): Promise<boolean>;
+}
+
 export interface SpaceSessionPort {
   mcpPolicy(session: Session): SpaceSessionPolicy;
-  taskForSession(session: Session): SpaceTask | null;
   workflowRunIdForSession(sessionId: string): string | undefined;
   queryStartGuard(getSession: () => Session): (() => void) | undefined;
+  toolErrorGuardrail(
+    getSession: () => Session,
+    routeRecoveryMessage: (text: string, observedQueryGeneration?: number | null) => void
+  ): ToolErrorGuardrail;
 }

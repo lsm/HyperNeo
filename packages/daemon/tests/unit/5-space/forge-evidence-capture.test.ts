@@ -3,14 +3,14 @@ import { Database } from '../../../src/storage/sqlite-compat';
 import { EvolutionScopeService } from '../../../../space/src/evolution/scope-service';
 import { EvolutionTraceEvidenceService } from '../../../../space/src/evolution/trace-evidence-service';
 import { SpaceTaskManager } from '../../../../space/src/tasks/task-manager';
-import { EvolutionRepository } from '../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../space/src/storage/evolution-repository';
 import { JobQueueRepository } from '../../../src/storage/repositories/job-queue-repository';
 import { SpaceGoalRepository } from '../../../../space/src/storage/space-goal-repository';
-import { SpaceRepository } from '../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRepository } from '../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../src/storage/repositories/space-workflow-run-repository';
-import { WorkflowRunArtifactRepository } from '../../../src/storage/repositories/workflow-run-artifact-repository';
+import { SpaceRepository } from '../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRepository } from '../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../space/src/storage/space-workflow-run-repository';
+import { WorkflowRunArtifactRepository } from '../../../../space/src/storage/workflow-run-artifact-repository';
 import { createSpaceTables } from '../helpers/space-test-db';
 
 describe('Forge evidence capture on task completion', () => {

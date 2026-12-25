@@ -20,6 +20,7 @@ import {
 import { collectDescendantPids, listProcesses } from '../process-watchdog.ts';
 import { readClaudeSenderMode, claudeReceiverClass } from './claude-receiver-mode.ts';
 import { recordOfAnotherLogin } from './claude-login.ts';
+import { CLAUDE_TURN_INPUT, driveClaudeTurn } from './claude-worker-turn.ts';
 import { runLagPhase } from '../event-loop-activity.ts';
 import { workStartPreparation, type WorkExecutionPreparer } from './start-preparation.ts';
 import type { createClaudeDesktopModsDriver } from './claude-desktop-mods-driver.ts';
@@ -68,6 +69,7 @@ import { REMOTE_CONTROL_ON } from './types.ts';
 import { selectLocalStartFolder } from './start-folder.ts';
 import { workExecutionLocation } from './execution-location.ts';
 import { reject } from './work-operations.ts';
+import { shareInFlight } from './share-in-flight.ts';
 import {
   boundExchange,
   exchangeEntry,
@@ -249,21 +251,36 @@ async function readRecord(
   }
 }
 
+async function listClaudeScopes(sessionsDir: string, strict = false): Promise<string[]> {
+  const accounts = await listDir(sessionsDir, strict, true);
+  const scopes = await Promise.all(
+    accounts.map(async (account) =>
+      (await listDir(join(sessionsDir, account), strict)).map((scope) =>
+        join(sessionsDir, account, scope)
+      )
+    )
+  );
+  return scopes.flat();
+}
+
+async function readClaudeDesktopRecord(
+  { id }: Pick<WorkRef, 'id'>,
+  { sessionsDir }: Pick<ClaudeDesktopAdapterDeps, 'sessionsDir'>,
+  cache: ClaudeRecordCache
+): Promise<ClaudeDesktopRecord[]> {
+  const scopes = /^local_[\w-]+$/.test(id) ? await listClaudeScopes(sessionsDir) : [];
+  const found = await Promise.all(
+    scopes.map((scope) => readRecord(join(scope, `${id}.json`), cache, false))
+  );
+  return withStartedRecords(found.flat(), cache);
+}
+
 export async function readClaudeDesktopRecords(
   sessionsDir: string,
   cache: ClaudeRecordCache,
   strict = false
 ): Promise<ClaudeDesktopRecord[]> {
-  const accounts = await listDir(sessionsDir, strict, true);
-  const scopes = (
-    await Promise.all(
-      accounts.map(async (account) =>
-        (
-          await listDir(join(sessionsDir, account), strict)
-        ).map((scope) => join(sessionsDir, account, scope))
-      )
-    )
-  ).flat();
+  const scopes = await listClaudeScopes(sessionsDir, strict);
   const files = (
     await Promise.all(
       scopes.map(async (scope) =>
@@ -495,10 +512,10 @@ export function buildClaudeDesktopGroups(
 export function loadClaudeDesktopRecords(
   deps: ClaudeDesktopAdapterDeps,
   cache: ClaudeRecordCache,
-  query?: FindQuery
+  strict?: boolean
 ): Promise<ClaudeDesktopRecord[]> {
   return runLagPhase('scanner:claude_desktop', () =>
-    readClaudeDesktopRecords(deps.sessionsDir, cache, query?.strict)
+    readClaudeDesktopRecords(deps.sessionsDir, cache, strict)
   );
 }
 
@@ -590,17 +607,19 @@ export function sharedLiveSessions(spawn: SpawnFn): LiveSessionReaders {
   return shared;
 }
 
+type LoadRecords = (query: FindQuery) => Promise<ClaudeDesktopRecord[]>;
+
 const runClaudeDesktopFind = (superpipe({})('claude-desktop-find-work') as PipelineAPI)
-  .input(['query', 'deps', 'cache', 'chats'])
+  .input(['query', 'deps', 'load', 'chats'])
   .pipe(skipSpaceQuery, 'query', 'result:groups')
-  .pipe(loadClaudeDesktopRecords, ['deps', 'cache', 'query'], 'records')
+  .pipe((load: LoadRecords, query: FindQuery) => load(query), ['load', 'query'], 'records')
   .pipe(loadLiveClaudeSessions, ['deps', 'records'], 'liveSessions')
   .pipe(matchClaudeSessions, 'chats', 'matched')
   .pipe(buildClaudeDesktopGroups, ['records', 'liveSessions', 'query', 'deps', 'matched'], 'groups')
   .endAsync('groups') as (
   query: FindQuery,
   deps: ClaudeDesktopAdapterDeps,
-  cache: ClaudeRecordCache,
+  load: LoadRecords,
   chats: readonly WorkChatMatch[]
 ) => Promise<PlaceGroup[]>;
 
@@ -1024,7 +1043,7 @@ export function withClaudeTurnCut(
 
 const runClaudeDesktopStatus = (superpipe({})('claude-desktop-work-status') as PipelineAPI)
   .input(['ref', 'deps', 'cache', 'since', 'receipt'])
-  .pipe(loadClaudeDesktopRecords, ['deps', 'cache'], 'records')
+  .pipe(readClaudeDesktopRecord, ['ref', 'deps', 'cache'], 'records')
   .pipe(requireClaudeRecord, ['ref', 'records'], 'result:outcome')
   .pipe((record: ClaudeDesktopRecord) => record, 'outcome', 'record')
   .pipe(probeLiveClaudeSessions, 'deps', 'probe')
@@ -1735,8 +1754,7 @@ export async function resumeIdleClaudeSession(
       '--permission-mode',
       mode,
       ...settings,
-      '--',
-      message,
+      ...CLAUDE_TURN_INPUT,
     ],
     folder,
     record,
@@ -2018,7 +2036,7 @@ export async function waitUntilLive(
 async function runClaudeTurn(
   args: string[],
   directory: string,
-  location: ClaudeTranscriptLocation,
+  location: ClaudeTranscriptLocation & { cliSessionId: string },
   message: string,
   deps: ClaudeDesktopAdapterDeps,
   polls: number,
@@ -2035,14 +2053,17 @@ async function runClaudeTurn(
       await deps.sleep(remaining);
       remaining = restartReservation.remaining();
     }
-    proc = deps.spawn(args, { cwd: directory, stdout: 'ignore', stderr: 'pipe' });
-    restartReservation.trackWorkerTurn(proc.exited);
+    proc = deps.spawn(args, { cwd: directory, stdin: 'pipe', stdout: 'pipe', stderr: 'pipe' });
+    restartReservation.trackWorkerTurn(driveClaudeTurn(location.cliSessionId, message, proc));
     stderr = new Response(proc.stderr).text().catch(() => '');
     const exited = (code: number) => {
       exit = code;
       if (confirmed) afterTurn?.();
     };
-    proc.exited.then(exited, () => exited(-1));
+    proc.exited.then(exited, (error: unknown) => {
+      stderr = Promise.resolve(error instanceof Error ? error.message : String(error));
+      exited(-1);
+    });
   } catch (error) {
     return reject('not_delivered', error instanceof Error ? error.message : String(error));
   }
@@ -2226,6 +2247,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
     ...deps,
     liveSessions: deps.liveSessionsListed ?? deps.liveSessions,
   };
+  const listed = shareInFlight(() => loadClaudeDesktopRecords(reused, cache));
   return {
     id: 'claude-desktop',
     identity: { fixedProvider: 'anthropic', configurable: false },
@@ -2291,7 +2313,7 @@ export function createClaudeDesktopAdapter(deps: ClaudeDesktopAdapterDeps): Work
       runClaudeDesktopFind(
         query,
         reused,
-        cache,
+        ({ strict }) => (strict ? loadClaudeDesktopRecords(reused, cache, strict) : listed()),
         query.text && !query.spaceId && deps.searchChats ? await deps.searchChats(query.text) : []
       ),
     sessions: async () => {

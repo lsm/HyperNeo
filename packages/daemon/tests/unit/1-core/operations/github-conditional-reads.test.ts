@@ -124,4 +124,30 @@ describe('conditional GitHub reads', () => {
     }
     expect(readGithubBudget(reset * 1000).level).toBe('ok');
   });
+
+  test('a gh that fails to start after the call reads as a failed lookup', async () => {
+    const failing: SpawnFn = () => {
+      const exited = Promise.reject<number>(new Error('gh is not installed'));
+      exited.catch(() => {});
+      return { stdout: null, stderr: null, exited, exitCode: null, kill() {} };
+    };
+    expect(await runGhJson(['gh', 'api', 'repos/synthetic/missing'], '/tmp', failing)).toEqual({
+      ok: false,
+      error: 'gh is not installed',
+    });
+    const limited = fakeGh([{ status: 500 }]).spawn;
+    let starts = 0;
+    const thenFailing: SpawnFn = (args, options) => {
+      if (starts++) return failing(args, options);
+      return {
+        ...limited(args, options),
+        stdout: null,
+        stderr: new Response('API rate limit exceeded').body,
+      };
+    };
+    expect(
+      await runGhJson(['gh', 'api', 'repos/synthetic/limited'], '/tmp', thenFailing)
+    ).toMatchObject({ ok: false, error: 'API rate limit exceeded', rateLimited: true });
+    expect(starts).toBe(2);
+  });
 });

@@ -11,8 +11,8 @@ function searchNeoCards(db: Database, query: string, cursor?: string, limit?: nu
 function cardDb() {
   const db = new Database(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   db.prepare(
     `INSERT INTO neo_matters (id, session_id, title, request, outcome, created_at, updated_at)
      VALUES ('ask-1', 'neo:c', 'Release the garden catalog', 'Upload the finished catalog to the shared drive', 'Published', 1, 1)`

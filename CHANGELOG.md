@@ -4,6 +4,87 @@ All notable changes to HyperNeo will be documented in this file.
 
 ## [Unreleased]
 
+## [0.78.0] - 2026-12-24
+
+### Desktop
+- One yes to use the desktop covers the whole task. A worker asks again only right before a payment, a message, a delete or an account change; opening pages, typing addresses and ordinary clicks no longer ask (#14705).
+- A press is refused, not guessed, when the window could not be read (#14705).
+
+### Sessions
+- A worker session opens from any device, also while its background command runs (#14663).
+- Changing provider on a long transcript no longer freezes the daemon (#14677).
+
+### Speed
+- On macOS the daemon's main thread gets priority over builds (#14690).
+- Connecting over Relay takes up to four fewer round trips (#14688).
+
+### Fixes
+- GitHub webhooks reach the daemon through the web UI servers (#14698).
+
+### Storage
+- Migrations 13–227 are deleted; every supported database is already past them (#14682).
+
+## [0.77.0] - 2026-12-24
+
+### Remote access
+- Phones can pair and connect over Relay with the released programs. Earlier releases left out two files the Relay handshake needs, so pairing never finished (#14679).
+- A pairing QR carries the Tailscale address only when that address leads back to the same computer (#14679).
+- A failed Relay pairing is written to the log (#14679).
+- Google can be connected from a paired phone (#14665).
+
+### Desktop
+- Approving a site covers its whole domain; an approved payment still covers only its own address (#14612).
+- A worker can open an address in the browser without a payment card (#14643).
+- The macOS driver moves to 0.84.1-2 (#14657).
+
+### Speed
+- Git, gh, driver checks and worker programs start off the main thread, so a slow start no longer freezes the daemon (#14622, #14624, #14626, #14628, #14630, #14632, #14635, #14638, #14641, #14645).
+- Linked Claude sessions open without searching every app, and folder searches no longer rescan every Claude session (#14653, #14649).
+- The live Claude session read and helper transcripts no longer hold up the main thread (#14616, #14620).
+
+### Fixes
+- Listing Anthropic models no longer sends model turns (#14636).
+- Neo no longer asks for follow-up work that already happened (#14642).
+- Turning the GitHub source off works without Space (#14681).
+- Scheduled task workers start in the shared home (#14656).
+- The daemon's copied login token stays out of the programs it starts (#14669).
+- Forwarded thinking effort matches the session's thinking budget (#14678).
+
+## [0.76.0] - 2026-12-24
+
+### Remote access
+- Phones pair, connect and get reply notices over Relay v1, and the public relay is the default, so no address or client ID has to be set (#14514, #14519).
+- `hyperneo remote login` registers the computer as part of signing in (#14535).
+- A phone keeps its Relay session when one request has no answer (#14540).
+- A phone that asks a computer without Relay for access is told so (#14529).
+- Relay connection changes are kept in the production log (#14547).
+- Settings has a Remote access section with one Turn on button (#14587).
+- A phone that is cancelled or denied while pairing no longer keeps a place in the device limit (#14603).
+
+### Goals
+- A matter can hold a result to reach and keeps working toward it, one step at a time. Each step is chosen in its own fresh Neo session, with the results of the earlier steps (#14516, #14524, #14538, #14555).
+- The Goals tab lists these matters, and a goal with a stuck step shows in the Inbox (#14526, #14557, #14561).
+- The previous goal system is removed (#14536, #14545, #14549).
+
+### Scheduled
+- Reminders and scheduled tasks are created in one step. To change one, end it and create a new one (#14528).
+- A worker can make its own todo wait for a set time (#14553).
+- Schedules that message a conversation and worker self-wake schedules are removed; `hyperneo wake` is gone (#14559, #14568).
+- Reminders are delivered at every due time, and schedules whose target is gone now end (#14532, #14542).
+- A schedule can repeat every few minutes or hours, and Neo can create and manage every kind of schedule (#14595, #14594).
+- A paired relay can see which reminders came due (#14599).
+
+### Neo, desktop and fixes
+- Neo says a short line before working when you are listening (#14548).
+- A worker's stated effect reaches the desktop host, and control labels stay out of the desktop call audit (#14571, #14570).
+- A worker's own changes no longer make its revision look stale (#14576).
+- Log evidence writes no longer freeze task creation (#14522).
+- A desktop worker can click a password manager's popup on an approved page (#14591).
+- A desktop worker can look around any site. Typing, submitting and signing in still need a listed site (#14597).
+- A window state returned with an input is accepted, so the next input is not refused as stale (#14590).
+- Automatic model routing can save a thinking effort preference (#14583).
+- Open takes a Claude chat, including one on a paired machine, to Claude Desktop from a desktop and to its claude.ai page from a phone (#14601, #14607).
+
 ## [0.75.0] - 2026-12-23
 
 ### Desktop

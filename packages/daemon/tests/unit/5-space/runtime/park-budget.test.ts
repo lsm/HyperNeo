@@ -1,10 +1,10 @@
 import { expect, test } from 'bun:test';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import {
-  DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
   parkAdmissionInput,
 } from '../../../../src/lib/job-handlers/park-budget';
+import { DIRECT_TASK_PARK_BUDGET } from '../../../../../space/src/tasks/direct-park-budget.ts';
 
 const BUDGET = { maxParks: 3, maxParkedMs: 1000 };
 

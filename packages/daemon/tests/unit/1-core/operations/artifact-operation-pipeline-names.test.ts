@@ -22,7 +22,7 @@ vi.mock('../../../../src/lib/runtime-spawn/index', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../../src/lib/runtime-spawn/index')>();
   return {
     ...real,
-    spawnProcess: (args: string[]) => {
+    spawnInWorker: (args: string[]) => {
       const endpoint = args.find((arg) => arg.startsWith('repos/'));
       const body = endpoint ? github.responses.get(endpoint) : github.pr;
       return {

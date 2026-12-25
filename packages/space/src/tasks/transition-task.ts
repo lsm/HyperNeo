@@ -2,7 +2,7 @@ import type { TaskMutationDenial } from './mutation-denial.ts';
 import type { SpaceTask, SpaceTaskStatus, UpdateSpaceTaskParams } from '@hyperneo/shared';
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import type { OperationCaller } from '../../../daemon/src/lib/operations/registry.ts';
 import { guardTaskSlot } from './capacity.ts';
@@ -13,7 +13,7 @@ import {
   type TaskTransitionExpectation,
 } from './task-manager.ts';
 import { decideSpaceTaskTransition } from './transition-decision.ts';
-import { awaitsWorkerHandoff } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { awaitsWorkerHandoff } from './transitions.ts';
 import { createTransitionTaskOperation } from './transition-operation.ts';
 import type { DirectOutcomeAcknowledgement } from './direct-outcome-jobs.ts';
 import { admitManagedSubmission, admitSubmission } from './submit-for-review.ts';

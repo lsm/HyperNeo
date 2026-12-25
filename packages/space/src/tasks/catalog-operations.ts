@@ -1,14 +1,11 @@
 import type { Database } from '../../../daemon/src/storage/database.ts';
-import { transitionStandaloneTask } from '../../../daemon/src/storage/tasks/transition-task.ts';
-import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
-import {
-  createStandaloneTask,
-  type CreateStandaloneTaskInput,
-} from '../../../daemon/src/storage/tasks/create-task.ts';
-import type { TransitionStandaloneTaskInput } from '../../../daemon/src/storage/tasks/transition-task.ts';
-import { readTaskCore } from '../../../daemon/src/storage/tasks/task-reader.ts';
+import { transitionStandaloneTask } from '../storage/transition-task.ts';
+import { listTaskCores } from '../storage/list-tasks.ts';
+import { createStandaloneTask, type CreateStandaloneTaskInput } from '../storage/create-task.ts';
+import type { TransitionStandaloneTaskInput } from '../storage/transition-task.ts';
+import { readTaskCore } from '../storage/task-reader.ts';
 import type { OperationDefinition } from '../../../daemon/src/lib/operations/registry.ts';
-import { FAIL_CLOSED_LONG_HORIZON_AGENT_REPO } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import { FAIL_CLOSED_LONG_HORIZON_AGENT_REPO } from '../session-resolution/space-mcp-session-policy.ts';
 import {
   createAgentReferenceLookups,
   createAgentSessionResolver,
@@ -22,7 +19,7 @@ import { createTransitionTaskOperation } from './transition-operation.ts';
 import { createUpdateTaskOperation } from './update-operation.ts';
 import { createListTasksOperation } from './list-operation.ts';
 import { createCreateTaskOperation } from './create-operation.ts';
-import { createGetTaskOperation } from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { createGetTaskOperation } from './get-operation.ts';
 import { createStandaloneTaskMetadataEditor } from './metadata-standalone.ts';
 import { listScopedTasks, readScopedTask } from './scoped-task-reads.ts';
 

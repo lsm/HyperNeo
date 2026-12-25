@@ -65,7 +65,7 @@ describe('schedule owner projection', () => {
     expect(schedules.setStatus(done.id, 'active', 'done', null, null)).toBe(true);
     add('other', worker, other);
     add('internal', local, owner, 'memory_review');
-    add('wake', worker, owner, 'self_wake');
+    add('probe', worker, owner, 'wait_probe');
     expect(await list()).toEqual(['alias', 'done', 'external', 'local', 'paused']);
     expect(await list(other)).toEqual(['other']);
   });

@@ -1,9 +1,9 @@
 import type { OperationDefinition } from '../../../../daemon/src/lib/operations/registry.ts';
-import { resolveSessionSpaceId } from '../../../../daemon/src/lib/session-resolution/space-caller-scope.ts';
-import { resolveSpaceMcpSessionPolicy } from '../../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import { resolveSessionSpaceId } from '../../session-resolution/space-caller-scope.ts';
+import { resolveSpaceMcpSessionPolicy } from '../../session-resolution/space-mcp-session-policy.ts';
 import { registerAgentOperations } from './agents.ts';
 import { registerArtifactOperations } from './artifacts.ts';
-import { registerAuditOperations } from '../../../../daemon/src/lib/rpc-handlers/family-operations/audit.ts';
+import { registerAuditOperations } from '../audit.ts';
 import type {
   FamilyOperationContext,
   SessionSpacePort,
@@ -13,6 +13,7 @@ import { registerExternalEventOperations } from './external-events.ts';
 import { registerGoalOperations } from './goals.ts';
 import { registerMessagingOperations } from './messaging.ts';
 import { registerScheduleOperations } from './schedule.ts';
+import { registerSpaceSessionOperations } from './session.ts';
 import type { SpaceFamilyContext } from './space-context.ts';
 import { registerSpaceOperations } from './spaces.ts';
 import { registerWorkflowOperations } from './workflows.ts';
@@ -50,6 +51,7 @@ export function collectSpaceFamilyOperations(context: SpaceFamilyContext): Opera
     ...registerGoalOperations(context),
     ...registerMessagingOperations(context),
     ...registerScheduleOperations(context),
+    ...registerSpaceSessionOperations(context),
     ...registerSpaceOperations(context),
     ...registerWorkflowOperations(context),
   ];

@@ -2,8 +2,8 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createAgentOperations } from '../../../../../space/src/agents/operations';
 import {
   createOperationRegistry,

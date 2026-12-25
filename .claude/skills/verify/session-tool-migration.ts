@@ -12,7 +12,7 @@ assert(!existsSync(join(run, 'data')));
 for (const name of ['home', 'workspace', 'evidence']) mkdirSync(join(run, name), { recursive: true });
 const { Database } = await import('../../../packages/daemon/src/storage/index.ts');
 const { noOpReactiveDb } = await import('../../../packages/daemon/tests/helpers/reactive-database.ts');
-const { SpaceRepository } = await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
+const { SpaceRepository } = await import('../../../packages/space/src/storage/space-repository.ts');
 const seed = new Database(join(run, 'data/daemon.db'));
 await seed.initialize(noOpReactiveDb);
 let serverId = '';

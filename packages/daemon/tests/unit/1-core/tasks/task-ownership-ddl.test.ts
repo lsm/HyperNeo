@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { buildStandaloneTaskTableSql } from '../../../../src/storage/tasks/ownership-ddl';
+import { buildStandaloneTaskTableSql } from '../../../../../space/src/storage/ownership-ddl';
 
 const source = `CREATE TABLE space_tasks (
   id TEXT PRIMARY KEY,

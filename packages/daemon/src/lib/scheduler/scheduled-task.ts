@@ -13,16 +13,12 @@ export function reminderTitle(note: string) {
     .join('');
 }
 
-export const planScheduledTodo = (
-  id: string,
-  note: string,
-  place?: { machine: string; folder: string; name: string }
-) => ({
+export const planScheduledTodo = (id: string, note: string) => ({
   askId: scheduledMatterId(id),
   title: reminderTitle(note),
   instruction: note,
   check: { pack: 'core', kind: 'worker_response', params: {} },
-  target: { verb: 'start', adapter: 'hyperneo', place },
+  target: { verb: 'start', adapter: 'hyperneo' },
   after: [],
   plan: false,
 });

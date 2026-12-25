@@ -102,7 +102,14 @@ export const en = {
   'schedules.note': 'Reminder text',
   'schedules.when': 'When',
   'schedules.saveReminder': 'Save reminder',
-  'schedules.saveDaily': 'Save daily reminder',
+  'schedules.saveRepeating': 'Save repeating reminder',
+  'schedules.repeat': 'Repeat',
+  'schedules.interval': 'At an interval',
+  'schedules.intervalCount': 'Interval length',
+  'schedules.intervalUnit': 'Interval unit',
+  'schedules.minutes': 'Minutes',
+  'schedules.hours': 'Hours',
+  'schedules.intervalHint': 'The first run is one interval from now.',
   'schedules.reviewTime': 'Check the time and try again.',
   'schedules.retryReminder': 'Could not confirm the result. Retry the same request.',
   'schedules.title': 'Schedules',
@@ -156,6 +163,7 @@ export const en = {
   'schedules.outcome.target_gone': 'Session closed',
   'schedules.outcome.source_gone': 'Source closed',
   'schedules.reason.busy': 'Session busy',
+  'schedules.reason.neo_unavailable': 'Neo unavailable',
   'schedules.reason.needs_you': 'Waiting on you',
   'schedules.reason.unchanged': 'No changes',
   'schedules.reason.delivery_unconfirmed': 'Delivery unconfirmed',
@@ -486,8 +494,7 @@ export const en = {
   'question.planSignoffCiNotGreen': 'required checks are not green ({checks}).',
   'question.planSignoffCiNone': 'no required checks.',
   'question.desktopTask':
-    'Whole task: the worker takes ordinary steps without asking. Paying, sending, deleting and account changes still ask.',
-  'question.desktopStep': 'Step by step: the worker asks before each confirming step.',
+    'One yes covers the whole task, on any site it needs. Paying, sending, deleting and account changes still ask.',
   'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
   'question.proposalSourcePlanApps':
@@ -588,15 +595,16 @@ export const en = {
   'link.openFailed': 'Could not open the link. You can copy it and open it in your browser.',
   'session.loadFailed': 'This chat didn’t open.',
   'session.followReady': 'Remote Control is on. Tap Open again.',
-  'session.claudeAppOpened':
-    'Opened in Claude Desktop. Not there? Tap Open again to use Remote Control.',
   'session.claudeAppMissing':
-    'Claude Desktop did not open here. Tap Open again to use Remote Control.',
+    'Claude Desktop did not come to the front. Open it on this computer, then tap Open again.',
+  'session.claudeAppUnopened':
+    'Claude Desktop did not open here. Tap Open again to open claude.ai.',
   'session.remoteControlOff': 'Open · Remote Control off',
   'session.remoteControlConnecting': 'Open · Connecting',
   'session.remoteControlRefused':
     'Claude Desktop refused to turn on Remote Control for this session. Turn it on there.',
   'session.openExternalFailed': 'Could not open the session link.',
+  'session.onOtherMachine': 'This chat is on {name}. If it didn’t open here, open it there.',
   'session.loadEarlierFailed': 'Couldn’t load earlier messages. Try again',
   'composer.stop': 'Stop',
   'session.message': 'Message this chat',

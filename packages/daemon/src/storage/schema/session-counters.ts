@@ -75,13 +75,14 @@ export function createSessionCounters(db: BunDatabase): void {
   `);
 }
 
-export function backfillSessionCounters(db: BunDatabase): void {
+export function backfillSessionCounters(
+  db: BunDatabase,
+  human: string = humanSessionPredicate('')
+): void {
   db.exec(`
     UPDATE session_counters SET
-      total_count = (SELECT COUNT(*) FROM sessions WHERE ${humanSessionPredicate('')}),
-      archived_count = (
-        SELECT COUNT(*) FROM sessions WHERE ${humanSessionPredicate('')} AND status = 'archived'
-      )
+      total_count = (SELECT COUNT(*) FROM sessions WHERE ${human}),
+      archived_count = (SELECT COUNT(*) FROM sessions WHERE ${human} AND status = 'archived')
     WHERE id = 1
   `);
 }

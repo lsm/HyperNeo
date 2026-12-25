@@ -23,8 +23,8 @@ const response = (repo: string, remaining = 4000, next = false, resetAt?: string
 });
 async function using(run: (db: Database, ledger: CodingPrLedgerRepository) => Promise<void>) {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   createCodingPackTables(db);
   try {
     await run(db, new CodingPrLedgerRepository(db));

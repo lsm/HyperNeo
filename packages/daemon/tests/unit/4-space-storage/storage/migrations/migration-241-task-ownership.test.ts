@@ -1,16 +1,16 @@
 import { describe, expect, mock, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 import { createTables, runMigrations } from '../../../../../src/storage/schema';
 import { Database } from '../../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../../src/storage/repositories/space-task-repository';
-import { readTaskCore } from '../../../../../src/storage/tasks/task-reader';
+import { SpaceRepository } from '../../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../../space/src/storage/space-task-repository';
+import { readTaskCore } from '../../../../../../space/src/storage/task-reader';
 
 function previousDatabase() {
   const db = new Database(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  db.exec(
-    "CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL); INSERT INTO migration_markers VALUES ('migration_241', 1)"
-  );
+  db.exec(readFileSync(new URL('./fixtures/schema-baseline/v0.41.0.sql', import.meta.url), 'utf8'));
+  db.exec("INSERT INTO migration_markers VALUES ('migration_241', 1)");
   runMigrations(db, () => {});
   createTables(db);
   db.exec("DELETE FROM migration_markers WHERE key = 'migration_241'");

@@ -147,9 +147,9 @@ describe('SessionSchedules', () => {
     expect(within(history).queryByText('Triggered')).toBeNull();
   });
 
-  it.each([false, true])(
-    'retries a lost save with the same request and a changed one with a new request (daily=%s)',
-    async (daily) => {
+  it.each(['once', 'daily', 'every'])(
+    'retries a lost save with the same request and a changed one with a new request (%s)',
+    async (repeat) => {
       const creates: { requestId: string; note: string; cadence: unknown }[] = [];
       request.mockImplementation(async (_method, { name, input }) => {
         if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: [] };
@@ -163,12 +163,17 @@ describe('SessionSchedules', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
       const note = screen.getByLabelText('Reminder text');
       fireEvent.input(note, { target: { value: 'Call home' } });
-      if (daily) fireEvent.click(screen.getByLabelText('Daily'));
-      fireEvent.input(screen.getByLabelText('When'), {
-        target: { value: daily ? '09:15' : '2035-06-01T09:15' },
-      });
+      fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: repeat } });
+      if (repeat === 'every') {
+        expect(screen.queryByLabelText('When')).toBeNull();
+        fireEvent.input(screen.getByLabelText('Interval length'), { target: { value: '45' } });
+        fireEvent.change(screen.getByLabelText('Interval unit'), { target: { value: '60000' } });
+      } else
+        fireEvent.input(screen.getByLabelText('When'), {
+          target: { value: repeat === 'daily' ? '09:15' : '2035-06-01T09:15' },
+        });
       const save = screen.getByRole('button', {
-        name: daily ? 'Save daily reminder' : 'Save reminder',
+        name: repeat === 'once' ? 'Save reminder' : 'Save repeating reminder',
       });
       act(() => {
         connectionState.value = 'disconnected';
@@ -190,17 +195,37 @@ describe('SessionSchedules', () => {
       expect(creates.map((item) => item.note)).toEqual(['Call home', 'Call home', 'Call work']);
       expect(creates[1]).toEqual(creates[0]);
       expect(creates[2].requestId).not.toBe(creates[0].requestId);
-      expect(creates[0].cadence).toEqual(
-        daily
-          ? {
-              kind: 'cron',
-              cron: '15 9 * * *',
-              timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-            }
-          : { kind: 'once', at: new Date(2035, 5, 1, 9, 15).getTime() }
-      );
+      const cadences: Record<string, unknown> = {
+        once: { kind: 'once', at: new Date(2035, 5, 1, 9, 15).getTime() },
+        daily: {
+          kind: 'cron',
+          cron: '15 9 * * *',
+          timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+        },
+        every: { kind: 'every', everyMs: 45 * 60_000 },
+      };
+      expect(creates[0].cadence).toEqual(cadences[repeat]);
     }
   );
+
+  it('creates a task every two hours', async () => {
+    const creates: { cadence: unknown; task?: true }[] = [];
+    request.mockImplementation(async (_method, { name, input }) => {
+      if (name === 'schedule.session.list') return { ok: true, scope: 'owner', schedules: [] };
+      if (name !== 'schedule.reminder.create') throw new Error(name);
+      creates.push(input);
+      return { ok: true, created: true, schedule: row };
+    });
+    render(<SessionSchedules sessionId="neo:current" inline />);
+    fireEvent.click(await screen.findByRole('button', { name: 'New reminder or task' }));
+    fireEvent.click(screen.getByLabelText('Task'));
+    fireEvent.input(screen.getByLabelText('Task instructions'), { target: { value: 'Check' } });
+    fireEvent.change(screen.getByLabelText('Repeat'), { target: { value: 'every' } });
+    fireEvent.input(screen.getByLabelText('Interval length'), { target: { value: '2' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Schedule task' }));
+    await screen.findByRole('button', { name: 'New reminder or task' });
+    expect(creates).toMatchObject([{ task: true, cadence: { kind: 'every', everyMs: 7_200_000 } }]);
+  });
 
   it('refreshes the list after saving and uses End reminder to stop it', async () => {
     const saved = {

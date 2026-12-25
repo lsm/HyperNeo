@@ -11,14 +11,13 @@ import {
   type OperationDefinition,
   type OperationPolicy,
 } from '../operations/registry.ts';
-import { admitSpaceCaller } from '../operations/space-caller-admission.ts';
 
 const READ_ROLES: readonly OperationCallerRole[] = ['long_term_agent', 'workflow_worker', 'neo'];
 const READ_POLICY: OperationPolicy = { safetyClass: 'read', roles: READ_ROLES };
 
 export type SessionOwnership = 'ordinary' | 'project' | 'space-task' | 'space-agent' | 'neo';
 
-export type RuntimeSettingsReadReason = 'session_not_found' | 'space_scope_required';
+export type RuntimeSettingsReadReason = 'session_not_found';
 
 export interface RuntimeSettings {
   readonly sessionId: string;
@@ -35,6 +34,11 @@ export interface RuntimeSettingsReadDependencies {
   readonly getLiveSession: (sessionId: string) => AgentSession | null;
   readonly getSession: (sessionId: string) => Session | null;
   readonly sessionSpaceId: (session: Session) => string | undefined;
+  readonly allowsAgentCaller: (
+    caller: OperationCaller,
+    target: Session,
+    access: 'read' | 'write'
+  ) => boolean;
 }
 
 export function classifySessionOwnership(
@@ -62,23 +66,6 @@ interface RuntimeSettingsTarget {
   readonly live: AgentSession | null;
 }
 
-function isTrustedLocalCaller(caller: OperationCaller): boolean {
-  return caller.source !== 'mcp' || caller.role === 'neo';
-}
-
-function gateCallerScope(
-  caller: OperationCaller,
-  deps: RuntimeSettingsReadDependencies
-): { value: null } | { reason: RuntimeSettingsFailure } {
-  if (isTrustedLocalCaller(caller)) return { value: null };
-  const admitted = admitSpaceCaller(caller, undefined, {
-    readOnly: true,
-    getSession: deps.getSession,
-    sessionSpaceId: deps.sessionSpaceId,
-  });
-  return 'reason' in admitted ? refuseRuntimeSettings('space_scope_required') : { value: null };
-}
-
 function resolveTarget(
   sessionId: string,
   deps: RuntimeSettingsReadDependencies
@@ -88,13 +75,14 @@ function resolveTarget(
   return session ? { value: { session, live } } : refuseRuntimeSettings('session_not_found');
 }
 
-function gateTargetSpace(
+function gateCaller(
   target: RuntimeSettingsTarget,
   caller: OperationCaller,
   deps: RuntimeSettingsReadDependencies
 ): { value: RuntimeSettingsTarget } | { reason: RuntimeSettingsFailure } {
-  if (isTrustedLocalCaller(caller)) return { value: target };
-  return deps.sessionSpaceId(target.session) === caller.spaceId
+  return caller.source !== 'mcp' ||
+    caller.role === 'neo' ||
+    deps.allowsAgentCaller(caller, target.session, 'read')
     ? { value: target }
     : refuseRuntimeSettings('session_not_found');
 }
@@ -128,9 +116,8 @@ function projectRuntimeSettings(
 
 export const readRuntimeSettings = (superpipe({})('session.runtimeSettings.read') as PipelineAPI)
   .input(['sessionId', 'caller', 'deps'])
-  .pipe(gateCallerScope, ['caller', 'deps'], 'result:read')
   .pipe(resolveTarget, ['sessionId', 'deps'], 'result:read')
-  .pipe(gateTargetSpace, ['read', 'caller', 'deps'], 'result:read')
+  .pipe(gateCaller, ['read', 'caller', 'deps'], 'result:read')
   .pipe(
     (target: RuntimeSettingsTarget, sessionId: string, deps: RuntimeSettingsReadDependencies) => ({
       ok: true as const,
@@ -160,7 +147,7 @@ const RuntimeSettingsSchema = z.object({
 
 const RuntimeSettingsReadFailureSchema = z.object({
   ok: z.literal(false),
-  reason: z.enum(['session_not_found', 'space_scope_required']),
+  reason: z.enum(['session_not_found']),
 });
 
 export function createSessionRuntimeSettingsReadOperations(
@@ -175,9 +162,9 @@ export function createSessionRuntimeSettingsReadOperations(
         'whether the session is live, whether its query is active (a turn in flight or starting), ' +
         'its ownership type (ordinary, project, space-task, space-agent, neo), and the thinking ' +
         'levels its provider supports. Read-only: it never mutates a session, its config, or its query. ' +
-        'An agent caller is limited to sessions in its own Space: a session it does not own and a ' +
-        'session that does not exist are both reported as session_not_found, so existence cannot be ' +
-        'probed. Neo and local RPC/internal callers may read any session.',
+        'Neo and local RPC/internal callers may read any session. Another agent may read only what ' +
+        'a loaded extension allows: a refused session and a missing one are both reported as ' +
+        'session_not_found, so existence cannot be probed.',
       inputSchema: RuntimeSettingsReadInputSchema,
       resultSchema: z.union([
         z.object({ ok: z.literal(true), settings: RuntimeSettingsSchema }),

@@ -64,6 +64,7 @@ import {
   neoAppLabel,
   neoSessionKind,
   neoSessionLink,
+  noteOtherMachine,
 } from './work-driver.ts';
 import { neoPublicationText } from './todo-status.ts';
 
@@ -349,10 +350,12 @@ function NoticeRow({
   entryKey,
   group,
   mute,
+  onOpen,
 }: {
   entryKey: string;
   group: NeoSessionNoticeGroup;
   mute?: NeoSessionMute;
+  onOpen?: (link: string, label: string) => void;
 }) {
   const [all, setAll] = useState(false);
   const shown = all ? group.notices : group.notices.slice(0, NOTICES_SHOWN);
@@ -370,7 +373,7 @@ function NoticeRow({
           <div
             key={notice.key + notice.at}
             data-notice={notice.key}
-            class="grid grid-cols-[4.5rem_minmax(0,1fr)_4.5rem] items-center"
+            class="grid grid-cols-[4.5rem_minmax(0,1fr)_minmax(4.5rem,auto)] items-center"
           >
             {mute ? (
               <button
@@ -397,11 +400,20 @@ function NoticeRow({
                 {t(`chat.notice.${notice.kind}`)}
               </span>
             </span>
-            {link ? (
+            {link && onOpen && notice.ref.adapter === 'claude-desktop' ? (
+              <span class="justify-self-end">
+                <NeoPublicationSession
+                  session={notice.ref}
+                  label={t('chat.openNamed', { name: notice.title })}
+                  onOpen={onOpen}
+                />
+              </span>
+            ) : link ? (
               <a
                 href={link}
                 onClick={(event) => {
                   if (handoffNativeSessionLink(link)) event.preventDefault();
+                  void noteOtherMachine(link, notice.ref);
                 }}
                 class="flex min-h-9 items-center gap-1.5 justify-self-end rounded-md px-3 text-accent hover:bg-fill-soft"
                 aria-label={t('chat.openNamed', { name: notice.title })}
@@ -1395,7 +1407,13 @@ export function NeoPublicConversation({
             );
           })()
         ) : entry.kind === 'notices' ? (
-          <NoticeRow key={entry.key} entryKey={entry.key} group={entry.group} mute={mute} />
+          <NoticeRow
+            key={entry.key}
+            entryKey={entry.key}
+            group={entry.group}
+            mute={mute}
+            onOpen={onOpenSession && entryHandlers.openSession}
+          />
         ) : (
           <PublicEntry
             key={entry.key}

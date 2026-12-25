@@ -12,14 +12,14 @@ import {
   type SpaceTransitionTaskDependencies,
 } from './transition-task.ts';
 import type { Database } from '../../../daemon/src/storage/database.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import type { SessionManager } from '../../../daemon/src/lib/session/session-manager.ts';
-import { listTaskCores } from '../../../daemon/src/storage/tasks/list-tasks.ts';
-import { readTaskCore } from '../../../daemon/src/storage/tasks/task-reader.ts';
+import { listTaskCores } from '../storage/list-tasks.ts';
+import { readTaskCore } from '../storage/task-reader.ts';
 import { listTasksWithSpaceFields, spaceTaskBatchReader } from './list-tasks-with-space-fields.ts';
 import { createSpaceOperationCatalog } from './catalog-operations.ts';
 import type {
@@ -43,10 +43,7 @@ import {
   readScopedTask,
   readScopedTaskByNumber,
 } from './scoped-task-reads.ts';
-import {
-  stampActiveAttempt,
-  stampActiveAttempts,
-} from '../../../daemon/src/lib/tasks/direct-attempt-flag.ts';
+import { stampActiveAttempt, stampActiveAttempts } from './direct-attempt-flag.ts';
 import {
   createSetPreferredWorkflowOperation,
   type SetPreferredWorkflowDependencies,

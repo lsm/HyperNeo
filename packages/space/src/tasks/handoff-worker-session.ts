@@ -5,8 +5,8 @@ import {
   defineOperation,
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import { TaskWithSpaceFieldsSchema } from '../../../daemon/src/lib/tasks/get-operation.ts';
-import { awaitsWorkerHandoff } from '../../../daemon/src/lib/tasks/transitions.ts';
+import { TaskWithSpaceFieldsSchema } from './get-operation.ts';
+import { awaitsWorkerHandoff } from './transitions.ts';
 
 const inputSchema = z.object({ taskId: z.string().min(1) }).strict();
 type Input = z.infer<typeof inputSchema>;

@@ -1,3 +1,5 @@
+import { hostname } from 'node:os';
+import { neoStartPlace } from '../../../../src/lib/neo/start-place';
 import { createNeoTodoRunner } from '../../../../src/lib/neo/todo-runner';
 import { recordedWorkInvoke } from '../../helpers/recorded-work-invoke';
 import { createCoreTodoPack } from '../../../../src/lib/neo/core-todo-checks';
@@ -110,7 +112,6 @@ describe('sessionScheduleRunWrites direct reminder', () => {
       fire: createSessionScheduleFire({
         scheduler,
         operations: () => registry,
-        workspaceRoot: '/test',
         status: async () => 'running',
         deliver: async () => {
           throw new Error('Unexpected owner wake');
@@ -161,6 +162,37 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     ]);
     expect(publications()).toHaveLength(0);
     expect(jobs.listJobs({ queue: 'mailbox' })).toHaveLength(0);
+  });
+
+  test('starts the worker in the shared home, not in the folder of the Neo session', async () => {
+    db.prepare(
+      `INSERT INTO sessions (id, title, workspace_path, created_at, last_active_at, status, config, metadata)
+       VALUES (?, 'Neo', '/synthetic/Workers/Neo', ?, ?, 'active', '{}', '{}')`
+    ).run(owner, new Date(now).toISOString(), new Date(now).toISOString());
+    const { job, schedule } = create('scheduled_task');
+    const { fire, sessions } = scheduledFire();
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    const todoId = scheduledTodoId(schedule.id, at);
+    const target = sessions.get(todoId);
+    if (target?.verb !== 'start') throw new Error('Expected a start target');
+    const startPlace = neoStartPlace({
+      db,
+      machine: hostname(),
+      workspaceRoot: '/synthetic/home',
+      policy: () => 'shared-home',
+    });
+    expect(
+      await startPlace(
+        {
+          adapter: 'hyperneo',
+          title: 'Scan',
+          message: schedule.note!,
+          todoId,
+          place: target.place,
+        },
+        { source: 'internal', role: 'neo', sessionId: owner }
+      )
+    ).toMatchObject({ value: { place: { folder: '/synthetic/home' }, inPlace: true } });
   });
 
   test('reranks the same blocked Todo on retry when a route becomes available', async () => {
@@ -218,6 +250,77 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     expect(store.listTodos(scheduledMatterId(schedule.id))).toHaveLength(1);
   });
 
+  test('waits for the usage reset when the model pick is out of usage, then starts by itself', async () => {
+    const { job, schedule } = create('scheduled_task');
+    const LIMIT = 'model_judge_failed: usage limit';
+    let retryAt: number | null = Date.now() + 3_600_000;
+    let picks = 0;
+    const { fire, store, sessions, packs, advances } = scheduledFire(async () => {
+      picks++;
+      return retryAt === null
+        ? { provider: 'anthropic', model: 'sonnet', effort: 'low', rankingId: 'ranked' }
+        : { reason: LIMIT, retryAt };
+    });
+    expect(await fire(job)).toEqual({ outcome: 'fired' });
+    const id = scheduledTodoId(schedule.id, at);
+    const waiting = () => ({
+      state: 'blocked',
+      blockedBy: 'waiting',
+      blockedReason: LIMIT,
+      wait: { reviewAt: retryAt },
+    });
+    expect(store.getTodo(id)).toMatchObject(waiting());
+    expect(advances()).toBe(0);
+    const started: unknown[] = [];
+    const events: string[] = [];
+    const gateway = gatewayFor(db);
+    const runner = createNeoTodoRunner({
+      limits: () => ({ running: 9, perGroup: 9 }),
+      write: gateway.run.bind(gateway),
+      store,
+      sessions,
+      packs: () => packs,
+      tell: async () => {},
+      attend: async ({ kind }) => {
+        events.push(kind);
+      },
+      changed: () => {},
+      invoke: recordedWorkInvoke(sessions.inputs, async (_caller, name, input) => {
+        if (name === 'work.start') started.push(input);
+        return {
+          kind: 'completed',
+          value: { ok: true, value: { ref: { adapter: 'hyperneo', id: 'worker' } } },
+        };
+      }),
+    });
+    const refresh = () =>
+      runner.refresh((_message, error) => {
+        throw error;
+      });
+    const pass = () => {
+      const todo = store.getTodo(id)!;
+      const wait = { ...todo.wait!, reviewAt: Date.now() - 1 };
+      store.updateTodo(todo, { wait }, Date.now());
+    };
+    await refresh();
+    expect(picks).toBe(1);
+    expect(store.getTodo(id)).toMatchObject(waiting());
+
+    pass();
+    retryAt = Date.now() + 7_200_000;
+    await refresh();
+    expect(picks).toBe(2);
+    expect(store.getTodo(id)).toMatchObject(waiting());
+    expect(events).not.toContain('todo.blocked');
+    expect(started).toEqual([]);
+
+    pass();
+    retryAt = null;
+    await refresh();
+    expect(store.getTodo(id)?.state).toBe('doing');
+    expect(started).toMatchObject([{ model: 'sonnet', provider: 'anthropic', effort: 'low' }]);
+  });
+
   test.each(['target_gone', 'superseded'] as const)(
     'does not add a Todo if %s while routing',
     async (outcome) => {
@@ -264,7 +367,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
     ],
   ])('recovers the last slot of %s after %s', async (cron, due, fired, period, next) => {
     const cadence = { kind: 'cron', timezone: 'America/New_York', cron } as const;
-    const schedule = await scheduler.createAsync(
+    const schedule = scheduler.create(
       {
         sourceKind: 'direct_reminder',
         sourceId: 'morning',
@@ -328,7 +431,7 @@ describe('sessionScheduleRunWrites direct reminder', () => {
 
   test('dispatch and resume both skip the second copy of a calendar reminder', async () => {
     const start = Date.parse('2024-11-03T05:00Z');
-    const schedule = await scheduler.createAsync(
+    const schedule = scheduler.create(
       {
         sourceKind: 'direct_reminder',
         sourceId: 'calendar',

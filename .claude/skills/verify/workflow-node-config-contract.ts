@@ -6,9 +6,9 @@ import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
-import { SpaceWorkflowDefinitionVersionRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-definition-version-repository.ts';
-import { computeDefinitionVersion } from '../../../packages/daemon/src/lib/workflows/definition-version.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
+import { SpaceWorkflowDefinitionVersionRepository } from '../../../packages/space/src/storage/space-workflow-definition-version-repository.ts';
+import { computeDefinitionVersion } from '../../../packages/space/src/workflows/definition-hash.ts';
 import type { SpaceWorkflow } from '../../../packages/shared/src/types/space.ts';
 
 const [mode, directory] = process.argv.slice(2), run = resolve(directory);

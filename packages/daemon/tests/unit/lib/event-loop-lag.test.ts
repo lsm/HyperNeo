@@ -392,14 +392,26 @@ describe('startDaemonLagDiagnostics slow replies', () => {
     );
     try {
       handler({ type: 'REQ', id: 'r1', method: 'space.list' }, 'in');
+      handler(
+        {
+          type: 'REQ',
+          id: 'r2',
+          method: 'operation.invoke',
+          data: { name: 'work.find', input: { text: 'private words' } },
+        },
+        'in'
+      );
       clock += 12_000;
       handler({ type: 'RSP', requestId: 'r1', method: 'space.list' }, 'out');
+      handler({ type: 'RSP', requestId: 'r2', method: 'operation.invoke' }, 'out');
     } finally {
       Date.now = realNow;
       stop();
       off();
     }
-    expect(events).toHaveLength(1);
+    expect(events).toHaveLength(2);
+    expect(events[1].metadata.method).toBe('operation.invoke:work.find');
+    expect(JSON.stringify(events)).not.toContain('private words');
     expect(events[0].metadata).toMatchObject({
       requestId: 'r1',
       method: 'space.list',

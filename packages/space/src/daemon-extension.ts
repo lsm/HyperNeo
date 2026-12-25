@@ -3,32 +3,37 @@ import {
   type DaemonInternalEventMap,
   type InternalEventBus,
 } from '../../daemon/src/lib/internal-event-bus.ts';
-import { SpaceLongHorizonAgentRepository } from '../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceAgentReminderRepository } from '../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
-import { SpaceAgentRepository } from '../../daemon/src/storage/repositories/space-agent-repository.ts';
+import { SpaceLongHorizonAgentRepository } from './storage/space-long-horizon-agent-repository.ts';
+import { SpaceAgentReminderRepository } from './storage/space-agent-reminder-repository.ts';
+import { SpaceAgentRepository } from './storage/space-agent-repository.ts';
 import { SpaceManager } from './managers/space-manager.ts';
 import type { SpaceRuntimeService } from './runtime/space-runtime-service.ts';
-import type { SpaceWorktreeManager } from '../../daemon/src/lib/workspaces/worktree-manager.ts';
+import type { SpaceWorktreeManager } from './workspaces/worktree-manager.ts';
 import { JobQueueRepository } from '../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { JobQueueProcessor } from '../../daemon/src/storage/job-queue-processor.ts';
+import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../../daemon/src/lib/job-queue-constants.ts';
+import { MEMORY_CONSOLIDATION, TASK_SCHEDULE_FIRE } from './job-queue-constants.ts';
+import type { AgentMemoryRepository } from './storage/agent-memory-repository.ts';
 import {
-  LONG_HORIZON_AGENT_REMINDER_FIRE,
-  TASK_SCHEDULE_FIRE,
-} from '../../daemon/src/lib/job-queue-constants.ts';
+  createMemoryConsolidationHandler,
+  enqueueMemoryConsolidationIfMissing,
+} from './job-handlers/memory-consolidation.handler.ts';
 import { handleTaskScheduleFire } from './job-handlers/task-schedule-fire.handler.ts';
 import {
   backfillLongHorizonAgentReminderNextRunAt,
   enqueueLongHorizonAgentReminderScanIfMissing,
   handleLongHorizonAgentReminderFire,
-} from '../../daemon/src/lib/job-handlers/long-horizon-agent-reminder-fire.handler.ts';
-import { readReminderOccurrenceState } from '../../daemon/src/lib/agents/reminder-delivery-registry.ts';
-import { resolveAgentSessionId } from '../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
-import { TaskScheduleRepository } from '../../daemon/src/storage/repositories/task-schedule-repository.ts';
-import { SpaceRepository } from '../../daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../daemon/src/storage/repositories/space-task-repository.ts';
+} from './job-handlers/long-horizon-agent-reminder-fire.handler.ts';
+import { readReminderOccurrenceState } from './agents/reminder-delivery-registry.ts';
+import { resolveAgentSessionId } from './session-resolution/long-term-agent-session.ts';
+import { TaskScheduleRepository } from './storage/task-schedule-repository.ts';
+import { SpaceRepository } from './storage/space-repository.ts';
+import { SpaceTaskRepository } from './storage/space-task-repository.ts';
 import { SpaceGoalRepository } from './storage/space-goal-repository.ts';
 import type { DaemonExtension } from '../../daemon/src/lib/extensions/contract.ts';
 import { createSpaceAdapter, spaceTaskControl } from './drivers/space-adapter.ts';
+import type { SessionSpacePort } from '../../daemon/src/lib/rpc-handlers/family-operations/context.ts';
+import { allowsSpaceSessionSettings } from './session-resolution/space-caller-admission.ts';
 import type { SessionManager } from '../../daemon/src/lib/session/session-manager.ts';
 import type { TaskAgentManager } from './runtime/task-agent-manager.ts';
 import { hostname } from 'node:os';
@@ -36,6 +41,9 @@ import type { ReactiveDatabase } from '../../daemon/src/storage/reactive-databas
 import type { SpaceAgentInactivityWatchdogService } from './agents/inactivity-watchdog-service.ts';
 import type { SpaceGoalService } from './goals/service.ts';
 import type { GoalAutomationService } from './goals/automation-service.ts';
+import type { GitHubEventExtension } from '../../daemon/src/lib/external-events/github/github-event-extension.ts';
+import type { ExternalEventExtensionContext } from '../../daemon/src/lib/external-events/types.ts';
+import { setupSpaceGitHubHandlers } from './rpc/space-github-handlers.ts';
 
 interface SpaceDaemonExtensionDeps {
   db: Database;
@@ -55,6 +63,10 @@ interface SpaceDaemonExtensionDeps {
   logError: (...args: unknown[]) => void;
   sessionManager: Pick<SessionManager, 'getOperationRegistry'>;
   taskAgentManager: TaskAgentManager;
+  agentMemoryRepo: AgentMemoryRepository;
+  sessionSpace: Pick<SessionSpacePort, 'sessionSpaceId'>;
+  githubEventExtension: GitHubEventExtension;
+  externalEventExtensionContext: ExternalEventExtensionContext;
 }
 
 export function createSpaceDaemonExtension({
@@ -75,12 +87,23 @@ export function createSpaceDaemonExtension({
   logError,
   sessionManager,
   taskAgentManager,
+  agentMemoryRepo,
+  sessionSpace,
+  githubEventExtension,
+  externalEventExtensionContext,
 }: SpaceDaemonExtensionDeps): DaemonExtension {
   let reaperTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityWatchdogTimer: ReturnType<typeof setInterval> | null = null;
   let inactivityScan: Promise<void> | null = null;
   let inactivityShutdownStarted = false;
   const start = async () => {
+    jobProcessor.register(
+      MEMORY_CONSOLIDATION,
+      createMemoryConsolidationHandler(agentMemoryRepo, jobQueue)
+    );
+    await enqueueMemoryConsolidationIfMissing(jobQueue, Date.now());
+    logInfo('[Daemon] Ensured initial memory_consolidation job');
+
     const taskScheduleRepo = new TaskScheduleRepository(db.getDatabase());
     const taskScheduleSpaceRepo = new SpaceRepository(db.getDatabase());
     const taskScheduleTaskRepo = new SpaceTaskRepository(db.getDatabase(), reactiveDb);
@@ -274,8 +297,16 @@ export function createSpaceDaemonExtension({
   };
   return {
     id: 'space',
+    rpc: (hub) =>
+      setupSpaceGitHubHandlers(hub, githubEventExtension, externalEventExtensionContext),
     start,
     stop,
+    allowsSessionSettings: (caller, target, access) =>
+      allowsSpaceSessionSettings(caller, target, access, {
+        getSession: (sessionId) => db.getSession(sessionId),
+        sessionSpaceId: (session) =>
+          sessionSpace.sessionSpaceId(session) ?? session.context?.spaceId,
+      }),
     adapters: ({ searchChats }) => [
       createSpaceAdapter({
         readTurnEnds: (sessionId, since) => db.readHyperneoTurnEndsAsync(sessionId, since),

@@ -1,15 +1,15 @@
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { invokeOperationFromHandler } from '../../../../src/lib/operations/handler-invoker';
+import { invokeOperationFromHandler } from '../../../../../space/src/operations/handler-invoker';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
 import { SpaceAgentSubscriptionRepository } from '../../../../../space/src/storage/space-agent-subscription-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import {
   type AgentSubscriptionDependencies,
   createAgentSubscriptionOperations,

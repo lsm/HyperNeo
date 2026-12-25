@@ -1,4 +1,3 @@
-import { hostname } from 'node:os';
 import { invokeOperation } from '../operations/invoke.ts';
 import type { OperationRegistryProvider } from '../operations/registry.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -16,7 +15,6 @@ export type ScheduleTargetStatus = WorkStatus | 'archived' | 'not_found' | 'not_
 export interface ScheduleFireDeps {
   scheduler: SessionScheduler;
   operations?: OperationRegistryProvider;
-  workspaceRoot?: string;
   notified?(conversationId: string): void;
   tellNeo?(key: string, text: string): Promise<boolean>;
   status(target: WorkRef): Promise<ScheduleTargetStatus>;
@@ -55,7 +53,7 @@ function targetSkip(status: ScheduleTargetStatus, waitProbe: boolean, alwaysFire
 }
 
 const undeliveredNotice = ({ id, target, note }: SessionSchedule) =>
-  `Schedule ${id} came due, but its conversation ${target.adapter}:${target.id} is archived or gone, so the schedule has ended and nothing was sent there. If this work is still unfinished, add a todo for it; otherwise do nothing. Its note:\n${note ?? ''}`;
+  `Schedule ${id} came due for conversation ${target.adapter}:${target.id}, but this kind of schedule no longer exists, so the schedule has ended and nothing was sent there. If this work is still unfinished, add a todo for it; otherwise do nothing. Its note:\n${note ?? ''}`;
 
 export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const { scheduler } = deps;
@@ -78,11 +76,10 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
   const endUndelivered = async (job: Job, schedule: SessionSchedule) => {
     const told =
       !deps.tellNeo ||
-      !['reminder', 'self_wake'].includes(schedule.sourceKind) ||
       (await deps
         .tellNeo(`schedule-ended:${schedule.id}`, undeliveredNotice(schedule))
         .catch(() => false));
-    return skipRun(job, schedule, told ? 'target_gone' : 'skipped_busy');
+    return skipRun(job, schedule, told ? 'source_gone' : 'skipped_neo_unavailable');
   };
   return (superpipe({})('sessionSchedule.fire') as PipelineAPI)
     .input(['job'])
@@ -111,15 +108,10 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
               : { reason: { outcome: 'superseded' } };
           try {
             if (!deps.operations) throw new Error('Todo admission is unavailable');
-            const folder = ready.folder || deps.workspaceRoot?.trim();
             const result = await invokeOperation(
               deps.operations(),
               'neo.todo.add',
-              planScheduledTodo(
-                schedule.id,
-                ready.note,
-                folder ? { machine: hostname(), folder, name: folder } : undefined
-              ),
+              planScheduledTodo(schedule.id, ready.note),
               { source: 'internal', role: 'neo', sessionId: ready.owner, scheduledTodo: claim }
             );
             if (result.kind !== 'completed') throw new Error(result.message);
@@ -150,6 +142,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
     )
     .pipe(
       async (schedule: SessionSchedule, job: Job): Promise<Gate<Run>> => {
+        if (!scheduler.source(schedule.sourceKind)) return endUndelivered(job, schedule);
         if (schedule.sourceKind !== 'wait_probe') return { value: { schedule } };
         const facts = await scheduler.facts(schedule);
         if (!facts) return skipRun(job, schedule, 'source_gone');
@@ -165,7 +158,6 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const status = await deps.status(schedule.target);
         const alwaysFire = scheduler.source(schedule.sourceKind)?.alwaysFire;
         const skip = targetSkip(status, schedule.sourceKind === 'wait_probe', alwaysFire);
-        if (skip === 'target_gone') return endUndelivered(job, schedule);
         return skip ? skipRun(job, schedule, skip) : { value: run };
       },
       ['run', 'job'],
@@ -245,7 +237,7 @@ export function createSessionScheduleFire(deps: ScheduleFireDeps) {
         const delivery = bound
           ? await (deliver ?? deps.deliver)(schedule, messageId, text, expiresAt, wakeUpdate)
           : 'unconfirmed';
-        if (delivery === 'target_gone') return (await endUndelivered(job, schedule)).reason;
+        if (delivery === 'target_gone') return (await skipRun(job, schedule, 'target_gone')).reason;
         if (delivery === 'unconfirmed')
           return {
             outcome: (await scheduler.finishRun(

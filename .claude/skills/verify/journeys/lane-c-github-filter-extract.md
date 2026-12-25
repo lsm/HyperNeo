@@ -20,7 +20,7 @@ Measure the helper/wrapper plus conservative unchanged constructor/read units an
 complete read modules. Pin every other repository unit and the unchanged public
 extension/config-store/app files. This is not a complete transitive audit of the
 GitHub/plugin/Space/startup graph. Command construction and public activation have
-separate journeys; current filter/saved-config RPC writes use the atomic writer.
+separate journeys; current filter RPC writes use the atomic writer.
 
 Save github-filter-extract.json; restore hooks and close scratch DB, socket,
 processors and app in finally before wrapper data cleanup. The wrapper status

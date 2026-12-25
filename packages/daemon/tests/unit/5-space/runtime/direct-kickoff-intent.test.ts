@@ -3,9 +3,9 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   recordDirectKickoffAtomically,
   readDirectKickoffIntent,
@@ -13,7 +13,7 @@ import {
   type DirectKickoffInput,
 } from '../../../../../space/src/tasks/direct-kickoff-intent';
 import { parseMailboxEntry } from '../../../../src/lib/mailbox/entry';
-import { runMigration252 } from '../../../../src/storage/schema/m252-direct-kickoff-intents';
+import { runMigration252 } from '../../../../../space/src/storage/schema/m252-direct-kickoff-intents';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 let db: Database;

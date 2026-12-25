@@ -30,6 +30,7 @@ import {
   neoWakeReads,
   neoWorkingReads,
 } from '../../storage/repositories/neo-refresh-reads.ts';
+import { neoHelperSaid } from '../../storage/repositories/neo-attention-round-read.ts';
 import { NeoWorkingSessionSchema } from './working.ts';
 import { hostname } from 'node:os';
 import { isNeoPlumbingFolder } from './project-mirror.ts';
@@ -47,6 +48,8 @@ import { type GlobalSettings } from '@hyperneo/shared';
 import { z } from 'zod';
 import { isLocalUser } from '../operations/caller.ts';
 import type { OperationCaller } from '../operations/registry.ts';
+import { viewerSharesMachine } from '../pairing/viewer-machine.ts';
+import { remoteDaemons } from '../remote-daemons/registry.ts';
 import { defineOperation } from '../operations/registry.ts';
 import { hashString32 } from '../runtime-hash.ts';
 import type { NeoService } from './service.ts';
@@ -107,7 +110,7 @@ import {
   projectNeoMatterEntries,
   summarizeNeoMatterEntry,
 } from './matter-entries.ts';
-import { createNeoHelperReportOperation, helperSentences } from './helper-report-operation.ts';
+import { createNeoHelperReportOperation } from './helper-report-operation.ts';
 import { helperHolder } from './matter-guard.ts';
 import { readNeoTodoStatusLines } from './pack-contract.ts';
 import { createPackPreferenceOperations, PackSettingSchema } from './preference-operations.ts';
@@ -435,6 +438,13 @@ export function admitNeoFrontModel({ enabled }: FrontInput, hasModel: boolean) {
     : { value: enabled };
 }
 
+async function markSameMachine(source: SessionSource, caller: OperationCaller) {
+  const daemonUrl = remoteDaemons.list().find(({ daemonId }) => daemonId === source?.daemon)?.url;
+  if (!source || (source.daemon && !daemonUrl)) return source;
+  const same = await viewerSharesMachine(caller.device?.address, daemonUrl);
+  return same ? { ...source, sameMachine: true as const } : source;
+}
+
 export function neoSessionLinkResult(source: SessionSource) {
   return source ?? { ok: false as const, reason: 'session_unavailable' };
 }
@@ -548,6 +558,7 @@ export const linkNeoSession = (superpipe({})('neo.session.link') as PipelineAPI)
     ['service', 'input'],
     'source'
   )
+  .pipe(markSameMachine, ['source', 'caller'], 'source')
   .pipe(neoSessionLinkResult, 'source', 'admission')
   .endAsync('admission') as NeoRunner<LinkInput, SessionSource>;
 
@@ -658,12 +669,9 @@ export function createNeoOperations(
   const database = service.db.getDatabase();
   const mutationGateway = gatewayFor(database);
   const helperRead = (matterId: string, caller: OperationCaller) =>
-    helperHolder(service.matterHolds, matterId, caller, () => {
-      const neoId = service.defaultSessionId();
-      return neoId
-        ? helperSentences(database, neoId, matterId, (id) => service.todos.getTodo(id)?.askId)
-        : [];
-    });
+    helperHolder(service.matterHolds, matterId, caller, () =>
+      service.runDbOp(neoHelperSaid, matterId)
+    );
   const messageStatuses: NeoMessageStatusPresenter = (items) =>
     readNeoMessageStatuses((refs) => service.db.getNeoMessageStatusFactsAsync(refs), items);
   const conversationReader = new NeoConversationReader(database, messageStatuses);

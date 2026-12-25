@@ -1,6 +1,6 @@
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import {
   hasRuntimeWorkerOperations,
   isWorkflowSubSessionIdentity,
@@ -8,11 +8,8 @@ import {
 import type { SessionManager } from '../../../daemon/src/lib/session-manager.ts';
 import type { SpaceRuntimeService } from './space-runtime-service.ts';
 import type { TaskAgentManager } from './task-agent-manager.ts';
-import { resolveAgentSessionId } from '../../../daemon/src/lib/session-resolution/long-term-agent-session.ts';
-import {
-  type SessionResolutionDeps,
-  workerTaskPhaseOf,
-} from '../../../daemon/src/lib/session-resolution/deps.ts';
+import { resolveAgentSessionId } from '../session-resolution/long-term-agent-session.ts';
+import { type SessionResolutionDeps, workerTaskPhaseOf } from '../session-resolution/deps.ts';
 import {
   resolveLiveSession,
   sessionUnavailable,

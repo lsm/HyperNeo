@@ -7,13 +7,13 @@ import {
   isRegisteredConnector,
   registerConnector,
 } from '../../../../../src/lib/github/connectors/connector';
-import { GITHUB_CONNECTOR_ID } from '../../../../../src/lib/github/connectors/github-connector';
+import { GITHUB_CONNECTOR_ID } from '../../../../../../space/src/github/connectors/github-connector';
 import {
   clearBuiltInConnectorDeps,
   getBuiltInConnectorDeps,
   registerProductionConnectors,
-} from '../../../../../src/lib/github/connectors/production.ts';
-import { validateWorkflowHooks } from '../../../../../src/lib/workflows/hook-validation';
+} from '../../../../../../space/src/github/connectors/production.ts';
+import { validateWorkflowHooks } from '../../../../../../space/src/workflows/hook-validation';
 import type { WorkflowHook, WorkflowNodeInput } from '@hyperneo/shared';
 
 function snapshotRegistry(): Connector[] {

@@ -32,8 +32,8 @@ describe('neo.attention.commitRound', () => {
 
   beforeEach(() => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     gateway = new DbGateway(':memory:', db);
     jobs = new JobQueueRepository(db);
   });

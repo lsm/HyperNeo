@@ -13,8 +13,8 @@ import {
   restageOrphanedCheckpoint,
 } from '../../../../../space/src/tasks/owned-pending-completion';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTestSession } from '../../../helpers/database';
 import { createSpaceTables } from '../../helpers/space-test-db';

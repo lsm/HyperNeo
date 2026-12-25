@@ -1228,7 +1228,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       '--permission-mode',
       'auto',
     ]);
-    expect(args.slice(-2)).toEqual(['--', 'Cold marker']);
+    expect(args).not.toContain('Cold marker');
     expect(args).not.toContain('--settings');
     expect(args).not.toContain('--append-system-prompt');
   });
@@ -1356,7 +1356,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       );
       expect(outcome).toMatchObject({
         ok: false,
-        detail: expect.stringContaining('outside Claude Desktop'),
+        detail: expect.stringContaining('running in a terminal or another program'),
       });
       expect(sent.map(([id]) => id)).toEqual(['cli-rc', 'cli-rc']);
     });
@@ -1374,7 +1374,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
       expect(outcome).toMatchObject({
         ok: false,
         reason: 'not_delivered',
-        detail: expect.stringContaining('outside Claude Desktop'),
+        detail: expect.stringContaining('running in a terminal or another program'),
       });
       expect(sent).toEqual([]);
     });
@@ -1641,7 +1641,7 @@ describe('runClaudeRemoteControlRequest, openCurrentDesktopHelper and runClaudeD
         const outcome = await run(sent, 3, [{ id: 'local_done', released: true, named: false }]);
         expect(outcome).toMatchObject({
           ok: false,
-          detail: expect.stringContaining('outside Claude Desktop'),
+          detail: expect.stringContaining('running in a terminal or another program'),
         });
         expect(sent).toEqual([]);
       });

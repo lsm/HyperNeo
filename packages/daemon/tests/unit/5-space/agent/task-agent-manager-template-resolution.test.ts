@@ -19,13 +19,13 @@ import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import type {
   NodeAgentSpawnConfig,
   NodeAgentTemplateSource,
-} from '../../../../src/lib/tasks/spawn-slot-resolution.ts';
+} from '../../../../../space/src/tasks/spawn-slot-resolution.ts';
 import type { TaskAgentManagerConfig } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import {
   createAgentTemplateResolver,
   toRunTemplateSnapshot,
   withRunTemplateSnapshots,
-} from '../../../../src/lib/workflows/run-template-snapshot.ts';
+} from '../../../../../space/src/workflows/run-template-snapshot.ts';
 import { TaskAgentManager } from '../../../../../space/src/runtime/task-agent-manager.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

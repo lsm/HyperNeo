@@ -5,12 +5,12 @@ import { join } from 'node:path';
 import type { Session } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage';
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import {
   SpaceTaskRepository,
   spaceTaskWriter,
   type WriteSpaceTask,
-} from '../../../../src/storage/repositories/space-task-repository';
+} from '../../../../../space/src/storage/space-task-repository';
 
 const SESSION_ID = 'worker-session';
 

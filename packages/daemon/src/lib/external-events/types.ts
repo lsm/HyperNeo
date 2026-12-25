@@ -1,4 +1,3 @@
-import type { MessageHub } from '@hyperneo/shared/message-hub/message-hub.ts';
 import type { ExternalEventPublisher } from './external-event-service.ts';
 
 export type ExternalEventUrgency = 'immediate' | 'queued';
@@ -21,16 +20,7 @@ export interface ExternalEvent {
 
 export type ExternalEventState = 'published' | 'delivered' | 'failed' | 'ignored';
 
-export const TERMINAL_EVENT_STATES: ReadonlySet<ExternalEventState> = new Set<ExternalEventState>([
-  'delivered',
-  'failed',
-  'ignored',
-]);
-
 export type ExternalEventDeliveryState = 'pending' | 'delivered' | 'failed';
-
-export const TERMINAL_DELIVERY_STATES: ReadonlySet<ExternalEventDeliveryState> =
-  new Set<ExternalEventDeliveryState>(['delivered', 'failed']);
 
 export interface ExternalEventRecord {
   event: ExternalEvent;
@@ -77,18 +67,6 @@ export interface StoreResult {
   terminal: boolean;
 }
 
-export interface DeliveryTarget {
-  workflowRunId: string;
-  taskId: string;
-  nodeId: string;
-  agentName: string;
-}
-
-export interface DeliveryFailure {
-  terminal: boolean;
-  reason: string;
-}
-
 export interface ExternalEventExtensionConfig {
   source: string;
   globallyEnabled: boolean;
@@ -99,13 +77,6 @@ export interface ExternalEventExtensionConfig {
   };
   secretsRef?: string;
   settings?: Record<string, unknown>;
-}
-
-export interface SpaceExternalEventSourceConfig {
-  spaceId: string;
-  source: string;
-  enabled: boolean;
-  settings: Record<string, unknown>;
 }
 
 export interface ExternalEventExtensionContext {
@@ -121,14 +92,7 @@ export interface ExternalEventExtensionContext {
 
 export interface ExternalEventExtensionConfigStore {
   getGlobalConfig(source: string): Promise<ExternalEventExtensionConfig>;
-  getSpaceConfig(spaceId: string, source: string): Promise<SpaceExternalEventSourceConfig | null>;
-  listEnabledSpaces(source: string): Promise<SpaceExternalEventSourceConfig[]>;
   setGlobalConfig(source: string, config: ExternalEventExtensionConfig): Promise<void>;
-  setSpaceConfig(
-    spaceId: string,
-    source: string,
-    config: SpaceExternalEventSourceConfig
-  ): Promise<void>;
 }
 
 export interface ExternalEventExtension {
@@ -168,8 +132,4 @@ export interface Route {
 
 export interface HttpExternalEventExtension extends ExternalEventExtension {
   readonly routes: readonly Route[];
-}
-
-export interface RpcExternalEventExtension extends ExternalEventExtension {
-  registerRpcHandlers(hub: MessageHub, context: ExternalEventExtensionContext): void;
 }

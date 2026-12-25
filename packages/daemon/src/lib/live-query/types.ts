@@ -9,6 +9,8 @@ export interface NamedQuery {
   ) => Record<string, unknown>[];
   sql: string;
   paramCount: number;
+  defaultLastParam?: unknown;
+  admit?: (params: ReadonlyArray<unknown>, db: BunDatabase) => void;
   debounceMs?: number;
   mapRow?: (row: Record<string, unknown>) => Record<string, unknown>;
   mapResult?: (

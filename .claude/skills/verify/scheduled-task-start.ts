@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import { copyFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
+import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
+import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+import { JobQueueProcessor, type JobHandler } from '../../../packages/daemon/src/storage/job-queue-processor.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
+
+const run = resolve(process.argv[2]);
+assert.equal(process.env.NODE_ENV, 'test');
+assert.equal(process.env.HOME, join(run, 'home'));
+assert.equal(process.env.HYPERNEO_DATA_DIR, join(run, 'data'));
+assert(!existsSync(join(run, 'data/daemon.db')));
+for (const name of ['data', 'bin', 'evidence']) mkdirSync(join(run, name), { recursive: true });
+mkdirSync(join(run, 'home/.codex'), { recursive: true });
+writeFileSync(join(run, 'home/.codex/state_5.sqlite'), '');
+copyFileSync(new URL('./gh-stub.sh', import.meta.url), join(run, 'bin/gh'));
+process.env.PATH = `${join(run, 'bin')}:${process.env.PATH}`;
+let fire: JobHandler | undefined;
+const register = JobQueueProcessor.prototype.register;
+JobQueueProcessor.prototype.register = function (queue, handler, options) {
+  if (queue === 'sessionSchedule.fire') fire = handler;
+  return register.call(this, queue, handler, options);
+};
+const clock = Date.now;
+let now = clock();
+let app: Awaited<ReturnType<typeof createDaemonApp>> | undefined;
+const hub = new MessageHub({ defaultSessionId: 'global' });
+let transport: WebSocketClientTransport | undefined;
+const evidence: Record<string, unknown> = {};
+try {
+  app = await createDaemonApp({ config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath: join(run, 'data/daemon.db'), workspaceRoot: run }), disableGoalProcessing: true, disableWorktrees: true }, verbose: false });
+  assert.notEqual(app.server.port, 8399);
+  await app.jobProcessor.stop();
+  assert(fire, 'The real daemon did not register its schedule handler');
+  const real = app.sessionManager.getOperationRegistry.bind(app.sessionManager);
+  transport = new WebSocketClientTransport({ url: `ws://127.0.0.1:${app.server.port}/ws`, autoReconnect: false, createSocket: url => createLocalSocket(url, join(run, 'data/local-rpc.credential')) });
+  hub.registerTransport(transport); await transport.initialize();
+  const call = (name: string, input: unknown = {}) => hub.request<any>('operation.invoke', { name, input });
+  const db = app.db.getDatabase();
+  const root = (await call('neo.open')).sessionId;
+  assert(root, 'Neo did not open');
+  const reminded = await call('schedule.reminder.create', { owner: root, requestId: crypto.randomUUID(), note: 'Daily scan', task: true, cadence: { kind: 'cron', cron: '0 7 * * *', timezone: 'America/New_York' } });
+  assert(reminded.ok, JSON.stringify(reminded));
+  const due = db.prepare("SELECT id, next_run_at AS at, pending_job_id AS job FROM session_schedules WHERE source_kind = 'scheduled_task'").get() as { id: string; at: number; job: string };
+  now = due.at;
+  Date.now = () => now;
+  const job = app.jobQueue.dequeue('sessionSchedule.fire', 10).find((item) => item.id === due.job);
+  assert(job, 'The schedule job was not due');
+  const outcome = await fire(job);
+  Date.now = clock;
+  assert.deepEqual(outcome, { outcome: 'fired' });
+  const todo = db.prepare('SELECT t.id, t.state, t.blocked_reason AS blockedReason, s.target FROM neo_todos t JOIN neo_todo_sessions s ON s.todo_id = t.id JOIN session_schedule_runs r ON r.message_id = t.id WHERE r.schedule_id = ?').get(due.id) as { id: string; state: string; blockedReason: string | null; target: string };
+  const target = JSON.parse(todo.target) as { adapter: string; place?: Record<string, unknown> };
+  const started = await invokeOperation(real(), 'work.start', { adapter: target.adapter, title: 'Daily scan', message: 'Daily scan', todoId: todo.id, ...(target.place ? { place: target.place } : {}) }, { source: 'internal', role: 'neo', sessionId: root });
+  const reply = JSON.stringify(started);
+  Object.assign(evidence, { outcome, todo, target, started, neoFolder: db.prepare('SELECT workspace_path AS folder FROM sessions WHERE id = ?').get(root) });
+  assert.match(reply, /"reason":"identity_required"/, reply);
+  console.log(`PASS a scheduled task opened its todo and the start check accepted its place. ${run}/evidence/scheduled-task-start.json`);
+} finally {
+  Date.now = clock;
+  writeFileSync(join(run, 'evidence/scheduled-task-start.json'), JSON.stringify(evidence, null, 2));
+  await transport?.close(); await app?.cleanup();
+  JobQueueProcessor.prototype.register = register;
+}

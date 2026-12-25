@@ -1,10 +1,10 @@
 #!/bin/bash
 set -euo pipefail
 
-release=hyperneo-cua-driver-v0.84.1-1
-archive=sprint-0.1.5-cua-0.84.1-darwin-universal
-archive_sha256=213f34b1e7bf27ef0456855daee23f2931044f0d27359442c5e7b0fdcc48f217
-driver_sha256=3eee1d3573b814a4681c36dec9e6e5b05e16fdc4ac2379cdd9268b46d43501f0
+release=hyperneo-cua-driver-v0.84.1-2
+archive=sprint-0.1.6-cua-0.84.1-darwin-universal
+archive_sha256=a046ad3f965e963c3362916d1a8f7a96509e84b5c9bc3114ed2bc52776439202
+driver_sha256=2579b58792e89ecd6e90bd2f213adb9e1a405c379ecae534e44e14bd0276bc23
 
 if [[ -n "${HYPERNEO_SPRINT_ARCHIVE+x}" ]]; then
     : "${HYPERNEO_SPRINT_ARCHIVE:?expected the Sprint archive}"

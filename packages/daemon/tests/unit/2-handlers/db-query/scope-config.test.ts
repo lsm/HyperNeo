@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
-import { getScopeConfig, type ScopeTableConfig } from '@/lib/db-query/scope-config';
+import {
+  getScopeConfig,
+  type ScopeTableConfig,
+} from '../../../../../space/src/db-query/scope-config';
 import {
   getAccessibleTableNames,
   getBlacklistedColumns,

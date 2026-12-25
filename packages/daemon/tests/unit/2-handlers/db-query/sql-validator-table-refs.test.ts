@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { validateSql } from '../../../../src/lib/db-query/sql-validator.ts';
+import { validateSql } from '../../../../../space/src/db-query/sql-validator.ts';
 
 function refs(sql: string): string[] {
   return validateSql(sql).tableRefs;

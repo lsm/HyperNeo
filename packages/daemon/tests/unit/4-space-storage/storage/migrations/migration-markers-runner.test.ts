@@ -31,7 +31,7 @@ describe('migration runner markers', () => {
     const firstReclaims = runMigrations(db, () => backups++);
     expect(backups).toBe(1);
     expect(firstReclaims.length).toBeGreaterThan(0);
-    expect(firstReclaims.some((request) => request.migrationKey === 'migration_183')).toBe(true);
+    expect(firstReclaims.some((request) => request.migrationKey === 'migration_359')).toBe(true);
     expect(markerExists(db, 'migration_001')).toBe(true);
     expect(markerExists(db, 'migration_157')).toBe(true);
     expect(markerExists(db, 'migration_158')).toBe(true);

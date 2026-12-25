@@ -3,6 +3,7 @@ import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { homedir, platform } from 'node:os';
 import { execSync } from 'node:child_process';
+import { copyClaudeToken } from './copied-claude-token.ts';
 import { getDataDir } from './data-dir.ts';
 import type { Database } from '../storage/database.ts';
 import type { ProviderCredentialManager } from './credentials/provider-credential-manager.ts';
@@ -22,13 +23,6 @@ export interface DiscoveryOptions {
 
 export function usesHumanLogin(env: NodeJS.ProcessEnv = process.env): boolean {
   return env.NODE_ENV !== 'test' || env.HYPERNEO_TEST_USE_HUMAN_LOGIN === '1';
-}
-
-let copiedClaudeToken: string | undefined;
-
-export function withoutCopiedClaudeToken(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
-  const { CLAUDE_CODE_OAUTH_TOKEN: token, ...rest } = env;
-  return token === copiedClaudeToken ? rest : env;
 }
 
 export function discoverCredentials(
@@ -57,8 +51,7 @@ export function discoverCredentials(
             const credentials = JSON.parse(credentialsContent);
 
             if (credentials?.claudeAiOauth?.accessToken) {
-              copiedClaudeToken = String(credentials.claudeAiOauth.accessToken);
-              process.env.CLAUDE_CODE_OAUTH_TOKEN = copiedClaudeToken;
+              copyClaudeToken(String(credentials.claudeAiOauth.accessToken));
               credentialSource = 'credentials-file';
             }
           }
@@ -86,8 +79,7 @@ export function discoverCredentials(
             typeof keychainOutput === 'string' ? keychainOutput.trim() : keychainOutput
           );
           if (keychainData?.claudeAiOauth?.accessToken) {
-            copiedClaudeToken = String(keychainData.claudeAiOauth.accessToken);
-            process.env.CLAUDE_CODE_OAUTH_TOKEN = copiedClaudeToken;
+            copyClaudeToken(String(keychainData.claudeAiOauth.accessToken));
             credentialSource = 'keychain';
           }
         } catch {}

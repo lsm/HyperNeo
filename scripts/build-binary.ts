@@ -44,6 +44,10 @@ function verifyBundledDependency(outputPath: string, needle: string): void {
   }
 }
 
+function checkRelayHandshake(binary: string) {
+  execFileSync(binary, ['--hyperneo-relay-handshake-check'], { stdio: 'inherit', timeout: 60_000 });
+}
+
 function runsOnThisMachine(target: string): boolean {
   const platform = process.platform === 'win32' ? 'windows' : process.platform;
   return target === `bun-${platform}-${process.arch}`;
@@ -79,7 +83,10 @@ for (const target of targets) {
   console.log('  Verifying Copilot SDK bundle markers...');
   verifyBundledDependency(outputPath, '@github/copilot-sdk');
   verifyBundledDependency(outputPath, 'vscode-jsonrpc');
-  if (runsOnThisMachine(target)) await checkSdkRuntimes(outputPath);
+  if (runsOnThisMachine(target)) {
+    checkRelayHandshake(outputPath);
+    await checkSdkRuntimes(outputPath);
+  }
 
   if (!target.includes('windows')) {
     const daemonOutputPath = outputFileForTarget(target, 'hyperneod');
@@ -95,7 +102,10 @@ for (const target of targets) {
 
     verifyBundledDependency(daemonOutputPath, '@github/copilot-sdk');
     verifyBundledDependency(daemonOutputPath, 'vscode-jsonrpc');
-    if (runsOnThisMachine(target)) await checkSdkRuntimes(daemonOutputPath);
+    if (runsOnThisMachine(target)) {
+      checkRelayHandshake(daemonOutputPath);
+      await checkSdkRuntimes(daemonOutputPath);
+    }
   }
 }
 

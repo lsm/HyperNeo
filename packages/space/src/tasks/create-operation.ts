@@ -1,16 +1,13 @@
 import type { TaskCore } from '@hyperneo/shared/types/task-core';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { CreateStandaloneTaskInput } from '../../../daemon/src/storage/tasks/create-task.ts';
+import type { CreateStandaloneTaskInput } from '../storage/create-task.ts';
 import {
   defineOperation,
   type OperationCaller,
   type OperationDefinition,
 } from '../../../daemon/src/lib/operations/registry.ts';
-import {
-  TaskCoreSchema,
-  TaskWithSpaceFieldsSchema,
-} from '../../../daemon/src/lib/tasks/get-operation.ts';
+import { TaskCoreSchema, TaskWithSpaceFieldsSchema } from './get-operation.ts';
 
 export const StandaloneCreateTaskInputSchema = z
   .object({

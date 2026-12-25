@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { getPresetAgentTemplates } from '../../../../../src/lib/agents/seed-agents.ts';
+import { getPresetAgentTemplates } from '../../../../../../space/src/agents/seed-agents.ts';
 import {
   QA_SYSTEM_CONTRACT,
   REVIEWER_SYSTEM_CONTRACT,
@@ -9,7 +9,7 @@ import {
 import {
   PRE_TASK_APPROVE_CONTRACT_SHA256,
   runMigration267,
-} from '../../../../../src/storage/schema/m267-restamp-contracts-task-approve.ts';
+} from '../../../../../../space/src/storage/schema/m267-restamp-contracts-task-approve.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 const RETIRED_NAME = 'task.resolvePendingCompletion';

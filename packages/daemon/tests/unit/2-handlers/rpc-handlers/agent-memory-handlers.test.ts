@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'bun:test';
-import { setupAgentMemoryHandlers } from '../../../../src/lib/rpc-handlers/agent-memory-handlers.ts';
+import { setupAgentMemoryHandlers } from '../../../../../space/src/rpc/agent-memory-handlers.ts';
 
 function createMessageHubStub() {
   const handlers = new Map<string, (payload: unknown) => Promise<unknown>>();

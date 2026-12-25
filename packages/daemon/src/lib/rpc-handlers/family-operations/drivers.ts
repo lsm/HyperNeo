@@ -7,9 +7,8 @@ import {
   neoPlanCheckBrief,
   recordedPlanAttempt,
 } from '../../neo/todo-follow-up.ts';
-import { getBuiltInSpaceAgentTemplates } from '../../agents/template-manager.ts';
-import { DESKTOP_WORKER_TEMPLATE_KEY } from '../../desktop/worker-profile.ts';
-import { deriveWorkerDisallowedTools } from '../../agents/tool-policy.ts';
+import { DESKTOP_WORKER_TEMPLATE_KEY, DESKTOP_WORKER_TOOLS } from '../../desktop/worker-profile.ts';
+import { deriveWorkerDisallowedTools } from '../../tools/tool-policy.ts';
 import { qualifyRemoteOrigin, renderRemoteAddress } from '../../mailbox/address.ts';
 import { WORK_HANDOFF_ATTENTION } from '../../mailbox/entry.ts';
 import { proposalQuestionId, requireAcceptedAsk } from '../../neo/proposal.ts';
@@ -120,6 +119,7 @@ import {
 } from '../../drivers/claude-desktop-adapter.ts';
 import { sessionNativeIdReads } from '../../../storage/repositories/session-native-ids-worker.ts';
 import { createClaudeCodeAdapter } from '../../drivers/claude-code-adapter.ts';
+import { shareInFlight } from '../../drivers/share-in-flight.ts';
 import {
   ownedSessionWriter,
   recordHyperneoSessionChanges,
@@ -195,7 +195,7 @@ import { neoRootFolderRead } from '../../../storage/repositories/neo-root-folder
 import { neoStartPlace } from '../../neo/start-place.ts';
 import { createCodingStartPlacePolicy } from '../../neo/packs/coding/start-place.ts';
 import { remoteDaemons } from '../../remote-daemons/registry.ts';
-import { spawnProcess } from '../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../runtime-spawn/index.ts';
 import { readClaudeRunningLink } from '../../drivers/claude-running-link.ts';
 import { WorktreeManager } from '../../worktree-manager.ts';
 import { readWorkTurnPage, type WorkTurnPage } from '../../../storage/work-turn-page.ts';
@@ -266,24 +266,16 @@ export async function createDriverSession(
       realpathSync.native(workspacePath) !== realpathSync.native(placement.repo))
   )
     throw new ExclusiveWorkspaceError('Choose the source repository root for exclusive work.');
-  const template = workerTemplate
-    ? getBuiltInSpaceAgentTemplates().find(({ key }) => key === workerTemplate)
-    : undefined;
-  if (workerTemplate && !template) throw new Error(`Unknown worker template ${workerTemplate}.`);
-  model ??= template?.model ?? undefined;
-  const thinkingLevel = parseThinking(effort) ?? template?.thinkingLevel;
-  const templateConfig: Partial<SessionConfig> | undefined = template
+  const desktop = workerTemplate === DESKTOP_WORKER_TEMPLATE_KEY;
+  if (workerTemplate && !desktop) throw new Error(`Unknown worker template ${workerTemplate}.`);
+  const thinkingLevel = parseThinking(effort);
+  const templateConfig: Partial<SessionConfig> | undefined = desktop
     ? {
-        systemPrompt:
-          template.key === DESKTOP_WORKER_TEMPLATE_KEY
-            ? undefined
-            : { type: 'preset', preset: 'claude_code', append: template.instructions },
+        systemPrompt: undefined,
         sdkToolsPreset: [],
         coordinatorMode: false,
-        allowedTools: template.tools?.map((tool) =>
-          tool === 'invoke' ? 'mcp__hyperneo-operations__invoke' : tool
-        ),
-        disallowedTools: deriveWorkerDisallowedTools(template.tools),
+        allowedTools: [...DESKTOP_WORKER_TOOLS],
+        disallowedTools: deriveWorkerDisallowedTools(DESKTOP_WORKER_TOOLS),
         settingSources: [],
       }
     : undefined;
@@ -296,8 +288,8 @@ export async function createDriverSession(
         : {}),
       worktreeMode: placement.kind === 'worktree' ? 'worktree' : 'direct',
       ...(exclusiveWorkspace ? { exclusiveWorkspace } : {}),
-      toolProfile: template?.key === DESKTOP_WORKER_TEMPLATE_KEY ? 'desktop' : 'worker',
-      ...(template ? { workerTemplate: template.key } : {}),
+      toolProfile: desktop ? 'desktop' : 'worker',
+      ...(desktop ? { workerTemplate } : {}),
       ...(config || thinkingLevel || templateConfig || permissionMode
         ? {
             config: {
@@ -309,7 +301,7 @@ export async function createDriverSession(
           }
         : {}),
     });
-  if (template?.key === DESKTOP_WORKER_TEMPLATE_KEY)
+  if (desktop)
     return create(model ? { model, provider: provider as Provider | undefined } : undefined);
   const selected = model
     ? await resolveDriverModel(usableModels(await availableModels(), provider), model)
@@ -508,21 +500,23 @@ function claudeCodeAdapters(
           ? readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
           : [],
       projectsDir: join(homedir(), '.claude', 'projects'),
-      liveSessions: sharedLiveSessions(spawnProcess).fresh,
-      liveSessionsListed: sharedLiveSessions(spawnProcess).listed,
+      liveSessions: sharedLiveSessions(spawnInWorker).fresh,
+      liveSessionsListed: sharedLiveSessions(spawnInWorker).listed,
       ownedSessions,
       machine: hostname(),
-      spawn: spawnProcess,
+      spawn: spawnInWorker,
       sessionInfo: (sessionId, dir) => getSessionInfo(sessionId, { dir }),
       unarchiveSession: (sessionId, dir) => unarchiveSession(sessionId, { dir }),
       searchChats: (text) => searchChats(text, ['claude']),
-      desktopSessions: async () =>
-        new Set(
-          (existsSync(CLAUDE_DESKTOP_SESSIONS)
-            ? await readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
-            : []
-          ).flatMap((record) => record.cliSessionId ?? [])
-        ),
+      desktopSessions: shareInFlight(
+        async () =>
+          new Set(
+            (existsSync(CLAUDE_DESKTOP_SESSIONS)
+              ? await readClaudeDesktopRecords(CLAUDE_DESKTOP_SESSIONS, cache)
+              : []
+            ).flatMap((record) => record.cliSessionId ?? [])
+          )
+      ),
     }),
   ];
 }
@@ -544,7 +538,7 @@ function claudeDesktopAdapters(
   const sessionsDir = CLAUDE_DESKTOP_SESSIONS;
   const shutdown = new AbortController();
   const { signal } = shutdown;
-  const live = sharedLiveSessions(spawnProcess);
+  const live = sharedLiveSessions(spawnInWorker);
   const whileRunning =
     <Args extends unknown[], Value>(effect: (...args: Args) => Value) =>
     (...args: Args): Value => {
@@ -566,9 +560,9 @@ function claudeDesktopAdapters(
     liveSessionsListed: whileRunning(live.listed),
     liveSessionsCurrent: whileRunning(live.current),
     runningLink: whileRunning((session) =>
-      readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnProcess)
+      readClaudeRunningLink(session, join(homedir(), '.claude', 'sessions'), spawnInWorker)
     ),
-    spawn: whileRunning(spawnProcess),
+    spawn: whileRunning(spawnInWorker),
     folderExists: existsSync,
     makeFolder: (folder: string) => mkdirSync(folder),
     homeDir: homedir(),
@@ -642,7 +636,7 @@ function copilotAdapters(
     directory,
     projectFolder: gitWorktreeProject,
     gitCheckout: readGitCheckout,
-    spawn: spawnProcess,
+    spawn: spawnInWorker,
     worktreesDir: join(workerRoot(), 'copilot-worktrees'),
     machine: hostname(),
     env: process.env,
@@ -698,7 +692,7 @@ function codexDesktopAdapters(
       worktreesDir: join(codexHome, 'worktrees'),
       machine: hostname(),
       now: Date.now,
-      spawn: spawnProcess,
+      spawn: spawnInWorker,
       appServer: async () =>
         syncOnCodexTurns(
           await connectRecoveredCodexAppServer(
@@ -711,7 +705,7 @@ function codexDesktopAdapters(
       bootstrapServer: () => startCodexBootstrapServer(),
       prepareDesktopProject: ensureCodexDesktopProject,
       startDesktopTurn: (threadId, request) =>
-        startCodexDesktopTurn(join(codexHome, 'ipc', 'ipc.sock'), spawnProcess, threadId, request),
+        startCodexDesktopTurn(join(codexHome, 'ipc', 'ipc.sock'), spawnInWorker, threadId, request),
       folderExists: existsSync,
       makeFolder: (folder: string) => mkdirSync(folder),
       homeDir: homedir(),
@@ -747,7 +741,7 @@ export function registerDriverOperations(context: FamilyOperationContext): Opera
   const prepareExecution: WorkExecutionPreparer = (request, location) =>
     workStartPreparation.prepare(request, location, context.executionPreparations?.() ?? [], {
       run: async (command, directory) => {
-        const process = spawnProcess([...command], {
+        const process = spawnInWorker([...command], {
           cwd: directory,
           stdout: 'pipe',
           stderr: 'pipe',

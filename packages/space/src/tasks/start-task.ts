@@ -5,14 +5,14 @@ import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import type { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import {
   defineOperation,
   type OperationCaller,
 } from '../../../daemon/src/lib/operations/registry.ts';
 import { isActiveSessionInSpace } from './metadata.ts';
-import type { SpaceMcpSessionPolicyContext } from '../../../daemon/src/lib/session-resolution/space-mcp-session-policy.ts';
+import type { SpaceMcpSessionPolicyContext } from '../session-resolution/space-mcp-session-policy.ts';
 import {
   claimDirectStart,
   directTaskStartIdentity,

@@ -32,7 +32,7 @@ import { neoFolderPath } from '../neo/folder.ts';
 import { neoRootFolderRead } from '../../storage/repositories/neo-root-folder-worker.ts';
 import { NeoSessionMessageRepository } from '../../storage/repositories/neo-session-message-repository.ts';
 import { planNeoSessionMessage } from '../neo/session-messages.ts';
-import { listSessionMessages } from '../session/space-session-reads.ts';
+import { listSessionMessages } from '../session/session-reads.ts';
 import { createMessageStatusOperation } from '../messaging/message-status.ts';
 import { messageStatusRead } from '../../storage/repositories/message-status-read.ts';
 import { desktopClipboardReads } from '../../storage/repositories/desktop-clipboard-worker.ts';

@@ -5,10 +5,10 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { runMigration248 } from '../../../../src/storage/schema/m248-direct-task-execution';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { runMigration248 } from '../../../../../space/src/storage/schema/m248-direct-task-execution';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 let directory: string;
@@ -59,7 +59,7 @@ test('concurrent processes compete for exactly one reservation', async () => {
   const clients = [0, 1].map((i) => {
     const script = `
       import { Database } from ${JSON.stringify(new URL('sqlite-compat.ts', storage).href)};
-      import { DirectTaskExecutionRepository } from ${JSON.stringify(new URL('repositories/direct-task-execution-repository.ts', storage).href)};
+      import { DirectTaskExecutionRepository } from ${JSON.stringify(new URL('../../../space/src/storage/direct-task-execution-repository.ts', storage).href)};
       const db = new Database(${JSON.stringify(join(directory, 'test.db'))});
       db.exec('PRAGMA busy_timeout = 5000');
       const repo = new DirectTaskExecutionRepository(db);

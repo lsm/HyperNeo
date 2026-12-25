@@ -4,11 +4,11 @@ import type { WorkflowHook } from '@hyperneo/shared';
 import {
   HookExecutor,
   type HookExecutorContext,
-} from '../../../../../src/lib/hooks/hook-executor.ts';
-import { registerBuiltInValidator } from '../../../../../src/lib/hooks/built-in-validator-registry.ts';
-import { createPrReadyValidator } from '../../../../../src/lib/workflows/built-in-validators/pr-ready-validator.ts';
-import { createExternalStateValidator } from '../../../../../src/lib/github/connectors/external-state-validator.ts';
-import { createGithubConnector } from '../../../../../src/lib/github/connectors/github-connector.ts';
+} from '../../../../../../space/src/hooks/hook-executor.ts';
+import { registerBuiltInValidator } from '../../../../../../space/src/hooks/built-in-validator-registry.ts';
+import { createPrReadyValidator } from '../../../../../../space/src/workflows/built-in-validators/pr-ready-validator.ts';
+import { createExternalStateValidator } from '../../../../../../space/src/github/connectors/external-state-validator.ts';
+import { createGithubConnector } from '../../../../../../space/src/github/connectors/github-connector.ts';
 import { registerConnector } from '../../../../../src/lib/github/connectors/connector.ts';
 import { createCodingConnectorPrReader } from '../../../../../src/lib/neo/packs/coding/connector-pr-reader.ts';
 import { createCodingReviewThreadReader } from '../../../../../src/lib/neo/packs/coding/connector-review-thread-reader.ts';

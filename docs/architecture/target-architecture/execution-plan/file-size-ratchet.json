@@ -47,7 +47,7 @@
       "maxLines": 1817,
       "followUp": "M8/UI focused view split"
     },
-    "packages/daemon/src/lib/hooks/hook-engine.ts": {
+    "packages/space/src/hooks/hook-engine.ts": {
       "maxLines": 641,
       "followUp": "M9 runtime component extraction"
     },
@@ -167,8 +167,8 @@
       "maxLines": 982,
       "followUp": "M1 shared boundary split"
     },
-    "packages/daemon/src/lib/db-query/tools.ts": {
-      "maxLines": 976,
+    "packages/space/src/db-query/tools.ts": {
+      "maxLines": 242,
       "followUp": "M3 storage/query service split"
     },
     "packages/daemon/src/lib/provider-service.ts": {
@@ -203,7 +203,7 @@
       "maxLines": 882,
       "followUp": "M8/UI focused view split"
     },
-    "packages/daemon/src/storage/repositories/agent-memory-repository.ts": {
+    "packages/space/src/storage/agent-memory-repository.ts": {
       "maxLines": 871,
       "followUp": "M3 repository split"
     },
@@ -243,7 +243,7 @@
       "maxLines": 773,
       "followUp": "M2/M4 fabric bridge split"
     },
-    "packages/daemon/src/storage/repositories/space-task-repository.ts": {
+    "packages/space/src/storage/space-task-repository.ts": {
       "maxLines": 809,
       "followUp": "M3 repository split"
     },
@@ -295,7 +295,7 @@
       "maxLines": 748,
       "followUp": "M3 repository split"
     },
-    "packages/daemon/src/storage/repositories/space-workflow-repository.ts": {
+    "packages/space/src/storage/space-workflow-repository.ts": {
       "maxLines": 745,
       "followUp": "M3 repository split"
     },
@@ -335,7 +335,7 @@
       "maxLines": 905,
       "followUp": "M2/M4 fabric bridge split"
     },
-    "packages/daemon/src/lib/db-query/scope-config.ts": {
+    "packages/space/src/db-query/scope-config.ts": {
       "maxLines": 681,
       "followUp": "M3 storage/query service split"
     },
@@ -427,7 +427,7 @@
       "maxLines": 585,
       "followUp": "M10 cleanup split when touched"
     },
-    "packages/daemon/src/storage/repositories/space-long-horizon-agent-repository.ts": {
+    "packages/space/src/storage/space-long-horizon-agent-repository.ts": {
       "maxLines": 580,
       "followUp": "M3 repository split"
     },
@@ -463,7 +463,7 @@
       "maxLines": 544,
       "followUp": "M8/UI focused view split"
     },
-    "packages/daemon/src/storage/repositories/evolution-repository.ts": {
+    "packages/space/src/storage/evolution-repository.ts": {
       "maxLines": 543,
       "followUp": "M3 repository split"
     },
@@ -475,7 +475,7 @@
       "maxLines": 541,
       "followUp": "M10 cleanup split when touched"
     },
-    "packages/daemon/src/lib/schedule/schedule-service.ts": {
+    "packages/space/src/schedule/schedule-service.ts": {
       "maxLines": 533,
       "followUp": "M10 cleanup split when touched"
     },

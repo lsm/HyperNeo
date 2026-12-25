@@ -6,24 +6,24 @@ import { EvolutionScopeService } from '../../../../../space/src/evolution/scope-
 import {
   GOAL_AUTOMATION_EXECUTE,
   TASK_SCHEDULE_FIRE,
-} from '../../../../src/lib/job-queue-constants';
+} from '../../../../../space/src/job-queue-constants';
 import { handleGoalAutomationExecute } from '../../../../../space/src/job-handlers/goal-automation-execute.handler.ts';
 import { handleTaskScheduleFire } from '../../../../../space/src/job-handlers/task-schedule-fire.handler.ts';
 import { GoalAutomationService } from '../../../../../space/src/goals/automation-service';
-import { ScheduleService } from '../../../../src/lib/schedule/schedule-service';
-import { getLongHorizonAgentTemplate } from '../../../../src/lib/agents/long-horizon-templates';
+import { ScheduleService } from '../../../../../space/src/schedule/schedule-service';
+import { getLongHorizonAgentTemplate } from '../../../../../space/src/agents/long-horizon-templates';
 import { syncGoalAutomationSelfNagScheduleForScope } from '../../../../../space/src/goals/automation-schedule-sync.ts';
-import { GoalAutomationCursorRepository } from '../../../../src/storage/repositories/goal-automation-cursor-repository';
+import { GoalAutomationCursorRepository } from '../../../../../space/src/storage/goal-automation-cursor-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
-import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository';
+import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 function createJobQueueTable(db: Database): void {

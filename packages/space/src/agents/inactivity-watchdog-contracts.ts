@@ -5,7 +5,7 @@ import type {
   SpaceAgentInactivityConfigRepository,
   SpaceAgentInactivityClaim,
 } from '../storage/space-agent-inactivity-repository';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository';
 
 export const INACTIVITY_NAG_PROMPT_MAX_CHARS = 4000;
 export const INACTIVITY_NAG_DELIVERY_TIMEOUT_MS = 30_000;

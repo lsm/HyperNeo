@@ -8,15 +8,15 @@ import {
   resolveOwner,
   type SpaceTransitionAdmissionDependencies,
 } from '../../../../../space/src/tasks/transition-task-admission';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { fixtureChanges, runDbOpOn } from '../../helpers/run-db-op';
 

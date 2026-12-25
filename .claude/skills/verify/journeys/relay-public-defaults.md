@@ -10,9 +10,9 @@ send it no account, token or pairing code.
    directory or `relay-endpoint.json` in the data directory.
 2. Run `hyperneo remote login`. Expect the public relay's verification page
    and a one-time code. Cancel with Ctrl-C and expect no account file.
-3. In a paired loopback browser, open Settings → Devices → Other daemons and choose Sign in. Expect the
+3. In a paired loopback browser, open Settings → Devices → Remote access and choose Turn on. Expect the
    public relay's sign-in page, with client ID `hyperneo` and a loopback
-   `/callback` address. Close it and expect Retry.
+   `/callback` address. Close it and expect Off and Turn on.
 
 Stop before approving with a provider. Do not record codes or callback query
 strings.

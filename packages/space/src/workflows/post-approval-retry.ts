@@ -1,10 +1,7 @@
 import type { Space, SpaceTask, SpaceWorkflowRun } from '@hyperneo/shared';
 import { isWorkflowRunSucceeded } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import type {
-  SpaceTaskRepository,
-  WriteSpaceTask,
-} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import type { SpaceTaskRepository, WriteSpaceTask } from '../storage/space-task-repository.ts';
 import {
   mapPostApprovalDispatchWarning,
   type PostApprovalRouteResult,

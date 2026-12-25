@@ -3,7 +3,7 @@ import { homedir } from 'node:os';
 import { z } from 'zod';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { Logger } from '../../../logger.ts';
 import { RATE_LIMIT_MIN_BACKOFF_MS } from '../../../session/rate-limit-detector.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
@@ -26,7 +26,7 @@ export const codingGithubApi = async (
   host: string,
   args: string[],
   timeoutMs = CODING_COMMENT_SCAN_MS,
-  spawn: SpawnFn = spawnProcess
+  spawn: SpawnFn = spawnInWorker
 ) => {
   const result = await runGhJson(['gh', 'api', '--hostname', host, ...args], homedir(), spawn, {
     stripGHRepo: true,

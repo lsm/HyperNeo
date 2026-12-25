@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
-import type { Session } from '@hyperneo/shared';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -16,8 +15,8 @@ import {
   SpaceAgentInactivityClaimRepository,
   SpaceAgentInactivityConfigRepository,
 } from '../../../../../space/src/storage/space-agent-inactivity-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { DaemonExtensions } from '../../../../src/lib/extensions/contract.ts';
 
 const THRESHOLD_MS = 60_000;
@@ -163,7 +162,8 @@ describe('inactivity nag probes reconciled with mailbox admissions', () => {
   });
 
   it('sets the Space session port on the database', () => {
-    expect(db.spaceSessions?.taskForSession({ id: 'none', context: {} } as Session)).toBeNull();
+    expect(db.spaceSessions).toBeDefined();
+    expect(db.spaceSessions!.workflowRunIdForSession('none')).toBeUndefined();
   });
 
   function seedWatchedAgent(): Fixture {

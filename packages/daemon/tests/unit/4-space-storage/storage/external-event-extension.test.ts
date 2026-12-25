@@ -1,4 +1,5 @@
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { MessageHub, type RequestHandler, generateUUID } from '@hyperneo/shared';
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { ExternalEventService } from '../../../../src/lib/external-events/external-event-service';
@@ -8,7 +9,6 @@ import { ExternalEventExtensionManager } from '../../../../src/lib/external-even
 import type {
   ExternalEventExtension,
   HttpExternalEventExtension,
-  RpcExternalEventExtension,
 } from '../../../../src/lib/external-events/types';
 import { GitHubEventExtension } from '../../../../src/lib/external-events/github';
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus';
@@ -33,8 +33,8 @@ async function createSignature(payload: string, secret: string): Promise<string>
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   db.prepare(
     `UPDATE external_event_extension_configs
 		 SET globally_enabled = 1, capabilities_json = ?
@@ -57,12 +57,6 @@ function isHttpExternalEventExtension(
   extension: ExternalEventExtension
 ): extension is HttpExternalEventExtension {
   return 'routes' in extension;
-}
-
-function isRpcExternalEventExtension(
-  extension: ExternalEventExtension
-): extension is RpcExternalEventExtension {
-  return 'registerRpcHandlers' in extension;
 }
 
 function seedTask(db: BunDatabase): void {
@@ -127,7 +121,7 @@ describe('external event extension startup primitives', () => {
     config = createExternalEventConfigStore(db);
   });
 
-  test('registers GitHub routes and RPC handlers when globally enabled', async () => {
+  test('registers GitHub routes and delivers for a repository watched by request', async () => {
     const manager = new ExternalEventExtensionManager();
     const extension = new GitHubEventExtension(db);
     manager.register(extension);
@@ -153,11 +147,9 @@ describe('external event extension startup primitives', () => {
       if (isHttpExternalEventExtension(registered)) {
         manager.registerRoutes(registered.routes, context);
       }
-      if (isRpcExternalEventExtension(registered)) {
-        manager.registerRpcHandlers(registered.sourceId, hub, context);
-      }
       await manager.startExtension(registered.sourceId, context);
     }
+    setupSpaceGitHubHandlers(hub, extension, context);
 
     seedTask(db);
     const watchRepo = getRequestHandler(hub, 'space.github.watchRepo');
@@ -275,12 +267,6 @@ describe('external event extension startup primitives', () => {
       repo: 'widgets',
       pollingEnabled: true,
     });
-    await config.setSpaceConfig('space-1', 'github', {
-      spaceId: 'space-1',
-      source: 'github',
-      enabled: true,
-      settings: {},
-    });
     const rowsByUrl = new Map<string, unknown[]>([
       ['/issues/comments', [pollingRow()]],
       ['/pulls/comments', []],
@@ -316,7 +302,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
 
     const watchRepo = getRequestHandler(hub, 'space.github.watchRepo');
     expect(watchRepo).toBeDefined();
@@ -406,7 +392,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
 
     const pollOnce = getRequestHandler(hub, 'space.github.pollOnce');
     expect(pollOnce).toBeDefined();
@@ -424,36 +410,32 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
 
     const pollOnce = getRequestHandler(hub, 'space.github.pollOnce');
     expect(pollOnce).toBeDefined();
     expect(await pollOnce!({})).toEqual({ count: 0 });
   });
 
-  test('does not register RPC handlers when rpcConfig capability is disabled', async () => {
-    db.prepare(
-      `UPDATE external_event_extension_configs SET capabilities_json = ? WHERE source = 'github'`
-    ).run(JSON.stringify({ webhooks: true, polling: true, rpcConfig: false }));
-    const manager = new ExternalEventExtensionManager();
-    manager.register(new GitHubEventExtension(db));
+  test('requests refuse while the source is off and work again once it is on', async () => {
+    const extension = new GitHubEventExtension(db);
     const hub = new MessageHub({ defaultSessionId: 'global' });
-    const context = {
+    const current = await config.getGlobalConfig('github');
+    await config.setGlobalConfig('github', { ...current, globallyEnabled: false });
+    setupSpaceGitHubHandlers(hub, extension, {
       publisher: service,
       config,
       onSourceConfigChanged() {},
-    };
+    });
 
-    for (const registered of manager.getAll()) {
-      const globalConfig = await context.config.getGlobalConfig(registered.sourceId);
-      if (!globalConfig.globallyEnabled) continue;
-      if (isRpcExternalEventExtension(registered) && globalConfig.capabilities.rpcConfig) {
-        manager.registerRpcHandlers(registered.sourceId, hub, context);
-      }
-    }
-
-    expect(getRequestHandler(hub, 'space.github.watchRepo')).toBeUndefined();
-    expect(getRequestHandler(hub, 'space.github.pollOnce')).toBeUndefined();
+    const listConfig = getRequestHandler(hub, 'space.github.listConfig') as (
+      data: unknown
+    ) => Promise<unknown>;
+    await expect(listConfig({ spaceId: 'space-1' })).rejects.toThrow(
+      'GitHub RPC configuration capability is disabled'
+    );
+    await config.setGlobalConfig('github', current);
+    expect(await listConfig({ spaceId: 'space-1' })).toMatchObject({ spaceId: 'space-1' });
   });
 
   test('registered RPC handlers reject when rpcConfig capability is disabled later', async () => {
@@ -464,7 +446,7 @@ describe('external event extension startup primitives', () => {
       config,
       onSourceConfigChanged() {},
     };
-    extension.registerRpcHandlers(hub, context);
+    setupSpaceGitHubHandlers(hub, extension, context);
     db.prepare(
       `UPDATE external_event_extension_configs SET capabilities_json = ? WHERE source = 'github'`
     ).run(JSON.stringify({ webhooks: true, polling: true, rpcConfig: false }));
@@ -476,13 +458,12 @@ describe('external event extension startup primitives', () => {
     );
   });
 
-  test('does not register disabled extension routes or RPC handlers', async () => {
+  test('does not register disabled extension routes', async () => {
     db.prepare(
       `UPDATE external_event_extension_configs SET globally_enabled = 0 WHERE source = 'github'`
     ).run();
     const manager = new ExternalEventExtensionManager();
     manager.register(new GitHubEventExtension(db));
-    const hub = new MessageHub({ defaultSessionId: 'global' });
     const context = {
       publisher: service,
       config,
@@ -495,13 +476,9 @@ describe('external event extension startup primitives', () => {
       if (isHttpExternalEventExtension(registered)) {
         manager.registerRoutes(registered.routes, context);
       }
-      if (isRpcExternalEventExtension(registered)) {
-        manager.registerRpcHandlers(registered.sourceId, hub, context);
-      }
       await manager.startExtension(registered.sourceId, context);
     }
 
     expect(manager.getRegisteredRoutes()).toEqual([]);
-    expect(getRequestHandler(hub, 'space.github.pollOnce')).toBeUndefined();
   });
 });

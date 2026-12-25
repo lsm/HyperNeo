@@ -6,8 +6,9 @@ exact binary bytes, no-follow root/parent/final opens, single-link regular files
 nonblocking FIFO refusal and callback cleanup. Each repeated read and the throwing
 callback must leave its descriptor closed (EBADF). The process descriptor count
 may fall when unrelated handles close, but it must not grow across the batch.
-A separate process swaps a parent directory with an outside symlink during 1,000
-opens: every success must read the original bytes, never its synthetic sentinel.
+A separate process swaps a parent directory with an outside symlink during at least
+1,000 opens: every success must read the original bytes, never its synthetic sentinel.
+The opens continue until both a success and a refusal are seen, failing after 20 seconds.
 The CI Node runner also asserts `safe_open_unavailable` without calling a consumer.
 Run existing `tests/unit/lib/safe-fs.test.ts` under Bun to retain its original read/write API.
 

@@ -1,20 +1,22 @@
 import { beforeEach, describe, expect, mock, test } from 'bun:test';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../../helpers/space-agent-template-tables.ts';
 import type { MessageHub, SpaceAgent } from '@hyperneo/shared';
 import {
   setupSpaceAgentV2Handlers,
   type SpaceAgentV2Deps,
 } from '../../../../../space/src/rpc/space-agent-v2-handlers';
-import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../../src/lib/agents/worker-long-horizon-mapper';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
-import { SpaceAgentReminderRepository } from '../../../../src/storage/repositories/space-agent-reminder-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
-import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
-import { runMigration226 } from '../../../../src/storage/schema/m226-space-agent-templates-version';
-import { runMigration227 } from '../../../../src/storage/schema/m227-space-agent-template-version-seq';
+import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../../../space/src/agents/worker-long-horizon-mapper';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
+import { SpaceAgentReminderRepository } from '../../../../../space/src/storage/space-agent-reminder-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
+import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../src/storage/schema/m246-template-version-seq-space-key';
-import { createSpaceAgentTemplatesTable } from '../../../../src/storage/schema/space-agent-templates';
+import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
+import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
+import { createSpaceAgentTemplatesTable } from '../../../../../space/src/storage/schema/space-agent-templates';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
@@ -83,8 +85,8 @@ describe('setupSpaceAgentV2Handlers', () => {
     db = new Database(':memory:');
     createSpaceTables(db);
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);

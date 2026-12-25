@@ -1047,7 +1047,7 @@ dependencies = [
 [[package]]
 name = "cua-cursor-motion"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "serde",
 ]
@@ -1055,7 +1055,7 @@ dependencies = [
 [[package]]
 name = "cua-driver-contract"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "schemars 1.2.1",
  "serde",
@@ -1066,7 +1066,7 @@ dependencies = [
 [[package]]
 name = "cua-driver-core"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1103,7 +1103,7 @@ dependencies = [
 [[package]]
 name = "cua-driver-sdk"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "async-trait",
  "core-foundation 0.10.1",
@@ -1126,7 +1126,7 @@ dependencies = [
 [[package]]
 name = "cursor-overlay"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "anyhow",
  "cua-cursor-motion",
@@ -2385,7 +2385,7 @@ dependencies = [
 
 [[package]]
 name = "hyperneo-desktop"
-version = "0.75.0"
+version = "0.78.0"
 dependencies = [
  "base64 0.23.1",
  "cc",
@@ -2416,7 +2416,6 @@ dependencies = [
  "tauri-plugin-shell",
  "tempfile",
  "tokio",
- "url",
  "windows-sys 0.61.2",
 ]
 
@@ -3903,7 +3902,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 [[package]]
 name = "platform-linux"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "anyhow",
  "ashpd",
@@ -3949,7 +3948,7 @@ dependencies = [
 [[package]]
 name = "platform-macos"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -3986,7 +3985,7 @@ dependencies = [
 [[package]]
 name = "platform-windows"
 version = "0.84.1"
-source = "git+https://github.com/lsm/cua.git?rev=db8b280df920e7d8405d4de173284e3632d99aca#db8b280df920e7d8405d4de173284e3632d99aca"
+source = "git+https://github.com/lsm/cua.git?rev=a904df5c4ba8702cea13a1abff458395ba7366ed#a904df5c4ba8702cea13a1abff458395ba7366ed"
 dependencies = [
  "anyhow",
  "async-trait",

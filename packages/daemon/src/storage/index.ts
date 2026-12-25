@@ -55,6 +55,7 @@ import { AppMcpServerRepository } from './repositories/app-mcp-server-repository
 import { McpEnablementRepository } from './repositories/mcp-enablement-repository.ts';
 import { SkillRepository } from './repositories/skill-repository.ts';
 import { WorkspaceHistoryRepository } from './repositories/workspace-history-repository.ts';
+import type { AgentMemoryEmbedder } from './repositories/agent-memory-transformers.ts';
 import { WorkerAgentMemoryEmbedder } from './repositories/agent-memory-worker-embedder.ts';
 import type { WorkChatKind } from './work-chat-search.ts';
 import {
@@ -64,12 +65,6 @@ import {
   readSDKMessagePage,
   type SDKPageParams,
 } from './sdk-status-reader.ts';
-import {
-  type AgentMemoryEmbedder,
-  AgentMemoryRepository,
-} from './repositories/agent-memory-repository.ts';
-import { EvolutionRepository } from './repositories/evolution-repository.ts';
-import { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 import { ProviderRepository } from './repositories/provider-repository.ts';
 import type { ReactiveDatabase } from './reactive-database.ts';
 
@@ -88,17 +83,7 @@ export { AppMcpServerRepository } from './repositories/app-mcp-server-repository
 export { McpEnablementRepository } from './repositories/mcp-enablement-repository.ts';
 export { SkillRepository } from './repositories/skill-repository.ts';
 export { WorkspaceHistoryRepository } from './repositories/workspace-history-repository.ts';
-export { AgentMemoryRepository } from './repositories/agent-memory-repository.ts';
-export { EvolutionRepository } from './repositories/evolution-repository.ts';
-export { GoalAutomationCursorRepository } from './repositories/goal-automation-cursor-repository.ts';
 export { ProviderRepository } from './repositories/provider-repository.ts';
-export { WorkflowHookStateRepository } from './repositories/workflow-hook-state-repository.ts';
-export type { WorkflowHookStatePatch } from './repositories/workflow-hook-state-repository.ts';
-export type { GoalAutomationCursor } from './repositories/goal-automation-cursor-repository.ts';
-export type {
-  AgentMemoryEntry,
-  AgentMemorySearchResult,
-} from './repositories/agent-memory-repository.ts';
 export type { WorkspaceHistoryRow } from './repositories/workspace-history-repository.ts';
 export type {
   ProviderRecord,
@@ -124,15 +109,12 @@ export class Database {
   private mcpEnablementRepo!: McpEnablementRepository;
   private skillRepo!: SkillRepository;
   private workspaceHistoryRepo!: WorkspaceHistoryRepository;
-  private agentMemoryRepo!: AgentMemoryRepository;
   private readonly embedder = new WorkerAgentMemoryEmbedder();
   private sdkStatusReader: SDKStatusReader | null = null;
   private readonly searchReaders = new Map<string, SDKStatusReader>();
   private readonly searchAdmission = { active: 0 };
   private appReader: SDKStatusReader | null = null;
   private dbGateway: DbGateway | null = null;
-  private evolutionRepo!: EvolutionRepository;
-  private goalAutomationCursorRepo!: GoalAutomationCursorRepository;
   private providerRepo!: ProviderRepository;
   private shortIdAllocator!: ShortIdAllocator;
   private reactiveDb?: ReactiveDatabase;
@@ -185,11 +167,7 @@ export class Database {
     this.mcpEnablementRepo = new McpEnablementRepository(db, reactiveDb);
     this.skillRepo = new SkillRepository(db, reactiveDb);
     this.workspaceHistoryRepo = new WorkspaceHistoryRepository(db);
-    this.agentMemoryRepo = new AgentMemoryRepository(db, reactiveDb, this.embedder);
-    this.evolutionRepo = new EvolutionRepository(db);
-    this.goalAutomationCursorRepo = new GoalAutomationCursorRepository(db);
     this.providerRepo = new ProviderRepository(db, reactiveDb);
-    this.agentMemoryRepo.backfillPendingEmbeddings();
     await this.flushMessageSearchIndex();
     if (this.messageSearchIndexFlushIntervalMs > 0) {
       this.messageSearchIndexTimer = setInterval(
@@ -830,18 +808,6 @@ export class Database {
 
   get workspaceHistory(): WorkspaceHistoryRepository {
     return this.workspaceHistoryRepo;
-  }
-
-  get agentMemory(): AgentMemoryRepository {
-    return this.agentMemoryRepo;
-  }
-
-  get evolution(): EvolutionRepository {
-    return this.evolutionRepo;
-  }
-
-  get goalAutomationCursors(): GoalAutomationCursorRepository {
-    return this.goalAutomationCursorRepo;
   }
 
   get providers(): ProviderRepository {

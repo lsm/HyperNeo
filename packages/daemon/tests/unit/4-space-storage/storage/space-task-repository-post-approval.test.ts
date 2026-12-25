@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 
 describe('SpaceTaskRepository — "approved" status + post-approval columns', () => {

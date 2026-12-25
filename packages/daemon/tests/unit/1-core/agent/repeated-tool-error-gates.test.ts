@@ -8,7 +8,7 @@ import {
   isToolResultBlock,
   normalizeErrorText,
   type ErrorObservationState,
-} from '../../../../src/lib/agent/repeated-tool-error-gates';
+} from '../../../../../space/src/runtime/repeated-tool-error-gates';
 
 function makeState(overrides: Partial<ErrorObservationState> = {}): ErrorObservationState {
   return { lastError: null, consecutiveCount: 0, ...overrides };

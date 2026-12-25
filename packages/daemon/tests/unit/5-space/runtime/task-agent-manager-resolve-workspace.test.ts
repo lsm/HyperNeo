@@ -7,7 +7,7 @@ import type { SpawnExecutionFlowDeps } from '../../../../../space/src/tasks/spaw
 import {
   WorkspaceNotGitRepositoryError,
   type SpaceWorktreeManager,
-} from '../../../../src/lib/workspaces/worktree-manager.ts';
+} from '../../../../../space/src/workspaces/worktree-manager.ts';
 import {
   isPermanentSpawnError,
   PermanentSpawnError,

@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 import type { Session, SpaceGoal } from '@hyperneo/shared';
 import { createGoalOperations } from '../../../../../space/src/goals/operations.ts';
 import { SpaceGoalService } from '../../../../../space/src/goals/service.ts';
-import { ScheduleService } from '../../../../src/lib/schedule/schedule-service.ts';
+import { ScheduleService } from '../../../../../space/src/schedule/schedule-service.ts';
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import {
   createOperationRegistry,
@@ -13,10 +13,10 @@ import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-
 import { SpaceAgentGoalScopeRepository } from '../../../../../space/src/storage/space-agent-goal-scope-repository.ts';
 import { SpaceGoalEventRepository } from '../../../../../space/src/storage/space-goal-event-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

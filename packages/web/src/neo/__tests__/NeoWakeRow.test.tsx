@@ -22,7 +22,6 @@ const wake: NeoConversationWake = {
     { kind: 'todo', id: 'todo-one', label: 'Review guide' },
     { kind: 'question', id: 'question-one', label: 'Which language?' },
     { kind: 'publication', id: 'publication-one', label: 'Guide ready.' },
-    { kind: 'journal', id: 'journal-one', label: 'Guide reviewed.' },
   ],
 };
 const publication: NeoPublication = {

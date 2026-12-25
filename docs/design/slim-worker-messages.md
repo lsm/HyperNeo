@@ -97,10 +97,10 @@ These are never dropped to meet a budget.
   deletions stop for the human. Permission is never read from the task's
   wording. Without desktop apps this is the short
   `neo/packs/delegation/worker.md`, about 450 bytes: such a worker has no
-  desktop call to put in `question.action`, so it hands the final step to the
+  desktop input to ask permission for, so it hands the final step to the
   human. With desktop apps on any adapter, the worker gets today's full
   delegation guide and the computer-use worker guidance, which carry the
-  `question.action` card procedure; only the local HyperNeo template path
+  `ask_permission` procedure; only the local HyperNeo template path
   swaps them for its own profile, as today.
 - **Memories**: recall is unchanged. The same query (title and
   instruction), the same three memories of up to 500 characters, on every new

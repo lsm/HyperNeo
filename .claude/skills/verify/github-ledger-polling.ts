@@ -8,7 +8,7 @@ import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { ExternalEventExtensionConfigStore } from '../../../packages/daemon/src/lib/external-events/extension-config-store.ts';
 import { GitHubEventExtension } from '../../../packages/daemon/src/lib/external-events/github/github-event-extension.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
 
 const [scenario, path] = process.argv.slice(2), run = resolve(path);
 assert(['normal', 'conditional', 'failure', 'retention', 'conditional-reseed', 'slow-conditional'].includes(scenario));

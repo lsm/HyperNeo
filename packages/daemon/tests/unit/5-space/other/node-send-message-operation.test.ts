@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test';
 import type { NodeExecution, SpaceWorkflow, WorkflowChannel } from '@hyperneo/shared';
-import { ChannelResolver } from '../../../../src/lib/messaging/channel-resolver.ts';
-import type { HookActionMeta, HookEngine } from '../../../../src/lib/hooks/hook-engine.ts';
+import { ChannelResolver } from '../../../../../space/src/messaging/channel-resolver.ts';
+import type { HookActionMeta, HookEngine } from '../../../../../space/src/hooks/hook-engine.ts';
 import type {
   NodeMessagingDependencies,
   NodeMessagingRuntime,

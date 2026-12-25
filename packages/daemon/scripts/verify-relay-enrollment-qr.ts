@@ -95,6 +95,12 @@ try {
   assert.equal(local.relay, undefined);
   const secure = 'https://proof.example';
   app.settingsManager.updateGlobalSettings({ allowedHosts: ['proof.example'] });
+  globalThis.fetch = new Proxy(globalThis.fetch, {
+    apply(target, receiver, [url, init]: [URL, RequestInit | undefined]) {
+      const local = url instanceof URL && url.origin === secure ? new URL(url.pathname, base) : url;
+      return Reflect.apply(target, receiver, [local, init]);
+    },
+  });
   const secureRequest = () =>
     request(secure, {
       host: 'proof.example',

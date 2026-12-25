@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
-import { SpaceWorkspaceRepository } from '../../../src/storage/repositories/space-workspace-repository';
+import { SpaceWorkspaceRepository } from '../../../../space/src/storage/space-workspace-repository';
 import { createSpaceTables } from '../helpers/space-test-db';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 

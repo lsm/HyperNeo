@@ -1,4 +1,4 @@
-import { neoImplementationKinds, neoTodoWorkRefusal } from './todo-work.ts';
+import { neoTodoWorkRefusal, readNeoImplementations } from './todo-work.ts';
 import { neoHumanInputReads } from '../../storage/repositories/neo-human-input-worker.ts';
 import { neoUnresolvedHumanInputs } from '../../storage/repositories/neo-turn-list-worker.ts';
 import type { RemoteControlState } from '@hyperneo/shared/types/remote-control';
@@ -94,7 +94,6 @@ import { getDataDir } from '../data-dir.ts';
 import { closeEndedDesktopTabs, type DesktopSweepReply } from '../desktop/close-ended.ts';
 import { desktopTodoEnds, endDesktopTodos, noteDesktopTodoSent } from '../desktop/end-todos.ts';
 import { desktopCallAuditWrite } from '../desktop/call-audit.ts';
-import { neoMatterInputWrites } from '../../storage/repositories/neo-matter-input-worker.ts';
 import { desktopTodosRead, liveDesktopTodos } from '../desktop/opt-in.ts';
 import {
   prepareWorkerAction,
@@ -102,7 +101,7 @@ import {
   type WorkerActionScope,
 } from '../desktop/worker-action.ts';
 import { guardDisk, requestWorkCleanupSweep } from '../work-cleanup/disk-guard.ts';
-import { parseProcessingState } from '../session/space-session-reads.ts';
+import { parseProcessingState } from '../session/session-reads.ts';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { z } from 'zod';
 import { readNeoSessionSource } from './session-open-source.ts';
@@ -1669,7 +1668,7 @@ export class NeoService {
             const guidance = question.action
               ? `Desktop action request on todo ${staged.id}: ${question.action.summary}\nUse neo.question.ask with kind relay. The card shows the action for the human to approve.`
               : question.site
-                ? `Desktop site request on todo ${staged.id}: add ${question.site.site} to ${question.site.app}.\nUse neo.question.ask with kind relay. Only the human's button on the card adds the site; do not answer the worker yourself.`
+                ? `Desktop site request on todo ${staged.id}: add ${question.site.site} to ${question.site.app}.\nUse neo.question.ask with kind relay and say that yes covers every address on that domain. Only the human's button on the card adds the site; do not answer the worker yourself.`
                 : `Worker question on todo ${staged.id}: ${question.title}\nOptions: ${question.options.join(' | ')}\nAnswer the worker and continue if you can. If only the human can decide, call neo.question.ask with kind relay in your own plain words.`;
             hold(reportId, { type: 'todo', id: staged.id }, [guidance, prepared].join('\n\n'));
           }
@@ -2131,8 +2130,6 @@ export class NeoService {
       ),
       recordAudit: (entry) =>
         this.runDbOp(desktopCallAuditWrite, { ...entry, spaceId: worker?.context?.spaceId }),
-      recordPaymentSeen: ({ matter, bundles }) =>
-        this.db.gateway.call(neoMatterInputWrites, 'markMatterPaymentSeen', matter, bundles),
     };
   }
 
@@ -2285,7 +2282,7 @@ export class NeoService {
             asks.push({ id, family: await this.todos.read('listFamilyTodos', id) });
           return asks;
         },
-        implementationKinds: () => neoImplementationKinds(this.installedPacks()),
+        implementationKinds: () => readNeoImplementations(this.installedPacks()),
         settleAsks: async (versions) => {
           const ids = Object.keys(versions);
           if (ids.length)

@@ -168,6 +168,8 @@ will finish the work well, and more when the work is ambiguous or high-stakes.
   `model_judge_failed: <cause>`. The reason goes back through the path `identity_required` already
   uses (`todo-add-operation.ts:314`, `todo-runner.ts:1035`). Neo sees it and can retry or name a
   model. No fixed rule picks a line in its place, and no other judge model is tried.
+  When the cause is a usage limit that names its reset, a todo that already exists, or one a
+  schedule opens, waits until a minute after that reset and then asks the judge again.
 - Cost. About 2,000 input and 150 output tokens per automatic start, on the judge model's
   provider.
 - Latency. One one-shot call per automatic start, capped at 10 seconds. Named targets and

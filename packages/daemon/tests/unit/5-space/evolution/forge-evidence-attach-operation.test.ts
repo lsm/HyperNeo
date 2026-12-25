@@ -11,15 +11,15 @@ import {
   createOperationRegistry,
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
-import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository.ts';
+import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository.ts';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 

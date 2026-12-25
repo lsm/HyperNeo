@@ -1,4 +1,8 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../../helpers/space-agent-template-tables.ts';
 import type {
   CreateSpaceAgentTemplateParams,
   ModelInfo,
@@ -6,21 +10,19 @@ import type {
 } from '@hyperneo/shared';
 import { setModelsCache } from '../../../../src/lib/model-service';
 import {
-  getBuiltInSpaceAgentTemplates,
   resolveEffectiveSpaceAgentTemplate,
   runCreateTemplate,
   runDeleteTemplate,
   runUpdateTemplate,
   SpaceAgentTemplateManager,
-} from '../../../../src/lib/agents/template-manager';
-import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../../src/lib/agents/worker-long-horizon-mapper';
-import { SpaceAgentTemplateRepository } from '../../../../src/storage/repositories/space-agent-template-repository';
-import { runMigration226 } from '../../../../src/storage/schema/m226-space-agent-templates-version';
-import { runMigration227 } from '../../../../src/storage/schema/m227-space-agent-template-version-seq';
+} from '../../../../../space/src/agents/template-manager';
+import { getBuiltInSpaceAgentTemplates } from '../../../../../space/src/agents/long-horizon-templates';
+import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../../../space/src/agents/worker-long-horizon-mapper';
+import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
 import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration246 } from '../../../../src/storage/schema/m246-template-version-seq-space-key';
-import { runMigration243 } from '../../../../src/storage/schema/m243-space-agent-template-space-key';
-import { createSpaceAgentTemplatesTable } from '../../../../src/storage/schema/space-agent-templates';
+import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
+import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
+import { createSpaceAgentTemplatesTable } from '../../../../../space/src/storage/schema/space-agent-templates';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import desktopCatalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
 
@@ -85,8 +87,8 @@ describe('SpaceAgentTemplateManager', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);
@@ -108,10 +110,8 @@ describe('SpaceAgentTemplateManager', () => {
           key: 'worker.desktop',
           tools: [
             'mcp__desktop__report',
+            'mcp__desktop__ask_permission',
             'mcp__desktop__blue_pill',
-            'mcp__desktop__schedule_self_create',
-            'mcp__desktop__schedule_self_list',
-            'mcp__desktop__schedule_self_delete',
             ...desktopCatalog.map(({ name }) => `mcp__desktop__${name}`),
           ],
         })
@@ -1372,8 +1372,8 @@ describe('SpaceAgentTemplateManager — Space-scoped methods', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);
@@ -1471,8 +1471,8 @@ describe('resolveEffectiveSpaceAgentTemplate', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);
@@ -1537,8 +1537,8 @@ describe('built-in override seeding rollback', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createSpaceAgentTemplatesTable(db);
-    runMigration226(db);
-    runMigration227(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
     runMigration238(db);
     runMigration243(db);
     runMigration246(db);

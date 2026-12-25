@@ -1,10 +1,8 @@
-import type { MessageHub } from '@hyperneo/shared/message-hub/message-hub.ts';
 import type {
   ExternalEventExtension,
   ExternalEventExtensionContext,
   HttpExternalEventExtension,
   Route,
-  RpcExternalEventExtension,
 } from './types.ts';
 
 export class ExternalEventExtensionManager {
@@ -13,8 +11,6 @@ export class ExternalEventExtensionManager {
   private starting = new Map<string, Promise<void>>();
   private stopping = new Map<string, Promise<void>>();
   private routeHandlers: RegisteredRoute[] = [];
-  private rpcUnsubscribers = new Map<string, (() => void)[]>();
-  private rpcMethodOwners = new Map<string, string>();
 
   register(extension: ExternalEventExtension): void {
     if (
@@ -36,7 +32,6 @@ export class ExternalEventExtensionManager {
     if (this.started.has(sourceId) || this.starting.has(sourceId)) {
       throw new Error(`Cannot unregister started external event extension "${sourceId}"`);
     }
-    this.unregisterRpcHandlers(sourceId);
     this.routeHandlers = this.routeHandlers.filter((route) => route.sourceId !== sourceId);
     this.extensions.delete(sourceId);
   }
@@ -108,54 +103,6 @@ export class ExternalEventExtensionManager {
     }
   }
 
-  registerRpcHandlers(
-    sourceId: string,
-    hub: MessageHub,
-    context: ExternalEventExtensionContext
-  ): void {
-    this.unregisterRpcHandlers(sourceId);
-    const extension = this.getRequiredExtension(sourceId);
-    if (!isRpcExtension(extension)) {
-      throw new Error(`External event extension "${sourceId}" does not expose RPC handlers`);
-    }
-
-    const unsubscribers: (() => void)[] = [];
-    const registeredMethods: string[] = [];
-    const trackingHub = new Proxy(hub, {
-      get: (target, prop, receiver) => {
-        if (prop !== 'onRequest') {
-          return Reflect.get(target, prop, receiver);
-        }
-        return (method: string, handler: Parameters<MessageHub['onRequest']>[1]) => {
-          const owner = this.rpcMethodOwners.get(method);
-          if (owner && owner !== sourceId) {
-            throw new Error(
-              `Cannot register external event RPC handler "${method}" for "${sourceId}": ` +
-                `already registered by "${owner}"`
-            );
-          }
-          const unsubscribe = target.onRequest(method, handler);
-          this.rpcMethodOwners.set(method, sourceId);
-          registeredMethods.push(method);
-          unsubscribers.push(unsubscribe);
-          return unsubscribe;
-        };
-      },
-    });
-    try {
-      extension.registerRpcHandlers(trackingHub, context);
-    } catch (error) {
-      for (const unsubscribe of unsubscribers) {
-        unsubscribe();
-      }
-      for (const method of registeredMethods) {
-        this.rpcMethodOwners.delete(method);
-      }
-      throw error;
-    }
-    this.rpcUnsubscribers.set(sourceId, unsubscribers);
-  }
-
   getRegisteredRoutes(): readonly RegisteredRoute[] {
     return this.routeHandlers;
   }
@@ -186,7 +133,6 @@ export class ExternalEventExtensionManager {
       await extension.stop();
     } finally {
       this.started.delete(sourceId);
-      this.unregisterRpcHandlers(sourceId);
       this.unregisterRoutes(sourceId);
     }
   }
@@ -197,19 +143,6 @@ export class ExternalEventExtensionManager {
       throw new Error(`External event extension "${sourceId}" is not registered`);
     }
     return extension;
-  }
-
-  private unregisterRpcHandlers(sourceId: string): void {
-    const unsubscribers = this.rpcUnsubscribers.get(sourceId) ?? [];
-    for (const unsubscribe of unsubscribers) {
-      unsubscribe();
-    }
-    this.rpcUnsubscribers.delete(sourceId);
-    for (const [method, owner] of this.rpcMethodOwners) {
-      if (owner === sourceId) {
-        this.rpcMethodOwners.delete(method);
-      }
-    }
   }
 
   private unregisterRoutes(sourceId: string): void {
@@ -277,10 +210,4 @@ export function isHttpExtension(
   extension: ExternalEventExtension
 ): extension is HttpExternalEventExtension {
   return 'routes' in extension && Array.isArray((extension as { routes?: unknown }).routes);
-}
-
-export function isRpcExtension(
-  extension: ExternalEventExtension
-): extension is RpcExternalEventExtension {
-  return typeof (extension as { registerRpcHandlers?: unknown }).registerRpcHandlers === 'function';
 }

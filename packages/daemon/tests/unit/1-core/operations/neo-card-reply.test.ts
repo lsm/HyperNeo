@@ -16,8 +16,8 @@ const human2 = 'ea5ba7fc-2f15-48ac-8f75-fcf91244c33d';
 const owner: OperationCaller = { source: 'mcp', sessionId: `neo:${conversationId}`, role: 'neo' };
 function setup() {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const store = new NeoAskTodoRepository(db);
   store.openMatter({
     id: 'ask',

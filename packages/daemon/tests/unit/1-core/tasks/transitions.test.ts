@@ -1,14 +1,14 @@
 import {
   assertQueuedTaskRetryTransition,
   taskRejectionKind,
-} from '../../../../src/lib/tasks/transitions';
+} from '../../../../../space/src/tasks/transitions';
 import { describe, expect, test } from 'bun:test';
 import { isDirectOutcomeStatus, isDirectRerunStatus } from '@hyperneo/shared';
 import {
   VALID_TASK_TRANSITIONS,
   isValidTaskTransition,
   assertValidTaskTransition,
-} from '../../../../src/lib/tasks/transitions';
+} from '../../../../../space/src/tasks/transitions';
 import {
   VALID_SPACE_TASK_TRANSITIONS,
   isValidSpaceTaskTransition,

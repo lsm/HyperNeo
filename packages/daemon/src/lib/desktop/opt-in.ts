@@ -1,7 +1,6 @@
 import type { NeoDesktopApp } from '@hyperneo/shared/types/neo-ask';
 import { defineDbOp } from '../../storage/db-gateway/db-op.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
-import type { DesktopPayment } from './call-audit.ts';
 import { desktopTaskGrant } from './app-scope.ts';
 
 export type DesktopTodoRow = {
@@ -45,20 +44,6 @@ export function readDesktopTodos(
 
 export const desktopApps = (row: DesktopTodoRow): string[] =>
   (JSON.parse(row.apps ?? '[]') as NeoDesktopApp[]).map((app) => app.bundleId);
-
-export const desktopPayment = (
-  row: DesktopTodoRow | undefined,
-  record: DesktopPayment['record']
-): DesktopPayment | undefined =>
-  row?.matter
-    ? {
-        matter: row.matter,
-        seen: (JSON.parse(row.askApps ?? '[]') as NeoDesktopApp[])
-          .filter((app) => app.paymentSeen)
-          .map((app) => app.bundleId),
-        record,
-      }
-    : undefined;
 
 export const desktopRowTaskGrant = (row: DesktopTodoRow | undefined) =>
   row && desktopTaskGrant(JSON.parse(row.askApps ?? '[]') as NeoDesktopApp[]);

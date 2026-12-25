@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { SpaceAgentGoalScopeRepository } from '../../../../../space/src/storage/space-agent-goal-scope-repository';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
 import { createAgentOperations } from '../../../../../space/src/agents/operations';
 import {
   createOperationRegistry,
@@ -13,7 +13,7 @@ import {
   type OperationCallerRole,
 } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { resolveSessionCallerScope } from '../../../../src/lib/session-resolution/space-caller-scope';
+import { resolveSessionCallerScope } from '../../../../../space/src/session-resolution/space-caller-scope';
 
 let db: Database;
 let agentRepo: SpaceLongHorizonAgentRepository;

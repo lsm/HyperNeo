@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { createScheduleOperations } from '../../../../src/lib/schedule/operations';
+import { createScheduleOperations } from '../../../../../space/src/schedule/operations';
 
 const entered = vi.hoisted(() => [] as string[]);
 vi.mock('superpipe', async (importOriginal) => {

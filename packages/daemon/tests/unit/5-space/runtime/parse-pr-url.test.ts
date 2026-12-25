@@ -9,7 +9,7 @@ import {
   pullRequestNumbersOfTopics,
   parsePrUrl,
 } from '../../../../src/lib/github/parse-pr-url';
-import { composeLongHorizonSubscriptionPattern } from '../../../../src/lib/external-events/long-horizon-subscription-pattern';
+import { composeLongHorizonSubscriptionPattern } from '../../../../../space/src/external-events/long-horizon-subscription-pattern';
 import { validateGlobPattern } from '../../../../src/lib/external-events/topic-validator';
 
 describe('parsePrUrl', () => {

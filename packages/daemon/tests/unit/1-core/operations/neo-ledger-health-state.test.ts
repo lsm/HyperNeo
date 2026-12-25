@@ -7,8 +7,8 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 const repo = 'synthetic/health';
 function using(run: (db: Database, ledger: CodingPrLedgerRepository) => void) {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   createCodingPackTables(db);
   try {
     run(db, new CodingPrLedgerRepository(db));

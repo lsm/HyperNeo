@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { readWorkspaceIdentity } from '../../../drivers/code-identity.ts';
 import type { WorkRef } from '../../../drivers/types.ts';
 import type { NeoTodoControls } from '../../todo-operations.ts';
@@ -37,7 +37,7 @@ export async function readCodingTodoWorker(
             `repos/${repo}`,
           ],
           homedir(),
-          spawnProcess,
+          spawnInWorker,
           { stripGHRepo: true }
         );
         const fullName = result.ok

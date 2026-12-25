@@ -43,6 +43,7 @@ const RemoteOn = z.object({
 });
 const FOLLOW_POLLS = 30;
 const FOLLOW_POLL_MS = 2_000;
+const FOLLOW_ANSWER_MS = 45_000;
 const completed = (outcome: OperationOutcome) =>
   outcome.kind === 'completed' ? outcome.value : null;
 const Current = z.object({ ok: z.literal(true), value: WorkSummarySchema });
@@ -115,6 +116,18 @@ async function restoreArchived(ref: WorkRef, read: Read) {
   );
 }
 
+async function answerWithin<T>(answer: Promise<T>, ms: number): Promise<T | null> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([answer, late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 async function checkedRemoteControl(
   ref: WorkRef,
   current: z.infer<typeof WorkSummarySchema>,
@@ -128,9 +141,16 @@ async function checkedRemoteControl(
       remoteControlDetail: current.remoteControlDetail,
       link: null,
     };
-  const unrestored = current.archived && restore ? await restoreArchived(ref, read) : null;
-  if (unrestored) return unrestored;
-  const outcome = await read('work.remoteControl', { ref, withoutHelper: true });
+  const open = async () =>
+    (current.archived && restore ? await restoreArchived(ref, read) : null) ??
+    (await read('work.remoteControl', { ref }));
+  const outcome = await answerWithin(open(), FOLLOW_ANSWER_MS);
+  if (!outcome)
+    return withheld(
+      'Remote Control is still turning on for this session. Tap Open again in a moment.',
+      ref
+    );
+  if ('reason' in outcome) return outcome;
   if (outcome.kind === 'failed')
     return withheld(
       'Could not check Remote Control for this session.',
@@ -159,7 +179,10 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     (session: string | WorkRef, getLocal: (id: string) => Session | null): Plan => {
       const ref = typeof session === 'string' ? sessionWorkerRef(session, false) : session;
       const local = ref.adapter === 'hyperneo' && !ref.daemon ? getLocal(ref.id) : null;
-      return { ref, local, bare: typeof session === 'string' && !session.includes(':') && !local };
+      const bare = typeof session === 'string' && !session.includes(':') && !local;
+      return bare && ref.id.startsWith('local_')
+        ? { ref: { adapter: 'claude-desktop', id: ref.id }, local, bare: false }
+        : { ref, local, bare };
     },
     ['session', 'getLocal'],
     'target'
@@ -168,9 +191,7 @@ export const readNeoSessionSource = (superpipe({})('neo.session.open-source') as
     async (plan: Plan, read: Read) => {
       if (!plan.bare) return { value: plan };
       const result = await read('work.find', {
-        ...(plan.ref.id.startsWith('local_')
-          ? { id: plan.ref.id, adapters: ['hyperneo', 'codex-desktop', 'claude-desktop'] }
-          : { idPrefix: plan.ref.id }),
+        idPrefix: plan.ref.id,
         includeClosed: true,
         localOnly: true,
         limit: 50,

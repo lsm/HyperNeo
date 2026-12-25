@@ -5,7 +5,7 @@ import { neoRepositoryIdentity } from '../../project-mirror.ts';
 import { neoTrackerMarker, readNeoTrackerMarker } from '../../tracker-mirror-plan.ts';
 import type { CodingTrackerFacts } from './todo-prs.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess, type SpawnFn, type SpawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn, type SpawnProcess } from '../../../runtime-spawn/index.ts';
 
 const Issue = z.object({
   id: z.number(),
@@ -83,7 +83,7 @@ export function createCodingIssueTracker(deps: {
   createdAt: (marker: string) => Promise<number | null>;
   spawn?: SpawnFn;
 }): NeoTrackerAdapter {
-  const spawn = deps.spawn ?? spawnProcess;
+  const spawn = deps.spawn ?? spawnInWorker;
   return {
     id: 'github-issues',
     homes: async (owners) =>

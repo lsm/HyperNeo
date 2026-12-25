@@ -1,7 +1,7 @@
-import { readPollingSnapshot } from '../../../../src/storage/repositories/github-polling-enabled-write';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
@@ -14,10 +14,8 @@ class ConfigGateway extends DbGateway {
   writes = 0;
   fail = false;
   lose = false;
-  loseSnapshot = false;
   losePolling = false;
   pollingWrites = 0;
-  snapshotWrites = 0;
   hold = false;
   release?: () => void;
   override async run<A, R>(op: DbOp<A, R>, input: A): Promise<R> {
@@ -25,12 +23,6 @@ class ConfigGateway extends DbGateway {
       this.pollingWrites++;
       const result = await super.run(op, input);
       if (this.losePolling) throw new Error('synthetic polling outcome unknown');
-      return result;
-    }
-    if (op.name === 'extension.space.config.write') {
-      this.snapshotWrites++;
-      const result = await super.run(op, input);
-      if (this.loseSnapshot) throw new Error('synthetic snapshot outcome unknown');
       return result;
     }
     if (op.name !== writeName) return super.run(op, input);
@@ -64,8 +56,8 @@ describe('watchRepo atomic config writer', () => {
   beforeEach(async () => {
     pollInterval = 0;
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.prepare(
       'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at)VALUES(?,?,?,?,1,1)'
     ).run(space, space, 'synthetic-validation-workspace', space);
@@ -100,7 +92,7 @@ describe('watchRepo atomic config writer', () => {
     client.registerTransport(left);
     server.registerTransport(right);
     await Promise.all([left.initialize(), right.initialize()]);
-    extension.registerRpcHandlers(server, {
+    setupSpaceGitHubHandlers(server, extension, {
       config: store,
       publisher: {
         publish: async () => {
@@ -187,19 +179,11 @@ describe('watchRepo atomic config writer', () => {
     expect(notices).toEqual([]);
   });
 
-  const snapshot = () => {
-    const saved = db
-      .prepare(
-        'SELECT settings_json FROM space_external_event_source_configs WHERE space_id=? AND source=?'
-      )
-      .get(space, 'github');
-    return saved ? JSON.parse(String(saved.settings_json)) : null;
-  };
   const intent = () =>
     db
       .prepare('SELECT polling_intent FROM space_github_source_settings WHERE space_id=?')
       .get(space)?.polling_intent;
-  test('polling intent and the saved snapshot avoid main repository methods', async () => {
+  test('polling intent avoids main repository methods', async () => {
     extension.repo.upsertWatchedRepo({
       spaceId: space,
       owner: 'Mixed',
@@ -220,10 +204,7 @@ describe('watchRepo atomic config writer', () => {
       });
     await request();
     expect(intent()).toBe(0);
-    expect(snapshot()).toMatchObject({
-      pollingIntent: false,
-      watchedRepos: [{ pollingEnabled: false }],
-    });
+    expect(row()).toMatchObject({ polling_enabled: 0 });
     expect(notices).toEqual(['watched_repo_changed']);
   });
   test('configured disabled siblings retain intent until the last configured row is disabled', async () => {
@@ -246,15 +227,8 @@ describe('watchRepo atomic config writer', () => {
     });
     await request();
     expect(intent()).toBe(1);
-    expect(snapshot()).toMatchObject({ pollingIntent: true });
-    expect(snapshot().watchedRepos).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ owner: 'sibling', enabled: false, pollingEnabled: true }),
-      ])
-    );
     await request({ ...params, owner: 'sibling' });
     expect(intent()).toBe(0);
-    expect(snapshot().pollingIntent).toBe(false);
     expect(gateway.writes).toBe(2);
   });
   test('an intent failure preserves the known watched commit', async () => {
@@ -268,110 +242,32 @@ describe('watchRepo atomic config writer', () => {
     ).rejects.toThrow('synthetic intent refusal');
     expect(row()).toMatchObject({ polling_enabled: 1 });
     expect(intent()).toBe(0);
-    expect(snapshot()).toBeNull();
     expect(notices).toEqual([]);
   });
-  test('a snapshot read failure rolls back the intent command after the watched commit', async () => {
-    pollInterval = 60_000;
-    extension.repo.setPollingIntent(space, false);
-    extension.repo.upsertWatchedRepo({
-      spaceId: space,
-      owner: 'broken',
-      repo: 'cursor',
-      pollingEnabled: false,
-    });
-    db.prepare(
-      "UPDATE space_github_watched_repos SET poll_cursor='{broken' WHERE owner='broken'"
-    ).run();
-    await expect(
-      request({ ...params, pollingEnabled: true, webhookEnabled: false })
-    ).rejects.toThrow();
-    expect(row()).toMatchObject({ polling_enabled: 1 });
-    expect(intent()).toBe(0);
-    expect(snapshot()).toBeNull();
-    expect(gateway.writes).toBe(1);
-    expect(gateway.pollingWrites).toBe(1);
-    expect(notices).toEqual([]);
-  });
-  test('a lost polling receipt retains its commit without replay or applying the store', async () => {
+  test('a lost polling receipt retains its commit without replay', async () => {
     pollInterval = 60_000;
     extension.repo.setPollingIntent(space, false);
     gateway.losePolling = true;
-    const save = vi.spyOn(store, 'setSpaceConfig');
     await expect(
       request({ ...params, pollingEnabled: true, webhookEnabled: false })
     ).rejects.toThrow('synthetic polling outcome unknown');
     expect(intent()).toBe(1);
-    expect(snapshot()).toBeNull();
-    expect(save).not.toHaveBeenCalled();
     await new Promise((done) => setTimeout(done, 60));
     expect(gateway.writes).toBe(1);
     expect(gateway.pollingWrites).toBe(1);
     expect(notices).toEqual([]);
   });
 
-  test('a lost snapshot receipt preserves both commits without replay', async () => {
-    pollInterval = 60_000;
-    extension.repo.setPollingIntent(space, false);
-    gateway.loseSnapshot = true;
-    await expect(
-      request({ ...params, pollingEnabled: true, webhookEnabled: false })
-    ).rejects.toThrow('synthetic snapshot outcome unknown');
-    expect(intent()).toBe(1);
-    expect(snapshot()).toMatchObject({
-      pollingIntent: true,
-      watchedRepos: [{ pollingEnabled: true }],
-    });
-    await new Promise((done) => setTimeout(done, 60));
-    expect(gateway.writes).toBe(1);
-    expect(gateway.snapshotWrites).toBe(1);
-    expect(notices).toEqual([]);
-  });
-  test('an injected config store failure preserves the known watched commit', async () => {
-    pollInterval = 60_000;
-    const save = vi
-      .spyOn(store, 'setSpaceConfig')
-      .mockRejectedValue(new Error('synthetic injected store refusal'));
-    await expect(
-      request({ ...params, pollingEnabled: true, webhookEnabled: false })
-    ).rejects.toThrow('synthetic injected store refusal');
-    expect(row()).toMatchObject({ polling_enabled: 1 });
-    expect(intent()).toBe(1);
-    expect(save).toHaveBeenCalledTimes(1);
-    expect(notices).toEqual([]);
-  });
-
-  test('the shared snapshot helper reads the existing mapped contract in query-only mode', () => {
-    db.exec('PRAGMA query_only=ON');
-    try {
-      expect(readPollingSnapshot(db, space)).toMatchObject({
-        spaceId: space,
-        source: 'github',
-        enabled: true,
-        settings: {
-          pollingIntent: false,
-          filterCurrentUser: true,
-          watchedRepos: [{ owner: 'Mixed', webhookSecret: 'configured', pollingEnabled: false }],
-        },
-      });
-    } finally {
-      db.exec('PRAGMA query_only=OFF');
-    }
-  });
-  test('the public caller awaits the watched commit and injected config store', async () => {
+  test('the public caller awaits the watched commit', async () => {
     gateway.hold = true;
-    const before = row(),
-      saved = snapshot();
+    const before = row();
     const result = request();
     await vi.waitFor(() => expect(gateway.release).toBeTypeOf('function'));
     expect(row()).toEqual(before);
-    expect(snapshot()).toEqual(saved);
     expect(notices).toEqual([]);
     gateway.release!();
     await result;
-    expect(snapshot()).toMatchObject({
-      pollingIntent: false,
-      watchedRepos: [{ owner: 'Mixed', webhookSecret: 'configured' }],
-    });
+    expect(row()).toMatchObject({ webhook_secret: 'rotated' });
+    expect(notices).toEqual(['watched_repo_changed']);
   });
 });

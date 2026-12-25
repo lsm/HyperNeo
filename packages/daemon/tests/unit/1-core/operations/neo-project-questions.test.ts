@@ -39,8 +39,8 @@ describe('reorganize identities on a real store', () => {
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'neo-project-questions-'));
     db = new Database(join(directory, 'fictional.db'));
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     repo = new NeoRepository(db);
     logged = [];
     repo.reserveBinding({ sessionId: root, kind: 'neo', projectId: null });

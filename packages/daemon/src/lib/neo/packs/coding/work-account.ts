@@ -4,7 +4,7 @@ import type { NeoTodo } from '@hyperneo/shared/types/neo-ask';
 import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import type { NeoTodoWorkAccount } from '../../pack-contract.ts';
 import { CodingPrFilePages, codingPrFilePagesMatch, readCodingPrFilePages } from './pr-files.ts';
 import { codingPrMeasurementReads, codingPrMeasurementWrites } from './work-account-worker.ts';
@@ -20,7 +20,7 @@ const tests = /(?:^|\/)(?:__tests__|test|tests)\/|\.(?:test|spec)\.[^.]+$/i;
 async function readSize(url: string, head: string): Promise<Size | null> {
   const meta = parsePrUrl(url);
   if (!meta) return null;
-  const response = await readCodingPrFilePages(meta, homedir(), spawnProcess, true);
+  const response = await readCodingPrFilePages(meta, homedir(), spawnInWorker, true);
   const pages = CodingPrFilePages.safeParse(response.ok ? response.data : null);
   if (!pages.success) return null;
   const first = pages.data[0].data.repository.pullRequest;
@@ -73,6 +73,9 @@ export function createCodingWorkAccounts(database: () => Database, host: string)
     },
     async read(todos: readonly NeoTodo[]) {
       return new Map(await gateway().call(codingPrMeasurementReads, 'read', todos));
+    },
+    async shipped(): Promise<string[]> {
+      return gateway().call(codingPrMeasurementReads, 'shipped');
     },
   };
 }

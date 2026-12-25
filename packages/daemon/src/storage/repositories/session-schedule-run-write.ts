@@ -1,4 +1,3 @@
-import { SessionRepository } from './session-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { neoDerivedId } from '../../lib/neo/derived-id.ts';
 import { NeoPublicationRepository } from './neo-publication-repository.ts';
@@ -38,16 +37,16 @@ function nextRunAfter(
     outcome === 'failed' ||
     (outcome === 'skipped_delivery_unconfirmed' && !unconfirmedReceipt);
   if (outcome === 'source_gone' || outcome === 'target_gone' || (once && settled)) return null;
+  if (outcome === 'skipped_neo_unavailable')
+    return now + (schedule.lastOutcome === outcome ? 86_400_000 : MIN_EVERY_MS);
+  if (once) return now + MIN_EVERY_MS;
   const { cadence, sourceKind } = schedule;
-  const anchor =
-    sourceKind === 'reminder' || isOwnerPlan(sourceKind)
-      ? (latestIntervalAt(schedule, now) ?? now)
-      : now;
+  const anchor = isOwnerPlan(sourceKind) ? (latestIntervalAt(schedule, now) ?? now) : now;
   const from =
     isOwnerPlan(sourceKind) && schedule.nextRunAt !== null
       ? Math.max(anchor, schedule.nextRunAt)
       : anchor;
-  return once ? now + MIN_EVERY_MS : nextScheduleRun(cadence, from, schedule.sourceKind);
+  return nextScheduleRun(cadence, from, sourceKind);
 }
 
 type Finish = {
@@ -184,18 +183,14 @@ export class SessionScheduleRunWriter {
     .pipe(
       ({ schedule, owner, note }: { schedule: SessionSchedule; owner: string; note: string }) => {
         const matter = openScheduledMatter(this.db, this.changes, schedule, owner, note);
-        const folder = new SessionRepository(this.db).getSession(owner)?.workspacePath?.trim();
-        return { owner, note, folder, reopen: matter.status === 'open' ? null : matter.id };
+        return { owner, note, reopen: matter.status === 'open' ? null : matter.id };
       },
       'outcome',
       'matter'
     )
     .pipe(
       (
-        {
-          reopen,
-          ...ready
-        }: { owner: string; note: string; folder?: string; reopen: string | null },
+        { reopen, ...ready }: { owner: string; note: string; reopen: string | null },
         now: number
       ) => {
         if (reopen) {
@@ -214,7 +209,7 @@ export class SessionScheduleRunWriter {
     .end('outcome') as (
     claim: ScheduledTodoClaim,
     now: number
-  ) => { outcome: 'superseded' | 'target_gone' } | { owner: string; note: string; folder?: string };
+  ) => { outcome: 'superseded' | 'target_gone' } | { owner: string; note: string };
 
   notify(id: string, jobId: string, claimToken: string | null, now: number) {
     const schedule = this.schedules.get(id);

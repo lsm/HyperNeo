@@ -28,7 +28,6 @@ const stale = 'https://claude.ai/code/session_SyntheticStale';
 const requests: unknown[] = [];
 const observed: Record<string, unknown> = {};
 let connected = true;
-let supportsOpenWithoutHelper = false;
 const rechecked = Promise.withResolvers<void>();
 const peer = Bun.serve({
   hostname: '127.0.0.1',
@@ -41,7 +40,6 @@ const peer = Bun.serve({
       if (call.type !== 'REQ') return;
       const isEnsure = call.data.name === 'work.remoteControl';
       if (isEnsure) {
-        assert.equal(call.data.input.withoutHelper, true);
         requests.push(call.data.input.ref);
         if (requests.length === 3 || requests.length === 4) {
           socket.send(JSON.stringify({
@@ -53,7 +51,7 @@ const peer = Bun.serve({
         if (requests.length === 5) rechecked.resolve();
       }
       const value = call.data.name === 'work.adapters'
-        ? [{ id: local.adapter, capabilities: [], ...(supportsOpenWithoutHelper && { supportsOpenWithoutHelper }) }]
+        ? [{ id: local.adapter, capabilities: [] }]
         : isEnsure
         ? connected
           ? { delivered: true, state: 'on', url: fresh }
@@ -97,11 +95,6 @@ try {
   assert.equal(plain?.link, null, 'A plain Desktop link read must withhold the stale bridge');
   assert.equal(plain.remoteControl, 'on');
   assert.equal(requests.length, 0);
-  const legacy = await call<{ ok: boolean; detail: string }>('neo.session.follow', { session: worker });
-  assert.equal(legacy.ok, false);
-  assert.match(legacy.detail, /Update the owning daemon/);
-  assert.equal(requests.length, 0);
-  supportsOpenWithoutHelper = true;
   const first = await source(true);
   observed.first = first;
   assert.equal(first?.link, fresh);

@@ -2,8 +2,8 @@ import type { SpaceTask } from '@hyperneo/shared';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
 import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-database.ts';
 import { JobQueueRepository } from '../../../daemon/src/storage/repositories/job-queue-repository.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import { claimDirectStart } from './start-direct-task.ts';
 import { PendingCompletionSupersededError } from './pending-completion-guard.ts';
 

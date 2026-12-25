@@ -7,8 +7,8 @@ import type {
   ResolveTargetsResult,
   UnresolvedTarget,
 } from '../../../messaging/src/contracts.ts';
-import type { SpaceWorkflowRepository } from '../../../daemon/src/storage/repositories/space-workflow-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
+import type { SpaceWorkflowRepository } from '../storage/space-workflow-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
 import type { SpaceWorkflow } from '@hyperneo/shared';
 import {
   actorRole,

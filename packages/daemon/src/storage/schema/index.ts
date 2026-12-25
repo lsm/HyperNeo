@@ -3,7 +3,6 @@ import { runMigration467 } from './m467-google-connections.ts';
 import { runMigration456 } from './m456-neo-todo-query-indexes.ts';
 import { runMigration447 } from './m447-neo-todo-removed-index.ts';
 import { runMigration445 } from './m445-job-queue-message-lookup-index.ts';
-import { createNeoGoalsTable } from './m444-neo-goals.ts';
 import { runMigration432 } from './m432-artifact-files.ts';
 import { runMigration429 } from './m429-neo-rule-proposals.ts';
 import { runMigration428 } from './m428-pack-preference-proposals.ts';
@@ -17,7 +16,11 @@ import { createNeoTables } from './neo.ts';
 import { createNeoPublicationTable } from './m288-neo-publications.ts';
 import { createNeoConversationAskTable } from './m289-neo-conversation-asks.ts';
 import { createSessionIncarnationTable } from './m290-session-incarnations.ts';
-import { backfillSessionCounters, createSessionCounters } from './session-counters.ts';
+import {
+  backfillSessionCounters,
+  createSessionCounters,
+  humanSessionColumnsPredicate,
+} from './session-counters.ts';
 import { createTaskMessageRows } from './task-message-rows.ts';
 import { SDK_MESSAGE_COLUMN_TYPES } from '../sdk-message-columns.ts';
 import { createSdkMessageFilterIndexes } from './sdk-message-filter-indexes.ts';
@@ -28,98 +31,10 @@ import { DEFAULT_GLOBAL_TOOLS_CONFIG, DEFAULT_GLOBAL_SETTINGS } from '@hyperneo/
 
 // knip-ignore-next-line
 export { runMigrations } from './migrations.ts';
-export { runMigration265 } from './m265-workflow-run-blocked-retries.ts';
 export { runMigration266 } from './m266-task-assistant-messages-index.ts';
 export { reclaimPendingMigrationSpace } from './migration-space-reclaim.ts';
 // knip-ignore-next-line
-export { runMigration47 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration48 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration66 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration74 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration86 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration101 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration111 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration112 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration122 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration124 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration126 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration127 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration128 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration129 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration131 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration134 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration137 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration139 } from './migrations.ts';
-// knip-ignore-next-line
-export {
-  configureMessageSearchFts,
-  runMigration141,
-  runMigration211,
-  runMigration212,
-} from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration142 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration143 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration144 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration148 } from './migrations.ts';
-// knip-ignore-next-line
-// knip-ignore-next-line
-export { runMigration166 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration170 } from './migrations.ts';
-// knip-ignore-next-line
-export { runMigration174 } from './migrations.ts';
-// knip-ignore-next-line
+export { configureMessageSearchFts } from './migrations.ts';
 
 import {
   createExtensionIndexes,
@@ -132,7 +47,6 @@ import { createGitHubSessionIndexes, createGitHubSessionTables } from './github-
 registerSchemaExtension({ id: 'coding-todos', tables: prepareCodingTodoStorage });
 
 export function createTables(db: BunDatabase): void {
-  createNeoGoalsTable(db);
   createNeoTables(db);
   createNeoProjectSchema(db);
   createNeoPublicationTable(db);
@@ -530,7 +444,7 @@ export function createTables(db: BunDatabase): void {
   createGitHubSessionTables(db);
   createExtensionTables(db);
   createSessionCounters(db);
-  backfillSessionCounters(db);
+  backfillSessionCounters(db, humanSessionColumnsPredicate(''));
   createTaskMessageRows(db);
   runMigration419(db);
 

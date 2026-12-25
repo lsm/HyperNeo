@@ -1,9 +1,9 @@
 import { describe, it, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { TaskScheduleRepository } from '../../../../src/storage/repositories/task-schedule-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { ScheduleService } from '../../../../src/lib/schedule/schedule-service';
+import { TaskScheduleRepository } from '../../../../../space/src/storage/task-schedule-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { ScheduleService } from '../../../../../space/src/schedule/schedule-service';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('ScheduleService', () => {

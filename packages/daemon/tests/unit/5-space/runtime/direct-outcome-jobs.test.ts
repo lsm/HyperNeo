@@ -4,9 +4,9 @@ import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { SessionManager } from '../../../../src/lib/session/session-manager';
 import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   JobQueueRepository,
   type Job,
@@ -17,7 +17,7 @@ import {
   registerDirectOutcomeJobs,
   DIRECT_TASK_OUTCOME,
 } from '../../../../../space/src/tasks/direct-outcome-jobs';
-import { DIRECT_TASK_PARK_BUDGET } from '../../../../src/lib/job-handlers/park-budget';
+import { DIRECT_TASK_PARK_BUDGET } from '../../../../../space/src/tasks/direct-park-budget.ts';
 import {
   requestDirectTaskFinalization,
   type DirectFinalizationInput,

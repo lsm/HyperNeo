@@ -1,7 +1,7 @@
 import type { SpaceWorkflow, WorkflowHook } from '@hyperneo/shared';
 import { parseAddress } from '../../../messaging/src/address.ts';
-import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
-import type { HookActionMeta, HookAddressing } from '../../../daemon/src/lib/hooks/hook-engine.ts';
+import { ChannelResolver } from '../messaging/channel-resolver.ts';
+import type { HookActionMeta, HookAddressing } from '../hooks/hook-engine.ts';
 
 export function workflowHookAddressing(
   workflow: SpaceWorkflow,

@@ -2,7 +2,7 @@ import { runMigration418 } from '../../../../src/storage/schema/m418-sdk-message
 import { createDirectTaskStarter } from '../../../../../space/src/tasks/start-direct-task';
 import { classifyReportableTerminal } from '../../../../../space/src/goals/reportable-terminal-gates.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import { TASK_SLOT_STATUSES, availableTaskSlots } from '../../../../../space/src/tasks/capacity.ts';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
@@ -11,7 +11,7 @@ import type { DaemonInternalEventMap } from '../../../../src/lib/internal-event-
 import { InternalEventBus } from '../../../../src/lib/internal-event-bus.ts';
 import { SpaceManager } from '../../../../../space/src/managers/space-manager.ts';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
-import { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
+import { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
 import { MAX_BLOCKED_RUN_RETRIES } from '../../../../../space/src/runtime/constants.ts';
 import type { SpaceRuntimeConfig } from '../../../../../space/src/runtime/space-runtime.ts';
 import { SpaceRuntime } from '../../../../../space/src/runtime/space-runtime.ts';
@@ -19,16 +19,16 @@ import {
   PermanentSpawnError,
   SpawnSupersededError,
 } from '../../../../../space/src/workflows/node-execution-validation.ts';
-import { TransientSpawnError } from '../../../../src/lib/session/transient-spawn-error.ts';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { TransientSpawnError } from '../../../../../space/src/session/transient-spawn-error.ts';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SDKMessageRepository } from '../../../../src/storage/repositories/sdk-message-repository';
 import { SpaceGoalOutcomeNotificationRepository } from '../../../../../space/src/storage/space-goal-outcome-notification-repository.ts';
 import { SpaceGoalRepository } from '../../../../../space/src/storage/space-goal-repository.ts';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
-import { ToolContinuationRecoveryRepository } from '../../../../src/storage/repositories/tool-continuation-recovery-repository.ts';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
+import { ToolContinuationRecoveryRepository } from '../../../../../space/src/storage/tool-continuation-recovery-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { seedRuntimeSession } from '../../helpers/seed-runtime-session.ts';

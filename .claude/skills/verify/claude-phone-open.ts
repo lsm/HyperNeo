@@ -97,7 +97,7 @@ try {
       );
     });
   const active = await follow();
-  assert.match(active.detail ?? '', /Remote Control/);
+  assert.match(active.detail ?? '', /Could not create desktop-helper/);
   assert(!active.link);
   writeFileSync(registration, JSON.stringify({ ...base, spare: true }));
   const resumed = await follow();
@@ -106,7 +106,7 @@ try {
   const calls = readFileSync(join(home, 'calls'), 'utf8')
     .trim()
     .split('\n')
-    .filter((line) => !line.startsWith('agents '));
+    .filter((line) => line.startsWith('--bg '));
   assert.equal(calls.length, 1);
   assert(calls[0].startsWith('--bg --resume ' + id + ' --remote-control'));
   writeFileSync(join(evidence, 'observed.json'), JSON.stringify({ active, resumed, calls }));

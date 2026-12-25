@@ -6,16 +6,13 @@ import {
   GitHubEventExtension,
   parseRateLimitHeaders,
 } from '../../../../src/lib/external-events/github/github-event-extension';
-import type {
-  ExternalEventExtensionConfigStore,
-  SpaceExternalEventSourceConfig,
-} from '../../../../src/lib/external-events/types';
+import type { ExternalEventExtensionConfigStore } from '../../../../src/lib/external-events/types';
 
 function setupDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   db.exec('PRAGMA foreign_keys = ON');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   return db;
 }
 
@@ -28,14 +25,7 @@ class EnabledConfigStore implements ExternalEventExtensionConfigStore {
       settings: {},
     };
   }
-  async getSpaceConfig(spaceId: string, source: string): Promise<SpaceExternalEventSourceConfig> {
-    return { spaceId, source, enabled: true, settings: {} };
-  }
-  async listEnabledSpaces(): Promise<SpaceExternalEventSourceConfig[]> {
-    return [];
-  }
   async setGlobalConfig(): Promise<void> {}
-  async setSpaceConfig(): Promise<void> {}
 }
 
 function makeResponse(opts: {

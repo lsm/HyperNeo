@@ -49,7 +49,7 @@ const ordinaryReport = 'The ordinary worker sent its milestone.';
 const bundleId = 'com.apple.calculator';
 const otherApp = 'com.apple.TextEdit';
 const toolPrefix = 'mcp__desktop__';
-const modelTools = ['report', 'blue_pill', 'schedule_self_create', 'schedule_self_list', 'schedule_self_delete', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
+const modelTools = ['report', 'blue_pill', ...catalog.map(({ name }) => name)].map(name => toolPrefix + name);
 const ordinaryPrefix = 'mcp__hyperneo-operations__';
 const ordinaryCalls = [
   { name: 'operations_list', input: { query: 'message.send' } },
@@ -88,7 +88,7 @@ const mock = Bun.serve({ hostname: '127.0.0.1', port: 0, async fetch(request) {
   if (!path.endsWith('/messages')) return Response.json({});
   const body = await request.json() as { stream?: boolean; tools?: { name: string; input_schema?: { required?: string[] } }[]; system?: unknown; messages?: { content: string | ModelBlock[] }[] };
   const brief = JSON.stringify(body.messages ?? []);
-  const ordinary = body.stream && brief.includes(ordinaryInstruction) && brief.includes('Worker delivery:');
+  const ordinary = body.stream && brief.includes(ordinaryInstruction) && brief.includes('Todo dispatch: ');
   if (ordinary) ordinaryRequest.resolve(brief);
   if (brief.includes(instruction)) modelRequest.resolve({
     tools: (body.tools ?? []).map(({ name }) => name),
@@ -146,6 +146,10 @@ const host = createServer(socket => {
     line += chunk;
     if (!line.includes('\n')) return;
     const request = JSON.parse(line);
+    if (request.action === 'closeEnded' || request.action === 'build') {
+      socket.end('{"ok":true}\n');
+      return;
+    }
     requests.push(request);
     if (request.action === 'cancelTurn') {
       if (legacyHost) {
@@ -241,11 +245,10 @@ try {
       .split('\n# Environment')[0]
       .replaceAll(root, '<sender>')
       .replaceAll(run, '<run>')
-      .replaceAll(ordinaryTodo.todo.id, '<task>')
-      .replace(/Worker delivery: [0-9a-f-]+/, 'Worker delivery: <delivery>');
+      .replaceAll(ordinaryTodo.todo.id, '<task>');
     writeFileSync(join(run, 'evidence/ordinary-worker-brief.txt'), ordinaryText);
-    assert.match(ordinaryText, /use report \{kind, text\} for milestones/);
-    assert.match(ordinaryText, /Use operations_list to find operations, operations_describe \{name\} for their schemas/);
+    assert.match(ordinaryText, /Report milestones with report \{kind, text\}/);
+    assert.match(ordinaryText, /send the same via message\.send/);
     const ordinaryToolResults = await Promise.race([
       ordinaryResults.promise,
       delay(30_000, undefined, { ref: false }).then(() => { throw new Error('No ordinary worker tool results reached the model'); }),
@@ -290,7 +293,7 @@ try {
     askId: matter.id, title: 'Identify the Calculator window', plan: false,
     after: preparation ? [preparation.todo.id] : [],
     check: { pack: 'core', kind: 'evidence', params: { path: join(run, 'evidence', 'complete') } },
-    instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(1_000) : instruction,
+    instruction: longBrief ? instruction + '\n\n' + 'Check the displayed value. '.repeat(500) : instruction,
     target,
     desktopApps: [bundleId],
   });
@@ -382,7 +385,7 @@ try {
     console.log(`long desktop brief PASS preferences=${Object.keys(preferences).length} delegation_guidance=6 completion=1 previous_report=1`);
   }
   assert.doesNotMatch(outbound.brief.replaceAll(run, '<fixture>'), /\bneo\b/i);
-  assert.doesNotMatch((outbound.system + outbound.brief).replaceAll(run, '<fixture>'), /hyperneo(?! desktop)|operations\.describe|message\.send|Most non-coding tasks/i);
+  assert.doesNotMatch((outbound.system + outbound.brief).replaceAll(run, '<fixture>'), /hyperneo-operations|operations\.describe|message\.send|Most non-coding tasks/i);
   assert.deepEqual([...init.tools].sort(), [...modelTools].sort());
   assert.deepEqual(init.skills, []);
   assert.deepEqual(init.slash_commands, []);

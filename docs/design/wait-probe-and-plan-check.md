@@ -18,10 +18,8 @@ decisions are pure functions; reads and effects stay at its ends.
   condition like "the queue is idle", and no one notices one that never comes.
 - A recurring `reminder` schedule has a constant facts digest, so once delivered it
   is skipped as unchanged and backs off, unless recorded progress changes the
-  digest. `schedule.self.create`, which fires every due time, admits only started
-  HyperNeo workers, including the HyperNeo desktop worker profile. An external
-  Codex or Claude Desktop worker can get one-shot wakes from Neo or the user, but
-  no recurring check. The wait's reason is free text in `blockedReason`; a cadence
+  digest. An external Codex or Claude Desktop worker can get one-shot wakes from
+  Neo or the user, but no recurring check. The wait's reason is free text in `blockedReason`; a cadence
   written there proves nothing about deliveries.
 - A plan todo needs a current plan check before the sign-off card opens
   (`neoPlanRefusal`). The checker reports with `message.send {check}`. Neither
@@ -49,9 +47,9 @@ Delivery reuses the session scheduler instead of a new sender. It already skips 
 running, queued or `needs_you` target (`skipped_busy`, `skipped_needs_you`),
 keys each occurrence by one message id (`schedule:<id>:<occurrence>`), and ends a schedule whose source is gone (`source_gone`).
 
-- A `wait_probe` source is registered next to `reminder` and `self_wake`. Its
+- A `wait_probe` source is registered next to `reminder`. Its
   source id is `<todoId>:<wait.since>`, so a replaced wait has a new source id. It
-  has a daily run limit of 1500, like `self_wake`, so it fires every due time
+  has a daily run limit of 1500, so it fires every due time
   instead of backing off.
 - Its `facts` is pure over the todo row and the worker's queued inputs,
   `decideWaitProbe(todo, sourceId, queued, now)`. It returns null when the todo no
@@ -67,8 +65,8 @@ keys each occurrence by one message id (`schedule:<id>:<occurrence>`), and ends 
   todo's worker ref) in the same transaction as the wait. A probe is admitted only
   for a started todo whose worker is a local external adapter (Codex or Claude
   Desktop), the path whose queued inputs carry the expiry below. Other workers
-  are refused `probe_unsupported_worker`: a HyperNeo worker sets its own
-  `self_wake`, and a remote worker's queued input cannot be dispatched locally.
+  are refused `probe_unsupported_worker`: a HyperNeo worker ends its
+  turn with a timed waiting line, and a remote worker's queued input cannot be dispatched locally.
 
 A scheduled `work.send` to a local Codex or Claude Desktop worker can be accepted
 into the worker input queue (`delivered: false`) and dispatched later, behind

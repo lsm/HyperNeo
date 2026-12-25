@@ -5,13 +5,13 @@ import {
   enqueueLongHorizonAgentReminderScanIfMissing,
   handleLongHorizonAgentReminderFire,
   type ReminderOccurrenceDeliveryState,
-} from '../../../../src/lib/job-handlers/long-horizon-agent-reminder-fire.handler';
+} from '../../../../../space/src/job-handlers/long-horizon-agent-reminder-fire.handler';
 import { LONG_HORIZON_AGENT_REMINDER_FIRE } from '../../../../src/lib/job-queue-constants';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import { JobQueueRepository } from '../../../../src/storage/repositories/job-queue-repository';
-import { SpaceAgentReminderRepository } from '../../../../src/storage/repositories/space-agent-reminder-repository';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceAgentReminderRepository } from '../../../../../space/src/storage/space-agent-reminder-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 interface DeliverArgs {

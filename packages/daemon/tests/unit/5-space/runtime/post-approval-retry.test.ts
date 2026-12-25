@@ -11,7 +11,7 @@ import {
   TaskScopedRetrySerializer,
 } from '../../../../../space/src/workflows/post-approval-retry.ts';
 import { PostApprovalRouter } from '../../../../../space/src/workflows/post-approval-router.ts';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository.ts';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { writeSpaceTaskOn } from '../../helpers/run-db-op';

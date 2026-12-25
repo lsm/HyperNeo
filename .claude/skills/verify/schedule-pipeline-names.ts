@@ -4,7 +4,7 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
 
 const [mode, directory] = process.argv.slice(2);
 const run = resolve(directory);

@@ -7,12 +7,12 @@ import {
 import {
   loadDirectTaskWorkerEvidence,
   requireDirectTaskWorkerIdentity,
-} from '../../../../src/lib/tasks/direct-task-worker-identity';
+} from '../../../../../space/src/tasks/direct-task-worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 

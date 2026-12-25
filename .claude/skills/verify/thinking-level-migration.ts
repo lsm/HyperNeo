@@ -3,12 +3,72 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createLocalSocket } from '../../../packages/daemon/src/lib/pairing/local-credential.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
-import { SpaceWorkflowRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-repository.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
+import { SpaceWorkflowRepository } from '../../../packages/space/src/storage/space-workflow-repository.ts';
 import coreBaseline from '../../../packages/daemon/src/storage/schema/baseline-v041.json' with { type: 'json' };
-import { runMigration111 } from '../../../packages/daemon/src/storage/schema/migrations.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
+
+function createLegacySpaceGitHubTables(db: Database): void {
+  db.exec(`
+		CREATE TABLE IF NOT EXISTS space_github_watched_repos (
+			id TEXT PRIMARY KEY,
+			space_id TEXT NOT NULL,
+			owner TEXT NOT NULL,
+			repo TEXT NOT NULL,
+			enabled INTEGER NOT NULL DEFAULT 1,
+			webhook_enabled INTEGER NOT NULL DEFAULT 1,
+			polling_enabled INTEGER NOT NULL DEFAULT 0,
+			webhook_secret TEXT,
+			last_webhook_at INTEGER,
+			last_poll_at INTEGER,
+			poll_cursor TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			UNIQUE(space_id, owner, repo)
+		)
+	`);
+  db.exec(`
+		CREATE TABLE IF NOT EXISTS space_github_events (
+			id TEXT PRIMARY KEY,
+			space_id TEXT NOT NULL,
+			task_id TEXT,
+			source TEXT NOT NULL CHECK(source IN ('webhook', 'polling')),
+			delivery_id TEXT NOT NULL,
+			event_type TEXT NOT NULL,
+			action TEXT NOT NULL,
+			repo_owner TEXT NOT NULL,
+			repo_name TEXT NOT NULL,
+			pr_number INTEGER NOT NULL,
+			pr_url TEXT NOT NULL,
+			actor TEXT NOT NULL,
+			actor_type TEXT NOT NULL,
+			body TEXT NOT NULL DEFAULT '',
+			summary TEXT NOT NULL DEFAULT '',
+			external_url TEXT NOT NULL DEFAULT '',
+			external_id TEXT NOT NULL DEFAULT '',
+			occurred_at INTEGER NOT NULL,
+			dedupe_key TEXT NOT NULL,
+			raw_payload TEXT NOT NULL,
+			state TEXT NOT NULL DEFAULT 'received' CHECK(state IN ('received', 'processed', 'ignored', 'ambiguous', 'routed', 'delivered', 'failed')),
+			matched_by TEXT,
+			confidence TEXT,
+			route_note TEXT,
+			created_at INTEGER NOT NULL,
+			updated_at INTEGER NOT NULL,
+			UNIQUE(space_id, dedupe_key)
+		)
+	`);
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_space_github_watched_repo_lookup ON space_github_watched_repos(owner, repo, enabled)`
+  );
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_space_github_events_task ON space_github_events(task_id, occurred_at)`
+  );
+  db.exec(
+    `CREATE INDEX IF NOT EXISTS idx_space_github_events_repo ON space_github_events(space_id, repo_owner, repo_name, pr_number)`
+  );
+}
 
 const run = resolve(process.argv.at(-1)!);
 assert.equal(process.env.NODE_ENV, 'test');
@@ -75,7 +135,7 @@ if (process.argv.includes('--first-space')) {
   const db = new Database(config.dbPath);
   try {
     for (const sql of coreBaseline) db.exec(sql);
-    runMigration111(db);
+    createLegacySpaceGitHubTables(db);
     db.exec('CREATE TABLE migration_markers (key TEXT PRIMARY KEY, applied_at INTEGER NOT NULL)');
     const mark = db.prepare('INSERT INTO migration_markers (key, applied_at) VALUES (?, 1)');
     for (let version = 1; version <= 238; version++) {
@@ -140,10 +200,6 @@ try {
       db.prepare(`INSERT INTO space_workflow_runs (id, space_id, workflow_id, definition_version, title, status, created_at, updated_at)
         VALUES (?,?,?,?,'Fixture run','done',1,1)`).run(id, space.id, workflow.id, pin);
     }
-    const insertGoal = db.prepare(`INSERT INTO neo_goals (id, owner_session_id, title, status, created_at, updated_at, planner, sink)
-      VALUES (?,'fixture-session','Fixture goal','paused',1,1,?,?)`);
-    insertGoal.run('goal', JSON.stringify({ ...model, effort: 'think16k' }), JSON.stringify({ id: 'neo.todo', settings: { target } }));
-    insertGoal.run('native', JSON.stringify({ ...model, effort: 'auto' }), JSON.stringify({ id: 'neo.todo', settings: { target: nativeTarget } }));
     db.exec(`INSERT INTO neo_matters (id, session_id, title, request, status, created_at, updated_at)
       VALUES ('fixture-ask','fixture-session','Fixture ask','Keep the fixture closed','done',1,1);
       INSERT INTO neo_pack_preferences (pack, scope_kind, scope_key, key, value_json, set_by, set_at)
@@ -156,7 +212,8 @@ try {
       db.prepare('INSERT INTO neo_todo_sessions (todo_id, target, actual_effort) VALUES (?,?,?)')
         .run(id, JSON.stringify(config), 'think32k');
     }
-    db.exec("DELETE FROM migration_markers WHERE key = 'migration_566'");
+    db.exec("DELETE FROM migration_markers WHERE key IN ('migration_566', 'space_migration_566')");
+    db.exec('CREATE TABLE neo_goals (planner TEXT, sink TEXT)');
   })();
   await stop();
 
@@ -190,7 +247,6 @@ try {
       current: { agents, ...rest }, hooksForRun, hooksForInvalid, versionRows, pins,
       agent: readAgent('space_long_horizon_agents', "id = 'fixture-agent'"),
       template: readAgent('space_agent_templates', "key = 'fixture.thinking'"),
-      goals: db.prepare('SELECT planner, sink FROM neo_goals ORDER BY id').all(),
       todos: db.prepare('SELECT target, actual_effort FROM neo_todo_sessions ORDER BY todo_id').all(),
       stage: db.prepare("SELECT value_json FROM neo_pack_preferences WHERE key = 'write.effort'").get(),
     };
@@ -216,10 +272,6 @@ try {
   assert.deepEqual(upgraded.current.agents, [canonicalSlot, canonicalInherited]);
   assert.deepEqual(upgraded.agent, { thinking_level: 'max', model_pool: JSON.stringify(canonicalPool) });
   assert.deepEqual(upgraded.template, { thinking_level: 'off', model_pool: JSON.stringify(canonicalPool) });
-  assert.deepEqual(upgraded.goals, [
-    { planner: JSON.stringify({ ...model, effort: 'medium' }), sink: JSON.stringify({ id: 'neo.todo', settings: { target: { ...target, effort: 'xhigh' } } }) },
-    { planner: JSON.stringify({ ...model, effort: 'auto' }), sink: JSON.stringify({ id: 'neo.todo', settings: { target: nativeTarget } }) },
-  ]);
   assert.deepEqual(upgraded.todos, [{ ...target, effort: 'xhigh' }, nativeTarget, { ...target, effort: 'auto' },
     { ...target, effort: 'unknown' }, { ...target, effort: null }, { ...model, adapter: 'hyperneo' }]
     .map((entry) => ({ target: JSON.stringify(entry), actual_effort: 'think32k' })));
@@ -240,7 +292,7 @@ try {
   await stop();
   assert.deepEqual(await observe(), upgraded);
   evidence.restartUnchanged = true;
-  console.log('PASS legacy Settings, sessions, Neo goals and targets, Space agents and workflows, verified immutable pins and restart');
+  console.log('PASS legacy Settings, sessions, todo targets, Space agents and workflows, verified immutable pins and restart');
 } finally {
   await stop();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

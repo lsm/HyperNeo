@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeEach, afterEach } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository.ts';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 
 describe('SpaceWorkflowRepository — WorkflowNodeAgent.timeoutMs round-trip', () => {

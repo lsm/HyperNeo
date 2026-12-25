@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('EvolutionRepository', () => {

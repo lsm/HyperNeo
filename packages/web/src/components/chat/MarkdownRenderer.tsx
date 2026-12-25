@@ -1,4 +1,6 @@
 import type { ArtifactPreviewSource } from '../../lib/artifact-preview-store.ts';
+import { GOOGLE_CONNECT_LINK } from '@hyperneo/shared/types/operation-names/google';
+import { createSettingsPath } from '../../lib/router.ts';
 import { useFileLinks } from '../../lib/use-file-links.ts';
 import { escapeRawHtmlBlocks, hasCodeBlock, renderPlainText } from './markdown-escape.ts';
 export { renderPlainText } from './markdown-escape.ts';
@@ -272,7 +274,9 @@ function transformMarkdownUrlNodes(node: MarkdownImageNode, insideAnchor = false
     }
     if (child.type === 'element' && child.tagName === 'a') {
       const href = child.properties?.href;
-      if (typeof href === 'string' && !isAllowedMarkdownUrl(href, 'link')) {
+      if (href === GOOGLE_CONNECT_LINK) {
+        child.properties = { ...child.properties, href: createSettingsPath('connectors') };
+      } else if (typeof href === 'string' && !isAllowedMarkdownUrl(href, 'link')) {
         child.tagName = 'span';
         child.properties = isMarkdownFileReference(href) ? { dataMarkdownFileReference: href } : {};
       } else if (typeof href === 'string' && /^https?:\/\//i.test(href)) {

@@ -33,8 +33,8 @@ const cards = [
 const projectSessions = { 'shop-a': 'synthetic-session-a', 'shop-b': 'synthetic-session-b' } as const;
 try {
   runMigrations(db, () => {});
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const root = 'neo:10000000-0000-4000-8000-000000004c3f';
   db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES (?,'Synthetic topic proof',?,'2026-11-07T00:00:00Z','2026-11-07T00:00:00Z','active','{"queryMode":"manual"}','{}')`).run(root, run);

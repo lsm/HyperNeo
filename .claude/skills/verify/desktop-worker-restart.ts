@@ -42,7 +42,11 @@ if (process.argv.includes('agents')) {
 }
 if (!process.argv.includes('--resume')) process.exit(1);
 const sessionId = process.argv[process.argv.indexOf('--resume') + 1];
-const message = process.argv.at(-1);
+let message = '';
+for await (const line of console) {
+  message = JSON.parse(line).message.content;
+  break;
+}
 writeFileSync(join(turns, process.pid + '.json'), JSON.stringify({ sessionId, pid: process.pid, status: 'busy' }));
 const dir = join(${JSON.stringify(projects)}, process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 mkdirSync(dir, { recursive: true });
@@ -63,6 +67,7 @@ if (message.includes('LONG')) {
   await new Promise((done) => setTimeout(done, 600000));
 }
 append('assistant', { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Finished' }] });
+console.log(JSON.stringify({ type: 'result' }));
 if (message.includes('BACKGROUND')) {
   await when(${JSON.stringify(stopping)});
   appendFileSync(join(dir, sessionId + '.jsonl'), JSON.stringify({

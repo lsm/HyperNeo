@@ -23,8 +23,8 @@ const proposals = [
 ] as const;
 try {
   runMigrations(db, () => {});
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const root = 'neo:10000000-0000-4000-8000-00000000a11b';
   db.prepare(`INSERT INTO sessions(id,title,workspace_path,created_at,last_active_at,status,config,metadata)
     VALUES (?,'Synthetic proposal labels',?,'2026-11-20T00:00:00Z','2026-11-20T00:00:00Z','active','{"queryMode":"manual"}','{}')`).run(root, run);

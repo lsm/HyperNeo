@@ -8,11 +8,11 @@ import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { Database } from '../../../packages/daemon/src/storage/sqlite-compat.ts';
-import { SpaceRepository } from '../../../packages/daemon/src/storage/repositories/space-repository.ts';
-import { SpaceWorkflowRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-repository.ts';
-import { SpaceWorkflowRunRepository } from '../../../packages/daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import { workflowRunPinWrites } from '../../../packages/daemon/src/storage/repositories/workflow-run-pin-write.ts';
-import { computeDefinitionVersion } from '../../../packages/daemon/src/lib/workflows/definition-version.ts';
+import { SpaceRepository } from '../../../packages/space/src/storage/space-repository.ts';
+import { SpaceWorkflowRepository } from '../../../packages/space/src/storage/space-workflow-repository.ts';
+import { SpaceWorkflowRunRepository } from '../../../packages/space/src/storage/space-workflow-run-repository.ts';
+import { workflowRunPinWrites } from '../../../packages/space/src/storage/workflow-run-pin-write.ts';
+import { computeDefinitionVersion } from '../../../packages/space/src/workflows/definition-hash.ts';
 
 const [mode, directory] = process.argv.slice(2), run = resolve(directory);
 assert(['before', 'verify'].includes(mode));

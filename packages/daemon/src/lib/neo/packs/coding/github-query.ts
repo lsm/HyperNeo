@@ -1,7 +1,7 @@
 import { homedir } from 'node:os';
 import { z } from 'zod';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 
 type Failure = { ok: false; reason: string };
 
@@ -102,7 +102,7 @@ export function planNeoGithubQuery(
 
 export async function listNeoGithub(
   args: string[],
-  spawnImpl: SpawnFn = spawnProcess
+  spawnImpl: SpawnFn = spawnInWorker
 ): Promise<unknown | null> {
   const outcome = await runGhJson(args, homedir(), spawnImpl);
   return outcome.ok ? outcome.data : null;

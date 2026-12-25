@@ -1,7 +1,7 @@
 import type { JobQueueProcessor } from '../../../daemon/src/storage/job-queue-processor.ts';
 import { isTerminalTaskStatus } from './status-preparation.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
 import {
   createDirectAttemptStopper,
   type DirectAttemptStopDependencies,
@@ -18,7 +18,7 @@ import { gatewayFor } from '../../../daemon/src/storage/db-gateway/db-gateway.ts
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+} from '../storage/direct-task-execution-repository.ts';
 import type { SpaceTask } from '@hyperneo/shared';
 import {
   createDirectTaskStarter,
@@ -28,10 +28,10 @@ import {
   type DirectTaskStartResult,
 } from './start-direct-task.ts';
 import {
-  DIRECT_TASK_PARK_BUDGET,
   decideParkAdmission,
   parkAdmissionInput,
 } from '../../../daemon/src/lib/job-handlers/park-budget.ts';
+import { DIRECT_TASK_PARK_BUDGET } from './direct-park-budget.ts';
 import {
   DIRECT_TASK_START,
   readDirectStartRequest,

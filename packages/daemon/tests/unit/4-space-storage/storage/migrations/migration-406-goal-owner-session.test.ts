@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';
-import { runMigration406 } from '../../../../../src/storage/schema/m406-goal-owner-session.ts';
+import { runMigration406 } from '../../../../../../space/src/storage/schema/m406-goal-owner-session.ts';
 import { createTables, runMigrations } from '../../../../../src/storage/schema/index.ts';
 
 const OLD_SCHEMA = `
@@ -153,22 +153,6 @@ describe('goal owner-session migration', () => {
         "INSERT INTO space_goal_events (id, goal_id, event_type, source, created_at) VALUES ('j', 'g', 'journal_compacted', 'human', 2)"
       );
       expect(db.prepare('SELECT COUNT(*) AS n FROM space_goal_events').get()).toEqual({ n: 2 });
-    } finally {
-      db.close();
-    }
-  });
-
-  test('a fresh database keeps owner-session goals in standalone storage', () => {
-    const db = new Database(':memory:');
-    try {
-      runMigrations(db, () => {});
-      createTables(db);
-      db.exec(
-        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('o', 'neo:root', 'Grow', 1, 1)"
-      );
-      expect(db.prepare("SELECT owner_session_id FROM neo_goals WHERE id = 'o'").get()).toEqual({
-        owner_session_id: 'neo:root',
-      });
     } finally {
       db.close();
     }

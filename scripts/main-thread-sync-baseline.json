@@ -20,9 +20,6 @@
   "packages/daemon/src/lib/agent/sdk-runtime-check.ts": {
     "io": 1
   },
-  "packages/daemon/src/lib/agents/legacy-long-horizon-migration.ts": {
-    "db": 12
-  },
   "packages/daemon/src/lib/artifacts/capture-store.ts": {
     "io": 1
   },
@@ -51,12 +48,6 @@
   },
   "packages/daemon/src/lib/data-root-private.ts": {
     "io": 4
-  },
-  "packages/daemon/src/lib/db-query/scoped-query.ts": {
-    "db": 30
-  },
-  "packages/daemon/src/lib/db-query/tools.ts": {
-    "db": 9
   },
   "packages/daemon/src/lib/desktop/opt-in.ts": {
     "db": 2
@@ -169,17 +160,8 @@
   "packages/daemon/src/lib/handoffs/outbox.ts": {
     "io": 18
   },
-  "packages/daemon/src/lib/hooks/hook-executor.ts": {
-    "io": 1
-  },
   "packages/daemon/src/lib/live-query/queries/message-children.ts": {
     "db": 2
-  },
-  "packages/daemon/src/lib/live-query/queries/sessions.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/lib/live-query/queries/task-delivery.ts": {
-    "db": 12
   },
   "packages/daemon/src/lib/live-query/registry.ts": {
     "db": 2
@@ -332,7 +314,7 @@
     "io": 17
   },
   "packages/daemon/src/lib/rpc-handlers/live-query-handlers.ts": {
-    "db": 10
+    "db": 6
   },
   "packages/daemon/src/lib/runtime-descriptor.ts": {
     "io": 7
@@ -340,20 +322,17 @@
   "packages/daemon/src/lib/safe-fs-backend.ts": {
     "io": 3
   },
-  "packages/daemon/src/lib/schedule/schedule-service.ts": {
-    "db": 6
-  },
   "packages/daemon/src/lib/scheduler/session-schedules.ts": {
     "db": 2
   },
   "packages/daemon/src/lib/sdk-session-file-manager.ts": {
-    "io": 14
+    "io": 8
   },
   "packages/daemon/src/lib/session/session-lifecycle.ts": {
     "io": 2
   },
-  "packages/daemon/src/lib/session/space-session-reads.ts": {
-    "db": 6
+  "packages/daemon/src/lib/session/session-reads.ts": {
+    "db": 2
   },
   "packages/daemon/src/lib/short-id-allocator.ts": {
     "db": 4
@@ -366,15 +345,6 @@
   },
   "packages/daemon/src/lib/work-cleanup/runtime.ts": {
     "io": 4
-  },
-  "packages/daemon/src/lib/workspaces/create-task-worktree-pipeline.ts": {
-    "io": 13
-  },
-  "packages/daemon/src/lib/workspaces/worktree-git-probes.ts": {
-    "io": 12
-  },
-  "packages/daemon/src/lib/workspaces/worktree-manager.ts": {
-    "io": 18
   },
   "packages/daemon/src/lib/worktree-manager.ts": {
     "io": 10
@@ -419,9 +389,6 @@
   "packages/daemon/src/storage/repositories/agent-child-process-repository.ts": {
     "db": 6
   },
-  "packages/daemon/src/storage/repositories/agent-memory-repository.ts": {
-    "db": 54
-  },
   "packages/daemon/src/storage/repositories/app-mcp-server-repository.ts": {
     "db": 10
   },
@@ -461,12 +428,6 @@
   "packages/daemon/src/storage/repositories/device-pairing-repository.ts": {
     "db": 58
   },
-  "packages/daemon/src/storage/repositories/direct-task-execution-repository.ts": {
-    "db": 42
-  },
-  "packages/daemon/src/storage/repositories/evolution-repository.ts": {
-    "db": 50
-  },
   "packages/daemon/src/storage/repositories/github-cursor-persist.ts": {
     "db": 2
   },
@@ -477,7 +438,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/github-scope.ts": {
-    "db": 12
+    "db": 10
   },
   "packages/daemon/src/storage/repositories/github-space-enabled-persist.ts": {
     "db": 4
@@ -503,9 +464,6 @@
   "packages/daemon/src/storage/repositories/global-extension-config-persist.ts": {
     "db": 2
   },
-  "packages/daemon/src/storage/repositories/goal-automation-cursor-repository.ts": {
-    "db": 6
-  },
   "packages/daemon/src/storage/repositories/human-device-reset-read.ts": {
     "db": 2
   },
@@ -519,7 +477,7 @@
     "db": 120
   },
   "packages/daemon/src/storage/repositories/mcp-audit-log-repository.ts": {
-    "db": 22
+    "db": 2
   },
   "packages/daemon/src/storage/repositories/mcp-enablement-repository.ts": {
     "db": 12
@@ -531,7 +489,7 @@
     "db": 2
   },
   "packages/daemon/src/storage/repositories/neo-conversation-wake-repository.ts": {
-    "db": 12
+    "db": 10
   },
   "packages/daemon/src/storage/repositories/neo-driver-session-rows.ts": {
     "db": 38
@@ -571,9 +529,6 @@
   },
   "packages/daemon/src/storage/repositories/neo-wake-queue-repository.ts": {
     "db": 2
-  },
-  "packages/daemon/src/storage/repositories/node-execution-repository.ts": {
-    "db": 24
   },
   "packages/daemon/src/storage/repositories/operation-refusal-repository.ts": {
     "db": 2
@@ -618,7 +573,7 @@
     "db": 4
   },
   "packages/daemon/src/storage/repositories/session-repository.ts": {
-    "db": 78
+    "db": 74
   },
   "packages/daemon/src/storage/repositories/session-schedule-repository.ts": {
     "db": 36
@@ -632,56 +587,8 @@
   "packages/daemon/src/storage/repositories/skill-repository.ts": {
     "db": 8
   },
-  "packages/daemon/src/storage/repositories/space-agent-reminder-repository.ts": {
-    "db": 20
-  },
-  "packages/daemon/src/storage/repositories/space-agent-repository.ts": {
-    "db": 26
-  },
-  "packages/daemon/src/storage/repositories/space-agent-template-repository.ts": {
-    "db": 20
-  },
-  "packages/daemon/src/storage/repositories/space-extension-config-lookup.ts": {
+  "packages/space/src/storage/space-workflow-definition-version-repository.ts": {
     "db": 4
-  },
-  "packages/daemon/src/storage/repositories/space-extension-config-persist.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/repositories/space-external-event-sweep-repository.ts": {
-    "db": 6
-  },
-  "packages/daemon/src/storage/repositories/space-long-horizon-agent-repository.ts": {
-    "db": 80
-  },
-  "packages/daemon/src/storage/repositories/space-repository.ts": {
-    "db": 52
-  },
-  "packages/daemon/src/storage/repositories/space-storage-hooks.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/repositories/space-task-repository.ts": {
-    "db": 126
-  },
-  "packages/daemon/src/storage/repositories/space-workflow-definition-version-repository.ts": {
-    "db": 4
-  },
-  "packages/daemon/src/storage/repositories/space-workflow-repository.ts": {
-    "db": 54
-  },
-  "packages/daemon/src/storage/repositories/space-workflow-run-repository.ts": {
-    "db": 36
-  },
-  "packages/daemon/src/storage/repositories/space-workspace-repository.ts": {
-    "db": 18
-  },
-  "packages/daemon/src/storage/repositories/space-worktree-repository.ts": {
-    "db": 20
-  },
-  "packages/daemon/src/storage/repositories/task-schedule-repository.ts": {
-    "db": 32
-  },
-  "packages/daemon/src/storage/repositories/tool-continuation-recovery-repository.ts": {
-    "db": 44
   },
   "packages/daemon/src/storage/repositories/tool-default-transition.ts": {
     "db": 2
@@ -701,15 +608,6 @@
   "packages/daemon/src/storage/repositories/work-turn-repository.ts": {
     "db": 12
   },
-  "packages/daemon/src/storage/repositories/workflow-hook-state-repository.ts": {
-    "db": 12
-  },
-  "packages/daemon/src/storage/repositories/workflow-run-artifact-repository.ts": {
-    "db": 8
-  },
-  "packages/daemon/src/storage/repositories/workflow-run-pin-write.ts": {
-    "db": 2
-  },
   "packages/daemon/src/storage/repositories/workspace-history-repository.ts": {
     "db": 25
   },
@@ -726,27 +624,6 @@
   "packages/daemon/src/storage/sdk-message-feed-read.ts": {
     "db": 6
   },
-  "packages/daemon/src/storage/tasks/create-task.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/tasks/edit-task.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/tasks/list-tasks.ts": {
-    "db": 4
-  },
-  "packages/daemon/src/storage/tasks/ownership-migration.ts": {
-    "db": 28
-  },
-  "packages/daemon/src/storage/tasks/set-task-dependencies.ts": {
-    "db": 4
-  },
-  "packages/daemon/src/storage/tasks/task-reader.ts": {
-    "db": 2
-  },
-  "packages/daemon/src/storage/tasks/transition-task.ts": {
-    "db": 4
-  },
   "packages/daemon/src/storage/turn-vectors.ts": {
     "db": 12
   },
@@ -761,6 +638,15 @@
   },
   "packages/space/src/agents/agent-reference.ts": {
     "db": 4
+  },
+  "packages/space/src/audit/audit-log-reads.ts": {
+    "db": 20
+  },
+  "packages/space/src/db-query/scoped-query.ts": {
+    "db": 30
+  },
+  "packages/space/src/db-query/tools.ts": {
+    "db": 9
   },
   "packages/space/src/drivers/space-adapter.ts": {
     "db": 14
@@ -789,11 +675,23 @@
   "packages/space/src/goals/task-pointers.ts": {
     "db": 2
   },
+  "packages/space/src/hooks/hook-executor.ts": {
+    "io": 1
+  },
   "packages/space/src/job-handlers/goal-automation-execute.handler.ts": {
     "db": 2
   },
   "packages/space/src/job-handlers/task-schedule-fire.handler.ts": {
     "db": 6
+  },
+  "packages/space/src/live-query/registry.ts": {
+    "db": 4
+  },
+  "packages/space/src/live-query/sessions.ts": {
+    "db": 2
+  },
+  "packages/space/src/live-query/task-delivery.ts": {
+    "db": 12
   },
   "packages/space/src/managers/space-manager.ts": {
     "db": 8
@@ -816,8 +714,44 @@
   "packages/space/src/runtime/task-agent-manager.ts": {
     "db": 18
   },
+  "packages/space/src/schedule/schedule-service.ts": {
+    "db": 6
+  },
+  "packages/space/src/session/space-session-reads.ts": {
+    "db": 4
+  },
+  "packages/space/src/storage/agent-memory-repository.ts": {
+    "db": 54
+  },
   "packages/space/src/storage/channel-cycle-repository.ts": {
     "db": 14
+  },
+  "packages/space/src/storage/create-task.ts": {
+    "db": 2
+  },
+  "packages/space/src/storage/direct-task-execution-repository.ts": {
+    "db": 42
+  },
+  "packages/space/src/storage/edit-task.ts": {
+    "db": 2
+  },
+  "packages/space/src/storage/evolution-repository.ts": {
+    "db": 50
+  },
+  "packages/space/src/storage/goal-automation-cursor-repository.ts": {
+    "db": 6
+  },
+  "packages/space/src/storage/list-tasks.ts": {
+    "db": 4
+  },
+  "packages/space/src/storage/node-execution-repository.ts": {
+    "db": 24
+  },
+  "packages/space/src/storage/ownership-migration.ts": {
+    "db": 28
+  },
+  "packages/space/src/storage/set-task-dependencies.ts": {
+    "db": 4
   },
   "packages/space/src/storage/space-agent-goal-scope-repository.ts": {
     "db": 22
@@ -825,8 +759,20 @@
   "packages/space/src/storage/space-agent-inactivity-repository.ts": {
     "db": 30
   },
+  "packages/space/src/storage/space-agent-reminder-repository.ts": {
+    "db": 20
+  },
+  "packages/space/src/storage/space-agent-repository.ts": {
+    "db": 26
+  },
   "packages/space/src/storage/space-agent-subscription-repository.ts": {
     "db": 20
+  },
+  "packages/space/src/storage/space-agent-template-repository.ts": {
+    "db": 20
+  },
+  "packages/space/src/storage/space-external-event-sweep-repository.ts": {
+    "db": 6
   },
   "packages/space/src/storage/space-goal-event-repository.ts": {
     "db": 16
@@ -837,11 +783,56 @@
   "packages/space/src/storage/space-goal-repository.ts": {
     "db": 18
   },
+  "packages/space/src/storage/space-long-horizon-agent-repository.ts": {
+    "db": 80
+  },
+  "packages/space/src/storage/space-repository.ts": {
+    "db": 52
+  },
   "packages/space/src/storage/space-session-event-subscription-repository.ts": {
     "db": 10
   },
+  "packages/space/src/storage/space-storage-hooks.ts": {
+    "db": 2
+  },
+  "packages/space/src/storage/space-task-repository.ts": {
+    "db": 126
+  },
   "packages/space/src/storage/space-workflow-event-subscription-repository.ts": {
     "db": 14
+  },
+  "packages/space/src/storage/space-workflow-repository.ts": {
+    "db": 54
+  },
+  "packages/space/src/storage/space-workflow-run-repository.ts": {
+    "db": 36
+  },
+  "packages/space/src/storage/space-workspace-repository.ts": {
+    "db": 18
+  },
+  "packages/space/src/storage/space-worktree-repository.ts": {
+    "db": 20
+  },
+  "packages/space/src/storage/task-reader.ts": {
+    "db": 2
+  },
+  "packages/space/src/storage/task-schedule-repository.ts": {
+    "db": 32
+  },
+  "packages/space/src/storage/tool-continuation-recovery-repository.ts": {
+    "db": 44
+  },
+  "packages/space/src/storage/transition-task.ts": {
+    "db": 4
+  },
+  "packages/space/src/storage/workflow-hook-state-repository.ts": {
+    "db": 12
+  },
+  "packages/space/src/storage/workflow-run-artifact-repository.ts": {
+    "db": 8
+  },
+  "packages/space/src/storage/workflow-run-pin-write.ts": {
+    "db": 2
   },
   "packages/space/src/tasks/activate-direct-attempt.ts": {
     "db": 2
@@ -887,5 +878,14 @@
   },
   "packages/space/src/tasks/task-manager.ts": {
     "db": 8
+  },
+  "packages/space/src/workspaces/create-task-worktree-pipeline.ts": {
+    "io": 8
+  },
+  "packages/space/src/workspaces/worktree-git-probes.ts": {
+    "io": 8
+  },
+  "packages/space/src/workspaces/worktree-manager.ts": {
+    "io": 12
   }
 }

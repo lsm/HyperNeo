@@ -11,9 +11,9 @@ import type { ReactiveDatabase } from '../../../daemon/src/storage/reactive-data
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import { isValidTaskTransition } from '../../../daemon/src/lib/tasks/transitions.ts';
+} from '../storage/direct-task-execution-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
+import { isValidTaskTransition } from './transitions.ts';
 import {
   prepareSpaceTaskStatusUpdate,
   prepareSpaceTaskReviewSubmission,

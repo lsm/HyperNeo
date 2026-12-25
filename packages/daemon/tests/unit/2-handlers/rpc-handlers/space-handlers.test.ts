@@ -7,19 +7,19 @@ import type {
   SpaceWorkspace,
   SpaceWorkflowRun,
 } from '@hyperneo/shared';
-import { readSpaceTaskViews } from '../../../../src/storage/repositories/space-task-view.ts';
+import { readSpaceTaskViews } from '../../../../../space/src/storage/space-task-view.ts';
 import { setupSpaceHandlers } from '../../../../../space/src/rpc/space-handlers';
 import {
   WorkspaceRegistrationError,
   WorkspaceRemovalBlockedError,
-} from '../../../../src/lib/workspaces/workspace-manager';
+} from '../../../../../space/src/workspaces/workspace-manager';
 import type { SpaceManager } from '../../../../../space/src/managers/space-manager';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
-import type { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,

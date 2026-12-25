@@ -1,16 +1,11 @@
-import { McpAuditLogRepository } from '../../../storage/repositories/mcp-audit-log-repository.ts';
-import { Logger } from '../../logger.ts';
 import type { OperationDefinition } from '../../operations/registry.ts';
 import { createSpawnSessionCloneOperation } from '../../session/clone-operations.ts';
 import { createReturnSessionCloneOperation } from '../../session/clone-return-operation.ts';
-import { createSessionOperations } from '../../session/operations.ts';
 import { createSetSessionParentOperation } from '../../session/parent-operation.ts';
 import { createSessionRuntimeSettingsOperations } from '../../session/runtime-settings-operations.ts';
 import { engineForProvider } from '../../agent/session-engine.ts';
 import type { Session } from '@hyperneo/shared';
 import type { FamilyOperationContext } from './context.ts';
-
-const log = new Logger('session-operations');
 
 export function registerSessionOperations(context: FamilyOperationContext): OperationDefinition[] {
   const space = context.sessionSpace;
@@ -67,6 +62,8 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
       getLiveSession: (sessionId) => getLiveSession(sessionId) ?? null,
       getSession,
       sessionSpaceId: (session) => sessionSpaceId(session) ?? session.context?.spaceId,
+      allowsAgentCaller: (caller, target, access) =>
+        context.deps.extensions.allowsSessionSettings(caller, target, access),
       capture: (id) => context.deps.db.captureSessionRuntimeSettings(id),
       commit: (snapshot, patch) => context.deps.db.casSessionRuntimeSettings(snapshot, patch),
       engineOf: (provider) =>
@@ -87,26 +84,6 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
             source: 'runtime-settings',
             session: { config: session.config },
           });
-      },
-    }),
-    ...createSessionOperations({
-      getDatabase: () => context.deps.db.getDatabase(),
-      getLiveSession: (sessionId) => getLiveSession(sessionId) ?? null,
-      getSession,
-      updateSession: (sessionId, updates) => context.deps.db.updateSession(sessionId, updates),
-      sessionSpaceId,
-      audit: (entry) => {
-        try {
-          new McpAuditLogRepository(context.deps.db.getDatabase()).createEntry({
-            sessionId: entry.caller.sessionId,
-            agentName: entry.caller.agentName,
-            toolName: entry.toolName,
-            spaceId: entry.spaceId,
-            paramsSummary: JSON.stringify(entry.paramsSummary),
-          });
-        } catch (err) {
-          log.warn('session audit write failed:', err);
-        }
       },
     }),
   ];

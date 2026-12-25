@@ -56,7 +56,12 @@ function identifierUses(parsed: ts.SourceFile, name: string): ts.Identifier[] {
 function isRegistryLookup(parsed: ts.SourceFile, node: ts.Identifier): boolean {
   const access = node.parent;
   const call = access.parent;
-  const binding = call.parent;
+  const fallback =
+    ts.isBinaryExpression(call.parent) &&
+    call.parent.left === call &&
+    call.parent.operatorToken.kind === ts.SyntaxKind.QuestionQuestionToken;
+  const lookup = fallback ? call.parent : call;
+  const binding = lookup.parent;
   if (
     !ts.isPropertyAccessExpression(access) ||
     access.expression !== node ||
@@ -64,7 +69,7 @@ function isRegistryLookup(parsed: ts.SourceFile, node: ts.Identifier): boolean {
     !ts.isCallExpression(call) ||
     call.expression !== access ||
     !ts.isVariableDeclaration(binding) ||
-    binding.initializer !== call ||
+    binding.initializer !== lookup ||
     !ts.isIdentifier(binding.name) ||
     (binding.parent.flags & ts.NodeFlags.Const) === 0
   )

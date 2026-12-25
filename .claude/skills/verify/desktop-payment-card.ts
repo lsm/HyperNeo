@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
+import type { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 
 const [dataDir, pid, windowId] = process.argv.slice(2);
 assert.equal(dataDir, process.env.HOME);
@@ -20,6 +21,7 @@ const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { readDesktopAppBuild } = await import('../../../packages/daemon/src/lib/desktop/app-build.ts');
 const { sessionDoorPath } = await import('../../../packages/daemon/src/lib/messaging/session-door.ts');
+const { registerOperationMcpTools } = await import('../../../packages/daemon/src/lib/operations/mcp-server.ts');
 const { invokeOperation } = await import('../../../packages/daemon/src/lib/operations/invoke.ts');
 const { readLocalCredential } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
 const { saveNeoPackPreference } = await import('../../../packages/daemon/src/lib/neo/preferences.ts');
@@ -106,7 +108,6 @@ try {
   console.log('the human presses the last button: no card (payment_left_to_human)');
   prefer('confirmed');
   for (const [name, payment, reason] of [
-    ['a card without payment facts', undefined, 'payment_facts_required'],
     ['a card that states another amount', { ...stated, amount: '24.00' }, 'payment_not_verified'],
     ['a card that states the unselected method', { ...stated, method: '1111' }, 'payment_not_verified'],
   ] as const) {
@@ -115,6 +116,27 @@ try {
     assert.equal(store.listQuestions(askId).length, 0, name);
     console.log(`${name}: no card (${reason})`);
   }
+
+  const tools = new Map<string, ReturnType<typeof createOperationMcpHandler>>();
+  const registration = await app.sessionManager.getSession(worker)!.getOperationMcpRegistration();
+  registration[3] = 'desktop';
+  registerOperationMcpTools((name, _description, _schema, call) => tools.set(name, call), ...registration);
+  const use = async (name: string, args: object) => (await tools.get(name)!(args)).content[0].text;
+  const summary = 'Pay invoice 7';
+  const early = await use('ask_permission', { summary });
+  assert(early.startsWith('Nothing to approve'), early);
+  const target = { pid: Number(pid), window_id: Number(windowId) };
+  const seen = JSON.parse(await use('get_window_state', target));
+  const pressed = JSON.parse(await use('click', { ...target, ui_tree_revision: seen.structuredContent.ui_tree_revision, element_token: 's00000001:0', effect: 'payment' }));
+  assert.equal(pressed.reason, 'action_needs_card', JSON.stringify(pressed));
+  assert.equal(pressed.dispatched, false);
+  assert.equal(await use('ask_permission', { summary }), 'Report received.');
+  const staged = new NeoTodoSessionRepository(db).readNudge('first')?.workerQuestion;
+  assert.equal(staged?.action?.kind, 'payment');
+  assert.equal(staged?.action?.call.tool, 'click');
+  assert(staged?.snapshot && 'window' in staged.snapshot);
+  assert.deepEqual(staged.snapshot.payment?.amount, ['42.00', '$']);
+  console.log('the worker presses, is refused and asks with one line: payment request for 42.00 $');
 
   start('open');
   const open = await card('open');
@@ -141,13 +163,11 @@ try {
   }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
   let sent = 0;
   try {
-    const warning = 'Pressing “Confirm” on Fixture · https://example.org may place the order and charge a saved payment method.';
     const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: visa ending in 4242'];
     for (const [name, todoId, change, refused, kind] of [
       ['other text changes before the press', 'first', 'context', null, 'payment'],
       ['the amount due changes before the press', 'second', 'amount', 'payment_changed', 'payment'],
       ['a field value changes before the press', 'third', 'value', 'stale_revision', 'payment'],
-      ['other text changes before an unclear press', 'fourth', 'context', null, 'unclear'],
     ] as const) {
       if (todoId !== 'first') start(todoId);
       page('');
@@ -155,7 +175,7 @@ try {
       page(change);
       const pairing = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic payment browser' })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
       const pair = JSON.parse(await new Response(pairing.stdout).text()).reply;
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown: kind === 'unclear' ? [...shown, warning] : shown, shot: join(evidence, `payment-card-${todoId}.png`) };
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown, shot: join(evidence, `payment-card-${todoId}.png`) };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'desktop-payment-card-web.mjs')], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
       assert.equal(await browser.exited, 0, 'Browser journey');
       const result = await outcome(id);

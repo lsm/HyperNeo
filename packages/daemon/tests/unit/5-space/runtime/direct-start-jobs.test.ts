@@ -1,6 +1,6 @@
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { createPendingCompletionOperation } from '../../../../../space/src/tasks/pending-completion';
 import { createSpaceOperationRegistryProvider } from '../../../../../space/src/tasks/operations';
 import type { Database as AppDatabase } from '../../../../src/storage/database';
@@ -10,16 +10,16 @@ import { createOperationRpcHandler } from '../../../../src/lib/operations/rpc-ad
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import type { CallContext } from '@hyperneo/shared';
 import { JobQueueProcessor } from '../../../../src/storage/job-queue-processor';
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { DirectTaskExecutionRepository } from '../../../../src/storage/repositories/direct-task-execution-repository';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   JobQueueRepository,
   type Job,

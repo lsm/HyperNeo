@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { existsSync } from 'node:fs';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { GitHubEventExtensionRepository } from '../../../../src/lib/external-events/github/github-repository';
-import { createSpaceGitHubTables } from '../../../../src/storage/schema/space-github';
+import { createSpaceGitHubTables } from '../../../../../space/src/storage/schema/space-github';
 
 type Readers = {
   readGitHubSpaceEnabled: (db: Database, spaceId: string) => boolean;

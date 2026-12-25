@@ -1,7 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { CodingMergeFactsRepository } from './merge-facts.ts';
 import { NEO_WORK_PR_READ_MS } from './work-prs.ts';
 
@@ -47,7 +47,7 @@ function stateOutcome(facts: Facts): Outcome {
 
 export function createCodingPrStateReader(
   getDatabase: () => Database,
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   now = Date.now
 ): (url: string) => Promise<Outcome> {
   return (superpipe({ getDatabase, spawn, now })('coding-ledger-pr-state-read') as PipelineAPI)

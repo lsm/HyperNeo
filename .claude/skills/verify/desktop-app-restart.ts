@@ -41,7 +41,11 @@ if (process.argv.includes('agents')) {
 }
 if (!process.argv.includes('--resume')) process.exit(1);
 const sessionId = process.argv[process.argv.indexOf('--resume') + 1];
-const message = process.argv.at(-1);
+let message = '';
+for await (const line of console) {
+  message = JSON.parse(line).message.content;
+  break;
+}
 const dir = join(${JSON.stringify(projects)}, process.cwd().replace(/[^a-zA-Z0-9]/g, '-'));
 mkdirSync(dir, { recursive: true });
 const append = (type, body) => appendFileSync(join(dir, sessionId + '.jsonl'), JSON.stringify({
@@ -49,6 +53,7 @@ const append = (type, body) => appendFileSync(join(dir, sessionId + '.jsonl'), J
 }) + '\\n');
 append('user', { role: 'user', content: message });
 append('assistant', { role: 'assistant', stop_reason: 'end_turn', content: [{ type: 'text', text: 'Finished' }] });
+console.log(JSON.stringify({ type: 'result' }));
 `,
   { mode: 0o700 }
 );

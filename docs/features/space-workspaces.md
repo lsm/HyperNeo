@@ -1,7 +1,7 @@
 # Space workspaces
 
 A space can own several git repositories. The registry is the `space_workspaces` table
-(migration 217, `packages/daemon/src/storage/schema/m217-space-workspaces.ts`): at most one row
+(released migration 217): at most one row
 per space has `is_primary = 1` (partial unique index `idx_space_workspaces_primary`), and
 `UNIQUE(space_id, path)` prevents registering the same path twice within one space. The
 pre-existing `spaces.workspace_path` column is kept as the primary workspace: migration 217
@@ -13,7 +13,7 @@ backfill).
 Migrations 218 and 219 add nullable `workspace_path` columns to `space_goals` and
 `space_tasks` — the per-goal and per-task pins described below.
 
-`SpaceWorkspaceRepository` (`packages/daemon/src/storage/repositories/space-workspace-repository.ts`)
+`SpaceWorkspaceRepository` (`packages/space/src/storage/space-workspace-repository.ts`)
 is a thin data-access layer over that table:
 
 - `create` / `createUnclaimed` / `getById` / `listBySpace` (primary first, then oldest) /
@@ -60,7 +60,7 @@ Consequences of that contract:
 ## Registration validation
 
 `validateWorkspaceRegistration`
-(`packages/daemon/src/lib/workspaces/validation-pipeline.ts`) is one direct
+(`packages/space/src/workspaces/validation-pipeline.ts`) is one direct
 superpipe pipeline (ADR 0004) of pure validation gates. It takes the candidate (`spaceId`,
 raw path), an IO adapter (default `nodeWorkspaceValidationIo`), and a registry snapshot, and
 returns a typed verdict instead of throwing. Gates run in order; the first failure wins:
@@ -85,13 +85,13 @@ returns a typed verdict instead of throwing. Gates run in order; the first failu
 Snapshot contract: `claims` must cover every `spaces.workspace_path` across all spaces
 (archived ones included) plus every `space_workspaces` row; `workspaceCountForSpace` is that
 space's current distinct-path count. `buildRegistrySnapshot`
-(`packages/daemon/src/lib/workspaces/workspace-manager.ts`) builds it, treating
+(`packages/space/src/workspaces/workspace-manager.ts`) builds it, treating
 `spaces.workspace_path` as an implicit `space_primary_path` claim when a space has no
 primary row.
 
 ## SpaceWorkspaceManager
 
-`packages/daemon/src/lib/workspaces/workspace-manager.ts` wires the gates into
+`packages/space/src/workspaces/workspace-manager.ts` wires the gates into
 operation; `SpaceManager` exposes them as a thin facade.
 
 - **`registerWorkspace(spaceId, rawPath, label?)`** — runs the validation pipeline, throws
@@ -164,7 +164,7 @@ path is collapsed back to `NULL` at write time, so the column only ever stores a
   both block the change. Because tasks get their own worktree at spawn, in practice the pin
   is fixed once a task has started.
 - **At spawn**, one task works in exactly one repo: `createTaskWorktree`
-  (`packages/daemon/src/lib/workspaces/worktree-manager.ts`, itself one direct
+  (`packages/space/src/workspaces/worktree-manager.ts`, itself one direct
   superpipe pipeline) receives the repo root explicitly — `resolveTaskWorkspace(space, task)`
   — creates one worktree per task under
   `~/.hyperneo/projects/<repo>-<hash8>/worktrees/<slug>` with branch `space/<slug>`, and

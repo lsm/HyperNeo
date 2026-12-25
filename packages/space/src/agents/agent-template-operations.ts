@@ -6,9 +6,9 @@ import type {
 } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
-import type { SpaceAgentReminderRepository } from '../../../daemon/src/storage/repositories/space-agent-reminder-repository.ts';
+import type { SpaceAgentReminderRepository } from '../storage/space-agent-reminder-repository.ts';
 import type { SpaceAgentSubscriptionRepository } from '../storage/space-agent-subscription-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
 import type { Database as BunDatabase } from '../../../daemon/src/storage/sqlite-compat.ts';
 import { validateSource } from '../../../daemon/src/lib/external-events/topic-validator.ts';
 import {
@@ -20,16 +20,13 @@ import {
   getNextRunAt,
   isValidCronExpression,
 } from '../../../daemon/src/lib/scheduler/cron-utils.ts';
-import {
-  RESERVED_SPACE_AGENT_HANDLES,
-  slugifyWithinLimit,
-} from '../../../daemon/src/lib/agents/slug.ts';
+import { RESERVED_SPACE_AGENT_HANDLES, slugifyWithinLimit } from './slug.ts';
 import {
   decideAutonomyAdmission,
   resolveEffectiveAutonomyLevel,
   SESSION_WRITE_AUTONOMY_LEVEL,
-} from '../../../daemon/src/lib/tasks/tool-admission-gates.ts';
-import type { ToolResult } from '../../../daemon/src/lib/tools/tool-result.ts';
+} from '../tasks/tool-admission-gates.ts';
+import type { ToolResult } from '../tools/tool-result.ts';
 import {
   type AgentTemplateHandlerDeps,
   type CreateAgentFromTemplateArgs,
@@ -58,7 +55,7 @@ import {
   admitAgentCaller,
   rejectAgent,
 } from './operation-contracts.ts';
-import type { SpaceAgentTemplateManager } from '../../../daemon/src/lib/agents/template-manager.ts';
+import type { SpaceAgentTemplateManager } from './template-manager.ts';
 
 const AGENT_TEMPLATE_DELETE_POLICY = { safetyClass: 'destructive', roles: AGENT_ROLES } as const;
 

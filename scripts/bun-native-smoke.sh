@@ -59,7 +59,6 @@ bash "$PROOFS/proof-run.sh" "$EVIDENCE/ask-settlement-activation" "$PROOFS/ask-s
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/human-confirmed-todos" "$PROOFS/human-confirmed-todos.ts" verify
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-message-count-reader" "$PROOFS/lane-b-message-count-reader.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-session-export-reader" "$PROOFS/lane-b-session-export-reader.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-b-session-schedule-create" "$PROOFS/lane-b-session-schedule-create.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/workflow-node-config-contract" "$PROOFS/workflow-node-config-contract.ts" verify
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/workflow-existing-run-pin" "$PROOFS/workflow-existing-run-pin.ts" verify
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/workflow-snapshot-writer" "$PROOFS/workflow-snapshot-writer.ts" verify
@@ -91,15 +90,10 @@ bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-artifact-row-command" "$PROOFS/lan
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-artifact-git-row" "$PROOFS/lane-c-artifact-git-row.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-global-sql-extract" "$PROOFS/lane-c-extension-global-sql-extract.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-global-read-extract" "$PROOFS/lane-c-extension-global-read-extract.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-space-read-extract" "$PROOFS/lane-c-extension-space-read-extract.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-global-reader-command" "$PROOFS/lane-c-extension-global-reader-command.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-space-reader-command" "$PROOFS/lane-c-extension-space-reader-command.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-global-reader-activation" "$PROOFS/lane-c-extension-global-reader-activation.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-global-command" "$PROOFS/lane-c-extension-global-command.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-global-activation" "$PROOFS/lane-c-extension-global-activation.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-space-activation" "$PROOFS/lane-c-extension-space-activation.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-space-sql-extract" "$PROOFS/lane-c-extension-space-sql-extract.ts"
-bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-extension-space-command" "$PROOFS/lane-c-extension-space-command.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-space-enabled-extract" "$PROOFS/lane-c-github-space-enabled-extract.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-space-settings-read" "$PROOFS/lane-c-github-space-settings-read.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/lane-c-github-watched-repos-read" "$PROOFS/lane-c-github-watched-repos-read.ts"
@@ -129,4 +123,4 @@ bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-outbox-probe" "$REPO_ROOT/scripts/bun
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-todo-receipt-probe" "$REPO_ROOT/scripts/bun-todo-receipt-probe.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-claim-lock-probe" "$REPO_ROOT/scripts/bun-claim-lock-probe.ts"
 bash "$PROOFS/proof-run.sh" "$EVIDENCE/bun-todo-incident-probe" "$REPO_ROOT/scripts/bun-todo-incident-probe.ts"
-echo 'Bun native smoke: registered batches passed (112 legacy helpers, 144 proof cases)'
+echo 'Bun native smoke: registered batches passed (106 legacy helpers, 138 proof cases)'

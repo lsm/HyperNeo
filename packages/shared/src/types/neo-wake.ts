@@ -7,7 +7,7 @@ export interface NeoConversationWake {
   settledAt: number | null;
   summary: string | null;
   additions: {
-    kind: 'ask' | 'todo' | 'question' | 'publication' | 'journal';
+    kind: 'ask' | 'todo' | 'question' | 'publication';
     id: string;
     label: string;
   }[];

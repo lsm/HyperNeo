@@ -30,3 +30,9 @@ weekly-limit recovery to GLM 5.3 and the manual switch back to Opus through
 resumed transcript, then returns a 400 if it sees either block on the Opus turn.
 The baseline must fail with that 400. The fixed run must return
 `ANTHROPIC_RECOVERED` through the daemon and retain the call and result as text.
+
+Repeat with `--large-transcript` to pad the transcript to 800 MB before the
+fallback. A 5 ms timer in the daemon process must never be held up for more than
+250 ms between the rate limit and the fallback query, and the replayed tool_use
+block must still be clean. The baseline fails with one block of about 1.5 s. It
+needs about 1 GB of free disk, which the wrapper gives back.

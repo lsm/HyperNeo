@@ -1,3 +1,4 @@
+import { isNeoDaemonTimedWait } from './todo-state.ts';
 import { parseNeoWorkerBlocker } from './worker-blocker.ts';
 import { neoSafeSessionLink } from '../../storage/repositories/neo-todo-session-repository.ts';
 import {
@@ -154,7 +155,7 @@ export const deliverNeoTurnReport = (superpipe({})('neo.deliver-turn-report') as
           status: live?.status,
           question: !!live?.turnQuestion,
           todoState: turn.notice ? undefined : todo.state,
-          limitWait: !turn.notice && todo.blockedBy === 'waiting' && !!todo.wait?.driverLimit,
+          timedWait: !turn.notice && isNeoDaemonTimedWait(todo),
           focused: statusOnly,
         },
       });

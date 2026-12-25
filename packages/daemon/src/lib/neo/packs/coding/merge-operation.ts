@@ -9,7 +9,7 @@ import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { defineOperation } from '../../../operations/registry.ts';
 import {
   codingCrossModelReason,
@@ -69,7 +69,7 @@ const refuse = (reason: string) => ({ reason: { accepted: false as const, reason
 
 export function createCodingMergeOperation(deps: Deps) {
   const readThreads = createCodingReviewThreadReader(() => deps.db);
-  const gh = (args: string[]) => runGhJson(['gh', ...args], homedir(), spawnProcess);
+  const gh = (args: string[]) => runGhJson(['gh', ...args], homedir(), spawnInWorker);
   const local = (input: Input, head: string) =>
     deps.todos.deliveryFacts.mergeLocalCurrent({ ...input, head });
   const prepare = (superpipe({})('neo.coding.merge.prepare') as PipelineAPI)

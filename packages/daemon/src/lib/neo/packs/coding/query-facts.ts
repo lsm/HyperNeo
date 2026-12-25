@@ -4,7 +4,7 @@ import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { callCodingBranchDb } from './branch-facts-db.ts';
 import { codingQueryReads, codingQueryWrites } from './query-facts-db.ts';
 import { Logger } from '../../../logger.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import {
   listNeoGithub,
   NeoGithubQueryItems,
@@ -102,7 +102,7 @@ export class CodingQueryFactsRepository {
 
   refresh(
     input: NeoGithubCollection,
-    spawn: SpawnFn = spawnProcess,
+    spawn: SpawnFn = spawnInWorker,
     now = Date.now
   ): Promise<ReturnType<CodingQueryFactsRepository['read']>> {
     let reads = pending.get(this.db);

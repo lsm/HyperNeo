@@ -50,15 +50,12 @@ import type { AppMcpServerRepository } from '../../../daemon/src/storage/reposit
 import type { ChannelCycleRepository } from '../storage/channel-cycle-repository.ts';
 import { McpAuditLogRepository } from '../../../daemon/src/storage/repositories/mcp-audit-log-repository.ts';
 import { SDKMessageRepository } from '../../../daemon/src/storage/repositories/sdk-message-repository.ts';
-import type { SpaceAgentTemplateRepository } from '../../../daemon/src/storage/repositories/space-agent-template-repository.ts';
-import type { SpaceLongHorizonAgentRepository } from '../../../daemon/src/storage/repositories/space-long-horizon-agent-repository.ts';
-import type {
-  SpaceTaskRepository,
-  WriteSpaceTask,
-} from '../../../daemon/src/storage/repositories/space-task-repository.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import type { ToolContinuationRecoveryRepository } from '../../../daemon/src/storage/repositories/tool-continuation-recovery-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { SpaceAgentTemplateRepository } from '../storage/space-agent-template-repository.ts';
+import type { SpaceLongHorizonAgentRepository } from '../storage/space-long-horizon-agent-repository.ts';
+import type { SpaceTaskRepository, WriteSpaceTask } from '../storage/space-task-repository.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
+import type { ToolContinuationRecoveryRepository } from '../storage/tool-continuation-recovery-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,
@@ -71,17 +68,17 @@ import {
 import { validateImageSizes } from '../../../daemon/src/lib/session/message-persistence.ts';
 import { CleanupState, type SessionManager } from '../../../daemon/src/lib/session-manager.ts';
 import { createDefaultSessionResolutionDeps } from './session-resolution-deps.ts';
-import { ensureSession } from '../../../daemon/src/lib/session-resolution/ensure-session.ts';
+import { ensureSession } from '../session-resolution/ensure-session.ts';
 import type { SkillsManager } from '../../../daemon/src/lib/skills-manager.ts';
-import { getLongHorizonAgentTemplate } from '../../../daemon/src/lib/agents/long-horizon-templates.ts';
-import { resolveEffectiveSpaceAgentTemplate } from '../../../daemon/src/lib/agents/template-manager.ts';
-import { isRunnableUnifiedAgent } from '../../../daemon/src/lib/agents/worker-long-horizon-mapper.ts';
+import { getLongHorizonAgentTemplate } from '../agents/long-horizon-templates.ts';
+import { resolveEffectiveSpaceAgentTemplate } from '../agents/template-manager.ts';
+import { isRunnableUnifiedAgent } from '../agents/worker-long-horizon-mapper.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
+import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
 import {
   type SpaceWorktreeManager,
   WorkspaceNotGitRepositoryError,
-} from '../../../daemon/src/lib/workspaces/worktree-manager.ts';
+} from '../workspaces/worktree-manager.ts';
 import {
   activateModelPoolReservation,
   applyModelPoolToSlot,
@@ -89,10 +86,10 @@ import {
   raiseModelPoolDeferred,
   releaseModelPoolReservation,
   reserveModelPoolSlot,
-} from '../../../daemon/src/lib/session/model-pool-scheduler.ts';
+} from '../session/model-pool-scheduler.ts';
 import { readRestartRecoveryNote } from '../tasks/restart-recovery-note.ts';
 import type { SpaceRuntimeService } from './space-runtime-service.ts';
-import type { NodeAgentTemplateSource } from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+import type { NodeAgentTemplateSource } from '../tasks/spawn-slot-resolution.ts';
 export interface SubSessionMemberInfo {
   agentId?: string;
   agentName?: string;
@@ -101,9 +98,9 @@ export interface SubSessionMemberInfo {
   freshSessionOnly?: boolean;
 }
 
-import type { AgentMemoryRepository } from '../../../daemon/src/storage/repositories/agent-memory-repository.ts';
-import type { NodeExecutionRepository } from '../../../daemon/src/storage/repositories/node-execution-repository.ts';
-import { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
+import type { AgentMemoryRepository } from '../storage/agent-memory-repository.ts';
+import type { NodeExecutionRepository } from '../storage/node-execution-repository.ts';
+import { WorkflowHookStateRepository } from '../storage/workflow-hook-state-repository.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { renderAddress } from '../../../daemon/src/lib/mailbox/address.ts';
 import { assertNoPendingMailboxContentConflict } from '../../../daemon/src/lib/mailbox/enqueue.ts';
@@ -111,28 +108,27 @@ import type { MailboxMessage } from '../../../daemon/src/lib/mailbox/entry.ts';
 import { handoffPromptToMailbox } from '../../../daemon/src/lib/mailbox/handoff.ts';
 import { sanitizeAssistantUsageInSDKSessionFile } from '../../../daemon/src/lib/sdk-session-file-manager.ts';
 import {
-  buildExecutionBaseSessionId,
-  buildPostApprovalSessionId,
   hasRuntimeWorkerOperations,
   isWorkflowSubSessionIdentity,
+} from '../../../daemon/src/lib/session/sub-session-identity.ts';
+import {
+  buildExecutionBaseSessionId,
+  buildPostApprovalSessionId,
   sanitizeAgentNameForId,
   taskIdFromSubSessionIdentity,
-} from '../../../daemon/src/lib/session/sub-session-identity.ts';
+} from '../session-resolution/sub-session-ids.ts';
 import { buildWorkerDispatcherContractTools } from '../actions/worker-contract-tools.ts';
 import {
   buildCustomAgentTaskMessage,
   DEFAULT_CUSTOM_AGENT_MODEL,
   resolveAgentInit,
-} from '../../../daemon/src/lib/agents/custom-agent.ts';
+} from '../agents/custom-agent.ts';
 import type { EvolutionScopeService } from '../evolution/scope-service.ts';
 import { TERMINAL_NODE_EXECUTION_STATUSES } from '../workflows/node-execution-manager.ts';
 import { createAgentMemoryMcpServer } from '../tools/agent-memory-tools.ts';
-import {
-  createDbQueryMcpServer,
-  type DbQueryMcpServer,
-} from '../../../daemon/src/lib/db-query/tools.ts';
-import { POST_APPROVAL_TASK_AGENT_TARGET } from '../../../daemon/src/lib/workflows/post-approval-validator.ts';
-import { runTemplateSnapshotRecord } from '../../../daemon/src/lib/workflows/run-template-snapshot.ts';
+import { createDbQueryMcpServer, type DbQueryMcpServer } from '../db-query/tools.ts';
+import { POST_APPROVAL_TASK_AGENT_TARGET } from '../workflows/post-approval-validator.ts';
+import { runTemplateSnapshotRecord } from '../workflows/run-template-snapshot.ts';
 import {
   decideActivationRouting,
   resolveNodeAgentName,
@@ -144,13 +140,10 @@ import {
 } from '../messaging/delivery-pipeline.ts';
 import { AgentMessageRouter } from '../messaging/agent-message-router.ts';
 import type { WorkflowArtifactProfile } from '../workflows/artifact-profile.ts';
-import { ChannelResolver } from '../../../daemon/src/lib/messaging/channel-resolver.ts';
+import { ChannelResolver } from '../messaging/channel-resolver.ts';
 import type { NodeMessagingRuntime } from '../messaging/node-messaging-context.ts';
 import { ChannelRouter } from '../messaging/channel-router.ts';
-import {
-  HookExecutor,
-  type HookExecutorConfig,
-} from '../../../daemon/src/lib/hooks/hook-executor.ts';
+import { HookExecutor, type HookExecutorConfig } from '../hooks/hook-executor.ts';
 import type { InjectionDeliveryRowDeps } from '../messaging/injection-delivery-steps.ts';
 import {
   flipDeliveryRowToDeferred,
@@ -179,7 +172,7 @@ import {
   resolveTaskWorkspace,
   resolveWorkflowNodeSlot,
   spaceAgentTemplateToNodeSource,
-} from '../../../daemon/src/lib/tasks/spawn-slot-resolution.ts';
+} from '../tasks/spawn-slot-resolution.ts';
 import type { VerifiedSessionStop } from '../tasks/stop-verification-gates.ts';
 import { runVerifiedStopFlow, type VerifiedStopFlowDeps } from '../tasks/verified-stop-flow.ts';
 import {
@@ -198,7 +191,7 @@ import {
   clearAllRetryableHookActionTimers,
   HookEngine,
   QUEUED_RETRYABLE_ACTION_STATE_KEY,
-} from '../../../daemon/src/lib/hooks/hook-engine.ts';
+} from '../hooks/hook-engine.ts';
 import { workflowHookAddressing } from '../workflows/hook-matching.ts';
 import {
   assertExecutionValidAgainstWorkflow,
@@ -301,7 +294,7 @@ export interface TaskAgentManagerConfig {
       disposeSignal?: AbortSignal;
     }
   ) => Promise<import('../messaging/session-message-delivery.ts').SessionInjectionOutcome>;
-  scheduleService?: import('../../../daemon/src/lib/schedule/schedule-service.ts').ScheduleService;
+  scheduleService?: import('../schedule/schedule-service.ts').ScheduleService;
   replyRoutingRegistry?: ReplyRoutingRegistry;
   memoryRepo?: AgentMemoryRepository;
   messageResolverFactory?: (
@@ -2300,7 +2293,7 @@ export class TaskAgentManager {
     const shouldReplayPendingMessages =
       options.replayPendingMessages ?? options.startQuery !== false;
     try {
-      this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
+      await this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
       if (agentSession.getSessionData().status === 'archived') {
         log.warn(
           `TaskAgentManager.restorePostApprovalWorkerSession: session ${sessionId} archived during provisioning — skipping query startup`
@@ -3530,14 +3523,17 @@ export class TaskAgentManager {
     return false;
   }
 
-  private sanitizeSDKSessionTranscriptForRehydration(
+  private async sanitizeSDKSessionTranscriptForRehydration(
     agentSession: AgentSession,
     workspacePath: string
-  ): void {
+  ): Promise<void> {
     const session = agentSession.getSessionData();
     if (!session.sdkSessionId) return;
 
-    const result = sanitizeAssistantUsageInSDKSessionFile(workspacePath, session.sdkSessionId);
+    const result = await sanitizeAssistantUsageInSDKSessionFile(
+      workspacePath,
+      session.sdkSessionId
+    );
     if (!result.success) {
       log.warn(
         `TaskAgentManager.rehydrate: failed to sanitize SDK transcript for session ${session.id} ` +
@@ -3886,7 +3882,7 @@ export class TaskAgentManager {
       );
     }
 
-    this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
+    await this.sanitizeSDKSessionTranscriptForRehydration(agentSession, workspacePath);
 
     if (agentSession.getSessionData().status === 'archived') {
       log.warn(

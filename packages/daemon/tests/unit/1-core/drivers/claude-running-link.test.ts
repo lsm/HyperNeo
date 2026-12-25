@@ -14,6 +14,7 @@ import {
   claudeRunningLink,
   readClaudeRunningLink,
 } from '../../../../src/lib/drivers/claude-running-link';
+import { driveClaudeTurn } from '../../../../src/lib/drivers/claude-worker-turn';
 import { spawnProcess } from '../../../../src/lib/runtime-spawn';
 
 const START = 'Thu Dec  3 15:18:31 2026';
@@ -102,11 +103,8 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     } as Partial<ClaudeDesktopAdapterDeps> as ClaudeDesktopAdapterDeps;
     return deps;
   };
-  const context = { from: 'open', caller: { source: 'internal' as const }, withoutHelper: true };
-  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn'], direct = false) => {
-    const deps = driver(spawn);
-    return runClaudeRemoteControlEnsure(target, deps, new Map(), direct ? context : undefined);
-  };
+  const follow = (spawn?: ClaudeDesktopAdapterDeps['spawn']) =>
+    runClaudeRemoteControlEnsure(target, driver(spawn), new Map());
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'claude-running-link-'));
@@ -131,30 +129,70 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
-  test.each([true, false])(
-    'serializes different policies with phone first = %s',
-    async (phoneFirst) => {
-      const deps = driver();
-      const reads: string[] = [];
-      const first = Promise.withResolvers<string>();
-      deps.runningLink = async () => {
-        reads.push('read');
-        if (reads.length === 1) return first.promise;
-        return link;
-      };
-      const request = (phone: boolean) =>
-        runClaudeRemoteControlEnsure(target, deps, new Map(), phone ? context : undefined);
-      const initial = request(phoneFirst);
-      const next = request(!phoneFirst);
-      const same = request(!phoneFirst);
-      expect(next).toBe(same);
-      expect(initial).not.toBe(next);
-      first.resolve('https://claude.ai/code/session_01First');
-      expect(await initial).toMatchObject({ url: 'https://claude.ai/code/session_01First' });
-      expect(await next).toMatchObject({ url: link });
-      expect(reads).toHaveLength(2);
-    }
-  );
+  test('a second Open joins the one still running', async () => {
+    const deps = driver();
+    const answer = Promise.withResolvers<string>();
+    let reads = 0;
+    deps.runningLink = () => {
+      reads += 1;
+      return answer.promise;
+    };
+    const open = () => runClaudeRemoteControlEnsure(target, deps, new Map());
+    const both = Promise.all([open(), open()]);
+    answer.resolve(link);
+    const [first, second] = await both;
+    expect(first).toEqual({ state: 'on', url: link, delivered: false });
+    expect(second).toBe(first);
+    expect(reads).toBe(1);
+  });
+
+  const workerTurn = (answer: (id: string) => object) => {
+    live = [{ sessionId: session.sessionId, pid: child.pid, owner: 'cli', status: 'busy' }];
+    register({ entrypoint: 'sdk-cli', bridgeSessionId: undefined });
+    const exited = Promise.withResolvers<number>();
+    const output = new TransformStream<Uint8Array, Uint8Array>();
+    const writer = output.writable.getWriter();
+    void driveClaudeTurn(session.sessionId, 'Go on', {
+      stdin: {
+        write: (line) => {
+          const entry = JSON.parse(String(line));
+          if (entry.type !== 'control_request') return;
+          expect(entry.request).toEqual({
+            subtype: 'remote_control',
+            enabled: true,
+            name: target.title,
+          });
+          const response = { request_id: entry.request_id, ...answer(entry.request_id) };
+          void writer.write(
+            new TextEncoder().encode(`${JSON.stringify({ type: 'control_response', response })}\n`)
+          );
+        },
+        end: () => {},
+      },
+      stdout: output.readable,
+      exited: exited.promise,
+    });
+    return () => exited.resolve(0);
+  };
+
+  test('switches Remote Control on inside a worker turn HyperNeo is running', async () => {
+    const stop = workerTurn(() => {
+      register({ entrypoint: 'sdk-cli' });
+      return {};
+    });
+    expect(await follow()).toEqual({ state: 'on', url: link, delivered: false });
+    expect(helperAsked).toBe(false);
+    stop();
+  });
+
+  test('says why Claude refused to switch Remote Control on inside a worker turn', async () => {
+    const stop = workerTurn(() => ({ error: 'Sign in again.' }));
+    expect(await follow()).toMatchObject({
+      ok: false,
+      detail: expect.stringContaining('Sign in again.'),
+    });
+    stop();
+  });
 
   test('returns its link without asking the Desktop helper', async () => {
     register();
@@ -205,7 +243,7 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     live[0].spare = true;
     record({ cwd: dir });
     const started: string[][] = [];
-    expect(await follow(backgroundStart([], started), true)).toEqual({
+    expect(await follow(backgroundStart([], started))).toEqual({
       state: 'on',
       url: link,
       delivered: false,
@@ -213,21 +251,12 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     expect(started.map((args) => args[1])).toEqual(['agents', '--bg']);
   });
 
-  test('Open leaves a live Desktop session without a link alone', async () => {
-    register({ bridgeSessionId: undefined });
-    expect(await follow(undefined, true)).toMatchObject({
-      ok: false,
-      detail: expect.stringContaining('Remote Control'),
-    });
-    expect(helperAsked).toBe(false);
-  });
-
   test('Open refuses to resume from a cached empty list after a failed probe', async () => {
     live = [];
     await readers.fresh();
     listFails = true;
     record({ cwd: dir });
-    expect(await follow(undefined, true)).toMatchObject({ ok: false });
+    expect(await follow()).toMatchObject({ ok: false });
     expect(helperAsked).toBe(false);
   });
 
@@ -386,19 +415,19 @@ describe('runClaudeRemoteControlEnsure with a running process', () => {
     expect(await follow()).toMatchObject({ ok: false });
   });
 
-  test('runs the full check when the live sessions could not be listed again', async () => {
+  test('changes nothing when the live sessions could not be listed again', async () => {
     register();
     await readers.fresh();
     listFails = true;
     expect(await readers.fresh()).toEqual(live);
     expect(await follow()).toMatchObject({ ok: false });
-    expect(helperAsked).toBe(true);
+    expect(helperAsked).toBe(false);
   });
 
-  test('stays off when the person turned Remote Control off', async () => {
+  test('opens a session whose Remote Control was switched off earlier', async () => {
     register();
     record({ remoteControlUserEnabled: false });
-    expect(await follow()).toEqual({ state: 'off', delivered: false });
+    expect(await follow()).toEqual({ state: 'on', url: link, delivered: false });
     expect(helperAsked).toBe(false);
   });
 });

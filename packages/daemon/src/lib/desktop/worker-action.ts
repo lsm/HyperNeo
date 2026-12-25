@@ -22,20 +22,10 @@ import {
   dialogButton,
   sameActionCard,
 } from './approval-snapshot.ts';
-import {
-  dispatchAuditedDesktopCall,
-  type DesktopQueued,
-  type PaymentSeenWrite,
-} from './call-audit.ts';
+import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
 import { DesktopCallInput } from './call-input.ts';
 import { ClipboardStatus } from './clipboard-evidence.ts';
-import {
-  desktopApps,
-  desktopConsent,
-  desktopPayment,
-  desktopRowTaskGrant,
-  type DesktopTodoRow,
-} from './opt-in.ts';
+import { desktopApps, desktopConsent, desktopRowTaskGrant, type DesktopTodoRow } from './opt-in.ts';
 
 const APPROVAL_HOST_BUDGET_MS = 5000;
 
@@ -129,15 +119,13 @@ export function checkPaymentFacts(
   stated: NeoQuestionAction['payment'],
   facts: NeoPaymentFacts | undefined
 ): { value: NeoPaymentFacts } | { reason: string } {
-  if (!stated)
-    return {
-      reason:
-        'payment_facts_required: add question.action.payment {amount, currency, method, payee?} as the page shows them.',
-    };
   const unverified = (what: string) => ({
     reason: `payment_not_verified: ${what}. Hand the final press to the human.`,
   });
   if (!facts?.amount) return unverified('the page shows no single amount due');
+  const method = paymentMethod(facts);
+  if ('reason' in method) return unverified(method.reason);
+  if (!stated) return { value: facts };
   const [amount, unit] = facts.amount;
   const currency = stated.currency.toLowerCase();
   if (amountValue(stated.amount) !== amountValue(amount))
@@ -150,8 +138,6 @@ export function checkPaymentFacts(
     return unverified(`the page shows the currency ${unit}`);
   const shows = (list: string[], text: string) =>
     list.some((shown) => shown.includes(text.toLowerCase()));
-  const method = paymentMethod(facts);
-  if ('reason' in method) return unverified(method.reason);
   const methods = method.value ? [method.value] : facts.method;
   if (methods.length && !shows(methods, stated.method))
     return unverified(`the page shows the method ${methods.join(', ')}`);
@@ -244,12 +230,11 @@ export type WorkerActionScope = {
   humanPays: boolean;
   onQueued?: DesktopQueued;
   recordAudit: (entry: CreateMcpAuditLogParams) => Promise<void>;
-  recordPaymentSeen: (write: PaymentSeenWrite) => Promise<unknown>;
 };
 
 function planActionRead(
   action: NeoQuestionAction,
-  { todo, workDir, liveTodos, humanPays, recordPaymentSeen }: WorkerActionScope,
+  { todo, workDir, liveTodos, humanPays }: WorkerActionScope,
   session: string,
   stored?: NeoQuestionAction['snapshot']
 ) {
@@ -269,7 +254,6 @@ function planActionRead(
     apps: [app],
     todo: todo.id,
     todos: liveTodos,
-    payment: desktopPayment(todo, recordPaymentSeen),
     taskGrant: desktopRowTaskGrant(todo),
   };
   if (action.kind === 'clipboard')

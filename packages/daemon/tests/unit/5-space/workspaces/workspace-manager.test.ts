@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Space } from '@hyperneo/shared';
-import type { SpaceWorkspaceRecord } from '../../../../src/storage/repositories/space-workspace-repository.ts';
+import type { SpaceWorkspaceRecord } from '../../../../../space/src/storage/space-workspace-repository.ts';
 import {
   SpaceWorkspaceManager,
   WorkspaceRegistrationError,
@@ -9,8 +9,8 @@ import {
   type WorkspaceSessionReferences,
   type WorkspaceTaskReferences,
   type WorkspaceGoalReferences,
-} from '../../../../src/lib/workspaces/workspace-manager.ts';
-import type { WorkspaceValidationIo } from '../../../../src/lib/workspaces/validation-pipeline.ts';
+} from '../../../../../space/src/workspaces/workspace-manager.ts';
+import type { WorkspaceValidationIo } from '../../../../../space/src/workspaces/validation-pipeline.ts';
 
 const SPACE_A = 'space-a';
 const SPACE_B = 'space-b';

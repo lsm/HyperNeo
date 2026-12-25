@@ -21,10 +21,9 @@ type LocalRef = Pick<WorkerIdentity, 'adapter' | 'id' | 'daemon'>;
 type ActivityEvent =
   | { kind: 'work.state'; ref: LocalRef; status: string; archived: boolean }
   | { kind: 'work.message' };
-export type ActivityMarkKind = 'desktop' | 'goal' | 'schedule';
+export type ActivityMarkKind = 'desktop' | 'schedule';
 export type ActivityMark = { at: number } & (
   | { kind: 'desktop.changed'; worker: string }
-  | { kind: 'goal.changed'; goalId: string }
   | { kind: 'schedule.changed'; scheduleId: string; target: LocalRef; ownerSessionId?: string }
 );
 type ActivityPage = {

@@ -5,16 +5,16 @@ import {
   setupSpaceWorkflowRunHandlers,
   type SpaceWorkflowRunTaskManagerFactory,
 } from '../../../../../space/src/rpc/space-workflow-run-handlers.ts';
-import type { SpaceWorkflowManager } from '../../../../src/lib/workflows/workflow-manager.ts';
-import type { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository.ts';
-import type { WorkflowHookStateRepository } from '../../../../src/storage/repositories/workflow-hook-state-repository.ts';
+import type { SpaceWorkflowManager } from '../../../../../space/src/workflows/workflow-manager.ts';
+import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository.ts';
+import type { WorkflowHookStateRepository } from '../../../../../space/src/storage/workflow-hook-state-repository.ts';
 import type { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager.ts';
-import type { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository.ts';
 import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus.ts';
-import { QUEUED_RETRYABLE_ACTION_STATE_KEY } from '../../../../src/lib/hooks/hook-engine.ts';
+import { QUEUED_RETRYABLE_ACTION_STATE_KEY } from '../../../../../space/src/hooks/hook-engine.ts';
 
 type RequestHandler = (data: unknown) => Promise<unknown>;
 

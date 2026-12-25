@@ -7,6 +7,7 @@ import { DatabaseCore } from '../../../packages/daemon/src/storage/database-core
 import { SDKMessageRepository, computeIsRenderable, computeIsTerminal } from '../../../packages/daemon/src/storage/repositories/sdk-message-repository.ts';
 import { SDK_MESSAGE_COLUMN_TYPES, deriveSdkMessageColumns } from '../../../packages/daemon/src/storage/sdk-message-columns.ts';
 import { NAMED_QUERY_REGISTRY } from '../../../packages/daemon/src/lib/live-query/registry.ts';
+import { SPACE_LIVE_QUERIES } from '../../../packages/space/src/live-query/registry.ts';
 import { BACKGROUND_TASK_METADATA_SQL } from '../../../packages/daemon/src/lib/live-query/queries/messages.ts';
 import { ensureTaskMessageRows } from '../../../packages/daemon/src/storage/schema/task-message-rows.ts';
 import type { SDKMessage } from '@hyperneo/shared/sdk';
@@ -83,14 +84,14 @@ try {
     const repo = new SDKMessageRepository(observed);
     ensureTaskMessageRows(db, 'proof-task');
     const feed = (name: string) => {
-      const query = NAMED_QUERY_REGISTRY.get(name)!;
+      const query = (NAMED_QUERY_REGISTRY.get(name) ?? SPACE_LIVE_QUERIES.get(name))!;
       let rows = observed.prepare(query.sql).all(sid, 200) as Record<string, unknown>[];
       if (query.expandRows) rows = query.expandRows(rows, [sid, 200], observed);
       return rows.map(query.mapRow!);
     };
     const receipts: Record<string, unknown> = {};
     const methods: Record<string, number> = {};
-    const taskFeed = (name: string) => { const query = NAMED_QUERY_REGISTRY.get(name)!; return (observed.prepare(query.sql).all('proof-task') as Record<string, unknown>[]).map(query.mapRow!); };
+    const taskFeed = (name: string) => { const query = (NAMED_QUERY_REGISTRY.get(name) ?? SPACE_LIVE_QUERIES.get(name))!; return (observed.prepare(query.sql).all('proof-task') as Record<string, unknown>[]).map(query.mapRow!); };
     for (const [key, call] of Object.entries({ repository: () => repo.getSDKMessages(sid, 200), repositoryBackground: () => repo.getBackgroundTaskMessages(sid), sidecar: () => observed.prepare(BACKGROUND_TASK_METADATA_SQL).all(...Array(7).fill(sid)), full: () => feed('messages.bySession'), compact: () => feed('messages.bySession.compact'), task: () => taskFeed('spaceTaskMessages.byTask'), activeTurn: () => taskFeed('spaceTaskActiveTurn.byTask') })) {
       const started = performance.now(); receipts[key] = call(); methods[key] = performance.now() - started;
       await new Promise((resolve) => setTimeout(resolve, 20));

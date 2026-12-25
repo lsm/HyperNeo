@@ -19,7 +19,7 @@ import {
 } from '../agent/session-engine.ts';
 import { isOxapHarness, oxapHarness } from '@hyperneo/shared/types/oxap-harnesses';
 import { stripRejectedSessionConfig } from './create-session-config.ts';
-import { admitSpaceStage } from './ensure-agent-session.ts';
+import { admitSpaceStage } from './admit-space-stage.ts';
 import type { CreateSessionParams } from './session-lifecycle.ts';
 
 const SpawnInputSchema = z

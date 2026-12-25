@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'bun:test';
-import { runMigration274 } from '../../../../../src/storage/schema/m274-convert-ad-hoc-space-sessions.ts';
+import { runMigration274 } from '../../../../../../space/src/storage/schema/m274-convert-ad-hoc-space-sessions.ts';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
 
 function makeDb(): BunDatabase {

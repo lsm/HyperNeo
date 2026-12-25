@@ -3,7 +3,7 @@ import { gatewayFor } from '../../../../storage/db-gateway/db-gateway.ts';
 import { callCodingBranchDb } from './branch-facts-db.ts';
 import { codingRefReads, codingRefWrites } from './ref-facts-db.ts';
 import { Logger } from '../../../logger.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { readGithubRefStates, type NeoRef, type NeoRefState } from './ask-prs.ts';
 
 type Row = {
@@ -87,7 +87,7 @@ export class CodingRefFactsRepository {
 
   refresh(
     ref: NeoRef,
-    spawn: SpawnFn = spawnProcess,
+    spawn: SpawnFn = spawnInWorker,
     now = Date.now,
     reuseTerminal = false
   ): Promise<ReturnType<CodingRefFactsRepository['read']>> {

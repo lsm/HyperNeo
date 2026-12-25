@@ -266,14 +266,17 @@ export class ModelSwitchHandler {
     return sessionSdkPath(session) ?? process.cwd();
   }
 
-  private rewriteHistoryForProviderSwitch(previousProvider: string, newProvider: string): void {
+  private async rewriteHistoryForProviderSwitch(
+    previousProvider: string,
+    newProvider: string
+  ): Promise<void> {
     const { session, logger } = this.ctx;
 
     if (previousProvider === newProvider) return;
     if (!session.sdkSessionId) return;
 
     const workspacePath = this.getSDKWorkspacePath();
-    const result = rewriteSessionFileForProviderSwitch(
+    const result = await rewriteSessionFileForProviderSwitch(
       workspacePath,
       session.sdkSessionId,
       previousProvider,
@@ -557,7 +560,7 @@ export class ModelSwitchHandler {
         contextTracker.setModel(resolvedModel);
 
         if (nonInterrupting)
-          this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
+          await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
         const reevaluation = this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
         await internalEventBus.publish('session.updated', {
           sessionId: session.id,
@@ -566,7 +569,7 @@ export class ModelSwitchHandler {
         });
 
         if (!nonInterrupting)
-          this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
+          await this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
 
         if (reevaluation) {
           try {
@@ -596,17 +599,22 @@ export class ModelSwitchHandler {
           session: { config: session.config },
         });
 
-        this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
-
         if (live && this.ctx.queryObject?.setModel) {
           await this.ctx.queryObject.setModel(this.liveWireModel(resolvedModel, nextProvider));
           await this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
           if (nextProvider !== 'anthropic') await lifecycleManager.restartWhenIdle();
         } else {
-          if (deferQueryStart) await lifecycleManager.stop();
-          else
+          const cleanHistory = () =>
+            this.rewriteHistoryForProviderSwitch(previousProvider, newProviderInstance.id);
+          if (deferQueryStart) {
+            await lifecycleManager.stop();
+            await cleanHistory();
+          } else
             await lifecycleManager.restart({
-              beforeStart: () => this.ctx.reevaluateContextBudgetAfterModelSwitch?.(),
+              beforeStart: async () => {
+                await cleanHistory();
+                await this.ctx.reevaluateContextBudgetAfterModelSwitch?.();
+              },
             });
         }
       }

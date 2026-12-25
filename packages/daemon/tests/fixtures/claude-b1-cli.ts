@@ -259,7 +259,11 @@ if (process.argv.includes('--bg') && resumed && !resumed.pid) {
   log({ kind: 'prepare', id: s.id, text, args: process.argv.slice(2) });
 } else if (process.argv.includes('--resume')) {
   const target = sessions.find((s) => s.id === flag('--resume'))!;
-  const message = process.argv.at(-1)!;
+  let message = '';
+  for await (const line of console) {
+    message = JSON.parse(line).message.content;
+    break;
+  }
   log({ kind: 'headless-turn', target: target.id, mode: flag('--permission-mode'), message });
   append(target, { type: 'user', uuid: crypto.randomUUID(), message: { content: message } });
   append(target, {
@@ -270,6 +274,7 @@ if (process.argv.includes('--bg') && resumed && !resumed.pid) {
       stop_reason: 'end_turn',
     },
   });
+  process.stdout.write(`${JSON.stringify({ type: 'result' })}\n`);
 } else if (process.argv.includes('HyperNeo relay')) {
   const prompt = process.argv.at(-1)!;
   const named = /to the session named ("(?:[^"\\]|\\.)*")/.exec(prompt)!;

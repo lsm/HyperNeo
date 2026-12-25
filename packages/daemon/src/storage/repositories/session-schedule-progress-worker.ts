@@ -11,11 +11,6 @@ import { type SessionSchedule, SessionScheduleRepository } from './session-sched
 class SessionScheduleProgress {
   constructor(private readonly db: Database) {}
 
-  facts(kind: 'reminder' | 'self_wake', id: string) {
-    const row = new SessionScheduleRepository(this.db).getBySource(kind, id);
-    return row ? { summary: row.note ?? '' } : null;
-  }
-
   list(target?: SessionSchedule['target']): SessionSchedule[] {
     return new SessionScheduleRepository(this.db)
       .list(target)
@@ -48,14 +43,6 @@ class SessionScheduleProgress {
     return { current, rows };
   }
 
-  selfWakes(target: SessionSchedule['target']): SessionSchedule[] {
-    return new SessionScheduleRepository(this.db).list(target, 'self_wake');
-  }
-
-  get(id: string) {
-    return new SessionScheduleRepository(this.db).get(id);
-  }
-
   dispatchCurrent(id: string, jobId: string, claimToken: string | null) {
     return new SessionScheduleRepository(this.db).dispatchCurrent(
       new JobQueueRepository(this.db),
@@ -66,7 +53,7 @@ class SessionScheduleProgress {
   }
 
   access(id: string) {
-    const row = this.get(id);
+    const row = new SessionScheduleRepository(this.db).get(id);
     const owner = row ? reminderOwner(row) : undefined;
     const schedule = isOwnerPlan(row?.sourceKind) && !owner ? null : row;
     return {
@@ -92,16 +79,5 @@ export const sessionScheduleProgressReads = defineRepositoryOp(
   'sessionSchedule.progressReads',
   'read',
   SessionScheduleProgress,
-  [
-    'facts',
-    'list',
-    'listOwned',
-    'currentReminders',
-    'dispatchCurrent',
-    'access',
-    'runs',
-    'selfWakes',
-    'get',
-  ],
-  ['facts']
+  ['list', 'listOwned', 'currentReminders', 'dispatchCurrent', 'access', 'runs']
 );

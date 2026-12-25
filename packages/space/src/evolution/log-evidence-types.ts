@@ -5,8 +5,8 @@ import type {
   StructuredLogEvent,
   StructuredLogLevel,
 } from '@hyperneo/shared';
-import type { EvolutionRepository } from '../../../daemon/src/storage/repositories/evolution-repository.ts';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import type { EvolutionRepository } from '../storage/evolution-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
 
 export interface LogEvidenceSubscription {
   scopeId: string;

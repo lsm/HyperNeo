@@ -1,5 +1,5 @@
 import { runtimeWorkerUrl } from '../../lib/runtime-worker-url.ts';
-import type { AgentMemoryEmbedder } from './agent-memory-repository.ts';
+import type { AgentMemoryEmbedder } from './agent-memory-transformers.ts';
 import { DIMENSIONS, MODEL_ID } from './agent-memory-transformers.ts';
 import { Logger } from '../../lib/logger.ts';
 

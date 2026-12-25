@@ -1,7 +1,7 @@
 import { NEO_PACK_CODING_WORKTREE_BRIEF } from '@hyperneo/prompts';
-import { simpleGit } from 'simple-git';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { isAbsolute } from 'node:path';
+import { readGit } from '../../../read-git.ts';
 import { readGithubBranchPrs } from './branch-prs.ts';
 
 const HANDOFF_SECTION_LIMIT = 6_000;
@@ -20,14 +20,33 @@ function bounded(lines: string[], total: number, limit: number) {
   return shown.join('\n') || 'none';
 }
 
+function parseCheckoutStatus(output: string) {
+  const [header = '', ...entries] = output.split('\0');
+  const branch = /^## (?:No commits yet on )?(\S+?)(?:\.{3}(\S+))?(?: \[.*\])?$/.exec(header);
+  const changes: string[] = [];
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index];
+    if (!entry) continue;
+    changes.push(entry);
+    if (/[RC]/.test(entry.slice(0, 2))) index++;
+  }
+  return { current: branch?.[1], tracking: branch?.[2], changes };
+}
+
 async function readHandoff(folder: string) {
-  const git = simpleGit({ baseDir: folder, timeout: { block: 3000 } });
   try {
-    const status = await git.status();
+    const status = parseCheckoutStatus(
+      await readGit(folder, ['status', '--porcelain', '-b', '-u', '-z'])
+    );
     const comparison = status.tracking ? ['@{upstream}..HEAD'] : ['HEAD', '--not', '--remotes'];
     const commits = await Promise.all([
-      git.raw(['log', `--max-count=${HANDOFF_COMMIT_LIMIT}`, '--format=%h %s', ...comparison]),
-      git.raw(['rev-list', '--count', ...comparison]),
+      readGit(folder, [
+        'log',
+        `--max-count=${HANDOFF_COMMIT_LIMIT}`,
+        '--format=%h %s',
+        ...comparison,
+      ]),
+      readGit(folder, ['rev-list', '--count', ...comparison]),
     ]).catch(() => null);
     const commitLines = commits?.[0].trim().split('\n').filter(Boolean) ?? [];
     const prs = status.current
@@ -36,11 +55,7 @@ async function readHandoff(folder: string) {
     return {
       folder,
       branch: status.current ?? 'detached HEAD',
-      changes: bounded(
-        status.files.map((file) => `${file.index}${file.working_dir} ${file.path}`),
-        status.files.length,
-        HANDOFF_FILE_LIMIT
-      ),
+      changes: bounded(status.changes, status.changes.length, HANDOFF_FILE_LIMIT),
       commits: commits
         ? bounded(commitLines, Number(commits[1].trim()), HANDOFF_COMMIT_LIMIT)
         : 'unavailable',

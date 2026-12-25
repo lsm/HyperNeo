@@ -1,24 +1,15 @@
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
-import { sessionScheduleCreateWrites } from '../../storage/repositories/session-schedule-create-write.ts';
-import { sessionScheduleProgressReads } from '../../storage/repositories/session-schedule-progress-worker.ts';
 import { sessionScheduleRunWrites } from '../../storage/repositories/session-schedule-run-write.ts';
 import type { Job, JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import {
   type NewSessionSchedule,
   type SessionSchedule,
-  type SessionScheduleCadence,
   SessionScheduleRepository,
 } from '../../storage/repositories/session-schedule-repository.ts';
 import type { ReactiveDatabase } from '../../storage/reactive-database.ts';
 import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { SESSION_SCHEDULE_FIRE } from '../job-queue-constants.ts';
-import { isValidCronExpression } from './cron-utils.ts';
-import {
-  isOwnerPlan,
-  MIN_EVERY_MS,
-  nextScheduleRun,
-  requireNextRun,
-} from './session-schedule-cadence.ts';
+import { isOwnerPlan, requireNextRun } from './session-schedule-cadence.ts';
 import { decideWaitProbe } from '../neo/wait-probe.ts';
 import type { ScheduleFireDeps } from './session-schedule-fire.ts';
 import { workerInputReads } from '../../storage/repositories/worker-input-worker.ts';
@@ -42,25 +33,6 @@ export interface ScheduleSource {
   >;
 }
 
-type Gate<T> = { value: T } | { reason: string };
-
-export function requireValidCadence(
-  cadence: SessionScheduleCadence,
-  now = Date.now()
-): Gate<SessionScheduleCadence> {
-  if (cadence.kind === 'every')
-    return cadence.everyMs >= MIN_EVERY_MS
-      ? { value: cadence }
-      : { reason: 'invalid_cadence: every must be at least one minute.' };
-  if (cadence.kind === 'once')
-    return cadence.at > now
-      ? { value: cadence }
-      : { reason: 'invalid_cadence: a one-shot time must be in the future.' };
-  return isValidCronExpression(cadence.cron) && nextScheduleRun(cadence, now) !== null
-    ? { value: cadence }
-    : { reason: `invalid_cadence: "${cadence.cron}" in ${cadence.timezone} has no next run.` };
-}
-
 export class SessionScheduler {
   readonly repo: SessionScheduleRepository;
   private readonly sources = new Map<string, ScheduleSource>();
@@ -71,19 +43,6 @@ export class SessionScheduler {
     changes?: Pick<ReactiveDatabase, 'notifyChange'>
   ) {
     this.repo = new SessionScheduleRepository(db, changes);
-    this.registerSource({
-      kind: 'reminder',
-      label: (_id, note) => note,
-      facts: (id) =>
-        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'reminder', id),
-    });
-    this.registerSource({
-      kind: 'self_wake',
-      label: (_id, note) => note,
-      dailyRunLimit: () => 1500,
-      facts: (id) =>
-        gatewayFor(this.db).call(sessionScheduleProgressReads, 'facts', 'self_wake', id),
-    });
     this.registerSource({
       kind: 'wait_probe',
       dailyRunLimit: () => 1500,
@@ -115,10 +74,6 @@ export class SessionScheduler {
   private enqueue(scheduleId: string, runAt: number): string {
     return this.jobQueue.enqueue({ queue: SESSION_SCHEDULE_FIRE, payload: { scheduleId }, runAt })
       .id;
-  }
-
-  createAsync(input: NewSessionSchedule, now = Date.now()): Promise<SessionSchedule> {
-    return gatewayFor(this.db).call(sessionScheduleCreateWrites, 'create', input, now);
   }
 
   create(input: NewSessionSchedule, now = Date.now()): SessionSchedule {
@@ -158,8 +113,7 @@ export class SessionScheduler {
     for (const schedule of this.repo.listActiveWithoutJob()) {
       const dueAt = schedule.nextRunAt ?? now;
       const runAt = Math.max(dueAt, now);
-      const nextRunAt =
-        schedule.sourceKind === 'reminder' || isOwnerPlan(schedule.sourceKind) ? dueAt : runAt;
+      const nextRunAt = isOwnerPlan(schedule.sourceKind) ? dueAt : runAt;
       const jobId = this.enqueue(schedule.id, runAt);
       if (this.repo.setPending(schedule.id, schedule.pendingJobId, jobId, nextRunAt)) recovered++;
       else this.jobQueue.deleteJob(jobId);

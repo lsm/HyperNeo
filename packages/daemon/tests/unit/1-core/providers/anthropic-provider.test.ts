@@ -172,7 +172,7 @@ describe('AnthropicProvider', () => {
         query: ({ options }: { options: { env: Record<string, string | undefined> } }) => {
           seenEnv.push(options.env.ANTHROPIC_API_KEY);
           return {
-            interrupt: mock(async () => {}),
+            close: mock(() => {}),
             supportedModels: mock(async () => [
               {
                 value: 'sonnet',
@@ -219,7 +219,7 @@ describe('AnthropicProvider', () => {
         query: ({ options }: { options: { env: Record<string, string | undefined> } }) => {
           seenEnv.push(options.env.CLAUDE_CODE_OAUTH_TOKEN);
           return {
-            interrupt: mock(async () => {}),
+            close: mock(() => {}),
             supportedModels: mock(async () => [
               {
                 value: 'sonnet',
@@ -266,7 +266,7 @@ describe('AnthropicProvider', () => {
       let _toolBatch: Array<{ name: string; def: object }> = [];
       mock.module('@anthropic-ai/claude-agent-sdk', () => ({
         query: () => ({
-          interrupt: async () => {},
+          close: () => {},
           supportedModels: async () => {
             throw new Error('SDK unavailable');
           },
@@ -437,14 +437,14 @@ describe('AnthropicProvider', () => {
       process.env.ANTHROPIC_API_KEY = 'test-key';
       recordClassifiedProviderFailure(
         'anthropic',
-        classifyProviderFailure(new Error('SDK model load timeout'))
+        classifyProviderFailure(new Error('SDK control request timeout'))
       );
 
       const status = await provider.getAuthStatus();
 
       expect(status.isAuthenticated).toBe(true);
       expect(status.errorKind).toBe('transient');
-      expect(status.error).toBe('SDK model load timeout');
+      expect(status.error).toBe('SDK control request timeout');
     });
   });
 
@@ -620,7 +620,7 @@ describe('AnthropicProvider', () => {
         query: () => {
           loadCount++;
           return {
-            interrupt: mock(async () => {}),
+            close: mock(() => {}),
             supportedModels: () =>
               new Promise<Array<{ value: string; displayName: string; description: string }>>(
                 (resolve) => {
@@ -800,7 +800,7 @@ describe('Anthropic cold model discovery', () => {
     jest.useFakeTimers();
     mock.module('@anthropic-ai/claude-agent-sdk', () => ({
       query: () => ({
-        interrupt: async () => {},
+        close: () => {},
         supportedModels: () => {
           started = true;
           return new Promise((resolve) => {

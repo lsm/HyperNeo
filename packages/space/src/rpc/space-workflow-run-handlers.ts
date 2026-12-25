@@ -3,10 +3,10 @@ import type {
   DaemonInternalEventMap,
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
-import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import type { SpaceWorkflowRunRepository } from '../../../daemon/src/storage/repositories/space-workflow-run-repository.ts';
-import type { WorkflowRunArtifactRepository } from '../../../daemon/src/storage/repositories/workflow-run-artifact-repository.ts';
-import type { WorkflowHookStateRepository } from '../../../daemon/src/storage/repositories/workflow-hook-state-repository.ts';
+import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
+import type { SpaceWorkflowRunRepository } from '../storage/space-workflow-run-repository.ts';
+import type { WorkflowRunArtifactRepository } from '../storage/workflow-run-artifact-repository.ts';
+import type { WorkflowHookStateRepository } from '../storage/workflow-hook-state-repository.ts';
 import type { SpaceTaskManager } from '../tasks/task-manager.ts';
 import { getWorkflowRunExecutionStatusLabel } from '@hyperneo/shared';
 import type { WorkflowRunStatus } from '@hyperneo/shared';
@@ -14,7 +14,7 @@ import {
   QUEUED_RETRYABLE_ACTION_STATE_KEY,
   hasPendingRetryableHookAction,
   triggerRetryableHookAction,
-} from '../../../daemon/src/lib/hooks/hook-engine.ts';
+} from '../hooks/hook-engine.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 
 const log = new Logger('space-workflow-run-handlers');

@@ -11,7 +11,7 @@ import {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { Logger } from '../../../logger.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { parsePrUrl } from '../../../github/parse-pr-url.ts';
 import { homedir } from 'node:os';
 import { fetchRateLimitResetEpoch, readGithubBudget } from '../../../github/gh-lookup-helpers.ts';
@@ -93,7 +93,7 @@ export function createCodingDaemonMergeSweep(
       policy: CodingMergePolicy
     ) => Promise<boolean>;
   },
-  spawn: SpawnFn = spawnProcess,
+  spawn: SpawnFn = spawnInWorker,
   planConsent?: (url: string, head: string) => Promise<CodingMergeConsent>
 ) {
   const actor = 'daemon:coding-sweep';

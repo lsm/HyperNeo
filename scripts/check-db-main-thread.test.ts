@@ -128,6 +128,7 @@ test('the Space package is checked', () => {
 test('lifecycle files and worker entrypoints are exempt; a file merely named worker is not', () => {
   const f = fixture();
   f.put('packages/daemon/src/storage/schema/m999.ts', `${open}db.exec('SELECT 1');\n`);
+  f.put('packages/space/src/storage/schema/m998.ts', `${open}db.exec('SELECT 1');\n`);
   f.put('packages/daemon/src/storage/database-lock.ts', `${open}db.exec('BEGIN');\n`);
   f.put('packages/daemon/src/storage/db-gateway/db-gateway-worker.ts', `${open}db.exec('');\n`);
   expect(f.run().code).toBe(0);

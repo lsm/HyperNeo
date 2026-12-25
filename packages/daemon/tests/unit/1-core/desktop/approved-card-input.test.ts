@@ -90,7 +90,6 @@ const scope = {
   dataDir: '/data',
   humanPays: false,
   recordAudit: async () => {},
-  recordPaymentSeen: async () => {},
 };
 
 async function approve(kind: NeoQuestionAction['kind'], change: Parameters<typeof page>[0]) {

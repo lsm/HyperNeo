@@ -3,7 +3,7 @@ import { simpleGit } from 'simple-git';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import { buildGitHubLookupEnv, runGhJson } from '../../../github/gh-lookup-helpers.ts';
-import { spawnProcess, type SpawnFn } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker, type SpawnFn } from '../../../runtime-spawn/index.ts';
 import { NEO_WORK_PR_READ_MS } from './work-prs.ts';
 
 type NeoWorkBranch = { branch: string; cwd: string };
@@ -14,7 +14,7 @@ const BranchPrsSchema = z.array(z.object({ url: z.string() }));
 const read = new Map<string, { at: number; urls: string[] }>();
 async function readNamedGithubBranchPrs(
   branch: NeoWorkBranch,
-  spawnImpl: SpawnFn = spawnProcess
+  spawnImpl: SpawnFn = spawnInWorker
 ): Promise<string[]> {
   const key = `${branch.cwd}:${branch.branch}`;
   const cached = read.get(key);
@@ -79,7 +79,7 @@ const runCodingBranchPrs = (superpipe({})('neo-coding-branch-prs') as PipelineAP
 
 export function readGithubBranchPrs(
   query: BranchQuery,
-  spawnImpl: SpawnFn = spawnProcess
+  spawnImpl: SpawnFn = spawnInWorker
 ): Promise<string[]> {
   return runCodingBranchPrs(query, (branch) => readNamedGithubBranchPrs(branch, spawnImpl));
 }

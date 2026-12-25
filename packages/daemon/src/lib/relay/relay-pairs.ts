@@ -13,7 +13,7 @@ import { Logger } from '../logger.ts';
 import { onDeviceRevoked } from '../pairing/upgrade-auth.ts';
 import { type RelayEndpointOptions, startRelayEndpoint } from './relay-endpoint.ts';
 import { createRelayTunnel, type RelayFlow, type RelayTunnelHandlers } from './relay-phone.ts';
-import { createRelayRevoker } from './relay-revocations.ts';
+import { createRelayRevoker, DENIED_PAIR_GRACE_MS } from './relay-revocations.ts';
 
 const log = new Logger('relay-pairs');
 const WINDOW_BYTES = 4 * 1024 * 1024;
@@ -245,7 +245,8 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
           if (invitations.get(credential) === inviting) connect(opened, credential, pair);
         });
       },
-      onFailed() {
+      onFailed(code, cause) {
+        log.warn(`Relay pairing failed: ${code}`, cause ?? '');
         endInvitation(credential);
         void db
           .run(dropRelayPair, credential)
@@ -300,6 +301,10 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
   const unsubscribe = onDeviceRevoked(() => {
     if (routes) void revokePeers();
   });
+  const retiring = setInterval(() => {
+    if (routes) void revokePeers();
+  }, DENIED_PAIR_GRACE_MS);
+  retiring.unref();
 
   return {
     core: endpoint.core,
@@ -310,6 +315,7 @@ export function startRelayPairs<T>({ db, staticSeed, handlers, ...endpointOption
       phones.get(credential)?.notify(endpoint.core, sealed),
     stop() {
       unsubscribe();
+      clearInterval(retiring);
       lifetime.abort();
       reset();
       endpoint.stop();

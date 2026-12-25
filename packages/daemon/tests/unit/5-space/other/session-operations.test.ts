@@ -6,7 +6,7 @@ import type { AgentSession } from '../../../../src/lib/agent/agent-session';
 import {
   createSessionOperations,
   type SessionAuditEntry,
-} from '../../../../src/lib/session/operations';
+} from '../../../../../space/src/session/operations';
 import {
   createOperationRegistry,
   type OperationCaller,

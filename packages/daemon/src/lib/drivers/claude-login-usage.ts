@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { SDKControlGetUsageResponse } from '@hyperneo/shared/sdk';
-import { withoutCopiedClaudeToken } from '../credential-discovery.ts';
+import { withoutCopiedClaudeToken } from '../copied-claude-token.ts';
 import { usageWindowsFromControl, WINDOW_LABELS } from '../providers/anthropic-usage-source.ts';
 import { runClaudeControlQuery } from '../providers/claude-control-query.ts';
 import { findExecutable } from './find-executable.ts';

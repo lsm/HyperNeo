@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat';
-import { runMigration265 } from '../../../../../src/storage/schema/index.ts';
+import { runMigration265 } from '../../../../../../space/src/storage/schema/m265-workflow-run-blocked-retries.ts';
 
 describe('Migration 265: workflow-run blocked retry persistence', () => {
   let db: BunDatabase;

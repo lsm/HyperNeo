@@ -17,7 +17,7 @@ import {
   resolveCustomAgentPrompt,
   type SlotOverrides,
   type TaskMessageContext,
-} from '../../../../src/lib/agents/custom-agent';
+} from '../../../../../space/src/agents/custom-agent';
 import {
   CODING_WORKFLOW,
   EXTERNAL_REVIEW_BOTS_GUIDANCE,

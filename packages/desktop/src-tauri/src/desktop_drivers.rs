@@ -79,7 +79,7 @@ pub(crate) fn inject_accept_failure() {
 }
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
-const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"];
+const HOST_FEATURES: &[&str] = &["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos"];
 /// Where the host keeps the todos the daemon ended, so a restarted host still refuses their calls.
 const ENDED_TODOS: &str = "ended-todos.json";
 /// Each call's stop signal, kept until its expiry, and the todo it works for.
@@ -147,8 +147,9 @@ struct Worker {
     /// The last screenshot frame for each driver session and window.
     frames: BTreeMap<(String, u64), aim::Frame>,
     views: BTreeMap<u64, (Value, Value)>,
+    /// Per window, the last snapshot whose rows the worker was shown.
+    shown: BTreeMap<u64, Value>,
     approval: Option<Value>,
-    grant: Option<action_guard::Grant>,
 }
 
 impl Worker {
@@ -185,10 +186,6 @@ struct Drivers {
     /// Todos that dispatched since the last closeEnded, and the lock that runs one at a time.
     dispatched: StdMutex<tabs::Dispatched>,
     sweep: Mutex<()>,
-    /// Matters and lowercased bundle ids whose window reads showed a payment method.
-    payments: StdMutex<std::collections::BTreeSet<(String, String)>>,
-    /// Workers whose driver showed a payment method and was retired before its dispatch ended.
-    sightings: StdMutex<std::collections::BTreeSet<String>>,
     /// Todos the daemon ended; their calls stop, until the daemon lists them live again.
     ended: StdMutex<std::collections::BTreeSet<String>>,
 }
@@ -409,8 +406,6 @@ impl Control {
             locked,
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
-            payments: StdMutex::default(),
-            sightings: StdMutex::default(),
             ended: StdMutex::new(ended),
         });
         let task = tokio::spawn(host::serve(drivers.clone(), async move || {
@@ -1317,20 +1312,15 @@ impl Drivers {
                     }
                     let effect = request.card_kind.map(commitment::Card::effect).or(request.effect);
                     let aims = request.approved_card.is_none();
-                    let seen = active.channel.payment_shown || self.seen(&request, &bundle);
-                    let mode = if request.task_grant.is_some() { commitment::Mode::Task } else { commitment::Mode::Step };
-                    let sites = request.sites(&bundle);
-                    let sites = sites.as_deref();
-                    let (mut step_needed, mut default_needs_card, mut aim) = (false, false, None);
+                    let mut aim = None;
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
                         let frame = active.frame(args);
-                        match action_guard::commitment(&mut active.channel, &bundle, tool, args, effect, mode, seen, frame, aims, by).await {
+                        match action_guard::commitment(&mut active.channel, tool, args, effect, frame, aims, by).await {
                             Ok(Some(judged)) => {
                                 judgement = json!({"card": judged.card, "label": judged.label});
-                                default_needs_card = judged.default;
                                 match commitment::admit(&judged, request.card_kind) {
-                                    Ok(step) => (step_needed, aim) = (step, judged.aim),
+                                    Ok(()) => aim = judged.aim,
                                     Err(reason) => {
                                         acting.settled = true;
                                         return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
@@ -1345,47 +1335,27 @@ impl Drivers {
                         }
                     }
                     let facts = request.payment_facts.as_ref();
+                    let rows = arguments.as_ref().and_then(|args| args["window_id"].as_u64())
+                        .and_then(|id| active.shown.get(&id).cloned()).unwrap_or_default();
                     let approval = active.approval.take().filter(|_| (tool == "click" || facts.is_some()) && request.approved_card.is_some());
                     if let Some(args) = arguments.as_mut().filter(|args| !args["ui_tree_revision"].is_null() || facts.is_some()) {
                         let by = deadline.min(Instant::now() + limit);
-                        if let Err(reason) = action_guard::revision(&mut active.channel, &mut active.views, args, approval.as_ref(), request.card_compare, facts, by).await {
+                        if let Err(reason) = action_guard::revision(&mut active.channel, &active.views, &rows, args, approval.as_ref(), request.card_compare, facts, by).await {
                             acting.settled = matches!(reason, "stale_revision" | "payment_changed") || self.retire(&worker_id, &mut worker).await.is_ok();
                             return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
                     }
-                    let mut pending = None;
-                    let mut used_step = false;
-                    if let Some(args) = arguments.as_mut().filter(|_| request.approved_card.is_none() || request.step_plan.is_some()) {
-                        let scope = json!([todo, bundle, args["pid"], args["window_id"]]);
-                        pending = request.step_plan.clone().filter(|_| request.approved_card.is_some()).map(|plan| action_guard::Grant {
-                            scope: scope.clone(), plan, until: Instant::now() + Duration::from_secs(600),
-                        });
-                        let grant = pending.as_ref().or(active.grant.as_ref()).filter(|g| g.scope == scope && !default_needs_card);
-                        match action_guard::preflight(
-                            &mut active.channel, tool, args, deadline.min(Instant::now() + limit), grant,
-                        ).await {
-                            Ok(granted) => used_step = granted,
-                            Err(reason) => {
-                                acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
-                                    || self.retire(&worker_id, &mut worker).await.is_ok();
-                                return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
-                            }
+                    if let Some(args) = arguments.as_ref().filter(|_| request.approved_card.is_none()) {
+                        let by = deadline.min(Instant::now() + limit);
+                        if let Err(reason) = action_guard::in_view(&mut active.channel, tool, args, by).await {
+                            acting.settled = !matches!(reason, "desktop_timeout" | "driver_error")
+                                || self.retire(&worker_id, &mut worker).await.is_ok();
+                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
                         }
-                    }
-                    if (pending.is_some() || step_needed) && !used_step {
-                        acting.settled = true;
-                        return Ok(Some(finish(bundle, class, "refused", json!("action_needs_card"), false)));
                     }
                     let raises = aim == Some(aim::Aim::Raises);
                     if let Some((args, aim)) = arguments.as_mut().zip(aim).filter(|_| !raises) {
                         *args = aim::aimed(args, aim);
-                    }
-                    if let Some((args, sites)) = arguments.as_ref().zip(sites) {
-                        let (by, frame) = (deadline.min(Instant::now() + limit), active.frame(args));
-                        if let Err(reason) = action_guard::site(&mut active.channel, tool, args, sites, frame, by).await {
-                            acting.settled = reason != "desktop_timeout" || self.retire(&worker_id, &mut worker).await.is_ok();
-                            return Ok(Some(finish(bundle, class, "refused", json!(reason), false)));
-                        }
                     }
                     // A preflight read can end after a stop or shutdown began.
                     if Call::stopped(&call) {
@@ -1518,30 +1488,19 @@ impl Drivers {
                             let frame = active.frame(arguments);
                             let by = deadline.min(Instant::now() + limit);
                             let guard = async {
-                                let judged = action_guard::commitment(&mut active.channel, &bundle, tool, arguments, effect, mode, seen, frame, false, by).await?;
-                                if let Some(judged) = judged {
-                                    let step = commitment::admit(&judged, request.card_kind)?;
-                                    if (step && !used_step) || (used_step && judged.default) {
-                                        return Err("action_needs_card");
-                                    }
+                                if let Some(judged) = action_guard::commitment(&mut active.channel, tool, arguments, effect, frame, false, by).await? {
+                                    commitment::admit(&judged, request.card_kind)?;
                                 }
-                                if let Some(sites) = sites {
-                                    action_guard::site(&mut active.channel, tool, arguments, sites, frame, by).await?;
-                                }
-                                if (request.approved_card.is_some() || used_step)
+                                if request.approved_card.is_some()
                                     && (!arguments["ui_tree_revision"].is_null() || facts.is_some())
                                 {
-                                    action_guard::revision(&mut active.channel, &mut active.views, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                    if let Some(given) = request.arguments.as_ref() {
+                                        arguments["ui_tree_revision"] = given["ui_tree_revision"].clone();
+                                    }
+                                    action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
                                 }
-                                if request.approved_card.is_some() && !used_step {
-                                    return Ok(());
-                                }
-                                let grant = pending.as_ref().or(active.grant.as_ref()).filter(|_| used_step);
-                                let granted = action_guard::preflight(
-                                    &mut active.channel, tool, arguments, by, grant,
-                                ).await?;
-                                if used_step && !granted {
-                                    return Err("action_needs_card");
+                                if request.approved_card.is_none() {
+                                    action_guard::in_view(&mut active.channel, tool, arguments, by).await?;
                                 }
                                 Ok(())
                             }.await;
@@ -1603,6 +1562,7 @@ impl Drivers {
                             .map(|_| tree.clone());
                         if let (Some(id), Some(args)) = (tree["window_id"].as_u64(), arguments.as_ref()) {
                             active.views.insert(id, (tree["ui_tree_revision"].clone(), args.clone()));
+                            active.shown.insert(id, tree["snapshot_id"].clone());
                         }
                         if let Some((window, frame)) = aim::frame(&body) {
                             let session = arguments.as_ref().and_then(|args| args["session"].as_str());
@@ -1612,6 +1572,24 @@ impl Drivers {
                             if let Some(facts) = action_guard::read_facts(read, deadline.min(Instant::now() + limit)).await {
                                 body["structuredContent"]["payment_facts"] = facts;
                             }
+                        }
+                    }
+                    // A driver may return the state an input left its window in, as a read would.
+                    let mut rows = Value::Null;
+                    if let (Some(active), Some(id), Some(state)) = (
+                        worker.as_mut(),
+                        arguments.as_ref().and_then(|args| args["window_id"].as_u64()),
+                        body.pointer_mut("/structuredContent/window_state")
+                            .filter(|_| sent && tool != "get_window_state"),
+                    ) {
+                        if let Some((revision, _)) = active.views.get_mut(&id).filter(|_| state["window_id"] == id) {
+                            if state["ui_tree_revision"].is_u64() {
+                                *revision = state["ui_tree_revision"].clone();
+                            }
+                            if state["snapshot_id"].is_string() {
+                                active.shown.insert(id, state["snapshot_id"].clone());
+                            }
+                            rows = state.as_object_mut().and_then(|state| state.remove("text")).unwrap_or_default();
                         }
                     }
                     if tool == "bring_to_front" {
@@ -1648,19 +1626,11 @@ impl Drivers {
                         let requested = arguments.as_ref().is_some_and(|args| args["delivery_mode"] == "foreground");
                         delivery::input_receipt(&mut body, &observed, requested, reply_by).await;
                     }
-                    if used_step && sent {
-                        if let Some(active) = worker.as_mut() {
-                            let effect = &body["structuredContent"]["effect"];
-                            if reason.is_null() && effect == "confirmed" {
-                                active.grant = pending.or_else(|| active.grant.take()).and_then(|mut grant| {
-                                    let steps = grant.plan["steps"].as_array_mut()?;
-                                    steps.remove(0);
-                                    (!steps.is_empty()).then_some(grant)
-                                });
-                            } else if effect != "refused" {
-                                active.grant = None;
-                            }
-                        }
+                    // Added after the action's own text is reworded: these are the window's words.
+                    if let (true, Some(content)) = (rows.is_string(), body["content"].as_array_mut()) {
+                        let mut read = json!({"content": [{"type": "text", "text": rows}]});
+                        reads::trim(&bundle, "get_window_state", &mut read);
+                        content.push(read["content"][0].take());
                     }
                     drop(acting);
                     let mut reply = finish(bundle, class, "allowed", reason, sent);
@@ -1721,19 +1691,6 @@ impl Drivers {
             Ok(None)
         }
         .await;
-        let shown = worker
-            .as_mut()
-            .is_some_and(|worker| std::mem::take(&mut worker.channel.payment_shown))
-            | self.sightings.lock().unwrap().remove(&worker_id);
-        let bundle = observed["bundle_id"].as_str().map(str::to_lowercase);
-        if let (Some(matter), Some(bundle)) = (&request.matter, bundle) {
-            if shown {
-                self.payments.lock().unwrap().insert((matter.clone(), bundle));
-            }
-            if let (true, Ok(Some(reply))) = (self.seen(&request, &observed["bundle_id"]), result.as_mut()) {
-                reply["payment_seen"] = json!(true);
-            }
-        }
         if let (false, Ok(Some(reply))) = (judgement.is_null(), result.as_mut()) {
             reply["commitment"] = judgement;
         }
@@ -1944,17 +1901,6 @@ impl Drivers {
         Ok(report)
     }
 
-    /// Whether a payment method appeared for this call's matter in the app, by memory or record.
-    fn seen(&self, request: &Request, bundle: &Value) -> bool {
-        let Some(bundle) = bundle.as_str().map(str::to_lowercase) else {
-            return false;
-        };
-        request.payment_seen.iter().flatten().any(|app| app.eq_ignore_ascii_case(&bundle))
-            || request.matter.as_ref().is_some_and(|matter| {
-                self.payments.lock().unwrap().contains(&(matter.clone(), bundle))
-            })
-    }
-
     /// The only way a driver leaves its slot: its exit is confirmed, or the worker is marked
     /// unconfirmed and keeps the slot, its leases and any parked foreground lock until a Stop
     /// confirms it.
@@ -2006,12 +1952,6 @@ impl Drivers {
     }
 
     async fn retire(&self, worker_id: &str, worker: &mut Option<Worker>) -> Result<()> {
-        if worker
-            .as_mut()
-            .is_some_and(|active| std::mem::take(&mut active.channel.payment_shown))
-        {
-            self.sightings.lock().unwrap().insert(worker_id.to_owned());
-        }
         let confirmed: Result<()> = async {
             if let Some(active) = worker.as_mut() {
                 let pid = active.channel.pid;
@@ -2104,8 +2044,8 @@ impl Drivers {
                 _directory: directory,
                 frames: BTreeMap::new(),
                 views: BTreeMap::new(),
+                shown: BTreeMap::new(),
                 approval: None,
-                grant: None,
             });
         }
         let pid = worker.as_ref().unwrap().channel.pid;
@@ -2170,13 +2110,11 @@ mod peer_tests {
     #[test]
     fn shared_grants_bind_the_app_to_the_todo_and_verified_identity() {
         let request: host::Request = serde_json::from_value(json!({
-            "action": "dispatch", "apps": ["Editor"], "taskGrant": {"EDITOR": ["https://example.org"]}
+            "action": "dispatch", "apps": ["Editor"]
         })).unwrap();
         assert_eq!(request.check_scope(&json!("editor")), Ok(()));
         assert_eq!(request.check_scope(&json!("other")), Err("app_not_in_todo_scope"));
         assert_eq!(request.check_scope(&json!("io.hyperneo.app")), Err("app_not_grantable"));
-        assert_eq!(request.sites(&json!("editor")).unwrap(), ["https://example.org"]);
-        assert!(request.sites(&json!("other")).is_none());
 
         let stored = |account: &str, app: &str| Ok((account, app) == ("all\nverified", "editor"));
         assert_eq!(host::check_grant("editor", "verified", false, stored), Ok(()));
@@ -2250,10 +2188,9 @@ for index, line in enumerate(sys.stdin):
         let mut worker = open("0.84.1").await.unwrap();
         assert_eq!(worker.call("list_windows", None).await.unwrap()["tool"], "list_windows");
         let by = Instant::now() + Duration::from_secs(2);
-        let mut views = BTreeMap::new();
+        let views = BTreeMap::new();
         let mut args = json!({"window_id": 1, "ui_tree_revision": 5});
-        assert_eq!(action_guard::revision(&mut worker, &mut views, &mut args, None, None, None, by).await, Err("stale_revision"));
-        assert_eq!(action_guard::preflight(&mut worker, "type_text", &json!({"text":"send\n"}), by, None).await, Err("action_needs_card"));
+        assert_eq!(action_guard::revision(&mut worker, &views, &Value::Null, &mut args, None, None, None, by).await, Err("stale_revision"));
         worker.close().await.unwrap();
         assert!(!worker.running());
     }
@@ -2309,8 +2246,6 @@ for index, line in enumerate(sys.stdin):
             locked: idle_gatekeeper(),
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
-            payments: StdMutex::default(),
-            sightings: StdMutex::default(),
             ended: StdMutex::default(),
         };
         assert_eq!(wait_unreaped(pid).unwrap(), (Some(0), None));
@@ -2364,8 +2299,6 @@ for index, line in enumerate(sys.stdin):
             locked,
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
-            payments: StdMutex::default(),
-            sightings: StdMutex::default(),
             ended: StdMutex::default(),
         }
     }
@@ -2391,7 +2324,7 @@ for index, line in enumerate(sys.stdin):
             .unwrap();
         assert_eq!(build["version"], env!("CARGO_PKG_VERSION"));
         assert_eq!(build["driverVersion"], "0.84.1");
-        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentSeen", "paymentFacts", "paymentRead", "commitmentGate", "taskGrant", "endTodos"]));
+        assert_eq!(build["features"], json!(["targetVisible", "approvedCardView", "paymentFacts", "paymentRead", "commitmentGate", "endTodos"]));
         let commit = build["commit"].as_str().unwrap();
         assert_eq!(Some(commit), option_env!("HYPERNEO_BUILD_COMMIT"));
         assert!(commit.len() == 40 && commit.bytes().all(|b| b.is_ascii_hexdigit()));
@@ -2703,8 +2636,6 @@ for index, line in enumerate(sys.stdin):
             locked: idle_gatekeeper(),
             dispatched: StdMutex::default(),
             sweep: Mutex::new(()),
-            payments: StdMutex::default(),
-            sightings: StdMutex::default(),
             ended: StdMutex::default(),
         });
         let request = |worker: &'static str| {

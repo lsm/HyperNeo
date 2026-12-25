@@ -3,13 +3,13 @@ import type {
   SessionResolutionDeps,
   WorkerExecutionSession,
   WorkerTaskPhase,
-} from '../../../../src/lib/session-resolution/deps';
+} from '../../../../../space/src/session-resolution/deps';
 import {
   crashHandler,
   ensureSession,
   ensureStage,
   findStage,
-} from '../../../../src/lib/session-resolution/ensure-session';
+} from '../../../../../space/src/session-resolution/ensure-session';
 import type { SessionTarget } from '../../../../src/lib/session-resolution/target';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 

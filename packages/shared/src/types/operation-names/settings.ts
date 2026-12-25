@@ -1,4 +1,5 @@
 export const SETTINGS_OPERATION_NAMES = [
+  'connections.google.complete',
   'connections.google.connect',
   'connections.google.disconnect',
   'connections.google.login',

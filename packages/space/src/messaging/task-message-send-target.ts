@@ -9,8 +9,8 @@ import {
   resolveNodeExecution,
   resolveWorkerTargetExecution,
   type TaskRoutingTargetResolution,
-} from '../../../daemon/src/lib/tasks/task-message-delivery.ts';
-import { normalizeAgentNameToken } from '../../../daemon/src/lib/messaging/agent-handle.ts';
+} from '../tasks/task-message-delivery.ts';
+import { normalizeAgentNameToken } from './agent-handle.ts';
 import { translateTaskMessageTarget } from './target-translation.ts';
 import type { TaskMessageSendDependencies, TaskMessageSendInput } from './task-message-send.ts';
 

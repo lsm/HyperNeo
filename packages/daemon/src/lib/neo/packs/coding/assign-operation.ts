@@ -22,7 +22,7 @@ import { codingSessionAssignmentReads } from './session-assignments-worker.ts';
 import { StartWorkResultSchema, StopWorkResultSchema } from '../../../drivers/work-operations.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { githubUrlKey, parsePrUrl } from '../../../github/parse-pr-url.ts';
-import { spawnProcess } from '../../../runtime-spawn/index.ts';
+import { spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { defineOperation, type OperationCaller } from '../../../operations/registry.ts';
 import type { OperationOutcome } from '../../../operations/invoke.ts';
 import { CodingAssignment as Assignment, CodingAssignmentsRepository } from './assignments.ts';
@@ -109,7 +109,7 @@ async function repositoryProjectFolder(db: Database, name: string): Promise<stri
     if (isNeoReadCheckoutPath(folder)) continue;
     try {
       const resolved = await realpath(folder);
-      const root = spawnProcess(['git', 'rev-parse', '--show-toplevel'], {
+      const root = spawnInWorker(['git', 'rev-parse', '--show-toplevel'], {
         cwd: folder,
         stdout: 'pipe',
         stderr: 'ignore',
@@ -119,7 +119,7 @@ async function repositoryProjectFolder(db: Database, name: string): Promise<stri
         root.exited,
       ]);
       if (rootCode || (await realpath(rootPath.trim())) !== resolved) continue;
-      const git = spawnProcess(['git', 'config', '--local', '--get', 'remote.origin.url'], {
+      const git = spawnInWorker(['git', 'config', '--local', '--get', 'remote.origin.url'], {
         cwd: folder,
         stdout: 'pipe',
         stderr: 'ignore',
@@ -380,7 +380,7 @@ export function createCodingAssignmentOperation(deps: Deps) {
         const read = await runGhJson(
           ['gh', 'pr', 'view', input.url, '--json', 'body,headRefOid,state,isCrossRepository'],
           homedir(),
-          spawnProcess
+          spawnInWorker
         );
         const pr = Pr.safeParse(read.ok ? read.data : null);
         return pr.success && pr.data.headRefOid === input.head

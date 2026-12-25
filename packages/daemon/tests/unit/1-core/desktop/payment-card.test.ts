@@ -108,7 +108,6 @@ const scope = {
   dataDir: '/data',
   humanPays: false,
   recordAudit: async () => {},
-  recordPaymentSeen: async () => {},
 };
 const action = (payment?: typeof stated) =>
   ({ kind: 'payment', app, summary: 'Pay the invoice', call, payment }) as NeoQuestionAction;
@@ -147,7 +146,6 @@ describe('checkPaymentFacts', () => {
   });
 
   test.each([
-    ['no stated payment', undefined, facts, 'payment_facts_required'],
     [
       'no single amount due',
       stated,
@@ -181,7 +179,7 @@ describe('readWorkerActionSnapshot', () => {
   test('refuses a payment card the page does not show', async () => {
     host.facts = { ...facts, amount: null };
     expect(await readWorkerActionSnapshot(action(stated), scope)).toMatch(/^payment_not_verified/);
-    expect(await readWorkerActionSnapshot(action(), scope)).toMatch(/^payment_facts_required/);
+    expect(await readWorkerActionSnapshot(action(), scope)).toMatch(/^payment_not_verified/);
   });
 
   test('leaves the card as it is with a host that only checks the facts', async () => {

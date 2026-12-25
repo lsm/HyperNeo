@@ -76,6 +76,24 @@ describe('decideNeoMatterLifecycle', () => {
       facts: { doneWhen: '100 users' },
       decision: { ...ready, settlementCandidate: false },
     },
+    ...[[], ['removed']].map((todoStates) => ({
+      name: `a new goal with ${todoStates.length ? 'only cancelled' : 'no'} steps starts its next round`,
+      facts: { doneWhen: '100 users', todoStates, updatedAt: 101 },
+      options: { before: null, kind: 'finished' as const },
+      decision: { ...ready, settlementCandidate: false },
+    })),
+    {
+      name: 'a goal with no steps stays off the slow idle reminder',
+      facts: { doneWhen: '100 users', todoStates: [] },
+      options: { kind: 'idle' },
+      decision: { ...held, finished: true },
+    },
+    {
+      name: 'a goal whose only step is blocked waits',
+      facts: { doneWhen: '100 users', todoStates: ['blocked'] },
+      options: { before: null, kind: 'finished' },
+      decision: held,
+    },
     { name: 'recent idle matter', facts: { todoStates: [], updatedAt: 101 }, decision: held },
     {
       name: 'recent finished work is eligible for the turn list',

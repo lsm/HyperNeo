@@ -28,15 +28,12 @@ For the usage table on model ranking, check [the usage table result](journeys/us
 
 For Command Code balances, check [partial credit replies](journeys/command-code-usage.md).
 
-For a sequence of form inputs, check [desktop step cards](journeys/desktop-step.md).
-
 For the desktop app consent prompt and its revoke button, check [all-apps consent](journeys/desktop-all-apps-consent.md).
 
 For a desktop todo the human asked for directly, check [no approval card](journeys/desktop-direct-instruction.md).
 For the sites on a desktop proposal card, check [proposal sites](journeys/desktop-proposal-sites.md).
 For a site added during the work, check [the site card](journeys/desktop-site-card.md).
 For a site added by a todo the human asked for directly, check [the direct site](journeys/desktop-direct-site.md).
-For the Whole task choice on a desktop proposal card, check [whole task](journeys/desktop-whole-task.md).
 
 For a turn stuck on a confirmation, check [stop then archive](journeys/stale-waiting-turn.md).
 For an idle matter reminder, check [stalled ask wake batching](journeys/stalled-ask-wake.md).
@@ -58,11 +55,11 @@ click journey](journeys/worker-approved-click-revision.md). If every guard read
 advances the revision, [check the native guard](journeys/desktop-approved-click.md).
 For an approved step, delete or account card whose page changes elsewhere, [check the
 shared comparison](journeys/desktop-approved-card.md).
-For a payment method seen during a desktop matter, check [the matter's
-record](journeys/desktop-payment-seen.md).
 For an approved payment whose page changes before the press, check [the host's
 payment facts](journeys/desktop-payment-facts.md).
-For a whole-task grant, check [the host's site check](journeys/desktop-task-grant.md).
+For input that carries a window revision, check [a fresh revision](journeys/desktop-fresh-revision.md).
+For a window state returned with an input's reply, check [the next input](journeys/desktop-reply-window-state.md).
+For an ordinary press under Whole task, check [the stated effect](journeys/desktop-stated-effect.md).
 For shared desktop grants and input checks, follow [app scope and input](journeys/desktop-shared-input.md).
 For host recovery and cancellation, check the [desktop request loop](journeys/desktop-request-loop.md).
 For Windows and Linux host startup, check the [control endpoint](journeys/portable-control.md).
@@ -139,6 +136,8 @@ For archive choosing a saved helper whose folder is gone, check [the folderless 
 
 For keeping that starter alive past Desktop's idle stop, check [the keep-alive run](journeys/claude-starter-keepalive-30min.md).
 
+For worktrees left behind by online tests, check [a second pass in one checkout](journeys/online-space-test-retry.md).
+
 ## Rules
 
 - Owned HTTP preview servers must await `app.guardRequest(request)` before
@@ -179,6 +178,8 @@ For Neo timeline media, check [media references and preview authorization](journ
 For Neo timeline answer eligibility, run the [covering index journey](journeys/neo-timeline-answer-index.md).
 
 For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
+
+For an upgrade that stopped right after migration 238, check [the interrupted upgrade](journeys/interrupted-upgrade-238.md).
 
 For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
 
@@ -554,7 +555,7 @@ UI is served, that RPC answers, and that the mock model API is up. It ends with
   `merge-check.sh` (journey 24), `archive-guard-check.sh` (journey 10) and
   `quote-summary-check.mjs` (journey 18),
   `neo-front-execution.ts` (Front handoff admission fixture),
-  `seed-schedule-interrupt.ts` (journey 22), `external-reply-check.ts` (journey 23), and `feed-scope.sh` (work-feed-scope). Artifact preview helpers
+  `external-reply-check.ts` (journey 23), and `feed-scope.sh` (work-feed-scope). Artifact preview helpers
   (including `preview-media-web.mjs seed`) delegate DB fixture creation to
   `preview-register.ts seed`, only in the fresh synthetic run.
 - Web UI: open `http://127.0.0.1:<port>/neo` (Neo) or
@@ -685,12 +686,6 @@ Verify [rescue eligibility](journeys/plan-rescue-reads.md) before filling the qu
 Check [report context reads](journeys/worker-report-context.md) and
 [status reply reads](journeys/worker-status-reply.md) once the worker starts.
 Verify [question wake reads](journeys/worker-follow-wake.md) during follow-up.
-Check [schedule deletion rollback](journeys/schedule-delete-rollback.md) when changing removal.
-Check [concurrent self-wakes](journeys/concurrent-self-wake.md) when changing schedule creation.
-Check [worker wake lists](journeys/self-wake-list.md) when changing schedule filters.
-Check [schedule run history](journeys/schedule-run-history.md) when changing history reads.
-Check [schedule list reads](journeys/schedule-list-reads.md) when changing reminder labels.
-Check [schedule source facts](journeys/schedule-source-facts.md) when changing note lookups.
 Check [turn history reads](journeys/worker-turn-history.md) for replies with prior turns.
 Check [report question reads](journeys/worker-report-cards.md) for the current dispatch.
 Check [turn observation receipts](journeys/worker-turn-receipt.md) on a completed turn.
@@ -828,6 +823,7 @@ For a card a human message made unnecessary, check [the one-shot reminder](journ
 For the forced-check hook regression, see [driver health operation hook](journeys/driver-health-hook.md).
 
 For the model judge on automatic starts, see [judged worker start](journeys/judged-worker-start.md).
+For the saved thinking effort preference, see [effort preference](journeys/effort-preference.md).
 
 For sends to idle Claude Desktop workers, see [standby delivery](journeys/claude-standby-delivery.md).
 
@@ -840,6 +836,7 @@ For rendered Chinese and mixed-language voice drafts in Chromium and WebKit,
 follow the [voice draft slant journey](journeys/voice-draft-slant.md).
 
 For investigation settlement, removal and attention, follow [investigation build follow-up](journeys/investigation-build-follow-up.md).
+For findings implemented without a direct follow-up, check [implemented findings](journeys/implemented-findings.md).
 
 For a follow-up queued for a todo that never starts, follow [the start window journey](journeys/worker-input-start-window.md).
 

@@ -23,8 +23,8 @@ const owner: OperationCaller = { source: 'mcp', sessionId: session, role: 'neo' 
 
 function setup() {
   const db = new Database(':memory:');
-  createTables(db);
   runMigrations(db, () => {});
+  createTables(db);
   const store = new NeoAskTodoRepository(db);
   const publications = new NeoPublicationRepository(db);
   const inputs = new Map<string, NeoConversationAsk>();
@@ -504,9 +504,6 @@ describe('neo ask binding from human input', () => {
         request: 'Grow the guide',
         createdAt: 1,
       });
-      f.db.exec(
-        "INSERT INTO neo_goals (id, owner_session_id, title, created_at, updated_at) VALUES ('goal', 'neo:synthetic', 'Grow', 1, 1); UPDATE neo_matters SET goal_id = 'goal' WHERE id = 'goal-ask'"
-      );
       const again = await f.add({ input: origin });
       expect(again.ok && again.todo?.askId).toBe('goal-ask');
       const reply = f.human('Also this', { kind: 'message', id: origin, author: 'user' });

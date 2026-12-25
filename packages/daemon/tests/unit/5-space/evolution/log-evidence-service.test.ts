@@ -5,9 +5,9 @@ import {
   EvolutionLogEvidenceService,
   PRODUCT_EVOLUTION_SCOPE_ID,
 } from '../../../../../space/src/evolution/log-evidence-service';
-import { EvolutionRepository } from '../../../../src/storage/repositories/evolution-repository';
+import { EvolutionRepository } from '../../../../../space/src/storage/evolution-repository';
 import type { EvidenceRef } from '@hyperneo/shared';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { createSpaceTables } from '../../helpers/space-test-db';
 
 describe('EvolutionLogEvidenceService', () => {

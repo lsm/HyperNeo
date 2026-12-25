@@ -8,7 +8,7 @@ import {
   isAgentSessionCaller,
   type OperationCaller,
 } from '../operations/registry.ts';
-import type { SpaceSessionMessage } from '../session/space-session-reads.ts';
+import type { SpaceSessionMessage } from '../session/session-reads.ts';
 
 const InputSchema = z
   .object({

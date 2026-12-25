@@ -3,6 +3,7 @@ import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { vi } from 'vitest';
 import { InProcessTransport, MessageHub } from '@hyperneo/shared';
+import { setupSpaceGitHubHandlers } from '../../../../../space/src/rpc/space-github-handlers';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import type { DbOp } from '../../../../src/storage/db-gateway/db-op';
@@ -41,8 +42,8 @@ describe('watchRepo validation reader', () => {
   const pending = new Set<Promise<unknown>>();
   beforeEach(async () => {
     db = new Database(':memory:');
-    createTables(db);
     runMigrations(db, () => {});
+    createTables(db);
     db.prepare(
       'INSERT INTO spaces(id,slug,workspace_path,name,created_at,updated_at)VALUES(?,?,?,?,1,1)'
     ).run(space, space, 'synthetic-validation-workspace', space);
@@ -72,7 +73,7 @@ describe('watchRepo validation reader', () => {
     client.registerTransport(left);
     server.registerTransport(right);
     await Promise.all([left.initialize(), right.initialize()]);
-    extension.registerRpcHandlers(server, {
+    setupSpaceGitHubHandlers(server, extension, {
       config: store,
       publisher: {
         publish: async () => {

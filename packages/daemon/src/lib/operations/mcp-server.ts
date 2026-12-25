@@ -1,16 +1,15 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
+import { DesktopEffect } from '../desktop/call-input.ts';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
-import { WorkerActionSchema } from '../desktop/worker-action.ts';
-import { DesktopSiteRequest } from '../desktop/app-scope.ts';
-import { CopySteps } from '../desktop/clipboard-evidence.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import { PlanCheckReportSchema } from '../messaging/message-send.ts';
 import { PlanBreakdownSteps } from '../neo/plan-breakdown.ts';
 import {
   createOperationMcpHandler,
   OperationMcpInvocationSchema,
+  type McpResult,
   type OperationRefusal,
 } from './mcp-adapter.ts';
 import type { CallerIdentity } from './caller.ts';
@@ -46,10 +45,8 @@ type OperationMcpRegistration = [
   fullDesktopSnapshots?: () => boolean,
 ];
 
+const Line = z.string().trim().min(1).max(80);
 const WorkerReport = z.strictObject({
-  app: z.never().optional(),
-  summary: z.never().optional(),
-  call: z.never().optional(),
   kind: z.enum(['done', 'question', 'blocked', 'failed']),
   text: z.string().trim().min(1),
   harder: z
@@ -66,19 +63,51 @@ const WorkerReport = z.strictObject({
     .describe(
       'With kind done, when asked what remains: what is still not done, or [] when all of it is. Put the result in text.'
     ),
-  copySteps: CopySteps.optional().describe(
-    'IDs of completed copy steps marked on desktop actions.'
-  ),
   question: z
     .strictObject({
-      title: z.string().trim().min(1).max(80),
-      options: z.array(z.string().trim().min(1).max(80)).min(2).max(6),
+      title: Line,
+      options: z.array(Line).min(2).max(6),
       language: z.enum(['en', 'zh-Hans']),
-      action: WorkerActionSchema.optional(),
-      site: DesktopSiteRequest.optional(),
     })
     .optional(),
 });
+const DesktopReport = WorkerReport.pick({ kind: true, text: true, remaining: true }).extend({
+  question: Line.optional().describe('A short question the human must decide. Give options too.'),
+  options: z.array(Line).min(2).max(6).optional().describe('The choices for question.'),
+});
+const DesktopAsk = z.strictObject({
+  summary: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .describe("What the refused input will do, in the human's language."),
+});
+const RefusedCall = z.object({
+  reason: z.literal('action_needs_card'),
+  bundle_id: z.string(),
+  commitment: z.object({ card: z.string().nullable() }).optional(),
+});
+const DesktopInvocation = z.looseObject({
+  tool: z.string(),
+  args: z.record(z.string(), z.unknown()),
+  effect: z.unknown().optional(),
+});
+type WorkerAsk = { kind: string; app: string; call: { tool: string; args: object } };
+
+function refusedAsk(
+  tool: string,
+  { copy_step: _step, repeatable: _repeat, ...args }: Record<string, unknown>,
+  effect: unknown,
+  outcome: unknown
+): WorkerAsk | undefined {
+  const refused = RefusedCall.safeParse(outcome).data;
+  if (!refused) return;
+  const kind = tool.startsWith('clipboard_')
+    ? 'clipboard'
+    : (refused.commitment?.card ?? (effect === 'continue' ? undefined : effect));
+  if (typeof kind === 'string') return { kind, app: refused.bundle_id, call: { tool, args } };
+}
 
 export function registerOperationMcpTools(
   register: RegisterOperationTool,
@@ -97,64 +126,104 @@ export function registerOperationMcpTools(
     recordRefusal,
     fullDesktopSnapshots
   );
-  if (descriptionRole === 'desktop' || descriptionRole === 'worker') {
+  const reply = (text: string): McpResult => ({ content: [{ type: 'text', text }] });
+  const failure = (text: string) => ({ isError: true, ...reply(text) });
+  const send = async (message: (todoId: string) => Record<string, unknown>) => {
+    const target = await reportTarget?.();
+    if (!target) return failure('Report needs an active task and a valid kind.');
+    const receipt = await invoke({
+      name: 'message.send',
+      input: { to: target.to, ...message(target.todoId) },
+    });
+    const result = JSON.parse(receipt.content[0].text);
+    return result?.kind === 'accepted' || result?.kind === 'recorded'
+      ? reply('Report received.')
+      : failure(result?.reason || 'Report was not delivered.');
+  };
+  const asks = (kind: string) => kind === 'question' || kind === 'blocked';
+  if (descriptionRole === 'worker')
     register(
       'report',
       'Send a result, question or blocker for the assigned task. For a plan verdict, include check with the step IDs. For a breakdown, include steps with zero-based after indexes.',
-      descriptionRole === 'desktop'
-        ? WorkerReport.shape
-        : WorkerReport.omit({ copySteps: true }).shape,
+      WorkerReport.shape,
       async (args) => {
-        const { kind, text, question, check, steps, copySteps, harder, remaining } =
-          WorkerReport.parse(args);
-        const target = await reportTarget?.();
-        if (!target || (question && kind !== 'question' && kind !== 'blocked')) {
-          return {
-            isError: true,
-            content: [{ type: 'text', text: 'Report needs an active task and a valid kind.' }],
-          };
-        }
-        const receipt = await invoke({
-          name: 'message.send',
-          input: {
-            to: target.to,
-            kind,
-            text,
-            ...(harder ? { harder: target.todoId } : {}),
-            ...(check ? { check } : {}),
-            ...(steps ? { steps } : {}),
-            ...(remaining ? { remaining: { todoId: target.todoId, items: remaining } } : {}),
-            ...(copySteps ? { copySteps } : {}),
-            ...(question ? { question: { ...question, todoId: target.todoId } } : {}),
-          },
-        });
-        const result = JSON.parse(receipt.content[0].text);
-        return result?.kind === 'accepted' || result?.kind === 'recorded'
-          ? { content: [{ type: 'text', text: 'Report received.' }] }
-          : {
-              isError: true,
-              content: [
-                {
-                  type: 'text',
-                  text: result?.reason || 'Report was not delivered.',
-                },
-              ],
-            };
+        const { harder, remaining, question, ...rest } = WorkerReport.parse(args);
+        if (question && !asks(rest.kind))
+          return failure('Report needs an active task and a valid kind.');
+        return send((todoId) => ({
+          ...rest,
+          ...(harder ? { harder: todoId } : {}),
+          ...(remaining ? { remaining: { todoId, items: remaining } } : {}),
+          ...(question ? { question: { ...question, todoId } } : {}),
+        }));
       }
     );
-  }
+  let refused: WorkerAsk | undefined;
+  const callDesktop = async (call: z.infer<typeof DesktopInvocation>) => {
+    const receipt = await invoke({ name: 'desktop.call', input: call });
+    const result = JSON.parse(receipt.content[0].text);
+    const ask = refusedAsk(call.tool, call.args, call.effect, result);
+    if (ask || (result?.dispatched && result.class !== 'observe')) refused = ask;
+    return receipt;
+  };
+  if (descriptionRole === 'desktop' || descriptionRole === 'worker')
+    register(
+      'ask_permission',
+      'Ask the human to approve the input that was just refused with action_needs_card. HyperNeo runs that input once if they approve.',
+      DesktopAsk.shape,
+      async (args) => {
+        const summary = DesktopAsk.parse(args).summary.replace(/\s+/g, ' ');
+        const action = refused;
+        if (!action)
+          return failure('Nothing to approve. Try the input first; ask only if it is refused.');
+        if (action.kind === 'step')
+          return failure(
+            'No approval can cover this input. Try it once more with its effect stated and an element_token. If it is refused again, report blocked: name the button and ask the human to press it.'
+          );
+        const receipt = await send((todoId) => ({
+          kind: 'question',
+          text: summary,
+          question: {
+            todoId,
+            title: summary.slice(0, 80).trim(),
+            options: ['Approve', "Don't approve"],
+            action: { ...action, summary },
+          },
+        }));
+        if (!('isError' in receipt)) refused = undefined;
+        return receipt;
+      }
+    );
   if (descriptionRole === 'desktop') {
+    register(
+      'report',
+      'Send Neo a message about the assigned task: a result, question or blocker.',
+      DesktopReport.shape,
+      async (args) => {
+        const { kind, text, remaining, question, options } = DesktopReport.parse(args);
+        if (!question !== !options || (question && !asks(kind)))
+          return failure('Give question and options together, with kind question or blocked.');
+        return send((todoId) => ({
+          kind,
+          text,
+          ...(remaining ? { remaining: { todoId, items: remaining } } : {}),
+          ...(question ? { question: { todoId, title: question, options } } : {}),
+        }));
+      }
+    );
     for (const { name, description, inputSchema } of desktopCatalog) {
       const schema = z.fromJSONSchema(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
       ) as z.ZodObject;
-      const shape =
-        'window_id' in schema.shape
-          ? { ...schema.shape, delivery_mode: z.never().optional() }
-          : schema.shape;
-      register(name, description, shape, (args) =>
-        invoke({ name: 'desktop.call', input: { tool: name, args } })
-      );
+      const shape = {
+        ...schema.shape,
+        ...('window_id' in schema.shape && { delivery_mode: z.never().optional() }),
+        effect: DesktopEffect.optional(),
+      };
+      register(name, description, shape, async (input) => {
+        const { effect, ...args } = input as Record<string, unknown>;
+        return callDesktop({ tool: name, args, effect });
+      });
     }
     const operations = resolveOperationRegistry(registry);
     for (const [name, operation] of Object.entries(DESKTOP_OPERATION_TOOLS)) {
@@ -179,7 +248,13 @@ export function registerOperationMcpTools(
       ? `${discovery} ${NEO_PAIRED_DAEMON}`
       : `Invoke {name,input}. ${discovery} message.send acceptance means durable mailbox persistence, not an agent reply.`,
     OperationMcpInvocationSchema.shape,
-    invoke
+    descriptionRole === 'worker'
+      ? (args) => {
+          const call = OperationMcpInvocationSchema.parse(args);
+          const desktop = DesktopInvocation.safeParse(call.input).data;
+          return call.name === 'desktop.call' && desktop ? callDesktop(desktop) : invoke(call);
+        }
+      : invoke
   );
   if (descriptionRole === 'worker') {
     register(

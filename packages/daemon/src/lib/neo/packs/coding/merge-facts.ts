@@ -7,7 +7,7 @@ import { codingMergeReads, codingMergeWrites } from './merge-facts-db.ts';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { runGhJson } from '../../../github/gh-lookup-helpers.ts';
 import { Logger } from '../../../logger.ts';
-import { type SpawnFn, spawnProcess } from '../../../runtime-spawn/index.ts';
+import { type SpawnFn, spawnInWorker } from '../../../runtime-spawn/index.ts';
 import { NEO_WORK_PR_READ_MS } from './work-prs.ts';
 
 type MergeValue = { state: 'OPEN' | 'MERGED' | 'CLOSED'; mergeCommit: string | null };
@@ -116,7 +116,7 @@ export class CodingMergeFactsRepository {
   refresh(
     repo: string,
     number: number,
-    spawn: SpawnFn = spawnProcess,
+    spawn: SpawnFn = spawnInWorker,
     now = Date.now,
     force = false
   ) {

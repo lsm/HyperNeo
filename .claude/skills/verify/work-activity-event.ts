@@ -86,15 +86,15 @@ try {
 
   const markBaseline = await read(hub, { marks: true });
   assert.deepEqual(markBaseline.marks, []);
-  assert.deepEqual(markBaseline.markKinds, ['desktop', 'goal', 'schedule']);
+  assert.deepEqual(markBaseline.markKinds, ['desktop', 'schedule']);
   assert.equal(markBaseline.more, false);
   const publishFrom = published.at(-1)!.cursor;
   const target = { adapter: 'hyperneo', id: worker };
   db().transaction(() => {
     markActivity(db(), { kind: 'desktop', key: worker, at: 1 });
     markActivity(db(), { kind: 'desktop', key: worker, at: 2 });
-    markActivity(db(), { kind: 'schedule', key: 'schedule', at: 3, owner: target });
-    for (let i = 0; i < 99; i++) markActivity(db(), { kind: 'goal', key: `goal-${i}`, at: 4 + i });
+    markActivity(db(), { kind: 'schedule', key: 'schedule', at: 3, schedule: { target, sourceKind: 'reminder', createdBySession: null } });
+    for (let i = 0; i < 99; i++) markActivity(db(), { kind: 'desktop', key: `worker-${i}`, at: 4 + i });
   })();
   app.reactiveDb.notifyChange('activity_marks');
   const markPages = () => published.filter((page) => page.marks?.length);
@@ -108,7 +108,7 @@ try {
   assert.equal(first.more, true);
   const rest = await read(reconnected, { cursor: first.cursor, marks: true });
   assert.equal(rest.marks?.length, 99);
-  assert.equal(rest.marks?.[98]?.kind, 'goal.changed');
+  assert.equal(rest.marks?.[98]?.kind, 'desktop.changed');
   assert.equal(rest.more, false);
   const legacy = await read(reconnected, { cursor: publishFrom });
   assert.deepEqual(legacy, { events: [], cursor: publishFrom });

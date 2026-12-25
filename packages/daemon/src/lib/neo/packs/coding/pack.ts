@@ -334,6 +334,7 @@ export function createCodingPack(deps: {
       },
     }),
     workKinds: CODING_WORK_KINDS,
+    shippedTodos: workAccounts.shipped,
     preferences: {
       mirror_issues: {
         label: { en: 'Mirror plans to GitHub Issues', 'zh-Hans': '把计划同步到 GitHub Issues' },

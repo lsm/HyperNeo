@@ -110,6 +110,7 @@ describe('session.runtimeSettings.update native boundary', () => {
       getSession: repo.getSession.bind(repo),
       getLiveSession: () => owner,
       sessionSpaceId: () => undefined,
+      allowsAgentCaller: () => false,
       capture,
       commit: cas,
       isPreparing: () => state.preparing,

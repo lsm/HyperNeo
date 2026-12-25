@@ -1,20 +1,21 @@
 import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-adapter';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { invokeOperationFromHandler } from '../../../../src/lib/operations/handler-invoker';
+import { invokeOperationFromHandler } from '../../../../../space/src/operations/handler-invoker';
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { McpAuditLogRepository } from '../../../../src/storage/repositories/mcp-audit-log-repository';
-import { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
+import { McpAuditLogReads } from '../../../../../space/src/audit/audit-log-reads';
+import { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { SpaceWorkflowRepository } from '../../../../src/storage/repositories/space-workflow-repository';
-import { SpaceWorkflowRunRepository } from '../../../../src/storage/repositories/space-workflow-run-repository';
-import { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
+import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
+import { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
 import {
   type ArtifactOperationDependencies,
   createArtifactOperations,
-} from '../../../../src/lib/artifacts/artifact-operations';
+} from '../../../../../space/src/artifacts/artifact-operations';
 import type { OperationCaller, OperationDefinition } from '../../../../src/lib/operations/registry';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
@@ -186,7 +187,7 @@ describe('artifact operations', () => {
       { shape: 'note', summary: 'audited' },
       worker(sessionId)
     );
-    const entries = auditLogRepo.listBySession(sessionId);
+    const entries = new McpAuditLogReads(db).listBySession(sessionId);
     expect(entries).toHaveLength(1);
     expect(entries[0]!).toMatchObject({
       toolName: 'save_artifact',
@@ -225,7 +226,7 @@ describe('artifact operations', () => {
     expect(badLink.success).toBe(false);
     expect(badLink.error).toContain('link');
     expect(artifactRepo.listByRun(RUN)).toEqual([]);
-    expect(auditLogRepo.listBySession(sessionId)).toEqual([]);
+    expect(new McpAuditLogReads(db).listBySession(sessionId)).toEqual([]);
   });
 
   test('lists run artifacts narrowed by nodeId and shape', async () => {

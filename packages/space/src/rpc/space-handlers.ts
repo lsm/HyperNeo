@@ -20,8 +20,8 @@ import type {
   InternalEventBus,
 } from '../../../daemon/src/lib/internal-event-bus.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
-import type { SpaceWorkflowManager } from '../../../daemon/src/lib/workflows/workflow-manager.ts';
-import type { LoadSpaceTaskViews } from '../../../daemon/src/storage/repositories/space-task-view.ts';
+import type { SpaceWorkflowManager } from '../workflows/workflow-manager.ts';
+import type { LoadSpaceTaskViews } from '../storage/space-task-view.ts';
 import type { SessionManager } from '../../../daemon/src/lib/session-manager.ts';
 import type { SpaceRuntimeService } from '../runtime/space-runtime-service.ts';
 import { runSpaceDeletion, type DeleteSpaceResult } from '../managers/delete-space-pipeline.ts';

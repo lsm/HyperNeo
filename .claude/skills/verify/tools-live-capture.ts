@@ -103,8 +103,8 @@ try {
     let panelPath = `/session/${sessionId}`;
     if (process.argv.includes('--show-task-panel')) {
       await app.jobProcessor.stop();
-      const { SpaceRepository } = await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
-      const { SpaceTaskRepository } = await import('../../../packages/daemon/src/storage/repositories/space-task-repository.ts');
+      const { SpaceRepository } = await import('../../../packages/space/src/storage/space-repository.ts');
+      const { SpaceTaskRepository } = await import('../../../packages/space/src/storage/space-task-repository.ts');
       const db = app.db.getDatabase();
       const space = new SpaceRepository(db).createSpace({ name: 'Synthetic Tools Space', slug: 'synthetic-tools', workspacePath: join(run, 'workspace') });
       const tasks = new SpaceTaskRepository(db);

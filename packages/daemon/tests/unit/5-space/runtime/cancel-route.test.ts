@@ -1,12 +1,12 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import {
   DirectTaskExecutionRepository,
   type DirectTaskAttempt,
-} from '../../../../src/storage/repositories/direct-task-execution-repository';
+} from '../../../../../space/src/storage/direct-task-execution-repository';
 import {
   resolveCancellationRoute,
   supersedeReservedAttempt,

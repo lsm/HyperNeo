@@ -27,7 +27,7 @@ still says, room scope is not read by the resolver; see #4802).
 
 The prose that explains those capabilities lives in `packages/prompts` and in
 agent definition records, and reaches the model through a different path —
-`buildCustomAgentTaskMessage` (`packages/daemon/src/lib/agents/custom-agent.ts`)
+`buildCustomAgentTaskMessage` (`packages/space/src/agents/custom-agent.ts`)
 injects runtime location, role, prior goal work and standing instructions when
 a task is assigned.
 
@@ -285,10 +285,10 @@ The ladder in CLAUDE.md, one PR per rung:
    instructions from the session config at construction:
    `buildAgentSessionConfig` writes `input.agent.instructions` into
    `systemPrompt.append`
-   (`packages/daemon/src/lib/session-resolution/agent-session-config.ts`), and
+   (`packages/space/src/session-resolution/agent-session-config.ts`), and
    `buildCustomAgentTaskMessage` never carried agent instructions at all — only
    `space.instructions` and `workflow.instructions`
-   (`packages/daemon/src/lib/agents/task-message.ts`). Emitting them as a scope
+   (`packages/space/src/agents/task-message.ts`). Emitting them as a scope
    contribution would add a second copy of the same text to the same prompt,
    through a path rung 6 could not remove because the text was never in the
    task message.

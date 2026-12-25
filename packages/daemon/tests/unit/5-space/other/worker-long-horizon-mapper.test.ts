@@ -3,7 +3,7 @@ import type { SettingSource, SpaceLongHorizonAgent, Thinking } from '@hyperneo/s
 import {
   isRunnableUnifiedAgent,
   type WorkerAgentRowSource,
-} from '../../../../src/lib/agents/worker-long-horizon-mapper.ts';
+} from '../../../../../space/src/agents/worker-long-horizon-mapper.ts';
 
 interface WorkerSeed {
   id: string;

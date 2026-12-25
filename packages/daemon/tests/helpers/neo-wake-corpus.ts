@@ -4,18 +4,16 @@ import { NeoAskTodoRepository } from '../../src/storage/repositories/neo-ask-tod
 import { SessionScheduleRepository } from '../../src/storage/repositories/session-schedule-repository.ts';
 import { NeoPublicationRepository } from '../../src/storage/repositories/neo-publication-repository.ts';
 import { SDKMessageRepository } from '../../src/storage/repositories/sdk-message-repository.ts';
-import { insertGoalJournalRow, insertGoalRow } from './goal-journal-row.ts';
 
 export function seedNeoWake(db: Database, conversationId: string, additions = true) {
   const sessionId = `neo:${conversationId}`;
-  const goal = insertGoalRow(db, sessionId, 'Publish the guide', Date.now());
   const scheduleId = crypto.randomUUID();
   const messageId = `schedule:${scheduleId}:${Date.now()}`;
   const sdk = new SDKMessageRepository(db);
   new SessionScheduleRepository(db).recordWake(
     sessionId,
     messageId,
-    { scheduleId, sourceKind: 'goal', sourceId: goal.id },
+    { scheduleId, sourceKind: 'reminder', sourceId: scheduleId, title: 'Publish the guide' },
     Date.now()
   );
   const legacyInputs = new Set([messageId]);
@@ -61,7 +59,6 @@ export function seedNeoWake(db: Database, conversationId: string, additions = tr
     const ask = store.openMatter({
       id: crypto.randomUUID(),
       projectId: null,
-      goalId: goal.id,
       sessionId,
       originMessageId: messageId,
       title: 'Publish guide',
@@ -98,26 +95,15 @@ export function seedNeoWake(db: Database, conversationId: string, additions = tr
       links: [],
     });
     if (!publication.accepted) throw new Error('Publication fixture rejected');
-    const journal = insertGoalJournalRow(db, {
-      goalId: goal.id,
-      sessionId,
-      runId: messageId,
-      done: 'Reviewed',
-      effect: 'Guide ready.',
-      worked: 'Read the guide',
-      createdAt: Date.now(),
-    });
     expected.push(
       { kind: 'ask', id: ask.id, label: ask.title },
       { kind: 'todo', id: todo.id, label: todo.title },
       { kind: 'question', id: question.id, label: question.text },
-      { kind: 'publication', id: publicationId, label: 'Guide ready.' },
-      { kind: 'journal', id: journal.id, label: journal.effect }
+      { kind: 'publication', id: publicationId, label: 'Guide ready.' }
     );
     store.openMatter({
       id: crypto.randomUUID(),
       projectId: null,
-      goalId: goal.id,
       sessionId,
       originMessageId: 'other-turn',
       title: 'Not from this wake',
@@ -158,5 +144,5 @@ export function seedNeoWake(db: Database, conversationId: string, additions = tr
       .get(sessionId, uuid) as { consumed: number; timestamp: string };
     return { ...result, uuid };
   };
-  return { goal, scheduleId, messageId, expected, input, nextInput, continuation, finish };
+  return { scheduleId, messageId, expected, input, nextInput, continuation, finish };
 }

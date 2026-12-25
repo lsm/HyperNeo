@@ -4,13 +4,13 @@ import type { SessionManager } from '../../../daemon/src/lib/session/session-man
 import type {
   DirectTaskAttempt,
   DirectTaskExecutionRepository,
-} from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
-import type { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+} from '../storage/direct-task-execution-repository.ts';
+import type { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import {
   requireDirectTaskWorkerIdentity,
   type DirectTaskWorkerEvidence,
-} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+} from './direct-task-worker-identity.ts';
 import {
   decideStopVerification,
   directSessionGone,

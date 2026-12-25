@@ -5,7 +5,7 @@ import type {
   SpaceTaskPriority,
 } from '@hyperneo/shared';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
-import type { ScheduleService } from '../../../daemon/src/lib/schedule/schedule-service.ts';
+import type { ScheduleService } from '../schedule/schedule-service.ts';
 import type { SpaceManager } from '../managers/space-manager.ts';
 
 const log = new Logger('task-schedule-handlers');

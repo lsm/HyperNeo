@@ -70,7 +70,7 @@ const definitions = {
     confirmed: [
       'Neo pays after the user approves',
       '用户批准后 Neo 付款',
-      'Request an action card for the final payment button.',
+      'Use ask_permission for the final payment button.',
     ],
   }),
   commitments: preference(
@@ -83,12 +83,12 @@ const definitions = {
       ask: [
         'Neo asks the user first',
         'Neo 先问用户',
-        'Request an action card before sending, booking, cancelling or accepting terms.',
+        'Use ask_permission before sending, booking, cancelling or accepting terms.',
       ],
       direct: [
         'Neo gets it ready, user approves',
         'Neo 准备好，用户来批准',
-        'Prepare those actions and request an action card for the final step.',
+        'Prepare those actions and use ask_permission for the final step.',
       ],
     }
   ),
@@ -135,7 +135,7 @@ const briefing = (superpipe({})('delegation.briefing') as PipelineAPI)
 ) => string;
 
 const desktopDelegationGuide = [
-  'These preferences belong to the human. Use the displayed value even when it is an unconfigured default. Use report for any required human step or approval and wait for the answer.',
+  'These preferences belong to the human. Use the displayed value even when it is an unconfigured default. Use report for any required human step and wait for the answer.',
   '',
   ...Object.entries(definitions).map(([key, { desktopGuide }]) => `- ${key} ${desktopGuide}`),
 ].join('\n');

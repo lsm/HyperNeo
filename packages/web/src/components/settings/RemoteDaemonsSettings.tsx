@@ -6,7 +6,6 @@ import { FORM_CONTROL_CLASS, FormField } from '../ui/FormField.tsx';
 import { cn } from '../../lib/utils.ts';
 import { SettingsGroup, SettingsSection } from './SettingsSection.tsx';
 import { Button } from '../ui/Button.tsx';
-import { RelaySettings } from './RelaySettings.tsx';
 import { SettingsPanel } from './SettingsPanel.tsx';
 
 export interface AttachedDaemon {
@@ -215,7 +214,6 @@ export function RemoteDaemonsSettings() {
           </Button>
         }
       >
-        <RelaySettings />
         {adding && (
           <SettingsPanel title="Attach daemon" onClose={closeAttach}>
             <div class="space-y-3">

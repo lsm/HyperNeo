@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
-import { createMemoryConsolidationHandler } from '../../../packages/daemon/src/lib/job-handlers/memory-consolidation.handler.ts';
-import { AgentMemoryRepository } from '../../../packages/daemon/src/storage/repositories/agent-memory-repository.ts';
+import { createMemoryConsolidationHandler } from '../../../packages/space/src/job-handlers/memory-consolidation.handler.ts';
+import { AgentMemoryRepository } from '../../../packages/space/src/storage/agent-memory-repository.ts';
 
 const run = resolve(process.argv[2]);
 assert.equal(process.env.NODE_ENV, 'test');

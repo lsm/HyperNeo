@@ -11,21 +11,21 @@ import {
   PR_READY_VALIDATED_IDENTITY_HOOK_ID,
   type HookActionMeta,
   type HookActionOutcome,
-} from '../../../../src/lib/hooks/hook-engine';
+} from '../../../../../space/src/hooks/hook-engine';
 import { workflowHookAddressing } from '../../../../../space/src/workflows/hook-matching';
-import { HookExecutor } from '../../../../src/lib/hooks/hook-executor';
+import { HookExecutor } from '../../../../../space/src/hooks/hook-executor';
 import type {
   WorkflowHook,
   WorkflowHookResult,
   SpaceWorkflow,
   WorkflowRunStatus,
 } from '@hyperneo/shared';
-import type { NodeExecutionRepository } from '../../../../src/storage/repositories/node-execution-repository';
-import type { WorkflowHookStateRepository } from '../../../../src/storage/repositories/workflow-hook-state-repository';
+import type { NodeExecutionRepository } from '../../../../../space/src/storage/node-execution-repository';
+import type { WorkflowHookStateRepository } from '../../../../../space/src/storage/workflow-hook-state-repository';
 
 const isBun = typeof (globalThis as { Bun?: unknown }).Bun !== 'undefined';
-import type { WorkflowRunArtifactRepository } from '../../../../src/storage/repositories/workflow-run-artifact-repository';
-import type { ToolResult } from '../../../../src/lib/tools/tool-result';
+import type { WorkflowRunArtifactRepository } from '../../../../../space/src/storage/workflow-run-artifact-repository';
+import type { ToolResult } from '../../../../../space/src/tools/tool-result';
 import {
   createOperationRegistry,
   defineOperation,
@@ -2613,8 +2613,8 @@ describe('hook method coverage', () => {
       .sort();
 
     expect(wrapping).toEqual([
-      'daemon/src/lib/hooks/hook-binding.ts',
-      'daemon/src/lib/hooks/hook-engine.ts',
+      'space/src/hooks/hook-binding.ts',
+      'space/src/hooks/hook-engine.ts',
       'space/src/messaging/node-send-message.ts',
     ]);
     const sendMessage = readFileSync(

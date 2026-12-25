@@ -186,6 +186,35 @@ try {
   assert(third.brief!.includes('speed target met'));
   pass('the answer starts the next round for that goal only');
 
+  const later = Date.now();
+  for (const id of ['fresh', 'cancelled']) {
+    store.openMatter({
+      id, sessionId: root, projectId: null, originMessageId: `neo-track:${id}`, title: `Goal ${id}`,
+      request: `Reach ${id}`, createdAt: later,
+    });
+    if (id === 'cancelled') {
+      const todo = store.addTodo(
+        `${id}-first`, id,
+        { title: 'Dropped step', doneWhen: 'Done', check: null, instruction: null, named: null, approvedAt: later, dependsOn: [] },
+        later
+      );
+      store.updateTodo(todo, { state: 'removed' }, later);
+    }
+  }
+  const setter = await caller(root);
+  for (const id of ['fresh', 'cancelled']) {
+    const set = await setter.invoke('neo.matter.doneWhen', { matterId: id, doneWhen: `${id} target met` });
+    assert.equal(set.ok, true, JSON.stringify(set));
+  }
+  await setter.close();
+  await sweep();
+  await until('goals without a finished step', () =>
+    ['fresh', 'cancelled'].every((id) =>
+      rounds().some(({ brief }) => brief?.includes(`${id} target met`) && brief.includes('None yet.'))
+    )
+  );
+  pass('a goal with no steps, or only cancelled ones, starts at the next sweep');
+
   await app.cleanup();
   app = await boot();
   await until('restart cleanup', () => rounds().every(({ status }) => status === 'archived'));

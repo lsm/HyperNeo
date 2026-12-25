@@ -149,14 +149,15 @@ export async function fetchRateLimitResetEpoch(
     } catch {}
   }, timeoutMs);
 
-  const [stdoutResult, exitCode] = await Promise.all([
+  const outcome = await Promise.all([
     collectWithMaxBuffer(proc.stdout, MAX_BUFFER_BYTES),
     proc.exited,
-  ]);
-  clearTimeout(killTimer);
-  if (exitCode !== 0) return null;
+  ])
+    .catch(() => null)
+    .finally(() => clearTimeout(killTimer));
+  if (!outcome || outcome[1] !== 0) return null;
 
-  const parsed = parseJsonAny(stdoutResult.text) as RateLimitPayload | null;
+  const parsed = parseJsonAny(outcome[0].text) as RateLimitPayload | null;
   if (!parsed) return null;
   return pickRateLimitResetEpoch(parsed, resource);
 }
@@ -278,13 +279,15 @@ export async function runGhJson(
     } catch {}
   }, timeoutMs);
 
-  const [stdoutResult, stderrResult, exitCode] = await Promise.all([
+  const outcome = await Promise.all([
     collectWithMaxBuffer(proc.stdout, options?.maxBufferBytes ?? MAX_BUFFER_BYTES),
     collectWithMaxBuffer(proc.stderr, MAX_BUFFER_BYTES),
     proc.exited,
-  ]);
-
-  clearTimeout(killTimer);
+  ])
+    .catch((err: unknown) => (err instanceof Error ? err.message : String(err)))
+    .finally(() => clearTimeout(killTimer));
+  if (typeof outcome === 'string') return { ok: false, error: outcome };
+  const [stdoutResult, stderrResult, exitCode] = outcome;
   const response = readGhHttpResponse(stdoutResult.text);
   const retryAfter = response?.headers.get('retry-after');
   const retrySeconds = retryAfter ? Number(retryAfter) : Number.NaN;

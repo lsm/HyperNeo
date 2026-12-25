@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import type { AgentModelPoolEntry, CreateSpaceAgentParams } from '@hyperneo/shared';
-import { SpaceAgentRepository } from '../../../src/storage/repositories/space-agent-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceAgentRepository } from '../../../../space/src/storage/space-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../space/src/storage/space-long-horizon-agent-repository';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../helpers/space-test-db';
 

@@ -49,7 +49,6 @@ export interface NeoTopicLabel {
 
 export interface NeoDesktopApp {
   seen?: 'all';
-  paymentSeen?: true;
   sites?: string[];
   inputs?: 'task';
   bundleId: string;
@@ -62,7 +61,6 @@ export interface NeoAsk {
   sourcePlan?: string | null;
   doneWhen?: string | null;
   id: string;
-  goalId?: string | null;
   projectId: string | null;
   parentId: string | null;
   sessionId: string;
@@ -208,6 +206,7 @@ export interface NeoQuestionSource extends WorkerIdentity {
   link: string | null;
   remoteControl?: RemoteControlState | boolean;
   remoteControlDetail?: string;
+  sameMachine?: true;
 }
 
 export interface NeoAnswerProvenance {

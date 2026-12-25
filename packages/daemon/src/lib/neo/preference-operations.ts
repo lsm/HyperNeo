@@ -83,9 +83,19 @@ const HoldRules = z.array(
     .strict()
 );
 
+const EffortPolicy = z
+  .object({
+    default: z.enum(THINKING),
+    raise: z.boolean(),
+    never: z.array(z.enum(THINKING)),
+  })
+  .strict()
+  .refine((policy) => !policy.never.includes(policy.default));
+
 export type PreferenceRoute = z.infer<typeof Routes>[number];
 export type PreferenceLineRule = z.infer<typeof LineRules>[number];
 export type PreferenceHoldRule = z.infer<typeof HoldRules>[number];
+export type PreferenceEffortPolicy = z.infer<typeof EffortPolicy>;
 
 function valueSchema(type: NeoPackPreferenceDeclaration['type']): z.ZodType {
   switch (type.kind) {
@@ -121,6 +131,8 @@ function valueSchema(type: NeoPackPreferenceDeclaration['type']): z.ZodType {
       return LineRules;
     case 'holdRules':
       return HoldRules;
+    case 'effortPolicy':
+      return EffortPolicy;
   }
 }
 

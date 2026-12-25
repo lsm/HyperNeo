@@ -1,6 +1,7 @@
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { MODEL_ROUTING_JUDGE } from '@hyperneo/prompts';
 import type { GlobalSettings, ModelInfo } from '@hyperneo/shared';
+import type { Thinking } from '@hyperneo/shared/thinking';
 import {
   names,
   routeFor,
@@ -68,6 +69,9 @@ export type JudgeTask = {
   repo?: string;
   harder?: unknown;
 };
+export type EffortPolicy = { default: Thinking; raise: boolean; never: readonly Thinking[] };
+export const DEFAULT_EFFORT: EffortPolicy = { default: 'medium', raise: true, never: [] };
+
 export type JudgeInput = {
   task: JudgeTask;
   ranking: NeoLineRanking;
@@ -75,6 +79,7 @@ export type JudgeInput = {
   scope: NeoLineScope;
   catalog: ModelInfo[];
   tiers: readonly ModelTier[];
+  effort: EffortPolicy;
 };
 
 export function judgePrompt(input: JudgeInput): string {
@@ -109,6 +114,7 @@ export function judgePrompt(input: JudgeInput): string {
   return JSON.stringify({
     task: { ...input.task, instruction: input.task.instruction.slice(0, 4000) },
     usage: input.ranking.usage ?? [],
+    effortPreference: input.effort,
     candidates,
   });
 }

@@ -1,23 +1,25 @@
 import { describe, expect, test } from 'bun:test';
+import { createSpaceAgentTemplatesTable } from '../../../../../../space/src/storage/schema/space-agent-templates.ts';
+import {
+  addSpaceAgentTemplateVersion,
+  createSpaceAgentTemplateVersionSeq,
+} from '../../../helpers/space-agent-template-tables.ts';
 import type { SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { Database as BunDatabase } from '../../../../../src/storage/sqlite-compat.ts';
-import { runMigration225 } from '../../../../../src/storage/schema/m225-space-agent-templates.ts';
-import { runMigration226 } from '../../../../../src/storage/schema/m226-space-agent-templates-version.ts';
-import { runMigration227 } from '../../../../../src/storage/schema/m227-space-agent-template-version-seq.ts';
-import { runMigration228 } from '../../../../../src/storage/schema/m228-migrate-workflow-agent-template-refs.ts';
-import { SpaceAgentTemplateRepository } from '../../../../../src/storage/repositories/space-agent-template-repository.ts';
-import { runMigration243 } from '../../../../../src/storage/schema/m243-space-agent-template-space-key.ts';
-import { runMigration246 } from '../../../../../src/storage/schema/m246-template-version-seq-space-key.ts';
+import { runMigration228 } from '../../../../../../space/src/storage/schema/m228-migrate-workflow-agent-template-refs.ts';
+import { SpaceAgentTemplateRepository } from '../../../../../../space/src/storage/space-agent-template-repository.ts';
+import { runMigration243 } from '../../../../../../space/src/storage/schema/m243-space-agent-template-space-key.ts';
+import { runMigration246 } from '../../../../../../space/src/storage/schema/m246-template-version-seq-space-key.ts';
 import {
   createSpaceAgentSchema,
   insertSpace,
   insertWorkflow,
 } from '../../../helpers/space-agent-schema.ts';
-import { migratedAgentTemplateKey } from '../../../../../src/lib/agents/template-synthesis.ts';
+import { migratedAgentTemplateKey } from '../../../../../../space/src/agents/template-synthesis.ts';
 import {
   resolveNodeAgentConfig,
   spaceAgentTemplateToNodeSource,
-} from '../../../../../src/lib/tasks/spawn-slot-resolution.ts';
+} from '../../../../../../space/src/tasks/spawn-slot-resolution.ts';
 
 interface LongHorizonAgentSeed {
   id: string;
@@ -103,9 +105,9 @@ function createMigrationDb(): BunDatabase {
   const db = new BunDatabase(':memory:');
   createSpaceAgentSchema(db);
   insertSpace(db);
-  runMigration225(db);
-  runMigration226(db);
-  runMigration227(db);
+  createSpaceAgentTemplatesTable(db);
+  addSpaceAgentTemplateVersion(db);
+  createSpaceAgentTemplateVersionSeq(db);
   return db;
 }
 
@@ -567,9 +569,9 @@ describe('migration 228: workflow agentId refs to templateKey', () => {
 
   test('is a no-op when workflow tables are absent', () => {
     const db = new BunDatabase(':memory:');
-    runMigration225(db);
-    runMigration226(db);
-    runMigration227(db);
+    createSpaceAgentTemplatesTable(db);
+    addSpaceAgentTemplateVersion(db);
+    createSpaceAgentTemplateVersionSeq(db);
 
     runMigration228(db);
 

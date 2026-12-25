@@ -288,6 +288,43 @@ describe.skipIf(!isBun)('anthropic-messages-bridge: session thinking enforcement
     expect(upstreamThinking).toEqual({ type: 'enabled', budget_tokens: 31999 });
   });
 
+  it.each([
+    [8000, 'low'],
+    [16000, 'medium'],
+    [24000, 'high'],
+    [31999, 'xhigh'],
+    [48000, 'max'],
+  ] as const)('aligns SDK effort fields with the %i session budget', async (budget, effort) => {
+    let upstream: unknown;
+    server = await createAnthropicMessagesBridgeServer({
+      baseUrl: 'http://127.0.0.1:1',
+      fetchImpl: Object.assign(
+        async (...[, init]: Parameters<typeof fetch>) => {
+          upstream = JSON.parse(new TextDecoder().decode(init?.body as ArrayBuffer));
+          return Response.json({});
+        },
+        { preconnect: () => undefined }
+      ),
+    });
+    server.setSessionThinkingConfig?.('sess-budget', { type: 'enabled', budget_tokens: budget });
+    const format = { type: 'json_schema', schema: { type: 'object' } };
+    const res = await postWithSession(server.port, 'sess-budget', {
+      model: 'local-model',
+      max_tokens: 32000,
+      messages: [{ role: 'user', content: 'hi' }],
+      thinking: { type: 'adaptive' },
+      output_config: { effort: 'high', format },
+      reasoning_effort: 'high',
+    });
+    expect(res.status).toBe(200);
+    await res.text();
+    expect(upstream).toMatchObject({
+      thinking: { type: 'enabled', budget_tokens: Math.min(budget, 31999) },
+      output_config: { effort, format },
+      reasoning_effort: effort,
+    });
+  });
+
   it('keeps adaptive thinking and the named effort for a model that takes named efforts', async () => {
     let upstreamBody: unknown;
     server = await createAnthropicMessagesBridgeServer({

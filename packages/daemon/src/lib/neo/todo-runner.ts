@@ -24,6 +24,7 @@ import {
   isNeoTodoWorking,
   NEO_TODO_FAILURE_NEXT,
   neoQuestionCoversTodo,
+  planNeoRoutingRefusal,
 } from './todo-state.ts';
 import { neoStartRetryDue } from './daemon-cards.ts';
 import { neoTodoPrerequisiteRefusal, neoTodoStartRouting } from './todo-start-gate.ts';
@@ -93,6 +94,7 @@ import {
   type NeoPack,
   type NeoTodoCheckResult,
   type NeoTodoJudgement,
+  type NeoRoutingRefusal,
 } from './pack-contract.ts';
 import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-work.ts';
 import type { NeoAttentionEvent } from './attention/decide.ts';
@@ -757,7 +759,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      if (target.verb === 'start' && (todo.named?.routing as { automatic?: boolean })?.automatic)
+      if (
+        target.verb === 'start' &&
+        !built.workerTemplate &&
+        (todo.named?.routing as { automatic?: boolean })?.automatic
+      )
         call.input.message += `\nIf the task needs a stronger line than this one, use report with kind done and harder true, or replace --kind done with --harder ${todo.id} in your milestone command. The next start lets the model judge pick a line with your report in view.`;
       const message = String(call.input.message);
       const oversized = oversizedWorkMessage(message);
@@ -1015,13 +1021,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { todo, ask } = context;
     let { target } = context;
     const routing = neoTodoStartRouting(todo);
-    const blockRouting = async (reason: string) => {
-      const blocked = await recompute(todo, planNeoTodoFailure(todo, reason) ?? {}, Date.now());
-      await noteState(blocked);
-      return record(blocked, reason);
+    const blockRouting = async (refusal: NeoRoutingRefusal) => {
+      const now = Date.now();
+      const blocked = await recompute(todo, planNeoRoutingRefusal(refusal, now), now);
+      if (refusal.retryAt === undefined) await noteState(blocked);
+      return record(blocked, refusal.reason);
     };
     if (routing?.pending && !ranker?.rankStart)
-      return blockRouting('Model routing is unavailable.');
+      return blockRouting({ reason: 'Model routing is unavailable.' });
     let promotion;
     if ((routing?.harder || routing?.pending) && target.verb === 'start' && ranker?.rankStart) {
       const draft = todo;
@@ -1042,7 +1049,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         },
       });
       if ('reason' in selected)
-        return routing.pending ? blockRouting(selected.reason) : fail(selected.reason);
+        return routing.pending || selected.retryAt !== undefined
+          ? blockRouting(selected)
+          : fail(selected.reason);
       const { rankingId, provider, model, effort, place } = selected;
       target = { ...target, provider, model, effort, ...(place ? { place } : {}) };
       promotion = {
@@ -1597,22 +1606,28 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     let continued = false;
     try {
       if (wait.resumeWorker && receipt.todo.blockedBy === 'worker') {
-        const sent = await proceed(id, `${released} Continue the todo where you left off.`);
+        const sent = await proceed(
+          id,
+          condition
+            ? `${released} Continue the todo where you left off.`
+            : `The wait you asked for is over. Now do this and continue the todo:\n${todo.blockedReason}`
+        );
         continued = 'sent' in sent;
       }
     } finally {
-      await note(
-        'todo.wait_ended',
-        todo,
-        wait.since,
-        released +
-          (continued
-            ? ' The daemon requested a continuation.'
-            : receipt.todo.startedAt === null
-              ? ''
-              : ' Please continue its worker.'),
-        { since: wait.since }
-      );
+      if (condition || !continued)
+        await note(
+          'todo.wait_ended',
+          todo,
+          wait.since,
+          released +
+            (continued
+              ? ' The daemon requested a continuation.'
+              : receipt.todo.startedAt === null
+                ? ''
+                : ' Please continue its worker.'),
+          { since: wait.since }
+        );
     }
   };
   const refreshWait = (superpipe({})('neo.todo.refresh-wait') as PipelineAPI)
@@ -1699,14 +1714,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         const packs = deps.packs();
         const blocker = parseNeoWorkerBlocker(turn.message, packs);
         const until =
-          blocker?.kind === 'waiting'
+          blocker?.kind === 'waiting' && 'until' in blocker
             ? readNeoTodoWait(
                 { todoId: id, reason: blocker.reason, until: blocker.until },
                 packs,
                 null
               ).until
             : undefined;
-        if (blocker && (blocker.kind !== 'waiting' || until)) {
+        if (blocker && (!('until' in blocker) || until)) {
           cursor = null;
           const receipt = (await deps.write(neoTodoRunnerWrites, {
             method: 'blocker',

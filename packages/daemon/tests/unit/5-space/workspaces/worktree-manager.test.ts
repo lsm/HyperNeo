@@ -3,8 +3,8 @@ import { execSync } from 'node:child_process';
 import { existsSync, mkdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { SpaceWorktreeManager } from '../../../../src/lib/workspaces/worktree-manager.ts';
-import { worktreeSlug } from '../../../../src/lib/workspaces/worktree-slug.ts';
+import { SpaceWorktreeManager } from '../../../../../space/src/workspaces/worktree-manager.ts';
+import { worktreeSlug } from '../../../../../space/src/workspaces/worktree-slug.ts';
 import { encodeRepoPath, getProjectShortKey } from '../../../../src/lib/worktree-path-utils.ts';
 import { runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
@@ -1026,6 +1026,43 @@ describe('removeTaskWorktree', () => {
 
   test('is a no-op when no record exists for the task', async () => {
     await expect(manager.removeTaskWorktree(spaceId, 'nonexistent-task')).resolves.toBeUndefined();
+  });
+});
+
+describe('overlapping changes', () => {
+  test('two managers creating the same worktree at once share one', async () => {
+    const taskId = seedTask(db, spaceId, 'task-twice', 11);
+    const [first, second] = await Promise.all([
+      manager.createTaskWorktree(spaceId, taskId, 'Twice', 11),
+      new SpaceWorktreeManager(db).createTaskWorktree(spaceId, taskId, 'Twice', 11),
+    ]);
+    expect(second).toEqual(first);
+    expect(await manager.listWorktrees(spaceId)).toHaveLength(1);
+  });
+
+  test('tasks with the same name in two spaces get their own worktrees', async () => {
+    const otherId = `${spaceId}-other`;
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO spaces (id, workspace_path, name, slug, status, created_at, updated_at)
+       VALUES (?, ?, 'Other', ?, 'active', ?, ?)`
+    ).run(otherId, `${repoDir}/.`, otherId, now, now);
+    const [first, second] = await Promise.all([
+      manager.createTaskWorktree(spaceId, seedTask(db, spaceId, 'same-a', 12), 'Same', 12),
+      manager.createTaskWorktree(otherId, seedTask(db, otherId, 'same-b', 12), 'Same', 12),
+    ]);
+    expect(second.path).not.toBe(first.path);
+    expect(existsSync(first.path) && existsSync(second.path)).toBe(true);
+  });
+
+  test('removing a worktree that is still being created leaves nothing behind', async () => {
+    const taskId = seedTask(db, spaceId, 'task-archived-early', 13);
+    const creating = manager.createTaskWorktree(spaceId, taskId, 'Archived early', 13);
+    const removing = manager.removeTaskWorktree(spaceId, taskId);
+    const { path } = await creating;
+    await removing;
+    expect(existsSync(path)).toBe(false);
+    expect(await manager.getTaskWorktreePath(spaceId, taskId)).toBeNull();
   });
 });
 

@@ -1,5 +1,5 @@
 import type { EvolutionScope } from '@hyperneo/shared';
-import type { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
+import type { SpaceRepository } from '../storage/space-repository.ts';
 import { oneShotModelIds, runOneShotModel } from '../../../daemon/src/lib/agent/one-shot-model.ts';
 import { Logger } from '../../../daemon/src/lib/logger.ts';
 import { getProviderService } from '../../../daemon/src/lib/provider-service.ts';

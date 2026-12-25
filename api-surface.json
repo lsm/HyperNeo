@@ -1085,26 +1085,6 @@
                   "at": {
                     "type": "number"
                   },
-                  "goalId": {
-                    "type": "string"
-                  },
-                  "kind": {
-                    "const": "goal.changed",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "at",
-                  "goalId"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "at": {
-                    "type": "number"
-                  },
                   "kind": {
                     "const": "schedule.changed",
                     "type": "string"
@@ -5861,8 +5841,123 @@
     {
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "anyOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "code": {
+                "maxLength": 4096,
+                "minLength": 1,
+                "type": "string"
+              },
+              "loginId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              "state": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "loginId",
+              "code",
+              "state"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "cancelled": {
+                "const": true,
+                "type": "boolean"
+              },
+              "loginId": {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "loginId",
+              "cancelled"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "name": "connections.google.complete",
+      "resultSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
         "additionalProperties": false,
         "properties": {
+          "authorizeUrl": {
+            "format": "uri",
+            "type": "string"
+          },
+          "connectionId": {
+            "type": "string"
+          },
+          "loginId": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "state": {
+            "enum": [
+              "pending",
+              "complete",
+              "failed",
+              "missing"
+            ],
+            "type": "string"
+          },
+          "storage": {
+            "additionalProperties": false,
+            "properties": {
+              "backend": {
+                "enum": [
+                  "keychain",
+                  "keychain-unavailable",
+                  "keychain-fallback",
+                  "database"
+                ],
+                "type": "string"
+              },
+              "keychainAvailable": {
+                "type": "boolean"
+              },
+              "warning": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "backend",
+              "keychainAvailable"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "type": "object"
+      }
+    },
+    {
+      "inputSchema": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "callbackPort": {
+            "maximum": 65535,
+            "minimum": 1024,
+            "type": "integer"
+          },
           "clientId": {
             "maxLength": 500,
             "minLength": 1,
@@ -6761,25 +6856,6 @@
               "action"
             ],
             "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "action": {
-                "const": "cancel",
-                "type": "string"
-              },
-              "attempt": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              }
-            },
-            "required": [
-              "action",
-              "attempt"
-            ],
-            "type": "object"
           }
         ]
       },
@@ -6822,11 +6898,6 @@
           {
             "additionalProperties": false,
             "properties": {
-              "attempt": {
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                "type": "string"
-              },
               "kind": {
                 "const": "authorization",
                 "type": "string"
@@ -6837,7 +6908,6 @@
             },
             "required": [
               "kind",
-              "attempt",
               "url"
             ],
             "type": "object"
@@ -8461,14 +8531,10 @@
                       "string",
                       "null"
                     ]
-                  },
-                  "label": {
-                    "type": "string"
                   }
                 },
                 "required": [
-                  "card",
-                  "label"
+                  "card"
                 ],
                 "type": "object"
               },
@@ -8503,10 +8569,6 @@
                 "type": "integer"
               },
               "ok": {
-                "type": "boolean"
-              },
-              "payment_seen": {
-                "const": true,
                 "type": "boolean"
               },
               "reason": {
@@ -9029,6 +9091,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "address": {
+                "type": "string"
+              },
               "approval": {
                 "enum": [
                   "approved",
@@ -20049,6 +20114,9 @@
           {
             "additionalProperties": false,
             "properties": {
+              "connectLink": {
+                "type": "string"
+              },
               "connections": {
                 "items": {
                   "additionalProperties": false,
@@ -20092,7 +20160,8 @@
               }
             },
             "required": [
-              "connections"
+              "connections",
+              "connectLink"
             ],
             "type": "object"
           }
@@ -23062,8 +23131,7 @@
             "required": [
               "todoId",
               "title",
-              "options",
-              "language"
+              "options"
             ],
             "type": "object"
           },
@@ -25373,8 +25441,7 @@
                                       "ask",
                                       "todo",
                                       "question",
-                                      "publication",
-                                      "journal"
+                                      "publication"
                                     ],
                                     "type": "string"
                                   },
@@ -26817,6 +26884,10 @@
                                           },
                                           "remoteControlDetail": {
                                             "type": "string"
+                                          },
+                                          "sameMachine": {
+                                            "const": true,
+                                            "type": "boolean"
                                           }
                                         },
                                         "required": [
@@ -26907,6 +26978,10 @@
                                     },
                                     "remoteControlDetail": {
                                       "type": "string"
+                                    },
+                                    "sameMachine": {
+                                      "const": true,
+                                      "type": "boolean"
                                     }
                                   },
                                   "required": [
@@ -28604,6 +28679,10 @@
                                       },
                                       "remoteControlDetail": {
                                         "type": "string"
+                                      },
+                                      "sameMachine": {
+                                        "const": true,
+                                        "type": "boolean"
                                       }
                                     },
                                     "required": [
@@ -28694,6 +28773,10 @@
                                 },
                                 "remoteControlDetail": {
                                   "type": "string"
+                                },
+                                "sameMachine": {
+                                  "const": true,
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -30550,6 +30633,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -30561,12 +30648,6 @@
                       "link"
                     ],
                     "type": "object"
-                  },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   },
                   "id": {
                     "type": "string"
@@ -31444,6 +31525,10 @@
                             },
                             "remoteControlDetail": {
                               "type": "string"
+                            },
+                            "sameMachine": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -31455,12 +31540,6 @@
                             "link"
                           ],
                           "type": "object"
-                        },
-                        "goalId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "id": {
                           "type": "string"
@@ -32751,6 +32830,10 @@
                               },
                               "remoteControlDetail": {
                                 "type": "string"
+                              },
+                              "sameMachine": {
+                                "const": true,
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -33713,6 +33796,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -33724,12 +33811,6 @@
                       "link"
                     ],
                     "type": "object"
-                  },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   },
                   "id": {
                     "type": "string"
@@ -34506,7 +34587,7 @@
             "type": "array"
           },
           "desktopSites": {
-            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser.",
+            "description": "Exact HTTPS origins, such as https://shop.example, the browser in desktopApps will act on. The card lists them beside the browser. List every site you expect, one per domain; they inform the human and are not a limit.",
             "items": {
               "format": "uri",
               "type": "string"
@@ -35072,6 +35153,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -35083,12 +35168,6 @@
                       "link"
                     ],
                     "type": "object"
-                  },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   },
                   "id": {
                     "type": "string"
@@ -35989,6 +36068,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -36000,12 +36083,6 @@
                           "link"
                         ],
                         "type": "object"
-                      },
-                      "goalId": {
-                        "type": [
-                          "string",
-                          "null"
-                        ]
                       },
                       "id": {
                         "type": "string"
@@ -37296,6 +37373,10 @@
                             },
                             "remoteControlDetail": {
                               "type": "string"
+                            },
+                            "sameMachine": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -38436,6 +38517,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -38447,12 +38532,6 @@
                       "link"
                     ],
                     "type": "object"
-                  },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   },
                   "id": {
                     "type": "string"
@@ -39313,6 +39392,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -39324,12 +39407,6 @@
                       "link"
                     ],
                     "type": "object"
-                  },
-                  "goalId": {
-                    "type": [
-                      "string",
-                      "null"
-                    ]
                   },
                   "id": {
                     "type": "string"
@@ -43174,6 +43251,10 @@
                         },
                         "remoteControlDetail": {
                           "type": "string"
+                        },
+                        "sameMachine": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -43400,6 +43481,10 @@
                             },
                             "remoteControlDetail": {
                               "type": "string"
+                            },
+                            "sameMachine": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -43411,12 +43496,6 @@
                             "link"
                           ],
                           "type": "object"
-                        },
-                        "goalId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "id": {
                           "type": "string"
@@ -44713,6 +44792,10 @@
                               },
                               "remoteControlDetail": {
                                 "type": "string"
+                              },
+                              "sameMachine": {
+                                "const": true,
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -45520,8 +45603,7 @@
                               "ask",
                               "todo",
                               "question",
-                              "publication",
-                              "journal"
+                              "publication"
                             ],
                             "type": "string"
                           },
@@ -47631,6 +47713,10 @@
                                 },
                                 "remoteControlDetail": {
                                   "type": "string"
+                                },
+                                "sameMachine": {
+                                  "const": true,
+                                  "type": "boolean"
                                 }
                               },
                               "required": [
@@ -47721,6 +47807,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -48693,6 +48783,10 @@
                                   },
                                   "remoteControlDetail": {
                                     "type": "string"
+                                  },
+                                  "sameMachine": {
+                                    "const": true,
+                                    "type": "boolean"
                                   }
                                 },
                                 "required": [
@@ -48783,6 +48877,10 @@
                             },
                             "remoteControlDetail": {
                               "type": "string"
+                            },
+                            "sameMachine": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -48896,13 +48994,6 @@
           },
           "confirmedCombined": {
             "type": "boolean"
-          },
-          "desktopInputs": {
-            "enum": [
-              "task",
-              "step"
-            ],
-            "type": "string"
           },
           "questionId": {
             "minLength": 1,
@@ -50122,6 +50213,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -51379,6 +51474,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -53374,6 +53473,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -53660,6 +53763,10 @@
                         },
                         "remoteControlDetail": {
                           "type": "string"
+                        },
+                        "sameMachine": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -54088,6 +54195,10 @@
                       },
                       "remoteControlDetail": {
                         "type": "string"
+                      },
+                      "sameMachine": {
+                        "const": true,
+                        "type": "boolean"
                       }
                     },
                     "required": [
@@ -55405,6 +55516,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -56662,6 +56777,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -58079,6 +58198,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -59336,6 +59459,10 @@
                           },
                           "remoteControlDetail": {
                             "type": "string"
+                          },
+                          "sameMachine": {
+                            "const": true,
+                            "type": "boolean"
                           }
                         },
                         "required": [
@@ -59959,6 +60086,10 @@
               },
               "remoteControlDetail": {
                 "type": "string"
+              },
+              "sameMachine": {
+                "const": true,
+                "type": "boolean"
               }
             },
             "required": [
@@ -60085,6 +60216,10 @@
                   },
                   "remoteControlDetail": {
                     "type": "string"
+                  },
+                  "sameMachine": {
+                    "const": true,
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -62707,6 +62842,10 @@
                         },
                         "remoteControlDetail": {
                           "type": "string"
+                        },
+                        "sameMachine": {
+                          "const": true,
+                          "type": "boolean"
                         }
                       },
                       "required": [
@@ -62933,6 +63072,10 @@
                             },
                             "remoteControlDetail": {
                               "type": "string"
+                            },
+                            "sameMachine": {
+                              "const": true,
+                              "type": "boolean"
                             }
                           },
                           "required": [
@@ -62944,12 +63087,6 @@
                             "link"
                           ],
                           "type": "object"
-                        },
-                        "goalId": {
-                          "type": [
-                            "string",
-                            "null"
-                          ]
                         },
                         "id": {
                           "type": "string"
@@ -64246,6 +64383,10 @@
                               },
                               "remoteControlDetail": {
                                 "type": "string"
+                              },
+                              "sameMachine": {
+                                "const": true,
+                                "type": "boolean"
                               }
                             },
                             "required": [
@@ -65053,8 +65194,7 @@
                               "ask",
                               "todo",
                               "question",
-                              "publication",
-                              "journal"
+                              "publication"
                             ],
                             "type": "string"
                           },
@@ -75523,430 +75663,6 @@
       "inputSchema": {
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "properties": {
-          "cadence": {
-            "oneOf": [
-              {
-                "properties": {
-                  "everyMs": {
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991,
-                    "type": "integer"
-                  },
-                  "kind": {
-                    "const": "every",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "everyMs"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "cron": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "kind": {
-                    "const": "cron",
-                    "type": "string"
-                  },
-                  "timezone": {
-                    "default": "UTC",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "cron"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "at": {
-                    "description": "Epoch milliseconds",
-                    "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
-                    "type": "integer"
-                  },
-                  "kind": {
-                    "const": "once",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "at"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "note": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "cadence",
-          "note"
-        ],
-        "type": "object"
-      },
-      "name": "schedule.self.create",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "schedule": {
-                "additionalProperties": {},
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "status"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "ok",
-              "schedule"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "scheduleId": {
-            "minLength": 1,
-            "type": "string"
-          }
-        },
-        "required": [
-          "scheduleId"
-        ],
-        "type": "object"
-      },
-      "name": "schedule.self.delete",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "schedule": {
-                "additionalProperties": {},
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "status"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "ok",
-              "schedule"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {},
-        "type": "object"
-      },
-      "name": "schedule.self.list",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "schedules": {
-                "items": {
-                  "additionalProperties": {},
-                  "properties": {
-                    "id": {
-                      "type": "string"
-                    },
-                    "sourceLabel": {
-                      "type": [
-                        "string",
-                        "null"
-                      ]
-                    },
-                    "status": {
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "id",
-                    "status",
-                    "sourceLabel"
-                  ],
-                  "type": "object"
-                },
-                "type": "array"
-              }
-            },
-            "required": [
-              "ok",
-              "schedules"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
-          "cadence": {
-            "oneOf": [
-              {
-                "properties": {
-                  "everyMs": {
-                    "exclusiveMinimum": 0,
-                    "maximum": 9007199254740991,
-                    "type": "integer"
-                  },
-                  "kind": {
-                    "const": "every",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "everyMs"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "cron": {
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "kind": {
-                    "const": "cron",
-                    "type": "string"
-                  },
-                  "timezone": {
-                    "default": "UTC",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "cron"
-                ],
-                "type": "object"
-              },
-              {
-                "properties": {
-                  "at": {
-                    "description": "Epoch milliseconds",
-                    "maximum": 9007199254740991,
-                    "minimum": -9007199254740991,
-                    "type": "integer"
-                  },
-                  "kind": {
-                    "const": "once",
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "kind",
-                  "at"
-                ],
-                "type": "object"
-              }
-            ]
-          },
-          "note": {
-            "maxLength": 2000,
-            "minLength": 1,
-            "type": "string"
-          },
-          "target": {
-            "properties": {
-              "adapter": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "daemon": {
-                "minLength": 1,
-                "type": "string"
-              },
-              "id": {
-                "minLength": 1,
-                "type": "string"
-              }
-            },
-            "required": [
-              "adapter",
-              "id"
-            ],
-            "type": "object"
-          }
-        },
-        "required": [
-          "target",
-          "cadence",
-          "note"
-        ],
-        "type": "object"
-      },
-      "name": "schedule.session.create",
-      "resultSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "anyOf": [
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": false,
-                "type": "boolean"
-              },
-              "reason": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "ok",
-              "reason"
-            ],
-            "type": "object"
-          },
-          {
-            "additionalProperties": false,
-            "properties": {
-              "ok": {
-                "const": true,
-                "type": "boolean"
-              },
-              "schedule": {
-                "additionalProperties": {},
-                "properties": {
-                  "id": {
-                    "type": "string"
-                  },
-                  "status": {
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "id",
-                  "status"
-                ],
-                "type": "object"
-              }
-            },
-            "required": [
-              "ok",
-              "schedule"
-            ],
-            "type": "object"
-          }
-        ]
-      }
-    },
-    {
-      "inputSchema": {
-        "$schema": "https://json-schema.org/draft/2020-12/schema",
-        "properties": {
           "scheduleId": {
             "minLength": 1,
             "type": "string"
@@ -77981,8 +77697,7 @@
               },
               "reason": {
                 "enum": [
-                  "session_not_found",
-                  "space_scope_required"
+                  "session_not_found"
                 ],
                 "type": "string"
               }
@@ -78230,8 +77945,7 @@
                   },
                   "reason": {
                     "enum": [
-                      "session_not_found",
-                      "space_scope_required"
+                      "session_not_found"
                     ],
                     "type": "string"
                   }
@@ -84806,7 +84520,7 @@
             "type": "integer"
           },
           "marks": {
-            "description": "Include desktop, goal and schedule change marks.",
+            "description": "Include desktop and schedule change marks.",
             "type": "boolean"
           }
         },
@@ -85053,7 +84767,6 @@
             "items": {
               "enum": [
                 "desktop",
-                "goal",
                 "schedule"
               ],
               "type": "string"
@@ -85081,27 +84794,6 @@
                     "kind",
                     "at",
                     "worker"
-                  ],
-                  "type": "object"
-                },
-                {
-                  "additionalProperties": false,
-                  "properties": {
-                    "at": {
-                      "type": "number"
-                    },
-                    "goalId": {
-                      "type": "string"
-                    },
-                    "kind": {
-                      "const": "goal.changed",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "kind",
-                    "at",
-                    "goalId"
                   ],
                   "type": "object"
                 },
@@ -85442,9 +85134,6 @@
                     "steerBehavior": {
                       "const": "best_effort",
                       "type": "string"
-                    },
-                    "supportsOpenWithoutHelper": {
-                      "type": "boolean"
                     },
                     "supportsStartPreparation": {
                       "type": "boolean"
@@ -88053,9 +87742,6 @@
               "id"
             ],
             "type": "object"
-          },
-          "withoutHelper": {
-            "type": "boolean"
           }
         },
         "required": [

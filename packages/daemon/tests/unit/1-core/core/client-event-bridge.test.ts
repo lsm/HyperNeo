@@ -1,4 +1,4 @@
-import { describe, expect, it, mock } from 'bun:test';
+import { describe, expect, it, mock, spyOn } from 'bun:test';
 import {
   ClientEventBridge,
   createClientEventBridge,
@@ -9,8 +9,13 @@ import type {
   InternalEventBus,
 } from '../../../../src/lib/internal-event-bus';
 import type { IClientEventGateway, EventChannel } from '@hyperneo/shared';
+import { createSpaceClientEvents } from '../../../../../space/src/client-events';
+import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
+import { Database } from '../../../../src/storage/sqlite-compat';
 
 describe('ClientEventBridge', () => {
+  const spaceEvents = createSpaceClientEvents(new Database(':memory:'));
+
   function buildFixture() {
     const eventHandlers = new Map<string, Function[]>();
     const unsubscribers: string[] = [];
@@ -68,7 +73,7 @@ describe('ClientEventBridge', () => {
   describe('start', () => {
     it('should subscribe to all space bridge events', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
 
       expect(eventHandlers.has('space.created')).toBe(true);
@@ -95,7 +100,7 @@ describe('ClientEventBridge', () => {
 
     it('should subscribe to session bridge events', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
 
       expect(eventHandlers.has('session.deleted')).toBe(true);
@@ -105,7 +110,7 @@ describe('ClientEventBridge', () => {
 
     it('should subscribe to connection/auth bridge events', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
 
       expect(eventHandlers.has('api.connection')).toBe(true);
@@ -114,7 +119,7 @@ describe('ClientEventBridge', () => {
 
     it('should subscribe to config bridge events', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
 
       expect(eventHandlers.has('commands.updated')).toBe(true);
@@ -122,7 +127,7 @@ describe('ClientEventBridge', () => {
 
     it('should subscribe to error bridge events', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
 
       expect(eventHandlers.has('session.error')).toBe(true);
@@ -131,15 +136,23 @@ describe('ClientEventBridge', () => {
 
     it('should subscribe to provider bridge events', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
 
       expect(eventHandlers.has('providers.changed')).toBe(true);
     });
 
+    it('does not subscribe to Space events without the Space mappings', () => {
+      const { internalEventBus, gateway, eventHandlers } = buildFixture();
+      createClientEventBridge(internalEventBus, gateway).start();
+
+      expect([...eventHandlers.keys()].filter((event) => event.startsWith('space'))).toEqual([]);
+      expect(eventHandlers.has('session.deleted')).toBe(true);
+    });
+
     it('should be idempotent', () => {
       const { internalEventBus, gateway, eventHandlers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
       bridge.start();
 
@@ -150,7 +163,7 @@ describe('ClientEventBridge', () => {
   describe('stop', () => {
     it('should unsubscribe from all events', () => {
       const { internalEventBus, gateway, unsubscribers } = buildFixture();
-      const bridge = new ClientEventBridge(internalEventBus, gateway);
+      const bridge = new ClientEventBridge(internalEventBus, gateway, undefined, spaceEvents);
       bridge.start();
       bridge.stop();
 
@@ -161,7 +174,7 @@ describe('ClientEventBridge', () => {
   describe('space event forwarding', () => {
     it('forwards space.created to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'global', spaceId: 's-1', space: { id: 's-1' } };
       eventHandlers.get('space.created')![0](data);
@@ -172,7 +185,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'global', spaceId: 's-1', space: { name: 'Updated' } };
       eventHandlers.get('space.updated')![0](data);
@@ -182,7 +195,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.archived to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -196,7 +209,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.deleted to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'global', spaceId: 's-1' };
       eventHandlers.get('space.deleted')![0](data);
@@ -206,7 +219,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.task.created to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -221,7 +234,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.task.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -234,9 +247,24 @@ describe('ClientEventBridge', () => {
       expect(published[0].channel).toEqual({ kind: 'global' });
     });
 
+    it('stamps whether a Space task has an active attempt', () => {
+      const active = spyOn(DirectTaskExecutionRepository.prototype, 'getActive').mockReturnValue(
+        {} as ReturnType<DirectTaskExecutionRepository['getActive']>
+      );
+      try {
+        const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
+        createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
+        const task = { id: 't-1', spaceId: 's-1' };
+        eventHandlers.get('space.task.updated')![0]({ sessionId: 'global', spaceId: 's-1', task });
+        expect(published[0].data).toMatchObject({ task: { hasActiveDirectAttempt: true } });
+      } finally {
+        active.mockRestore();
+      }
+    });
+
     it('forwards space.schedule.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -251,7 +279,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.workflowRun.created to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -266,7 +294,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.workflowRun.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -281,7 +309,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.hookState.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -307,7 +335,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards space.artifactCache.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -321,7 +349,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceAgentV2 events to space-scoped channels', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const agent = { sessionId: 'space:s-1', spaceId: 's-1', agent: { id: 'a-1' } };
       eventHandlers.get('spaceAgentV2.created')![0](agent);
@@ -341,7 +369,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceAgent.created to space-scoped channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'space:s-1',
@@ -355,7 +383,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceAgent.updated to space-scoped channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'space:s-1',
@@ -369,7 +397,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceAgent.deleted to space-scoped channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'space:s-1', spaceId: 's-1', agentId: 'a-1' };
       eventHandlers.get('spaceAgent.deleted')![0](data);
@@ -379,7 +407,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceWorkflow.created to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -393,7 +421,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceWorkflow.updated to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = {
         sessionId: 'global',
@@ -407,7 +435,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards spaceWorkflow.deleted to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'global', spaceId: 's-1', workflowId: 'wf-1' };
       eventHandlers.get('spaceWorkflow.deleted')![0](data);
@@ -419,7 +447,7 @@ describe('ClientEventBridge', () => {
   describe('session event forwarding', () => {
     it('forwards session.deleted to global channel with transformed payload', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'sess-1' };
       eventHandlers.get('session.deleted')![0](data);
@@ -431,7 +459,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards context.updated to session-scoped channel with transformed payload', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const contextInfo = { files: 5, tokens: 1000 };
       const data = { sessionId: 'sess-1', contextInfo };
@@ -444,7 +472,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards providers.changed to global channel', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'global' };
       eventHandlers.get('providers.changed')![0](data);
@@ -456,7 +484,7 @@ describe('ClientEventBridge', () => {
 
     it('forwards messages.statusChanged to global channel with sessionId-only payload', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'sess-1', messageIds: ['msg-1', 'msg-2'], status: 'consumed' };
       eventHandlers.get('messages.statusChanged')![0](data);
@@ -548,7 +576,7 @@ describe('ClientEventBridge', () => {
   describe('payload passthrough', () => {
     it('passes the original payload through unchanged', () => {
       const { internalEventBus, gateway, eventHandlers, published } = buildFixture();
-      createClientEventBridge(internalEventBus, gateway).start();
+      createClientEventBridge(internalEventBus, gateway, undefined, spaceEvents).start();
 
       const data = { sessionId: 'global', spaceId: 's-1', space: { id: 's-1', name: 'Test' } };
       eventHandlers.get('space.created')![0](data);

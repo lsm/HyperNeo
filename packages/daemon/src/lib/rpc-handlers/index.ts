@@ -38,7 +38,7 @@ import { createCodexSetupOperation } from '../drivers/codex-setup-operation.ts';
 import { codexSetupQuestion } from '../drivers/codex-setup-question.ts';
 import type { createCodexSetup } from '../drivers/codex-setup.ts';
 import { sharedLiveSessions } from '../drivers/claude-desktop-adapter.ts';
-import { spawnProcess } from '../runtime-spawn/index.ts';
+import { spawnInWorker } from '../runtime-spawn/index.ts';
 import { handoffPromptToMailbox } from '../mailbox/handoff.ts';
 import { createRemoteSendForwarder } from '../remote-daemons/forward-send.ts';
 import { remoteDaemons } from '../remote-daemons/registry.ts';
@@ -103,7 +103,7 @@ import { setupDialogHandlers } from './dialog-handlers.ts';
 import { setupQuestionHandlers } from './question-handlers.ts';
 import type { JobQueueRepository } from '../../storage/repositories/job-queue-repository.ts';
 import type { JobQueueProcessor } from '../../storage/job-queue-processor.ts';
-import { setupLiveQueryHandlers } from './live-query-handlers.ts';
+import { setupLiveQueryHandlers, type NamedQuery } from './live-query-handlers.ts';
 import { readLiveSessionList } from '../../storage/repositories/session-list-live-read.ts';
 import { setupReferenceHandlers } from './reference-handlers.ts';
 import type { FileIndex } from '../file-index.ts';
@@ -118,7 +118,6 @@ import { WorkspaceHistoryRepository } from '../../storage/repositories/workspace
 import { ExternalEventExtensionConfigStore } from '../external-events/extension-config-store.ts';
 import {
   isHttpExtension,
-  isRpcExtension,
   type ExternalEventExtensionManager,
 } from '../external-events/extension-manager.ts';
 import type { ExternalEventExtensionContext } from '../external-events/types.ts';
@@ -147,6 +146,7 @@ export interface RPCHandlerDependencies {
   restartCutSessionIds?: readonly string[];
   reactiveDb: ReactiveDatabase;
   liveQueries: LiveQueryEngine;
+  extensionLiveQueries?: ReadonlyMap<string, NamedQuery>;
   skillsManager: SkillsManager;
   mcpImportService: McpImportService;
   mcpOAuthOperations?: ReturnType<
@@ -198,13 +198,6 @@ export function setupExternalEventExtensionHandlers(deps: RPCHandlerDependencies
         if (isHttpExtension(extension)) {
           deps.externalEventExtensionManager.registerRoutes(
             extension.routes,
-            deps.externalEventExtensionContext
-          );
-        }
-        if (isRpcExtension(extension) && config.capabilities.rpcConfig) {
-          deps.externalEventExtensionManager.registerRpcHandlers(
-            params.source,
-            deps.messageHub,
             deps.externalEventExtensionContext
           );
         }
@@ -356,7 +349,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
     deps.liveQueries,
     deps.db.getDatabase(),
     (args) => deps.db.getMessageFeedAsync(args),
-    (includeArchived) => deps.db.gateway.call(readLiveSessionList, 'read', includeArchived)
+    (includeArchived) => deps.db.gateway.call(readLiveSessionList, 'read', includeArchived),
+    deps.extensionLiveQueries
   );
 
   registerAppMcpHandlers(deps.messageHub, {
@@ -426,7 +420,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     name: claudeInboxName(resolve(deps.config.dbPath)),
     routes: new ClaudeInboxRouteRepository(deps.db.getDatabase()),
     registrationsDir: join(homedir(), '.claude', 'sessions'),
-    liveSessions: sharedLiveSessions(spawnProcess).fresh,
+    liveSessions: sharedLiveSessions(spawnInWorker).fresh,
     hasSession: (sessionId) => {
       const session = deps.sessionManager.getSessionFromDB(sessionId);
       return !!session && !['archived', 'ended'].includes(session.status);
@@ -441,14 +435,14 @@ export async function setupRPCHandlers<SpaceServices = never>(
     db: deps.db.getDatabase(),
     env: process.env,
     registrationsDir: join(homedir(), '.claude', 'sessions'),
-    liveSessions: sharedLiveSessions(spawnProcess).listed,
+    liveSessions: sharedLiveSessions(spawnInWorker).listed,
     hasSession: (id) => {
       const session = deps.sessionManager.getSessionFromDB(id);
       return !!session && !['archived', 'ended'].includes(session.status);
     },
     onError: (error) => log.warn('Claude Desktop mods bridge unavailable', error),
   });
-  void sharedLiveSessions(spawnProcess)
+  void sharedLiveSessions(spawnInWorker)
     .listed()
     .catch(() => {});
   const sessionScheduler = new SessionScheduler(deps.db.getDatabase(), deps.jobQueue, deps.db);
@@ -581,9 +575,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     ),
     ...createNeoHomeOperations(neoService, neoHome),
     createNeoHomeGithubOperation(neoService, neoHome),
-    ...createSessionScheduleOperations(sessionScheduler, () =>
-      deps.sessionManager.getOperationRegistry()
-    ),
+    ...createSessionScheduleOperations(sessionScheduler),
     createContextHandoffOperation(deps.db, (id) => deps.sessionManager.getCachedSession(id)),
   ];
   await neoService.attentionClone.recover();

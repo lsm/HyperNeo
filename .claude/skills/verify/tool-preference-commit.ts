@@ -82,7 +82,7 @@ try {
   const globalAfter=(raw.prepare("SELECT datetime('now') AS value").get() as {value:string}).value;
   assert.equal(typeof globalUpdatedAt,'string');
   assert((globalUpdatedAt as string)>=globalBefore && (globalUpdatedAt as string)<=globalAfter);
-  const {SpaceRepository}=await import('../../../packages/daemon/src/storage/repositories/space-repository.ts');
+  const {SpaceRepository}=await import('../../../packages/space/src/storage/space-repository.ts');
   const spaces=new SpaceRepository(raw);
   const edited=spaces.createSpace({name:'Edited fixture',slug:'edited-fixture',workspacePath:join(run,'space-edited')});
   const other=spaces.createSpace({name:'Other fixture',slug:'other-fixture',workspacePath:join(run,'space-other')});

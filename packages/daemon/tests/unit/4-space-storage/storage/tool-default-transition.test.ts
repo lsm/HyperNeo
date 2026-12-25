@@ -5,7 +5,7 @@ import { createTables } from '../../../../src/storage/schema/index.ts';
 import { createSpaceTables } from '../../helpers/space-test-db.ts';
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository.ts';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository.ts';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository.ts';
 import { AppMcpServerRepository } from '../../../../src/storage/repositories/app-mcp-server-repository.ts';
 import { McpEnablementRepository } from '../../../../src/storage/repositories/mcp-enablement-repository.ts';
 import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op.ts';

@@ -4,7 +4,7 @@ import {
   requireLiveDependencies,
   planNewTaskDependencies,
   dependencyRejectionMessage,
-} from '../../../../src/lib/tasks/dependency-plan';
+} from '../../../../../space/src/tasks/dependency-plan';
 import {
   requireDependencyTarget,
   requireDistinctDependencies,

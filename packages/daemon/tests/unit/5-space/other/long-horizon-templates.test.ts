@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'bun:test';
 import { DEFAULT_SEED_AGENT_TEMPLATE_KEY } from '@hyperneo/shared';
-import { RESERVED_SPACE_AGENT_HANDLES } from '../../../../src/lib/agents/slug';
+import { RESERVED_SPACE_AGENT_HANDLES } from '../../../../../space/src/agents/slug';
 import {
   getLongHorizonAgentTemplates,
   WORKER_TEMPLATE_KEY_PREFIX,
-} from '../../../../src/lib/agents/long-horizon-templates';
+} from '../../../../../space/src/agents/long-horizon-templates';
 
 function getLongHorizonFamilyTemplates() {
   return getLongHorizonAgentTemplates().filter(
@@ -109,14 +109,14 @@ describe('long-horizon agent templates', () => {
 
 describe('retired worker.coder alias', () => {
   test('is no longer exported as a normalization helper', async () => {
-    const mod = await import('../../../../src/lib/agents/long-horizon-templates.ts');
+    const mod = await import('../../../../../space/src/agents/long-horizon-templates.ts');
     expect('normalizeLegacyWorkerTemplateKey' in mod).toBe(false);
     expect('isLegacyWorkerTemplateKey' in mod).toBe(false);
   });
 
   test('a worker.coder template key is no longer reserved as a retired alias', async () => {
     const { validateTemplateKey } = await import(
-      '../../../../src/lib/agents/template-field-validation.ts'
+      '../../../../../space/src/agents/template-field-validation.ts'
     );
     expect(validateTemplateKey('worker.coder')).toBeNull();
   });

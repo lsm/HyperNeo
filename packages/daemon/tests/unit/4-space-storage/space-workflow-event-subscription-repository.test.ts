@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'bun:test';
 import { SpaceWorkflowEventSubscriptionRepository } from '../../../../space/src/storage/space-workflow-event-subscription-repository';
-import { createWorkflowEventSubscriptionTables } from '../../../src/storage/schema/workflow-event-subscriptions';
+import { createWorkflowEventSubscriptionTables } from '../../../../space/src/storage/schema/workflow-event-subscriptions';
 import { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
 
 const SPACE_ID = 'space-1';

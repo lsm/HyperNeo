@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, mock, test } from 'bun:test';
-import type { ListTasksInput, TaskListPage } from '../../../../src/storage/tasks/list-tasks';
+import type { ListTasksInput, TaskListPage } from '../../../../../space/src/storage/list-tasks';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceTaskRepository } from '../../../../src/storage/repositories/space-task-repository';
-import { createStandaloneTask } from '../../../../src/storage/tasks/create-task';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
+import { createStandaloneTask } from '../../../../../space/src/storage/create-task';
 import {
   admitListedScope,
   admitSpaceScope,
@@ -17,7 +17,7 @@ import {
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 import { agentOwnedMetadata } from '../../helpers/space-agent-owner';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { fixtureChanges } from '../../helpers/run-db-op';
 
 let db: Database;

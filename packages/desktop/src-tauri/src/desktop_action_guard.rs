@@ -2,7 +2,7 @@ use super::{
     aim::{self, Frame},
     channel::Channel,
     host::CardCompare,
-    commitment::{gate, label, payment_facts, payment_method_shown, site_allowed, Card, Effect, Input, Judged, Mode},
+    commitment::{commits, gate, label, payment_facts, Effect, Input, Judged},
 };
 #[cfg(target_os = "macos")]
 use core_foundation::{
@@ -19,10 +19,8 @@ use super::{document, native};
 use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
-const CARD: &str = "action_needs_card";
 const HIDDEN: &str = "target_not_visible";
 const PAYMENT_CHANGED: &str = "payment_changed";
-const SITE: &str = "site_not_approved";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Key {
@@ -31,14 +29,8 @@ enum Key {
 }
 
 fn activation_key(tool: &str, args: &Value) -> Option<Key> {
-    let key = (tool == "press_key")
-        .then(|| args["key"].as_str())
-        .flatten()?;
-    match key
-        .to_ascii_lowercase()
-        .replace([' ', '-', '_'], "")
-        .as_str()
-    {
+    let key = args["key"].as_str().filter(|_| tool == "press_key")?;
+    match key.to_ascii_lowercase().replace([' ', '-', '_'], "").as_str() {
         "return" | "enter" | "kpenter" | "numpadenter" => Some(Key::Return),
         "space" => Some(Key::Space),
         _ => None,
@@ -88,85 +80,39 @@ unsafe fn named(element: ax::AXUIElementRef) -> Option<Value> {
     Some(row)
 }
 
-/// The window's default button, `null` when it has none, or `None` when that could not be read.
 #[cfg(target_os = "macos")]
-unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
+unsafe fn window_element(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<(ax::AXUIElementRef, CFType)> {
     let windows = match window {
         Some(id) => ax::copy_ax_windows_including_or_error(app, pid, id).0,
         None => ax::copy_element_attr(app, "AXFocusedWindow").into_iter().collect(),
     };
     let owned: Vec<_> = windows.into_iter().map(|el| (el, take(el))).collect();
-    let (el, _) = owned
-        .iter()
-        .find(|(el, _)| window.is_none_or(|id| ax::ax_get_window_id(*el) == Some(id)))?;
-    let Some(button) = ax::copy_element_attr(*el, "AXDefaultButton") else {
-        return ax::attr_is_absent(*el, "AXDefaultButton").then_some(Value::Null);
+    owned
+        .into_iter()
+        .find(|(el, _)| window.is_none_or(|id| ax::ax_get_window_id(*el) == Some(id)))
+}
+
+/// The window's default button, `null` when it has none, or `None` when that could not be read.
+#[cfg(target_os = "macos")]
+unsafe fn default_button(app: ax::AXUIElementRef, pid: i32, window: Option<u32>) -> Option<Value> {
+    let (el, _owned) = window_element(app, pid, window)?;
+    let Some(button) = ax::copy_element_attr(el, "AXDefaultButton") else {
+        return ax::attr_is_absent(el, "AXDefaultButton").then_some(Value::Null);
     };
     let _owned = take(button);
     named(button)
 }
 
-fn chrome_return(bundle: &Value, args: &Value, key: Option<Key>) -> bool {
-    key == Some(Key::Return)
-        && bundle == "com.google.Chrome"
-        && args["window_id"]
-            .as_u64()
-            .is_some_and(|id| id > 0 && id <= u32::MAX as u64)
-        && args["element_token"].is_null()
-        && (args["modifiers"].is_null() || args["modifiers"].as_array().is_some_and(Vec::is_empty))
-}
-
-#[cfg(any(test, target_os = "macos"))]
-fn chrome_address(
-    parents: impl Iterator<Item = impl AsRef<str>>,
-    value: impl FnOnce() -> Option<String>,
-) -> bool {
-    // Web content can also expose a toolbar. Prove the entire path to the
-    // window before reading the field, without relying on a localized label.
-    let mut toolbar = false;
-    for role in parents.take(16) {
-        match role.as_ref() {
-            "AXGroup" => {}
-            "AXToolbar" => toolbar = true,
-            "AXWindow" if toolbar => {
-                return value().is_some_and(|text| {
-                    text.split_once("://").is_some_and(|(scheme, rest)| {
-                        matches!(scheme, "https" | "http")
-                            && !rest.is_empty()
-                            && !rest.starts_with(['/', '?', '#'])
-                            && !rest.contains(char::is_whitespace)
-                    })
-                });
-            }
-            _ => return false,
-        }
-    }
-    false
-}
-
+/// What macOS itself reports for an input: the default button Return may press and the element
+/// under a point. `None` when the app or either of them could not be read.
 #[cfg(target_os = "macos")]
-unsafe fn omnibox(mut node: ax::AXUIElementRef) -> bool {
-    let focus = node;
-    let mut owned = Vec::new();
-    let parents = std::iter::from_fn(|| {
-        node = ax::copy_element_attr(node, "AXParent")?;
-        owned.push(take(node));
-        ax::copy_string_attr(node, "AXRole")
-    });
-    chrome_address(parents, || ax::copy_string_attr(focus, "AXValue"))
-}
-
-/// What macOS itself reports for an input: the default button Return may press, the element under
-/// a point, and whether Chrome's address field has focus. `None` when the app, the default button
-/// or the element under the point could not be read.
-#[cfg(target_os = "macos")]
-fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool, navigation: bool) -> Option<Value> {
+fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, returns: bool) -> Option<Value> {
     #[cfg(test)]
     if !super::delivery::live_proof() {
         let default = &args["fixture_key"]["default"];
         let hit = &args["fixture_point"];
         return (*default != "unreadable" && *hit != "unreadable")
-            .then(|| json!({"default": default, "hit": hit, "address": false}));
+            .then(|| json!({"default": default, "hit": hit}));
     }
     unsafe {
         let app = ax::AXUIElementCreateApplication(pid);
@@ -181,14 +127,6 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
             })
         };
         let default = if returns { default_button(app, pid, window)? } else { Value::Null };
-        let focus = navigation.then(|| ax::copy_element_attr(app, "AXFocusedUIElement")).flatten();
-        let address = focus.is_some_and(|focus| {
-            let _owned = take(focus);
-            ours(focus)
-                && ax::copy_string_attr(focus, "AXRole").as_deref() == Some("AXTextField")
-                && ax::copy_string_attr(focus, "AXSubrole").as_deref() != Some("AXSecureTextField")
-                && omnibox(focus)
-        });
         let found = screen_point(args, window, frame)
             .and_then(|(x, y)| ax::element_at_screen_position(pid, x, y));
         let mut hit = Value::Null;
@@ -198,7 +136,7 @@ fn native(args: &Value, pid: i32, window: Option<u32>, frame: Option<Frame>, ret
                 hit = named(found)?;
             }
         }
-        Some(json!({"default": default, "hit": hit, "address": address}))
+        Some(json!({"default": default, "hit": hit}))
     }
 }
 
@@ -426,7 +364,8 @@ fn same_card(before: &Value, current: &Value, target: &Value, compare: CardCompa
 
 pub(super) async fn revision(
     channel: &mut Channel,
-    views: &mut std::collections::BTreeMap<u64, (Value, Value)>,
+    views: &std::collections::BTreeMap<u64, (Value, Value)>,
+    shown: &Value,
     args: &mut Value,
     approval: Option<&Value>,
     compare: Option<CardCompare>,
@@ -435,7 +374,7 @@ pub(super) async fn revision(
 ) -> Result<(), &'static str> {
     let compare = compare.filter(|_| args["element_token"].is_string());
     let id = args["window_id"].as_u64().ok_or("stale_revision")?;
-    let (revision, previous) = views.get_mut(&id).ok_or("stale_revision")?;
+    let (revision, previous) = views.get(&id).ok_or("stale_revision")?;
     if *revision != args["ui_tree_revision"] {
         return Err("stale_revision");
     }
@@ -462,6 +401,8 @@ pub(super) async fn revision(
             lookup["verbose"] = json!(true);
         }
         lookup["locate"] = json!({"element_token":row["element_token"], "session":args["session"]});
+    } else if shown.is_string() {
+        lookup["since"] = shown.clone();
     }
     let body = read(channel, lookup, by).await?;
     let current = &body["structuredContent"];
@@ -469,7 +410,11 @@ pub(super) async fn revision(
         return Err("stale_revision");
     }
     let next = &current["ui_tree_revision"];
-    if next != revision {
+    // Any read of the window can move its revision. The worker's rows are what must be unchanged,
+    // and the worker keeps the revision it was given, so only the driver gets the new one.
+    if next != revision && current["since_status"] == "no_change" {
+        args["ui_tree_revision"] = next.clone();
+    } else if next != revision {
         let Some((before, row)) = approval.zip(target) else {
             return Err("stale_revision");
         };
@@ -485,7 +430,6 @@ pub(super) async fn revision(
         {
             return Err("stale_revision");
         }
-        *revision = next.clone();
         args["ui_tree_revision"] = next.clone();
     }
     if let Some(facts) = facts {
@@ -524,19 +468,16 @@ pub(super) async fn read_facts(tree: &Value, by: Instant) -> Option<Value> {
 
 const LINE_BREAKS: [char; 5] = ['\r', '\n', '\u{85}', '\u{2028}', '\u{2029}'];
 
-/// Judge a click, key press or code entry; other inputs are not gated. A read that stays
-/// incomplete counts as a payment page on which a payment method has appeared. `aims` says the
-/// host may press the control a click is aimed at, which is then the one judged and returned, so
-/// a page that changes afterwards cannot put another control under the press.
+/// Judge a click, a key press that activates something or an input the worker says commits; other
+/// inputs are not gated. `aims` says
+/// the host may press the control a click is aimed at, which is then the one judged and returned,
+/// so a page that changes afterwards cannot put another control under the press.
 #[allow(clippy::too_many_arguments)]
 pub(super) async fn commitment(
     channel: &mut Channel,
-    bundle: &Value,
     tool: &str,
     args: &Value,
     effect: Option<Effect>,
-    mode: Mode,
-    seen: bool,
     frame: Option<Frame>,
     aims: bool,
     by: Instant,
@@ -544,11 +485,8 @@ pub(super) async fn commitment(
     let key = activation_key(tool, args);
     let text = args["text"].as_str().filter(|_| tool == "type_text");
     let returns = key == Some(Key::Return) || text.is_some_and(|text| text.contains(LINE_BREAKS));
-    let code = text.is_some_and(|text| {
-        let text = text.trim();
-        (4..=8).contains(&text.len()) && text.bytes().all(|b| b.is_ascii_digit())
-    });
-    if !(matches!(tool, "click" | "double_click" | "right_click") || key.is_some() || returns || code) {
+    let activates = matches!(tool, "click" | "double_click" | "right_click") || key.is_some() || returns;
+    if !activates && effect.is_none_or(|effect| effect == Effect::Continue) {
         return Ok(None);
     }
     let token = args["element_token"].is_string();
@@ -560,28 +498,27 @@ pub(super) async fn commitment(
     if token {
         lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
     }
-    let mut tree = None;
+    let (mut tree, mut whole) = (None, false);
     for _ in 0..2 {
         match read(channel, lookup.clone(), by).await {
             Err("desktop_timeout") => return Err("desktop_timeout"),
-            Ok(body) if body["isError"] != true && complete(&body["structuredContent"]) => {
-                tree = Some(body["structuredContent"].clone());
-                break;
+            Ok(mut body) if body["isError"] != true => {
+                let shown = body["structuredContent"].take();
+                whole = complete(&shown);
+                tree = Some(shown);
             }
             _ => {}
         }
+        if whole {
+            break;
+        }
     }
-    let none = json!({});
-    let Some(tree) = tree else {
-        channel.payment_shown = true;
-        let card = gate(&Input::Press(&none), effect, mode, true, None);
-        return Ok(Some(Judged { card, label: String::new(), read: false, default: false, aim: None }));
-    };
+    let tree = tree.ok_or("target_unverified")?;
     let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
     let pointed = !token && key.is_none() && args["x"].is_number() && args["y"].is_number();
     let mut pressed = None;
     let body = json!({"structuredContent": &tree});
-    let aim = point.and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
+    let aim = point.filter(|_| whole).and_then(|((_, x, y), frame)| aim::choose(&body, frame, (x, y)));
     match &aim {
         Some(aim::Aim::Press(token)) => {
             pressed = rows.iter().find(|row| row["element_token"] == token.as_str());
@@ -608,92 +545,24 @@ pub(super) async fn commitment(
     let mut system = json!({});
     if let Some(pid) = pid.filter(|_| returns || (pointed && pressed.is_none())) {
         let args = args.clone();
-        let navigation = chrome_return(bundle, &args, key);
-        let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns, navigation));
+        let asked = tokio::task::spawn_blocking(move || native(&args, pid, window, frame, returns));
         system = timeout_at(by, asked).await.ok().and_then(Result::ok).flatten().ok_or("target_unverified")?;
     }
-    let mut target = found.cloned().unwrap_or(json!({}));
-    if system["address"] == true {
-        target["automation_id"] = json!(super::commitment::ADDRESS);
+    let none = json!({});
+    let target = found.unwrap_or(&none);
+    if (key.is_some() || returns) && found.is_none() && commits(&tree) {
+        return Err("target_unverified");
     }
-    let judge = |input: &Input| gate(input, effect, mode, seen, Some(&tree));
+    let judge = |input: &Input| gate(input, effect, Some(&tree));
     let default = Some(&system["default"]).filter(|row| row.is_object());
     let hit = Some(&system["hit"]).filter(|row| row.is_object());
-    let input = match (code, returns) {
-        (true, _) => Input::Code(&target),
-        (_, true) => Input::Return { field: &target, default },
-        _ => Input::Press(&target),
+    let input = match (activates, returns) {
+        (false, _) => Input::Press(&none),
+        (_, true) => Input::Return { field: target, default },
+        _ => Input::Press(target),
     };
-    let unresolved = found.is_none() && system["address"] != true && ((pointed && hit.is_none()) || ((returns || key.is_some()) && !token));
-    let paid = seen || payment_method_shown(&tree);
-    let card = judge(&input)
-        .max(hit.and_then(|row| judge(&Input::Press(row))))
-        .max(unresolved.then_some(if paid { Card::Unclear } else { Card::Step }));
-    let default = default.is_some_and(|row| judge(&Input::Press(row)).is_some());
-    Ok(Some(Judged { card, label: label(&target), read: true, default, aim }))
-}
-
-/// Whole task: refuse a click, drag, key or typed text whose target is not on a listed site. The
-/// target is the located token, the control under each point, or else the focused element; a read
-/// that fails leaves the origin unknown.
-pub(super) async fn site(
-    channel: &mut Channel,
-    tool: &str,
-    args: &Value,
-    sites: &[String],
-    frame: Option<Frame>,
-    by: Instant,
-) -> Result<(), &'static str> {
-    if !matches!(tool, "click" | "double_click" | "right_click" | "drag" | "press_key" | "type_text" | "set_value") {
-        return Ok(());
-    }
-    let token = args["element_token"].is_string();
-    let mut lookup = aim::read(args);
-    lookup["session"] = json!("hyperneo-site");
-    if token {
-        lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
-    }
-    let body = read(channel, lookup, by).await?;
-    let tree = &body["structuredContent"];
-    if body["isError"] == true || !complete(tree) {
-        return Err(SITE);
-    }
-    let rows = tree["elements"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let at = |x: &str, y: &str| {
-        let point = json!({"window_id": args["window_id"], "x": args[x], "y": args[y]});
-        match frame {
-            Some(frame) => under(tree, &point, (frame[4], frame[5])),
-            None => click_target(tree, &point),
-        }
-    };
-    let targets = if token {
-        vec![rows.iter().find(|row| tree["located"].is_u64() && row["walk_order"] == tree["located"])]
-    } else if tool == "drag" {
-        vec![at("from_x", "from_y"), at("to_x", "to_y")]
-    } else if args["x"].is_number() && args["y"].is_number() {
-        vec![at("x", "y")]
-    } else {
-        vec![rows.iter().find(|row| row["focused"] == true)]
-    };
-    let pid = args["pid"].as_i64().and_then(|pid| i32::try_from(pid).ok());
-    let window = args["window_id"].as_u64().and_then(|id| u32::try_from(id).ok());
-    let page = match pid.zip(window).filter(|_| args["action"] == "focus") {
-        Some((pid, window)) => timeout_at(by, tokio::task::spawn_blocking(move || document(pid, window)))
-            .await
-            .ok()
-            .and_then(Result::ok)
-            .flatten(),
-        None => None,
-    };
-    site_allowed(tree, &targets, page.as_deref(), sites, args["action"] == "focus")
-        .then_some(())
-        .ok_or(SITE)
-}
-
-pub(super) struct Grant {
-    pub scope: Value,
-    pub plan: Value,
-    pub until: Instant,
+    let card = judge(&input).or_else(|| hit.and_then(|row| judge(&Input::Press(row))));
+    Ok(Some(Judged { card, label: label(target), read: whole, aim }))
 }
 
 #[cfg(target_os = "macos")]
@@ -719,133 +588,33 @@ fn document(pid: i32, window: u32) -> Option<String> {
     }
 }
 
-impl Grant {
-    async fn matches(
-        &self,
-        tool: &str,
-        args: &Value,
-        tree: &Value,
-        row: &Value,
-        by: Instant,
-    ) -> bool {
-        let step = &self.plan["steps"][0];
-        if step["tool"] != tool
-            || step["page"] != tree["window_title"]
-            || tree["pid"] != args["pid"]
-            || tree["window_id"] != args["window_id"]
-            || row["label"] != step["label"]
-            || ["title", "description"]
-                .iter()
-                .any(|k| row[*k].is_string() && row[*k] != row["label"])
-            || !args["x"].is_null()
-            || !args["y"].is_null()
-            || !args["action"].is_null()
-            || !(args["button"].is_null() || args["button"] == "left")
-            || !(tool == "click"
-                || (tool == "press_key" && args["key"] == "Return" && args["modifiers"].is_null()))
-        {
-            return false;
-        }
-        let (Some(pid), Some(window), Some(site)) = (
-            args["pid"].as_i64().and_then(|p| i32::try_from(p).ok()),
-            args["window_id"]
-                .as_u64()
-                .and_then(|w| u32::try_from(w).ok()),
-            self.plan["site"].as_str(),
-        ) else {
-            return false;
-        };
-        let read = tokio::task::spawn_blocking(move || document(pid, window));
-        let Ok(Ok(Some(document))) = timeout_at(by, read).await else {
-            return false;
-        };
-        url::Url::parse(&document)
-            .is_ok_and(|url| url.scheme() == "https" && url.origin().ascii_serialization() == site)
-            && Instant::now() < self.until
+/// Refuse a press on a named control that is scrolled out of view.
+pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, by: Instant) -> Result<(), &'static str> {
+    let presses = matches!(tool, "click" | "double_click" | "right_click") || activation_key(tool, args).is_some();
+    if !presses || !args["element_token"].is_string() {
+        return Ok(());
     }
-}
-
-pub(super) async fn preflight(
-    channel: &mut Channel,
-    tool: &str,
-    args: &Value,
-    by: Instant,
-    grant: Option<&Grant>,
-) -> Result<bool, &'static str> {
-    let key = activation_key(tool, args);
-    let pointer = matches!(tool, "click" | "double_click" | "right_click");
-    if tool == "type_text"
-        && args["text"]
-            .as_str()
-            .is_some_and(|text| text.contains(LINE_BREAKS))
-    {
-        return Err(CARD);
+    let mut lookup = aim::read(args);
+    if args["session"] == aim::SESSION {
+        lookup["session"] = json!("hyperneo-action-guard");
     }
-
-    let token = args["element_token"].is_string();
-    let mut granted = false;
-    if token && (pointer || key.is_some()) {
-        let mut lookup = aim::read(args);
-        if args["session"] == aim::SESSION {
-            lookup["session"] = json!("hyperneo-action-guard");
-        }
-        lookup["locate"] =
-            json!({"element_token": args["element_token"], "session": args["session"]});
-        lookup["include_screenshot"] = json!(false);
-        let body = read(channel, lookup, by).await?;
-        let current = &body["structuredContent"];
-        let order = current["located"].as_u64().ok_or("target_unverified")?;
-        let element = current["elements"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|row| row["walk_order"].as_u64() == Some(order))
-            .ok_or("target_unverified")?;
-        if !aim::visible(&body, element) {
-            return Err(HIDDEN);
-        }
-        if let Some(grant) = grant {
-            granted = grant.matches(tool, args, current, element, by).await;
-        }
-    }
-
-    Ok(granted)
+    lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
+    lookup["include_screenshot"] = json!(false);
+    let body = read(channel, lookup, by).await?;
+    let current = &body["structuredContent"];
+    let order = current["located"].as_u64().ok_or("target_unverified")?;
+    let element = current["elements"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|row| row["walk_order"].as_u64() == Some(order))
+        .ok_or("target_unverified")?;
+    if aim::visible(&body, element) { Ok(()) } else { Err(HIDDEN) }
 }
 
 #[cfg(test)]
 mod peer_tests {
     use super::*;
-
-    #[test]
-    fn chrome_return_requires_a_native_toolbar_and_a_web_address() {
-        let native = ["AXGroup", "AXToolbar", "AXGroup", "AXWindow"];
-        let url = "https://example.com/path?q=test";
-        let accepts = |parents: &[&str], value: &str| {
-            chrome_address(parents.iter().copied(), || Some(value.to_owned()))
-        };
-        assert!(accepts(&native, url));
-        assert!(accepts(&native, "http://example.com"));
-        for value in [
-            "",
-            "send a message",
-            "javascript:void(0)",
-            "file:///tmp",
-            "https://",
-        ] {
-            assert!(!accepts(&native, value));
-        }
-        for parents in [
-            &["AXToolbar", "AXWebArea", "AXWindow"][..],
-            &["AXToolbar", "AXSheet", "AXWindow"],
-            &["AXToolbar", "AXPopover", "AXWindow"],
-            &["AXGroup", "AXWindow"],
-            &["AXToolbar"],
-        ] {
-            assert!(!chrome_address(parents.iter().copied(), || panic!(
-                "read outside toolbar"
-            )));
-        }
-    }
 
     #[cfg(target_os = "macos")]
     #[test]
@@ -866,25 +635,6 @@ mod peer_tests {
             (&area, "AXDescription", ax::kAXErrorSuccess),
         ] {
             assert!(!nameless(role, attr, error, || true), "{role} {attr} {error}");
-        }
-    }
-
-    #[test]
-    fn only_plain_return_on_the_focused_chrome_field_is_navigation() {
-        let accepts = |bundle: &Value, args: &Value| {
-            chrome_return(bundle, args, activation_key("press_key", args))
-        };
-        let chrome = json!("com.google.Chrome");
-        let args = json!({"key":"Return","window_id":42});
-        assert!(accepts(&chrome, &args));
-        assert!(!accepts(&json!("other.app"), &args));
-        for args in [
-            json!({"key":"Return"}),
-            json!({"key":"Space","window_id":42}),
-            json!({"key":"Return","window_id":42,"modifiers":["cmd"]}),
-            json!({"key":"Return","window_id":42,"element_token":"s00000001:4"}),
-        ] {
-            assert!(!accepts(&chrome, &args));
         }
     }
 }

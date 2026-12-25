@@ -3,7 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { join, resolve } from 'node:path';
 import type { Space } from '../../../packages/shared/src/mod.ts';
-import { buildCustomAgentTaskMessage } from '../../../packages/daemon/src/lib/agents/task-message.ts';
+import { buildCustomAgentTaskMessage } from '../../../packages/space/src/agents/task-message.ts';
 import { makeSessionKindTask } from '../../../packages/daemon/tests/unit/helpers/session-kinds.ts';
 import { MessageHub, WebSocketClientTransport } from '../../../packages/shared/src/mod.ts';
 import type { Result, WorkStarted } from '../../../packages/daemon/src/lib/drivers/types.ts';

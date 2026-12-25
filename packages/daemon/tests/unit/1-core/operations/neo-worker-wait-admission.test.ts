@@ -71,6 +71,15 @@ describe('parseNeoWorkerBlocker', () => {
   test.each([
     [`Work paused.\nBlocked (waiting): ${url}\r\n`, { kind: 'waiting', reason: url, until }],
     ['Blocked (waiting): the other step', null],
+    [
+      'Done for now.\nBlocked (waiting): 30 min: check the queue',
+      { kind: 'waiting', reason: 'check the queue', minutes: 30 },
+    ],
+    [
+      `Blocked (waiting): 5 min: check ${url}`,
+      { kind: 'waiting', reason: `check ${url}`, minutes: 5 },
+    ],
+    ['Blocked (waiting): 30 min', null],
     [`Blocked (waiting): ${url}\nMore text`, null],
     [`> Blocked (waiting): ${url}`, null],
     ['Blocked (environment): Network failed', { kind: 'environment', reason: 'Network failed' }],

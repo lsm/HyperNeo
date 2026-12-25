@@ -36,7 +36,9 @@ import {
 } from '../../../../src/lib/drivers/claude-desktop-adapter';
 import { WorkDeliverySchema, WorkDetailSchema } from '../../../../src/lib/drivers/types';
 import { claudeInboxText } from '../../../../src/lib/drivers/claude-inbox';
+import { CLAUDE_TURN_INPUT } from '../../../../src/lib/drivers/claude-worker-turn';
 import type { SpawnFn } from '../../../../src/lib/runtime-spawn';
+import { turnInput } from '../../../helpers/claude-turn-input';
 
 let workerDataDir: string;
 let previousWorkerRoot: string | undefined;
@@ -132,6 +134,7 @@ describe('claude-desktop adapter against the app session records', () => {
   afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
   let spawned: Array<{ args: string[]; cwd?: string }>;
+  let inputs: string[];
   let liveReads = 0;
   let clock = 0;
   let appUnarchives: string[] = [];
@@ -169,6 +172,7 @@ describe('claude-desktop adapter against the app session records', () => {
     overrides: Partial<ClaudeDesktopAdapterDeps> = {}
   ) {
     spawned = [];
+    inputs = [];
     clock = 0;
     appUnarchives = [];
     appArchives = [];
@@ -211,6 +215,7 @@ describe('claude-desktop adapter against the app session records', () => {
         spawned.push({ args, cwd: options?.cwd });
         onSpawn();
         return {
+          stdin: turnInput((message) => inputs.push(message)),
           stdout: new Response(output.stdout ?? '').body,
           stderr: new Response(output.stderr ?? (exitCode ? 'relay failed' : '')).body,
           exited: Promise.resolve(exitCode),
@@ -1146,6 +1151,20 @@ describe('claude-desktop adapter against the app session records', () => {
     });
   });
 
+  test('status finds a session in any account by its id, and only inside the records folder', async () => {
+    mkdirSync(join(dir, 'acct-z/scope-9'), { recursive: true });
+    const saved = (title: string) => JSON.stringify(record('z9', { cwd: '/focus/zinc', title }));
+    writeFileSync(join(dir, 'acct-z/scope-9/local_z9.json'), saved('zinc'));
+    writeFileSync(join(dir, 'outside.json'), saved('outside'));
+    const driver = adapter();
+    const status = (id: string) => driver.status!({ adapter: 'claude-desktop', id });
+    expect(await status('local_z9')).toMatchObject({ ok: true, value: { title: 'zinc' } });
+    for (const id of ['../../outside', 'local_z9/../../../outside'])
+      expect(await status(id)).toMatchObject({ ok: false, reason: 'not_found' });
+    rmSync(join(dir, 'acct-z/scope-9/local_z9.json'));
+    expect(await status('local_z9')).toMatchObject({ ok: false, reason: 'not_found' });
+  });
+
   test('status times the latest message to the session and its last activity from the transcript', async () => {
     const transcripts = join(dir, 'projects', '-focus-dolmen--claude-worktrees-w1');
     mkdirSync(transcripts, { recursive: true });
@@ -1278,8 +1297,7 @@ describe('claude-desktop adapter against the app session records', () => {
           'cli-b2',
           '--permission-mode',
           mode,
-          '--',
-          'run the audit',
+          ...CLAUDE_TURN_INPUT,
         ],
         cwd: '/focus/ops',
       },
@@ -1295,6 +1313,22 @@ describe('claude-desktop adapter against the app session records', () => {
       },
     };
 
+    test('a claude that cannot be started says why the message was not delivered', async () => {
+      resumeAs('auto');
+      const missing = 'Executable not found in $PATH: "claude"';
+      const result = await adapter([], 0, () => {}, {}, undefined, undefined, undefined, {
+        spawn: () => ({
+          stdout: null,
+          stderr: new Response('').body,
+          exited: Promise.reject(new Error(missing)),
+          exitCode: null,
+          kill: () => {},
+        }),
+      }).send?.(ref, 'run the audit', context);
+      expect(result).toMatchObject({ ok: false, reason: 'not_delivered' });
+      expect(JSON.stringify(result)).toContain(JSON.stringify(missing).slice(1, -1));
+    });
+
     test('an idle user-created session receives no HyperNeo worker instructions', async () => {
       expect(await resumeAs('auto').send?.(ref, 'run the audit', context)).toEqual(delivered);
       expect(spawned).toHaveLength(1);
@@ -1306,6 +1340,7 @@ describe('claude-desktop adapter against the app session records', () => {
     test('runs the message as a CLI turn on the session, in its own mode, and confirms it', async () => {
       expect(await resumeAs('auto').send?.(ref, 'run the audit', context)).toEqual(delivered);
       expect(spawned).toEqual(resumed('auto'));
+      expect(inputs).toEqual(['run the audit']);
     });
 
     describe('keeps the session on its model', () => {
@@ -1340,7 +1375,7 @@ describe('claude-desktop adapter against the app session records', () => {
           async () => startedIdentity
         );
         expect(await driver.send?.(ref, 'run the audit', context)).toMatchObject({ ok: true });
-        const args = spawned[0].args.slice(0, spawned[0].args.indexOf('--'));
+        const { args } = spawned[0];
         const flag = (name: string) =>
           args.includes(name) ? args[args.indexOf(name) + 1] : undefined;
         return { model: flag('--model'), effort: flag('--effort') };

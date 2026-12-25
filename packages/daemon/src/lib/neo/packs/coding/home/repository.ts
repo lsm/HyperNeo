@@ -110,10 +110,8 @@ export class NeoHomeRepository {
           timedOut = true;
           try {
             if (child.pid) process.kill(-child.pid, 'SIGKILL');
-            else child.kill('SIGKILL');
-          } catch {
-            child.kill('SIGKILL');
-          }
+          } catch {}
+          child.kill('SIGKILL');
         })
       : undefined;
     try {

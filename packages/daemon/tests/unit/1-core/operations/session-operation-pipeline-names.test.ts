@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
-import { createSessionOperations } from '../../../../src/lib/session/operations';
+import { createSessionOperations } from '../../../../../space/src/session/operations';
 import { createSpawnSessionCloneOperation } from '../../../../src/lib/session/clone-operations';
 import { createReturnSessionCloneOperation } from '../../../../src/lib/session/clone-return-operation';
 import { createSetSessionParentOperation } from '../../../../src/lib/session/parent-operation';

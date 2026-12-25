@@ -166,8 +166,8 @@ test('watch inventory follows the pack fact', async () => {
 test('a fresh schema can precede migrations without reading a missing source table', () => {
   const fresh = new Database(':memory:');
   try {
-    createTables(fresh);
     runMigrations(fresh, () => {});
+    createTables(fresh);
     createTables(fresh);
     expect(
       fresh.prepare("SELECT name FROM sqlite_master WHERE name='pack_coding_todos'").get()

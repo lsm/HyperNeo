@@ -35,7 +35,7 @@ const root='neo:00000000-0000-4000-8000-000000009502';
 const seed=(id:string)=>app.db.createSession({id,title:'Synthetic blocker report',workspacePath:join(run,'workspace'),createdAt:new Date().toISOString(),lastActiveAt:new Date().toISOString(),status:'active',config:{queryMode:'manual'},metadata:{messageCount:0,totalTokens:0,inputTokens:0,outputTokens:0,totalCost:0,toolCallCount:0}});
 try {
  await seed(root);new NeoRepository(app.db.getDatabase()).reserveBinding({sessionId:root,kind:'neo',projectId:null});
- for(const [kind,message] of [['needs_human','Work paused.\nBlocked (needs_human): Awaiting synthetic approval'],['environment','Work paused.\nBlocked (environment): Synthetic network unavailable'],['ordinary','Blocked (needs_human): Quoted example\nOrdinary final line'], ['invalid-wait', 'Blocked (waiting): the other step'], ['pr-wait', `Work paused.\nBlocked (waiting): ${urls.join(', ')}`]] as const){
+ for(const [kind,message] of [['needs_human','Work paused.\nBlocked (needs_human): Awaiting synthetic approval'],['environment','Work paused.\nBlocked (environment): Synthetic network unavailable'],['ordinary','Blocked (needs_human): Quoted example\nOrdinary final line'], ['invalid-wait', 'Blocked (waiting): the other step'], ['pr-wait', `Work paused.\nBlocked (waiting): ${urls.join(', ')}`], ['timed-wait', 'Work paused.\nBlocked (waiting): 30 min: check the synthetic queue']] as const){
   const worker='synthetic-'+kind, id='todo-'+kind,at=Date.now();await seed(worker);
   const ask=service.todos.openMatter({id:kind,sessionId:root,projectId:null,originMessageId:null,title:kind,request:'Observe blocker',createdAt:at});
   const todo=service.todos.addTodo(id,ask.id,{title:kind,doneWhen:'Synthetic evidence exists',check:{pack:'core',kind:'evidence',params:{path:join(run,'missing-'+kind)}},instruction:'Synthetic assigned work',named:null},at);
@@ -66,6 +66,16 @@ try {
     assert.equal(waiting.blockedBy, 'waiting');
     assert.deepEqual(current?.wait?.until, { pack: 'coding', kind: 'pr_merged', params: { urls } });
   }
+  if (kind === 'timed-wait') {
+    const { entry } = (await rpc('neo.matter.read', { matterId: ask.id })) as { entry: { todos: NeoTodo[] } };
+    assert.equal(entry.todos[0].blockedBy, 'waiting');
+    assert.equal(current?.blockedReason, 'check the synthetic queue');
+    const left = (current?.wait?.reviewAt ?? 0) - Date.now();
+    assert(left > 29 * 60_000 && left <= 30 * 60_000);
+    await service.refreshDriverWork();
+    assert.equal(service.todoSessions.inputs.list(id).length, 1);
+    report.timedWait = entry.todos[0];
+  }
   if (kind === 'needs_human') {
    assert.equal(current?.report, message);
    assert.equal(current?.state, priorQuestion ? 'blocked' : 'doing');
@@ -86,6 +96,12 @@ try {
  let humanQuestion;
  try {
   await service.refreshDriverWork();
+  await service.refreshDriverWork();
+  const timed = service.todoSessions.inputs.list('todo-timed-wait').slice(1);
+  assert.equal(timed.length, 1);
+  assert.match(timed[0].message ?? '', /check the synthetic queue/);
+  assert.equal(service.todos.getTodo('todo-timed-wait')?.wait, undefined);
+  report.timeReleased = { continuations: timed.length, message: timed[0].message };
   const prWait = 'todo-pr-wait';
   const continuation = () => service.todoSessions.inputs.list(prWait).slice(1);
   merged.add(urls[0]);

@@ -5,5 +5,5 @@ export type RelaySettingsResult =
       state: 'signed-out' | 'authorizing' | 'connecting' | 'connected' | 'offline' | 'retrying';
       detail?: string;
     }
-  | { kind: 'authorization'; attempt: string; url: string }
+  | { kind: 'authorization'; url: string }
   | { kind: 'refused'; detail: string };

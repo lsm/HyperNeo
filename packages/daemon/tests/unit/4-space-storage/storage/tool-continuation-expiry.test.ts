@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { ToolContinuationRecoveryRepository } from '../../../../src/storage/repositories/tool-continuation-recovery-repository';
+import { ToolContinuationRecoveryRepository } from '../../../../../space/src/storage/tool-continuation-recovery-repository';
 import { runMigration422 } from '../../../../src/storage/schema/m422-tool-continuation-expiry-indexes';
 
 let db: Database;

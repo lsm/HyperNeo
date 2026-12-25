@@ -3,17 +3,17 @@ import { directTaskWorkspace, readDirectTaskWorktreePath } from './direct-task-w
 import type { Space } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { Database } from '../../../daemon/src/storage/sqlite-compat.ts';
-import { DirectTaskExecutionRepository } from '../../../daemon/src/storage/repositories/direct-task-execution-repository.ts';
+import { DirectTaskExecutionRepository } from '../storage/direct-task-execution-repository.ts';
 import { SessionRepository } from '../../../daemon/src/storage/repositories/session-repository.ts';
-import { SpaceRepository } from '../../../daemon/src/storage/repositories/space-repository.ts';
-import { SpaceTaskRepository } from '../../../daemon/src/storage/repositories/space-task-repository.ts';
+import { SpaceRepository } from '../storage/space-repository.ts';
+import { SpaceTaskRepository } from '../storage/space-task-repository.ts';
 import {
   loadDirectTaskWorkerEvidence,
   requireDirectTaskWorkerIdentity,
   type DirectTaskWorkerEvidence,
   type DirectTaskWorkerIdentity,
   type DirectTaskWorkerLookups,
-} from '../../../daemon/src/lib/tasks/direct-task-worker-identity.ts';
+} from './direct-task-worker-identity.ts';
 
 export interface DirectTaskQueryAdmissionInput {
   sessionId: string;

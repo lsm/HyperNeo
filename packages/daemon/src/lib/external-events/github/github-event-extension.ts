@@ -1,17 +1,7 @@
-import { gitHubWatchPollingWrite } from '../../../storage/repositories/github-watch-polling-write.ts';
-import { gitHubWatchedTableForScope } from '../../../storage/repositories/github-scope.ts';
-import { gitHubWatchedConfigWrite } from '../../../storage/repositories/github-watched-config-write.ts';
-import {
-  gitHubHookCountRead,
-  gitHubWatchedRepoRead,
-} from '../../../storage/repositories/github-watched-repo-read.ts';
+import { gitHubHookCountRead } from '../../../storage/repositories/github-watched-repo-read.ts';
 import { gitHubPollingTimerReads } from '../../../storage/repositories/github-polling-usage-read.ts';
 import { gitHubPollingCapabilityReads } from '../../../storage/repositories/github-polling-usage-read.ts';
-import { gitHubPollingWrites } from '../../../storage/repositories/github-polling-enabled-write.ts';
 import { gatewayFor } from '../../../storage/db-gateway/db-gateway.ts';
-import { gitHubSpaceEnabledWrites } from '../../../storage/repositories/github-space-enabled-write.ts';
-import { gitHubFilterWrites } from '../../../storage/repositories/github-filter-write.ts';
-import { projectGitHubWatchedRepo } from './github-watched-projection.ts';
 import {
   createGitHubPollSource,
   parseRateLimitHeaders,
@@ -22,7 +12,6 @@ import { fetchGitHubViaCli } from '../../github/gh-api-fetch.ts';
 import { GitHubPollSlice } from './github-poll-slice.ts';
 import { runLagPhase } from '../../event-loop-activity.ts';
 import { createHash } from 'node:crypto';
-import type { MessageHub } from '@hyperneo/shared';
 import type { Database as BunDatabase } from '../../../storage/sqlite-compat.ts';
 import type { CredentialStore } from '../../credentials/credential-store.js';
 import { Logger } from '../../logger.ts';
@@ -32,7 +21,6 @@ import type {
   ExternalEvent,
   ExternalEventExtensionContext,
   HttpExternalEventExtension,
-  RpcExternalEventExtension,
   ExternalEventReads,
 } from '../types.ts';
 import { normalizeSessionPrClosure } from './session-pr-closure.ts';
@@ -280,7 +268,7 @@ export interface GitHubHealthSnapshot {
   repositories: GitHubHealthRepoSummary[];
 }
 
-export class GitHubEventExtension implements HttpExternalEventExtension, RpcExternalEventExtension {
+export class GitHubEventExtension implements HttpExternalEventExtension {
   readonly sourceId = 'github';
   readonly routes = [
     {
@@ -299,7 +287,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
   private pollQueue: Promise<unknown> = Promise.resolve();
   private stopped = true;
   private webhookConfigQueues = new Map<string, Promise<void>>();
-  private rateLimitedUntil = 0;
+  rateLimitedUntil = 0;
   private rateLimitedFromRetryAfter = false;
   private lastRateLimitInfo?: GitHubRateLimitInfo;
   private lastRateLimitObservedAt = 0;
@@ -314,11 +302,11 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
   private pollCycleCredentialFingerprint: string | null = null;
   private pollCycleCredentialSource: string | null = null;
   private pollCycleAccessible = false;
-  private readonly credentialStore?: CredentialStore;
+  readonly credentialStore?: CredentialStore;
   private readonly eventStore: ExternalEventReads | null;
 
   constructor(
-    private readonly db: BunDatabase,
+    readonly db: BunDatabase,
     private readonly githubToken = process.env.GH_TOKEN ?? process.env.GITHUB_TOKEN,
     private readonly options: GitHubEventExtensionOptions = {}
   ) {
@@ -355,351 +343,6 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     if (this.selfEchoLoginRefresh) await this.selfEchoLoginRefresh;
   }
 
-  registerRpcHandlers(hub: MessageHub, context: ExternalEventExtensionContext): void {
-    hub.onRequest('space.github.enable', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId: string };
-      if (!params.spaceId) throw new Error('spaceId is required');
-      await gatewayFor(this.db).call(
-        gitHubSpaceEnabledWrites,
-        'persist',
-        params.spaceId,
-        true,
-        Date.now()
-      );
-      const willReenablePollingRows = this.repo
-        .listWatchedRepos(params.spaceId)
-        .some((repo) => repo.pollingEnabled);
-      if (willReenablePollingRows && this.getPollIntervalMs() > 0) {
-        await this.enablePollingCapability(context);
-        this.ensurePollingActive();
-      }
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: params.spaceId,
-        kind: 'space_enabled',
-        tables: [gitHubWatchedTableForScope(params.spaceId)],
-      });
-      return { spaceId: params.spaceId, source: this.sourceId, enabled: true };
-    });
-
-    hub.onRequest('space.github.disable', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId: string };
-      if (!params.spaceId) throw new Error('spaceId is required');
-      await gatewayFor(this.db).call(
-        gitHubSpaceEnabledWrites,
-        'persist',
-        params.spaceId,
-        false,
-        Date.now()
-      );
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: params.spaceId,
-        kind: 'space_disabled',
-        tables: [gitHubWatchedTableForScope(params.spaceId)],
-      });
-      return { spaceId: params.spaceId, source: this.sourceId, enabled: false };
-    });
-
-    hub.onRequest('space.github.watchRepo', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as {
-        spaceId: string;
-        owner: string;
-        repo: string;
-        webhookSecret?: string;
-        webhookEnabled?: boolean;
-        pollingEnabled?: boolean;
-        enabled?: boolean;
-      };
-      if (!params.spaceId || !params.owner || !params.repo) {
-        throw new Error('spaceId, owner and repo are required');
-      }
-      const watchedKey = { spaceId: params.spaceId, owner: params.owner, repo: params.repo };
-      const existingForValidation = await gatewayFor(this.db).run(
-        gitHubWatchedRepoRead,
-        watchedKey
-      );
-      if (params.pollingEnabled && !existingForValidation?.pollingEnabled) {
-        this.assertPollingIntervalEnabled();
-      }
-      const upsertParams = {
-        spaceId: params.spaceId,
-        owner: params.owner,
-        repo: params.repo,
-        webhookSecret: params.webhookSecret,
-        webhookEnabled: params.webhookEnabled,
-        pollingEnabled: params.pollingEnabled,
-        enabled: params.enabled,
-      };
-      const watchedRepo = await this.runExclusiveWebhookConfig(
-        params.owner,
-        params.repo,
-        async (): Promise<GitHubWatchedRepo> => {
-          const existing = await gatewayFor(this.db).run(gitHubWatchedRepoRead, watchedKey);
-          const replacingAutoSecret = Boolean(
-            params.webhookSecret && existing?.webhookAutoRegistered
-          );
-          const disablingAutoWebhook = Boolean(
-            existing?.webhookAutoRegistered &&
-              existing.webhookEnabled &&
-              params.webhookEnabled === false
-          );
-          const manualSecretRotated =
-            existing != null &&
-            Boolean(params.webhookSecret) &&
-            !existing.webhookAutoRegistered &&
-            existing.webhookSecret !== params.webhookSecret;
-          if ((replacingAutoSecret || disablingAutoWebhook) && existing?.webhookRemoteId) {
-            await this.deleteRemoteWebhookIfUnshared(existing);
-          }
-          return gatewayFor(this.db).run(gitHubWatchedConfigWrite, {
-            params: upsertParams,
-            clearRegistration: replacingAutoSecret || disablingAutoWebhook,
-            clearSecret: disablingAutoWebhook,
-            clearDelivery: manualSecretRotated,
-          });
-        }
-      );
-      const config = await gatewayFor(this.db).run(gitHubWatchPollingWrite, {
-        spaceId: watchedRepo.spaceId,
-        pollingEnabled: watchedRepo.pollingEnabled,
-        wasPolling: existingForValidation?.pollingEnabled ?? false,
-      });
-      await context.config.setSpaceConfig(watchedRepo.spaceId, this.sourceId, config);
-      if (watchedRepo.pollingEnabled) {
-        if (this.getPollIntervalMs() > 0) {
-          await this.enablePollingCapability(context);
-          this.ensurePollingActive();
-        }
-      } else {
-        await this.disablePollingCapabilityIfUnused(context);
-        await this.stopIdlePollingOnReader();
-      }
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: watchedRepo.spaceId,
-        kind: 'watched_repo_changed',
-        tables: [gitHubWatchedTableForScope(watchedRepo.spaceId)],
-      });
-      return {
-        watchedRepo: this.sanitizeWatchedRepo(watchedRepo),
-        webhookUrl: '/webhook/github/space',
-      };
-    });
-
-    hub.onRequest('space.github.autoConfigureWebhook', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      await assertWebhookCapabilityEnabled(context, this.sourceId);
-      const params = data as {
-        spaceId?: string;
-        owner?: string;
-        repo?: string;
-      };
-      if (!params.spaceId || !params.owner || !params.repo) {
-        throw new Error('spaceId, owner and repo are required');
-      }
-      const watchedRepo = await this.autoConfigureWebhook({
-        spaceId: params.spaceId,
-        owner: params.owner,
-        repo: params.repo,
-      });
-      await this.persistSpaceConfig(context, watchedRepo.spaceId);
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: watchedRepo.spaceId,
-        kind: 'watched_repo_changed',
-        tables: [gitHubWatchedTableForScope(watchedRepo.spaceId)],
-      });
-      return {
-        watchedRepo: this.sanitizeWatchedRepo(watchedRepo),
-        webhookUrl: watchedRepo.webhookUrl,
-      };
-    });
-
-    hub.onRequest('space.github.checkWebhook', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      await assertWebhookCapabilityEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string; owner?: string; repo?: string };
-      if (!params.spaceId || !params.owner || !params.repo) {
-        throw new Error('spaceId, owner and repo are required');
-      }
-      const watchedRepo = await this.checkWebhook(params.spaceId, params.owner, params.repo);
-      await this.persistSpaceConfig(context, watchedRepo.spaceId);
-      return { watchedRepo: this.sanitizeWatchedRepo(watchedRepo) };
-    });
-
-    hub.onRequest('space.github.listWatchedRepos', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string };
-      if (!params.spaceId) throw new Error('spaceId is required');
-      return {
-        repositories: this.repo
-          .listWatchedRepos(params.spaceId)
-          .map((repo) => this.sanitizeWatchedRepo(repo)),
-      };
-    });
-
-    hub.onRequest('space.github.unwatchRepo', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string; owner?: string; repo?: string };
-      if (!params.spaceId || !params.owner || !params.repo) {
-        throw new Error('spaceId, owner and repo are required');
-      }
-      const { spaceId, owner, repo } = params;
-      const removed = await this.runExclusiveWebhookConfig(owner, repo, async () => {
-        const current = this.repo.getWatchedRepo(spaceId, owner, repo);
-        if (current?.webhookRemoteId && current.webhookAutoRegistered) {
-          await this.deleteRemoteWebhookIfUnshared(current);
-        }
-        return this.repo.removeWatchedRepo(spaceId, owner, repo);
-      });
-      await this.persistSpaceConfig(context, params.spaceId);
-      await this.disablePollingCapabilityIfUnused(context);
-      await this.stopIdlePollingOnReader();
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: params.spaceId,
-        kind: 'watched_repo_removed',
-        tables: [gitHubWatchedTableForScope(params.spaceId)],
-      });
-      return { removed };
-    });
-
-    hub.onRequest('space.github.listConfig', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string };
-      if (!params.spaceId) throw new Error('spaceId is required');
-      return await context.config.getSpaceConfig(params.spaceId, this.sourceId);
-    });
-
-    hub.onRequest('space.github.pollOnce', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const global = await context.config.getGlobalConfig(this.sourceId);
-      if (global.capabilities.polling === false) {
-        throw new Error('GitHub polling capability is disabled');
-      }
-      if (this.getPollIntervalMs() <= 0) {
-        throw new Error('GitHub polling is disabled (interval is 0)');
-      }
-      const params = (data ?? {}) as { spaceId?: string };
-      const count = await this.runExclusivePoll(() =>
-        params.spaceId ? this.pollSpace(params.spaceId) : this.pollEnabledSpaces()
-      );
-      if (Date.now() < this.rateLimitedUntil) {
-        return { count, skipped: 'rate-limited' as const, retryAt: this.rateLimitedUntil };
-      }
-      const polledRepos = this.repo.listPollingRepos(params.spaceId);
-      const errorCount = polledRepos.filter(
-        (r) => r.pollCursor?.lastPollError || r.pollCursor?.lastPartialPollError
-      ).length;
-      return errorCount > 0 ? { count, errors: errorCount } : { count };
-    });
-
-    hub.onRequest('space.github.setToken', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      if (!this.credentialStore) {
-        throw new Error('Credential store is not available for GitHub tokens');
-      }
-      const params = data as { token?: string };
-      const token = params.token?.trim();
-      if (!token) throw new Error('token is required');
-      validateGitHubTokenFormat(token);
-      const fingerprintBefore = credentialFingerprint(await this.resolveToken());
-      await this.credentialStore.set(GITHUB_CREDENTIAL_SERVICE, GITHUB_CREDENTIAL_ACCOUNT, token);
-      if (fingerprintBefore !== credentialFingerprint(token)) {
-        this.resetRateLimitObservation();
-      }
-      log.info('GitHub token updated', { source: 'keychain' });
-      return { success: true };
-    });
-
-    hub.onRequest('space.github.getTokenStatus', async () => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      return await this.resolveTokenStatus(true);
-    });
-
-    hub.onRequest('space.github.health', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string; lightweight?: boolean };
-      if (!params.spaceId) throw new Error('spaceId is required');
-      return await this.buildHealthSnapshot(params.spaceId, {
-        lightweight: params.lightweight === true,
-      });
-    });
-
-    hub.onRequest('space.github.clearToken', async () => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      if (!this.credentialStore) {
-        throw new Error('Credential store is not available for GitHub tokens');
-      }
-      const fingerprintBefore = credentialFingerprint(await this.resolveToken());
-      await this.credentialStore.delete(GITHUB_CREDENTIAL_SERVICE, GITHUB_CREDENTIAL_ACCOUNT);
-      const fingerprintAfter = credentialFingerprint(await this.resolveToken());
-      if (fingerprintBefore !== fingerprintAfter) {
-        this.resetRateLimitObservation();
-      }
-      log.info('GitHub token removed from credential store');
-      return {
-        success: true,
-        autoRegisteredHookCount: await gatewayFor(this.db).run(gitHubHookCountRead, {}),
-      };
-    });
-
-    hub.onRequest('space.github.setPollingEnabled', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string; enabled?: boolean };
-      if (!params.spaceId || typeof params.enabled !== 'boolean') {
-        throw new Error('spaceId and enabled are required');
-      }
-      if (params.enabled) {
-        this.assertPollingIntervalEnabled();
-      }
-      await gatewayFor(this.db).run(gitHubPollingWrites, {
-        spaceId: params.spaceId,
-        enabled: params.enabled,
-      });
-      if (params.enabled) {
-        await this.enablePollingCapability(context);
-        this.ensurePollingActive();
-      } else {
-        await this.disablePollingCapabilityIfUnused(context);
-        await this.stopIdlePollingOnReader();
-      }
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: params.spaceId,
-        kind: 'watched_repo_changed',
-        tables: [gitHubWatchedTableForScope(params.spaceId)],
-      });
-      return { spaceId: params.spaceId, pollingEnabled: params.enabled };
-    });
-
-    hub.onRequest('space.github.setFilterCurrentUser', async (data) => {
-      await assertRpcConfigEnabled(context, this.sourceId);
-      const params = data as { spaceId?: string; enabled?: boolean };
-      if (!params.spaceId || typeof params.enabled !== 'boolean') {
-        throw new Error('spaceId and enabled are required');
-      }
-      await gatewayFor(this.db).call(
-        gitHubFilterWrites,
-        'persist',
-        params.spaceId,
-        params.enabled,
-        Date.now()
-      );
-      context.onSourceConfigChanged({
-        source: this.sourceId,
-        spaceId: params.spaceId,
-        kind: 'watched_repo_changed',
-        tables: [gitHubWatchedTableForScope(params.spaceId)],
-      });
-      return { spaceId: params.spaceId, filterCurrentUser: params.enabled };
-    });
-  }
-
   private async handleWebhook(req: Request): Promise<Response> {
     const signature = req.headers.get('X-Hub-Signature-256');
     const eventType = req.headers.get('X-GitHub-Event');
@@ -713,8 +356,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
         if (!context) return null;
         return {
           getGlobalConfig: () => context.config.getGlobalConfig(this.sourceId),
-          getSpaceConfig: (spaceId: string) =>
-            context.config.getSpaceConfig(spaceId, this.sourceId),
+          isSpaceEnabled: (spaceId: string) => this.repo.isSpaceEnabled(spaceId),
           publishEvent: async (spaceId: string, event) => {
             if (tokenLoginSnapshot === undefined) {
               tokenLoginSnapshot = await this.loginSnapshot();
@@ -843,7 +485,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return await this.pollEnabledSpaces(fetchImpl);
   }
 
-  private async pollEnabledSpaces(
+  async pollEnabledSpaces(
     fetchImpl: typeof fetch = this.options.fetchImpl ?? fetch
   ): Promise<number> {
     return this.withPollingHealth(undefined, () => this.pollEnabledSpacesCore(fetchImpl));
@@ -854,11 +496,8 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
   ): Promise<number> {
     if (!this.context) return 0;
     if (!(await this.isPollingGloballyEnabled())) return 0;
-    const sessionConfig = await this.context.config.getSpaceConfig(
-      SESSION_EVENT_SCOPE,
-      this.sourceId
-    );
-    if (sessionConfig?.enabled !== false) await this.options.replaySessionTerminals?.();
+    if (this.repo.isSpaceEnabled(SESSION_EVENT_SCOPE))
+      await this.options.replaySessionTerminals?.();
     if (Date.now() < this.rateLimitedUntil) {
       log.warn('GitHub polling cycle skipped — rate limited until', {
         resetAt: new Date(this.rateLimitedUntil).toISOString(),
@@ -872,14 +511,13 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     const cycle = crypto.randomUUID();
     for (const [index, repo] of repos.entries()) {
       if (Date.now() < this.rateLimitedUntil) break;
-      const spaceConfig = await this.context.config.getSpaceConfig(repo.spaceId, this.sourceId);
-      if (spaceConfig && !spaceConfig.enabled) continue;
+      if (!this.repo.isSpaceEnabled(repo.spaceId)) continue;
       count += await this.pollWatchedRepo(repo, fetchImpl, repos.length - index, cycle);
     }
     return count;
   }
 
-  private async pollSpace(
+  async pollSpace(
     spaceId: string,
     fetchImpl: typeof fetch = this.options.fetchImpl ?? fetch
   ): Promise<number> {
@@ -899,8 +537,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
       });
       return 0;
     }
-    const spaceConfig = await this.context.config.getSpaceConfig(spaceId, this.sourceId);
-    if (spaceConfig && !spaceConfig.enabled) return 0;
+    if (!this.repo.isSpaceEnabled(spaceId)) return 0;
     if (spaceId === SESSION_EVENT_SCOPE) await this.options.replaySessionTerminals?.();
     let count = 0;
     const repos = this.repo
@@ -938,8 +575,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     const eligible: GitHubWatchedRepo[] = [];
     for (const repo of repos) {
       if (referenced && this.reapUnreferencedSessionRepo(repo, referenced)) continue;
-      const config = await this.context!.config.getSpaceConfig(repo.spaceId, this.sourceId);
-      if (config?.enabled !== false) eligible.push(repo);
+      if (this.repo.isSpaceEnabled(repo.spaceId)) eligible.push(repo);
     }
     try {
       return await poll();
@@ -1038,7 +674,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     this.pollTimer.unref?.();
   }
 
-  private runExclusivePoll<T>(fn: () => Promise<T>): Promise<T> {
+  runExclusivePoll<T>(fn: () => Promise<T>): Promise<T> {
     const run = this.pollQueue.then(fn, fn);
     const tail = run.then(
       () => {},
@@ -1052,11 +688,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return run;
   }
 
-  private runExclusiveWebhookConfig<T>(
-    owner: string,
-    repo: string,
-    fn: () => Promise<T>
-  ): Promise<T> {
+  runExclusiveWebhookConfig<T>(owner: string, repo: string, fn: () => Promise<T>): Promise<T> {
     const key = `${owner.toLowerCase()}/${repo.toLowerCase()}`;
     const prev = this.webhookConfigQueues.get(key) ?? Promise.resolve();
     const run = prev.then(fn, fn);
@@ -1106,7 +738,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return intervalMs;
   }
 
-  private getPollIntervalMs(): number {
+  getPollIntervalMs(): number {
     const configured = this.options.getPollIntervalMs?.() ?? this.options.pollIntervalMs;
     if (configured === undefined || !Number.isFinite(configured)) {
       return DEFAULT_POLL_INTERVAL_MS;
@@ -1116,7 +748,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
 
   private lastResolvedToken: string | undefined;
 
-  private async resolveToken(): Promise<string | undefined> {
+  async resolveToken(): Promise<string | undefined> {
     return (await this.resolveTokenOrFail()).token;
   }
 
@@ -1378,7 +1010,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
       });
   }
 
-  private async resolveTokenStatus(lightweight: boolean): Promise<GitHubTokenStatus> {
+  async resolveTokenStatus(lightweight: boolean): Promise<GitHubTokenStatus> {
     if (lightweight) {
       const cached = this.cachedTokenStatus();
       if (cached) return cached;
@@ -1415,7 +1047,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return token;
   }
 
-  private async buildHealthSnapshot(
+  async buildHealthSnapshot(
     spaceId: string,
     options: { lightweight?: boolean } = {}
   ): Promise<GitHubHealthSnapshot> {
@@ -1693,7 +1325,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return current;
   }
 
-  private enablePollingCapability(context: ExternalEventExtensionContext): Promise<void> {
+  enablePollingCapability(context: ExternalEventExtensionContext): Promise<void> {
     return this.runPollingCapabilityUpdate(async () => {
       const global = await context.config.getGlobalConfig(this.sourceId);
       if (global.capabilities.polling === true) return;
@@ -1704,7 +1336,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     });
   }
 
-  private disablePollingCapabilityIfUnused(context: ExternalEventExtensionContext): Promise<void> {
+  disablePollingCapabilityIfUnused(context: ExternalEventExtensionContext): Promise<void> {
     return this.runPollingCapabilityUpdate(async () => {
       const inUse = await gatewayFor(this.db).run(gitHubPollingCapabilityReads, {
         sessionScope: SESSION_EVENT_SCOPE,
@@ -1719,21 +1351,13 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     });
   }
 
-  private assertPollingIntervalEnabled(): void {
-    if (this.getPollIntervalMs() <= 0) {
-      throw new Error(
-        'GitHub polling is disabled globally. Set GitHub polling interval above 0 in Connections & Services > Advanced to enable polling.'
-      );
-    }
-  }
-
-  private ensurePollingActive(): void {
+  ensurePollingActive(): void {
     if (this.stopped) return;
     if (this.pollTimer || this.getPollIntervalMs() <= 0) return;
     this.scheduleNextPoll();
   }
 
-  private stopIdlePollingOnReader(): Promise<void> {
+  stopIdlePollingOnReader(): Promise<void> {
     return this.runPollingCapabilityUpdate(async () => {
       const timer = this.pollTimer;
       if (!timer || this.options.sessionWatchRepos) return;
@@ -1744,7 +1368,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     });
   }
 
-  private resetRateLimitObservation(): void {
+  resetRateLimitObservation(): void {
     this.lastRateLimitInfo = undefined;
     this.lastRateLimitObservedAt = 0;
     this.rateLimitedUntil = 0;
@@ -1810,10 +1434,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     context: ExternalEventExtensionContext,
     tokenLoginSnapshot?: string
   ): Promise<boolean> {
-    const spaceConfig = await context.config.getSpaceConfig(spaceId, this.sourceId);
-    const filterCurrentUser =
-      (spaceConfig?.settings as { filterCurrentUser?: boolean } | undefined)?.filterCurrentUser !==
-      false;
+    const filterCurrentUser = this.repo.getFilterCurrentUser(spaceId);
     const tokenStatus = this.cachedTokenStatus();
     if (filterCurrentUser && !tokenStatus) this.triggerSelfEchoLoginRefresh();
     const tokenLogin = tokenLoginSnapshot ?? this.knownTokenLogin();
@@ -1837,33 +1458,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return true;
   }
 
-  private async persistSpaceConfig(
-    context: ExternalEventExtensionContext,
-    spaceId: string
-  ): Promise<void> {
-    const repos = this.repo.listWatchedRepos(spaceId);
-    await context.config.setSpaceConfig(spaceId, this.sourceId, {
-      spaceId,
-      source: this.sourceId,
-      enabled: this.repo.isSpaceEnabled(spaceId),
-      settings: {
-        pollingIntent: this.repo.getPollingIntent(spaceId),
-        filterCurrentUser: this.repo.getFilterCurrentUser(spaceId),
-        watchedRepos: repos.map(projectGitHubWatchedRepo),
-      },
-    });
-  }
-
-  private sanitizeWatchedRepo(repo: GitHubWatchedRepo): Omit<GitHubWatchedRepo, 'webhookSecret'> & {
-    webhookSecret: 'configured' | null;
-  } {
-    return {
-      ...repo,
-      webhookSecret: repo.webhookSecret ? 'configured' : null,
-    };
-  }
-
-  private async autoConfigureWebhook(params: {
+  async autoConfigureWebhook(params: {
     spaceId: string;
     owner: string;
     repo: string;
@@ -1937,11 +1532,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     );
   }
 
-  private async checkWebhook(
-    spaceId: string,
-    owner: string,
-    repo: string
-  ): Promise<GitHubWatchedRepo> {
+  async checkWebhook(spaceId: string, owner: string, repo: string): Promise<GitHubWatchedRepo> {
     if (!(await this.resolveToken())) {
       throw new Error('GITHUB_TOKEN is required to check GitHub webhooks');
     }
@@ -2222,7 +1813,7 @@ export class GitHubEventExtension implements HttpExternalEventExtension, RpcExte
     return (await response.json()) as GitHubHookResponse;
   }
 
-  private async deleteRemoteWebhookIfUnshared(watched: GitHubWatchedRepo): Promise<void> {
+  async deleteRemoteWebhookIfUnshared(watched: GitHubWatchedRepo): Promise<void> {
     if (!watched.webhookRemoteId) return;
     if (
       this.repo.countAutoRegisteredHookRefs(watched.owner, watched.repo, watched.webhookRemoteId) >
@@ -3498,43 +3089,10 @@ function isOnlyMissingEvents(watched: GitHubWatchedRepo, hook: GitHubHookRespons
   return missingRequiredEvents(hook).length > 0;
 }
 
-async function assertRpcConfigEnabled(
-  context: ExternalEventExtensionContext,
-  sourceId: string
-): Promise<void> {
-  const global = await context.config.getGlobalConfig(sourceId);
-  if (!global.globallyEnabled || !global.capabilities.rpcConfig) {
-    throw new Error('GitHub RPC configuration capability is disabled');
-  }
-}
-
-async function assertWebhookCapabilityEnabled(
-  context: ExternalEventExtensionContext,
-  sourceId: string
-): Promise<void> {
-  const global = await context.config.getGlobalConfig(sourceId);
-  if (!global.globallyEnabled || global.capabilities.webhooks === false) {
-    throw new Error('GitHub webhook capability is disabled');
-  }
-}
-
 function generateWebhookSecret(): string {
   const bytes = new Uint8Array(32);
   crypto.getRandomValues(bytes);
   return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
-}
-
-const GITHUB_TOKEN_PREFIXES = ['ghp_', 'github_pat_', 'gho_'] as const;
-const GITHUB_TOKEN_MIN_LENGTH = 16;
-
-function validateGitHubTokenFormat(token: string): void {
-  if (token.length < GITHUB_TOKEN_MIN_LENGTH) {
-    throw new Error(`GitHub token is too short (minimum ${GITHUB_TOKEN_MIN_LENGTH} characters)`);
-  }
-  const matchesPrefix = GITHUB_TOKEN_PREFIXES.some((prefix) => token.startsWith(prefix));
-  if (!matchesPrefix) {
-    throw new Error(`GitHub token must start with one of: ${GITHUB_TOKEN_PREFIXES.join(', ')}`);
-  }
 }
 
 export function statusCommitSha(root: Record<string, unknown>): string {
@@ -3547,7 +3105,7 @@ export function statusCommitSha(root: Record<string, unknown>): string {
   return '';
 }
 
-function credentialFingerprint(token: string | null | undefined): string {
+export function credentialFingerprint(token: string | null | undefined): string {
   if (!token) return 'none';
   return `sha256:${createHash('sha256').update(token).digest('hex').slice(0, 16)}`;
 }

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, test } from 'bun:test';
 import type { Session, SpaceLongHorizonAgent } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { SpaceRepository } from '../../../../src/storage/repositories/space-repository';
-import { SpaceAgentRepository } from '../../../../src/storage/repositories/space-agent-repository';
-import { SpaceAgentReminderRepository } from '../../../../src/storage/repositories/space-agent-reminder-repository';
-import { SpaceLongHorizonAgentRepository } from '../../../../src/storage/repositories/space-long-horizon-agent-repository';
+import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
+import { SpaceAgentRepository } from '../../../../../space/src/storage/space-agent-repository';
+import { SpaceAgentReminderRepository } from '../../../../../space/src/storage/space-agent-reminder-repository';
+import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { createAgentOperations } from '../../../../../space/src/agents/operations';
 import {
   createOperationRegistry,
@@ -13,11 +13,11 @@ import {
   type OperationCallerRole,
 } from '../../../../src/lib/operations/registry';
 import { invokeOperation } from '../../../../src/lib/operations/invoke';
-import { resolveSessionCallerScope } from '../../../../src/lib/session-resolution/space-caller-scope';
+import { resolveSessionCallerScope } from '../../../../../space/src/session-resolution/space-caller-scope';
 import {
   claimReminderDelivery,
   reminderOccurrenceIsClaimed,
-} from '../../../../src/lib/agents/reminder-delivery-registry';
+} from '../../../../../space/src/agents/reminder-delivery-registry';
 import { longTermAgentSessionId } from '../../helpers/legacy-agent-session-id';
 
 let db: Database;
