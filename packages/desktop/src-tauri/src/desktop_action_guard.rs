@@ -636,16 +636,34 @@ fn tokens<'a>(args: &'a Value, found: &mut Vec<&'a Value>) {
     }
 }
 
-/// Refuse an input when any element it names is a secure field or is not in the window.
-pub(super) async fn no_secure_field(channel: &mut Channel, args: &Value, by: Instant) -> Result<(), &'static str> {
+fn secure(element: &Value) -> bool {
+    ["role", "subrole"].iter().any(|key| element[*key] == "AXSecureTextField")
+}
+
+/// Refuse an input when any element it names is a secure field or is not in the window. Text that
+/// names none goes to the focused control, which a read must show is not one.
+pub(super) async fn no_secure_field(channel: &mut Channel, tool: &str, args: &Value, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
         return Err("target_unverified");
     }
+    if tool == "type_text" && found.is_empty() {
+        let mut lookup = aim::read(args);
+        lookup["session"] = json!("hyperneo-action-guard");
+        lookup["include_screenshot"] = json!(false);
+        let body = read(channel, lookup, by).await?;
+        let tree = &body["structuredContent"];
+        let focused = tree["elements"].as_array().into_iter().flatten().find(|row| row["focused"] == true);
+        return match focused {
+            Some(element) if secure(element) => Err("secure_field"),
+            None if !complete(tree) => Err("target_unverified"),
+            _ => Ok(()),
+        };
+    }
     for token in found {
         let (_, element) = located(channel, args, token, by).await?;
-        if ["role", "subrole"].iter().any(|key| element[*key] == "AXSecureTextField") {
+        if secure(&element) {
             return Err("secure_field");
         }
     }

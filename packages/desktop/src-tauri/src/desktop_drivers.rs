@@ -1360,8 +1360,8 @@ impl Drivers {
                     }
                     if let Some(args) = arguments.as_ref() {
                         let by = deadline.min(Instant::now() + limit);
-                        let checked = if tool == "set_value" || self.listed(tool) {
-                            action_guard::no_secure_field(&mut active.channel, args, by).await
+                        let checked = if matches!(tool, "set_value" | "type_text") || self.listed(tool) {
+                            action_guard::no_secure_field(&mut active.channel, tool, args, by).await
                         } else if request.approved_card.is_none() {
                             action_guard::in_view(&mut active.channel, tool, args, by).await
                         } else {
@@ -1518,6 +1518,9 @@ impl Drivers {
                                         arguments["ui_tree_revision"] = given["ui_tree_revision"].clone();
                                     }
                                     action_guard::revision(&mut active.channel, &active.views, &rows, arguments, approval.as_ref(), request.card_compare, facts, by).await?;
+                                }
+                                if tool == "type_text" {
+                                    action_guard::no_secure_field(&mut active.channel, tool, arguments, by).await?;
                                 }
                                 if request.approved_card.is_none() {
                                     action_guard::in_view(&mut active.channel, tool, arguments, by).await?;

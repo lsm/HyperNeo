@@ -211,7 +211,7 @@ For clicks over overlapping controls, follow [Desktop click over overlapping con
 
 For a click by coordinates in a plain text view, check [the text area click](journeys/desktop-text-area-click.md).
 
-For a value set beside a password field, check [the password field](journeys/desktop-password-value.md).
+For a value set or typed beside a password field, check [the password field](journeys/desktop-password-value.md).
 
 For a click on a control scrolled out of view, follow [Desktop click on a target out of view](journeys/desktop-target-visible.md).
 
