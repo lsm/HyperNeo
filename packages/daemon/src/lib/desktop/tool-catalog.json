@@ -96,8 +96,18 @@
   },
   {
     "name": "open_tab",
-    "description": "Open a managed Chrome window. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
-    "inputSchema": { "type": "object", "properties": {}, "additionalProperties": false }
+    "description": "Open a managed Chrome window, at url if given. Returns pid and window_id. Only its first tab is cleaned up. automation_not_allowed means the human declined.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string",
+          "pattern": "^https?://[^\\s]+$",
+          "description": "A web address, such as a search page with the query in it."
+        }
+      },
+      "additionalProperties": false
+    }
   },
   {
     "name": "click",

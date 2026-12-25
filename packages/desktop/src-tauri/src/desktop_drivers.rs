@@ -754,8 +754,15 @@ impl Drivers {
         };
         let mut request = request;
         let mut chrome = None;
+        let mut page = None;
         if request.action == "dispatch" && request.tool.as_deref() == Some("open_tab") {
+            page = request
+                .arguments
+                .as_ref()
+                .and_then(|args| args.get("url").cloned());
+            let web = |url: &Value| url.as_str().is_some_and(tabs::web_address);
             let reason = match tabs::chrome_pids()[..] {
+                _ if !page.as_ref().is_none_or(web) => Some("invalid_url"),
                 [pid] => {
                     chrome = Some(pid);
                     request.arguments = Some(json!({"pid": pid}));
@@ -1454,7 +1461,7 @@ impl Drivers {
                     let mut outcome = if raises {
                         Ok(Ok(aim::raises()))
                     } else if let Some(pid) = chrome {
-                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"])))
+                        Ok(Ok(self.open_tab(&directory, &request, pid, &observed["instance"], page.as_ref().and_then(Value::as_str))))
                     } else {
                         timeout_at(
                             reply_by.min(Instant::now() + limit),
@@ -1733,10 +1740,10 @@ impl Drivers {
     }
 
     /// Opens a named Chrome window by Apple Event and records its tab for closeEnded.
-    fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value) -> Value {
+    fn open_tab(&self, directory: &Path, request: &Request, pid: i32, instance: &Value, url: Option<&str>) -> Value {
         let todo = request.todo.as_deref().unwrap_or_default();
         let token = tabs::token();
-        let event = tabs::open(pid, &token);
+        let event = tabs::open(pid, &token, url);
         let Some(mut record) = tabs::opened(todo, pid, &token, &event) else {
             let code = if event == tabs::Event::Denied {
                 "automation_not_allowed"
@@ -1775,9 +1782,13 @@ impl Drivers {
             return failed("window_busy");
         }
         let window = target.window;
+        let next = match url {
+            Some(url) => format!("It was sent to {url}. Read it with get_window_state; if the page is not there, type the address."),
+            None => "Read it with get_window_state, then type the address.".into(),
+        };
         json!({"structuredContent": {"pid": pid, "window_id": window, "name": token},
             "content": [{"type": "text", "text": format!(
-                "Opened a Chrome window named {token}: pid {pid}, window_id {window}. Read it with get_window_state, then type the address.")}]})
+                "Opened a Chrome window named {token}: pid {pid}, window_id {window}. {next}")}]})
     }
 
     /// Records the todos the daemon ended and stops their calls; a todo listed live is no longer ended.
