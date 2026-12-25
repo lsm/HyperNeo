@@ -295,8 +295,8 @@ export function createNeoAttentionRound(deps: {
         now: number
       ) => {
         for (const { entry, cardId } of stuck.raise)
-          if (!(await deps.turns.raise(entry, cardId))) deps.turns.escalate(entry, now);
-        for (const entry of stuck.open) deps.turns.escalate(entry, now);
+          if (!(await deps.turns.raise(entry, cardId))) await deps.turns.escalate(entry, now);
+        for (const entry of stuck.open) await deps.turns.escalate(entry, now);
         if (!legacyOnly) wakeAtDeadline(plan.rerun ? undefined : plan.nextWakeAt);
         if (!plan.message && !plan.clone && !plan.consume.length && !inactive.length) {
           if (!legacyOnly) waiting = new Map(plan.waiting);
