@@ -21,11 +21,17 @@ export const DESKTOP_MCP_SERVER_NAME = 'desktop';
 export const DESKTOP_OPERATION_TOOLS = {
   blue_pill: 'context.self.handoff',
 } as const;
-export const DESKTOP_WORKER_TOOLS = [
+export const DESKTOP_SESSION_TOOLS = [
   'report',
   'ask_permission',
   ...Object.keys(DESKTOP_OPERATION_TOOLS),
+];
+export const DESKTOP_BUILT_IN_TOOLS = [
+  ...DESKTOP_SESSION_TOOLS,
   ...catalog.map(({ name }) => name),
-].map((name) => `mcp__${DESKTOP_MCP_SERVER_NAME}__${name}`);
+];
+export const DESKTOP_WORKER_TOOLS = DESKTOP_BUILT_IN_TOOLS.map(
+  (name) => `mcp__${DESKTOP_MCP_SERVER_NAME}__${name}`
+);
 
 export const DESKTOP_WORKER_PROMPT = NEO_PACK_COMPUTER_USE_WORKER;

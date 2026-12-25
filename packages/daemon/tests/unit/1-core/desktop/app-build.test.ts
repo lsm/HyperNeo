@@ -77,6 +77,34 @@ test('readDesktopAppBuild reads the tools the bundled driver adds', async () => 
   expect((await readDesktopAppBuild(root))?.driverTools).toEqual(driverTools);
 });
 
+test('readDesktopAppBuild drops driver tools it cannot offer and keeps the rest of the build', async () => {
+  const tool = (name: string, inputSchema: unknown = { type: 'object', properties: {} }) => ({
+    name,
+    description: 'Adds.',
+    inputSchema,
+  });
+  const driverTools = [
+    tool('listed_input'),
+    tool('listed_input'),
+    tool('click'),
+    tool('report'),
+    tool('blue_pill'),
+    tool('Bad Name'),
+    tool('no_object', { type: 'string' }),
+    tool('bad_schema', { type: 'object', properties: { a: { $ref: '#/missing' } } }),
+    null,
+  ];
+  const result = { version: '0.79.0', commit: DAEMON, features: ['endTodos'] };
+  await app({ ok: true, result: { ...result, driverTools } });
+  expect(await readDesktopAppBuild(root)).toEqual({ ...result, driverTools: [driverTools[0]] });
+});
+
+test('readDesktopAppBuild ignores a driver tool list that is not a list', async () => {
+  const result = { version: '0.79.0', commit: DAEMON, features: ['endTodos'] };
+  await app({ ok: true, result: { ...result, driverTools: {} } });
+  expect(await readDesktopAppBuild(root)).toMatchObject(result);
+});
+
 test('readDesktopAppBuild reads no features from an app that lists none', async () => {
   await app({ ok: true, result: { version: '0.67.0', commit: OLDER } });
   expect((await readDesktopAppBuild(root))?.features).toEqual([]);
