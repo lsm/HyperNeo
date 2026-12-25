@@ -426,7 +426,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       turn('apps-unknown')
     );
     expect(unknown).toMatchObject({ ok: false, reason: expect.stringContaining('app_not_found') });
-    expect(store.getMatter(matter.id)?.desktopApps).toEqual([chrome]);
+    expect(store.getMatter(matter.id)?.desktopApps).toEqual([{ ...chrome, inputs: 'task' }]);
   });
 
   test('a proposal records its sites on the browser entry and the card lists them', async () => {
@@ -463,8 +463,9 @@ describe('neo.matter.propose and neo.matter.settle', () => {
         name: 'Google Chrome',
         seen: 'all',
         sites: ['https://shop.example', 'https://pay.example'],
+        inputs: 'task',
       },
-      { bundleId: 'com.apple.mail', name: 'Mail', seen: 'all' },
+      { bundleId: 'com.apple.mail', name: 'Mail', seen: 'all', inputs: 'task' },
     ]);
     const { sourcePlan, title, request, desktopSites } = input;
     expect(
@@ -491,7 +492,7 @@ describe('neo.matter.propose and neo.matter.settle', () => {
     )!;
     const answer = (input: object) =>
       op.execute(op.inputSchema.parse(input), { source: 'rpc', principal: 'local' });
-    const open = async (title: string, desktopInputs?: 'task' | 'step') => {
+    const open = async (title: string) => {
       const proposal = await call<ProposalReceipt>(
         'neo.matter.propose',
         {
@@ -505,15 +506,13 @@ describe('neo.matter.propose and neo.matter.settle', () => {
       );
       if (!proposal.ok) throw new Error(proposal.reason);
       const { questionId } = proposal.proposal;
-      expect(await answer({ questionId, answer: 'yes', desktopInputs })).toMatchObject({
+      expect(await answer({ questionId, answer: 'yes' })).toMatchObject({
         ok: true,
       });
       const matterId = store.matterProposals.getMatterProposal(questionId)!.matterId!;
       return store.getMatter(matterId)!.desktopApps!.map((app) => app.inputs);
     };
-    expect(await open('Order paper', 'task')).toEqual(['task', 'task']);
-    expect(await open('Order ink', 'step')).toEqual([undefined, undefined]);
-    expect(await open('Order pens')).toEqual([undefined, undefined]);
+    expect(await open('Order paper')).toEqual(['task', 'task']);
   });
 
   test('a proposal refuses sites without a browser or that are not HTTPS origins', async () => {

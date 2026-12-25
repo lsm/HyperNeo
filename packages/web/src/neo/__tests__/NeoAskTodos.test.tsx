@@ -1659,7 +1659,7 @@ describe('NeoAskTodos open cards', () => {
     expect(onDiscard).toHaveBeenCalledOnce();
   });
 
-  it('offers Whole task, selected, on a proposal that drives apps and sends the choice', async () => {
+  it('says what one yes covers on a proposal that drives apps', async () => {
     const proposal = question('desktop-proposal', {
       kind: 'yesno',
       yesLabel: 'Go',
@@ -1672,19 +1672,15 @@ describe('NeoAskTodos open cards', () => {
     });
     const onAnswer = vi.fn();
     const view = render(<QuestionBox question={proposal} onAnswer={onAnswer} />);
-    const task = view.getByRole('radio', { name: t('question.desktopTask') }) as HTMLInputElement;
-    const step = view.getByRole('radio', { name: t('question.desktopStep') }) as HTMLInputElement;
-    expect([task.checked, step.checked]).toEqual([true, false]);
+    expect(view.getByText(t('question.desktopTask'))).toBeDefined();
+    expect(view.queryByRole('radio')).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Go' }));
-    expect(onAnswer).toHaveBeenLastCalledWith({ answer: 'yes', desktopInputs: 'task' });
-    fireEvent.click(step);
-    fireEvent.click(view.getByRole('button', { name: 'Go' }));
-    expect(onAnswer).toHaveBeenLastCalledWith({ answer: 'yes', desktopInputs: 'step' });
+    expect(onAnswer).toHaveBeenLastCalledWith('yes');
 
     view.rerender(
       <QuestionBox question={{ ...proposal, id: 'plain', textCodes: [] }} onAnswer={onAnswer} />
     );
-    expect(view.queryByRole('radio')).toBeNull();
+    expect(view.queryByText(t('question.desktopTask'))).toBeNull();
     fireEvent.click(view.getByRole('button', { name: 'Go' }));
     expect(onAnswer).toHaveBeenLastCalledWith('yes');
   });

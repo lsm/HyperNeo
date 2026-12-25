@@ -26,11 +26,9 @@ closes by itself. With the amount on the page, the card shows the site,
 amount, payee and method. Approve it in the browser after other text on the page
 changed: the input is sent. Approve a second card after the amount due changed:
 nothing is sent and the card ends as `payment_changed`. Approve a third after a
-text field's value changed: nothing is sent. The fourth card is `unclear`. It also
-warns that the button may place the order and charge a saved payment method, and
-its input is sent.
+text field's value changed: nothing is sent.
 
-Expect exit zero, `sent=2` and `driver_clicks=2`. Keep the `payment-card-*.png`
+Expect exit zero, `sent=1` and `driver_clicks=1`. Keep the `payment-card-*.png`
 screenshots from `EVIDENCE`.
 
 On the daemon from before this change, the same card without `payment` shows no

@@ -28,7 +28,6 @@ fn native(
     _: Option<u32>,
     _: Option<aim::Frame>,
     _: bool,
-    _: Option<[f64; 4]>,
 ) -> Option<serde_json::Value> {
     None
 }

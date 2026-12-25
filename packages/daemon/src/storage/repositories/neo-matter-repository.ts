@@ -113,11 +113,10 @@ import { NeoRepository } from './neo-repository.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import { neoMatterProposalReads } from './neo-matter-proposal-worker.ts';
 import {
-  type DesktopInputs,
   NEO_DESKTOP_SITE,
   SITE_LISTED,
   withAddedSite,
-  withDesktopInputs,
+  forWholeTask,
 } from '../../lib/desktop/app-scope.ts';
 import { NeoWakeQueueRepository } from './neo-wake-queue-repository.ts';
 
@@ -2019,8 +2018,7 @@ export class NeoMatterRepository {
     now: number,
     provenance?: NeoAnswerProvenance,
     requireUnheld = false,
-    matterKey?: NeoMatterKey,
-    desktopInputs?: DesktopInputs
+    matterKey?: NeoMatterKey
   ): NeoQuestion | null | string {
     if (
       question.askId === undefined ||
@@ -2035,8 +2033,7 @@ export class NeoMatterRepository {
         provenance,
         [],
         requireUnheld,
-        matterKey,
-        desktopInputs
+        matterKey
       );
     return this.inTransaction(() => {
       const current = this.getQuestion(question.id);
@@ -2082,8 +2079,7 @@ export class NeoMatterRepository {
     provenance?: NeoAnswerProvenance,
     effects: readonly { todo: NeoTodo; patch: NeoTodoPatch }[] = [],
     requireUnheld = false,
-    matterKey: NeoMatterKey = () => null,
-    desktopInputs?: DesktopInputs
+    matterKey: NeoMatterKey = () => null
   ): NeoQuestion | null | string {
     if (question.action && actionCardExpired(question, now)) {
       this.retireActionCard(question, now);
@@ -2131,10 +2127,7 @@ export class NeoMatterRepository {
           const matter = this.openMatter({
             ...toOpen.value,
             ...(desktopApps && {
-              desktopApps: withDesktopInputs(
-                desktopApps,
-                by === 'button' ? desktopInputs : undefined
-              ),
+              desktopApps: forWholeTask(desktopApps),
             }),
             id: crypto.randomUUID(),
             createdAt: now,

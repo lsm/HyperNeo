@@ -92,15 +92,8 @@ export function withDesktopSites(
   };
 }
 
-export const DesktopInputsSchema = z.enum(['task', 'step']);
-
-export type DesktopInputs = z.infer<typeof DesktopInputsSchema>;
-
-export const withDesktopInputs = (
-  apps: readonly NeoDesktopApp[],
-  inputs: DesktopInputs | undefined
-): NeoDesktopApp[] =>
-  inputs === 'task' ? apps.map((app) => ({ ...app, inputs: 'task' })) : [...apps];
+export const forWholeTask = (apps: readonly NeoDesktopApp[]): NeoDesktopApp[] =>
+  apps.map((app) => ({ ...app, inputs: 'task' }));
 
 export function desktopTaskGrant(
   apps: readonly NeoDesktopApp[]

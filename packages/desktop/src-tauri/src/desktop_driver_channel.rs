@@ -41,8 +41,6 @@ pub(super) struct Channel {
     next: u64,
     pub(super) pid: u32,
     pub(super) sent: bool,
-    /// Set when a window read showed a payment method; the dispatch that made the read takes it.
-    pub(super) payment_shown: bool,
 }
 
 impl Channel {
@@ -120,7 +118,6 @@ impl Channel {
             generation,
             next: 0,
             sent: false,
-            payment_shown: false,
             pid,
         };
         let initialization = serde_json::to_value(WorkerInitialization {
@@ -165,12 +162,7 @@ impl Channel {
     }
 
     pub(super) async fn call(&mut self, name: &str, arguments: Option<Value>) -> Result<Value> {
-        let result = self.send("call", Some(name.to_owned()), arguments).await;
-        if let (Ok(body), "get_window_state") = (&result, name) {
-            self.payment_shown |=
-                super::commitment::payment_method_shown(&body["structuredContent"]);
-        }
-        result
+        self.send("call", Some(name.to_owned()), arguments).await
     }
 
     async fn send(
