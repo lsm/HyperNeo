@@ -440,10 +440,13 @@ describe('approvalSnapshot', () => {
     });
   });
 
-  test('finds the target by role and label and refuses two matches', () => {
+  test('finds a moved target by role and label, and beside a second one by its text', () => {
     const stored = card()!;
     expect(read(booking({ x: 320 }), stored).value?.token).toBe('s00000006:5');
-    expect(read(booking({ twin: true }), stored)).toEqual({ reason: 'target_unverified' });
+    expect(read(booking({ twin: true }), stored).value?.token).toBe('s00000006:5');
+    expect(read(booking({ twin: true, when: 'Wed 4 Feb, 09:00' }), stored)).toEqual({
+      reason: 'target_unverified',
+    });
   });
 });
 
@@ -490,5 +493,88 @@ describe('sameActionCard', () => {
   test('closes a card recorded before the view existed', () => {
     const { view: _view, ...stored } = card()!;
     expect(sameActionCard('step', stored, card()!)).toBe(false);
+  });
+});
+
+const garage = ({
+  clock = 'Session ends in 09:59',
+  revision = 6,
+  plates = ['ABC 1001', 'ABC 1002', 'ABC 1003'],
+  path = '/vehicles',
+} = {}) => {
+  const rows: Record<string, unknown>[] = [];
+  const add = (role: string, depth: number, more: object = {}) =>
+    rows.push({ role, depth, walk_order: rows.length, scroll_path: [], ...more });
+  const remove = (depth: number, index: number) =>
+    add('AXButton', depth, {
+      label: 'DELETE',
+      element_token: `s${revision}:${rows.length}`,
+      web_origin: site,
+      web_path: path,
+      frame: { x: 900, y: 300 + index * 50, w: 64, h: 35 },
+    });
+  add('AXStaticText', 1, { value: clock });
+  add('AXTable', 1);
+  plates.forEach((plate, index) => {
+    add('AXRow', 2);
+    add('AXCell', 3);
+    add('AXStaticText', 4, { value: plate });
+    add('AXCell', 3);
+    remove(4, index);
+  });
+  add('AXColumn', 2);
+  plates.forEach((_plate, index) => {
+    add('AXCell', 3);
+    remove(4, index);
+  });
+  return {
+    pid: 42,
+    window_id: 7,
+    window_title: 'Vehicles',
+    window_bounds: { x: 0, y: 0 },
+    screenshot_scale: 2,
+    ui_tree_revision: revision,
+    located: 6,
+    elements: rows.filter((row) => row.element_token),
+    observations: rows.filter((row) => !row.element_token),
+  };
+};
+
+describe('approvalSnapshot', () => {
+  test('follows one of several identical buttons by the row it sits in', () => {
+    const stored = card(garage())!;
+    expect(stored.view?.section).toEqual(['ABC 1001']);
+    for (let second = 1; second < 6; second++) {
+      const page = garage({ clock: `Session ends in 09:5${9 - second}`, revision: 6 + second });
+      const fresh = read(page, stored).value;
+      expect(fresh).toMatchObject({ token: `s${6 + second}:6`, revision: 6 + second });
+      expect(sameActionCard('delete', stored, fresh!.snapshot)).toBe(true);
+    }
+    const moved = garage({ plates: ['ABC 1000', 'ABC 1001', 'ABC 1002'] });
+    expect(read(moved, stored).value?.token).toBe('s6:11');
+  });
+
+  test('takes a button listed under both its row and its column as one', () => {
+    const stored = card(garage({ plates: ['ABC 1001'] }))!;
+    const fresh = garage({ plates: ['ABC 1001'], clock: 'Session ends in 09:58', revision: 7 });
+    expect(read(fresh, stored).value?.token).toBe('s7:6');
+  });
+
+  test('loses the button when its row or its page is gone', () => {
+    const stored = card(garage())!;
+    expect(read(garage({ plates: ['ABC 1002', 'ABC 1003'] }), stored)).toEqual({
+      reason: 'target_unverified',
+    });
+    const elsewhere = read(garage({ path: '/tags' }), stored).value!;
+    expect(sameActionCard('delete', stored, elsewhere.snapshot)).toBe(false);
+  });
+
+  test('tells rows with the same text apart only while the page text stands still', () => {
+    const plates = ['ABC 1001', 'ABC 1001', 'ABC 1003'];
+    const stored = card(garage({ plates }))!;
+    expect(read(garage({ plates, revision: 9 }), stored).value?.token).toBe('s9:6');
+    expect(read(garage({ plates: ['ABC 1001', 'ABC 1001'] }), stored)).toEqual({
+      reason: 'target_unverified',
+    });
   });
 });

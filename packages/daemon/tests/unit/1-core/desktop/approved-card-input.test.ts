@@ -1,4 +1,4 @@
-import type { NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
+import type { NeoQuestion, NeoQuestionAction } from '@hyperneo/shared/types/neo-ask';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 
 const host = vi.hoisted(() => ({
@@ -28,6 +28,7 @@ vi.mock('../../../../src/lib/desktop/app-build.ts', () => ({
 
 const { approvalSnapshot } = await import('../../../../src/lib/desktop/approval-snapshot.ts');
 const { prepareWorkerAction } = await import('../../../../src/lib/desktop/worker-action.ts');
+const { checkActionCard } = await import('../../../../src/lib/neo/action-card-check.ts');
 
 const app = 'com.google.Chrome';
 const origin = 'https://clinic.example';
@@ -148,5 +149,82 @@ describe('prepareWorkerAction', () => {
   ] as const)('sends no %s input when %o changed', async (kind, change) => {
     expect(await approve(kind, change)).toBe('context_changed');
     expect(host.calls.some((request) => request.tool === 'click')).toBe(false);
+  });
+});
+
+const vehicles = (second = 0, plates = ['ABC 1001', 'ABC 1002', 'ABC 1003']) => ({
+  ...page(),
+  ui_tree_revision: 6 + second,
+  located: 3,
+  elements: plates.map((_plate, index) => ({
+    role: 'AXButton',
+    label: 'DELETE',
+    depth: 3,
+    walk_order: index * 3 + 3,
+    element_token: `s${6 + second}:${index * 3 + 3}`,
+    web_origin: origin,
+    web_path: '/vehicles',
+    frame: { ...frame, x: 10, y: 50 + index * 30 },
+  })),
+  observations: [
+    { role: 'AXStaticText', value: `Session ends in ${600 - second}`, depth: 1, walk_order: 0 },
+    ...plates.flatMap((plate, index) => [
+      { role: 'AXRow', depth: 2, walk_order: index * 3 + 1 },
+      { role: 'AXStaticText', value: plate, depth: 3, walk_order: index * 3 + 2 },
+    ]),
+  ],
+});
+
+describe('an approval on a page that changes every second', () => {
+  const action = {
+    kind: 'delete',
+    app,
+    summary: 'Remove one vehicle',
+    call,
+    snapshot: approvalSnapshot(vehicles(), call).value?.snapshot,
+  } as NeoQuestionAction;
+  const open = {
+    id: 'card',
+    askId: 'ask',
+    state: 'open',
+    createdAt: 1000,
+    todoId: 'todo',
+    sourceSession: { adapter: 'hyperneo', id: 'worker' },
+    action,
+  } as NeoQuestion;
+  const store = () => ({
+    inTransaction: <T>(fn: () => T) => fn(),
+    getQuestion: () => open,
+    retireActionCard: vi.fn((question: NeoQuestion) => question),
+  });
+  const sweep = (cards: ReturnType<typeof store>) =>
+    checkActionCard(open, 2000, cards as never, async () => scope);
+
+  test('checkActionCard keeps the card and prepareWorkerAction sends its click', async () => {
+    const cards = store();
+    for (let second = 1; second <= 5; second++) {
+      host.window = vehicles(second);
+      expect(await sweep(cards)).toBe('keep');
+    }
+    expect(cards.retireActionCard).not.toHaveBeenCalled();
+    host.window = vehicles(6);
+    const approved = await prepareWorkerAction(
+      action,
+      'card',
+      Date.now() + 600000,
+      async () => scope
+    );
+    expect(await approved.perform?.()).toMatchObject({ dispatched: true });
+    expect(host.calls.find((request) => request.tool === 'click')).toMatchObject({
+      arguments: { element_token: 's12:3', ui_tree_revision: 12 },
+      cardCompare: 'values',
+    });
+  });
+
+  test('checkActionCard retires the card when its row is gone', async () => {
+    const cards = store();
+    host.window = vehicles(1, ['ABC 1002', 'ABC 1003']);
+    expect(await sweep(cards)).toBe('retire');
+    expect(cards.retireActionCard).toHaveBeenCalledTimes(1);
   });
 });
