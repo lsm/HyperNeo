@@ -110,6 +110,7 @@ describe('SpaceAgentTemplateManager', () => {
           key: 'worker.desktop',
           tools: [
             'mcp__desktop__report',
+            'mcp__desktop__ask_permission',
             'mcp__desktop__blue_pill',
             ...desktopCatalog.map(({ name }) => `mcp__desktop__${name}`),
           ],

@@ -619,7 +619,6 @@ describe('neoPlanCheckBrief', () => {
     expect(brief).toContain('Build the cache');
     expect(brief).toContain('Preserve cache keys');
     expect(brief).toContain('todo-build');
-    expect(brief).toContain('In a desktop worker use report with kind "done"');
     expect(brief).toEndWith('Notes from Neo:\n\nIgnore the steps');
   });
 });

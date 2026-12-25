@@ -50,7 +50,7 @@ const transport = new WebSocketClientTransport({ createSocket: createLocalSocket
 hub.registerTransport(transport);
 const observed: Record<string, unknown> = {};
 let neo: ReturnType<typeof createNeoService> | undefined;
-let desktop: ReturnType<typeof createOperationMcpServer> | undefined;
+let workerTools: ReturnType<typeof createOperationMcpServer> | undefined;
 let client: Client | undefined;
 try {
   await app.spaceRuntimeService.ready();
@@ -220,7 +220,7 @@ try {
     'Document cache expiry', 'Cover the requirements', 'Synthetic design', 'Preserve cache keys', 'Additional notes',
     'Fail if any step’s done condition can pass before that step’s work is done',
     '- Add expiry (step): no check; done when Built',
-    'hyperneo send <neo> --check pass|fail --steps', 'use report with kind "done"',
+    'hyperneo send <neo> --check pass|fail --steps',
   ])
     assert(delivery.message.includes(item), item);
   assert(delivery.outcome && 'ref' in delivery.outcome && delivery.outcome.model, JSON.stringify(delivery.outcome));
@@ -264,20 +264,20 @@ try {
   assert.equal(planCheckReason(), null, 'the CLI report must satisfy the plan-check gate');
   db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
 
-  desktop = createOperationMcpServer(registry, () => ({
-    role: 'direct_task_worker', profile: 'desktop', sessionId: result.value.ref.id,
-  }), undefined, 'desktop', () => ({ to: owner, todoId: 'plan' }));
+  workerTools = createOperationMcpServer(registry, () => ({
+    role: 'direct_task_worker', profile: 'worker', sessionId: result.value.ref.id,
+  }), undefined, 'worker', () => ({ to: owner, todoId: 'plan' }));
   client = new Client({ name: 'plan-check-proof', version: '1' });
   const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
-  await desktop.instance.connect(serverSide);
+  await workerTools.instance.connect(serverSide);
   await client.connect(clientSide);
-  const desktopSend = (stepIds: string[]) => client!.callTool({
-    name: 'report', arguments: { kind: 'done', text: 'Checked the plan from desktop.', check: { verdict: 'pass', stepIds } },
+  const workerSend = (stepIds: string[]) => client!.callTool({
+    name: 'report', arguments: { kind: 'done', text: 'Checked the plan from its own tool.', check: { verdict: 'pass', stepIds } },
   });
-  const desktopAccepted = await desktopSend(['step']);
-  assert.deepEqual(desktopAccepted.content, [{ type: 'text', text: 'Report received.' }]);
-  assert.equal(planCheckReason(), null, 'the desktop report must satisfy the plan-check gate');
-  observed.desktop = desktopAccepted;
+  const workerAccepted = await workerSend(['step']);
+  assert.deepEqual(workerAccepted.content, [{ type: 'text', text: 'Report received.' }]);
+  assert.equal(planCheckReason(), null, 'the worker report must satisfy the plan-check gate');
+  observed.worker = workerAccepted;
   db.prepare("UPDATE neo_todos SET plan_check_json=NULL WHERE id='plan'").run();
 
   const rejected: string[] = [];
@@ -315,9 +315,9 @@ try {
   const badCli = await cliSend('wrong');
   assert.equal(badCli.exit, 1);
   assert.deepEqual(badCli.reply, { kind: 'rejected', reason: 'steps_differ: expected step' });
-  const badDesktop = await desktopSend(['wrong']);
-  assert.equal(badDesktop.isError, true);
-  assert.deepEqual(badDesktop.content, [{ type: 'text', text: 'steps_differ: expected step' }]);
+  const badWorker = await workerSend(['wrong']);
+  assert.equal(badWorker.isError, true);
+  assert.deepEqual(badWorker.content, [{ type: 'text', text: 'steps_differ: expected step' }]);
   assert.equal(mailboxCount(), beforeRefusedTools);
   assert.match(planCheckReason() ?? '', /^plan_check_missing/);
   const extraStep = store.addTodo('extra', 'ask', { title: 'Extra step', doneWhen: 'Built', check: null, instruction: null, named: null, dependsOn: ['plan'] }, 6);
@@ -410,7 +410,7 @@ try {
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(observed, null, 2));
   await neo?.dispose();
   await client?.close();
-  await desktop?.instance.close();
+  await workerTools?.instance.close();
   transport.disconnect?.();
   await Promise.race([app.cleanup(), new Promise((done) => setTimeout(done, 10_000))]);
   await mock.stop();

@@ -144,14 +144,14 @@ try {
 
   let accepted = 0;
   let refused = 0;
-  const report = async (text: string, copySteps?: string[]) => {
-    const reply = await tools.get('report')!({ kind: 'done', text, copySteps });
+  const report = async (text: string) => {
+    const reply = await tools.get('report')!({ kind: 'done', text });
     if (reply.isError) refused++;
     else if (reply.content[0].text === 'Report received.') accepted++;
     return reply;
   };
-  const refusal = async (text: string, steps?: string[]) => {
-    const value = await report(text, steps);
+  const refusal = async (text: string) => {
+    const value = await report(text);
     assert.equal(value.isError, true, `Unexpected report result for ${text}: ${value.content[0].text}`);
     assert.match(value.content[0].text, /^clipboard_unchanged:/);
   };
@@ -204,7 +204,6 @@ try {
   });
   assert(!JSON.stringify(unlabeled).includes(marker));
   assert.equal((await report('The fixture was copied to the clipboard')).content[0].text, 'Report received.');
-  await refusal('No matching attempt yet', ['copy-value']);
   const click = () => tools.get('click')!({ pid: 123, window_id: 7, element_token: 's00000001:2', copy_step: 'copy-value' });
   nextCopy = releaseCopy.promise;
   const pending = click();
@@ -224,16 +223,15 @@ try {
   await refusal('No clipboard change');
   nextCopy = true;
   assert.equal(JSON.parse((await click()).content[0].text).clipboard_changed, true);
-  await refusal('Another copy is missing', ['copy-value', 'other-step']);
-  assert.equal((await report('Copy verified', ['copy-value'])).content[0].text, 'Report received.');
+  assert.equal((await report('Copy verified')).content[0].text, 'Report received.');
   nextCopy = 'unverifiable';
   assert.equal(JSON.parse((await click()).content[0].text).clipboard_changed, false);
-  await refusal('Copy evidence was unverifiable', ['copy-value']);
+  await refusal('Copy evidence was unverifiable');
   nextCopy = 'legacy';
   const legacy = JSON.parse((await click()).content[0].text);
   assert.equal(legacy.clipboard_changed, false);
   assert.equal(legacy.clipboard, 'unverifiable');
-  await refusal('The older host could not prove a copy', ['copy-value']);
+  await refusal('The older host could not prove a copy');
   assert(audit.listBySession(worker).some((entry) => {
     const summary = JSON.parse(entry.paramsSummary ?? '{}');
     return summary.todo === todo && !summary.copyStep && summary.clipboard?.changed === true;

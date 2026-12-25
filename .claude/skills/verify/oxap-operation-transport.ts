@@ -99,7 +99,7 @@ try {
   const httpWorker = (await connect(workerGrant.bearer)).client;
   const workerTools = (await httpWorker.listTools()).tools;
   assert.deepEqual(workerTools, wire((await claudeWorker.listTools()).tools));
-  assert.deepEqual(workerTools.map(({ name }) => name).sort(), ['invoke', 'operations_describe', 'operations_list', 'report']);
+  assert.deepEqual(workerTools.map(({ name }) => name).sort(), ['ask_permission', 'invoke', 'operations_describe', 'operations_list', 'report']);
   counts.workerCatalog = workerTools.length;
   for (const [tool, operation, args] of [
     ['operations_list', 'operations.list', { query: 'message.send' }],

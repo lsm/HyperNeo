@@ -23,6 +23,7 @@ export const DESKTOP_OPERATION_TOOLS = {
 } as const;
 export const DESKTOP_WORKER_TOOLS = [
   'report',
+  'ask_permission',
   ...Object.keys(DESKTOP_OPERATION_TOOLS),
   ...catalog.map(({ name }) => name),
 ].map((name) => `mcp__${DESKTOP_MCP_SERVER_NAME}__${name}`);

@@ -20,8 +20,10 @@ Set `VERIFY_WEB_DIST` and `EVIDENCE` to absolute folders outside the checkout.
 While the human presses the last button (`payment: fillStop`), a payment card is
 refused as `payment_left_to_human`. The script then sets `payment: confirmed`.
 
-A worker's payment card without `payment`, with an amount the page does not
-show or with a method that is not the selected one, opens no card. When the amount due changes while a card is open, that card
+A payment card that states an amount the page does not show, or a method that is
+not the selected one, opens no card. The worker then presses the button, is
+refused with `action_needs_card`, and calls `ask_permission` with one line. The
+request carries the refused press and the amount read from the page. When the amount due changes while a card is open, that card
 closes by itself. With the amount on the page, the card shows the site,
 amount, payee and method. Approve it in the browser after other text on the page
 changed: the input is sent. Approve a second card after the amount due changed:
@@ -30,6 +32,3 @@ text field's value changed: nothing is sent.
 
 Expect exit zero, `sent=1` and `driver_clicks=1`. Keep the `payment-card-*.png`
 screenshots from `EVIDENCE`.
-
-On the daemon from before this change, the same card without `payment` shows no
-amount, and the approved press ends as `stale_revision`.

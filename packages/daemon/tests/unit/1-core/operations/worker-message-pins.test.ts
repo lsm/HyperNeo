@@ -233,10 +233,10 @@ describe('worker message start pins', () => {
     );
     const claudeMeasured = measureWorkerMessage(claude, { task: releaseNotesTask });
     const codexMeasured = measureWorkerMessage(codex, { task: releaseNotesTask });
-    expect(claudeMeasured.totalUtf8).toBe(13670);
-    expect(codexMeasured.totalUtf8).toBe(13894);
-    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(7982);
-    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(7982);
+    expect(claudeMeasured.totalUtf8).toBe(10652);
+    expect(codexMeasured.totalUtf8).toBe(10876);
+    expect(sectionBytes(claudeMeasured, 'Computer-use desktop guide')).toBe(4964);
+    expect(sectionBytes(codexMeasured, 'Computer-use desktop guide')).toBe(4964);
     for (const measured of [claudeMeasured, codexMeasured]) {
       expect(sumSections(measured)).toBe(measured.totalUtf8);
       expect(sectionBytes(measured, 'Delegation manual and preferences')).toBe(2790);
@@ -260,8 +260,8 @@ describe('worker message start pins', () => {
     );
     const measured = measureWorkerMessage(message, { task: templateTask });
     expect(sumSections(measured)).toBe(Buffer.byteLength(message));
-    expect(measured.totalUtf8).toBe(1538);
-    expect(sectionBytes(measured, 'Delegation preferences')).toBe(1354);
+    expect(measured.totalUtf8).toBe(1514);
+    expect(sectionBytes(measured, 'Delegation preferences')).toBe(1330);
     expect(sectionBytes(measured, 'Computer-use desktop guide')).toBe(0);
     expect(sectionBytes(measured, 'Runtime identity and PR copy rules')).toBe(0);
     expect(sectionBytes(measured, 'Artifact and folder note')).toBe(0);

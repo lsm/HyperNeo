@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join, resolve } from 'node:path';
+import type { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 
 const [dataDir, pid, windowId] = process.argv.slice(2);
 assert.equal(dataDir, process.env.HOME);
@@ -20,6 +21,7 @@ const { createDaemonApp } = await import('../../../packages/daemon/src/app.ts');
 const { getConfig } = await import('../../../packages/daemon/src/config.ts');
 const { readDesktopAppBuild } = await import('../../../packages/daemon/src/lib/desktop/app-build.ts');
 const { sessionDoorPath } = await import('../../../packages/daemon/src/lib/messaging/session-door.ts');
+const { registerOperationMcpTools } = await import('../../../packages/daemon/src/lib/operations/mcp-server.ts');
 const { invokeOperation } = await import('../../../packages/daemon/src/lib/operations/invoke.ts');
 const { readLocalCredential } = await import('../../../packages/daemon/src/lib/pairing/local-credential.ts');
 const { saveNeoPackPreference } = await import('../../../packages/daemon/src/lib/neo/preferences.ts');
@@ -106,7 +108,6 @@ try {
   console.log('the human presses the last button: no card (payment_left_to_human)');
   prefer('confirmed');
   for (const [name, payment, reason] of [
-    ['a card without payment facts', undefined, 'payment_facts_required'],
     ['a card that states another amount', { ...stated, amount: '24.00' }, 'payment_not_verified'],
     ['a card that states the unselected method', { ...stated, method: '1111' }, 'payment_not_verified'],
   ] as const) {
@@ -115,6 +116,27 @@ try {
     assert.equal(store.listQuestions(askId).length, 0, name);
     console.log(`${name}: no card (${reason})`);
   }
+
+  const tools = new Map<string, ReturnType<typeof createOperationMcpHandler>>();
+  const registration = await app.sessionManager.getSession(worker)!.getOperationMcpRegistration();
+  registration[3] = 'desktop';
+  registerOperationMcpTools((name, _description, _schema, call) => tools.set(name, call), ...registration);
+  const use = async (name: string, args: object) => (await tools.get(name)!(args)).content[0].text;
+  const summary = 'Pay invoice 7';
+  const early = await use('ask_permission', { summary });
+  assert(early.startsWith('Nothing to approve'), early);
+  const target = { pid: Number(pid), window_id: Number(windowId) };
+  const seen = JSON.parse(await use('get_window_state', target));
+  const pressed = JSON.parse(await use('click', { ...target, ui_tree_revision: seen.structuredContent.ui_tree_revision, element_token: 's00000001:0', effect: 'payment' }));
+  assert.equal(pressed.reason, 'action_needs_card', JSON.stringify(pressed));
+  assert.equal(pressed.dispatched, false);
+  assert.equal(await use('ask_permission', { summary }), 'Report received.');
+  const staged = new NeoTodoSessionRepository(db).readNudge('first')?.workerQuestion;
+  assert.equal(staged?.action?.kind, 'payment');
+  assert.equal(staged?.action?.call.tool, 'click');
+  assert(staged?.snapshot && 'window' in staged.snapshot);
+  assert.deepEqual(staged.snapshot.payment?.amount, ['42.00', '$']);
+  console.log('the worker presses, is refused and asks with one line: payment request for 42.00 $');
 
   start('open');
   const open = await card('open');

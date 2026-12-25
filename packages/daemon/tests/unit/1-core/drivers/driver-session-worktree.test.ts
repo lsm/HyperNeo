@@ -559,9 +559,12 @@ describe('createDriverSession', () => {
       toolProfile: 'desktop',
       config: {
         sdkToolsPreset: [],
-        allowedTools: ['report', 'blue_pill', ...desktopCatalog.map(({ name }) => name)].map(
-          (name) => `mcp__desktop__${name}`
-        ),
+        allowedTools: [
+          'report',
+          'ask_permission',
+          'blue_pill',
+          ...desktopCatalog.map(({ name }) => name),
+        ].map((name) => `mcp__desktop__${name}`),
         disallowedTools: expect.arrayContaining(['Bash', 'Write']),
       },
     });

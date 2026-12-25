@@ -757,7 +757,11 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         if (exclusions || excluded)
           call.input.excludeRefs = [...(exclusions?.value ?? []), ...(excluded ? [excluded] : [])];
       }
-      if (target.verb === 'start' && (todo.named?.routing as { automatic?: boolean })?.automatic)
+      if (
+        target.verb === 'start' &&
+        !built.workerTemplate &&
+        (todo.named?.routing as { automatic?: boolean })?.automatic
+      )
         call.input.message += `\nIf the task needs a stronger line than this one, use report with kind done and harder true, or replace --kind done with --harder ${todo.id} in your milestone command. The next start lets the model judge pick a line with your report in view.`;
       const message = String(call.input.message);
       const oversized = oversizedWorkMessage(message);
