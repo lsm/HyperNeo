@@ -117,6 +117,7 @@ try {
     assert.equal(exchanges, before + 1);
     return done.connectionId as string;
   };
+  assert.equal((await onPhone('connections.google.connect', { callbackPort: phone.port })).reason, 'client_not_configured');
   const first = await signIn(start);
   subject = 'two';
   const second = await signIn({ callbackPort: phone.port });
@@ -130,8 +131,12 @@ try {
   assert.equal(neo.connectLink, 'hyperneo://connect/google');
   assert.equal(neo.connections.length, 2);
   evidence.push({ who: 'neo', name: 'google.accounts', reply: neo });
+  for (const connectionId of [first, second])
+    assert.deepEqual(await onPhone('connections.google.disconnect', { connectionId }), { ok: true });
+  subject = 'one';
+  assert.equal(await signIn({ callbackPort: phone.port }), first);
 } finally { for (const ws of sockets) ws.close(); phone.stop(true); fake.stop(true); await app.cleanup(); }
 const text = JSON.stringify({ evidence, exchanges, resourcesClosed: true }, null, 2);
 for (const secret of ['synthetic-access', 'synthetic-refresh', 'synthetic-client-secret']) assert(!text.includes(secret));
 writeFileSync(join(run, 'evidence/google-phone-login.json'), text);
-console.log('PASS: paired phone signed in two accounts through its own callback; wrong state, relay, agent device and agent session refused; resources closed');
+console.log('PASS: paired phone signed in two accounts through its own callback and again after disconnecting both; wrong state, relay, agent device and agent session refused; resources closed');

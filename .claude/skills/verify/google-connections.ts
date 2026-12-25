@@ -174,7 +174,7 @@ try {
         const after = (await call('connections.list')).connections;
         assert.equal(after.find((row: any) => row.id === firstId).health, 'disconnected');
         assert.equal(after.find((row: any) => row.id === secondId).health, 'healthy');
-        const encrypted = app.db.getDatabase().prepare('SELECT * FROM provider_credentials').all();
+        const encrypted = app.db.getDatabase().prepare("SELECT * FROM provider_credentials WHERE provider_id NOT LIKE '%.client.%'").all();
         assert.equal(encrypted.length, 1);
         assert(!JSON.stringify(encrypted).includes('synthetic-access'));
         evidence.push({ phase, survivingBundles: encrypted.length, metadataRetained: after.length });

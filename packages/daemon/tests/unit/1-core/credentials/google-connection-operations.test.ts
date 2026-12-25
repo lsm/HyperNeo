@@ -89,6 +89,11 @@ async function call(name: string, input: unknown = {}) {
     ok?: boolean;
   };
 }
+const bundles = () =>
+  db
+    .getDatabase()
+    .prepare("SELECT * FROM provider_credentials WHERE provider_id NOT LIKE '%.client.%'")
+    .all();
 const status = (loginId: string) => call('connections.google.login', { loginId });
 async function settle(loginId: string) {
   await vi.waitFor(async () => {
@@ -148,8 +153,10 @@ test('connect stores a verified grant and returns no credentials in operation re
   ]);
   expect(JSON.stringify(rows)).not.toContain('synthetic-refresh');
   const encrypted = db.getDatabase().prepare('SELECT * FROM provider_credentials').all();
-  expect(encrypted).toHaveLength(1);
+  expect(encrypted).toHaveLength(2);
+  expect(bundles()).toHaveLength(1);
   expect(JSON.stringify(encrypted)).not.toContain('synthetic-access');
+  expect(JSON.stringify(encrypted)).not.toContain('synthetic-client-secret');
   const identity = db
     .getDatabase()
     .prepare('SELECT daemon_id FROM artifact_file_identity')
@@ -214,9 +221,7 @@ test.each(['same', 'other'])(
       .prepare('SELECT status_json FROM google_connections WHERE id = ?')
       .get(first.connectionId) as { status_json: string };
     expect(JSON.parse(row.status_json).health).toBe('disconnected');
-    expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toHaveLength(
-      account === 'same' ? 0 : 1
-    );
+    expect(bundles()).toHaveLength(account === 'same' ? 0 : 1);
   }
 );
 
@@ -238,7 +243,7 @@ test('disconnect cancels a pending reconnect, disables the account and erases on
   }[];
   expect(rows).toHaveLength(1);
   expect(JSON.parse(rows[0].status_json).health).toBe('disconnected');
-  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toEqual([]);
+  expect(bundles()).toEqual([]);
 });
 
 test('a failed vault replacement cannot report a healthy or completed connection', async () => {
@@ -303,7 +308,7 @@ test('failed credential erasure is explicit while the connection remains disable
     status_json: string;
   };
   expect(JSON.parse(row.status_json).health).toBe('disconnected');
-  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toHaveLength(1);
+  expect(bundles()).toHaveLength(1);
   expect(
     await call('connections.google.disconnect', { connectionId: connected.connectionId })
   ).toEqual({ ok: true });
@@ -357,6 +362,23 @@ test('a first sign-in asks for client details and takes them from the phone', as
   expect(
     await call('connections.google.connect', { ...client, callbackPort: 40123 })
   ).toMatchObject({ state: 'pending' });
+});
+
+test('a stored account bundle also saves its client when its tokens are written again', async () => {
+  const vault = new ConnectionVault(store, 'synthetic-daemon');
+  const account = {
+    id: 'connection-1',
+    provider: 'google' as const,
+    accountId: 'subject-1',
+    email: 'one@example.test',
+    scopes: [],
+    health: 'healthy' as const,
+  };
+  await vault.replace({ ...account, provider: 'microsoft' }, { ...success.tokens, client });
+  expect(await vault.readGoogleClient()).toBeNull();
+  await vault.replace(account, { ...success.tokens, client });
+  await vault.remove(account);
+  expect(await vault.readGoogleClient()).toEqual(client);
 });
 
 test('a phone hands its callback back and receives the stored connection', async () => {

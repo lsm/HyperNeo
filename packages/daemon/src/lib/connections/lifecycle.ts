@@ -259,6 +259,7 @@ export function createConnectionLifecycle(deps: {
       closed: deps.closed,
       read: deps.read,
       readClient: async (account: ConnectionStatus) => (await deps.vault.read(account))?.client,
+      savedClient: () => deps.vault.readGoogleClient(),
       startLogin: async (client: Client, callbackPort?: number) => {
         cancel();
         const login = await deps.startLogin(client, callbackPort);
@@ -340,20 +341,13 @@ export function createGoogleConnectOperation(
       async (
         input: ConnectInput,
         account: ConnectionStatus | null,
-        records: ConnectionStatus[],
         googleConnect: GoogleConnect
       ) => {
         if (input.clientId) return { clientId: input.clientId, clientSecret: input.clientSecret };
-        const saved = account
-          ? [account]
-          : records.filter((record) => record.health !== 'disconnected');
-        for (const record of saved) {
-          const client = await googleConnect.readClient(record);
-          if (client) return client;
-        }
-        return null;
+        const own = account ? await googleConnect.readClient(account) : undefined;
+        return own ?? (await googleConnect.savedClient());
       },
-      ['input', 'account', 'records', 'googleConnect'],
+      ['input', 'account', 'googleConnect'],
       'candidate'
     )
     .pipe(

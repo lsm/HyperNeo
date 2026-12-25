@@ -152,7 +152,7 @@ try {
   let a = await boot('a'); const b = await boot('b');
   let am = actor(a); const bm = actor(b);
   assert.deepEqual((await bm('google.accounts')).connections, []); assert.equal(secrets.size, 0);
-  const first = await connect(a); assert.equal(secrets.size, 1);
+  const first = await connect(a); assert.equal(secrets.size, 2);
   const before = requests.length; assert.equal((await bm('gmail.search', { connectionId: first })).reason, 'unknown_connection'); assert.equal(requests.length, before);
   assert.equal((await am('gmail.search', { connectionId: first })).items[0].subject, 'Fixture mail');
   assert.equal((await am('gmail.read_thread', { connectionId: first, threadId: 'thread-one', body: true })).items[0].bodyParts[0].text, 'Hello 你好');
@@ -161,15 +161,15 @@ try {
   const calendars = await am('calendar.list', { connectionId: first }); assert.equal(calendars.kind, 'calendars'); assert.equal(calendars.items[0].id, 'one@example.test'); assert.equal(calendars.truncated, true);
   assert.equal((await am('calendar.list', { connectionId: first, cursor: calendars.nextCursor })).items[0].id, 'shared@group.calendar.google.com');
   const listed = await am('calendar.list', { connectionId: first, ...window }); assert.equal(listed.timeZone, 'America/New_York'); assert.deepEqual(listed.items.map((item: { start: unknown; end: unknown }) => ({ start: item.start, end: item.end })), events.map(({ start, end }) => ({ start, end })));
-  const second = await connect(b); assert.notEqual(first, second); assert.equal(secrets.size, 2);
+  const second = await connect(b); assert.notEqual(first, second); assert.equal(secrets.size, 4);
   assert.equal((await bm('google.accounts')).connections.length, 1);
   now += 3540000; let prior = refreshes; await ticks.get('a')!(); assert.equal(refreshes, prior + 1);
   assert.equal((await am('gmail.search', { connectionId: first })).ok, true);
   await close(a); now += 3540000; prior = refreshes; a = await boot('a'); am = actor(a); assert.equal(refreshes, prior + 1);
   assert.equal((await am('google.accounts')).connections[0].id, first); assert.equal((await am('calendar.list', { connectionId: first, ...window })).ok, true);
-  assert.equal((await rpc(a, 'connections.google.disconnect', { connectionId: first })).ok, true); assert.equal(secrets.size, 1);
+  assert.equal((await rpc(a, 'connections.google.disconnect', { connectionId: first })).ok, true); assert.equal(secrets.size, 3);
   prior = requests.length; assert.equal((await am('gmail.search', { connectionId: first })).reason, 'disconnected'); assert.equal(requests.length, prior);
-  assert.equal((await bm('gmail.search', { connectionId: second })).ok, true); assert.equal(secrets.size, 1);
+  assert.equal((await bm('gmail.search', { connectionId: second })).ok, true); assert.equal(secrets.size, 3);
   assert.equal(forbidden, 0); assert.equal(writes, 2); assert.equal(grants.length, 2); assert.equal(refreshes, 3);
 } finally {
   try { for (const app of active) await app.cleanup(); active.clear(); } finally { fake.stop(true); closed = true; writeFileSync(join(run, 'evidence/google-phase1.json'), JSON.stringify({ runtime: process.versions, observations, requests, grants: grants.map(({ index, rotation }) => ({ index, rotation })), refreshes, starts, stops, writes, forbidden, remainingCredentialNamespaces: secrets.size, closed }, null, 2)); }
