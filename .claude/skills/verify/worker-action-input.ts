@@ -532,6 +532,41 @@ try {
     }
     console.log('PASS step cards=2 languages=2 dispatched=2 commitments refused=4 truncated=1');
   }
+  if (process.argv.includes('--question-after')) {
+    await app.db.updateGlobalSettings({ language: 'en' });
+    const fixture = addFixtureTodo('question-after');
+    const click = {
+      ...action,
+      kind: 'delete',
+      summary: 'Press YES to delete the fixture item',
+      call: { tool: 'click', args: { ...windowIdentity, element_token: action.call.args.element_token, ui_tree_revision: args.ui_tree_revision } },
+    };
+    const question = () => send({ to: neo, kind: 'question', text: 'The dialog is open. Was YES approved?', question: {
+      todoId: fixture.id, title: 'Was YES approved?', options: ['Approved', 'Send it again'], language: 'en',
+    } });
+    assert.equal((await report(click, 'en', fixture.id)).kind, 'accepted');
+    const followUp = await question();
+    const note = await send({ to: neo, kind: 'blocked', text: 'The dialog is open and waits for the YES card.' });
+    const relay = await invokeOperation(app.sessionManager.getOperationRegistry(), 'neo.question.ask',
+      { kind: 'relay', todoId: fixture.id, text: 'Press YES?', options: ['Approve', "Don't approve"] },
+      { source: 'mcp', sessionId: neo, role: 'neo' });
+    receipts.push(relay);
+    assert(relay.kind === 'completed' && (relay.value as { ok?: boolean })?.ok, JSON.stringify(relay));
+    const card = (relay.value as { question: { id: string; action?: { summary: string } } }).question;
+    const later = await question();
+    const start = requests.length;
+    await rpc('neo.question.answer', { questionId: card.id, answer: ['Approve'] });
+    const clicks = requests.slice(start).filter(({ tool }) => tool === 'click');
+    console.log(`plain question after the request: ${followUp.kind} ${followUp.reason ?? ''}`);
+    console.log(`card carries the click: ${!!card.action}; clicks sent after Approve: ${clicks.length}`);
+    assert.equal(card.action?.summary, click.summary);
+    assert.deepEqual(clicks.map(({ approvedCard }) => approvedCard), [card.id]);
+    assert.equal(followUp.kind, 'rejected');
+    assert.match(followUp.reason ?? '', /^approval_waiting:/);
+    assert.equal(note.kind, 'accepted', JSON.stringify(note));
+    assert.equal(later.kind, 'accepted', JSON.stringify(later));
+    console.log('PASS question after a request: click kept=1 clicks sent=1 later question accepted=1');
+  }
   if (proveStaleClick) {
     await app.db.updateGlobalSettings({ language: 'en' });
     const click = {
