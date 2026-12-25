@@ -1,5 +1,5 @@
 import catalog from '../desktop/tool-catalog.json' with { type: 'json' };
-import { DESKTOP_MCP_SERVER_NAME } from '../desktop/worker-profile.ts';
+import { DESKTOP_MCP_SERVER_NAME, DESKTOP_SESSION_TOOLS } from '../desktop/worker-profile.ts';
 import { OPERATIONS_MCP_SERVER_NAME } from '../mcp/built-in-servers.ts';
 import type {
   AnthropicContentBlockToolResult,
@@ -10,6 +10,7 @@ import type {
 const legacyPrefix = `mcp__${OPERATIONS_MCP_SERVER_NAME}__`;
 const desktopPrefix = `mcp__${DESKTOP_MCP_SERVER_NAME}__`;
 const desktopTools = new Set(catalog.map(({ name }) => name));
+const otherTools = new Set(DESKTOP_SESSION_TOOLS);
 const reads = new Set(['list_windows', 'get_window_state', 'zoom']);
 const targets = [
   'bundle_id',
@@ -39,7 +40,8 @@ function desktopCall(use: AnthropicContentBlockToolUse, batch: number): DesktopC
       : undefined;
   if (!prefix) return;
   const name = use.name.slice(prefix.length);
-  if (desktopTools.has(name)) return { name, input: use.input, batch };
+  if (prefix === desktopPrefix ? !otherTools.has(name) : desktopTools.has(name))
+    return { name, input: use.input, batch };
   if (prefix === legacyPrefix && name === 'invoke' && use.input?.name === 'desktop.call') {
     const call = use.input.input as { tool?: string; args?: Record<string, unknown> } | undefined;
     if (call?.tool && desktopTools.has(call.tool)) {

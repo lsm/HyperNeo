@@ -213,6 +213,11 @@ with channel.makefile('rb') as stream:
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
                 structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
+            form = os.path.join(os.path.dirname(home), 'form.json')
+            if os.path.exists(form):
+                rows = json.load(open(form))
+                structured['elements'] = list(rows.values())
+                structured['located'] = rows.get(arguments['locate']['element_token'], {}).get('walk_order')
         if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
             structured = result.setdefault('structuredContent', {})
             structured.setdefault('elements', [])
@@ -364,6 +369,13 @@ def single_slot(test):
     return test
 
 
+LISTED = [{'name': 'listed_input', 'description': 'An input the driver adds.',
+           'inputSchema': {'type': 'object', 'required': ['pid', 'window_id', 'rows'], 'properties': {
+               'pid': {'type': 'integer'}, 'window_id': {'type': 'integer'},
+               'rows': {'type': 'array', 'items': {'type': 'object', 'properties': {
+                   'element_token': {'type': 'string'}, 'value': {'type': 'string'}}}}}}}]
+
+
 class WorkerDrivers(unittest.TestCase):
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory(prefix='dh-', dir='/tmp')
@@ -375,6 +387,9 @@ class WorkerDrivers(unittest.TestCase):
         self.binary.parent.mkdir(parents=True)
         self.binary.write_text(FAKE)
         self.binary.chmod(0o700)
+        resources = self.binary.parents[1] / 'Resources'
+        resources.mkdir()
+        (resources / 'cua-driver-tools.json').write_text(json.dumps(LISTED))
         self.bin = self.root / 'bin'
         self.bin.mkdir()
         self.codesign = self.bin / 'codesign'
@@ -3038,6 +3053,61 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual([check['since'] for check in checks], [read['snapshot_id'], state['snapshot_id']])
         self.assertEqual(scroll(read)['reason'], 'stale_revision')
         print('returned_state=sent earlier_read=refused')
+
+    def test_an_input_the_driver_lists_is_sent_whole_and_any_other_is_refused(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.assertEqual(self.call('build')['result']['driverTools'], LISTED)
+
+        def send(tool, arguments, **params):
+            return self.dispatch(tool, arguments, workDir=str(self.work), **params)['result']
+
+        given = dict(target, rows=[{'element_token': 's00000001:2', 'value': 'a'}])
+        self.assertFalse(send('listed_input', given)['dispatched'])
+        self.call('fixture-admit', tool='set_value', arguments=target)
+        self.assertEqual(send('unlisted_input', given)['reason'], 'tool_not_allowed')
+        self.assertEqual(send('listed_input', {'pid': pid})['reason'], 'target_unverified')
+        self.assertFalse(any('_input' in log.read_text() for log in self.work.glob('log-*')))
+        reply = send('listed_input', given)
+        self.assertEqual((reply['class'], reply['reason'], reply['dispatched']), ('keyboard', None, True), reply)
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        self.assertEqual(send('listed_input', given, effect='payment')['reason'], 'action_needs_card')
+        sent = [line for log in self.work.glob('log-*') for line in log.read_text().splitlines() if '_input' in line]
+        self.assertEqual([json.loads(line.split(' ', 2)[2]) for line in sent], [given])
+        print('listed=sent unlisted=refused other_window=refused payment=needs_card')
+
+    def test_a_listed_input_is_refused_whole_for_one_secure_or_missing_field(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='set_value', arguments=target)
+        (self.work / 'form.json').write_text(json.dumps({
+            's00000001:1': {'walk_order': 1, 'role': 'AXTextField', 'label': 'Name'},
+            's00000001:2': {'walk_order': 2, 'role': 'AXTextField', 'subrole': 'AXSearchField'},
+            's00000001:3': {'walk_order': 3, 'role': 'AXTextField', 'subrole': 'AXSecureTextField'},
+            's00000001:4': {'walk_order': 4, 'role': 'AXSecureTextField'}}))
+
+        def send(rows):
+            return self.dispatch('listed_input', dict(target, rows=rows), workDir=str(self.work))['result']
+
+        def field(token):
+            return {'element_token': token, 'value': 'a'}
+
+        first, second = field('s00000001:1'), field('s00000001:2')
+        for rows, reason in (
+            ([first, field('s00000001:3')], 'secure_field'),
+            ([field('s00000001:3'), first], 'secure_field'),
+            ([first, {'group': {'fields': [second, field('s00000001:4')]}}], 'secure_field'),
+            ([first, field('s00000001:9')], 'target_unverified'),
+            ([first, field(4)], 'target_unverified'),
+            ([first, field({'element_token': 's00000001:1'})], 'target_unverified'),
+        ):
+            reply = send(rows)
+            self.assertEqual((reply['reason'], reply['dispatched']), (reason, False), rows)
+        self.assertTrue(send([first, {'group': [second]}])['dispatched'])
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        sent = [line for log in self.work.glob('log-*') for line in log.read_text().splitlines() if 'listed_input' in line]
+        self.assertEqual(len(sent), 1, sent)
+        print('secure_refused=3 missing_refused=3 sent=1')
 
     def test_a_click_presses_only_the_control_that_was_judged(self):
         pid = finder()

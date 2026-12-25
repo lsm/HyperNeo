@@ -1,3 +1,4 @@
+import { collapseDesktopObservations } from '../../../../src/lib/providers/desktop-observation-collapse.ts';
 import { describe, expect, it, mock } from 'bun:test';
 import {
   configureDesktopObservationCollapse,
@@ -1042,6 +1043,22 @@ describe('desktop observation collapse setting', () => {
       configureDesktopObservationCollapse(() => false);
       await p.shutdown?.();
     }
+  });
+
+  it('collapses an earlier read after a tool the bundled driver adds', () => {
+    const use = (id: string, name: string) => ({
+      role: 'assistant' as const,
+      content: [{ type: 'tool_use' as const, id, name: `mcp__desktop__${name}`, input: {} }],
+    });
+    const after = (name: string) =>
+      JSON.stringify(
+        collapseDesktopObservations({
+          model: 'qwen2.5-7b',
+          messages: [use('read', 'get_window_state'), observation('read'), use('next', name)],
+        } as Parameters<typeof collapseDesktopObservations>[0])
+      );
+    expect(after('listed_input')).not.toContain('AX window');
+    expect(after('report')).toContain('AX window');
   });
 
   it('is off until the setting is read as on', () => {

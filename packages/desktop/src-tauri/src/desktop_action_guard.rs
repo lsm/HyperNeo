@@ -594,11 +594,17 @@ pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, by:
     if !presses || !args["element_token"].is_string() {
         return Ok(());
     }
+    let (body, element) = located(channel, args, &args["element_token"], by).await?;
+    if aim::visible(&body, &element) { Ok(()) } else { Err(HIDDEN) }
+}
+
+/// A fresh read of the window, and the row in it of the element a token names.
+async fn located(channel: &mut Channel, args: &Value, token: &Value, by: Instant) -> Result<(Value, Value), &'static str> {
     let mut lookup = aim::read(args);
     if args["session"] == aim::SESSION {
         lookup["session"] = json!("hyperneo-action-guard");
     }
-    lookup["locate"] = json!({"element_token": args["element_token"], "session": args["session"]});
+    lookup["locate"] = json!({"element_token": token, "session": args["session"]});
     lookup["include_screenshot"] = json!(false);
     let body = read(channel, lookup, by).await?;
     let current = &body["structuredContent"];
@@ -608,8 +614,42 @@ pub(super) async fn in_view(channel: &mut Channel, tool: &str, args: &Value, by:
         .into_iter()
         .flatten()
         .find(|row| row["walk_order"].as_u64() == Some(order))
+        .cloned()
         .ok_or("target_unverified")?;
-    if aim::visible(&body, element) { Ok(()) } else { Err(HIDDEN) }
+    Ok((body, element))
+}
+
+/// Every element token in the arguments, however deep.
+fn tokens<'a>(args: &'a Value, found: &mut Vec<&'a Value>) {
+    match args {
+        Value::Object(fields) => {
+            for (key, value) in fields {
+                if key == "element_token" {
+                    found.push(value);
+                } else {
+                    tokens(value, found);
+                }
+            }
+        }
+        Value::Array(items) => items.iter().for_each(|item| tokens(item, found)),
+        _ => {}
+    }
+}
+
+/// Refuse an input when any element it names is a secure field or is not in the window.
+pub(super) async fn no_secure_field(channel: &mut Channel, args: &Value, by: Instant) -> Result<(), &'static str> {
+    let mut found = Vec::new();
+    tokens(args, &mut found);
+    if !found.iter().all(|token| token.is_string()) {
+        return Err("target_unverified");
+    }
+    for token in found {
+        let (_, element) = located(channel, args, token, by).await?;
+        if ["role", "subrole"].iter().any(|key| element[*key] == "AXSecureTextField") {
+            return Err("secure_field");
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

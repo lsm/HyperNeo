@@ -1,5 +1,6 @@
 import { createSdkMcpServer, tool } from '@anthropic-ai/claude-agent-sdk';
 import { NEO_PAIRED_DAEMON } from '@hyperneo/prompts';
+import type { DesktopDriverTool } from '../desktop/app-build.ts';
 import { DesktopEffect } from '../desktop/call-input.ts';
 import desktopCatalog from '../desktop/tool-catalog.json' with { type: 'json' };
 import { DESKTOP_MCP_SERVER_NAME, DESKTOP_OPERATION_TOOLS } from '../desktop/worker-profile.ts';
@@ -43,6 +44,7 @@ type OperationMcpRegistration = [
     | undefined
     | Promise<{ to: string; todoId: string } | undefined>,
   fullDesktopSnapshots?: () => boolean,
+  driverTools?: readonly DesktopDriverTool[],
 ];
 
 const Line = z.string().trim().min(1).max(80);
@@ -118,6 +120,7 @@ export function registerOperationMcpTools(
     descriptionRole,
     reportTarget,
     fullDesktopSnapshots,
+    driverTools = [],
   ]: OperationMcpRegistration
 ) {
   const invoke = createOperationMcpHandler(
@@ -211,7 +214,7 @@ export function registerOperationMcpTools(
         }));
       }
     );
-    for (const { name, description, inputSchema } of desktopCatalog) {
+    for (const { name, description, inputSchema } of [...desktopCatalog, ...driverTools]) {
       const schema = z.fromJSONSchema(
         inputSchema as unknown as z.core.JSONSchema.JSONSchema
       ) as z.ZodObject;
