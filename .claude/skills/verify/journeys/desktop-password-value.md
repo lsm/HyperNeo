@@ -1,12 +1,17 @@
-# Set a value beside a password field
+# Write beside a password field
 
 `set_value` must fill an ordinary field and refuse a password field with
 `secure_field` before anything reaches the driver. A token that is not in the
 window is refused with `target_unverified`.
 
+`type_text` follows the same rule, for a named field and for the focused one. Text
+with no token is also refused with `target_unverified` when the focused control
+cannot be found in a partial read.
+
 Use an unlocked Mac with Firefox, where the terminal has Accessibility access. The
-script opens a local form in its own Firefox with a temporary profile, sets both
-fields to a synthetic value and quits it. That Firefox comes to the front for a few
+script opens a local form in its own Firefox with a temporary profile, writes a
+synthetic value to both fields, once with `set_value` and once with `type_text`, and
+quits it. That Firefox comes to the front for a few
 seconds, because the driver writes a web field only when it takes keyboard focus. The
 page puts the length of each field in
 its title, so the result comes from the page and not from the driver's reply.
@@ -24,8 +29,9 @@ cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.to
     <path to the development cua-driver>
 ```
 
-Expect exit zero and `page: name=9 password=0`. Before the fix the page ends at
-`name=9 password=9`.
+Expect exit zero. `set_value` ends at `page: name=9 password=0`; before its fix it
+ended at `name=9 password=9`. `type_text` starts with the password field focused and
+ends at `page: name=18 password=0`; before its fix it ended at `name=18 password=18`.
 
 CI runs the same refusal with a fake driver, including an approved card and a
 missing field, in `packages/desktop/tests/worker-drivers.py`.
