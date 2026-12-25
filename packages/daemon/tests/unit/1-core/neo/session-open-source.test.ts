@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { describe, expect, test, vi } from 'vitest';
 import { readNeoSessionSource } from '../../../../src/lib/neo/session-open-source';
 
 const ref = { adapter: 'claude-desktop', id: 'local_worker' };
@@ -314,10 +314,28 @@ describe('readNeoSessionSource with checked Desktop links', () => {
       remoteControl: 'connecting',
       link: null,
     });
-    expect(requests).toEqual([
-      { ref: worker, withoutHelper: true },
-      { ref: worker, withoutHelper: true },
-    ]);
+    expect(requests).toEqual([{ ref: worker }, { ref: worker }]);
+  });
+
+  test('answers before the viewer gives up when Remote Control never settles', async () => {
+    vi.useFakeTimers();
+    try {
+      const read: Parameters<typeof readNeoSessionSource>[2] = (name) =>
+        name === 'work.remoteControl'
+          ? new Promise(() => {})
+          : Promise.resolve({ kind: 'completed', value: { ok: true, value: summary } });
+      const outcome = readNeoSessionSource(ref, () => null, read, true, undefined, true);
+      for (let turn = 0; turn < 20; turn++) await Promise.resolve();
+      vi.advanceTimersByTime(45_000);
+      expect(await outcome).toEqual({
+        status: 'unavailable',
+        source: null,
+        detail: 'Remote Control is still turning on for this session. Tap Open again in a moment.',
+        retryRef: ref,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test('withholds links from an older daemon that only reports delivery', async () => {

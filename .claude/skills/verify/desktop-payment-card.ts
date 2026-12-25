@@ -163,13 +163,11 @@ try {
   }, websocket: createWebSocketHandlers(app.transport, app.sessionManager) });
   let sent = 0;
   try {
-    const warning = 'Pressing “Confirm” on Fixture · https://example.org may place the order and charge a saved payment method.';
     const shown = ['https://example.org', 'Amount: 42.00 $', 'Payee: example.org', 'Method: visa ending in 4242'];
     for (const [name, todoId, change, refused, kind] of [
       ['other text changes before the press', 'first', 'context', null, 'payment'],
       ['the amount due changes before the press', 'second', 'amount', 'payment_changed', 'payment'],
       ['a field value changes before the press', 'third', 'value', 'stale_revision', 'payment'],
-      ['other text changes before an unclear press', 'fourth', 'context', null, 'unclear'],
     ] as const) {
       if (todoId !== 'first') start(todoId);
       page('');
@@ -177,7 +175,7 @@ try {
       page(change);
       const pairing = Bun.spawn([process.execPath, join(import.meta.dir, 'rpc.ts'), 'device.pair.create', JSON.stringify({ kind: 'human', name: 'Synthetic payment browser' })], { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stdout: 'pipe', stderr: 'inherit' });
       const pair = JSON.parse(await new Response(pairing.stdout).text()).reply;
-      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown: kind === 'unclear' ? [...shown, warning] : shown, shot: join(evidence, `payment-card-${todoId}.png`) };
+      const fixture = { url: `http://127.0.0.1:${front.port}/neo`, pairBase: `http://127.0.0.1:${app.server.port}`, pairCode: pair.code, askId, id, shown, shot: join(evidence, `payment-card-${todoId}.png`) };
       const browser = Bun.spawn(['node', join(import.meta.dir, 'desktop-payment-card-web.mjs')], { stdin: new Blob([JSON.stringify(fixture)]), stdout: 'inherit', stderr: 'inherit' });
       assert.equal(await browser.exited, 0, 'Browser journey');
       const result = await outcome(id);

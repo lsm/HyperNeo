@@ -178,7 +178,7 @@ export function registerOperationMcpTools(
           return failure('Nothing to approve. Try the input first; ask only if it is refused.');
         if (action.kind === 'step')
           return failure(
-            'This task asks the human before every step, so no approval can cover it. Report blocked: name the button and ask the human to press it.'
+            'No approval can cover this input. Try it once more with its effect stated and an element_token. If it is refused again, report blocked: name the button and ask the human to press it.'
           );
         const receipt = await send((todoId) => ({
           kind: 'question',

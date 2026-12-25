@@ -481,8 +481,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'question.planSignoffCiNotGreen': '必需检查未全部通过（{checks} 项）。',
   'question.planSignoffCiNone': '没有必需检查。',
   'question.desktopTask':
-    '整个任务：普通步骤不再询问，所列网站的整个域名都算在内；付款、发送、删除和账户更改仍会询问。',
-  'question.desktopStep': '逐步：每个确认步骤前都询问。',
+    '同意一次，整个任务都算，包括它需要用的任何网站；付款、发送、删除和账户更改仍会询问。',
   'question.proposalSourcePlan': '{request}\n\n原计划：{plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\n没有原计划。{apps}',
   'question.proposalSourcePlanApps':
@@ -580,8 +579,7 @@ export const zhHans: Record<keyof typeof en, string> = {
   'link.openFailed': '无法打开链接。你可以复制链接并在浏览器中打开。',
   'session.loadFailed': '这个会话没能打开。',
   'session.followReady': '远程控制已开启，再点一次打开。',
-  'session.claudeAppOpened': '已在 Claude 桌面版打开。没看到？再点一次打开，改用远程控制。',
-  'session.claudeAppMissing': 'Claude 桌面版没有在这里打开。再点一次打开，改用远程控制。',
+  'session.claudeAppMissing': 'Claude 桌面版没有弹到前面。请先在这台电脑上打开它，再点一次“打开”。',
   'session.claudeAppUnopened': '这里没有打开 Claude Desktop。再点一次“打开”改用 claude.ai。',
   'session.remoteControlOff': '打开 · 远程控制已关闭',
   'session.remoteControlConnecting': '打开 · 正在连接',

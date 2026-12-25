@@ -49,6 +49,11 @@ const copiedLogin = { daemon: process.env.CLAUDE_CODE_OAUTH_TOKEN, child: await 
 process.env.CLAUDE_CODE_OAUTH_TOKEN = 'set-by-the-user';
 const ownToken = await readToken();
 
+const echo = spawnInWorker(['cat'], { stdin: 'pipe', stdout: 'pipe' });
+echo.stdin?.write('first ');
+echo.stdin?.write('second');
+echo.stdin?.end();
+
 const missing = spawnInWorker(['hyperneo-definitely-missing-binary'], { stdout: 'pipe' });
 const missingOutput = await text(missing.stdout);
 
@@ -74,6 +79,7 @@ console.log(
     environmentAndFolder: await text(later.stdout),
     copiedLogin,
     ownToken,
+    typedInput: await text(echo.stdout),
     missing: {
       output: missingOutput,
       reason: await missing.exited.catch((error: Error) => error.message),

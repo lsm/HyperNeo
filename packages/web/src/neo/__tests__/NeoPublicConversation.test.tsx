@@ -191,6 +191,7 @@ describe('publication session Open', () => {
       label: 'Named worker',
       provider: adapter,
       link,
+      sameMachine: true,
     }));
     const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
       request,
@@ -228,7 +229,7 @@ describe('publication session Open', () => {
       expect(request).toHaveBeenLastCalledWith(
         'operation.invoke',
         { name: 'neo.session.follow', input: { session } },
-        { timeout: 300_000 }
+        { timeout: 60_000 }
       );
     } finally {
       read.mockRestore();
@@ -1804,12 +1805,9 @@ describe('card under a Neo publication', () => {
 describe('publication session Open from a computer browser', () => {
   afterEach(() => vi.unstubAllGlobals());
 
-  it.each([
-    [true, 'Opened in Claude Desktop. Not there? Tap Open again to use Remote Control.'],
-    [false, 'Claude Desktop did not open here. Tap Open again to use Remote Control.'],
-  ])(
-    'opens a Claude Desktop session in the Claude app from a computer browser (app %s)',
-    async (app, status) => {
+  it.each([true, false])(
+    'opens a session on this computer in the Claude app on every click (app %s)',
+    async (app) => {
       vi.stubGlobal(
         'matchMedia',
         vi.fn(() => ({ matches: false }))
@@ -1825,6 +1823,9 @@ describe('publication session Open from a computer browser', () => {
         label: 'Named worker',
         provider: 'claude-desktop',
         link: null,
+        sameMachine: true,
+        remoteControl: 'refused',
+        remoteControlDetail: 'Remote Control gave no link.',
       }));
       const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
         request,
@@ -1845,27 +1846,68 @@ describe('publication session Open from a computer browser', () => {
           />
         );
         const button = await screen.findByRole('button', { name: 'Open session: Named worker' });
+        expect(screen.queryByText('Remote Control gave no link.')).toBeNull();
         vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-        fireEvent.click(button);
-        await vi.advanceTimersByTimeAsync(1500);
+        for (let click = 1; click <= 2; click++) {
+          fireEvent.click(button);
+          await vi.advanceTimersByTimeAsync(1500);
+          expect(assign).toHaveBeenCalledTimes(click);
+          expect(assign).toHaveBeenLastCalledWith('claude://claude.ai/epitaxy/local_abc');
+        }
         vi.useRealTimers();
-        expect(assign).toHaveBeenCalledExactlyOnceWith('claude://claude.ai/epitaxy/local_abc');
-        expect((await screen.findByRole('status')).textContent).toBe(status);
+        const missing = 'Claude Desktop did not come to the front.';
+        await waitFor(() => expect(!!screen.queryByText(missing, { exact: false })).toBe(!app));
         expect(openTab).not.toHaveBeenCalled();
         expect(
           request.mock.calls.some(
             (call: unknown[]) => (call[1] as { name?: string })?.name === 'neo.session.follow'
           )
         ).toBe(false);
-        fireEvent.click(screen.getByRole('button', { name: 'Open session: Named worker' }));
-        await waitFor(() =>
-          expect(request).toHaveBeenCalledWith(
-            'operation.invoke',
-            expect.objectContaining({ name: 'neo.session.follow' }),
-            expect.anything()
-          )
+      } finally {
+        read.mockRestore();
+        openTab.mockRestore();
+      }
+    }
+  );
+
+  it.each([
+    ['claude-desktop', true, null, 'https://claude.ai/code/session_1', true],
+    ['claude-desktop', undefined, null, 'https://claude.ai/code/session_1', true],
+    ['codex-desktop', true, 'codex://threads/abc', 'codex://threads/abc', false],
+  ])(
+    'asks for Remote Control only when it is needed (%s, same computer %s)',
+    async (adapter, sameMachine, link, followed, phone) => {
+      vi.stubGlobal(
+        'matchMedia',
+        vi.fn(() => ({ matches: phone }))
+      );
+      const source = { id: 'abc', adapter, name: 'Worker', label: 'Worker', link, sameMachine };
+      const request = vi.fn(async (_method: string, { name }: { name: string }) =>
+        name === 'neo.session.follow' ? { ...source, link: followed } : source
+      );
+      const read = vi.spyOn(connectionManager, 'getHub').mockResolvedValue({
+        request,
+        onEvent: () => () => {},
+        onConnection: () => () => {},
+      } as never);
+      const openTab = vi
+        .spyOn(window, 'open')
+        .mockReturnValue({ close: vi.fn(), location: { replace: vi.fn() } } as unknown as Window);
+      const onOpen = vi.fn();
+      try {
+        render(
+          <NeoPublicConversation
+            conversation={conversation([], [publication({ session: `${adapter}:abc`, links: [] })])}
+            onOpenSession={onOpen}
+          />
         );
-        expect(assign).toHaveBeenCalledOnce();
+        fireEvent.click(await screen.findByRole('button', { name: 'Open session: Worker' }));
+        const follows = () => request.mock.calls.filter(([, { name }]) => name.endsWith('follow'));
+        if (phone) await waitFor(() => expect(follows()).toHaveLength(1));
+        else {
+          expect(onOpen).toHaveBeenCalledExactlyOnceWith(followed, 'Worker');
+          expect(follows()).toHaveLength(0);
+        }
       } finally {
         read.mockRestore();
         openTab.mockRestore();

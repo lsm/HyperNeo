@@ -166,7 +166,7 @@ export function createDesktopCallOperation(
                     caller.desktopTurn?.matchesForm(binding.todo, input.args)
                   ? { ...input.args, tree_format: 'both' }
                   : input.args,
-            effect: input.effect ?? 'continue',
+            effect: input.effect,
             turn: caller.desktopTurn ?? undefined,
           },
           (entry, copyId) => {

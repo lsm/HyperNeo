@@ -121,6 +121,7 @@ describe('spawnInWorker', () => {
       environmentAndFolder: 'set-later\n/\n',
       copiedLogin: { daemon: 'copied-login', child: '[]\n' },
       ownToken: '[set-by-the-user]\n',
+      typedInput: 'first second',
       killed: { output: null, failed: true },
       cancelledOutputEndsProgram: 0,
       startsOnCaller: 0,

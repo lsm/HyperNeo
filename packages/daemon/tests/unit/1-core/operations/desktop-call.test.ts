@@ -393,7 +393,7 @@ test('a desktop worker tool carries the stated effect, or continue when none is 
     effect: 'send',
   });
   expect(requests[0].arguments).not.toHaveProperty('effect');
-  expect(requests[1]).toMatchObject({ effect: 'continue' });
+  expect(requests[1]).not.toHaveProperty('effect');
 });
 
 test('a host without window raising reports it without suggesting an unavailable tool', async () => {

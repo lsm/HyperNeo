@@ -35,13 +35,32 @@ function backgroundStartArgs(
   ];
 }
 
+type LinkDeps = Pick<
+  ClaudeDesktopAdapterDeps,
+  'liveSessions' | 'liveSessionsCurrent' | 'runningLink' | 'sleep'
+>;
+
+export async function readOwnClaudeProcess(cliSessionId: string, deps: LinkDeps) {
+  const list = deps.liveSessionsCurrent ?? deps.liveSessions;
+  return (await list().catch((): readonly ClaudeLiveSession[] => [])).find(
+    ({ sessionId, owner, pid }) => sessionId === cliSessionId && owner === 'cli' && pid
+  );
+}
+
+export async function awaitClaudeLink(cliSessionId: string, deps: LinkDeps) {
+  for (let poll = 0; poll < LINK_POLLS; poll++) {
+    const session = await readOwnClaudeProcess(cliSessionId, deps);
+    const url = session && (await deps.runningLink?.(session).catch(() => undefined));
+    if (url) return { state: 'on' as const, url, delivered: false };
+    await deps.sleep(LINK_POLL_MS);
+  }
+  return null;
+}
+
 export async function startInBackground(
   record: ClaudeDesktopRecord & { cliSessionId: string },
-  deps: Pick<
-    ClaudeDesktopAdapterDeps,
-    'spawn' | 'folderExists' | 'liveSessions' | 'liveSessionsCurrent' | 'runningLink' | 'sleep'
-  >
-): Promise<{ state: 'on'; url: string; delivered: false } | Rejected> {
+  deps: LinkDeps & Pick<ClaudeDesktopAdapterDeps, 'spawn' | 'folderExists'>
+): Promise<{ state: 'on'; url: string; delivered: boolean } | Rejected> {
   const cwd = record.cwd ?? record.originCwd;
   if (!cwd || !deps.folderExists(cwd))
     return reject('not_found', `The folder of ${record.title} no longer exists.`);
@@ -80,19 +99,10 @@ export async function startInBackground(
     const busy = `${record.title} is still running or stopping in the background.`;
     return (await remove(job, busy)) ?? reject('busy', `${busy} Tap Open again in a moment.`);
   }
-  const list = deps.liveSessionsCurrent ?? deps.liveSessions;
-  const own = async () =>
-    (await list().catch((): readonly ClaudeLiveSession[] => [])).find(
-      ({ sessionId, owner, pid }) => sessionId === record.cliSessionId && owner === 'cli' && pid
-    );
-  for (let poll = 0; poll < LINK_POLLS; poll++) {
-    const session = await own();
-    const url = session && (await deps.runningLink?.(session).catch(() => undefined));
-    if (url) return { state: 'on', url, delivered: false };
-    await deps.sleep(LINK_POLL_MS);
-  }
+  const linked = await awaitClaudeLink(record.cliSessionId, deps);
+  if (linked) return linked;
   const noLink = `${record.title} started in the background, but Remote Control gave no link.`;
-  const latest = await own();
+  const latest = await readOwnClaudeProcess(record.cliSessionId, deps);
   if (latest && (latest.status !== 'idle' || latest.prompt))
     return reject('not_delivered', `${noLink} It is working now, so it was left running.`);
   return (

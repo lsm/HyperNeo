@@ -39,12 +39,12 @@ export class RestartReservation {
     }
   }
 
-  trackWorkerTurn(exited: Promise<number>): void {
+  trackWorkerTurn(finished: Promise<unknown>): void {
     this.workerTurns++;
     const clear = () => {
       this.workerTurns--;
     };
-    void exited.then(clear, clear);
+    void finished.then(clear, clear);
   }
 
   reserve(read: () => IdleFacts, now = Date.now()): Reservation {

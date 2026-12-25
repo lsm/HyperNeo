@@ -70,7 +70,7 @@ impl Handler<platform::Stream> for Portable {
             "build" => Ok(json!({
                 "version": env!("CARGO_PKG_VERSION"),
                 "commit": option_env!("HYPERNEO_BUILD_COMMIT"),
-                "features": if cfg!(windows) { &["commitmentGate", "endTodos", "paymentSeen"][..] } else { &["controlOnly"][..] },
+                "features": if cfg!(windows) { &["commitmentGate", "endTodos"][..] } else { &["controlOnly"][..] },
             })),
             "stop" | "cancelTurn" | "status" => Ok(json!({"state":"stopped"})),
             "resolve" => Ok(json!({"call_id": req.call_id, "reason": "guards_unavailable"})),

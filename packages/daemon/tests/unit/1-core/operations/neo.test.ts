@@ -179,6 +179,18 @@ describe('Neo MVP', () => {
         },
       });
     }
+    for (const [address, sameMachine] of [
+      ['127.0.0.1', true],
+      ['203.0.113.7', undefined],
+      [undefined, undefined],
+    ] as const) {
+      const viewed = await invoke(
+        'neo.session.link',
+        { session: 'claude-desktop:session' },
+        { ...human, device: { deviceId: 'viewer', kind: 'human', address } }
+      );
+      expect((viewed as { value: { sameMachine?: true } }).value.sameMachine).toBe(sameMachine);
+    }
     expect(
       await invoke(
         'neo.session.link',

@@ -24,8 +24,8 @@ and opens the website on the next click. No click may hand this computer the
 
 A Codex todo on the second daemon has no remote link, so its Open must say which
 machine the chat is on. A todo whose Claude session is on the first daemon's own
-machine still opens the local app first from the desktop app, then its Remote
-Control session there, and Remote Control from a phone. With the second daemon
+machine opens the local app on every click from the desktop app there, and Remote
+Control from a phone. With the second daemon
 stopped, the row must say the chat did not open instead of offering a dead
 button.
 

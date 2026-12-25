@@ -153,17 +153,20 @@ describe('planClaudeRemoteControl', () => {
   const record = { ...target, cliSessionId: 'probe', isArchived: false, lastActivityAt: 0 };
   const desktop = { sessionId: 'probe', owner: 'desktop', pid: 1, status: 'idle' } as const;
   const outside = { ...desktop, owner: 'cli' } as const;
-  const optOut = { ...record, remoteControlUserEnabled: false };
 
-  test('honors a user opt-out', () => {
+  test('turns Remote Control back on for a session where it was switched off', () => {
+    const optOut = { ...record, remoteControlUserEnabled: false };
     expect(planClaudeRemoteControl(target, [optOut], [], [], new Map(), 0)).toEqual({
-      state: 'off',
+      background: optOut,
     });
   });
 
-  test('waits for an outside turn or blocked slots and reads an owned target without a wake', () => {
+  test('refuses a session in a terminal, waits for blocked slots and reads an owned target without a wake', () => {
     expect(planClaudeRemoteControl(target, [record], [outside], [], new Map(), 0)).toMatchObject({
-      reason: { detail: expect.stringContaining('running a turn outside Claude Desktop') },
+      reason: {
+        reason: 'not_delivered',
+        detail: expect.stringContaining('running in a terminal or another program'),
+      },
     });
     expect(planClaudeRemoteControl(target, [record], [desktop], [], new Map(), 0, 1)).toMatchObject(
       {

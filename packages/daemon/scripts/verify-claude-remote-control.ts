@@ -304,7 +304,7 @@ writeFileSync(
 );
 
 for (const viaPeer of [false, true]) {
-  for (const blocker of ['outside-turn', 'no-slot', 'archive-pending']) {
+  for (const blocker of ['no-slot', 'archive-pending']) {
     const work = {
       sessionId: record.cliSessionId,
       status: 'idle',
@@ -326,7 +326,6 @@ for (const viaPeer of [false, true]) {
       ],
       liveSessions: async () => [
         ...live,
-        ...(outside ? [{ ...work, owner: 'cli' as const }] : []),
         ...(blocked ? [held] : []),
         ...(woke ? [{ ...work, owner: 'desktop' as const }] : []),
       ],
@@ -349,8 +348,7 @@ for (const viaPeer of [false, true]) {
         return { ok: true, value: { delivered: true, receipt: turns.on.receipt } };
       },
     };
-    let outside = blocker === 'outside-turn';
-    let blocked = blocker !== 'outside-turn';
+    let blocked = true;
     const woke = true;
     const calls: string[] = [];
     const adapter = withCheckedClaudeRemoteControl(
@@ -388,14 +386,10 @@ for (const viaPeer of [false, true]) {
     writeRows([]);
     const initial = await follow();
     assert(initial.status === 'unavailable' && initial.source === null);
-    assert.match(
-      initial.detail ?? '',
-      /no free slot|running a turn outside Claude Desktop|Desktop has not done it yet/
-    );
+    assert.match(initial.detail ?? '', /no free slot|Desktop has not done it yet/);
     assert.deepEqual(initial.retryRef, worker);
     const beforeRetry: string[] = [];
     assert.deepEqual(calls, beforeRetry);
-    outside = false;
     blocked = false;
     const recovered = Promise.withResolvers<Awaited<ReturnType<typeof follow>>['source']>();
     const watchdog = setTimeout(() => recovered.reject(new Error('Retry did not run')), 3_000);

@@ -598,7 +598,7 @@ const TodoRow = memo(function TodoRow({
                 label={t('todo.openTitle', { title: todo.title })}
                 onOpen={() => {
                   onOpen(todo.link!, todo.worker?.label ?? todo.title);
-                  noteOtherMachine(todo.link!, todo.worker?.daemon);
+                  void noteOtherMachine(todo.link!, todo.worker);
                 }}
               />
             ))}
@@ -752,12 +752,7 @@ function QuestionDocument({ question }: { question: NeoQuestionEntry }) {
   );
 }
 
-export type CardAnswer =
-  | NeoQuestionAnswer
-  | { answer: [string]; confirmedCombined: true }
-  | { answer: 'yes'; desktopInputs: DesktopInputs };
-
-type DesktopInputs = 'task' | 'step';
+export type CardAnswer = NeoQuestionAnswer | { answer: [string]; confirmedCombined: true };
 
 const desktopProposal = (question: NeoQuestionEntry) =>
   question.kind === 'yesno' &&
@@ -803,7 +798,6 @@ export function QuestionBox({
     }
   };
   const [picked, setPicked] = useState<string[]>([]);
-  const [inputs, setInputs] = useState<DesktopInputs>('task');
   const desktop = desktopProposal(stored);
   const toggle = (value: string, on: boolean) =>
     setPicked((current) => (on ? [...current, value] : current.filter((item) => item !== value)));
@@ -832,7 +826,7 @@ export function QuestionBox({
                   })}
                   onClick={() => {
                     onOpen(question.sourceSession!.link!, question.sourceSession!.label);
-                    noteOtherMachine(question.sourceSession!.link!, question.sourceSession!.daemon);
+                    void noteOtherMachine(question.sourceSession!.link!, question.sourceSession);
                   }}
                 >
                   <NeoSessionMark
@@ -904,27 +898,7 @@ export function QuestionBox({
           ))}
         </div>
       )}
-      {desktop && (
-        <fieldset class="mt-2 space-y-1" data-desktop-inputs>
-          {(['task', 'step'] as const).map((value) => (
-            <label
-              key={value}
-              class="flex min-w-0 max-w-full items-start gap-2 text-sm [overflow-wrap:anywhere]"
-            >
-              <input
-                type="radio"
-                name={`desktop-inputs-${question.id}`}
-                class="mt-1 shrink-0"
-                value={value}
-                checked={inputs === value}
-                disabled={disabled}
-                onChange={() => setInputs(value)}
-              />
-              <span>{t(value === 'task' ? 'question.desktopTask' : 'question.desktopStep')}</span>
-            </label>
-          ))}
-        </fieldset>
-      )}
+      {desktop && <p class="mt-2 text-sm [overflow-wrap:anywhere]">{t('question.desktopTask')}</p>}
       <div class="mt-2 flex flex-wrap items-center justify-end gap-2">
         {hold && (
           <button
@@ -983,7 +957,7 @@ export function QuestionBox({
               type="button"
               class={neoPrimaryClass}
               disabled={disabled}
-              onClick={() => onAnswer(desktop ? { answer: 'yes', desktopInputs: inputs } : 'yes')}
+              onClick={() => onAnswer('yes')}
             >
               {question.yesLabel ?? t('question.confirm')}
             </button>
@@ -1471,7 +1445,7 @@ export function NeoAskTodos({
               })}
               onOpen={() => {
                 onOpen(focusedFallback.link!, focusedFallback.label);
-                noteOtherMachine(focusedFallback.link!, focusedFallback.daemon);
+                void noteOtherMachine(focusedFallback.link!, focusedFallback);
               }}
             />
           )}

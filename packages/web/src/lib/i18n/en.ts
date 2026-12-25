@@ -494,8 +494,7 @@ export const en = {
   'question.planSignoffCiNotGreen': 'required checks are not green ({checks}).',
   'question.planSignoffCiNone': 'no required checks.',
   'question.desktopTask':
-    "Whole task: the worker takes ordinary steps without asking, on every address of a listed site's domain. Paying, sending, deleting and account changes still ask.",
-  'question.desktopStep': 'Step by step: the worker asks before each confirming step.',
+    'One yes covers the whole task, on any site it needs. Paying, sending, deleting and account changes still ask.',
   'question.proposalSourcePlan': '{request}\n\nSource plan: {plan}{apps}',
   'question.proposalNoSourcePlan': '{request}\n\nNo source plan.{apps}',
   'question.proposalSourcePlanApps':
@@ -596,10 +595,8 @@ export const en = {
   'link.openFailed': 'Could not open the link. You can copy it and open it in your browser.',
   'session.loadFailed': 'This chat didn’t open.',
   'session.followReady': 'Remote Control is on. Tap Open again.',
-  'session.claudeAppOpened':
-    'Opened in Claude Desktop. Not there? Tap Open again to use Remote Control.',
   'session.claudeAppMissing':
-    'Claude Desktop did not open here. Tap Open again to use Remote Control.',
+    'Claude Desktop did not come to the front. Open it on this computer, then tap Open again.',
   'session.claudeAppUnopened':
     'Claude Desktop did not open here. Tap Open again to open claude.ai.',
   'session.remoteControlOff': 'Open · Remote Control off',

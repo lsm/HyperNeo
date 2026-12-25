@@ -9,9 +9,9 @@ import {
   openInClaudeDesktop,
   opensInClaudeDesktop,
 } from './open-claude-session.ts';
-import { isNativeSessionLink, neoSessionKind } from './work-driver.ts';
+import { isNativeSessionLink, neoSessionKind, otherMachine } from './work-driver.ts';
 
-const FOLLOW_TIMEOUT_MS = 300_000;
+const FOLLOW_TIMEOUT_MS = 60_000;
 type SessionRef = Pick<NeoQuestionSource, 'adapter' | 'daemon' | 'id'>;
 
 function matchesSession(session: string | SessionRef, ref: SessionRef): boolean {
@@ -39,7 +39,6 @@ export function NeoPublicationSession({
   const [source, setSource] = useState<NeoQuestionSource | null>();
   const [following, setFollowing] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
-  const [claudeAppTried, setClaudeAppTried] = useState(false);
   const [appMissed, setAppMissed] = useState(false);
   const [ready, setReady] = useState<{ link: string; label: string } | null>(null);
   useEffect(() => {
@@ -91,11 +90,12 @@ export function NeoPublicationSession({
     };
   }, [target]);
   const desktop = source?.adapter === 'claude-desktop';
-  const state = source?.remoteControl;
+  const local = !!source?.sameMachine && opensInClaudeDesktop();
+  const state = local ? undefined : source?.remoteControl;
   const canOpen = desktop || !!source?.link;
   const detail =
     refusal ??
-    source?.remoteControlDetail ??
+    (local ? undefined : source?.remoteControlDetail) ??
     (source !== undefined && !canOpen ? t('session.loadFailed') : undefined);
   const follow = async () =>
     invokeOperation<NeoQuestionSource | { ok: false; reason: string; detail?: string }>(
@@ -124,13 +124,15 @@ export function NeoPublicationSession({
           return;
         }
         if (!canOpen || following) return;
-        if (desktop && source && !source.daemon && !claudeAppTried && opensInClaudeDesktop()) {
+        if (desktop && local) {
           setRefusal(null);
           void openInClaudeDesktop(source.id).then((handled) => {
-            setClaudeAppTried(true);
-            setAppMissed(!handled);
-            setRefusal(t(handled ? 'session.claudeAppOpened' : 'session.claudeAppMissing'));
+            if (!handled) setRefusal(t('session.claudeAppMissing'));
           });
+          return;
+        }
+        if (local && source.link && isNativeSessionLink(source.link)) {
+          onOpen(source.link, source.label);
           return;
         }
         setFollowing(true);
@@ -164,8 +166,9 @@ export function NeoPublicationSession({
               if (followed.link.startsWith('/session/')) onOpen(followed.link, followed.label);
               else {
                 setReady({ link: followed.link, label: followed.label });
-                if (daemon && isNativeSessionLink(followed.link))
-                  setRefusal(t('session.onOtherMachine', { name: daemon }));
+                const machine = source && otherMachine(source);
+                if (machine && isNativeSessionLink(followed.link))
+                  setRefusal(t('session.onOtherMachine', { name: machine }));
               }
             } else setRefusal(('detail' in followed && followed.detail) || t('session.loadFailed'));
           })

@@ -425,7 +425,6 @@ export const WorkAdaptersResultSchema = workResultSchema(
       displayName: z.string().optional(),
       copilotClients: z.array(CopilotClientSchema).optional(),
       supportsStartPreparation: z.boolean().optional(),
-      supportsOpenWithoutHelper: z.boolean().optional(),
       capabilities: z.array(RoutedCapabilitySchema),
       steerBehavior: z.literal('best_effort').optional(),
       identity: AdapterIdentitySchema.optional(),
@@ -1722,14 +1721,9 @@ export async function readWorkStatus(
   return result.ok ? { ok: true, value: stampWork(result.value, route.daemon) } : result;
 }
 
-const RemoteControlInputSchema = WorkRefInputSchema.extend({
-  withoutHelper: z.boolean().optional(),
-});
-type RemoteControlInput = z.infer<typeof RemoteControlInputSchema>;
-
 async function remoteControlWork(
   route: Route<'remoteControl'>,
-  input: RemoteControlInput,
+  input: RefInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
 ): Promise<z.infer<typeof RemoteControlWorkResultSchema>> {
@@ -1737,32 +1731,11 @@ async function remoteControlWork(
     return route.local(input.ref, {
       from: selectMessageOrigin(caller),
       caller,
-      withoutHelper: input.withoutHelper,
     });
-  if (input.withoutHelper) {
-    const peer = await forwardWork(
-      route.daemon,
-      'work.adapters',
-      {},
-      WorkAdaptersResultSchema,
-      deps.remote
-    );
-    if (!peer.ok) return peer;
-    if (
-      !peer.value.some(
-        (adapter) => adapter.id === input.ref.adapter && adapter.supportsOpenWithoutHelper
-      )
-    )
-      return reject(
-        'unsupported',
-        'Update the owning daemon to open this session without a Desktop helper.',
-        true
-      );
-  }
   return forwardWork(
     route.daemon,
     'work.remoteControl',
-    { ref: localRef(input.ref), ...(input.withoutHelper && { withoutHelper: true }) },
+    { ref: localRef(input.ref) },
     RemoteControlWorkResultSchema,
     deps.remote,
     REMOTE_SEND_TIMEOUT_MS
@@ -2229,15 +2202,14 @@ const runStopWork = (superpipe({})('work.stop') as PipelineAPI)
 const runRemoteControlWork = (superpipe({})('work.remoteControl') as PipelineAPI)
   .input(['input', 'caller', 'deps'])
   .pipe(
-    (input: RemoteControlInput, deps: WorkVerbDeps) =>
-      pickRoute('remoteControl', input.ref, deps.adapters()),
+    (input: RefInput, deps: WorkVerbDeps) => pickRoute('remoteControl', input.ref, deps.adapters()),
     ['input', 'deps'],
     'result:outcome'
   )
   .pipe(admitRemoteCaller, ['outcome', 'caller'], 'result:outcome')
   .pipe(remoteControlWork, ['outcome', 'input', 'caller', 'deps'], 'outcome')
   .endAsync('outcome') as (
-  input: RemoteControlInput,
+  input: RefInput,
   caller: OperationCaller,
   deps: WorkVerbDeps
 ) => Promise<z.infer<typeof RemoteControlWorkResultSchema>>;
@@ -2335,7 +2307,6 @@ async function listWorkAdapters(
           : {}),
         ...(adapter?.identity ? { identity: adapter.identity } : {}),
         ...(adapter?.supportsStartPreparation && { supportsStartPreparation: true }),
-        ...(adapter?.supportsOpenWithoutHelper && { supportsOpenWithoutHelper: true }),
         ...(health?.[id] ? { health: health[id] } : {}),
         ...(usage?.[id] ? { usage: usage[id] } : {}),
         ...(id === startFor && startModels ? { startModels } : {}),
@@ -2439,7 +2410,7 @@ export function createWorkVerbOperations(deps: WorkVerbDeps): OperationDefinitio
     defineOperation({
       name: 'work.remoteControl',
       description: neoToolDescription('work.remoteControl'),
-      inputSchema: RemoteControlInputSchema,
+      inputSchema: WorkRefInputSchema,
       resultSchema: RemoteControlWorkResultSchema,
       policy: { safetyClass: 'mutate' },
       execute: (input, caller) => runRemoteControlWork(input, caller, deps),

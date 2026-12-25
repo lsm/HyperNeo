@@ -137,7 +137,7 @@ describe('upgrade authentication', () => {
     const relay = pairDevice('relay', 'Relay');
     expect(
       await authenticate(upgrade({ authorization: `Bearer ${phone.credential}` }), '100.64.0.7')
-    ).toEqual({ deviceId: phone.device.id, kind: 'human' });
+    ).toEqual({ deviceId: phone.device.id, kind: 'human', address: '100.64.0.7' });
     expect(
       await authenticate(
         upgrade({
@@ -146,7 +146,7 @@ describe('upgrade authentication', () => {
         }),
         '127.0.0.1'
       )
-    ).toEqual({ deviceId: relay.device.id, kind: 'relay' });
+    ).toEqual({ deviceId: relay.device.id, kind: 'relay', address: '127.0.0.1' });
     expect(
       db
         .prepare(
