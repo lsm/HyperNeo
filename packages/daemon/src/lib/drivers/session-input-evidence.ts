@@ -124,7 +124,7 @@ const readInputEvidence = (superpipe({})('session-input-evidence') as PipelineAP
   .pipe(projectEvidence, ['receipt', 'evidence', 'replies'], 'evidence')
   .end('evidence') as (db: Database, taskId: string | null, receipt: Receipt) => Evidence;
 
-export function readSpaceInputEvidence(db: Database, ref: WorkRef, receipt: Receipt): Evidence {
+export function readTaskInputEvidence(db: Database, ref: WorkRef, receipt: Receipt): Evidence {
   return readInputEvidence(db, ref.id, receipt);
 }
 
