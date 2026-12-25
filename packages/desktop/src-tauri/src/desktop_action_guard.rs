@@ -20,8 +20,9 @@ use serde_json::{json, Value};
 use tokio::time::{timeout_at, Instant};
 
 const HIDDEN: &str = "target_not_visible";
-/// How many elements the driver walks on a read that sets no limit.
-const DRIVER_WALK: u64 = 2_000;
+/// How many nodes the one read that checks a listed input may walk. A cut read proves nothing about
+/// secure fields, so it walks further than the other reads.
+const WHOLE_WINDOW: u64 = 10_000;
 const PAYMENT_CHANGED: &str = "payment_changed";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -677,17 +678,17 @@ fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
 }
 
 /// Refuse an input when any element it names is a secure field or is not in the window.
-/// `seen` holds the arguments of the worker's last read of the window.
-pub(super) async fn no_secure_field(channel: &mut Channel, args: &Value, seen: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
+pub(super) async fn no_secure_field(channel: &mut Channel, args: &Value, shown: &Value, by: Instant) -> Result<(), &'static str> {
     let mut found = Vec::new();
     tokens(args, &mut found);
     if !found.iter().all(|token| token.is_string()) {
         return Err("target_unverified");
     }
-    let walk = seen["max_elements"].as_u64().unwrap_or(0).max(DRIVER_WALK);
     for (index, token) in found.iter().enumerate() {
         let mut lookup = lookup(args, token);
-        lookup["max_elements"] = json!(walk);
+        if index == 0 {
+            lookup["max_elements"] = json!(WHOLE_WINDOW);
+        }
         let body = read(channel, lookup, by).await?;
         if index == 0 && clear(&body, args, shown, &found) {
             return Ok(());

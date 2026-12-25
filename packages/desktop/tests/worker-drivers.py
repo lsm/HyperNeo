@@ -3151,7 +3151,11 @@ if CommandLine.arguments.count == 2 {
         self.assertEqual(reads_to_send(unshown), ('target_unverified', False, 2))
         (self.work / 'form.json.cut').touch()
         self.assertEqual(reads_to_send(rows), (None, True, 20))
-        print('shown_fields=1_read unshown=refused truncated_read=20_reads')
+        caps = [json.loads(line.split(' ', 2)[2])['max_elements']
+                for log in self.work.glob('log-*') for line in log.read_text().splitlines()
+                if line.startswith('call get_window_state ') and 'locate' in line]
+        self.assertEqual(caps[-20:], [10000] + [600] * 19)
+        print('shown_fields=1_read unshown=refused truncated_read=20_reads later_reads_capped=600')
 
     def test_an_input_that_names_no_session_is_checked_in_the_session_that_read_the_window(self):
         send = self.form_window([{}, {'subrole': 'AXSecureTextField'}])

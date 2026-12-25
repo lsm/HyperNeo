@@ -1365,7 +1365,7 @@ impl Drivers {
                         let by = deadline.min(Instant::now() + limit);
                         let args = action_guard::sourced(args, &seen);
                         let checked = if self.listed(tool) {
-                            action_guard::no_secure_field(&mut active.channel, &args, &seen, &rows, by).await
+                            action_guard::no_secure_field(&mut active.channel, &args, &rows, by).await
                         } else if request.approved_card.is_none() {
                             action_guard::in_view(&mut active.channel, tool, &args, by).await
                         } else {
