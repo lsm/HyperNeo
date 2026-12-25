@@ -405,7 +405,9 @@ export async function setupRPCHandlers<SpaceServices = never>(
         createResolveClones({
           listChildren: (parentId) => deps.db.listChildSessions(parentId),
           detach: (sessionId) => deps.db.detachSessionFromParent(sessionId),
-          ...createCloneLifecycleEffects(deps.sessionManager, {}, (id) => deps.db.getSession(id)),
+          ...createCloneLifecycleEffects(deps.sessionManager, deps.extensions.sessions, (id) =>
+            deps.db.getSession(id)
+          ),
         }),
       listClones: (parentId) => deps.db.listChildSessions(parentId),
       primaryAgentFor: (sessionId) => space?.primaryAgentFor(sessionId) ?? null,
