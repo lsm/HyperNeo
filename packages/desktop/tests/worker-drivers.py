@@ -161,7 +161,7 @@ with channel.makefile('rb') as stream:
                 'structuredContent': {'window_state': {'window_id': arguments['window_id'],
                     'ui_tree_revision': revision, 'snapshot_id': f's{revision:08x}',
                     'text': '~ [5] AXStaticText = "Runs in the foreground"'}}}
-        if name == 'click' and os.path.exists(scenario) and not escalated:
+        if name in ('click', 'type_text', 'set_value') and os.path.exists(scenario) and not escalated:
             result = {'structuredContent': {'effect': 'confirmed' if arguments['ui_tree_revision'] == revision else 'refused'}}
         if name == 'get_window_state' and arguments.get('fixture_frame'):
             result = {'content': [{'type': 'text', 'text': 'tree'}], 'structuredContent': {
@@ -3027,6 +3027,26 @@ if CommandLine.arguments.count == 2 {
         (self.work / 'view-unchanged').unlink()
         self.assertEqual(scroll(read)[1]['reason'], 'stale_revision')
         print('changed_view=refused unchanged_view=sent same_read_again=sent')
+
+    def test_text_is_sent_when_only_the_secure_field_read_moved_the_revision(self):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        for tool in ('type_text', 'set_value', 'get_window_state'):
+            self.call('fixture-admit', tool=tool, arguments=target)
+        (self.work / 'click-revision').write_text('')
+        (self.work / 'view-unchanged').write_text('')
+        for tool, given, named in (('type_text', {'text': 'synthetic'}, True), ('type_text', {'text': 'synthetic'}, False),
+                                   ('set_value', {'value': 'synthetic'}, True)):
+            with self.subTest(tool=tool, named=named):
+                read = self.dispatch('get_window_state', dict(target, max_elements=300),
+                                     workDir=str(self.work))['result']['structuredContent']
+                if named:
+                    given = dict(given, element_token=read['elements'][1]['element_token'])
+                reply = self.dispatch(tool, dict(target, ui_tree_revision=read['ui_tree_revision'], **given),
+                                      workDir=str(self.work))['result']
+                self.assertEqual((reply['reason'], reply['structuredContent']['effect']), (None, 'confirmed'))
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        print('text_inputs_sent_at_the_current_revision=3')
 
     def test_an_input_can_carry_the_window_state_the_last_input_returned(self):
         pid = finder()
