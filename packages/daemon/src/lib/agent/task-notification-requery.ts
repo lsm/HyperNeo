@@ -1,6 +1,5 @@
 import { AGENT_TASK_NOTIFICATION_CONTINUE } from '@hyperneo/prompts';
 import { getSdkResultOriginKind, type SDKMessage } from '@hyperneo/shared/sdk';
-import type { SpaceWorkflowRunNeedsAttentionEvent } from '../../../../space/src/internal-events.ts';
 import { isHollowTaskNotificationResult } from '../session/last-message-classifier.ts';
 
 export const TASK_NOTIFICATION_REQUERY_MAX_ATTEMPTS = 5;
@@ -153,29 +152,4 @@ export function isTopLevelHollowTaskNotificationResult(message: SDKMessage): boo
   if (parentToolUseId !== null && parentToolUseId !== undefined) return false;
   if (getSdkResultOriginKind(message) !== 'task-notification') return false;
   return isHollowTaskNotificationResult(message);
-}
-
-export function buildTaskNotificationRequeryEscalationEvent(args: {
-  sessionId: string;
-  spaceId?: string | undefined;
-  taskId?: string | undefined;
-  workflowRunId?: string | undefined;
-  attempts: number;
-  episode?: number;
-  timestamp: string;
-}): SpaceWorkflowRunNeedsAttentionEvent | null {
-  if (!args.spaceId || !args.taskId || !args.workflowRunId) return null;
-  return {
-    sessionId: args.sessionId,
-    spaceId: args.spaceId,
-    runId: args.workflowRunId,
-    taskId: args.taskId,
-    ...(args.episode !== undefined ? { episode: args.episode } : {}),
-    reason:
-      `Session ended on ${args.attempts} consecutive hollow ` +
-      'task-notification results without a consumed follow-up turn; immediate re-query budget ' +
-      'exhausted; the runtime idle-watch backstop now owns recovery',
-    retriesExhausted: args.attempts,
-    timestamp: args.timestamp,
-  };
 }

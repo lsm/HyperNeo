@@ -4977,7 +4977,7 @@ describe('SDKMessageHandler', () => {
     beforeEach(() => {
       mockContext.db = {
         ...mockDb,
-        spaceSessions: {
+        sessionHooks: {
           toolErrorGuardrail: (
             _getSession: () => Session,
             routeRecoveryMessage: RepeatedToolErrorGuardrailDeps['routeRecoveryMessage']

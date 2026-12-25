@@ -125,7 +125,7 @@ describe('setupRPCHandlers without a Space factory', () => {
 
   it('returns no Space services', () => {
     expect(setup.space).toBeUndefined();
-    expect(db.spaceSessions).toBeUndefined();
+    expect(db.sessionHooks).toEqual({});
   });
 
   it('searches the file index it is given', async () => {
@@ -162,5 +162,19 @@ describe('setupRPCHandlers without a Space factory', () => {
 
     await remove?.({ sessionId: 'parent', children: 'cascade' }, {});
     expect(deleted).toEqual(['clone', 'parent']);
+  });
+
+  it('tells the session hooks about a cascaded clone that leaves', async () => {
+    const left: string[] = [];
+    db.sessionHooks!.removed = async (sessionId) => {
+      left.push(sessionId);
+    };
+    await db.createSession(session('parent', null));
+    await db.createSession(session('clone', 'parent'));
+    await db.updateSession('clone', { context: { spaceId: 'space-1' } });
+
+    await handlers.get('session.delete')?.({ sessionId: 'parent', children: 'cascade' }, {});
+
+    expect(left).toContain('clone');
   });
 });

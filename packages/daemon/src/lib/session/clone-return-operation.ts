@@ -1,4 +1,4 @@
-import type { Session, Space } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 import type { SDKUserMessage } from '@hyperneo/shared/sdk';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
@@ -8,7 +8,6 @@ import type { Database as BunDatabase } from '../../storage/sqlite-compat.ts';
 import { ensurePrompt } from '../agent/message-delivery-outbox.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
 import { hashString32 } from '../runtime-hash.ts';
-import { admitSpaceStage } from './admit-space-stage.ts';
 
 const ReturnInputSchema = z.object({ summary: z.string().min(1).max(20000) }).strict();
 
@@ -41,8 +40,7 @@ const ReturnResultSchema = z.union([
 
 export interface ReturnSessionCloneDependencies {
   readonly getSession: (sessionId: string) => Session | null;
-  readonly getSpace: (spaceId: string) => Promise<Space | null>;
-  readonly sessionSpaceId: (session: Session) => string | undefined;
+  readonly reportRefusal: (parent: Session) => Promise<string | null>;
   readonly getSessionStatus: (sessionId: string) => string;
   readonly markReturned: (sessionId: string, returnedAt: string) => Promise<void>;
   readonly getDatabase: () => BunDatabase;
@@ -78,10 +76,8 @@ export async function loadParent(
   if (!parent || parent.status !== 'active') {
     return { reason: reject('parent_unavailable', 'The parent session is not active') };
   }
-  const spaceId = deps.sessionSpaceId(parent);
-  if (spaceId && 'reason' in admitSpaceStage(await deps.getSpace(spaceId))) {
-    return { reason: reject('parent_unavailable', `Space is not active: ${spaceId}`) };
-  }
+  const refusal = await deps.reportRefusal(parent);
+  if (refusal) return { reason: reject('parent_unavailable', refusal) };
   return { value: { clone, parent } };
 }
 

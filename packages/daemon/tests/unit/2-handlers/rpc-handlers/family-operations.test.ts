@@ -16,6 +16,7 @@ function fakeContext(): SpaceFamilyContext {
       jobProcessor: { register: () => {} },
       internalEventBus: { subscribe: () => () => {} },
       reactiveDb: { on: () => {} },
+      extensions: { sessions: {} },
     },
     externalEventStore: {},
     spaceGoalService: {},
@@ -30,8 +31,8 @@ function fakeContext(): SpaceFamilyContext {
 const allFamilyOperations = () => [
   ...collectFamilyOperations({
     ...fakeContext(),
-    sessionSpace: {} as SpaceFamilyContext['sessionSpace'],
-  }),
+    deps: { ...fakeContext().deps, extensions: { sessions: { ownsSessionEvents: true } } },
+  } as unknown as SpaceFamilyContext),
   ...collectSpaceFamilyOperations(fakeContext()),
 ];
 

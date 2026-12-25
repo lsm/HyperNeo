@@ -1353,7 +1353,6 @@ export async function createDaemonApp(options: CreateDaemonAppOptions): Promise<
           sessionManager,
           taskAgentManager: space.taskAgentManager,
           agentMemoryRepo: space.agentMemoryRepo,
-          sessionSpace: space.sessionSpace,
           githubEventExtension,
           externalEventExtensionContext: extensionContext,
         })

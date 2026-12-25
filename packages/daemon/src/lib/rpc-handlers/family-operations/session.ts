@@ -8,27 +8,27 @@ import type { Session } from '@hyperneo/shared';
 import type { FamilyOperationContext } from './context.ts';
 
 export function registerSessionOperations(context: FamilyOperationContext): OperationDefinition[] {
-  const space = context.sessionSpace;
+  const hooks = context.deps.extensions.sessions;
   const getSession = (sessionId: string) => context.deps.db.getSession(sessionId);
-  const sessionSpaceId = (session: Session) => space?.sessionSpaceId(session);
+  const sessionSpaceId = (session: Session) => hooks.sessionSpaceId?.(session);
   const getLiveSession = (sessionId: string) =>
-    space?.liveSession(sessionId) ?? context.deps.sessionManager.getCachedSession(sessionId);
+    hooks.liveSession?.(sessionId) ?? context.deps.sessionManager.getCachedSession(sessionId);
   const spawn = createSpawnSessionCloneOperation({
     getSession,
-    getSpace: async (spaceId) => (await space?.getSpace(spaceId)) ?? null,
-    resolveRole: (session) => space?.resolveRole(session) ?? 'universal_read',
+    copyRefusal: async (parent) => {
+      if (hooks.copyRefusal) return hooks.copyRefusal(parent);
+      return parent.context?.spaceId ? 'Only a Space agent session can be cloned' : null;
+    },
     isGitRepo: async (workspacePath) =>
       (await context.deps.sessionManager.getWorktreeManager().detectGitSupport(workspacePath))
         .isGitRepo,
     createSession: (params) => context.deps.sessionManager.createSession(params),
-    addSpaceSession: async (spaceId, sessionId) => space?.addSession(spaceId, sessionId),
-    attachSpaceTools: async (sessionId) => space?.attachTools(sessionId),
+    copied: async (parent, sessionId) => hooks.copied?.(parent, sessionId),
     jobQueue: context.deps.jobQueue,
   });
   const returnToParent = createReturnSessionCloneOperation({
     getSession,
-    getSpace: async (spaceId) => (await space?.getSpace(spaceId)) ?? null,
-    sessionSpaceId,
+    reportRefusal: async (parent) => (await hooks.reportRefusal?.(parent)) ?? null,
     getSessionStatus: (sessionId) => getLiveSession(sessionId)?.getProcessingState().status ?? '',
     markReturned: async (sessionId, returnedAt) => {
       const current = context.deps.db.getSession(sessionId);
@@ -63,7 +63,7 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
       getSession,
       sessionSpaceId: (session) => sessionSpaceId(session) ?? session.context?.spaceId,
       allowsAgentCaller: (caller, target, access) =>
-        context.deps.extensions.allowsSessionSettings(caller, target, access),
+        hooks.allowsSessionSettings?.(caller, target, access) ?? false,
       capture: (id) => context.deps.db.captureSessionRuntimeSettings(id),
       commit: (snapshot, patch) => context.deps.db.casSessionRuntimeSettings(snapshot, patch),
       engineOf: (provider) =>
@@ -72,7 +72,7 @@ export function registerSessionOperations(context: FamilyOperationContext): Oper
         ),
       isPreparing: (id) =>
         context.deps.sessionManager.isRuntimeSettingsPreparing(id) ||
-        !!space?.isRuntimeSettingsPreparing(id),
+        !!hooks.isRuntimeSettingsPreparing?.(id),
       hasPendingWork: (id) =>
         context.deps.db.getJobQueueRepo().activeDeliveryMessageUuids(id).size > 0 ||
         context.deps.db.getJobQueueRepo().activeMailboxMessageUuids(id).size > 0,

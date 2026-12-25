@@ -1117,16 +1117,16 @@ export class QueryRunner {
 
       queryOptions = optionsBuilder.addSessionStateOptions(queryOptions);
       const mcpServerNames = Object.keys(queryOptions.mcpServers ?? {}).sort();
-      const spacePolicy = this.ctx.db.spaceSessions?.mcpPolicy(session);
-      const isWorkflowSubSession = spacePolicy?.isWorkflowWorker;
+      const policy = this.ctx.db.sessionHooks?.policy?.(session);
+      const isWorkflowSubSession = policy?.isWorkflowWorker;
       const sessionTaskId = session.context?.taskId as string | undefined;
       const snapshotPayload = {
         event: 'query.mcp.snapshot',
         sessionId: session.id,
         sessionType: session.type,
-        role: spacePolicy?.role ?? 'session',
-        owner: spacePolicy?.owner ?? 'none',
-        ...(spacePolicy?.spaceId ? { spaceId: spacePolicy.spaceId } : {}),
+        role: policy?.role ?? 'session',
+        owner: policy?.owner ?? 'none',
+        ...(policy?.spaceId ? { spaceId: policy.spaceId } : {}),
         ...(sessionTaskId ? { taskId: sessionTaskId } : {}),
         ...(isWorkflowSubSession ? { workflowSubSession: true } : {}),
         mcpServers: mcpServerNames,

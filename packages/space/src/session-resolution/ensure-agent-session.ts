@@ -1,6 +1,6 @@
 import type { Space } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
-import { admitSpaceStage } from '../../../daemon/src/lib/session/admit-space-stage.ts';
+import { admitSpaceStage } from './admit-space-stage.ts';
 import {
   type AgentRecordResolution,
   type ResolveAgentRecordDeps,

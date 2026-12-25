@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
-import type { Session, Space } from '@hyperneo/shared';
+import type { Session } from '@hyperneo/shared';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
@@ -15,7 +15,7 @@ import { createTestSession } from '../../../helpers/database';
 let db: Database;
 let sessions: SessionRepository;
 let status: string;
-let space: Space | null;
+let refusal: string | null;
 let deps: ReturnSessionCloneDependencies;
 
 function seed(id: string, overrides: Partial<Session> = {}): void {
@@ -46,13 +46,12 @@ beforeEach(() => {
   createTables(db);
   sessions = new SessionRepository(db);
   status = 'idle';
-  space = { id: 'space-1', status: 'active', paused: false, stopped: false } as Space;
+  refusal = null;
   seed('parent');
   seed('clone', { parentSessionId: 'parent', title: 'Parent · 分身' });
   deps = {
     getSession: (id) => sessions.getSession(id),
-    getSpace: async () => space,
-    sessionSpaceId: (session) => session.context?.spaceId,
+    reportRefusal: async () => refusal,
     getSessionStatus: () => status,
     markReturned: async (id, returnedAt) => {
       const current = sessions.getSession(id)!;
@@ -96,10 +95,10 @@ describe('session.clone.return', () => {
     expect(deliveryJobs('orphan-parent')).toEqual([]);
   });
 
-  test('a paused Space blocks the report', async () => {
+  test('an extension refusal blocks the report', async () => {
     seed('agent', { context: { spaceId: 'space-1' } });
     seed('agent-clone', { parentSessionId: 'agent' });
-    space = { ...space, paused: true } as Space;
+    refusal = 'Space is not active: space-1';
     expect(await run('done', { source: 'mcp', sessionId: 'agent-clone' })).toMatchObject({
       reason: 'parent_unavailable',
     });

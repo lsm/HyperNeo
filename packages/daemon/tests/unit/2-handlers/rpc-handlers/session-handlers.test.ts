@@ -37,6 +37,7 @@ import type { NodeExecutionRepository } from '../../../../../space/src/storage/n
 import type { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import type { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { createSpaceSessionRemoval } from '../../../../../space/src/session-resolution/session-removal';
 
 function createMockInternalEventBus(): InternalEventBus<DaemonInternalEventMap> {
   return {
@@ -115,7 +116,7 @@ describe('Session RPC Handlers — session.messages.byStatus', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
   });
 
   it('uses the bounded repository window and preserves its total', async () => {
@@ -218,7 +219,7 @@ describe('Session RPC Handlers — models.list', () => {
         }),
       } as unknown as SessionManager,
       eventBus,
-      {} as SpaceManager
+      {}
     );
   });
 
@@ -527,7 +528,7 @@ describe('Session RPC Handlers — models.list', () => {
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
     const hub = createMockMessageHub();
-    setupForModelGet(hub.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupForModelGet(hub.hub, sessionManager, eventBus, {});
 
     const handler = hub.handlers.get('session.model.get')!;
     const result = (await handler({ sessionId: 'session-1' }, {})) as {
@@ -570,7 +571,7 @@ describe('Session RPC Handlers — models.list', () => {
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
     const hub = createMockMessageHub();
-    setupSessionHandlers(hub.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(hub.hub, sessionManager, eventBus, {});
     const result = await hub.handlers.get('session.model.get')!(
       { sessionId: 'scoped-session' },
       {}
@@ -605,7 +606,7 @@ describe('Session RPC Handlers — models.list', () => {
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
     const hub = createMockMessageHub();
-    setupForModelGet(hub.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupForModelGet(hub.hub, sessionManager, eventBus, {});
 
     const handler = hub.handlers.get('session.model.get')!;
     const result = (await handler({ sessionId: 'session-2' }, {})) as {
@@ -1061,7 +1062,9 @@ describe('Session RPC Handlers — models.list', () => {
       const { setupSessionHandlers } = await import(
         '../../../../src/lib/rpc-handlers/session-handlers'
       );
-      setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, spaceManager);
+      setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {
+        removed: createSpaceSessionRemoval(spaceManager, eventBus),
+      });
     });
 
     it('does NOT evict a space session when the archive probe requires confirmation', async () => {
@@ -1089,7 +1092,7 @@ describe('Session RPC Handlers — models.list', () => {
         getSessionFromDB: mock(() => ({ id: 'sess-1', status: 'active', context: {} })),
         archiveSessionResources: archiveResourcesMock,
       } as unknown as SessionManager;
-      setupSessionHandlers(hub.hub, sessionManager, eventBus, {} as SpaceManager, undefined, {
+      setupSessionHandlers(hub.hub, sessionManager, eventBus, {}, undefined, {
         ensureSession: async () => ({
           kind: 'unresolved',
           reason: 'session_resolution_unavailable',
@@ -1134,7 +1137,7 @@ describe('Session RPC Handlers — models.list', () => {
         archiveSessionResources: archiveResourcesMock,
         deleteSessionResources: deleteResourcesMock,
       } as unknown as SessionManager;
-      setupSessionHandlers(hub.hub, sessionManager, eventBus, {} as SpaceManager, undefined, {
+      setupSessionHandlers(hub.hub, sessionManager, eventBus, {}, undefined, {
         ensureSession: async () => ({
           kind: 'unresolved',
           reason: 'session_resolution_unavailable',
@@ -1179,7 +1182,7 @@ describe('Session RPC Handlers — models.list', () => {
         getSessionFromDB: mock(() => ({ id: 'sess-1', status: 'active', context: {} })),
         archiveSessionResources: archiveResourcesMock,
       } as unknown as SessionManager;
-      setupSessionHandlers(hub.hub, sessionManager, eventBus, {} as SpaceManager, undefined, {
+      setupSessionHandlers(hub.hub, sessionManager, eventBus, {}, undefined, {
         ensureSession: async () => ({
           kind: 'unresolved',
           reason: 'session_resolution_unavailable',
@@ -1332,9 +1335,7 @@ describe('Session RPC Handlers — models.list', () => {
       const { setupSessionHandlers } = await import(
         '../../../../src/lib/rpc-handlers/session-handlers'
       );
-      setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {
-        removeSession: mock(async () => ({ id: '', sessionIds: [] })),
-      } as unknown as SpaceManager);
+      setupSessionHandlers(messageHubData.hub, sessionManager, eventBus);
     });
 
     afterEach(() => {
@@ -1463,9 +1464,7 @@ describe('Session RPC Handlers — models.list', () => {
       const { setupSessionHandlers } = await import(
         '../../../../src/lib/rpc-handlers/session-handlers'
       );
-      setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {
-        removeSession: mock(async () => ({ id: '', sessionIds: [] })),
-      } as unknown as SpaceManager);
+      setupSessionHandlers(messageHubData.hub, sessionManager, eventBus);
     });
 
     afterEach(() => {
@@ -1617,7 +1616,7 @@ describe('Session RPC Handlers — session.update voice adoption', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
   });
 
   it('clears the staged transcript when the write contains it (adoption)', async () => {
@@ -1792,7 +1791,7 @@ describe('Session RPC Handlers — session.update model curation', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
   });
 
   afterEach(() => {
@@ -2041,7 +2040,7 @@ describe('Session RPC Handlers — session.update host process controls', () => 
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
   });
 
   it('refuses a config write that would repoint the SDK CLI executable', async () => {
@@ -2218,17 +2217,10 @@ describe('Session RPC Handlers — session.thinking.set on a session that alread
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      eventBus,
-      {} as SpaceManager,
-      undefined,
-      {
-        ensureSession: async () => ({ kind: 'unresolved', reason: 'unused' }),
-        adoptNeoPick,
-      }
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {}, undefined, {
+      ensureSession: async () => ({ kind: 'unresolved', reason: 'unused' }),
+      adoptNeoPick,
+    });
   });
   const adoptNeoPick = mock(async () => {});
 
@@ -2361,7 +2353,7 @@ describe('Session RPC Handlers — session.appendVoiceDraft', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
   });
 
   it('appends the transcript to the pending voice-draft field with a separating space', async () => {
@@ -2577,7 +2569,7 @@ describe('Session RPC Handlers — session.get voice composition', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
     return messageHubData.handlers.get('session.get');
   }
 
@@ -2682,7 +2674,7 @@ describe('Session RPC Handlers — session.clearInputDraftIf', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {} as SpaceManager);
+    setupSessionHandlers(messageHubData.hub, sessionManager, eventBus, {});
   });
 
   it('clears the draft when it still equals the expected click-time snapshot', async () => {
@@ -2773,7 +2765,7 @@ describe('Session RPC Handlers — message.send', () => {
       messageHubData.hub,
       sessionManager,
       createMockInternalEventBus(),
-      {} as SpaceManager,
+      {},
       undefined,
       { ensureSession }
     );
@@ -2833,12 +2825,7 @@ describe('Session RPC Handlers — session.retryNowAfterRateLimit', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     const result = await messageHubData.handlers.get('session.retryNowAfterRateLimit')!(
       { sessionId: 'space:s1:task:t1:post-approval:worker' },
@@ -2897,12 +2884,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     const result = (await messageHubData.handlers.get('session.sdkResumeChoice')!(
       { sessionId: 'resume-session', choice: 'leave_as_is', messageUuid: 'uuid-1' },
@@ -2941,12 +2923,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -2983,12 +2960,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     const choice = messageHubData.handlers.get('session.sdkResumeChoice')!(
       { sessionId: 'resume-session', choice: 'leave_as_is', messageUuid: 'uuid-bad' },
@@ -3028,12 +3000,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     const result = (await messageHubData.handlers.get('session.sdkResumeChoice')!(
       { sessionId: 'resume-session', choice: 'leave_as_is', messageUuid: 'uuid-found' },
@@ -3056,12 +3023,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -3096,12 +3058,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -3131,12 +3088,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -3174,12 +3126,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     await expect(
       messageHubData.handlers.get('session.sdkResumeChoice')!(
@@ -3220,12 +3167,7 @@ describe('Session RPC Handlers — session.sdkResumeChoice', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
 
     const result = (await messageHubData.handlers.get('session.sdkResumeChoice')!(
       { sessionId: 'resume-session', choice: 'start_fresh', messageUuid: 'uuid-4' },
@@ -3259,12 +3201,7 @@ describe('Session RPC Handlers — session.resetQuery', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
   });
 
   it('rejects a restarting reset for an unprovisioned workflow worker', async () => {
@@ -3318,12 +3255,7 @@ describe('Session RPC Handlers — client.interrupt', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
   });
 
   it('publishes the interrupt through the cached lookup without waiting on provisioning', async () => {
@@ -3397,7 +3329,7 @@ describe('Session RPC Handlers — session.create universal-read operations inje
       messageHubData.hub,
       sessionManager,
       createMockInternalEventBus(),
-      {} as SpaceManager,
+      {},
       spaceRuntimeService as SpaceRuntimeService
     );
   }
@@ -3563,12 +3495,7 @@ describe('Session RPC Handlers — session.sandbox.switch', () => {
     const { setupSessionHandlers } = await import(
       '../../../../src/lib/rpc-handlers/session-handlers'
     );
-    setupSessionHandlers(
-      messageHubData.hub,
-      sessionManager,
-      createMockInternalEventBus(),
-      {} as SpaceManager
-    );
+    setupSessionHandlers(messageHubData.hub, sessionManager, createMockInternalEventBus(), {});
   });
 
   it.each([true, false])(
@@ -3593,7 +3520,7 @@ describe('Session RPC Handlers — session.sandbox.switch', () => {
         const { setupSessionHandlers } = await import(
           '../../../../src/lib/rpc-handlers/session-handlers'
         );
-        setupSessionHandlers(hub.hub, manager, createMockInternalEventBus(), {} as SpaceManager);
+        setupSessionHandlers(hub.hub, manager, createMockInternalEventBus(), {});
         const result = await hub.handlers.get('session.sandbox.switch')!(
           { sessionId: 'neo:synthetic', sandboxEnabled: enabled },
           {}

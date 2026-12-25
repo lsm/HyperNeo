@@ -9,7 +9,7 @@ import {
   isAgentTargetLifecycleEligible,
   runEnsureAgentSession,
 } from '../../../../../space/src/session-resolution/ensure-agent-session.ts';
-import { admitSpaceStage } from '../../../../src/lib/session/admit-space-stage.ts';
+import { admitSpaceStage } from '../../../../../space/src/session-resolution/admit-space-stage.ts';
 
 const SPACE_ID = 'space-1';
 

@@ -70,7 +70,7 @@ import {
   getBuiltFallbackIdentity,
   NATIVE_CONTEXT_WINDOW_PROVIDER_IDS,
 } from './query-options-builder.js';
-import type { ToolErrorGuardrail } from './space-session-port.ts';
+import type { ToolErrorGuardrail } from '../extensions/contract.ts';
 import type { TurnEndFlags, TurnEndPlan, TurnEndResultEvent } from './turn-end-routing.ts';
 import { routeTurnEnd } from './turn-end-routing.ts';
 import { recordResultUsage } from './usage-accounting.ts';
@@ -255,7 +255,7 @@ export class SDKMessageHandler {
   }
 
   private toolErrorGuardrail(): ToolErrorGuardrail | undefined {
-    this.repeatedToolErrorGuardrail ??= this.ctx.db?.spaceSessions?.toolErrorGuardrail(
+    this.repeatedToolErrorGuardrail ??= this.ctx.db?.sessionHooks?.toolErrorGuardrail?.(
       () => this.ctx.session,
       (text, observedQueryGeneration) => {
         if (this.isInvocationStale(observedQueryGeneration ?? null)) {

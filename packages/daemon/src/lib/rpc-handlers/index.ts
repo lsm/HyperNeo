@@ -239,12 +239,13 @@ export async function setupRPCHandlers<SpaceServices = never>(
   spaceRpc?: SpaceRpcFactory<SpaceServices>
 ): Promise<RPCHandlerSetupResult<SpaceServices>> {
   let space: SpaceRpc<SpaceServices> | undefined;
+  deps.db.sessionHooks = deps.extensions.sessions;
   const persistToolPreferences: SessionToolPreferenceWriter = (id, request, tools) =>
     createSessionToolPreferenceWriter(deps.db, async () => {
       const stored = deps.db.getSession(id);
       if (!stored) return;
       const live = new Set([
-        space?.sessionSpace.liveSession(id),
+        deps.extensions.sessions.liveSession?.(id),
         deps.sessionManager.getCachedSession(id),
       ]);
       for (const session of live)
@@ -261,7 +262,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       });
       if (request.kind === 'skills')
         await (
-          space?.sessionSpace.liveSession(id) ?? deps.sessionManager.getCachedSession(id)
+          deps.extensions.sessions.liveSession?.(id) ?? deps.sessionManager.getCachedSession(id)
         )?.refreshToolsContextUsage();
     })(id, request, tools);
   const preferenceWrites = new Map<string, Promise<unknown>>();
@@ -386,7 +387,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
     deps.messageHub,
     deps.sessionManager,
     deps.internalEventBus,
-    space?.membership,
+    deps.extensions.sessions,
     undefined,
     {
       writeToolPreferences,
@@ -404,11 +405,8 @@ export async function setupRPCHandlers<SpaceServices = never>(
         createResolveClones({
           listChildren: (parentId) => deps.db.listChildSessions(parentId),
           detach: (sessionId) => deps.db.detachSessionFromParent(sessionId),
-          ...createCloneLifecycleEffects(
-            deps.sessionManager,
-            undefined,
-            deps.internalEventBus,
-            (id) => deps.db.getSession(id)
+          ...createCloneLifecycleEffects(deps.sessionManager, deps.extensions.sessions, (id) =>
+            deps.db.getSession(id)
           ),
         }),
       listClones: (parentId) => deps.db.listChildSessions(parentId),
@@ -457,7 +455,6 @@ export async function setupRPCHandlers<SpaceServices = never>(
     claudeDesktopMods,
     claudeInbox,
     deps,
-    sessionSpace: space?.sessionSpace,
   };
   const neoService = createNeoService(
     deps.db,
@@ -549,7 +546,7 @@ export async function setupRPCHandlers<SpaceServices = never>(
       write: persistToolPreferences,
       exclusive: exclusiveToolPreferences,
       getLiveSession: (id) =>
-        space?.sessionSpace.liveSession(id) ?? deps.sessionManager.getCachedSession(id),
+        deps.extensions.sessions.liveSession?.(id) ?? deps.sessionManager.getCachedSession(id),
     }),
     ...collectFamilyOperations(boundFamilyContext),
     ...(space?.familyOperations(boundFamilyContext) ?? []),
