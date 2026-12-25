@@ -141,4 +141,11 @@ describe('MainContent without Space', () => {
     render(<MainContent />);
     expect(navigateToSessions).toHaveBeenCalledWith(true);
   });
+
+  it('offers a way back to Neo from settings', () => {
+    navSectionSignal.value = 'settings';
+    currentSessionIdSignal.value = null;
+    const { getByRole } = render(<MainContent />);
+    expect(getByRole('link', { name: 'Back to Neo' }).getAttribute('href')).toBe('/');
+  });
 });

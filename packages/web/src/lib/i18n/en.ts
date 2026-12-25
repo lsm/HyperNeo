@@ -52,6 +52,7 @@ export const en = {
   'connections.offlineAccess': 'Stay connected',
   'drawer.title': 'Settings',
   'drawer.close': 'Close settings',
+  'drawer.allSettings': 'Devices & all settings',
   'drawer.troubleshoot': 'Troubleshoot connection',
   'drawer.phone.add': 'Add a phone',
   'drawer.phone.https': 'Open HyperNeo on its HTTPS address to add a phone.',
