@@ -8,9 +8,12 @@ window is refused with `target_unverified`.
 with no token is also refused with `target_unverified` when the focused control
 cannot be found in a partial read.
 
+`press_key` follows it too, for every key: Return and Tab on a password field are
+refused as well, so a form is submitted with its button.
+
 Use an unlocked Mac with Firefox, where the terminal has Accessibility access. The
 script opens a local form in its own Firefox with a temporary profile, writes a
-synthetic value to both fields, once with `set_value` and once with `type_text`, and
+synthetic value to both fields with `set_value`, `type_text` and `press_key`, and
 quits it. That Firefox comes to the front for a few
 seconds, because the driver writes a web field only when it takes keyboard focus. The
 page puts the length of each field in
@@ -33,7 +36,9 @@ Expect exit zero. `set_value` ends at `page: name=9 password=0`; before its fix 
 ended at `name=9 password=9`. `type_text` starts with the password field focused and
 ends at `page: name=27 password=0`; before its fix the password field was written.
 Each `type_text` carries `ui_tree_revision`, so the last one also shows that the
-secure field read does not leave that revision stale.
+secure field read does not leave that revision stale. `press_key` also starts in
+the password field and ends at `page: name=2 password=0`; before its fix each key
+was written there.
 
 CI runs the same refusal with a fake driver, including an approved card and a
 missing field, in `packages/desktop/tests/worker-drivers.py`.
