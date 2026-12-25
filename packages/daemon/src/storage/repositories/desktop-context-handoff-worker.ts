@@ -3,12 +3,20 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { defineRepositoryOp } from '../db-gateway/db-op.ts';
 import type { ReactiveDatabase } from '../reactive-database.ts';
 import { NeoTodoSessionRepository } from './neo-todo-session-repository.ts';
+import { joinedSdkMessageBody } from './sdk-message-body-read.ts';
 import { SDKMessageRepository } from './sdk-message-repository.ts';
 import type { Database } from '../sqlite-compat.ts';
 import { flattenDeliveryText } from '../../lib/agent/message-delivery.ts';
+import { DESKTOP_CONTEXT_NOTICE } from '../../lib/agent/message-queue.ts';
 import { readDesktopTodos, todoWorkerReportTarget } from '../../lib/desktop/opt-in.ts';
 
 type Handoff = NonNullable<SessionMetadata['pendingHandoff']>;
+
+const STALLED_HANDOFFS = 3;
+const body = joinedSdkMessageBody('b', 'm');
+const userMessages = `sdk_messages m LEFT JOIN sdk_message_bodies b ON b.seq = m.rowid
+  WHERE m.session_id = ? AND m.message_type = 'user'`;
+const isHandoff = `json_extract(${body}, '$.desktopContextHandoff')`;
 
 class DesktopContextHandoffRepository {
   constructor(
@@ -29,6 +37,30 @@ class DesktopContextHandoffRepository {
     const input = messages.getDeliveryContent(sessionId, inputId);
     const text = input?.sendStatus === 'consumed' ? flattenDeliveryText(input.content) : null;
     return text ? { inputId, text } : null;
+  }
+
+  readStall({ sessionId }: { sessionId: string }) {
+    const db = this.db;
+    const handoffs = db
+      .prepare(`SELECT m.rowid AS seq, m.sdk_uuid AS uuid, m.timestamp FROM ${userMessages}
+        AND m.origin = 'system' AND ${isHandoff} ORDER BY m.rowid DESC LIMIT ?`)
+      .all(sessionId, STALLED_HANDOFFS) as { seq: number; uuid: string; timestamp: string }[];
+    if (handoffs.length < STALLED_HANDOFFS) return null;
+    const since = handoffs[STALLED_HANDOFFS - 1];
+    const heard = db
+      .prepare(`SELECT 1 FROM ${userMessages} AND m.rowid > ? AND ${isHandoff} IS NULL
+        AND json_extract(${body}, '$.message.content[0].type') IS NOT 'tool_result'
+        AND COALESCE(json_extract(${body}, '$.message.content[0].text'),
+          json_extract(${body}, '$.message.content')) IS NOT ? LIMIT 1`)
+      .get(sessionId, since.seq, DESKTOP_CONTEXT_NOTICE);
+    const acted = db
+      .prepare(`SELECT 1 FROM mcp_audit_log
+        WHERE session_id = ? AND timestamp > ? AND tool_name = 'desktop.call'
+          AND json_extract(params_summary, '$.dispatched') = 1
+          AND json_extract(params_summary, '$.class') <> 'observe' LIMIT 1`)
+      .get(sessionId, Date.parse(since.timestamp));
+    if (heard || acted) return null;
+    return { key: handoffs[0].uuid, target: todoWorkerReportTarget(db, sessionId) };
   }
 
   listPending() {
@@ -73,7 +105,7 @@ export const desktopContextHandoffReads = defineRepositoryOp(
   'desktop.contextHandoff.reads',
   'read',
   DesktopContextHandoffRepository,
-  ['readBrief', 'listPending']
+  ['readBrief', 'readStall', 'listPending']
 );
 export const desktopContextHandoffWrites = defineRepositoryOp(
   'desktop.contextHandoff.writes',

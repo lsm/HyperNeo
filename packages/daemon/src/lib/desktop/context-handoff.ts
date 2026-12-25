@@ -4,8 +4,14 @@ import superpipe, { type PipelineAPI, type Result } from 'superpipe';
 import { z } from 'zod';
 import type { AgentSession } from '../agent/agent-session.ts';
 import { workStartedSessionReads } from '../../storage/repositories/work-started-sessions-worker.ts';
+import { desktopContextHandoffReads } from '../../storage/repositories/desktop-context-handoff-worker.ts';
 import type { Database } from '../../storage/index.ts';
-import { defineOperation, type OperationCaller } from '../operations/registry.ts';
+import { invokeOperation } from '../operations/invoke.ts';
+import {
+  defineOperation,
+  type OperationCaller,
+  type OperationRegistry,
+} from '../operations/registry.ts';
 
 const Input = z.object({ note: z.string().trim().min(1).max(4_000) });
 const Output = z.discriminatedUnion('accepted', [
@@ -27,10 +33,47 @@ export function formatHandoff(brief: string, note: string): string {
   ].join('\n\n');
 }
 
+const ROOM_LEFT =
+  'This context still has room, so do not hand off. If you are waiting for something, end your turn now; a new message will wake you.';
+const STALLED =
+  'Handoffs are repeating with no new message and no desktop action. Do not hand off again. End your turn now and wait for a new message.';
+const STALL_REPORT =
+  'The desktop worker kept handing off to fresh contexts with no new message and no desktop action. HyperNeo stopped it; it stays idle until it gets a message.';
+
+export function gateContextNearlyFull(live: AgentSession): Result<AgentSession, Outcome> {
+  const budget = live.desktopContextBudget;
+  return budget?.noticed || budget?.gated
+    ? { value: live }
+    : { reason: { accepted: false, reason: ROOM_LEFT } };
+}
+
 export function createContextHandoffOperation(
   db: Database,
-  getLive: (id: string) => AgentSession | null
+  getLive: (id: string) => AgentSession | null,
+  operations: () => OperationRegistry
 ) {
+  const gateProgress = async (
+    live: AgentSession,
+    caller: OperationCaller
+  ): Promise<Result<AgentSession, Outcome>> => {
+    const stall = await db.gateway.call(desktopContextHandoffReads, 'readStall', {
+      sessionId: live.getSessionData().id,
+    });
+    if (!stall) return { value: live };
+    if (stall.target)
+      await invokeOperation(
+        operations(),
+        'message.send',
+        {
+          to: stall.target.to,
+          kind: 'blocked',
+          text: STALL_REPORT,
+          idempotencyKey: `handoff-stall:${stall.key}`,
+        },
+        caller
+      );
+    return { reason: { accepted: false, reason: STALLED } };
+  };
   const forbidden = {
     reason: { accepted: false, reason: 'Only a started desktop worker can hand off.' } as const,
   };
@@ -53,6 +96,8 @@ export function createContextHandoffOperation(
       'outcome',
       'result:outcome'
     )
+    .pipe(gateContextNearlyFull, 'outcome', 'result:outcome')
+    .pipe(gateProgress, ['outcome', 'caller'], 'result:outcome')
     .pipe(
       (live: AgentSession, { note }: z.infer<typeof Input>) => live.saveDesktopHandoff(note),
       ['outcome', 'input'],
