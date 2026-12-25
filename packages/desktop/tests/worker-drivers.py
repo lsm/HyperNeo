@@ -34,6 +34,7 @@ if '/slow/' in home:
         time.sleep(0.01)
 log = open(os.path.join(os.path.dirname(home), 'log-' + os.path.basename(home)), 'a', buffering=1)
 revision = 0
+reader = None
 with channel.makefile('rb') as stream:
     for line in stream:
         request = json.loads(line)
@@ -213,11 +214,19 @@ with channel.makefile('rb') as stream:
             structured = result.setdefault('structuredContent', {})
             if 'located' not in structured:
                 structured.update(located=0, elements=[{'walk_order': 0, 'role': 'AXButton', 'label': 'Next'}])
-            form = os.path.join(os.path.dirname(home), 'form.json')
-            if os.path.exists(form):
-                rows = json.load(open(form))
-                structured['elements'] = list(rows.values())
-                structured['located'] = rows.get(arguments['locate']['element_token'], {}).get('walk_order')
+        form = os.path.join(os.path.dirname(home), 'form.json')
+        if name == 'get_window_state' and os.path.exists(form):
+            # Like the real driver, a token is found only in the session that read it.
+            if not arguments.get('session', '').startswith('hyperneo-'):
+                reader = arguments.get('session')
+            rows = json.load(open(form))
+            locate = arguments.get('locate') or {}
+            found = rows.get(locate.get('element_token'), {}) if locate.get('session') == reader else {}
+            structured = {'pid': arguments['pid'], 'window_id': arguments['window_id'], 'snapshot_id': 's00000001',
+                          'observations': [], 'truncated': os.path.exists(form + '.cut'),
+                          'elements': [dict(row, element_token=token) for token, row in rows.items()],
+                          'located': found.get('walk_order')}
+            result = {'structuredContent': structured}
         if name == 'get_window_state' and (judged or arguments.get('session') == 'hyperneo-aim'):
             structured = result.setdefault('structuredContent', {})
             structured.setdefault('elements', [])
@@ -3108,6 +3117,53 @@ if CommandLine.arguments.count == 2 {
         sent = [line for log in self.work.glob('log-*') for line in log.read_text().splitlines() if 'listed_input' in line]
         self.assertEqual(len(sent), 1, sent)
         print('secure_refused=3 missing_refused=3 sent=1')
+
+    def form_window(self, fields):
+        pid = finder()
+        target = {'pid': pid, 'window_id': owned_window(pid)}
+        self.call('fixture-admit', tool='set_value', arguments=target)
+        (self.work / 'form.json').write_text(json.dumps({
+            f's00000001:{row}': {'walk_order': row, 'role': 'AXTextField', **field}
+            for row, field in enumerate(fields, 1)}))
+
+        def send(tool, **arguments):
+            return self.dispatch(tool, dict(target, **arguments), workDir=str(self.work))['result']
+
+        return send
+
+    def window_reads(self):
+        lines = [line for log in self.work.glob('log-*') for line in log.read_text().splitlines()]
+        return sum(line.startswith('call get_window_state ') for line in lines)
+
+    def test_a_listed_input_reads_the_window_once_for_all_the_fields_it_was_shown(self):
+        send = self.form_window([{}] * 20)
+        send('get_window_state')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        rows = [{'element_token': f's00000001:{row}', 'value': 'a'} for row in range(1, 21)]
+
+        def reads_to_send(rows):
+            before = self.window_reads()
+            reply = send('listed_input', rows=rows)
+            return reply['reason'], reply['dispatched'], self.window_reads() - before
+
+        self.assertEqual(reads_to_send(rows), (None, True, 1))
+        unshown = rows[:1] + [{'element_token': 's00000002:1', 'value': 'a'}]
+        self.assertEqual(reads_to_send(unshown), ('target_unverified', False, 2))
+        (self.work / 'form.json.cut').touch()
+        self.assertEqual(reads_to_send(rows), (None, True, 20))
+        print('shown_fields=1_read unshown=refused truncated_read=20_reads')
+
+    def test_an_input_that_names_no_session_is_checked_in_the_session_that_read_the_window(self):
+        send = self.form_window([{}, {'subrole': 'AXSecureTextField'}])
+        send('get_window_state', session='worker')
+        self.pids.append(json.loads((self.lifecycle() / 'driver.json').read_text())['pid'])
+        reply = send('listed_input', rows=[{'element_token': 's00000001:1', 'value': 'a'}])
+        self.assertEqual((reply['reason'], reply['dispatched']), (None, True), reply)
+        reply = send('click', element_token='s00000001:1')
+        self.assertEqual((reply['reason'], reply['dispatched']), (None, True), reply)
+        reply = send('listed_input', rows=[{'element_token': 's00000001:2', 'value': 'a'}])
+        self.assertEqual((reply['reason'], reply['dispatched']), ('secure_field', False), reply)
+        print('no_session=sent secure=refused')
 
     def test_a_click_presses_only_the_control_that_was_judged(self):
         pid = finder()
