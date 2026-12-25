@@ -7,12 +7,31 @@ import {
 import superpipe, { type PipelineAPI } from 'superpipe';
 import type { NeoTodoPatch } from '../../storage/repositories/neo-ask-todo-repository.ts';
 import type { WorkRef } from '../drivers/types.ts';
-import type { NeoTodoJudgement } from './pack-contract.ts';
+import type { NeoRoutingRefusal, NeoTodoJudgement } from './pack-contract.ts';
 import { type NeoWorkerFolder, requireWorkerFolderClean } from './todo-completion.ts';
 
 export const NEO_TODO_HOLD_RELEASED = 'The hold was released.';
 
 export const NEO_TODO_FAILURE_NEXT = 'Ask the human how to go on, or take another approach.';
+
+export const planNeoRoutingRefusal = (
+  { reason, retryAt }: NeoRoutingRefusal,
+  now: number
+): NeoTodoPatch =>
+  retryAt === undefined
+    ? {
+        state: 'blocked',
+        blockedBy: 'failure',
+        blockedReason: reason,
+        nextAction: NEO_TODO_FAILURE_NEXT,
+      }
+    : {
+        state: 'blocked',
+        blockedBy: 'waiting',
+        wait: { since: now, reviewAt: retryAt },
+        blockedReason: reason,
+        nextAction: 'It resumes when the wait ends.',
+      };
 
 export interface TodoStateFacts {
   todo: NeoTodo;

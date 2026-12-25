@@ -150,6 +150,7 @@ export function neoTodoRepository(
 
 export type NeoPackPreferenceLabel = { en: string; 'zh-Hans': string };
 
+export type NeoRoutingRefusal = { reason: string; retryAt?: number };
 type WorkerStartExclusions = { value: readonly WorkRef[] } | { reason: string };
 export type NeoWorkerTargetDecision =
   { value: NeoTodoTarget | null; note?: string } | { reason: string };
@@ -295,7 +296,7 @@ export interface NeoPack extends NeoPackBrief, Partial<NeoTodoFactJudge> {
         warning?: string;
         place?: Extract<NeoTodoTarget, { verb: 'start' }>['place'];
       }
-    | { reason: string }
+    | NeoRoutingRefusal
   >;
   routingFor?(input: {
     rankingId?: string;

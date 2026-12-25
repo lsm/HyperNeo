@@ -24,6 +24,7 @@ import {
   isNeoTodoWorking,
   NEO_TODO_FAILURE_NEXT,
   neoQuestionCoversTodo,
+  planNeoRoutingRefusal,
 } from './todo-state.ts';
 import { neoStartRetryDue } from './daemon-cards.ts';
 import { neoTodoPrerequisiteRefusal, neoTodoStartRouting } from './todo-start-gate.ts';
@@ -93,6 +94,7 @@ import {
   type NeoPack,
   type NeoTodoCheckResult,
   type NeoTodoJudgement,
+  type NeoRoutingRefusal,
 } from './pack-contract.ts';
 import { type NeoDriverSettleDeps, settleNeoDriverWork } from './settle-driver-work.ts';
 import type { NeoAttentionEvent } from './attention/decide.ts';
@@ -1019,13 +1021,14 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
     const { todo, ask } = context;
     let { target } = context;
     const routing = neoTodoStartRouting(todo);
-    const blockRouting = async (reason: string) => {
-      const blocked = await recompute(todo, planNeoTodoFailure(todo, reason) ?? {}, Date.now());
-      await noteState(blocked);
-      return record(blocked, reason);
+    const blockRouting = async (refusal: NeoRoutingRefusal) => {
+      const now = Date.now();
+      const blocked = await recompute(todo, planNeoRoutingRefusal(refusal, now), now);
+      if (refusal.retryAt === undefined) await noteState(blocked);
+      return record(blocked, refusal.reason);
     };
     if (routing?.pending && !ranker?.rankStart)
-      return blockRouting('Model routing is unavailable.');
+      return blockRouting({ reason: 'Model routing is unavailable.' });
     let promotion;
     if ((routing?.harder || routing?.pending) && target.verb === 'start' && ranker?.rankStart) {
       const draft = todo;
@@ -1046,7 +1049,9 @@ export function createNeoTodoRunner(deps: NeoTodoRunnerDeps) {
         },
       });
       if ('reason' in selected)
-        return routing.pending ? blockRouting(selected.reason) : fail(selected.reason);
+        return routing.pending || selected.retryAt !== undefined
+          ? blockRouting(selected)
+          : fail(selected.reason);
       const { rankingId, provider, model, effort, place } = selected;
       target = { ...target, provider, model, effort, ...(place ? { place } : {}) };
       promotion = {

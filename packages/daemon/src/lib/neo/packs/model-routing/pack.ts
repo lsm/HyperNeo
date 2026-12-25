@@ -6,6 +6,7 @@ import superpipe, { type PipelineAPI } from 'superpipe';
 import { z } from 'zod';
 import type { Database } from '../../../../storage/sqlite-compat.ts';
 import { WorkAdaptersResultSchema } from '../../../drivers/work-operations.ts';
+import { usageLimitReset } from '../../../drivers/driver-limit.ts';
 import { workStartConfiguration } from '../../../drivers/start-configuration.ts';
 import type { WorkAdapter } from '../../../drivers/types.ts';
 import { fitThinking, THINKING } from '@hyperneo/shared/thinking';
@@ -190,6 +191,8 @@ const RankLinesResult = z.union([
   }),
   z.object({ ok: z.literal(false), reason: z.string() }),
 ]);
+
+const LIMIT_RESET_MARGIN_MS = 60_000;
 
 type StartInput = Parameters<NonNullable<NeoPack['rankStart']>>[0];
 type StartOutput = Awaited<ReturnType<NonNullable<NeoPack['rankStart']>>>;
@@ -784,7 +787,13 @@ export function createModelRoutingPack(deps: ModelRoutingDeps): NeoPack {
           effort: effortPolicy,
         })
         .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error))));
-      if (pick instanceof Error) return { reason: pick.message };
+      if (pick instanceof Error) {
+        const resetAt = usageLimitReset(pick.message, now());
+        return {
+          reason: pick.message,
+          ...(resetAt === null ? {} : { retryAt: resetAt + LIMIT_RESET_MARGIN_MS }),
+        };
+      }
       const chosen = ranked.ranked[pick.line - 1]!;
       ranking = {
         ...ranked,

@@ -18,7 +18,12 @@ import {
   NEO_INPUT_REQUIRED,
   resolveNeoInputMatter,
 } from './input-matter.ts';
-import { neoTodoRepository, type NeoPack, type NeoTodoCheckResult } from './pack-contract.ts';
+import {
+  neoTodoRepository,
+  type NeoPack,
+  type NeoRoutingRefusal,
+  type NeoTodoCheckResult,
+} from './pack-contract.ts';
 import { neoTodoRouting } from './pack-selection.ts';
 import { readNeoTodoDraftCheck, requireNeoTodoCheckUnmet } from './todo-completion.ts';
 import { neoFollowUpMatter } from './todo-placement.ts';
@@ -38,7 +43,7 @@ type AddInput = z.infer<typeof NeoTodoDraftSchema> & {
   desktopApps?: string[];
   rankingId?: string;
   routingWarning?: string;
-  routingRefusal?: string;
+  routingRefusal?: NeoRoutingRefusal;
 };
 type Result = { ok: false; reason: string } | { ok: true; todo?: NeoTodo; records?: string[] };
 
@@ -129,7 +134,7 @@ export async function recordNeoTodoAdmission(
   packs: readonly NeoPack[],
   rankingId?: string,
   scheduledTodo?: ScheduledTodoClaim,
-  routingRefusal?: string
+  routingRefusal?: NeoRoutingRefusal
 ): Promise<Result> {
   const routing = draft.desktopScope?.length
     ? null
@@ -172,7 +177,7 @@ async function admitNeoTodo(
   draft: ResolvedNeoTodoDraft,
   packs: readonly NeoPack[],
   scheduledTodo?: ScheduledTodoClaim,
-  routingRefusal?: string
+  routingRefusal?: NeoRoutingRefusal
 ): Promise<Result> {
   const pack = packs.find((entry) => entry.id === draft.check.pack);
   const covered = pack?.todos?.writerAdd && (await store.writerAddPacks()).includes(pack.id);
@@ -356,7 +361,7 @@ export function wireNeoTodoAdd(
                 value: {
                   ...input,
                   target: { ...target, provider: target.provider ?? fixed },
-                  routingRefusal: selected.reason,
+                  routingRefusal: selected,
                 },
               }
             : { reason: { ok: false, reason: selected.reason } };
