@@ -2244,6 +2244,7 @@ for index, line in enumerate(sys.stdin):
         let drivers = Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
+            tools: Vec::new(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
@@ -2635,6 +2636,7 @@ for index, line in enumerate(sys.stdin):
         let drivers = Arc::new(Drivers {
             workers: Mutex::new(BTreeMap::new()),
             calls: StdMutex::default(),
+            tools: Vec::new(),
             binary: PathBuf::new(),
             verification_path: String::new(),
             records: directory.path().into(),
