@@ -49,7 +49,6 @@ export interface NeoTopicLabel {
 
 export interface NeoDesktopApp {
   seen?: 'all';
-  paymentSeen?: true;
   sites?: string[];
   inputs?: 'task';
   bundleId: string;

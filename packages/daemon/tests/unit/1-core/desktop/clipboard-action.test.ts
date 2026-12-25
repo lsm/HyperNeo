@@ -64,7 +64,6 @@ const scope = () => ({
   dataDir: workDir,
   humanPays: false,
   recordAudit: async () => {},
-  recordPaymentSeen: async () => {},
 });
 
 beforeEach(() => {
