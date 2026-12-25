@@ -1,6 +1,6 @@
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { readWorkTurnPage } from '../../storage/work-turn-page.ts';
-import { readSessionInputEvidence, SESSION_BILLING_TERMINAL } from './space-input-evidence.ts';
+import { readSessionInputEvidence, SESSION_BILLING_TERMINAL } from './session-input-evidence.ts';
 import type { WorkDelivery, WorkDetail } from './types.ts';
 
 type Receipt = NonNullable<WorkDelivery['receipt']>;

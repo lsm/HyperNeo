@@ -7,7 +7,7 @@ import {
 } from '../../../../src/storage/repositories/hyperneo-work-detail-read';
 import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op';
 import { readSpaceStartReceipt } from '../../../../../space/src/drivers/space-adapter';
-import { readSessionInputEvidence } from '../../../../src/lib/drivers/space-input-evidence';
+import { readSessionInputEvidence } from '../../../../src/lib/drivers/session-input-evidence';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import {
   SDK_MESSAGE_COLUMN_TYPES,

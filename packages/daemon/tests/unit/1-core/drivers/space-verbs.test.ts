@@ -10,7 +10,7 @@ import {
   taskOperationRejection,
 } from '../../../../../space/src/drivers/space-adapter';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { readSessionInputEvidence } from '../../../../src/lib/drivers/space-input-evidence';
+import { readSessionInputEvidence } from '../../../../src/lib/drivers/session-input-evidence';
 import { fillSdkMessageFixtureColumns } from '../../helpers/sdk-message-fixture-columns';
 
 describe('taskOperationRejection', () => {

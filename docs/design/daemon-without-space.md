@@ -34,7 +34,7 @@ About 1,500 lines outside the schema folder stay, plus the old migrations inside
 | Interfaces Space plugs into | `app.ts`, sessions, session copies and the RPC setup name Space types | An extension point: yes. Space types: no | One neutral contract, see below |
 | Space tables named inside general queries | Message search, session status, inventory, tool defaults | No | An extension supplies its part of the query |
 
-`space-input-evidence.ts` is only badly named: it reads the input and replies of any session. Rename it in a small PR of its own.
+`session-input-evidence.ts` (once `space-input-evidence.ts`) reads the input and replies of any session, so it stays in the daemon.
 
 ## The three larger parts
 
