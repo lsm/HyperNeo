@@ -58,10 +58,10 @@ Paths are relative to `packages/daemon/src`. Kinds: WRITE (insert or update), RE
 | 50 | storage/repositories/session-repository.ts:504 | rebuildMessageSearchRows | BOTH | $.uuid; text and thinking blocks | WHOLE session |
 | 51 | lib/live-query/queries/compact-task-messages.ts:183 | SPACE_TASK_MESSAGES_BY_TASK_COMPACT_SQL | READ-output | – | key window ≤100 |
 | 52 | lib/live-query/queries/task-active-turn.ts:35 | SPACE_TASK_ACTIVE_TURN_ENTRIES_BY_TASK_SQL | BOTH | $.subtype, $.hook_id, $.isReplay, content block types; tool_result-only rows dropped | active turn |
-| 53 | lib/drivers/space-input-evidence.ts:17 | CONSUMED_INPUT (fragment, not a statement) | – | $.isReplay, $.internal_compaction_turn, $.message.content[0].type | used by #55, #56, #61 |
-| 54 | …space-input-evidence.ts:27 | readInput | READ-output | – | key |
-| 55 | …space-input-evidence.ts:64 | readReplies probe | READ-filter | #53 paths | EXISTS |
-| 56 | …space-input-evidence.ts:70 | readReplies | BOTH | $.internal_compaction_turn, $.recovery_intercepted, $.recovery_billing_terminal, #53 | range, LIMIT 40 |
+| 53 | lib/drivers/session-input-evidence.ts:17 | CONSUMED_INPUT (fragment, not a statement) | – | $.isReplay, $.internal_compaction_turn, $.message.content[0].type | used by #55, #56, #61 |
+| 54 | …session-input-evidence.ts:27 | readInput | READ-output | – | key |
+| 55 | …session-input-evidence.ts:64 | readReplies probe | READ-filter | #53 paths | EXISTS |
+| 56 | …session-input-evidence.ts:70 | readReplies | BOTH | $.internal_compaction_turn, $.recovery_intercepted, $.recovery_billing_terminal, #53 | range, LIMIT 40 |
 | 57 | storage/schema/task-message-rows.ts:189 | trigger task_message_rows_ai | BOTH (derive) | $.subtype, $.level, $.resolved, content blocks, artifact inputs | key NEW.rowid |
 | 58 | task-message-rows.ts:195 | trigger task_message_rows_au | BOTH (derive) | same as #57 | key |
 | 59 | task-message-rows.ts:220 | ensureTaskMessageRows | BOTH (derive) | same as #57 | WHOLE task |
