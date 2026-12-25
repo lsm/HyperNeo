@@ -67,6 +67,7 @@ class PasswordValue(drivers['WorkerDrivers']):
             reply = send('get_window_state', {'include_screenshot': False})
             tree = ''.join(block.get('text', '') for block in reply.get('content', []))
             snapshot = reply.get('structuredContent', {}).get('snapshot_id')
+            self.revision = reply.get('structuredContent', {}).get('ui_tree_revision')
             rows = re.findall(r'\[(\d+)\] AXTextField[^\n]*?\b(Name|Password)\b', tree)
             return tree, {name: f'{snapshot}:{row}' for row, name in rows}
 
@@ -97,20 +98,23 @@ class PasswordValue(drivers['WorkerDrivers']):
         browser, send, form = self.open_form(
             'type_text', PAGE + "<script>document.getElementById('password').focus()</script>")
 
-        def type_into(label, **given):
+        def type_into(label, name=None):
             activate(browser.pid)
-            reply = send('type_text', dict(given, text='synthetic'))
+            token = form()[1].get(name)
+            self.assertIsInstance(self.revision, int)
+            given = {'element_token': token} if token else {}
+            reply = send('type_text', dict(given, text='synthetic', ui_tree_revision=self.revision))
             time.sleep(0.5)
             print(f"{label}: reason={reply['reason']} dispatched={reply['dispatched']} page: {self.page_state(form)}")
 
         type_into('focused password')
         for name in ('Name', 'Password'):
-            activate(browser.pid)
-            type_into(name, element_token=form()[1][name])
+            type_into(name, name)
         activate(browser.pid)
         send('click', {'element_token': form()[1]['Name']})
         type_into('focused name')
-        self.assertEqual(self.page_state(form), 'name=18 password=0')
+        type_into('name after the page changed', 'Name')
+        self.assertEqual(self.page_state(form), 'name=27 password=0')
 
     for test in (test_only_the_ordinary_field_changes, test_text_is_typed_only_into_the_ordinary_field):
         test.desktop_env = {'FIXTURE_REAL_DESKTOP': '1'}

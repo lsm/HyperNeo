@@ -31,7 +31,9 @@ cargo rustc --locked --manifest-path packages/desktop/tests/driver-host/Cargo.to
 
 Expect exit zero. `set_value` ends at `page: name=9 password=0`; before its fix it
 ended at `name=9 password=9`. `type_text` starts with the password field focused and
-ends at `page: name=18 password=0`; before its fix it ended at `name=18 password=18`.
+ends at `page: name=27 password=0`; before its fix the password field was written.
+Each `type_text` carries `ui_tree_revision`, so the last one also shows that the
+secure field read does not leave that revision stale.
 
 CI runs the same refusal with a fake driver, including an approved card and a
 missing field, in `packages/desktop/tests/worker-drivers.py`.
