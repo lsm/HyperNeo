@@ -2,63 +2,14 @@ import { spaceSlotSkillVetoes, spaceWorkspaceSources } from '../space-storage-ho
 import type { Database as BunDatabase } from '../../../../daemon/src/storage/sqlite-compat.ts';
 import type { SchemaExtension } from '../../../../daemon/src/storage/schema/extensions.ts';
 import { migrateLegacyArtifactsToShapes } from './workflow-artifact-shapes.ts';
-import { runMigration228 } from './m228-migrate-workflow-agent-template-refs.ts';
-import { runMigration229 } from './m229-restamp-reviewer-typename-bot-filter.ts';
-import { runMigration230 } from './m230-restamp-reviewer-check-seeding-contract.ts';
-import { runMigration231 } from './m231-clear-resolved-workflow-slot-agent-ids.ts';
-import { runMigration233 } from './m233-retire-pristine-seeded-worker-agents.ts';
-import { runMigration239 } from './m239-rename-worker-coder-template-key.ts';
-import { runMigration240 } from './m240-space-manager-handle.ts';
-import { runMigration242 } from './m242-task-list-indexes.ts';
-import { runMigration243 } from './m243-space-agent-template-space-key.ts';
-import { runMigration244 } from './m244-backfill-template-ownership.ts';
-import { runMigration245 } from './m245-reminder-space-index.ts';
-import { runMigration246 } from './m246-template-version-seq-space-key.ts';
-import { runMigration247 } from './m247-pending-completion-generation.ts';
-import { runMigration249 } from './m249-resolve-template-sentinel-rows.ts';
-import { runMigration261 } from './m261-task-list-updated-indexes.ts';
-import { runMigration265 } from './m265-workflow-run-blocked-retries.ts';
-import { runMigration267 } from './m267-restamp-contracts-task-approve.ts';
-import { runMigration268 } from './m268-rename-agent-forge-scopes.ts';
-import { runMigration269 } from './m269-restamp-goal-task-trigger.ts';
-import { runMigration270 } from './m270-restamp-contracts-task-transition-review.ts';
-import { runMigration271 } from './m271-relocate-built-in-key-templates.ts';
-import { runMigration273 } from './m273-backfill-agent-session-ids.ts';
-import { runMigration274 } from './m274-convert-ad-hoc-space-sessions.ts';
-import { runMigration275 } from './m275-link-agent-owned-sessions.ts';
-import { runMigration276 } from './m276-relocate-space-manager-template.ts';
-import { runMigration277 } from './m277-archive-orphaned-agent-sessions.ts';
-import { runMigration303 } from './m303-external-delivery-task-index.ts';
-import { runMigration312 } from './m312-drop-artifact-cache.ts';
-import { runMigration406 } from './m406-goal-owner-session.ts';
-import { runMigration420 } from '../../../../daemon/src/storage/schema/m420-neo-ask-goal.ts';
-import { runSpaceMigration444 } from '../../../../daemon/src/storage/schema/m444-neo-goals.ts';
 import { runSpaceMigration566 } from './m566-space-thinking-levels.ts';
-import { migrateStandaloneTaskOwnership } from '../ownership-migration.ts';
-import { runMigration272 } from './m272-space-session-event-subscriptions.ts';
-import { runMigration281 } from './m281-space-agent-template-hides.ts';
-import spaceBaseline from './baseline-space-v041.json' with { type: 'json' };
-import {
-  createSpaceGitHubBaselineObjects,
-  createSpaceGitHubIndexes,
-  createSpaceGitHubTables,
-} from './space-github.ts';
+import { createSpaceGitHubIndexes, createSpaceGitHubTables } from './space-github.ts';
 import { createEvolutionTables } from './evolution.ts';
 import { createLongHorizonAgentTables } from './long-horizon-agents.ts';
 import { createSpaceSessionEventSubscriptionTables } from './space-session-event-subscriptions.ts';
 import { createSpaceAgentTemplatesTable } from './space-agent-templates.ts';
 import { createWorkflowEventSubscriptionTables } from './workflow-event-subscriptions.ts';
-import { runMigration248 } from './m248-direct-task-execution.ts';
-import { runMigration250 } from './m250-direct-stop-requests.ts';
-import { runMigration251 } from './m251-direct-session-provenance.ts';
-import { runMigration252 } from './m252-direct-kickoff-intents.ts';
-import { runMigration253 } from './m253-direct-kickoff-dispatches.ts';
-import { runMigration254 } from './m254-direct-stop-verification.ts';
-import { runMigration255 } from './m255-task-lifecycle-generation.ts';
-import { runMigration256 } from './m256-direct-finalization.ts';
-import { runMigration257 } from './m257-direct-outcome-job.ts';
-import { runMigration258 } from './m258-direct-process-ownership.ts';
-import { runMigration260 } from './m260-direct-start-requests.ts';
+import spaceBaseline from './baseline-space-v077.json' with { type: 'json' };
 
 function createAgentMemoryTables(db: BunDatabase): void {
   db.exec(`
@@ -265,17 +216,6 @@ function createSpaceTables(db: BunDatabase): void {
   createSpaceSessionEventSubscriptionTables(db);
   createSpaceAgentTemplatesTable(db);
   createWorkflowEventSubscriptionTables(db);
-  runMigration248(db);
-  runMigration250(db);
-  runMigration251(db);
-  runMigration252(db);
-  runMigration253(db);
-  runMigration254(db);
-  runMigration255(db);
-  runMigration256(db);
-  runMigration257(db);
-  runMigration258(db);
-  runMigration260(db);
 }
 
 function createSpaceIndexes(db: BunDatabase): void {
@@ -336,8 +276,12 @@ export const SPACE_SCHEMA: SchemaExtension = {
   id: 'space',
   tables: createSpaceTables,
   indexes: createSpaceIndexes,
-  baseline: { statements: spaceBaseline, presentWhenTable: 'spaces' },
-  baselineEffect: createSpaceGitHubBaselineObjects,
+  baseline: {
+    statements: spaceBaseline,
+    presentWhenTable: 'spaces',
+    includes: ['space_migration_420', 'space_migration_444', 'space_migration_566'],
+    upgradeFloor: 'space_migration_444',
+  },
   sessionSkillVetoes: spaceSlotSkillVetoes,
   workspaceSources: spaceWorkspaceSources,
   repair: migrateLegacyArtifactsToShapes,
@@ -346,52 +290,5 @@ export const SPACE_SCHEMA: SchemaExtension = {
     settings: 'space_github_source_settings',
     owners: 'spaces',
   },
-  migrations: {
-    migration_228: runMigration228,
-    migration_229: runMigration229,
-    migration_230: runMigration230,
-    migration_231: runMigration231,
-    migration_233: runMigration233,
-    migration_239: runMigration239,
-    migration_240: runMigration240,
-    migration_241: migrateStandaloneTaskOwnership,
-    migration_242: runMigration242,
-    migration_243: runMigration243,
-    migration_244: runMigration244,
-    migration_245: runMigration245,
-    migration_246: runMigration246,
-    migration_247: runMigration247,
-    migration_248: runMigration248,
-    migration_249: runMigration249,
-    migration_250: runMigration250,
-    migration_251: runMigration251,
-    migration_252: runMigration252,
-    migration_253: runMigration253,
-    migration_254: runMigration254,
-    migration_255: runMigration255,
-    migration_256: runMigration256,
-    migration_257: runMigration257,
-    migration_258: runMigration258,
-    migration_260: runMigration260,
-    migration_261: runMigration261,
-    migration_265: runMigration265,
-    migration_267: runMigration267,
-    migration_268: runMigration268,
-    migration_269: runMigration269,
-    migration_270: runMigration270,
-    migration_271: runMigration271,
-    migration_272: runMigration272,
-    migration_273: runMigration273,
-    migration_274: runMigration274,
-    migration_275: runMigration275,
-    migration_276: runMigration276,
-    migration_277: runMigration277,
-    migration_281: runMigration281,
-    migration_303: runMigration303,
-    migration_312: runMigration312,
-    migration_406: runMigration406,
-    space_migration_420: runMigration420,
-    space_migration_444: runSpaceMigration444,
-    space_migration_566: runSpaceMigration566,
-  },
+  migrations: { space_migration_566: runSpaceMigration566 },
 };

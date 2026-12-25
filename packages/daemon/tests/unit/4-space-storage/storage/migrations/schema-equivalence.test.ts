@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'bun:test';
+import { vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { Database } from '../../../../../src/storage/sqlite-compat.ts';
 import {
@@ -6,16 +7,8 @@ import {
   createTables,
   runMigrations,
 } from '../../../../../src/storage/schema/index.ts';
-import { runMigration472 } from '../../../../../src/storage/schema/m472-drop-room-era-tables.ts';
-import { runMigration473 } from '../../../../../src/storage/schema/m473-drop-inbox-items.ts';
 import { createSpaceGitHubTables } from '../../../../../../space/src/storage/schema/space-github.ts';
 import { humanSessionColumnsPredicate } from '../../../../../src/storage/schema/session-counters.ts';
-import spaceBaselineSchema from '../../../../../../space/src/storage/schema/baseline-space-v041.json' with {
-  type: 'json',
-};
-import baselineSchema from '../../../../../src/storage/schema/baseline-v041.json' with {
-  type: 'json',
-};
 
 const BASE_V041_GITHUB_FRESH_DDL = [
   `CREATE TABLE space_github_watched_repos (
@@ -130,93 +123,122 @@ function insertSession(db: Database, id: string, type: string): void {
 }
 
 describe('database schema equivalence', () => {
-  test('the direct baseline is the frozen v0.41.0 schema, less migrations 472 and 473, before migration 239', () => {
+  const fixture = (name: string) =>
+    readFileSync(new URL(`./fixtures/schema-baseline/${name}`, import.meta.url), 'utf8');
+
+  async function schemaWithSpaceOff() {
+    vi.resetModules();
+    const schema = await import('../../../../../src/storage/schema/index.ts');
+    return (db: Database) => {
+      schema.runMigrations(db, () => {});
+      schema.createTables(db);
+      schema.configureMessageSearchFts(db);
+    };
+  }
+
+  function compareWithRelease(name: string, start = migrate): void {
+    const release = new Database(':memory:');
+    const upgraded = new Database(':memory:');
     const fresh = new Database(':memory:');
-    const baseline = new Database(':memory:');
     try {
-      baseline.exec(
-        readFileSync(new URL('./fixtures/schema-baseline/v0.41.0.sql', import.meta.url), 'utf8')
-      );
-      runMigration472(baseline);
-      runMigration473(baseline);
-      const shadows = new Set(
-        (baseline.prepare('PRAGMA table_list').all() as { name: string; type: string }[])
-          .filter(({ type }) => type === 'shadow')
-          .map(({ name }) => name)
-      );
-      const statements = (
-        baseline
-          .prepare(
-            `SELECT tbl_name, sql FROM sqlite_schema
-             WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' AND name != 'migration_markers'
-             ORDER BY type = 'trigger', type = 'index', rowid`
-          )
-          .all() as { tbl_name: string; sql: string }[]
-      )
-        .filter(({ tbl_name }) => !shadows.has(tbl_name))
-        .filter(({ tbl_name }) => !tbl_name.startsWith('space_github'))
-        .map(({ sql }) => sql);
-      expect([...baselineSchema, ...spaceBaselineSchema].sort()).toEqual([...statements].sort());
-      fresh.exec('PRAGMA foreign_keys = ON');
+      release.exec(fixture(name));
+      const expected = fullSchema(release);
+      for (const db of [fresh, upgraded]) db.exec('PRAGMA foreign_keys = ON');
+      upgraded.exec(fixture(name));
+      for (const db of [fresh, upgraded]) {
+        start(db);
+        expect(fullSchema(db)).toEqual(expected);
+        start(db);
+        expect(fullSchema(db)).toEqual(expected);
+      }
+    } finally {
+      for (const db of [release, upgraded, fresh]) db.close();
+    }
+  }
+
+  test('fresh and upgraded databases have the v0.77.0 schema with Space off', async () => {
+    compareWithRelease('v0.77.0.sql', await schemaWithSpaceOff());
+  });
+
+  test('a fresh database starts with GitHub events on and every released migration marked', () => {
+    const db = new Database(':memory:');
+    try {
       let backups = 0;
-      runMigrations(fresh, () => {
-        backups++;
-        expect(fullSchema(fresh)).toEqual(fullSchema(baseline));
-        expect(
-          fresh.prepare("SELECT key FROM migration_markers WHERE key = 'migration_238'").get()
-        ).toEqual({ key: 'migration_238' });
-        expect(
-          fresh.prepare("SELECT key FROM migration_markers WHERE key = 'migration_239'").get()
-        ).toBeNull();
-        expect(
-          fresh
-            .prepare(
-              'SELECT source, globally_enabled, capabilities_json FROM external_event_extension_configs'
-            )
-            .get()
-        ).toEqual({
-          source: 'github',
-          globally_enabled: 1,
-          capabilities_json: '{"webhooks":true,"polling":false,"rpcConfig":true}',
-        });
-      });
+      runMigrations(db, () => backups++);
       expect(backups).toBe(1);
-      runMigrations(fresh, () => {
-        throw new Error('An initialized database must not create another backup');
+      runMigrations(db, () => backups++);
+      expect(backups).toBe(1);
+      const released = [...fixture('v0.77.0.sql').matchAll(/VALUES \('(migration_\w+)', 1\)/g)].map(
+        (match) => match[1]
+      );
+      const marked = new Set(
+        (db.prepare('SELECT key FROM migration_markers').all() as { key: string }[]).map(
+          ({ key }) => key
+        )
+      );
+      expect(released.length).toBeGreaterThan(500);
+      expect(released.filter((key) => !marked.has(key))).toEqual([]);
+      expect(
+        db
+          .prepare(
+            'SELECT source, globally_enabled, capabilities_json FROM external_event_extension_configs'
+          )
+          .get()
+      ).toEqual({
+        source: 'github',
+        globally_enabled: 1,
+        capabilities_json: '{"webhooks":true,"polling":false,"rpcConfig":true}',
       });
     } finally {
-      fresh.close();
-      baseline.close();
+      db.close();
     }
   });
 
-  test('fresh, legacy dev and upgraded v0.41.0 databases have identical full schemas', () => {
-    const fresh = new Database(':memory:');
-    const upgraded = new Database(':memory:');
-    const legacyDev = new Database(':memory:');
+  test('an upgrade keeps existing rows and marker times', () => {
+    const db = new Database(':memory:');
     try {
-      legacyDev.exec(
-        readFileSync(new URL('./fixtures/schema-baseline/dev-383.sql', import.meta.url), 'utf8')
-      );
-      migrate(legacyDev);
-      const legacySchema = fullSchema(legacyDev);
-      fresh.exec('PRAGMA foreign_keys = ON');
-      upgraded.exec('PRAGMA foreign_keys = ON');
-      upgraded.exec(
-        readFileSync(new URL('./fixtures/schema-baseline/v0.41.0.sql', import.meta.url), 'utf8')
-      );
-      migrate(fresh);
-      migrate(upgraded);
-      expect(fullSchema(fresh)).toEqual(legacySchema);
-      expect(fullSchema(upgraded)).toEqual(legacySchema);
-      migrate(fresh);
-      migrate(upgraded);
-      expect(fullSchema(fresh)).toEqual(legacySchema);
-      expect(fullSchema(upgraded)).toEqual(legacySchema);
+      db.exec(fixture('v0.77.0.sql'));
+      insertSession(db, 'kept', 'worker');
+      migrate(db);
+      expect(db.prepare("SELECT id, type FROM sessions WHERE id = 'kept'").get()).toEqual({
+        id: 'kept',
+        type: 'worker',
+      });
+      expect(
+        db.prepare("SELECT applied_at FROM migration_markers WHERE key = 'migration_541'").get()
+      ).toEqual({ applied_at: 1 });
     } finally {
-      fresh.close();
-      upgraded.close();
-      legacyDev.close();
+      db.close();
+    }
+  });
+
+  test('Space gets the v0.77.0 schema on fresh, upgraded and later-enabled databases', () => {
+    compareWithRelease('v0.77.0-space.sql');
+    const release = new Database(':memory:');
+    const later = new Database(':memory:');
+    try {
+      release.exec(fixture('v0.77.0-space.sql'));
+      later.exec(fixture('v0.77.0.sql'));
+      migrate(later);
+      expect(fullSchema(later)).toEqual(fullSchema(release));
+    } finally {
+      release.close();
+      later.close();
+    }
+  });
+
+  test('refuses Space tables whose migrations never finished, without changing them', () => {
+    const db = new Database(':memory:');
+    try {
+      db.exec(fixture('v0.77.0-space.sql'));
+      db.exec("DELETE FROM migration_markers WHERE key = 'space_migration_444'");
+      const before = fullSchema(db);
+      const markers = db.prepare('SELECT * FROM migration_markers ORDER BY key').all();
+      expect(() => runMigrations(db, () => {})).toThrow('with v0.77.0 and "space" turned on');
+      expect(fullSchema(db)).toEqual(before);
+      expect(db.prepare('SELECT * FROM migration_markers ORDER BY key').all()).toEqual(markers);
+    } finally {
+      db.close();
     }
   });
 
@@ -258,12 +280,8 @@ describe('database schema equivalence', () => {
   test('fresh space github creation keeps the base branch fresh column order', () => {
     const fresh = new Database(':memory:');
     const baseFresh = new Database(':memory:');
-    const stored = new Database(':memory:');
     try {
       for (const sql of BASE_V041_GITHUB_FRESH_DDL) baseFresh.exec(sql);
-      stored.exec(
-        readFileSync(new URL('./fixtures/schema-baseline/v0.41.0.sql', import.meta.url), 'utf8')
-      );
       createSpaceGitHubTables(fresh);
       const columns = (db: Database, table: string) =>
         (db.prepare('SELECT name FROM pragma_table_info(?)').all(table) as { name: string }[]).map(
@@ -275,16 +293,9 @@ describe('database schema equivalence', () => {
       expect(columns(fresh, 'space_github_events')).toEqual(
         columns(baseFresh, 'space_github_events')
       );
-      expect(columns(baseFresh, 'space_github_watched_repos')).toEqual(
-        columns(stored, 'space_github_watched_repos')
-      );
-      expect(columns(baseFresh, 'space_github_events')).toEqual(
-        columns(stored, 'space_github_events')
-      );
     } finally {
       fresh.close();
       baseFresh.close();
-      stored.close();
     }
   });
 

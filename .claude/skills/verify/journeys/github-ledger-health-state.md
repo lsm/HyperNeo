@@ -10,8 +10,8 @@ env -i HOME="$RUN/home" PATH="$PATH" NODE_ENV=test \
   bun .claude/skills/verify/github-ledger-health-state.ts "$RUN"
 ```
 
-The helper seeds a synthetic old schema and protected polling facts, then starts
-its daemon on an ephemeral port. Startup must apply migration 454 additively.
+The helper seeds protected polling facts, then starts its daemon on an ephemeral
+port.
 Explicit simulated outcomes use the ledger's existing DB-gateway write door.
 Three eligible misses raise a stable incident; cooldown preserves it; complete
 coverage, including an empty repo, recovers. Duplicate/older finalized cycles

@@ -25,9 +25,7 @@ const sql = () => app!.db.getDatabase();
 const historical = (db: Database) => db.prepare('SELECT * FROM pack_coding_poll_facts').all();
 const path = join(run, 'data/daemon.db');
 const seed = new Database(path);
-createTables(seed); runMigrations(seed, () => {}); createCodingPackTables(seed);
-seed.exec('DROP TABLE IF EXISTS pack_coding_repo_health');
-seed.exec("DELETE FROM migration_markers WHERE key='migration_454'");
+runMigrations(seed, () => {}); createTables(seed); createCodingPackTables(seed);
 seed.exec("INSERT INTO pack_coding_poll_facts (subject,fact_revision,observation_revision,value_json,observed_at,attempted_at) VALUES ('[\"synthetic-protected-history\"]',7,9,'[]',100,200)");
 const oldRows = historical(seed); seed.close();
 async function open() {
@@ -36,8 +34,6 @@ async function open() {
 }
 try {
   await open(); proof.runtime = { commit: BUILD_METADATA.commit, pid: process.pid, port: app!.server.port };
-  proof.migration = sql().prepare("SELECT * FROM migration_markers WHERE key='migration_454'").get();
-  assert(proof.migration, 'old schema must gain the new health migration');
   assert.deepEqual(sql().prepare('SELECT * FROM pack_coding_repo_health').all(), []);
   assert.deepEqual(historical(sql()), oldRows);
   let ledger = new CodingPrLedgerRepository(sql());
@@ -62,7 +58,7 @@ try {
   const next = ledger.health.read('synthetic/unreached')!; assert.notEqual(next.incident!.key, recovered.incident!.key);
   assert.deepEqual(historical(sql()), oldRows);
   proof.afterRestart = { recovered, next, protectedHistory: historical(sql()) }; proof.verified = true;
-  console.log(JSON.stringify({ verified: true, producerWired: false, migrationApplied: true, historyPreserved: true }));
+  console.log(JSON.stringify({ verified: true, producerWired: false, historyPreserved: true }));
 } finally {
   await app?.cleanup(); globalThis.fetch = network; proof.resourcesStopped = true;
   writeFileSync(join(run, 'evidence/health-state.json'), JSON.stringify(proof, null, 2));

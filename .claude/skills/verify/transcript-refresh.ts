@@ -23,11 +23,7 @@ const before = new Database(dbPath);
 try {
   runMigrations(before, () => {});
   createTables(before);
-  before.prepare("DELETE FROM migration_markers WHERE key = 'migration_598'").run();
   const seed = before.prepare("INSERT INTO job_queue (id, queue, status, run_at, created_at) VALUES (?, ?, ?, 0, 0)");
-  for (const name of legacyQueues) {
-    for (const status of ['pending', 'processing', 'completed']) seed.run(`${name}-${status}`, name, status);
-  }
   seed.run(interrupted, queue, 'processing');
   before.prepare('UPDATE job_queue SET started_at = ?, heartbeat_at = ? WHERE id = ?')
     .run(Date.now(), Date.now(), interrupted);
@@ -98,8 +94,6 @@ const evidence: unknown[] = [];
 try {
   hub.registerTransport(transport);
   await transport.initialize();
-  for (const name of legacyQueues)
-    assert.deepEqual(app.jobQueue.listJobs({ queue: name }).map((job) => job.status), ['completed'], name);
   assert.equal(app.jobQueue.getJob(interrupted)?.status, 'dead', 'abandoned claim retired at startup');
   for (const pass of [1, 2]) {
     const deadline = Date.now() + (pass === 1 ? 15_000 : 75_000);

@@ -20,7 +20,6 @@ import type { Database } from '../../../../src/storage/database.ts';
 import { NeoConversationAskRepository } from '../../../../src/storage/repositories/neo-conversation-ask-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
-import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration289 } from '../../../../src/storage/schema/m289-neo-conversation-asks.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 
@@ -101,7 +100,6 @@ describe('durable Neo intake operation', () => {
   beforeEach(() => {
     mailbox = createMailboxTestDb();
     createNeoTables(mailbox.db);
-    runMigration283(mailbox.db);
     runMigration289(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions (id) VALUES (?)').run(input.sessionId);
     repo = new NeoRepository(mailbox.db);

@@ -7,8 +7,8 @@ import { SESSION_EVENT_SCOPE } from '../../../../src/lib/external-events/session
 import { githubRepoOfTopic } from '../../../../src/lib/external-events/session-event-operations';
 import { SessionEventSubscriptionRepository } from '../../../../src/storage/repositories/session-event-subscription-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { runMigration329 } from '../../../../src/storage/schema/m329-session-event-subscriptions';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import { installBaseline } from '../../helpers/baseline-schema';
 import { createExternalEventConfigStore } from '../../helpers/external-event-config-store';
 
 let extension: GitHubEventExtension | null = null;
@@ -394,7 +394,7 @@ describe('unreferenced session watches', () => {
 
   test('a subscription references its repo by topic, case-insensitively and literally', () => {
     const db = new BunDatabase(':memory:');
-    runMigration329(db);
+    installBaseline(db, 'session_event_subscriptions');
     const subs = new SessionEventSubscriptionRepository(db);
     subs.upsert({ sessionId: 's1', topic: 'github/Acme/my_repo/pull_request/7.*' });
     expect(subs.referencesRepo('acme', 'MY_REPO')).toBe(true);

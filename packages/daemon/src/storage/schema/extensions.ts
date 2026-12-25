@@ -12,8 +12,12 @@ export interface SchemaExtension {
   id: string;
   tables(db: BunDatabase): void;
   indexes?(db: BunDatabase): void;
-  baseline?: { statements: readonly string[]; presentWhenTable: string };
-  baselineEffect?(db: BunDatabase): void;
+  baseline?: {
+    statements: readonly string[];
+    presentWhenTable: string;
+    includes: readonly string[];
+    upgradeFloor: string;
+  };
   migrations?: Readonly<Record<string, (db: BunDatabase) => void>>;
   repair?(db: BunDatabase): void;
   sessionSkillVetoes?(db: BunDatabase, provenance: PromptProvenanceInit): string[];
@@ -84,18 +88,23 @@ export function schemaTableExists(db: BunDatabase, table: string): boolean {
 
 export function applyExtensionBaselines(
   db: BunDatabase,
-  markers: { baselineDone: boolean; applied(key: string): boolean; mark(key: string): void }
+  markers: { applied(key: string): boolean; mark(key: string): void }
 ): void {
-  if (!markers.baselineDone) return;
-  for (const extension of schemaExtensions.values()) {
-    const { id, baseline } = extension;
+  for (const { id, baseline } of schemaExtensions.values()) {
+    if (!baseline) continue;
     const key = `schema_baseline_${id}`;
-    if ((!baseline && !extension.baselineEffect) || markers.applied(key)) continue;
-    const present = baseline ? schemaTableExists(db, baseline.presentWhenTable) : false;
+    const present = schemaTableExists(db, baseline.presentWhenTable);
+    if (present && !markers.applied(baseline.upgradeFloor)) {
+      throw new Error(
+        `The "${id}" tables in this database are older than the supported v0.77.0 baseline. ` +
+          `Start this database once with v0.77.0 and "${id}" turned on before starting this daemon.`
+      );
+    }
+    if (markers.applied(key)) continue;
     db.transaction(() => {
       if (!present) {
-        for (const sql of baseline?.statements ?? []) db.exec(sql);
-        extension.baselineEffect?.(db);
+        for (const sql of baseline.statements) db.exec(sql);
+        for (const included of baseline.includes) markers.mark(included);
       }
       markers.mark(key);
     })();

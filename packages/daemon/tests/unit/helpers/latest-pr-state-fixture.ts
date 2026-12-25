@@ -1,6 +1,6 @@
 import { SessionExternalEventStore } from '../../../src/lib/external-events/session-external-event-store.ts';
 import type { Database } from '../../../src/storage/sqlite-compat.ts';
-import { runMigration331 } from '../../../src/storage/schema/m331-session-external-events.ts';
+import { installBaseline } from './baseline-schema';
 
 export const subject = 'github/synthetic/widgets/pull_request/7';
 export const topicIndex = 'idx_session_external_events_source_topic_lower';
@@ -17,7 +17,7 @@ export function legacyBindings(value: string): (string | number)[] {
 }
 
 export function seedPrHistory(db: Database): void {
-  runMigration331(db);
+  installBaseline(db, 'session_external_events');
   const insert = db.prepare(`INSERT INTO session_external_events
     (id, source, topic, dedupe_key, occurred_at, ingested_at, summary, payload_json, created_at)
     VALUES (?, ?, ?, ?, ?, ?, 'Synthetic event', ?, 1)`);

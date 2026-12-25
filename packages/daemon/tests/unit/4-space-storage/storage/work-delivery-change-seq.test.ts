@@ -1,18 +1,13 @@
 import { expect, test } from 'bun:test';
 import { DbGateway, bindGateway } from '../../../../src/storage/db-gateway/db-gateway.ts';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
-import { runMigration431 } from '../../../../src/storage/schema/m431-work-delivery-inputs.ts';
-import { runMigration475 } from '../../../../src/storage/schema/m475-work-delivery-optional-todo.ts';
-import { runMigration552 } from '../../../../src/storage/schema/m552-work-delivery-change-seq.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 test('only delivered inputs get a change position, in outcome order, and announce it', async () => {
   const db = new Database(':memory:');
   try {
-    runMigration431(db);
-    runMigration475(db);
-    runMigration552(db);
-    runMigration552(db);
+    installBaseline(db, 'work_delivery_inputs');
     const gateway = new DbGateway(':memory:', db);
     const announced: string[] = [];
     gateway.onChanges = (changes) => announced.push(...changes.map((change) => change.table));

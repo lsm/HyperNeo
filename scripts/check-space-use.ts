@@ -3,21 +3,8 @@ import { dirname, join, resolve, sep } from 'node:path';
 
 const baselinePath = 'scripts/space-use-baseline.json';
 const source = 'packages/daemon/src';
-const migrations = `${source}/storage/schema`;
 
-const permanent = {
-  imports: [`${source}/lib/space-module-loader.ts`],
-  tables: [
-    'm232-drop-legacy-space-agents',
-    'm234-drop-space-agent-inbox-messages',
-    'm237-task-reconcile-watermark',
-    'm238-space-agent-template-labels',
-    'm410-goal-journal',
-    'm420-neo-ask-goal',
-    'm444-neo-goals',
-    'm505-github-session-scope',
-  ].map((name) => `${migrations}/${name}.ts`),
-};
+const loader = `${source}/lib/space-module-loader.ts`;
 
 export const spaceTables = `
   channel_cycle_events channel_cycles direct_task_execution_attempts direct_task_execution_selection
@@ -68,8 +55,8 @@ function scan(root: string): Lists {
           ? resolve(root, dirname(path), specifier).startsWith(space)
           : specifier === '@hyperneo/space' || specifier.startsWith('@hyperneo/space/')
       );
-      if (imports && !permanent.imports.includes(path)) found.imports.push(path);
-      if (named.test(text) && !permanent.tables.includes(path)) found.tables.push(path);
+      if (imports && path !== loader) found.imports.push(path);
+      if (named.test(text)) found.tables.push(path);
     }
   };
   walk(source);

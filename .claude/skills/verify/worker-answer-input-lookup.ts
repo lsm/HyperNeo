@@ -8,7 +8,6 @@ import { getConfig } from '../../../packages/daemon/src/config.ts';
 import { feedCodexFiles } from '../../../packages/daemon/src/lib/drivers/codex-feed.ts';
 import { claudeFeedSource, runClaudeFeed } from '../../../packages/daemon/src/lib/drivers/claude-feed.ts';
 import { feedWorkFiles } from '../../../packages/daemon/src/lib/drivers/work-feed.ts';
-import { JobQueueRepository } from '../../../packages/daemon/src/storage/repositories/job-queue-repository.ts';
 import { claudeInboxFrame } from '../../../packages/daemon/src/lib/drivers/claude-inbox.ts';
 
 const peerMode = process.argv[2] === 'peer';
@@ -79,21 +78,9 @@ async function seed() {
     ...Array.from({ length: 160 }, (_, n) => ({ type: 'user', uuid: `noise-${n}`, message: { content: `Later input ${n}` } })),
   ];
   writeFileSync(nativeClaude, nativeRows.map((row) => JSON.stringify({ ...row, cwd: '/synthetic-proof-project', timestamp: nativeAt })).join('\n') + '\n');
-  const nativeSource = claudeFeedSource(new Set());
-  await feedWorkFiles(app.db.getDatabase(), files(nativeClaude), {
-    ...nativeSource,
-    turns: (lines, meta) => nativeSource.turns(lines, meta).filter(turn => !turn.text.startsWith('[worker-answer:')),
-  });
-  const beforeUpgrade = await rpc('work.read', { sessionId: claudeOwner, input: { adapter: 'claude-code', marker: marker('native-wrapper') } });
-  assert.equal(beforeUpgrade.ok, false, 'old parser skipped this accepted answer');
-  app.db.getDatabase().exec("DELETE FROM migration_markers WHERE key = 'migration_468'");
-  await app.cleanup();
-  app = await createDaemonApp({ config, verbose: false });
-  await app.spaceRuntimeService.ready(); await app.jobProcessor.stop();
-  await runClaudeFeed(new JobQueueRepository(app.db.getDatabase()), app.db.getDatabase(), nativeRoot, Date.now());
-  const upgraded = await rpc('work.read', { sessionId: claudeOwner, input: { adapter: 'claude-code', marker: marker('native-wrapper') } });
-  assert.equal(upgraded.ok, true, 'upgrade must recover the already-indexed unchanged transcript');
-  writeFileSync(join(run, 'evidence/upgrade.json'), JSON.stringify({ beforeUpgrade, upgraded, unchangedTranscript: true }, null, 2));
+  await runClaudeFeed(app.db.getDatabase(), nativeRoot, Date.now());
+  const wrapped = await rpc('work.read', { sessionId: claudeOwner, input: { adapter: 'claude-code', marker: marker('native-wrapper') } });
+  assert.equal(wrapped.ok, true, 'the native inbox wrapper must be readable');
 }
 try {
   await app.spaceRuntimeService.ready(); await app.jobProcessor.stop();

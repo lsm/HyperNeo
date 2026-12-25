@@ -1,5 +1,4 @@
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -18,6 +17,7 @@ import {
   type NeoProjectMergeState,
 } from '../../../../src/lib/neo/project-merge.ts';
 import type { NeoProject } from '@hyperneo/shared/types/neo-context';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const identity = `git:${'a'.repeat(40)}`;
 const other = `git:${'b'.repeat(40)}`;
@@ -135,11 +135,14 @@ beforeEach(() => {
   );
   createNeoTables(db);
   runMigration361(db);
-  runMigration387(db);
-  db.exec(`
-    ALTER TABLE neo_asks RENAME TO neo_matters;
-    ALTER TABLE neo_todos RENAME COLUMN ask_id TO matter_id;
-  `);
+  installBaseline(
+    db,
+    'neo_matters',
+    'neo_todos',
+    'neo_todo_sessions',
+    'neo_questions',
+    'pack_facts'
+  );
   repo = new NeoRepository(db);
   for (const id of ['source', 'target', 'child', 'next'])
     repo.saveProject({ id, title: id, summary: id, context: id }, 0);
@@ -149,31 +152,6 @@ afterEach(() => {
   rmSync(directory, { recursive: true, force: true });
 });
 describe('Neo project merge storage', () => {
-  test('the upgrade runner applies project merges independently of input receipt migration 369', () => {
-    const upgrade = new Database(':memory:');
-    try {
-      runMigrations(upgrade, () => {});
-      createTables(upgrade);
-      upgrade.exec(
-        "DROP TABLE neo_project_merges; DELETE FROM migration_markers WHERE key = 'migration_370'"
-      );
-      runMigrations(upgrade, () => {});
-      expect(
-        upgrade
-          .prepare(
-            "SELECT key FROM migration_markers WHERE key IN ('migration_369', 'migration_370') ORDER BY key"
-          )
-          .all()
-      ).toEqual([{ key: 'migration_369' }, { key: 'migration_370' }]);
-      expect(
-        upgrade.prepare("SELECT name FROM sqlite_master WHERE name = 'neo_project_merges'").get()
-      ).toEqual({ name: 'neo_project_merges' });
-      runMigrations(upgrade, () => {});
-      expect(upgrade.prepare('SELECT * FROM neo_project_merges').all()).toEqual([]);
-    } finally {
-      upgrade.close();
-    }
-  });
   test('atomically preserves context, workspaces, sections and old publications', () => {
     repo.moveProject('child', 'source', 1);
     repo.reserveBinding({ sessionId: 'worker', projectId: 'source', kind: 'worker' });
@@ -203,16 +181,16 @@ describe('Neo project merge storage', () => {
     expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
     expect(repo.projectMerges.merge(input)).toEqual({ ok: false, reason: 'superseded' });
   });
-  test("moves the source's asks to the target and leaves their todos' repos alone", () => {
+  test("moves the source's asks to the target with their todos", () => {
     db.exec(`INSERT INTO neo_matters (id, project_id, session_id, title, request, status, created_at, updated_at)
         VALUES ('ask', 'source', 'neo:root', 'Fix', 'Fix it', 'open', 1, 1);
-      INSERT INTO neo_todos (id, matter_id, position, title, done_when, repo, created_at, updated_at)
-        VALUES ('todo', 'ask', 0, 'Fix', 'Merged', 'github.com/lsm/web', 1, 1)`);
+      INSERT INTO neo_todos (id, matter_id, position, title, done_when, created_at, updated_at)
+        VALUES ('todo', 'ask', 0, 'Fix', 'Merged', 1, 1)`);
     expect(repo.projectMerges.merge(input).ok).toBe(true);
     expect(db.prepare('SELECT project_id FROM neo_matters').get()).toEqual({
       project_id: 'target',
     });
-    expect(db.prepare('SELECT repo FROM neo_todos').get()).toEqual({ repo: 'github.com/lsm/web' });
+    expect(db.prepare('SELECT matter_id FROM neo_todos').all()).toHaveLength(1);
   });
   test('keeps redirects across later merges and migration reapplication', () => {
     expect(repo.projectMerges.merge(input).ok).toBe(true);

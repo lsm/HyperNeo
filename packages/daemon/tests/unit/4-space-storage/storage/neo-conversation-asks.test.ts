@@ -305,27 +305,13 @@ describe('migration 289 accepted ask durability', () => {
     }
   });
 
-  test('actual daemon migration runner upgrades existing storage and survives reopen with immutable replay', async () => {
+  test('asks survive a database reopen with immutable replay', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'neo-public-asks-'));
     const path = join(dir, 'fictional.db');
     let daemon: DaemonDatabase | null = null;
     try {
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
-      daemon.getDatabase().exec('DROP TABLE neo_conversation_asks');
-      daemon
-        .getDatabase()
-        .prepare('DELETE FROM migration_markers WHERE key = ?')
-        .run('migration_289');
-      await daemon.close();
-      daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
-      await daemon.initialize(createReactiveDatabase(daemon));
-      expect(
-        daemon
-          .getDatabase()
-          .prepare('SELECT key FROM migration_markers WHERE key = ?')
-          .get('migration_289')
-      ).toEqual({ key: 'migration_289' });
       const first = new NeoConversationAskRepository(daemon.getDatabase()).append({
         ...input(),
         content: [photo],

@@ -103,30 +103,12 @@ describe('shared Chinese card and message search', () => {
     expect(chats('cat')).toMatchObject([{ hits: 1 }]);
   });
 
-  test('upgrades legacy indexes without losing content and keeps triggers working after repeated migration', () => {
+  test('keeps the indexes in step when indexed text changes', () => {
     card('old', '旧的构建版本');
     message('old-message', 'Archive', '旧的构建版本');
     const db = facade.getDatabase();
-    for (const [name, columns, content] of [
-      ['neo_card_search_fts', 'title, meta, body', 'neo_card_search_content'],
-      ['message_search_fts', 'title, body', 'message_search_content'],
-    ])
-      db.exec(`DROP TABLE ${name}; CREATE VIRTUAL TABLE ${name} USING fts5(
-      ${columns}, content='${content}', content_rowid='id', detail=column, tokenize='unicode61');
-      INSERT INTO ${name}(${name}) VALUES ('rebuild')`);
-    const before = db.prepare('SELECT * FROM message_search_content').all();
-    db.exec("DELETE FROM migration_markers WHERE key = 'migration_462'");
-    runMigrations(db, () => {});
     expect(cards('构建版').results).toHaveLength(1);
     expect(messages('构建版')).toHaveLength(1);
-    expect(db.prepare('SELECT * FROM message_search_content').all()).toEqual(before);
-    const marker = db
-      .prepare("SELECT applied_at FROM migration_markers WHERE key='migration_462'")
-      .get();
-    runMigrations(db, () => {});
-    expect(
-      db.prepare("SELECT applied_at FROM migration_markers WHERE key='migration_462'").get()
-    ).toEqual(marker);
     db.exec("UPDATE neo_matters SET title='历史发布版本' WHERE id='old'");
     expect(cards('发布版').results).toHaveLength(1);
     expect(cards('构建版').results).toHaveLength(0);

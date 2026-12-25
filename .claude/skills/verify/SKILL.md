@@ -179,7 +179,7 @@ For Neo timeline answer eligibility, run the [covering index journey](journeys/n
 
 For Neo timeline answer scope, check the [restartable upgrade](journeys/neo-timeline-answer-scope.md).
 
-For an upgrade that stopped right after migration 238, check [the interrupted upgrade](journeys/interrupted-upgrade-238.md).
+For the oldest database a daemon still opens, check [the upgrade floor](journeys/upgrade-floor.md).
 
 For Neo timeline ask reply state, check the [backfill and publication writes](journeys/neo-timeline-ask-reply-state.md).
 

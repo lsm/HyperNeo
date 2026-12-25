@@ -27,7 +27,6 @@ import {
 } from '../../../../src/lib/providers/factory';
 import { AgentChildProcessRepository } from '../../../../src/storage/repositories/agent-child-process-repository';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository';
-import { runMigration264 } from '../../../../src/storage/schema/m264-agent-child-processes';
 import { Database as SqliteDatabase } from '../../../../src/storage/sqlite-compat';
 import {
   clearContextClearBoundariesForTest,
@@ -50,6 +49,7 @@ import {
   createTestInternalEventBus,
   createTestSession,
 } from '../../../helpers/database';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 function setupMcpTestDatabase() {
   let db: Database;
@@ -348,7 +348,7 @@ describe('AgentSession', () => {
 
     it('records a tracked child so a crashed daemon can sweep it, and forgets it on exit', async () => {
       const raw = new SqliteDatabase(':memory:');
-      runMigration264(raw);
+      installBaseline(raw, 'agent_child_processes');
       const agentSession = createAgentSession(raw);
       let fireExit: (() => void) | null = null;
       const proc = {
@@ -375,7 +375,7 @@ describe('AgentSession', () => {
 
     it('a stale exit does not forget the record of the process that replaced it', async () => {
       const raw = new SqliteDatabase(':memory:');
-      runMigration264(raw);
+      installBaseline(raw, 'agent_child_processes');
       const agentSession = createAgentSession(raw);
       let fireOldExit: (() => void) | null = null;
       const oldProc = {

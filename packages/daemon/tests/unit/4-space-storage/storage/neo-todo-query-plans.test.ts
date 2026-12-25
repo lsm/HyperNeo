@@ -41,19 +41,6 @@ describe('Neo todo query plans at observed row counts', () => {
     }
   });
 
-  test('the marker sequence records the index upgrade on an existing database', () => {
-    const db = syntheticTodoDb();
-    try {
-      db.exec("DELETE FROM migration_markers WHERE key = 'migration_456'");
-      runMigrations(db, () => {});
-      expect(
-        db.prepare("SELECT key FROM migration_markers WHERE key = 'migration_456'").get()
-      ).toEqual({ key: 'migration_456' });
-    } finally {
-      db.close();
-    }
-  });
-
   test('synced activity reads only the workers it is asked about', () => {
     const db = new Database(':memory:');
     try {

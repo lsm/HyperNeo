@@ -9,6 +9,7 @@ import type { ReactiveDatabase } from '../../../../src/storage/reactive-database
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database';
 import { createTables } from '../../../../src/storage/schema';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 type RequestHandler = (data: unknown, context: Partial<CallCtx>) => Promise<unknown> | unknown;
 type CallCtx = {
@@ -128,6 +129,7 @@ function createMockSetup(opts: { subscriptionCap?: number } = {}) {
 function createDb() {
   const db = new BunDatabase(':memory:');
   createTables(db);
+  installBaseline(db, 'direct_task_session_provenance');
   db.exec(`
 		CREATE TABLE IF NOT EXISTS spaces (
 			id TEXT PRIMARY KEY,

@@ -3,7 +3,6 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { runMigration247 } from '../../../../../space/src/storage/schema/m247-pending-completion-generation';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskManager } from '../../../../../space/src/tasks/task-manager';
@@ -43,25 +42,6 @@ afterEach(() => {
 function submit() {
   return manager.submitTaskForReview(taskId, { submittedByNodeId: null, reason: 'ready' });
 }
-
-test('migration preserves existing rows, initializes zero and is idempotent', () => {
-  const legacy = new Database(':memory:');
-  try {
-    runMigration247(legacy);
-    legacy.exec(
-      "CREATE TABLE space_tasks(id TEXT PRIMARY KEY, status TEXT); INSERT INTO space_tasks VALUES ('old', 'review')"
-    );
-    runMigration247(legacy);
-    runMigration247(legacy);
-    expect(legacy.prepare('SELECT * FROM space_tasks').get()).toEqual({
-      id: 'old',
-      status: 'review',
-      pending_completion_generation: 0,
-    });
-  } finally {
-    legacy.close();
-  }
-});
 
 test('resubmissions advance monotonically even within the same timestamp', async () => {
   const now = spyOn(Date, 'now').mockReturnValue(123456);

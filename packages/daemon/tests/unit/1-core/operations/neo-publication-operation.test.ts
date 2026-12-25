@@ -10,13 +10,9 @@ import { createOperationRegistry } from '../../../../src/lib/operations/registry
 import { NeoFrontInputRepository } from '../../../../src/storage/repositories/neo-front-input-worker.ts';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
-import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
-import { runMigration586 } from '../../../../src/storage/schema/m586-neo-publication-answer-indexes.ts';
 import { runMigration289 } from '../../../../src/storage/schema/m289-neo-conversation-asks.ts';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { runMigration496 } from '../../../../src/storage/schema/m496-neo-front-inputs.ts';
-import { runMigration515 } from '../../../../src/storage/schema/m515-neo-question-held.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync, chmodSync } from 'node:fs';
@@ -27,6 +23,7 @@ import { DELIVERABLE_CHAR_LIMIT } from '../../../../src/lib/neo/publication.ts';
 import { NEO_REPLY_CHAR_LIMIT, neoCharCount } from '@hyperneo/shared/types/neo-publication';
 import type { NeoPublication } from '@hyperneo/shared/types/neo-publication';
 import { frontSessionId } from '../../../../src/lib/neo/front-mode.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const root = { sessionId: `neo:${conversationId}`, kind: 'neo' as const, projectId: null };
@@ -59,16 +56,19 @@ describe('Neo publication without runtime input attribution', () => {
   beforeEach(() => {
     mailbox = createMailboxTestDb();
     createNeoTables(mailbox.db);
-    runMigration283(mailbox.db);
     runMigration288(mailbox.db);
-    runMigration586(mailbox.db);
+    installBaseline(mailbox.db, 'neo_publications');
     runMigration289(mailbox.db);
-    runMigration387(mailbox.db);
+    installBaseline(
+      mailbox.db,
+      'neo_matters',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts'
+    );
     runMigration496(mailbox.db);
-    runMigration515(mailbox.db);
-    mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
-    mailbox.db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
-    mailbox.db.exec('ALTER TABLE neo_asks RENAME TO neo_matters');
+    installBaseline(mailbox.db, 'neo_questions');
     const repo = new NeoRepository(mailbox.db);
     mailbox.db.prepare('INSERT INTO sessions(id) VALUES (?)').run(root.sessionId);
     repo.reserveBinding(root);
@@ -123,7 +123,7 @@ describe('Neo publication without runtime input attribution', () => {
       .run(question.askId, root.sessionId);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id, matter_id, text, kind, start_todos, created_at) VALUES (?, ?, 'Proceed?', 'yesno', '[]', 1)"
+        "INSERT INTO neo_questions(id, matter_id, text, kind, created_at) VALUES (?, ?, 'Proceed?', 'yesno', 1)"
       )
       .run(question.id, question.askId);
     const setState = mailbox.db.prepare(
@@ -165,7 +165,7 @@ describe('Neo publication without runtime input attribution', () => {
       .run(question.askId, root.sessionId);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id, matter_id, text, kind, options, start_todos, created_at) VALUES (?, ?, 'Sign the design: notice at 60%', 'choice', '[\"Sign\"]', '[]', ?)"
+        "INSERT INTO neo_questions(id, matter_id, text, kind, options, created_at) VALUES (?, ?, 'Sign the design: notice at 60%', 'choice', '[\"Sign\"]', ?)"
       )
       .run(question.id, question.askId, Date.parse('2026-01-01T10:00:00.000Z'));
     const input = { ...draft, card: { questionId: question.id } };
@@ -656,7 +656,7 @@ describe('Neo publication without runtime input attribution', () => {
     received = new Set([source]);
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,created_at) VALUES ('question','ask','Review?','choice',1)"
       )
       .run();
     const cardReply = {

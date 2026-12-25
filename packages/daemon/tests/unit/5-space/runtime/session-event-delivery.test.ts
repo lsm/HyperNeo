@@ -17,10 +17,10 @@ import {
   type SessionEventSubscription,
   SessionEventSubscriptionRepository,
 } from '../../../../src/storage/repositories/session-event-subscription-repository';
-import { runMigration329 } from '../../../../src/storage/schema/m329-session-event-subscriptions';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createMailboxDeliveryHandler } from '../../../../src/lib/mailbox/delivery.ts';
 import { NeoWakeQueueRepository } from '../../../../src/storage/repositories/neo-wake-queue-repository.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const PR = 'https://github.com/acme/widgets/pull/7';
 const PR_TOPIC = 'github/acme/widgets/pull_request/7.*';
@@ -371,7 +371,7 @@ describe('SessionEventSubscriptionRepository.listAll', () => {
     db.exec("CREATE TABLE sessions (id TEXT PRIMARY KEY, status TEXT DEFAULT 'active')");
     db.exec("INSERT INTO sessions (id) VALUES ('s1'), ('s2')");
     db.exec("INSERT INTO sessions (id, status) VALUES ('s3', 'archived')");
-    runMigration329(db);
+    installBaseline(db, 'session_event_subscriptions');
     const repo = new SessionEventSubscriptionRepository(db);
     repo.upsert({ sessionId: 's2', topic: PR_TOPIC });
     repo.upsert({ sessionId: 's1', topic: 'github/acme/widgets/pull_request/8.*' });

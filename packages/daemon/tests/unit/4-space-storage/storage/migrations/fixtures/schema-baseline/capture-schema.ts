@@ -2,8 +2,9 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const [root, output] = process.argv.slice(2);
-if (!root || !output) throw new Error('Usage: capture-schema.ts <source-checkout> <output.sql>');
+const [root, output, space] = process.argv.slice(2);
+if (!root || !output)
+  throw new Error('Usage: capture-schema.ts <source-checkout> <output.sql> [space]');
 
 const sqliteUrl = pathToFileURL(resolve(root, 'packages/daemon/src/storage/sqlite-compat.ts'));
 const schemaUrl = pathToFileURL(resolve(root, 'packages/daemon/src/storage/schema/index.ts'));
@@ -13,6 +14,14 @@ const { Database } = (await import(
 const { runMigrations, createTables, configureMessageSearchFts } = (await import(
   schemaUrl.href
 )) as typeof import('../../../../../../../src/storage/schema/index.ts');
+if (space) {
+  const load = (path: string) => import(pathToFileURL(resolve(root, path)).href);
+  const { registerSchemaExtension } = await load(
+    'packages/daemon/src/storage/schema/extensions.ts'
+  );
+  const { SPACE_SCHEMA } = await load('packages/space/src/storage/schema/space-schema.ts');
+  registerSchemaExtension(SPACE_SCHEMA);
+}
 const db = new Database(':memory:');
 try {
   db.exec('PRAGMA foreign_keys = ON');
@@ -27,7 +36,7 @@ try {
   const objects = (
     db
       .prepare(
-        `SELECT tbl_name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'trigger', type = 'index', rowid`
+        `SELECT tbl_name, sql FROM sqlite_schema WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY type = 'trigger', type = 'view', type = 'index', rowid`
       )
       .all() as { tbl_name: string; sql: string }[]
   ).filter((row) => !shadows.has(row.tbl_name));

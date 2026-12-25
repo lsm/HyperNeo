@@ -9,7 +9,6 @@ import { DevicePairingRepository } from '../../../../src/storage/repositories/de
 import { resetHumanDevices } from '../../../../src/storage/repositories/human-device-reset-repository';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { backfillFirstDeviceCodes } from '../../../../src/storage/schema/m501-pairing-first-device';
 
 function phoneKeypair() {
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
@@ -612,23 +611,6 @@ describe('pairing v2 one-time request repository', () => {
     if (reopened.ok) expect(reopened.owner).toBe(true);
   });
 
-  test('the upgrade marks an outstanding first phone code as first-device', async () => {
-    const made = devices.createCode('human', 'Pre-upgrade phone', true, now);
-    writer.prepare('UPDATE pairing_codes SET first_device = 0 WHERE id = ?').run(made.id);
-    backfillFirstDeviceCodes(writer);
-    expect(
-      writer.prepare('SELECT first_device FROM pairing_codes WHERE id = ?').get(made.id)
-    ).toEqual({ first_device: 1 });
-
-    seedPhone(1);
-    const later = devices.createCode('human', 'Later phone', true, now);
-    writer.prepare('UPDATE pairing_codes SET first_device = 0 WHERE id = ?').run(later.id);
-    backfillFirstDeviceCodes(writer);
-    expect(
-      writer.prepare('SELECT first_device FROM pairing_codes WHERE id = ?').get(later.id)
-    ).toEqual({ first_device: 0 });
-  });
-
   test('a losing first-device legacy code needs Allow and then redeems', async () => {
     const winner = devices.createCode('human', 'Winner phone', true, now);
     const sibling = devices.createCode('human', 'Sibling phone', true, now);
@@ -645,34 +627,6 @@ describe('pairing v2 one-time request repository', () => {
     expect(
       writer.prepare('SELECT owner FROM paired_devices WHERE id = ?').get(allowed!.device.id)
     ).toEqual({ owner: 0 });
-  });
-
-  test('the upgrade window ignores the synthetic local-rpc row', async () => {
-    writer
-      .prepare(
-        "INSERT INTO paired_devices (id, name, kind, secret_hash, created_at, owner) VALUES (?, ?, 'human', ?, ?, 0)"
-      )
-      .run('local-rpc:fixture', 'Local tools', 'hash-local', now);
-    const made = devices.createCode('human', 'Pre-upgrade phone', true, now);
-    writer.prepare('UPDATE pairing_codes SET first_device = 0 WHERE id = ?').run(made.id);
-    backfillFirstDeviceCodes(writer);
-    expect(
-      writer.prepare('SELECT first_device FROM pairing_codes WHERE id = ?').get(made.id)
-    ).toEqual({ first_device: 1 });
-  });
-
-  test('the upgrade marks an outstanding code first-device while a reset is open', async () => {
-    const revoked = seedPhone(1);
-    writer.prepare('UPDATE paired_devices SET revoked_at = ? WHERE id = ?').run(now, revoked);
-    const made = devices.createCode('human', 'Post-reset phone', true, now);
-    writer.prepare('UPDATE pairing_codes SET first_device = 0 WHERE id = ?').run(made.id);
-    writer
-      .prepare('INSERT INTO human_device_resets (id, reset_at, devices_json) VALUES (?, ?, ?)')
-      .run('open-reset', now, '[]');
-    backfillFirstDeviceCodes(writer);
-    expect(
-      writer.prepare('SELECT first_device FROM pairing_codes WHERE id = ?').get(made.id)
-    ).toEqual({ first_device: 1 });
   });
 
   test('a first legacy typed code grants the owner bit', async () => {

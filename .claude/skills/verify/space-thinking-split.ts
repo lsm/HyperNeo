@@ -49,10 +49,10 @@ async function start(dbPath: string, space: boolean) {
 const dbPath = join(run, 'data/old.db');
 {
   const db = new Database(dbPath);
-  db.exec(readFileSync(resolve('packages/daemon/tests/unit/4-space-storage/storage/migrations/fixtures/schema-baseline/v0.41.0.sql'), 'utf8'));
+  db.exec(readFileSync(resolve('packages/daemon/tests/unit/4-space-storage/storage/migrations/fixtures/schema-baseline/v0.77.0-space.sql'), 'utf8'));
   db.exec(`
     INSERT INTO sessions (id, title, created_at, last_active_at, status, config, metadata)
-      VALUES ('session-1', 'Old session', '2026-01-01', '2026-01-01', 'ended', '{"thinkingLevel":"think32k"}', '{}');
+      VALUES ('session-1', 'Old session', '2026-01-01', '2026-01-01', 'ended', '{"thinkingLevel":"xhigh"}', '{}');
     INSERT INTO spaces (id, slug, workspace_path, name, created_at, updated_at)
       VALUES ('space-1', 'space-1', '${join(run, 'workspace')}', 'Old space', 1, 1);
     INSERT INTO space_long_horizon_agents (id, space_id, handle, display_name, thinking_level, model_pool, created_at, updated_at)

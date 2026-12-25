@@ -52,7 +52,7 @@ describe('Space schema extension', () => {
     off.migrate();
     expect(off.tables()).toContain('sessions');
     expect(off.tables().filter((table) => SPACE_TABLES.includes(table))).toEqual([]);
-    for (const key of ['migration_239', 'migration_406', 'space_migration_420'])
+    for (const key of ['space_migration_420', 'space_migration_444', 'space_migration_566'])
       expect(off.marker(key)).toBe(false);
     expect(off.marker('schema_baseline_space')).toBe(false);
     expect(off.marker('migration_420')).toBe(true);
@@ -69,7 +69,7 @@ describe('Space schema extension', () => {
     later.turnSpaceOn();
     later.migrate();
     expect(later.schema()).toEqual(expected);
-    expect(later.marker('migration_239')).toBe(true);
+    expect(later.marker('space_migration_566')).toBe(true);
     expect(later.marker('schema_baseline_space')).toBe(true);
   });
 
@@ -95,7 +95,7 @@ describe('Space schema extension', () => {
     const db = await freshSchema();
     db.db.exec(
       readFileSync(
-        new URL('./migrations/fixtures/schema-baseline/v0.41.0.sql', import.meta.url),
+        new URL('./migrations/fixtures/schema-baseline/v0.77.0-space.sql', import.meta.url),
         'utf8'
       )
     );

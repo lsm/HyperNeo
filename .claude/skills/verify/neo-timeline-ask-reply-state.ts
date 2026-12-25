@@ -24,17 +24,6 @@ const fixture = new Database(dbPath);
 try {
   fixture.exec('PRAGMA journal_mode = WAL');
   runMigrations(fixture, () => {});
-  fixture.exec(`
-    DROP TRIGGER neo_asks_reply_state_insert;
-    DROP TRIGGER neo_publications_reply_state_insert;
-    DROP TRIGGER neo_publications_reply_state_update;
-    DROP TRIGGER neo_publications_reply_state_delete;
-    ALTER TABLE neo_conversation_asks DROP COLUMN reply_status;
-    ALTER TABLE neo_conversation_asks DROP COLUMN reply_publication_id;
-    DELETE FROM migration_markers WHERE key = 'migration_594';
-    CREATE TRIGGER interrupt_reply_backfill BEFORE UPDATE ON neo_conversation_asks
-    WHEN OLD.request_id = 'ask-501' BEGIN SELECT RAISE(ABORT, 'synthetic interruption'); END;
-  `);
   fixture.transaction(() => {
     fixture.run('INSERT INTO neo_conversation VALUES (1, ?, 0)', conversationId);
     const rows =
@@ -53,27 +42,6 @@ try {
       size
     );
   }, 'immediate')();
-  assert.throws(() => runMigrations(fixture, () => {}), /synthetic interruption/);
-  assert.deepEqual(
-    fixture
-      .query('SELECT count(*) AS count FROM neo_conversation_asks WHERE reply_status IS NOT NULL')
-      .get(),
-    { count: 500 }
-  );
-  assert(
-    fixture
-      .query("SELECT 1 FROM migration_markers WHERE key = 'migration_594_reply_sequence:500'")
-      .get()
-  );
-  assert.equal(
-    fixture.query("SELECT 1 FROM migration_markers WHERE key = 'migration_594'").get(),
-    null
-  );
-  fixture.exec(`
-    DROP TRIGGER interrupt_reply_backfill;
-    CREATE TRIGGER reject_replayed_reply BEFORE UPDATE OF reply_status ON neo_conversation_asks
-    WHEN OLD.reply_status IS NOT NULL BEGIN SELECT RAISE(ABORT, 'backfill rewrote a committed reply'); END;
-  `);
 } finally {
   fixture.close();
 }
@@ -83,12 +51,10 @@ const app = await createDaemonApp({
   config: { ...getConfig({ port: 0, host: '127.0.0.1', dbPath }), disableWorktrees: true },
   verbose: false,
 });
-const restartMs = performance.now() - start;
+const startupMs = performance.now() - start;
 try {
   await app.jobProcessor.stop();
   const db = app.db.getDatabase();
-  db.exec('DROP TRIGGER reject_replayed_reply');
-  assert(db.query("SELECT 1 FROM migration_markers WHERE key = 'migration_594'").get());
   assert.deepEqual(
     db
       .query(`
@@ -193,9 +159,8 @@ try {
   check(late, null, null);
   check(other, 'answered', newer);
   const evidence = {
-    committedBeforeRestart: 500,
-    totalBackfilled: size,
-    restartMs,
+    totalAnswered: size,
+    startupMs,
     parityChecks,
   };
   mkdirSync(join(run, 'evidence'));

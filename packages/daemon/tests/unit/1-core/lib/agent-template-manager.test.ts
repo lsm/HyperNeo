@@ -19,12 +19,10 @@ import {
 import { getBuiltInSpaceAgentTemplates } from '../../../../../space/src/agents/long-horizon-templates';
 import { MIGRATED_WORKER_TEMPLATE_KEY } from '../../../../../space/src/agents/worker-long-horizon-mapper';
 import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
-import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
-import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
 import { createSpaceAgentTemplatesTable } from '../../../../../space/src/storage/schema/space-agent-templates';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import desktopCatalog from '../../../../src/lib/desktop/tool-catalog.json' with { type: 'json' };
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const OWNER = 'space-owner';
 
@@ -89,9 +87,7 @@ describe('SpaceAgentTemplateManager', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     repo = new SpaceAgentTemplateRepository(db);
     manager = new SpaceAgentTemplateManager(repo, () => BUILT_INS);
     setModelsCache(new Map());
@@ -1374,9 +1370,7 @@ describe('SpaceAgentTemplateManager — Space-scoped methods', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     repo = new SpaceAgentTemplateRepository(db);
     manager = new SpaceAgentTemplateManager(repo, () => BUILT_INS);
   });
@@ -1473,9 +1467,7 @@ describe('resolveEffectiveSpaceAgentTemplate', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     repo = new SpaceAgentTemplateRepository(db);
   });
 
@@ -1539,9 +1531,7 @@ describe('built-in override seeding rollback', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     repo = new SpaceAgentTemplateRepository(db);
     manager = new SpaceAgentTemplateManager(repo, () => BUILT_INS);
     setModelsCache(new Map());

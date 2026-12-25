@@ -27,11 +27,12 @@ let retained: string;
 try {
   runMigrations(fixture, () => {});
   createTables(fixture);
-  fixture.exec(`DROP INDEX idx_work_delivery_inputs_ref;
-    DELETE FROM migration_markers WHERE key='migration_469'`);
+  const { sql: index } = fixture.prepare("SELECT sql FROM sqlite_master WHERE name = 'idx_work_delivery_inputs_ref'").get() as { sql: string };
+  fixture.exec('DROP INDEX idx_work_delivery_inputs_ref');
   seedWorkDeliveryFixture(fixture);
   retained = fingerprint(fixture);
   legacy = measureWorkDeliveryLookup(fixture);
+  fixture.exec(index);
 } finally {
   fixture.close();
 }
@@ -49,7 +50,6 @@ try {
     assert(indexed.plan.every((row) => !/SCAN work_delivery_inputs|TEMP B-TREE/.test(row.detail)));
     assert.deepEqual(indexed.ids, legacy.ids);
     evidence.indexed = indexed;
-    evidence.upgradedOnStartup = true;
   } finally {
     reader.close();
   }
@@ -103,7 +103,7 @@ try {
     assert(messages().some((text) => text.includes(report)));
   }
   evidence.workflow = { dispatch, reportBytes: Buffer.byteLength(report), reportSha256: createHash('sha256').update(report).digest('hex'), report: todos.getTodo(todo.id)?.report, recipientInputs: messages(), durationsMs, sameTerminalObservedTwice: true };
-  console.log('PASS: populated startup upgrade, indexed lookup and exact worker report delivery');
+  console.log('PASS: indexed lookup and exact worker report delivery');
 } finally {
   await app.cleanup();
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(evidence, null, 2));

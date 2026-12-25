@@ -4,7 +4,6 @@ import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/
 import { SessionRepository } from '../../../../src/storage/repositories/session-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
-import { runMigration251 } from '../../../../../space/src/storage/schema/m251-direct-session-provenance';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import { createTestSession } from '../../../helpers/database';
 
@@ -78,18 +77,4 @@ test('session identities cannot be reused after attempt cascade or mutated by SQ
   expect(attempts.getActive(next)).toBeNull();
   expect(attempts.claim(next, 'third', 'new-worker')).not.toBeNull();
   expect(attempts.hasSessionProvenance('new-worker')).toBe(true);
-});
-
-test('migration backfills existing stopped claims and preserves provenance when rerun', () => {
-  db.exec(`DROP TRIGGER direct_task_session_no_reuse;
-    DROP TRIGGER direct_task_session_record_provenance;
-    DROP TRIGGER direct_task_session_identity_immutable;
-    DROP TABLE direct_task_session_provenance;`);
-  attempts.claim(taskId, 'historical', 'historical-session');
-  attempts.stop('historical', 'historical-session', 'cancelled');
-  runMigration251(db);
-  expect(attempts.hasSessionProvenance('historical-session')).toBe(true);
-  db.prepare('DELETE FROM space_tasks WHERE id = ?').run(taskId);
-  runMigration251(db);
-  expect(attempts.hasSessionProvenance('historical-session')).toBe(true);
 });

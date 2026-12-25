@@ -13,12 +13,10 @@ import { SpaceAgentRepository } from '../../../../../space/src/storage/space-age
 import { SpaceAgentReminderRepository } from '../../../../../space/src/storage/space-agent-reminder-repository';
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/space-agent-template-repository';
-import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { createSpaceAgentTemplatesTable } from '../../../../../space/src/storage/schema/space-agent-templates';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createSpaceTables } from '../../helpers/space-test-db';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 type RequestHandler = (data: unknown, context: unknown) => Promise<unknown>;
 
@@ -87,9 +85,7 @@ describe('setupSpaceAgentV2Handlers', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     db.prepare(
       `INSERT INTO spaces (id, slug, workspace_path, name, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?)`

@@ -5,7 +5,6 @@ import {
   createCodingLinkExists,
 } from '../../../../src/lib/neo/packs/coding/link-exists.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
-import { runMigration533 } from '../../../../src/storage/schema/m533-neo-todo-deployed-coding.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import {
@@ -129,37 +128,4 @@ describe('coding link resolver', () => {
     expect(codingLinkIsComment('https://github.com/o/r/PULL/7/files')).toBe(false);
     expect(codingLinkIsComment('https://example.com/review')).toBeNull();
   });
-});
-
-test('stored core deployed checks move to the coding pack', () => {
-  const db = new Database(':memory:');
-  runMigrations(db, () => {});
-  createTables(db);
-  const store = new NeoAskTodoRepository(db);
-  store.openMatter({
-    id: 'ask',
-    sessionId: 'neo',
-    projectId: null,
-    originMessageId: null,
-    title: 'T',
-    request: 'R',
-    createdAt: 1,
-  });
-  store.addTodo(
-    'todo',
-    'ask',
-    { title: 'Ship', doneWhen: 'Shipped', instruction: null, named: null, check: null },
-    1
-  );
-  db.prepare('UPDATE neo_todos SET check_json=? WHERE id=?').run(
-    JSON.stringify({ pack: 'core', kind: 'deployed', params: { repo: 'o/r', sha } }),
-    'todo'
-  );
-  runMigration533(db);
-  expect(store.getTodo('todo')?.check).toEqual({
-    pack: 'coding',
-    kind: 'deployed',
-    params: { repo: 'o/r', sha },
-  });
-  db.close();
 });

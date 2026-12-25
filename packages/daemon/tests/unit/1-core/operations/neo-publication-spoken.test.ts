@@ -7,10 +7,7 @@ import { createOperationMcpHandler } from '../../../../src/lib/operations/mcp-ad
 import { invokeOperation } from '../../../../src/lib/operations/invoke.ts';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
-import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
-import { runMigration586 } from '../../../../src/storage/schema/m586-neo-publication-answer-indexes.ts';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { createMailboxTestDb, type MailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { runDbOpOn } from '../../helpers/run-db-op.ts';
@@ -18,6 +15,7 @@ import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { publishHandoff, publicHandoffReference } from '../../../../src/lib/handoffs/outbox.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const conversationId = '10000000-0000-4000-8000-000000000001';
 const sessionId = `neo:${conversationId}`;
@@ -43,12 +41,16 @@ describe('publication speech follows the committed version', () => {
   beforeEach(() => {
     mailbox = createMailboxTestDb();
     createNeoTables(mailbox.db);
-    runMigration283(mailbox.db);
     runMigration288(mailbox.db);
-    runMigration586(mailbox.db);
-    runMigration387(mailbox.db);
-    mailbox.db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
-    mailbox.db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
+    installBaseline(
+      mailbox.db,
+      'neo_publications',
+      'neo_matters',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts'
+    );
     mailbox.db.exec(
       'CREATE TABLE operation_refusals(operation TEXT,reason TEXT,session_id TEXT,at INTEGER,accepted INTEGER)'
     );
@@ -238,7 +240,7 @@ describe('publication speech follows the committed version', () => {
   test('a card reply with text alone stores a summary instead of verbatim', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,created_at) VALUES ('question','ask','Review?','choice',1)"
       )
       .run();
     const cardReply = {
@@ -272,7 +274,7 @@ describe('publication speech follows the committed version', () => {
   test('new card versions speak once; retries of older versions never speak the latest content', async () => {
     mailbox.db
       .prepare(
-        "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+        "INSERT INTO neo_questions(id,matter_id,text,kind,created_at) VALUES ('question','ask','Review?','choice',1)"
       )
       .run();
     const cardReply = {
@@ -315,7 +317,7 @@ describe('publication speech follows the committed version', () => {
       const reference = publicHandoffReference(snapshot.reference);
       mailbox.db
         .prepare(
-          "INSERT INTO neo_questions(id,matter_id,text,kind,start_todos,created_at) VALUES ('question','ask','Review?','choice','[]',1)"
+          "INSERT INTO neo_questions(id,matter_id,text,kind,created_at) VALUES ('question','ask','Review?','choice',1)"
         )
         .run();
       const cardReply = {

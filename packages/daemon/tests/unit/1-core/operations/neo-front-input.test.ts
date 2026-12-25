@@ -8,9 +8,6 @@ import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 import type { Database } from '../../../../src/storage/database.ts';
 import { NeoFrontInputRepository } from '../../../../src/storage/repositories/neo-front-input-worker.ts';
 import { createMailboxEntry } from '../../../../src/lib/mailbox/entry.ts';
-import { runMigration504 } from '../../../../src/storage/schema/m504-neo-front-input-owner-backfill.ts';
-import { runMigration503 } from '../../../../src/storage/schema/m503-neo-front-input-catch-up.ts';
-import { runMigration526 } from '../../../../src/storage/schema/m526-neo-front-failure-reason.ts';
 
 let db: Database;
 let inputs: NeoFrontInputRepository;
@@ -117,25 +114,6 @@ test.each(['text', 'dictation', 'live_voice'] as const)(
   }
 );
 
-test('migration 503 adds the catch-up range to an existing front input table', () => {
-  const raw = new Sqlite(':memory:');
-  raw.exec(`CREATE TABLE neo_front_inputs (
-    conversation_id TEXT NOT NULL, message_id TEXT NOT NULL,
-    eligible INTEGER NOT NULL, owner TEXT, PRIMARY KEY (conversation_id, message_id))`);
-  raw.exec("INSERT INTO neo_front_inputs VALUES ('c', 'm', 1, NULL)");
-  runMigration503(raw);
-  runMigration503(raw);
-  expect(raw.prepare('SELECT * FROM neo_front_inputs').get()).toEqual({
-    conversation_id: 'c',
-    message_id: 'm',
-    eligible: 1,
-    owner: null,
-    catch_up_from: null,
-    catch_up_through: null,
-  });
-  raw.close();
-});
-
 test('a front delivery with an invalid message records no range and no job', () => {
   inputs.accept('conversation', 'input', true);
   const entry = createMailboxEntry({
@@ -156,41 +134,6 @@ test('a front delivery with an invalid message records no range and no job', () 
       .prepare('SELECT catch_up_through AS through FROM neo_front_inputs WHERE message_id = ?')
       .get('input')
   ).toEqual({ through: null });
-});
-
-test('migration 504 stores the owner earlier replies imply and keeps stored owners', () => {
-  const raw = new Sqlite(':memory:');
-  raw.exec(`CREATE TABLE neo_publications (sequence INTEGER PRIMARY KEY, conversation_id TEXT,
-    publication_id TEXT, payload_json TEXT, created_at TEXT)`);
-  raw.exec(`CREATE TABLE neo_front_inputs (conversation_id TEXT NOT NULL, message_id TEXT NOT NULL,
-    eligible INTEGER NOT NULL, owner TEXT, PRIMARY KEY (conversation_id, message_id))`);
-  const publish = raw.prepare(
-    "INSERT INTO neo_publications (conversation_id, publication_id, payload_json, created_at) VALUES ('c', ?, ?, '')"
-  );
-  publish.run('1', JSON.stringify({ replyTo: ['reply'] }));
-  publish.run('2', JSON.stringify({ cardReply: { sourceMessageIds: ['card'] } }));
-  publish.run('3', JSON.stringify({ producerInput: { messageId: 'edited' }, revisionId: 'r' }));
-  publish.run('4', JSON.stringify({ replyTo: ['front'] }));
-  for (const [id, owner] of [
-    ['reply', null],
-    ['card', null],
-    ['edited', null],
-    ['open', null],
-    ['front', 'front'],
-  ])
-    raw.prepare("INSERT INTO neo_front_inputs VALUES ('c', ?, 1, ?)").run(id, owner);
-  runMigration504(raw);
-  runMigration504(raw);
-  expect(
-    raw.prepare('SELECT message_id AS id, owner FROM neo_front_inputs ORDER BY message_id').all()
-  ).toEqual([
-    { id: 'card', owner: 'neo' },
-    { id: 'edited', owner: 'neo' },
-    { id: 'front', owner: 'front' },
-    { id: 'open', owner: null },
-    { id: 'reply', owner: 'neo' },
-  ]);
-  raw.close();
 });
 
 test('a hand-off reserves its inputs and enqueues the human message together, or neither', async () => {
@@ -241,22 +184,4 @@ test('a failed Neo delivery is reopened when the input is reserved', async () =>
   expect(inputs.get('conversation', 'failed')?.owner).toBe('neo');
   expect(db.getSDKMessageRepo().getUserSendStatus(sessionId, uuid)).toBe('enqueued');
   expect(db.getSDKMessageRepo().getDeliveryMessageIdsByUuids(sessionId, [uuid])).toHaveLength(1);
-});
-
-test('failure reason migration preserves existing Front inputs and is repeatable', () => {
-  const sql = new Sqlite(':memory:');
-  try {
-    sql.exec(`CREATE TABLE neo_front_inputs (
-      conversation_id TEXT NOT NULL, message_id TEXT NOT NULL,
-      eligible INTEGER NOT NULL, owner TEXT, PRIMARY KEY (conversation_id, message_id)
-    )`);
-    sql.exec("INSERT INTO neo_front_inputs VALUES ('c', 'm', 1, 'neo')");
-    runMigration526(sql);
-    runMigration526(sql);
-    expect(
-      sql.prepare('SELECT owner, failure_reason AS reason FROM neo_front_inputs').get()
-    ).toEqual({ owner: 'neo', reason: null });
-  } finally {
-    sql.close();
-  }
 });

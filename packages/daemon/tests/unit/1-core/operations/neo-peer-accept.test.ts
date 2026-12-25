@@ -19,7 +19,6 @@ import {
 import type { SessionManager } from '../../../../src/lib/session/session-manager.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 import { DatabaseCredentialStore } from '../../../../src/lib/credentials/credential-store.ts';
-import { runMigration471 } from '../../../../src/storage/schema/m471-neo-peer-address.ts';
 import { createTestDb, createTestSession } from '../../../helpers/database.ts';
 
 let db: Awaited<ReturnType<typeof createTestDb>>;
@@ -295,27 +294,6 @@ test('an oversized pairing response cannot create a contact or leak its secret',
     })
   ).toMatchObject({ accepted: false, reason: expect.stringMatching(/^pairing_refused:/) });
   expect(await call('neo.peer.list', {})).toMatchObject({ accepted: true, peers: [] });
-});
-
-test('deployed receiving contacts keep their identity and hash when outgoing addresses are added', () => {
-  const legacy = new Database(':memory:');
-  try {
-    legacy.exec(
-      'CREATE TABLE neo_peers(id TEXT PRIMARY KEY,name TEXT UNIQUE,credential_hash TEXT,invite_hash TEXT,expires_at INTEGER)'
-    );
-    legacy
-      .prepare('INSERT INTO neo_peers(id,name,credential_hash) VALUES(?,?,?)')
-      .run('kept', 'Contact', 'hash');
-    runMigration471(legacy);
-    runMigration471(legacy);
-    expect(legacy.prepare('SELECT id,credential_hash,address FROM neo_peers').get()).toEqual({
-      id: 'kept',
-      credential_hash: 'hash',
-      address: null,
-    });
-  } finally {
-    legacy.close();
-  }
 });
 
 test('failed credential deletion leaves the contact and secret available for a removal retry', async () => {

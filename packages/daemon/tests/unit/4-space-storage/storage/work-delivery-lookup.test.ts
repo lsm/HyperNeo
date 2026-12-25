@@ -14,8 +14,6 @@ test('worker delivery history uses a bounded lookup without changing identity or
   try {
     runMigrations(db, () => {});
     createTables(db);
-    db.exec(`DROP INDEX IF EXISTS idx_work_delivery_inputs_ref;
-      DELETE FROM migration_markers WHERE key='migration_469'`);
     seedWorkDeliveryFixture(db);
     const retained = () =>
       createHash('sha256')

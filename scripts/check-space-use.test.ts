@@ -15,7 +15,6 @@ afterEach(() => {
 
 const baselinePath = 'scripts/space-use-baseline.json';
 const loader = 'packages/daemon/src/lib/space-module-loader.ts';
-const released = 'packages/daemon/src/storage/schema/m410-goal-journal.ts';
 const old = 'packages/daemon/src/old.ts';
 const fresh = 'packages/daemon/src/new.ts';
 const importsSpace = "import type { A } from '../../space/src/a.ts';";
@@ -39,7 +38,6 @@ function fixture() {
   git('config', 'user.name', 'Fixture');
   put(old, `${importsSpace}\n${namesTable}`);
   put(loader, "await import('../../../space/src/daemon-module.ts');");
-  put(released, namesTable);
   list([old], [old]);
   git('add', '.');
   git('commit', '-qm', 'baseline');
@@ -54,7 +52,7 @@ function fixture() {
   return { put, list, run, baseline };
 }
 
-test('the listed uses and the permanent exceptions pass', () => {
+test('the listed uses and the loader pass', () => {
   expect(fixture().run().code).toBe(0);
 });
 
@@ -78,13 +76,11 @@ test('the word spaces and a space_id column pass', () => {
   expect(f.run().code).toBe(0);
 });
 
-test('a permanent exception covers only its own kind', () => {
+test('the loader may import Space but not name its tables', () => {
   const f = fixture();
   f.put(loader, namesTable);
-  f.put(released, "import '../../../../space/src/a.ts';");
   const result = f.run();
   expect(result.output).toContain(`${loader} names a Space table`);
-  expect(result.output).toContain(`${released} imports packages/space`);
   expect(result.code).toBe(1);
 });
 
