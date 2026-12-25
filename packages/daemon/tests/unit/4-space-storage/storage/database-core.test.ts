@@ -309,10 +309,11 @@ describe('DatabaseCore', () => {
       db.exec('PRAGMA journal_mode = WAL');
       db.exec(
         readFileSync(
-          new URL('./migrations/fixtures/schema-baseline/v0.41.0.sql', import.meta.url),
+          new URL('./migrations/fixtures/schema-baseline/v0.77.0.sql', import.meta.url),
           'utf8'
         )
       );
+      db.exec("DELETE FROM migration_markers WHERE key = 'neo_plan_signoff_rollout'");
       db.exec('CREATE TABLE backup_probe (id INTEGER PRIMARY KEY, value TEXT)');
       db.exec("INSERT INTO backup_probe (value) VALUES ('pre-migration')");
     };
@@ -455,7 +456,9 @@ describe('DatabaseCore', () => {
         ]);
         expect(
           backup
-            .prepare(`SELECT COUNT(*) as count FROM migration_markers WHERE key = 'migration_239'`)
+            .prepare(
+              `SELECT COUNT(*) as count FROM migration_markers WHERE key = 'neo_plan_signoff_rollout'`
+            )
             .get()
         ).toEqual({ count: 0 });
       } finally {

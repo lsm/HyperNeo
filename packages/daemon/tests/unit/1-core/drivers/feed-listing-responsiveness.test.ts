@@ -19,9 +19,9 @@ import {
   vanishedFeedPaths,
   withKnownFeedFiles,
 } from '../../../../src/lib/drivers/work-feed';
-import { createWorkFeedOffsetsTable } from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { readWorkFeedOffsets, saveWorkFeedChunk } from '../../../../src/storage/work-feed';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const delay = vi.hoisted(() => ({ path: '', operation: '', ms: 400 }));
 vi.mock('node:fs', async (original) => {
@@ -62,7 +62,7 @@ beforeEach(() => {
     message_id TEXT, session_id TEXT, task_id TEXT, space_id TEXT, task_number INTEGER,
     message_type TEXT, title TEXT, body TEXT, timestamp INTEGER, UNIQUE (kind, source_id));
     CREATE TABLE sessions (sdk_session_id TEXT);`);
-  createWorkFeedOffsetsTable(db);
+  installBaseline(db, 'work_feed_offsets');
 });
 afterEach(() => {
   delay.path = '';

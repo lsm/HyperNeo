@@ -16,14 +16,11 @@ import {
   pendingFeedPaths,
   pruneWorkFeed,
 } from '../../../../src/lib/drivers/work-feed';
-import {
-  createFeedTurnIndex,
-  createWorkFeedOffsetsTable,
-} from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { EventLoopActivity } from '../../../../src/lib/event-loop-activity';
 import { readWorkFeedOffsets } from '../../../../src/storage/work-feed';
 import { claudeInboxFrame } from '../../../../src/lib/drivers/claude-inbox';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const at = '2026-10-06T05:00:00.000Z';
 const line = (fields: Record<string, unknown>) =>
@@ -167,8 +164,7 @@ describe('Claude transcript feed', () => {
       message_type TEXT, title TEXT, body TEXT, timestamp INTEGER, UNIQUE (kind, source_id))`);
     db.exec('CREATE TABLE sessions (id TEXT, sdk_session_id TEXT)');
     db.exec("INSERT INTO sessions VALUES ('hn-1', 'sdk-hyperneo')");
-    createWorkFeedOffsetsTable(db);
-    createFeedTurnIndex(db);
+    installBaseline(db, 'work_feed_offsets', 'idx_message_search_content_feed_turns');
   });
   afterEach(() => {
     db.close();

@@ -155,35 +155,4 @@ describe('durable repository cycle health', () => {
         incident: null,
       });
     }));
-  test('the new migration upgrades an old schema without changing existing facts or schema', () =>
-    using((db) => {
-      db.exec('DROP TABLE IF EXISTS pack_coding_repo_health');
-      db.exec("DELETE FROM migration_markers WHERE key='migration_454'");
-      db.exec(
-        "INSERT INTO pack_coding_poll_facts (subject,fact_revision,observation_revision,value_json,observed_at,attempted_at) VALUES ('[\"synthetic\"]',7,9,'[]',100,200)"
-      );
-      const facts = db.prepare('SELECT * FROM pack_coding_poll_facts').all();
-      const schema = db
-        .prepare(
-          "SELECT name,sql FROM sqlite_master WHERE name NOT LIKE '%pack_coding_repo_health%' ORDER BY name"
-        )
-        .all();
-      runMigrations(db, () => {});
-      expect(
-        db.prepare("SELECT name FROM sqlite_master WHERE name='pack_coding_repo_health'").get()
-      ).toBeTruthy();
-      expect(db.prepare('SELECT * FROM pack_coding_repo_health').all()).toEqual([]);
-      expect(db.prepare('SELECT * FROM pack_coding_poll_facts').all()).toEqual(facts);
-      expect(
-        db
-          .prepare(
-            "SELECT name,sql FROM sqlite_master WHERE name NOT LIKE '%pack_coding_repo_health%' ORDER BY name"
-          )
-          .all()
-      ).toEqual(schema);
-      runMigrations(db, () => {});
-      expect(
-        db.prepare("SELECT * FROM migration_markers WHERE key='migration_454'").all()
-      ).toHaveLength(1);
-    }));
 });

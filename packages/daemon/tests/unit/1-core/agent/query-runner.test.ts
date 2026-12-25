@@ -32,9 +32,6 @@ import {
 import type { Database } from '../../../../src/storage/database';
 import { Database as SQLite } from '../../../../src/storage/sqlite-compat';
 import { createNeoTables } from '../../../../src/storage/schema/neo';
-import { runMigration279 } from '../../../../src/storage/schema/m279-neo-consultations';
-import { runMigration282 } from '../../../../src/storage/schema/m282-neo-consultation-origins';
-import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository';
 import { createTestDb, createTestSession } from '../../../helpers/database';
 import type { OperationCaller } from '../../../../src/lib/operations/registry';
@@ -438,9 +435,6 @@ describe('QueryRunner', () => {
       evidenceDb = await createTestDb();
       sqlite = evidenceDb.getDatabase();
       createNeoTables(sqlite);
-      runMigration279(sqlite);
-      runMigration282(sqlite);
-      runMigration283(sqlite);
       queue = new MessageQueue();
       initializeProviders().register({
         id: providerId,

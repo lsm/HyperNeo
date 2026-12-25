@@ -5,13 +5,13 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
-import { runMigration248 } from '../../../../../space/src/storage/schema/m248-direct-task-execution';
 import { createSpaceTables } from '../../helpers/space-test-db';
 import {
   createDormantDirectSessionPreparer,
   matchesDirectPreparedSession,
   requireReservedDirectTask,
 } from '../../../../../space/src/tasks/prepare-direct-session';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 let sql: Database;
 let attempts: DirectTaskExecutionRepository;
@@ -50,7 +50,7 @@ function preparer() {
 beforeEach(() => {
   sql = new Database(':memory:');
   createSpaceTables(sql);
-  runMigration248(sql);
+  installBaseline(sql, 'direct_task_execution_selection', 'direct_task_execution_attempts');
   spaces = new SpaceRepository(sql);
   const space = spaces.createSpace({ name: 'Space', slug: 'space', workspacePath: '/repo' });
   tasks = new SpaceTaskRepository(sql);

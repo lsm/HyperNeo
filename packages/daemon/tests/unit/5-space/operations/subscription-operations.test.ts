@@ -18,10 +18,10 @@ import { SpaceSessionEventSubscriptionRepository } from '../../../../../space/sr
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { SpaceWorkflowRunRepository } from '../../../../../space/src/storage/space-workflow-run-repository';
-import { runMigration329 } from '../../../../src/storage/schema/m329-session-event-subscriptions';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTestSession } from '../../../helpers/database';
 import { createSpaceTables } from '../../helpers/space-test-db';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 let db: Database;
 let sessions: SessionRepository;
@@ -161,7 +161,7 @@ beforeEach(() => {
   agentSubscriptions = new SpaceAgentSubscriptionRepository(db, new SpaceAgentRepository(db));
   auditLogRepo = new McpAuditLogRepository(db);
   sessionSubscriptions = new SpaceSessionEventSubscriptionRepository(db);
-  runMigration329(db);
+  installBaseline(db, 'session_event_subscriptions');
   unscopedSubscriptions = new SessionEventSubscriptionRepository(db);
   watchedRepos = [];
   watchFails = false;

@@ -12,10 +12,8 @@ import {
   WorkDeliveryInputRepository,
 } from '../../../../src/storage/repositories/work-delivery-input-repository';
 import { readQueuedDeliveries } from '../../../../src/storage/repositories/work-turn-todo-worker';
-import { runMigration431 } from '../../../../src/storage/schema/m431-work-delivery-inputs';
-import { runMigration475 } from '../../../../src/storage/schema/m475-work-delivery-optional-todo';
-import { runMigration552 } from '../../../../src/storage/schema/m552-work-delivery-change-seq';
 import { Database } from '../../../../src/storage/sqlite-compat';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const THREAD = 'stopped-thread';
 const ref = { adapter: 'codex-desktop', id: THREAD };
@@ -43,7 +41,7 @@ describe('a Codex follow-up after a stop', () => {
     root = mkdtempSync(join(tmpdir(), 'codex-held-queue-'));
     mkdirSync(join(root, '.git'));
     db = new Database(join(root, 'daemon.db'));
-    for (const migrate of [runMigration431, runMigration475, runMigration552]) migrate(db);
+    installBaseline(db, 'work_delivery_inputs');
     const inputs = new WorkDeliveryInputRepository(db);
     const receipts = new Map<string, string>();
     for (const clientMessageId of held.filter((id) => id.startsWith('daemon-'))) {

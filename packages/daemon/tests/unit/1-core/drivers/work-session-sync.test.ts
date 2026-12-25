@@ -6,9 +6,6 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { workerIdentity } from '@hyperneo/shared/types/worker-identity';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { runMigration478 } from '../../../../src/storage/schema/m478-work-sessions';
-import { runMigration479 } from '../../../../src/storage/schema/m479-work-session-activity';
-import { runMigration554 } from '../../../../src/storage/schema/m554-work-session-change-seq';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository';
 import { workSessionWrites } from '../../../../src/storage/repositories/work-session-repository';
 import {
@@ -23,6 +20,7 @@ import type { JobHandler } from '../../../../src/storage/job-queue-processor';
 import type { Job } from '../../../../src/storage/repositories/job-queue-repository';
 import type { WorkAdapter } from '../../../../src/lib/drivers/types';
 import { claudeCodeSessions } from '../../../../src/lib/drivers/claude-code-adapter';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const adapter = (id: string, sessions?: WorkAdapter['sessions']) =>
   ({ id, capabilities: [], find: () => [], sessions }) as WorkAdapter;
@@ -187,9 +185,7 @@ describe('startWorkSessionSync', () => {
 describe('saveSessions', () => {
   test('writes new and changed sessions, leaves unchanged rows alone', () => {
     const db = new Database(':memory:');
-    runMigration478(db);
-    runMigration479(db);
-    runMigration554(db);
+    installBaseline(db, 'work_sessions');
     const repository = new workSessionWrites.Repository(db);
     const row = { adapter: 'one', id: 'a', name: 'Alpha', status: 'done', lastActivityAt: 1 };
     expect(repository.saveSessions([row], 1)).toBe(1);
@@ -204,9 +200,7 @@ describe('saveSessions', () => {
 
   test('gives each changed row its own number and leaves unchanged rows their number', () => {
     const db = new Database(':memory:');
-    runMigration478(db);
-    runMigration479(db);
-    runMigration554(db);
+    installBaseline(db, 'work_sessions');
     const repository = new workSessionWrites.Repository(db);
     const seq = () =>
       Object.fromEntries(
@@ -242,9 +236,7 @@ describe('saveSessions', () => {
 
   test('stops running rows of owned adapters written before startup, each with its own number', () => {
     const db = new Database(':memory:');
-    runMigration478(db);
-    runMigration479(db);
-    runMigration554(db);
+    installBaseline(db, 'work_sessions');
     const repository = new workSessionWrites.Repository(db);
     const row = (adapter: string, id: string, status: string) => ({
       adapter,

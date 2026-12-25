@@ -30,9 +30,8 @@ import {
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
-import { runMigration396 } from '../../../../src/storage/schema/m396-neo-todo-pr-merged-check.ts';
-import { runMigration458 } from '../../../../src/storage/schema/m458-neo-todo-closed-unverified.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const owner: OperationCaller = { source: 'mcp', sessionId: 'neo', role: 'neo' };
 const url = (n: number) => `https://github.com/lsm/HyperNeo/pull/${n}`;
@@ -155,26 +154,6 @@ function setup(
 }
 
 describe('one completion rule for Neo todos', () => {
-  test('upgrading preserves existing todos, dependent rows and indexes', () => {
-    const db = new Database(':memory:');
-    db.exec(`PRAGMA foreign_keys = ON;
-      CREATE TABLE neo_todos (id TEXT PRIMARY KEY, state TEXT CHECK (state IN ('todo', 'doing', 'blocked', 'done', 'failed', 'removed')));
-      CREATE TABLE links (todo_id TEXT REFERENCES neo_todos(id));
-      CREATE INDEX todo_state ON neo_todos(state);
-      INSERT INTO neo_todos VALUES ('existing', 'doing');
-      INSERT INTO links VALUES ('existing');`);
-    runMigration458(db);
-    runMigration458(db);
-    expect(db.prepare('SELECT * FROM neo_todos').get()).toEqual({ id: 'existing', state: 'doing' });
-    db.exec("UPDATE neo_todos SET state = 'closed_unverified'");
-    expect(db.prepare('SELECT todo_id FROM links').get()).toEqual({ todo_id: 'existing' });
-    expect(db.prepare("SELECT name FROM sqlite_master WHERE name = 'todo_state'").get()).toEqual({
-      name: 'todo_state',
-    });
-    expect(db.prepare('PRAGMA foreign_key_check').all()).toEqual([]);
-    db.close();
-  });
-
   test.each([false, true])(
     'a done request on an unmet check blocks the todo until the check passes (judged: %p)',
     async (judged) => {
@@ -183,10 +162,8 @@ describe('one completion rule for Neo todos', () => {
         `INSERT INTO neo_todos (id, matter_id, position, title, done_when, check_json, state, started_at, created_at, updated_at)
        VALUES ('t', 'ask', 0, 'Land both', 'Both merged', ?, 'doing', 1, 1, 1)`
       ).run(
-        JSON.stringify({ pack: 'coding', kind: 'pr_opened', params: { urls: [url(1), url(2)] } })
+        JSON.stringify({ pack: 'coding', kind: 'pr_merged', params: { urls: [url(1), url(2)] } })
       );
-      runMigration396(db);
-      expect(store.getTodo('t')?.check?.kind).toBe('pr_merged');
       const blocked = {
         state: 'blocked',
         blockedBy: 'check',

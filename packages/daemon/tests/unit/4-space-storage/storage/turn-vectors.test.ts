@@ -1,9 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { embedPendingTurns } from '../../../../src/lib/drivers/turn-embedding';
-import { runMigration297 } from '../../../../src/storage/schema/m297-message-search-vectors';
-import { runMigration408 } from '../../../../src/storage/schema/m408-search-vector-model-index';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { countPendingTurns, readPendingTurns } from '../../../../src/storage/turn-vectors';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 describe('embedPendingTurns', () => {
   let db: Database;
@@ -31,7 +30,7 @@ describe('embedPendingTurns', () => {
     db.exec(
       `CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, message_type TEXT, body TEXT)`
     );
-    runMigration297(db);
+    installBaseline(db, 'message_search_vectors');
     const insert = db.prepare(
       `INSERT INTO message_search_content (kind, message_type, body) VALUES (?, ?, ?)`
     );
@@ -144,8 +143,7 @@ describe('readPendingTurns', () => {
     db.exec(
       `CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, message_type TEXT, body TEXT)`
     );
-    runMigration297(db);
-    runMigration408(db);
+    installBaseline(db, 'message_search_vectors', 'idx_message_search_vectors_model');
     const statements: string[] = [];
     const prepare = db.prepare.bind(db);
     db.prepare = ((sql: string) => {

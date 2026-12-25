@@ -9,7 +9,6 @@ import { ChangeRecorder } from '../../../../src/storage/db-gateway/db-op';
 import { readSpaceStartReceipt } from '../../../../../space/src/drivers/space-adapter';
 import { readSessionInputEvidence } from '../../../../src/lib/drivers/space-input-evidence';
 import { createTables, runMigrations } from '../../../../src/storage/schema';
-import { runMigration416 } from '../../../../src/storage/schema/m416-sdk-message-filter-indexes';
 import {
   SDK_MESSAGE_COLUMN_TYPES,
   deriveSdkMessageColumns,
@@ -53,31 +52,6 @@ function put(
 }
 
 describe('SDK runtime filter contracts', () => {
-  test('upgrading filter indexes preserves bodies and matches fresh schema on restart', () => {
-    put(
-      'tool',
-      'user',
-      { message: { content: [{ type: 'tool_result', content: 'Full result' }] } },
-      1
-    );
-    const indexes = () =>
-      db
-        .prepare(
-          "SELECT name,sql FROM sqlite_schema WHERE type='index' AND tbl_name='sdk_messages' ORDER BY name"
-        )
-        .all();
-    const bodies = () => db.prepare('SELECT sdk_message FROM sdk_messages ORDER BY seq').all();
-    const expected = indexes();
-    const original = bodies();
-    db.exec(
-      'DROP INDEX idx_sdk_messages_consumed_boundary; DROP INDEX idx_sdk_messages_start_receipt; DROP INDEX idx_sdk_messages_exchange_time'
-    );
-    runMigration416(db);
-    runMigration416(db);
-    expect(indexes()).toEqual(expected);
-    expect(bodies()).toEqual(original);
-  });
-
   test('start receipts reject malformed JSON, replay, compaction and tool results', () => {
     const taskId = 'k';
     put('bad', 'user', {}, 1, { taskId, raw: '{broken' });

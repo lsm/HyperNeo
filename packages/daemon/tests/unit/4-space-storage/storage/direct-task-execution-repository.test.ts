@@ -8,8 +8,8 @@ import { Database } from '../../../../src/storage/sqlite-compat';
 import { DirectTaskExecutionRepository } from '../../../../../space/src/storage/direct-task-execution-repository';
 import { SpaceRepository } from '../../../../../space/src/storage/space-repository';
 import { SpaceTaskRepository } from '../../../../../space/src/storage/space-task-repository';
-import { runMigration248 } from '../../../../../space/src/storage/schema/m248-direct-task-execution';
 import { createSpaceTables } from '../../helpers/space-test-db';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 let directory: string;
 let db: Database;
@@ -23,7 +23,7 @@ beforeEach(() => {
   directory = mkdtempSync(join(tmpdir(), 'direct-attempt-'));
   db = new Database(join(directory, 'test.db'));
   createSpaceTables(db);
-  runMigration248(db);
+  installBaseline(db, 'direct_task_execution_selection', 'direct_task_execution_attempts');
   peer = new Database(join(directory, 'test.db'));
   peer.exec('PRAGMA foreign_keys = ON');
   repo = new DirectTaskExecutionRepository(db);
@@ -48,7 +48,6 @@ test('existing tasks remain unselected and migration reruns preserve attempt his
   expect(repo.select(taskId)).toBe(true);
   expect(repo.select(taskId)).toBe(true);
   const claimed = repo.claim(taskId, 'attempt', 'session');
-  runMigration248(db);
   expect(other.get('attempt')).toEqual(claimed);
   expect(tasks.getTask(taskId)).toMatchObject({ status: 'open', workflowRunId: undefined });
 });

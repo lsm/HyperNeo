@@ -9,7 +9,7 @@ import {
   rankVectorTurns,
 } from '../../../../src/storage/work-chat-search';
 import { saveTurnVector } from '../../../../src/storage/turn-vectors';
-import { runMigration297 } from '../../../../src/storage/schema/m297-message-search-vectors';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const tables = { sessions: true, spaceTasks: false };
 
@@ -226,7 +226,7 @@ describe('vectorWorkChats', () => {
     db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT,
       message_id TEXT, session_id TEXT, task_id TEXT, message_type TEXT, body TEXT, timestamp INTEGER)`);
     db.exec('CREATE INDEX idx_kind ON message_search_content(kind, id)');
-    runMigration297(db);
+    installBaseline(db, 'message_search_vectors');
     const insert = db.prepare(
       `INSERT INTO message_search_content (kind, source_id, message_id, session_id, message_type, body, timestamp)
        VALUES (?, ?, ?, ?, 'assistant', 'some turn text here', ?)`
@@ -259,7 +259,7 @@ describe('vectorWorkChats', () => {
       source_id TEXT, message_id TEXT, session_id TEXT, task_id TEXT, message_type TEXT,
       title TEXT, body TEXT, timestamp INTEGER)`);
     db.exec(`CREATE INDEX idx_message_search_content_kind ON message_search_content(kind, id)`);
-    runMigration297(db);
+    installBaseline(db, 'message_search_vectors');
     db.exec(`CREATE TABLE sessions (id TEXT PRIMARY KEY, status TEXT, last_active_at TEXT)`);
     db.exec(`INSERT INTO sessions VALUES ('live', 'active', '2026-10-05T00:00:00Z'),
       ('gone', 'archived', '2026-10-05T00:00:00Z')`);
@@ -317,7 +317,7 @@ describe('vectorWorkChats', () => {
     const db = new Database(':memory:');
     db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT,
       message_id TEXT, session_id TEXT, task_id TEXT, message_type TEXT, body TEXT, timestamp INTEGER)`);
-    runMigration297(db);
+    installBaseline(db, 'message_search_vectors');
     const insert = db.prepare(
       `INSERT INTO message_search_content (kind, source_id, message_id, session_id, message_type, body, timestamp)
        VALUES ('message', ?, ?, ?, 'assistant', ?, ?)`

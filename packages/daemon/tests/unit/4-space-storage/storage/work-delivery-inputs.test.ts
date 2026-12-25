@@ -3,9 +3,8 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { WorkDeliveryInputRepository } from '../../../../src/storage/repositories/work-delivery-input-repository.ts';
-import { runMigration431 } from '../../../../src/storage/schema/m431-work-delivery-inputs.ts';
-import { runMigration552 } from '../../../../src/storage/schema/m552-work-delivery-change-seq.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 test('delivery intents retain original targets and deadlines after reopen and idempotent migration', async () => {
   const root = mkdtempSync(join(tmpdir(), 'delivery-inputs-'));
@@ -18,8 +17,7 @@ test('delivery intents retain original targets and deadlines after reopen and id
   try {
     const db = new Database(path);
     try {
-      runMigration431(db);
-      runMigration552(db);
+      installBaseline(db, 'work_delivery_inputs');
       const inputs = new WorkDeliveryInputRepository(db);
       id = await inputs.accept('todo', 'neo', target, 'Original instruction', 1000);
       await inputs.recordOutcome(
@@ -35,7 +33,6 @@ test('delivery intents retain original targets and deadlines after reopen and id
         inputs.recordOutcome(id, { failure: 'late stale result' }, 3000)
       ).rejects.toThrow('already acknowledged');
       await inputs.accept('todo', 'neo', target, 'Different instruction', 2000);
-      runMigration431(db);
     } finally {
       db.close();
     }

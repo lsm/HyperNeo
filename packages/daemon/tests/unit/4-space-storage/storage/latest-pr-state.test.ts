@@ -19,7 +19,7 @@ describe('latestPrState', () => {
     try {
       db.exec(
         readFileSync(
-          new URL('./migrations/fixtures/schema-baseline/v0.41.0.sql', import.meta.url),
+          new URL('./migrations/fixtures/schema-baseline/v0.77.0-space.sql', import.meta.url),
           'utf8'
         )
       );

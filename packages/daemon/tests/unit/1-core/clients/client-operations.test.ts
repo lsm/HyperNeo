@@ -10,8 +10,8 @@ import {
   type OperationCaller,
 } from '../../../../src/lib/operations/registry.ts';
 import { ClientRegistrationRepository } from '../../../../src/storage/repositories/client-registration-repository.ts';
-import { runMigration315 } from '../../../../src/storage/schema/m315-client-registrations.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const user: OperationCaller = { source: 'rpc', principal: 'local' };
 const phone = {
@@ -49,7 +49,7 @@ describe('client registry over RPC', () => {
 
   beforeEach(() => {
     const db = new Database(':memory:');
-    runMigration315(db);
+    installBaseline(db, 'client_registrations');
     clients = new ClientRegistrationRepository(db);
   });
 

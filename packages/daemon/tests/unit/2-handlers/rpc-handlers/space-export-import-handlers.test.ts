@@ -26,12 +26,10 @@ import { SpaceAgentTemplateRepository } from '../../../../../space/src/storage/s
 import { SpaceLongHorizonAgentRepository } from '../../../../../space/src/storage/space-long-horizon-agent-repository';
 import { SpaceWorkflowRepository } from '../../../../../space/src/storage/space-workflow-repository';
 import { createLongHorizonAgentTables } from '../../../../../space/src/storage/schema/long-horizon-agents';
-import { runMigration238 } from '../../../../src/storage/schema/m238-space-agent-template-labels';
-import { runMigration243 } from '../../../../../space/src/storage/schema/m243-space-agent-template-space-key';
-import { runMigration246 } from '../../../../../space/src/storage/schema/m246-template-version-seq-space-key';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import { seedWorkerMirror } from '../../helpers/seed-worker-mirror';
 import { seedLongHorizonAgent } from '../../helpers/seed-long-horizon-agent';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 interface SeedAgentParams {
   spaceId: string;
@@ -269,9 +267,7 @@ describe('Space Export/Import RPC Handlers', () => {
     createSpaceAgentTemplatesTable(db);
     addSpaceAgentTemplateVersion(db);
     createSpaceAgentTemplateVersionSeq(db);
-    runMigration238(db);
-    runMigration243(db);
-    runMigration246(db);
+    installBaseline(db, 'space_agent_templates', 'space_agent_template_version_seq');
     insertSpace(db, SPACE_ID, 'My Space');
     insertSpace(db, OTHER_SPACE_ID, 'Other Space');
 

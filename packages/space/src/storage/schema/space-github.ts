@@ -105,12 +105,6 @@ export function createSpaceGitHubTables(db: BunDatabase): void {
   })();
 }
 
-export function createSpaceGitHubBaselineObjects(db: BunDatabase): void {
-  db.exec(SPACE_GITHUB_WATCHED_REPOS_DDL);
-  db.exec(SPACE_GITHUB_EVENTS_DDL);
-  createSpaceGitHubIndexes(db);
-}
-
 export function createSpaceGitHubIndexes(db: BunDatabase): void {
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_space_github_watched_repo_lookup ON space_github_watched_repos(owner, repo, enabled)`

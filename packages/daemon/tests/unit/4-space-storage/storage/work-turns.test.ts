@@ -1,8 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { runMigration298 } from '../../../../src/storage/schema/m298-message-search-session-index';
-import { createFeedTurnIndex } from '../../../../src/storage/schema/m302-work-index-kinds';
 import { readWorkTurns } from '../../../../src/storage/work-turns';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 describe('readWorkTurns', () => {
   let db: Database;
@@ -43,7 +42,7 @@ describe('readWorkTurns', () => {
   });
 
   test('reads a Codex or Claude Code session through its own index', () => {
-    createFeedTurnIndex(db);
+    installBaseline(db, 'idx_message_search_content_feed_turns');
     db.exec(`INSERT INTO message_search_content (kind, source_id, message_id, session_id, message_type, body, timestamp)
       VALUES ('codex', 't9:a', 'a', 't9', 'user', 'fix the otter', 1),
              ('codex', 't9:b', 'b', 't9', 'assistant', 'fixed', 2)`);
@@ -60,7 +59,7 @@ describe('readWorkTurns', () => {
   });
 
   test('reads a session through the session index instead of scanning every turn', () => {
-    runMigration298(db);
+    installBaseline(db, 'idx_message_search_content_session_turns');
     const plan = db
       .prepare(
         `EXPLAIN QUERY PLAN SELECT id FROM message_search_content

@@ -8,7 +8,6 @@ import { DB_OPS } from '../../../../src/storage/db-gateway/db-ops.ts';
 import { NeoAskTodoRepository } from '../../../../src/storage/repositories/neo-ask-todo-repository.ts';
 import { NeoTodoSessionRepository } from '../../../../src/storage/repositories/neo-todo-session-repository.ts';
 import { createTables, runMigrations } from '../../../../src/storage/schema/index.ts';
-import { runMigration588 } from '../../../../src/storage/schema/m588-neo-todo-live-since.ts';
 import { Database } from '../../../../src/storage/sqlite-compat.ts';
 
 const worker = { adapter: 'claude-desktop', id: 'w1' };
@@ -154,19 +153,5 @@ describe('recordWorkerStatus', () => {
       since: 100,
       check: { checkedAt: 100, unchecked: false },
     });
-  });
-});
-
-describe('runMigration588', () => {
-  test('adds live_since once and leaves earlier rows without it', async () => {
-    const db = new Database(':memory:');
-    db.exec(`CREATE TABLE neo_todo_sessions (todo_id TEXT, live_status TEXT);
-      INSERT INTO neo_todo_sessions VALUES ('old', 'running');`);
-    runMigration588(db);
-    runMigration588(db);
-    expect(db.prepare('SELECT todo_id, live_since FROM neo_todo_sessions').all()).toEqual([
-      { todo_id: 'old', live_since: null },
-    ]);
-    db.close();
   });
 });

@@ -4,7 +4,6 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createMailboxTestDb } from '../../../helpers/mailbox-test-db.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
-import { runMigration283 } from '../../../../src/storage/schema/m283-neo-work-origins.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
 import { NeoRepository } from '../../../../src/storage/repositories/neo-repository.ts';
 import {
@@ -22,7 +21,6 @@ test('card handoff reads require an exact stored reference and sanitize HTML', a
   const mailbox = createMailboxTestDb();
   try {
     createNeoTables(mailbox.db);
-    runMigration283(mailbox.db);
     runMigration288(mailbox.db);
     const conversation = '10000000-0000-4000-8000-000000000001';
     const sessionId = `neo:${conversation}`;

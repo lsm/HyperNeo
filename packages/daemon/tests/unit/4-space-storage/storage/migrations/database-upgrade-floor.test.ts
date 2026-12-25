@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe('DatabaseCore upgrade floor', () => {
-  for (const version of [null, 0, 156, 157, 237]) {
+  for (const version of [null, 0, 238, 383, 606]) {
     test(`refuses version ${version ?? 'unknown'} without changing the database`, async () => {
       const path = databasePath();
       writeOldDatabase(path, version);
@@ -44,7 +44,7 @@ describe('DatabaseCore upgrade floor', () => {
       await expect(core.initialize()).rejects.toThrow(
         version === null ? 'version unknown (no numbered migration markers)' : `version ${version} `
       );
-      await expect(core.initialize()).rejects.toThrow('v0.41.0–v0.44.x first');
+      await expect(core.initialize()).rejects.toThrow('Start this database once with v0.77.0');
       expect(readFileSync(path)).toEqual(before);
       expect(existsSync(`${path}.lock`)).toBe(false);
       expect(existsSync(`${path}-wal`)).toBe(false);
@@ -62,14 +62,14 @@ describe('DatabaseCore upgrade floor', () => {
 
   test('refuses an old database with committed WAL data without changing either file', async () => {
     const path = databasePath();
-    writeOldDatabase(path, 237);
+    writeOldDatabase(path, 606);
     const writer = new Database(path);
     try {
       writer.exec('PRAGMA journal_mode = WAL');
       writer.exec("UPDATE sessions SET title = 'committed in WAL' WHERE id = 'keep'");
       const before = readFileSync(path);
       const walBefore = readFileSync(`${path}-wal`);
-      await expect(new DatabaseCore(path).initialize()).rejects.toThrow('version 237');
+      await expect(new DatabaseCore(path).initialize()).rejects.toThrow('version 606');
       expect(readFileSync(path)).toEqual(before);
       expect(readFileSync(`${path}-wal`)).toEqual(walBefore);
       expect(writer.prepare('SELECT title FROM sessions').get()).toEqual({
@@ -81,7 +81,7 @@ describe('DatabaseCore upgrade floor', () => {
     }
   });
 
-  for (const fixture of [null, 'v0.41.0.sql', 'dev-383.sql']) {
+  for (const fixture of [null, 'v0.77.0.sql', 'v0.77.0-space.sql']) {
     test(`accepts ${fixture ?? 'a fresh database'}`, async () => {
       const path = databasePath();
       if (fixture) {
@@ -97,9 +97,9 @@ describe('DatabaseCore upgrade floor', () => {
         expect(
           core
             .getDb()
-            .prepare("SELECT key FROM migration_markers WHERE key = 'migration_383'")
+            .prepare("SELECT key FROM migration_markers WHERE key = 'migration_607'")
             .get()
-        ).toEqual({ key: 'migration_383' });
+        ).toEqual({ key: 'migration_607' });
       } finally {
         core.close();
       }

@@ -1,9 +1,5 @@
 import { DbGateway } from '../../../../src/storage/db-gateway/db-gateway';
 import { describe, expect, test } from 'bun:test';
-import {
-  createFeedTurnIndex,
-  createWorkFeedOffsetsTable,
-} from '../../../../src/storage/schema/m302-work-index-kinds';
 import { Database } from '../../../../src/storage/sqlite-compat';
 import {
   dropWorkFeedPaths,
@@ -11,14 +7,14 @@ import {
   readWorkFeedOffsets,
   saveWorkFeedChunk,
 } from '../../../../src/storage/work-feed';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 function setup() {
   const db = new Database(':memory:');
   db.exec(`CREATE TABLE message_search_content (id INTEGER PRIMARY KEY, kind TEXT, source_id TEXT,
     message_id TEXT, session_id TEXT, task_id TEXT, space_id TEXT, task_number INTEGER,
     message_type TEXT, title TEXT, body TEXT, timestamp INTEGER, UNIQUE (kind, source_id))`);
-  createWorkFeedOffsetsTable(db);
-  createFeedTurnIndex(db);
+  installBaseline(db, 'work_feed_offsets', 'idx_message_search_content_feed_turns');
   const table = () =>
     new Map(
       (

@@ -11,7 +11,7 @@ import {
 import { canListProcesses, listProcesses } from '../../../../src/lib/process-watchdog';
 import { AgentChildProcessRepository } from '../../../../src/storage/repositories/agent-child-process-repository';
 import { Database } from '../../../../src/storage/sqlite-compat';
-import { runMigration264 } from '../../../../src/storage/schema/m264-agent-child-processes';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const NOW = 1_700_000_000_000;
 const DAEMON = 999;
@@ -39,7 +39,7 @@ function snap(overrides: Partial<ProcessSnapshot> = {}): ProcessSnapshot {
 
 async function repoWithRows(rows: PersistedAgentChild[]) {
   const db = new Database(':memory:');
-  runMigration264(db);
+  installBaseline(db, 'agent_child_processes');
   const repo = new AgentChildProcessRepository(db);
   for (const row of rows) await repo.record(row);
   return { db, repo };

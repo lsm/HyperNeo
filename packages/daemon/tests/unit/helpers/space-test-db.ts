@@ -2,17 +2,6 @@ import { createEvolutionTables } from '../../../../space/src/storage/schema/evol
 import { SDK_MESSAGE_COLUMN_TYPES } from '../../../src/storage/sdk-message-columns';
 import { createSdkMessageFilterIndexes } from '../../../src/storage/schema/sdk-message-filter-indexes';
 import { createLongHorizonAgentTables } from '../../../../space/src/storage/schema/long-horizon-agents';
-import { runMigration248 } from '../../../../space/src/storage/schema/m248-direct-task-execution';
-import { runMigration250 } from '../../../../space/src/storage/schema/m250-direct-stop-requests';
-import { runMigration251 } from '../../../../space/src/storage/schema/m251-direct-session-provenance';
-import { runMigration252 } from '../../../../space/src/storage/schema/m252-direct-kickoff-intents';
-import { runMigration253 } from '../../../../space/src/storage/schema/m253-direct-kickoff-dispatches';
-import { runMigration254 } from '../../../../space/src/storage/schema/m254-direct-stop-verification';
-import { runMigration255 } from '../../../../space/src/storage/schema/m255-task-lifecycle-generation';
-import { runMigration256 } from '../../../../space/src/storage/schema/m256-direct-finalization';
-import { runMigration257 } from '../../../../space/src/storage/schema/m257-direct-outcome-job';
-import { runMigration258 } from '../../../../space/src/storage/schema/m258-direct-process-ownership';
-import { runMigration260 } from '../../../../space/src/storage/schema/m260-direct-start-requests';
 import { createSessionIncarnationTable } from '../../../src/storage/schema/m290-session-incarnations';
 import { createSessionCounters } from '../../../src/storage/schema/session-counters';
 import { createSpaceSessionEventSubscriptionTables } from '../../../../space/src/storage/schema/space-session-event-subscriptions';
@@ -24,17 +13,21 @@ import { createTaskMessageRows } from '../../../src/storage/schema/task-message-
 import { runMigration419 } from '../../../src/storage/schema/m419-task-message-body-triggers';
 import { createWorkflowEventSubscriptionTables } from '../../../../space/src/storage/schema/workflow-event-subscriptions';
 import type { Database as BunDatabase } from '../../../src/storage/sqlite-compat';
+import { installBaseline } from './baseline-schema';
 
 export function createSpaceTables(db: BunDatabase): void {
   db.exec('PRAGMA foreign_keys = ON');
   createSpaceGitHubTables(db);
   createSpaceGitHubIndexes(db);
-  runMigration248(db);
-  runMigration250(db);
-  runMigration251(db);
-  runMigration252(db);
-  runMigration253(db);
-  runMigration254(db);
+  installBaseline(
+    db,
+    'direct_task_execution_selection',
+    'direct_task_execution_attempts',
+    'direct_task_stop_requests',
+    'direct_task_session_provenance',
+    'direct_task_kickoff_intents',
+    'direct_task_kickoff_dispatches'
+  );
 
   db.exec(`
 		CREATE TABLE IF NOT EXISTS spaces (
@@ -942,9 +935,12 @@ export function createSpaceTables(db: BunDatabase): void {
   db.exec(
     `CREATE INDEX IF NOT EXISTS idx_space_goal_events_source_task ON space_goal_events(source_task_id, created_at DESC)`
   );
-  runMigration255(db);
-  runMigration256(db);
-  runMigration257(db);
-  runMigration258(db);
-  runMigration260(db);
+  installBaseline(
+    db,
+    'space_tasks',
+    'direct_task_stop_requests',
+    'direct_task_process_coverage',
+    'direct_task_process_launches',
+    'direct_task_start_requests'
+  );
 }

@@ -331,8 +331,6 @@
     "packages/daemon/tests/unit/4-space-storage/storage/mcp-enablement-repository.test.ts": 10,
     "packages/daemon/tests/unit/4-space-storage/storage/message-delivery-outbox.test.ts": 3,
     "packages/daemon/tests/unit/4-space-storage/storage/message-delivery-v2.test.ts": 21,
-    "packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-236_test.ts": 8,
-    "packages/daemon/tests/unit/4-space-storage/storage/migrations/migration-237_test.ts": 4,
     "packages/daemon/tests/unit/4-space-storage/storage/neo-ask-settlement.test.ts": 2,
     "packages/daemon/tests/unit/4-space-storage/storage/neo-atomic-intake.test.ts": 3,
     "packages/daemon/tests/unit/4-space-storage/storage/neo-conversation-asks.test.ts": 2,

@@ -8,11 +8,10 @@ import { Database as DaemonDatabase } from '../../../../src/storage/database.ts'
 import { createReactiveDatabase } from '../../../../src/storage/reactive-database.ts';
 import { createNeoTables } from '../../../../src/storage/schema/neo.ts';
 import { runMigration288 } from '../../../../src/storage/schema/m288-neo-publications.ts';
-import { runMigration586 } from '../../../../src/storage/schema/m586-neo-publication-answer-indexes.ts';
-import { runMigration387 } from '../../../../src/storage/schema/m387-neo-ask-todo-tables.ts';
 import { NeoPublicationRepository } from '../../../../src/storage/repositories/neo-publication-repository.ts';
 import { admitNeoPublication } from '../../../../src/lib/neo/publication.ts';
 import { getAccessibleTableNames, getExcludedTableNames } from '../../../helpers/db-query-scope.ts';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const input: NeoPublicationInput = {
   conversationId: '10000000-0000-4000-8000-000000000001',
@@ -37,7 +36,7 @@ describe('Neo publication ledger', () => {
     db = new Database(':memory:');
     createNeoTables(db);
     runMigration288(db);
-    runMigration586(db);
+    installBaseline(db, 'neo_publications');
     repo = new NeoPublicationRepository(db);
   });
   afterEach(() => db.close());
@@ -98,12 +97,17 @@ describe('Neo publication ledger', () => {
   });
 
   test('card reply revisions retain the card in their receipt and reject changed text', () => {
-    runMigration387(db);
-    db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
-    db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
+    installBaseline(
+      db,
+      'neo_matters',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts'
+    );
     db.prepare(
-      `INSERT INTO neo_questions (id, matter_id, text, kind, start_todos, created_at)
-       VALUES ('q1', 'ask-1', 'Proceed?', 'yesno', '[]', 1)`
+      `INSERT INTO neo_questions (id, matter_id, text, kind, created_at)
+       VALUES ('q1', 'ask-1', 'Proceed?', 'yesno', 1)`
     ).run();
     const card = { askId: 'ask-1', questionId: 'q1' };
     const cardReply = {
@@ -127,12 +131,17 @@ describe('Neo publication ledger', () => {
   });
 
   test('a verbatim reply cannot rewrite a card-reply notice into an undecodable row', () => {
-    runMigration387(db);
-    db.exec('ALTER TABLE neo_questions RENAME COLUMN ask_id TO matter_id');
-    db.exec('ALTER TABLE neo_questions ADD COLUMN session_id TEXT');
+    installBaseline(
+      db,
+      'neo_matters',
+      'neo_todos',
+      'neo_todo_sessions',
+      'neo_questions',
+      'pack_facts'
+    );
     db.prepare(
-      `INSERT INTO neo_questions (id, matter_id, text, kind, start_todos, created_at)
-       VALUES ('q1', 'ask-1', 'Keep or change?', 'choice', '[]', 1)`
+      `INSERT INTO neo_questions (id, matter_id, text, kind, created_at)
+       VALUES ('q1', 'ask-1', 'Keep or change?', 'choice', 1)`
     ).run();
     const cardReply = {
       sourceMessageIds: [input.conversationId],
@@ -330,27 +339,13 @@ describe('migration 288 publication durability', () => {
     }
   });
 
-  test('real migration runner upgrades and preserves publications across database reopen', async () => {
+  test('publications survive a database reopen', async () => {
     const directory = mkdtempSync(join(tmpdir(), 'neo-publication-'));
     const path = join(directory, 'daemon.db');
     let daemon: DaemonDatabase | null = null;
     try {
       daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
       await daemon.initialize(createReactiveDatabase(daemon));
-      daemon.getDatabase().exec('DROP TABLE neo_publications');
-      daemon
-        .getDatabase()
-        .prepare('DELETE FROM migration_markers WHERE key = ?')
-        .run('migration_288');
-      await daemon.close();
-      daemon = new DaemonDatabase(path, { messageSearchIndexFlushIntervalMs: 0 });
-      await daemon.initialize(createReactiveDatabase(daemon));
-      expect(
-        daemon
-          .getDatabase()
-          .prepare('SELECT key FROM migration_markers WHERE key = ?')
-          .get('migration_288')
-      ).toEqual({ key: 'migration_288' });
       const writer = new NeoPublicationRepository(daemon.getDatabase());
       const first = writer.append(input);
       expect(first.accepted).toBe(true);

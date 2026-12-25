@@ -23,6 +23,7 @@ import { createTables } from '../../../../src/storage/schema';
 import { Database as BunDatabase } from '../../../../src/storage/sqlite-compat';
 import { seedUnifiedAgentMirror } from '../../helpers/seed-unified-agent';
 import { fillSdkMessageFixtureColumns } from '../../helpers/sdk-message-fixture-columns';
+import { installBaseline } from '../../helpers/baseline-schema';
 
 const NAMED_QUERY_REGISTRY = new Map([...CORE_QUERIES, ...SPACE_LIVE_QUERIES]);
 
@@ -104,6 +105,7 @@ describe('NAMED_QUERY_REGISTRY', () => {
   beforeEach(() => {
     db = new BunDatabase(':memory:');
     createTables(db);
+    installBaseline(db, 'direct_task_session_provenance');
     db.exec(`
       CREATE TABLE node_executions (
         id TEXT PRIMARY KEY,
