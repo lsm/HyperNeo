@@ -1993,7 +1993,7 @@ export async function importClaudeDesktopSession(
   cliSessionId: string,
   cwd: string,
   deps: ClaudeDesktopAdapterDeps
-): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }>> {
+): Promise<Result<ClaudeDesktopRecord & { cliSessionId: string }> & { handedOff?: true }> {
   const launched = await launchInClaudeDesktop(cliSessionId, cwd, deps).then(
     (value) => ({ value }),
     settingsPolicyRefusal
@@ -2008,10 +2008,13 @@ export async function importClaudeDesktopSession(
     if (record) return { ok: true, value: { ...record, cliSessionId } };
     await deps.sleep(OPEN_POLL_MS);
   }
-  return reject(
-    'not_delivered',
-    `Desktop did not register local_${cliSessionId}; no task was dispatched.`
-  );
+  return {
+    ...reject(
+      'not_delivered',
+      `Desktop did not register local_${cliSessionId}; no task was dispatched.`
+    ),
+    handedOff: true,
+  };
 }
 
 function settingsPolicyRefusal(error: unknown): { reason: Rejected } {
@@ -2205,7 +2208,7 @@ export async function startClaudeSession(
     : prepareClaudeWorkEnvironment(cwd).then((write) => write())
   )
     .then(() => importClaudeDesktopSession(cliSessionId, cwd, deps))
-    .catch((error: unknown) =>
+    .catch((error: unknown): Rejected & { handedOff?: true } =>
       reject('not_delivered', `Could not open prepared worker: ${String(error)}`)
     );
   const started = async (opened: ClaudeDesktopRecord): Promise<WorkStarted> => ({
@@ -2217,12 +2220,14 @@ export async function startClaudeSession(
     ...(worktree || prepared ? { checkout: cwd } : {}),
     status: 'queued',
   });
-  if (!imported.ok)
+  if (!imported.ok) {
+    const { handedOff, ...refused } = imported;
     return {
-      ...imported,
-      detail: `${imported.detail} Prepared session ${sessionId} and its execution directory are retained at ${cwd} for handoff recovery.`,
-      prepared: await started(record),
+      ...refused,
+      detail: `${refused.detail} Prepared session ${sessionId} and its execution directory are retained at ${cwd} for handoff recovery.`,
+      ...(handedOff ? { prepared: await started(record) } : {}),
     };
+  }
   return { ok: true, value: await started(imported.value) };
 }
 

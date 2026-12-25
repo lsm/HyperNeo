@@ -348,11 +348,13 @@ describe('claude-desktop start', () => {
       const result = adapter({ desktop: 'hung' }).start!(request, user);
       await vi.waitFor(() => expect(handoffs).toBe(1));
       await vi.advanceTimersByTimeAsync(120_000);
-      expect(await result).toMatchObject({
+      const refused = await result;
+      expect(refused).toMatchObject({
         ok: false,
         reason: 'not_delivered',
         detail: expect.stringContaining('Desktop handoff failed'),
       });
+      expect(refused).not.toHaveProperty('prepared');
       expect(killed).toEqual(['SIGKILL']);
       expect(vi.getTimerCount()).toBe(0);
     } finally {
