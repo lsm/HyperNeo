@@ -9,11 +9,13 @@ TMPDIR=/private/tmp bash .claude/skills/verify/proof-run.sh \
 ```
 
 Run again with `missing`, `interrupt`, `reset`, `restart-before`, `restart-after`,
-`notice`, `gate`, `early-gate`, `gated-missing`, and `compact-gate`. The helper
+`notice`, `gate`, `early-gate`, `gated-missing`, `compact-gate`, `room`,
+`stall`, and `stall-undelivered`. The helper
 drives the real desktop worker SDK and operation against a scripted model on a
 free loopback port. It approves a synthetic ask,
 dispatches its todo and holds a deferred message while the model hands off. No
-desktop action runs.
+desktop action runs. The handoff modes report usage above 70% and hand off
+from the notice turn.
 
 - `turn-end` observes one fresh SDK conversation with the original dispatched
   brief, the model's note and the screenshot reminder. The queued input
@@ -45,6 +47,13 @@ desktop action runs.
 - `compact-gate` crosses the SDK's automatic compaction threshold while the
   gate is active. After the SDK emits its compaction boundary, the worker can
   call tools again in the same conversation.
+- `room` asks to hand off with an almost empty context. The call is refused,
+  the worker ends its turn and no fresh conversation starts.
+- `stall` keeps every fresh conversation above 70% with no new message and no
+  desktop action. The fourth handoff is refused, the worker goes idle and Neo
+  gets one blocked report.
+- `stall-undelivered` archives Neo before the report. The refusal tells the
+  worker to report the stall itself.
 
 Each run prints its mode and counts. `desktop-blue-pill.json` records the
 model requests and tool result. The helper stops the mock and daemon. The
