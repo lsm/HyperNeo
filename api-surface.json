@@ -7786,7 +7786,7 @@
                     "properties": {
                       "url": {
                         "description": "A web address, such as a search page with the query in it.",
-                        "pattern": "^https?:\\/\\/[^\\s]+$",
+                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s]+$",
                         "type": "string"
                       }
                     },
@@ -22202,7 +22202,7 @@
                                     "properties": {
                                       "url": {
                                         "description": "A web address, such as a search page with the query in it.",
-                                        "pattern": "^https?:\\/\\/[^\\s]+$",
+                                        "pattern": "^[Hh][Tt][Tt][Pp][Ss]?:\\/\\/[^\\s]+$",
                                         "type": "string"
                                       }
                                     },
