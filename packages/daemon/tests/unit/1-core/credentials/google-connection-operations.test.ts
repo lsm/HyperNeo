@@ -381,6 +381,27 @@ test('a stored account bundle also saves its client when its tokens are written 
   expect(await vault.readGoogleClient()).toEqual(client);
 });
 
+const connectBeforeUpgrade = async () => {
+  const start = await call('connections.google.connect', client);
+  attempts[0].resolve(success);
+  const first = await settle(start.loginId);
+  db.getDatabase().exec("DELETE FROM provider_credentials WHERE provider_id LIKE '%.client.%'");
+  return first;
+};
+
+test('an account stored before the upgrade lends its client to a second account', async () => {
+  await connectBeforeUpgrade();
+  expect((await call('connections.google.connect', {})).state).toBe('pending');
+  expect(started[1].client).toEqual(client);
+});
+
+test('disconnecting an account stored before the upgrade keeps its client', async () => {
+  const first = await connectBeforeUpgrade();
+  await call('connections.google.disconnect', { connectionId: first.connectionId });
+  expect((await call('connections.google.connect', {})).state).toBe('pending');
+  expect(started[1].client).toEqual(client);
+});
+
 test('a phone hands its callback back and receives the stored connection', async () => {
   const { loginId } = await call('connections.google.connect', { ...client, callbackPort: 45678 });
   expect(started[0].callbackPort).toBe(45678);
