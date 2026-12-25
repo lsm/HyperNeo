@@ -58,6 +58,12 @@ export class ConnectionVault {
     return stored === null ? null : googleClient.parse(stored);
   }
 
+  async keepGoogleClient(connection: ConnectionStatus): Promise<void> {
+    if (connection.provider !== 'google') return;
+    const client = (await this.read(connection))?.client;
+    if (client) await this.store.set(...this.googleClientAddress(), JSON.stringify(client));
+  }
+
   async readMcp(serverId: string): Promise<McpGrant | null> {
     const stored = await this.load(this.mcpAddress(serverId));
     return stored === null ? null : mcpGrant.parse(stored);
@@ -74,10 +80,7 @@ export class ConnectionVault {
 
   async replace(connection: ConnectionStatus, tokens: ConnectionTokens): Promise<void> {
     const [service, account] = this.address(connection);
-    const bundle = connectionTokens.parse(tokens);
-    if (connection.provider === 'google' && bundle.client)
-      await this.store.set(...this.googleClientAddress(), JSON.stringify(bundle.client));
-    await this.store.set(service, account, JSON.stringify(bundle));
+    await this.store.set(service, account, JSON.stringify(connectionTokens.parse(tokens)));
   }
 
   async remove(connection: ConnectionStatus): Promise<void> {

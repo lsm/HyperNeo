@@ -126,6 +126,11 @@ const disconnect = (superpipe({})('connection-disconnect') as PipelineAPI)
     'disabled'
   )
   .pipe(
+    (disabled: ConnectionStatus, vault: ConnectionVault) =>
+      vault.keepGoogleClient(disabled).catch(() => {}),
+    ['disabled', 'vault']
+  )
+  .pipe(
     async (disabled: ConnectionStatus, vault: ConnectionVault) => {
       try {
         await vault.remove(disabled);
@@ -341,13 +346,20 @@ export function createGoogleConnectOperation(
       async (
         input: ConnectInput,
         account: ConnectionStatus | null,
+        records: ConnectionStatus[],
         googleConnect: GoogleConnect
       ) => {
         if (input.clientId) return { clientId: input.clientId, clientSecret: input.clientSecret };
-        const own = account ? await googleConnect.readClient(account) : undefined;
-        return own ?? (await googleConnect.savedClient());
+        const saved = account
+          ? [account]
+          : records.filter((record) => record.health !== 'disconnected');
+        for (const record of saved) {
+          const client = await googleConnect.readClient(record);
+          if (client) return client;
+        }
+        return googleConnect.savedClient();
       },
-      ['input', 'account', 'googleConnect'],
+      ['input', 'account', 'records', 'googleConnect'],
       'candidate'
     )
     .pipe(

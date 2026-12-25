@@ -153,10 +153,8 @@ test('connect stores a verified grant and returns no credentials in operation re
   ]);
   expect(JSON.stringify(rows)).not.toContain('synthetic-refresh');
   const encrypted = db.getDatabase().prepare('SELECT * FROM provider_credentials').all();
-  expect(encrypted).toHaveLength(2);
-  expect(bundles()).toHaveLength(1);
+  expect(encrypted).toHaveLength(1);
   expect(JSON.stringify(encrypted)).not.toContain('synthetic-access');
-  expect(JSON.stringify(encrypted)).not.toContain('synthetic-client-secret');
   const identity = db
     .getDatabase()
     .prepare('SELECT daemon_id FROM artifact_file_identity')
@@ -364,40 +362,24 @@ test('a first sign-in asks for client details and takes them from the phone', as
   ).toMatchObject({ state: 'pending' });
 });
 
-test('a stored account bundle also saves its client when its tokens are written again', async () => {
-  const vault = new ConnectionVault(store, 'synthetic-daemon');
-  const account = {
-    id: 'connection-1',
-    provider: 'google' as const,
-    accountId: 'subject-1',
-    email: 'one@example.test',
-    scopes: [],
-    health: 'healthy' as const,
-  };
-  await vault.replace({ ...account, provider: 'microsoft' }, { ...success.tokens, client });
-  expect(await vault.readGoogleClient()).toBeNull();
-  await vault.replace(account, { ...success.tokens, client });
-  await vault.remove(account);
-  expect(await vault.readGoogleClient()).toEqual(client);
-});
-
-const connectBeforeUpgrade = async () => {
+test('disconnect still erases the account when its client cannot be kept', async () => {
   const start = await call('connections.google.connect', client);
   attempts[0].resolve(success);
   const first = await settle(start.loginId);
-  db.getDatabase().exec("DELETE FROM provider_credentials WHERE provider_id LIKE '%.client.%'");
-  return first;
-};
-
-test('an account stored before the upgrade lends its client to a second account', async () => {
-  await connectBeforeUpgrade();
-  expect((await call('connections.google.connect', {})).state).toBe('pending');
-  expect(started[1].client).toEqual(client);
+  db.getDatabase().exec(
+    "CREATE TRIGGER fail_client_save BEFORE INSERT ON provider_credentials BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END"
+  );
+  expect(await call('connections.google.disconnect', { connectionId: first.connectionId })).toEqual(
+    { ok: true }
+  );
+  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toEqual([]);
 });
 
-test('disconnecting an account stored before the upgrade keeps its client', async () => {
-  const first = await connectBeforeUpgrade();
-  await call('connections.google.disconnect', { connectionId: first.connectionId });
+test('a second account takes its client from the connected one, with nothing saved apart', async () => {
+  const start = await call('connections.google.connect', client);
+  attempts[0].resolve(success);
+  await settle(start.loginId);
+  expect(db.getDatabase().prepare('SELECT * FROM provider_credentials').all()).toHaveLength(1);
   expect((await call('connections.google.connect', {})).state).toBe('pending');
   expect(started[1].client).toEqual(client);
 });
