@@ -1,4 +1,5 @@
 import type { KeyObject } from 'node:crypto';
+import { networkInterfaces } from 'node:os';
 import { join } from 'node:path';
 import { RelayCoreClient, RelayListStore, RelayRoutes, recoverLists } from 'hyperneo-relay';
 import superpipe, { type PipelineAPI } from 'superpipe';
@@ -8,6 +9,7 @@ import { emitStructuredLogEvent, Logger } from '../logger.ts';
 const log = new Logger('relay-endpoint');
 const RENEW_MS = 6 * 60 * 60_000;
 const ATTEMPT_MS = 60_000;
+const NETWORK_CHECK_MS = 1_000;
 const certificateReply = z.object({ certificate: z.string().regex(/^(?:[0-9a-f]{2})+$/) });
 const refusal = z.object({ code: z.string() });
 
@@ -23,6 +25,7 @@ export type RelayEndpointOptions = Pick<RoutesOptions, 'open' | 'onEnvelope'> & 
   signingKey: KeyObject;
   trust?: { trusted: readonly Uint8Array[]; snapshot: Uint8Array };
   onRoutes(routes: RelayRoutes): void | Promise<void>;
+  network?: () => string;
 };
 
 export function parseRelayBody(body: Buffer): unknown {
@@ -44,6 +47,15 @@ export function decideRenewal({ status, body }: CoreReply): Renewal {
   if (code === 'revoked')
     return { reason: { state: 'offline', lastError: 'The Relay endpoint was revoked.' } };
   return { reason: { state: 'retrying', lastError: `Relay refused the certificate (${code}).` } };
+}
+
+function readNetwork() {
+  return Object.values(networkInterfaces())
+    .flatMap((all) => all ?? [])
+    .filter(({ internal, address }) => !internal && !/^(fe80:|169\.254\.)/.test(address))
+    .map(({ address }) => address)
+    .sort()
+    .join();
 }
 
 const requestCertificate = (superpipe({})('relay.certificate.renew') as PipelineAPI)
@@ -74,6 +86,15 @@ export function startRelayEndpoint(options: RelayEndpointOptions) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   let failures = 0;
   let renewing = Promise.resolve();
+  const readAddresses = options.network ?? readNetwork;
+  let addresses = readAddresses();
+  const watching = setInterval(() => {
+    const next = readAddresses();
+    if (next === addresses) return;
+    addresses = next;
+    if (next) routes?.networkReturned();
+  }, NETWORK_CHECK_MS);
+  watching.unref();
 
   function report(next: RelayEndpointStatus) {
     if (next.state !== status.state) {
@@ -93,6 +114,7 @@ export function startRelayEndpoint(options: RelayEndpointOptions) {
     report(final);
     lifetime.abort();
     clearTimeout(timer);
+    clearInterval(watching);
     routes?.close();
   }
 

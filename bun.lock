@@ -50,7 +50,7 @@
         "croner": "11.2.0",
         "hast-util-from-parse5": "8.0.4",
         "hast-util-to-html": "9.0.7",
-        "hyperneo-relay": "https://github.com/lsm/hyperneo-relay/releases/download/v0.3.7/hyperneo-relay-0.3.7.tgz",
+        "hyperneo-relay": "https://github.com/lsm/hyperneo-relay/releases/download/v0.3.8/hyperneo-relay-0.3.8.tgz",
         "jose": "6.3.1",
         "libopus-wasm": "0.5.1",
         "onnxruntime-node": "1.31.1",
@@ -1183,7 +1183,7 @@
 
     "http-errors": ["http-errors@2.0.1", "", { "dependencies": { "depd": "~2.0.0", "inherits": "~2.0.4", "setprototypeof": "~1.2.0", "statuses": "~2.0.2", "toidentifier": "~1.0.1" } }, "sha512-4FbRdAX+bSdmo4AUFuS0WNiPz8NgFt+r8ThgNWmlrjQjt1Q7ZR9+zTlce2859x4KSXrwIsaeTqDoKQmtP8pLmQ=="],
 
-    "hyperneo-relay": ["hyperneo-relay@https://github.com/lsm/hyperneo-relay/releases/download/v0.3.7/hyperneo-relay-0.3.7.tgz", { "dependencies": { "superpipe": "0.21.0" } }, "sha512-DyG4KHV2YY9tsuvsG1+4nJf5o7Fmdei6PIA/HP5v5/rcfdQIamLcZHb44RaAAg4aWF6uwMVnnsLpSmyCD7vP5Q=="],
+    "hyperneo-relay": ["hyperneo-relay@https://github.com/lsm/hyperneo-relay/releases/download/v0.3.8/hyperneo-relay-0.3.8.tgz", { "dependencies": { "superpipe": "0.21.0" } }, "sha512-Ftf3UeoCAMDcNfeERTo+sTtuAmwZuiVxgGc5wJW0QGigRehqbTGbBlUX0f6Pv7XwSi/WrpHxGw4JqEUyqhI1wg=="],
 
     "iconv-lite": ["iconv-lite@0.7.3", "", { "dependencies": { "safer-buffer": ">= 2.1.2 < 3.0.0" } }, "sha512-IKXpvIzjnC9XTAUbVBcMfGS0EPaIXtW6v+zr+RRp+hqULEpo0owZax6wyRwPOJbWbzjYspQwusTsfVr0ifh4uQ=="],
 

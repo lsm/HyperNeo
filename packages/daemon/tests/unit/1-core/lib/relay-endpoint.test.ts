@@ -32,6 +32,7 @@ vi.mock('hyperneo-relay', () => ({
       relay.calls.push(`renew ${certificate.toString('hex')}`);
       if (relay.renewError) throw relay.renewError;
     }
+    networkReturned = () => relay.calls.push('network');
     close = () => relay.calls.push('close');
   },
 }));
@@ -227,6 +228,18 @@ describe('startRelayEndpoint', () => {
     await vi.advanceTimersByTimeAsync(1000);
     expect(relay.calls.at(-1)).toBe('renew 03');
     expect(relay.calls).not.toContain('close');
+    endpoint.stop();
+  });
+
+  it('tells its routes when the network addresses change', async () => {
+    relay.replies = [issued('01')];
+    let addresses = 'wifi';
+    const endpoint = startRelayEndpoint({ ...options(), network: () => addresses });
+    for (const next of ['wifi', '', 'cellular', 'cellular']) {
+      addresses = next;
+      await vi.advanceTimersByTimeAsync(1000);
+    }
+    expect(relay.calls.filter((call) => call === 'network')).toHaveLength(1);
     endpoint.stop();
   });
 

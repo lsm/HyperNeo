@@ -221,6 +221,8 @@ For the Desktop window and menu bar icon, follow [Reopen a closed Desktop window
 
 For a Neo reply while the relay phone is offline, use [relay reply push](journeys/relay-reply-push.md).
 
+For queued Relay hub messages and redial after a network change, check [hub waits](journeys/relay-hub-waits.md).
+
 ## Launch
 
 Build web for the current checkout HEAD before launching. A bundle from an older
