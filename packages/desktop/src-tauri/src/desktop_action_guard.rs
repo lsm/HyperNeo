@@ -664,21 +664,22 @@ fn secure(row: &Value) -> bool {
     ["role", "subrole"].iter().any(|key| row[*key] == "AXSecureTextField")
 }
 
-/// Whether one read answers for every token: it shows the whole window with no secure field, and
-/// each token is from the snapshot of the window the worker was last shown. The driver refuses a
-/// row that snapshot does not have.
+/// Whether one read answers for every token: it shows the whole window with no secure field and
+/// found the first token's element, and each token is from the snapshot of the window the worker
+/// was last shown and names a row the read has.
 fn clear(body: &Value, args: &Value, shown: &Value, tokens: &[&Value]) -> bool {
     let tree = &body["structuredContent"];
+    let rows = || tree["elements"].as_array().into_iter().flatten();
     body["isError"] != true
         && tree["pid"] == args["pid"]
         && tree["window_id"] == args["window_id"]
+        && tree["located"].is_u64()
         && complete(tree)
-        && !tree["elements"].as_array().into_iter().flatten().any(secure)
+        && !rows().any(secure)
         && tokens.iter().all(|token| {
-            token
-                .as_str()
-                .and_then(|token| token.split_once(':'))
-                .is_some_and(|(snapshot, _)| *shown == snapshot)
+            token.as_str().and_then(|token| token.split_once(':')).is_some_and(|(snapshot, index)| {
+                *shown == snapshot && index.parse::<u64>().is_ok_and(|index| rows().any(|row| row["element_index"] == index))
+            })
         })
 }
 
