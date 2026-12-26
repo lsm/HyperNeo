@@ -34,10 +34,33 @@ writeFileSync(
     bridgeSessionId: 'session_fixture',
   })
 );
-const listed = { sessionId: id, pid: process.pid, name: 'fixture', status: 'waiting' };
+const backgroundId = '00000000-0000-4000-8000-000000000004';
+const parentStarted = execFileSync('/bin/ps', ['-o', 'lstart=', '-p', String(process.ppid)], {
+  env: { LC_ALL: 'C', TZ: 'UTC' },
+  encoding: 'utf8',
+}).trim();
+writeFileSync(
+  join(registrations, `${process.ppid}.json`),
+  JSON.stringify({
+    sessionId: backgroundId,
+    pid: process.ppid,
+    procStart: parentStarted,
+    entrypoint: 'cli',
+    version: 'fixture',
+    status: 'waiting',
+    waitingFor: 'permission prompt',
+    statusUpdatedAt: Date.now(),
+    kind: 'bg',
+    jobId: '1a2b3c4d',
+  })
+);
+const listed = [
+  { sessionId: id, pid: process.pid, name: 'fixture', status: 'waiting' },
+  { sessionId: backgroundId, pid: process.ppid, name: 'background', status: 'waiting' },
+];
 writeFileSync(
   join(run, 'bin/claude'),
-  `#!/bin/sh\n[ "$1" = agents ] && [ "$2" = --json ] || exit 2\nprintf '%s\\n' '${JSON.stringify([listed])}'\n`,
+  `#!/bin/sh\n[ "$1" = agents ] && [ "$2" = --json ] || exit 2\nprintf '%s\\n' '${JSON.stringify(listed)}'\n`,
   { mode: 0o700 }
 );
 for (const name of ['gh', 'open'])
@@ -117,15 +140,46 @@ try {
   assert(asked.question, JSON.stringify(asked));
   const source = (asked.question as { sourceSession?: { link: string | null } }).sourceSession;
   writeFileSync(join(run, 'evidence/observed.json'), JSON.stringify(asked, null, 2));
+  const backgroundAskId = '10000000-0000-4000-8000-000000000005';
+  new NeoAskTodoRepository(app.db.getDatabase()).openMatter({
+    id: backgroundAskId,
+    sessionId: neo,
+    projectId: null,
+    originMessageId: null,
+    title: 'Waiting background session',
+    request: 'Synthetic permission prompt without Remote Control',
+    createdAt: Date.now(),
+  });
+  const background = await run_('neo.question.ask', {
+    askId: backgroundAskId,
+    kind: 'choice',
+    options: ['Answered in the terminal'],
+    text: 'A background Claude Code session is waiting on a permission prompt. Can you answer it?',
+    sourceSession: { adapter: 'claude-code', id: backgroundId },
+    retireWhen: { pack: 'core', kind: 'evidence', params: { path: join(run, 'never') } },
+  });
+  const attached = (
+    background.question as { sourceSession?: { link: string | null; attach?: string } } | undefined
+  )?.sourceSession;
+  writeFileSync(join(run, 'evidence/background.json'), JSON.stringify(background, null, 2));
   if (process.env.VERIFY_BROWSER) {
     const shot = Bun.spawn(
-      ['node', '.claude/skills/verify/claude-code-open-link.mjs', String(front.port), run, askId],
+      [
+        'node',
+        '.claude/skills/verify/claude-code-open-link.mjs',
+        String(front.port),
+        run,
+        askId,
+        backgroundAskId,
+      ],
       { env: { ...process.env, VERIFY_PORT: String(app.server.port) }, stderr: 'inherit' }
     );
     assert.equal(await shot.exited, 0, 'card screenshot');
   }
   assert.equal(source?.link, link);
-  console.log('PASS: the card of a waiting claude-code session carries its Remote Control link.');
+  assert.equal(attached?.link, null);
+  assert.equal(attached?.attach, '1a2b3c4d');
+  console.log('PASS: waiting claude-code cards carry a link, or the job to attach to.');
 } finally {
   front.stop(true);
   await app.cleanup();
