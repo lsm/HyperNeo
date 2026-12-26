@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { createDaemonApp } from '../../../packages/daemon/src/app.ts';
 import { getConfig } from '../../../packages/daemon/src/config.ts';
+import { invokeOperation } from '../../../packages/daemon/src/lib/operations/invoke.ts';
 import { createNeoService } from '../../../packages/daemon/src/lib/neo/packs/runtime.ts';
 import { createOperationMcpHandler } from '../../../packages/daemon/src/lib/operations/mcp-adapter.ts';
 import { registerOperationMcpTools } from '../../../packages/daemon/src/lib/operations/mcp-server.ts';
@@ -38,7 +39,7 @@ try {
   const owner = 'neo:00000000-0000-4000-8000-000000000558';
   const timestamp = new Date().toISOString();
   const session = db.prepare('INSERT INTO sessions (id,title,type,workspace_path,created_at,last_active_at,status,config,metadata) VALUES (?,?,?,?,?,?,?,?,?)');
-  for (const id of [owner, 'doer'])
+  for (const id of [owner, 'doer', 'stranger'])
     session.run(id, id, 'general', folder, timestamp, timestamp, 'active', '{}', '{}');
   new NeoRepository(db).reserveBinding({ sessionId: owner, kind: 'neo', projectId: null });
   store.openMatter({ id: 'ask', projectId: null, sessionId: owner, originMessageId: null, title: 'Lanes', request: 'Carry out the plan', createdAt: 1 });
@@ -82,7 +83,7 @@ try {
     });
     const todo = store.getTodo('lane')!;
     const inputs = db.prepare("SELECT message FROM work_delivery_inputs WHERE todo_id = 'lane' ORDER BY rowid").all() as { message: string }[];
-    const told = (db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE payload LIKE '%remaining_unanswered%'").get() as { n: number }).n;
+    const told = (db.prepare("SELECT COUNT(*) AS n FROM job_queue WHERE queue = 'neo_notes' AND payload LIKE '%remaining_unanswered%'").get() as { n: number }).n;
     observed.push({ step, state: todo.state, blockedReason: todo.blockedReason, questions: inputs.length, told });
     return { todo, inputs, told };
   };
@@ -93,6 +94,9 @@ try {
 
   const waiting = await sweep('no reply yet');
   assert.equal(waiting.inputs.length, 1);
+
+  await invokeOperation(app.sessionManager.getOperationRegistry(), 'message.send', { to: owner, kind: 'done', text: 'Unrelated' }, { source: 'mcp', sessionId: 'stranger', role: 'direct_task_worker' });
+  assert.equal((await sweep('another session replies done')).inputs.length, 1);
 
   await answer('All of it is done.');
   const again = await sweep('done reply without remaining');

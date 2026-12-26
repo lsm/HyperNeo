@@ -11,6 +11,7 @@ The helper starts an isolated daemon with one doing todo whose evidence check pa
 and whose doer is a local session. After the daemon asks what remains, the doer
 answers through the `report` tool with `kind: done` and no `remaining`:
 
+- another session's `done` changes nothing;
 - the next check asks once more and says the reply had no `remaining`;
 - a second such reply blocks the todo with `remaining_unanswered` and tells Neo once;
 - a later answer with `remaining: []` still closes the todo and keeps its result.

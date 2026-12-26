@@ -103,6 +103,23 @@ describe('neoDoneByDoer', () => {
     expect('message' in more && more.message).toContain('Continue with: next PR');
   });
 
+  test('a done reply without remaining is asked about once, then left unanswered', () => {
+    expect(decide({ asked, bare: 5 })).toBe('wait');
+    const again = neoDoneByDoer({
+      todo,
+      remaining: { asked, bare: 20 },
+      doer,
+      input: null,
+    });
+    expect(again).toMatchObject({ kind: 'ask', asked: { again: true } });
+    expect('message' in again && again.message).toContain('had no remaining field');
+    const second = { ...asked, at: 30, again: true as const };
+    expect(decide({ asked: second, bare: 20 })).toBe('wait');
+    expect(decide({ asked: second, bare: 40 })).toBe('unanswered');
+    const report = { at: 50, session: 'worker', items: [] };
+    expect(decide({ asked: second, bare: 40, report })).toBe('done');
+  });
+
   test('a question whose delivery failed is unsent', () => {
     expect(decide({ asked }, { failure: 'session gone' })).toBe('unsent');
     expect(decide({ asked }, { failure: null })).toBe('wait');

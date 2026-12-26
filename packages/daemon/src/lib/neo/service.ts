@@ -1543,6 +1543,27 @@ export class NeoService {
       'remainingRecorded'
     )
     .pipe(
+      async (input: Parameters<SessionReportHandler>[0], origin: string) => {
+        const sender = sessionSender(origin);
+        if (
+          sender &&
+          input.kind === 'done' &&
+          !(input.remaining || input.check || input.steps || input.harder) &&
+          this.repo.getBindingBySession(input.sessionId)?.kind === 'neo' &&
+          (await this.db.gateway.call(
+            neoPlanCheckWrites,
+            'recordBareDone',
+            neoWorkerKey(this.senderRef(sender))!,
+            Date.now()
+          ))
+        )
+          this.notifyChanged();
+        return true;
+      },
+      ['input', 'origin'],
+      'bareDoneRecorded'
+    )
+    .pipe(
       (input: Parameters<SessionReportHandler>[0], origin: string) => {
         const sender = sessionSender(origin);
         if (

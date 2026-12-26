@@ -122,6 +122,15 @@ class NeoPlanCheckWorker {
     );
   }
 
+  recordBareDone(doer: string, at: number): boolean {
+    return (
+      this.db
+        .prepare(`UPDATE neo_todos SET remaining_json = json_set(remaining_json, '$.bare', ?)
+          WHERE json_extract(remaining_json, '$.asked.doer') = ? AND state IN ('doing', 'blocked')`)
+        .run(at, doer).changes > 0
+    );
+  }
+
   updateAttempt(todoId: string, previous: NeoPlanCheck | undefined, attempt: NeoPlanAttempt) {
     return this.db.transaction(() => {
       const store = new NeoAskTodoRepository(this.db);
@@ -189,5 +198,5 @@ export const neoPlanCheckWrites = defineRepositoryOp(
   'neo.planCheckWrites',
   'write',
   NeoPlanCheckWorker,
-  ['record', 'updateAttempt', 'recordRemaining', 'recordAsked']
+  ['record', 'updateAttempt', 'recordRemaining', 'recordAsked', 'recordBareDone']
 );

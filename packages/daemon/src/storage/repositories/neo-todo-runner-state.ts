@@ -131,8 +131,8 @@ const recompute = (superpipe({})('neo.todo.runner-state') as PipelineAPI)
       now: number
     ) => {
       if (byDoer.kind === 'done') return { value: todo };
-      if (byDoer.kind === 'unsent') {
-        doers.recordAsked(todo.id, undefined);
+      if (byDoer.kind === 'unsent' || byDoer.kind === 'unanswered') {
+        if (byDoer.kind === 'unsent') doers.recordAsked(todo.id, undefined);
         const { reason } = byDoer;
         const patch = { state: 'blocked', blockedBy: 'check', blockedReason: reason } as const;
         return {

@@ -9,8 +9,9 @@ export type NeoRemainingReport = { at: number; session: string; items: string[];
 export type NeoRemaining =
   | { legacy: true }
   | {
-      asked?: { at: number; key: string; input: string | null; doer: string };
+      asked?: { at: number; key: string; input: string | null; doer: string; again?: true };
       report?: NeoRemainingReport;
+      bare?: number;
     };
 
 export function planNeoRemainingRecord(
@@ -40,8 +41,12 @@ export const neoRemainingKey = (todo: Pick<NeoTodo, 'instruction' | 'doneWhen'>)
 export type NeoDoerDecision =
   | { kind: 'wait' }
   | { kind: 'done'; report?: string }
-  | { kind: 'unsent'; reason: string }
-  | { kind: 'ask' | 'continue'; asked: { key: string; doer: string }; message: string };
+  | { kind: 'unsent' | 'unanswered'; reason: string }
+  | {
+      kind: 'ask' | 'continue';
+      asked: { key: string; doer: string; again?: true };
+      message: string;
+    };
 
 export function neoDoneByDoer(facts: {
   todo: Pick<NeoTodo, 'id' | 'instruction' | 'doneWhen'> & Partial<Pick<NeoTodo, 'blockedBy'>>;
@@ -53,27 +58,38 @@ export function neoDoneByDoer(facts: {
   const { todo, remaining, doer, input } = facts;
   const accepted = facts.confirmed || todo.blockedBy === 'worktree';
   if (!doer || (remaining && 'legacy' in remaining)) return { kind: 'done' };
-  const { asked, report } = remaining ?? {};
+  const { asked, report, bare = 0 } = remaining ?? {};
   const done = { kind: 'done' as const, ...(report?.text && { report: report.text }) };
   if (accepted) return done;
   const current = { key: neoRemainingKey(todo), doer: neoWorkerKey(doer)! };
   const byCommand = repliesByCommand(doer.adapter);
+  const question = () =>
+    `${
+      byCommand
+        ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
+        : `Reply with the report tool, kind done and remaining: items. Without that tool, use message.send, kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}. In items, list`
+    } what in your instruction is still not done, or [] if all of it is. In ${byCommand ? '<text>' : 'text'}, write the result for whoever does the next step, who sees nothing else of your work: what you did, what came of it with exact numbers, and the state now. Your instruction:\n\n${todo.instruction ?? ''}`;
   if (!asked || asked.key !== current.key || asked.doer !== current.doer)
-    return {
-      kind: 'ask',
-      asked: current,
-      message: `Your check passed. ${
-        byCommand
-          ? `Reply with hyperneo send <Neo id> --remaining '${JSON.stringify({ todoId: todo.id, items: [] })}' "<text>", taking <Neo id> and any --from from your reply command below. Write any apostrophe in items as \\u0027, so it does not end the quotes. In items, list`
-          : `Reply with the report tool, kind done and remaining: items. Without that tool, use message.send, kind done and remaining {todoId: ${JSON.stringify(todo.id)}, items}. In items, list`
-      } what in your instruction is still not done, or [] if all of it is. In ${byCommand ? '<text>' : 'text'}, write the result for whoever does the next step, who sees nothing else of your work: what you did, what came of it with exact numbers, and the state now. Your instruction:\n\n${todo.instruction ?? ''}`,
-    };
+    return { kind: 'ask', asked: current, message: `Your check passed. ${question()}` };
   if (input?.failure)
     return {
       kind: 'unsent',
       reason: `remaining_unsent: the question to its doer was not delivered (${input.failure}).`,
     };
-  if (!report || report.at <= asked.at) return { kind: 'wait' };
+  if (!report || report.at <= asked.at) {
+    if (bare <= asked.at) return { kind: 'wait' };
+    if (asked.again)
+      return {
+        kind: 'unanswered',
+        reason:
+          'remaining_unanswered: its doer twice replied done without saying what remains. Ask it again, or close the todo with a reason.',
+      };
+    return {
+      kind: 'ask',
+      asked: { ...current, again: true },
+      message: `Your done reply had no remaining field, so it did not answer. ${question()}`,
+    };
+  }
   if (!report.items.length) return done;
   return {
     kind: 'continue',
