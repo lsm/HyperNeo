@@ -2,12 +2,15 @@ import type { Session } from '@hyperneo/shared';
 import superpipe, { type PipelineAPI } from 'superpipe';
 import { withBrowserHelpers } from '@hyperneo/shared/types/neo-desktop-apps';
 import { z } from 'zod';
-import { McpAuditLogRepository } from '../../storage/repositories/mcp-audit-log-repository.ts';
 import type { Database } from '../../storage/sqlite-compat.ts';
 import { gatewayFor } from '../../storage/db-gateway/db-gateway.ts';
 import { getDataDir } from '../data-dir.ts';
 import { defineOperation, type OperationCaller } from '../operations/registry.ts';
-import { dispatchAuditedDesktopCall, type DesktopQueued } from './call-audit.ts';
+import {
+  desktopCallAuditWrite,
+  dispatchAuditedDesktopCall,
+  type DesktopQueued,
+} from './call-audit.ts';
 import { readDesktopAppBuild } from './app-build.ts';
 import { DESKTOP_TOOL_NAMES, DesktopCallInput as Input } from './call-input.ts';
 import { noteDesktopTodoSent } from './end-todos.ts';
@@ -73,7 +76,6 @@ export function createDesktopCallOperation(
     onQueued?: DesktopQueued;
   }
 ) {
-  const audit = new McpAuditLogRepository(db);
   const gateway = gatewayFor(db);
   const call = (superpipe({})('desktop.call') as PipelineAPI)
     .input(['input', 'caller'])
@@ -158,9 +160,12 @@ export function createDesktopCallOperation(
             effect: input.effect,
             turn: caller.desktopTurn ?? undefined,
           },
-          (entry) => {
-            audit.createEntry({ ...entry, agentName: caller.agentName, spaceId: caller.spaceId });
-          }
+          (entry) =>
+            gateway.run(desktopCallAuditWrite, {
+              ...entry,
+              agentName: caller.agentName,
+              spaceId: caller.spaceId,
+            })
         ),
       ['input', 'outcome', 'caller', 'rows', 'liveRows'],
       'reply'
